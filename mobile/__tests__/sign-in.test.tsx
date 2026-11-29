@@ -74,6 +74,17 @@ describe("sign-in", () => {
     expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("That email and password don’t match.");
   });
 
+  it("clears a refused sign-in's error once a credential is edited", async () => {
+    await renderForm(jest.fn(async () => Promise.reject(new AuthApiError("Invalid login credentials", 400, "invalid_credentials"))));
+    await fill("door@example.com", "wrong");
+    await submit();
+    expect(await screen.findByText("That email and password don’t match.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText(/^Password/), "wrong2");
+    expect(screen.queryByText("That email and password don’t match.", shown)).toBeNull();
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
   it("says when Sheltüh can't be reached, without blaming a field", async () => {
     await renderForm(jest.fn(async () => Promise.reject(new AuthRetryableFetchError("Network request failed", 0))));
     await fill("door@example.com", "Secret123");
