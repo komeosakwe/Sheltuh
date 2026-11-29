@@ -8,13 +8,18 @@
  *   event, and any change to it fails to decrypt. A row that won't decrypt is deleted.
  * - Only what the door needs: the code (until pruned), the scan's request id (until pruned), when, and what
  *   Sheltüh answered. Never a buyer's name or email; never the event's codes or hashes from the server.
+ * - Not encrypted (SQLite needs them to query): the account's user id, event ids, each row's kind and state, its
+ *   created and settled times, and the settings' on/off values. `secure_delete` is on, and a wipe VACUUMs, so
+ *   deleted rows don't linger in the file.
  * - At most 2,000 rows per event and account (DOOR_STORE_CAP). Room is made by dropping the oldest settled rows
  *   (synced, reviewed, or the server's own answers); a let-in that hasn't synced, or needs review, is never
  *   dropped, so a full queue refuses new let-ins instead.
  * - 24 hours after a row settles (synced, or the server's answer) its code is cut to the last 4 characters and
  *   its request id dropped (`prune`).
- * - `claim(account)`: everything is wiped when another account signs in. `wipe()` (sign-out) deletes every row,
- *   the settings and the key itself.
+ * - `claim(account)`: everything is wiped when another account signs in. `wipe()` (sign-out) deletes the key
+ *   first (that alone makes every row unreadable, and needs no database), then every row and setting. If any of
+ *   that fails it leaves a "wipe pending" marker in the keychain, and the next `claim` wipes before anything else,
+ *   even for the same account.
  *
  * The database, key store and cipher are injected, so this runs in Jest against real SQLite (node:sqlite) and
  * real AES-GCM (Node's WebCrypto).
@@ -93,13 +98,21 @@ export interface DoorStore {
   entries(account: string, eventId: string): Promise<DoorEntry[]>;
   /** Adds a row; null when the event already has DOOR_STORE_CAP rows nobody may drop. */
   add(account: string, eventId: string, row: { kind: EntryKind; state: EntryState; payload: EntryPayload }): Promise<DoorEntry | null>;
-  /** Saves a row's new state and payload. */
-  update(account: string, entry: DoorEntry): Promise<void>;
+  /**
+   * Saves a row's new state and payload, and gives back what was stored: a row already pruned, or settled over
+   * 24 hours ago, never gets its code or request id back.
+   */
+  update(account: string, entry: DoorEntry): Promise<DoorEntry>;
   remove(id: number): Promise<void>;
   /** The oldest pending let-in across the account's events, or null. */
   nextPending(account: string): Promise<DoorEntry | null>;
   /** How many let-ins haven't synced, across the account's events. */
   pendingCount(account: string): Promise<number>;
+  /** Let-ins that need review (refused at sync, or couldn't sync), per event. */
+  reviewCounts(account: string): Promise<Record<string, number>>;
+  /** A small encrypted value kept for the account (the picker's last event list), with when it was saved. */
+  getCached(account: string, name: string): Promise<{ value: string; savedAt: number } | null>;
+  setCached(account: string, name: string, value: string): Promise<void>;
   /** Cuts codes to their last 4 characters 24 hours after they settled. */
   prune(): Promise<void>;
   getSetting(name: string): Promise<string | null>;
@@ -126,6 +139,7 @@ const additionalData = (account: string, eventId: string, kind: EntryKind) =>
   encoder.encode(`sheltuh.door.v1|${account}|${eventId}|${kind}`);
 
 const SCHEMA = `
+  PRAGMA secure_delete = ON;
   CREATE TABLE IF NOT EXISTS door_entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     account TEXT NOT NULL,
@@ -140,7 +154,16 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS door_entries_event ON door_entries (account, event_id, id);
   CREATE INDEX IF NOT EXISTS door_entries_state ON door_entries (account, state, id);
   CREATE TABLE IF NOT EXISTS door_meta (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS door_cache (
+    account TEXT NOT NULL,
+    name TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (account, name)
+  );
 `;
+
+const cacheData = (account: string, name: string) => encoder.encode(`sheltuh.door.v1|${account}|cache|${name}`);
 
 /** The account the stored rows belong to. */
 const OWNER = "owner";
@@ -150,11 +173,14 @@ const SETTING = "setting:";
 export function createDoorStore({
   db,
   keys,
+  wipeMarker,
   cipher,
   now = Date.now,
 }: {
   db: SqlDb;
   keys: KeyStore;
+  /** Holds "a wipe didn't finish" (the keychain, so it needs no database). */
+  wipeMarker: KeyStore;
   cipher: Cipher;
   now?: () => number;
 }): DoorStore {
@@ -227,12 +253,35 @@ export function createDoorStore({
     return out;
   }
 
+  /**
+   * The key goes first (every row is unreadable without it, and it needs no database), then the rows, settings
+   * and cache, then a VACUUM. Any failure leaves the "wipe pending" marker for the next claim, and rejects.
+   */
   async function wipeAll(): Promise<void> {
-    await db.run("DELETE FROM door_entries", []);
-    await db.run("DELETE FROM door_meta", []);
+    let failed = false;
     key = null;
-    await keys.remove();
+    try {
+      await keys.remove();
+    } catch {
+      failed = true;
+    }
+    try {
+      await open();
+      await db.run("DELETE FROM door_entries", []);
+      await db.run("DELETE FROM door_meta", []);
+      await db.run("DELETE FROM door_cache", []);
+      await db.exec("VACUUM");
+    } catch {
+      failed = true;
+    }
+    if (failed) {
+      await wipeMarker.set("pending");
+      throw new Error("The door's storage wasn't fully wiped.");
+    }
+    await wipeMarker.remove();
   }
+
+  const STALE = () => now() - PRUNE_AFTER_MS;
 
   const COLUMNS = "id, event_id, kind, state, created_at, settled_at, payload";
 
@@ -241,6 +290,8 @@ export function createDoorStore({
 
     claim: (account) =>
       serial(async () => {
+        // A wipe that didn't finish comes first, whoever signs in.
+        if (await wipeMarker.get()) await wipeAll();
         await open();
         const [owner] = await db.all<{ value: string }>("SELECT value FROM door_meta WHERE name = ?", [OWNER]);
         if (owner?.value === account) return;
@@ -288,14 +339,19 @@ export function createDoorStore({
     update: (account, entry) =>
       serial(async () => {
         await open();
-        const sealed = await seal(account, entry.eventId, entry.kind, entry.payload);
-        await db.run("UPDATE door_entries SET state = ?, settled_at = ?, payload = ? WHERE id = ? AND account = ?", [
-          entry.state,
-          entry.settledAt,
+        const [row] = await db.all<{ pruned: number }>("SELECT pruned FROM door_entries WHERE id = ? AND account = ?", [entry.id, account]);
+        const cut = row?.pruned === 1 || (entry.settledAt !== null && entry.settledAt <= STALE());
+        const stored: DoorEntry = cut ? { ...entry, payload: { ...entry.payload, code: null, requestId: null } } : entry;
+        const sealed = await seal(account, stored.eventId, stored.kind, stored.payload);
+        await db.run("UPDATE door_entries SET state = ?, settled_at = ?, payload = ?, pruned = ? WHERE id = ? AND account = ?", [
+          stored.state,
+          stored.settledAt,
           sealed,
-          entry.id,
+          cut ? 1 : 0,
+          stored.id,
           account,
         ]);
+        return stored;
       }),
 
     remove: (id) =>
@@ -325,13 +381,49 @@ export function createDoorStore({
         return n;
       }),
 
+    reviewCounts: (account) =>
+      serial(async () => {
+        await open();
+        const rows = await db.all<{ event_id: string; n: number }>(
+          "SELECT event_id, COUNT(*) AS n FROM door_entries WHERE account = ? AND kind = 'queued' AND state IN ('review', 'failed') GROUP BY event_id",
+          [account],
+        );
+        return Object.fromEntries(rows.map((row) => [row.event_id, row.n]));
+      }),
+
+    getCached: (account, name) =>
+      serial(async () => {
+        await open();
+        const [row] = await db.all<{ saved_at: number; payload: string }>("SELECT saved_at, payload FROM door_cache WHERE account = ? AND name = ?", [
+          account,
+          name,
+        ]);
+        if (!row) return null;
+        const k = await existingKey();
+        try {
+          if (!k || !row.payload.startsWith(FORMAT)) throw new Error("unreadable");
+          const plaintext = await cipher.open(row.payload.slice(FORMAT.length), k, cacheData(account, name));
+          return { value: decoder.decode(plaintext), savedAt: row.saved_at };
+        } catch {
+          await db.run("DELETE FROM door_cache WHERE account = ? AND name = ?", [account, name]);
+          return null;
+        }
+      }),
+
+    setCached: (account, name, value) =>
+      serial(async () => {
+        await open();
+        const sealed = FORMAT + (await cipher.seal(encoder.encode(value), await keyForWriting(), cacheData(account, name)));
+        await db.run("INSERT OR REPLACE INTO door_cache (account, name, saved_at, payload) VALUES (?, ?, ?, ?)", [account, name, now(), sealed]);
+      }),
+
     prune: () =>
       serial(async () => {
         await open();
         const [owner] = await db.all<{ value: string }>("SELECT value FROM door_meta WHERE name = ?", [OWNER]);
         const rows = await db.all<Row & { account: string }>(
           `SELECT ${COLUMNS}, account FROM door_entries WHERE pruned = 0 AND settled_at IS NOT NULL AND settled_at <= ?`,
-          [now() - PRUNE_AFTER_MS],
+          [STALE()],
         );
         for (const row of rows) {
           // Rows only ever belong to the owner (claim); anything else is unreadable by design.
@@ -359,11 +451,7 @@ export function createDoorStore({
         await db.run("INSERT OR REPLACE INTO door_meta (name, value) VALUES (?, ?)", [SETTING + name, value]);
       }),
 
-    wipe: () =>
-      serial(async () => {
-        await open();
-        await wipeAll();
-      }),
+    wipe: () => serial(wipeAll),
   };
 }
 

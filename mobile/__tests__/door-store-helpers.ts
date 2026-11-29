@@ -63,6 +63,7 @@ export function memoryKeys(): KeyStore & { value: string | null } {
 export function testStore(now: () => number = Date.now) {
   const db = sqliteDb();
   const keys = memoryKeys();
-  const nextRun = () => createDoorStore({ db, keys, cipher: nodeCipher, now });
-  return { db, keys, nextRun, store: nextRun() };
+  const marker = memoryKeys();
+  const nextRun = () => createDoorStore({ db, keys, wipeMarker: marker, cipher: nodeCipher, now });
+  return { db, keys, marker, nextRun, store: nextRun() };
 }

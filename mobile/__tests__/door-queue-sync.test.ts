@@ -78,6 +78,15 @@ describe("the guard and the queue (one event, one account)", () => {
     expect(log.sighting("7KQM-2HXD")).toBeNull();
   });
 
+  it("an undo from an Already-checked-in answer takes that refusal out of the guard too", async () => {
+    const { log, store } = await openLog();
+    await log.recordAnswer(scan("7KQM-2HXD"), { outcome: "already_checked_in", ticket: TICKET, checkedInAt: NOW.toISOString(), checkInId: "c1" }, 1000);
+    expect(log.sighting("7KQM-2HXD")).toMatchObject({ how: "refused" });
+    await log.forgetAdmission("c1");
+    expect(log.sighting("7KQM-2HXD")).toBeNull();
+    expect(await store.entries("acct-1", "evt-1")).toEqual([]);
+  });
+
   it("a full queue refuses the let-in", async () => {
     const { log, db } = await openLog();
     await log.enqueue(scan("7KQM-2HXD"), 1);

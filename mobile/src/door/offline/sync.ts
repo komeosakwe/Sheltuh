@@ -259,7 +259,6 @@ export class SyncRunner {
               ...(step.kind === "synced" && step.checkInId ? { checkInId: step.checkInId } : {}),
             },
           };
-    await this.options.store.update(this.options.account, next);
-    this.options.onSettled(next);
+    this.options.onSettled(await this.options.store.update(this.options.account, next));
   }
 }

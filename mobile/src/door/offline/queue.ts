@@ -88,7 +88,9 @@ export class EventDoorLog implements OfflineDoorHooks {
         last4: last4Of(scan.code),
         requestId: null,
         at,
-        ...(result.checkInId && result.outcome === "admitted" ? { checkInId: result.checkInId } : {}),
+        // The admission an undo reverses: this one (admitted), or the ticket's current one (already checked in), so
+        // undoing it from either panel takes the code out of the guard.
+        ...(result.checkInId && (result.outcome === "admitted" || result.outcome === "already_checked_in") ? { checkInId: result.checkInId } : {}),
         ...(result.ticket ? { ticketTypeName: result.ticket.ticketTypeName } : {}),
       },
     });
@@ -123,9 +125,8 @@ export class EventDoorLog implements OfflineDoorHooks {
   async markReviewed(id: number): Promise<void> {
     const entry = this.rows.get(id);
     if (!entry || (entry.state !== "review" && entry.state !== "failed")) return;
-    const next: DoorEntry = { ...entry, state: "reviewed" };
-    await this.store.update(this.account, next);
-    this.put(next);
+    // What was stored: a row past its 24 hours keeps only the last 4 (never its code back).
+    this.put(await this.store.update(this.account, { ...entry, state: "reviewed" }));
   }
 
   private put(entry: DoorEntry): void {

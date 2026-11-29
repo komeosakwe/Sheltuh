@@ -1,5 +1,5 @@
-import { DOOR_STORE_CAP, PRUNE_AFTER_MS, type EntryPayload } from "~/door/offline/store";
-import { testStore } from "./door-store-helpers";
+import { createDoorStore, DOOR_STORE_CAP, PRUNE_AFTER_MS, type EntryPayload, type SqlDb } from "~/door/offline/store";
+import { nodeCipher, testStore } from "./door-store-helpers";
 
 const CODE = "7KQM-2HXD";
 const REQUEST_ID = "00000000-0000-4000-8000-000000000001";
@@ -187,5 +187,85 @@ describe("the Offline door store", () => {
     expect(await store.getSetting("offline-door")).toBeNull();
     await store.setSetting("offline-door", "on");
     expect(await store.getSetting("offline-door")).toBe("on");
+  });
+
+  it("an update never gives a pruned row its code back (Mark reviewed after 24 hours)", async () => {
+    const { store } = testStore(now);
+    await store.claim("acct-1");
+    const added = await store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: payload() });
+    if (!added) throw new Error("not added");
+    const settled = await store.update("acct-1", { ...added, state: "review", settledAt: clock });
+    expect(settled.payload.code).toBe(CODE);
+    clock += PRUNE_AFTER_MS;
+    await store.prune();
+    // The open log still holds the full code in memory; saving it must not write it back.
+    const reviewed = await store.update("acct-1", { ...settled, state: "reviewed" });
+    expect(reviewed.payload).toMatchObject({ code: null, requestId: null, last4: "2HXD" });
+    expect((await store.entries("acct-1", "evt-1"))[0].payload.code).toBeNull();
+  });
+
+  it("an update of a row settled over 24 hours ago strips its code even before a prune", async () => {
+    const { store } = testStore(now);
+    await store.claim("acct-1");
+    const added = await store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: payload() });
+    if (!added) throw new Error("not added");
+    const stored = await store.update("acct-1", { ...added, state: "review", settledAt: clock - PRUNE_AFTER_MS });
+    expect(stored.payload.code).toBeNull();
+    expect((await store.entries("acct-1", "evt-1"))[0].payload.code).toBeNull();
+  });
+
+  it("turns on secure_delete, so deleted rows don't linger in the file", async () => {
+    const { store, db } = testStore(now);
+    await store.open();
+    expect(db.raw.prepare("PRAGMA secure_delete").get()).toEqual({ secure_delete: 1 });
+  });
+
+  it("a wipe deletes the key first, needing no database; if the rest fails, the next claim finishes it, even for the same account", async () => {
+    const t = testStore(now);
+    await t.store.claim("acct-1");
+    await t.store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: payload() });
+    // The same file, but the database refuses everything this run.
+    const broken: SqlDb = {
+      exec: () => Promise.reject(new Error("disk I/O error")),
+      run: () => Promise.reject(new Error("disk I/O error")),
+      all: () => Promise.reject(new Error("disk I/O error")),
+    };
+    const failing = createDoorStore({ db: broken, keys: t.keys, wipeMarker: t.marker, cipher: nodeCipher, now });
+    await expect(failing.wipe()).rejects.toThrow();
+    expect(t.keys.value).toBeNull();
+    expect(t.marker.value).toBe("pending");
+    // The next run: the same account signs in, and the rows go before anything is read.
+    const next = t.nextRun();
+    await next.claim("acct-1");
+    expect((t.db.raw.prepare("SELECT COUNT(*) AS n FROM door_entries").get() as { n: number }).n).toBe(0);
+    expect(t.marker.value).toBeNull();
+  });
+
+  it("keeps a small encrypted value per account (the picker's last list), wiped with everything", async () => {
+    const { store, db } = testStore(now);
+    await store.claim("acct-1");
+    expect(await store.getCached("acct-1", "door-events")).toBeNull();
+    await store.setCached("acct-1", "door-events", JSON.stringify([{ title: "Night Market" }]));
+    expect(await store.getCached("acct-1", "door-events")).toEqual({ value: JSON.stringify([{ title: "Night Market" }]), savedAt: clock });
+    const raw = (db.raw.prepare("SELECT payload FROM door_cache").get() as { payload: string }).payload;
+    expect(raw).not.toContain("Night Market");
+    // Bound to its account: moved to another, it won't read (and is dropped).
+    db.raw.exec("UPDATE door_cache SET account = 'acct-2'");
+    expect(await store.getCached("acct-2", "door-events")).toBeNull();
+    await store.setCached("acct-1", "door-events", "[]");
+    await store.wipe();
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM door_cache").get()).toEqual({ n: 0 });
+  });
+
+  it("counts let-ins that need review, per event", async () => {
+    const { store } = testStore(now);
+    await store.claim("acct-1");
+    const a = await store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: payload() });
+    const b = await store.add("acct-1", "evt-2", { kind: "queued", state: "pending", payload: payload("ABCD-EFGH") });
+    await store.add("acct-1", "evt-2", { kind: "refused", state: "done", payload: payload("WXYZ-2345") });
+    if (!a || !b) throw new Error("not added");
+    await store.update("acct-1", { ...a, state: "review", settledAt: clock });
+    await store.update("acct-1", { ...b, state: "failed", settledAt: clock });
+    expect(await store.reviewCounts("acct-1")).toEqual({ "evt-1": 1, "evt-2": 1 });
   });
 });

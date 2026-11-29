@@ -4,6 +4,8 @@ import { createDoorStore, type DoorStore, type SqlDb } from "./store";
 
 /** The keychain item holding the Offline door's key (AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, as the session's). */
 const KEY_NAME = "sheltuh.door-key.v1";
+/** Set while a wipe hasn't finished, so the next claim finishes it (src/door/offline/store.ts). */
+const WIPE_MARKER = "sheltuh.door-wipe-pending.v1";
 /** In the app's own sandbox (expo-sqlite's default directory), never shared storage. */
 const DATABASE = "door.db";
 
@@ -34,6 +36,6 @@ let store: DoorStore | undefined;
 
 /** The phone's Offline door store (one per app run). */
 export function deviceDoorStore(): DoorStore {
-  store ??= createDoorStore({ db: expoSqlDb(), keys: keychainItem(KEY_NAME), cipher: aesGcm });
+  store ??= createDoorStore({ db: expoSqlDb(), keys: keychainItem(KEY_NAME), wipeMarker: keychainItem(WIPE_MARKER), cipher: aesGcm });
   return store;
 }
