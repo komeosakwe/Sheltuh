@@ -60,3 +60,21 @@ supabase/.temp/
 
 # Local story-card previews (scripts/preview-story-cards.ts)
 /story-card-previews/
+
+# The native app (mobile/; docs: the native app plan). Expo's generated and local files, and native builds.
+/mobile/.expo/
+/mobile/dist/
+/mobile/dist-js/
+/mobile/ios/
+/mobile/android/
+/mobile/expo-env.d.ts
+/mobile/web-build/
+/mobile/.metro-health-check*
+# App signing and store credentials: keep them in EAS or a password manager, never here
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+/mobile/credentials.json
+# Google Play service-account keys (EAS Submit's serviceAccountKeyPath)
+*service-account*.json

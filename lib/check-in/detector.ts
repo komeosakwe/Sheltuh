@@ -9,13 +9,10 @@
  * of the library's default CDN: no third-party request at the door.
  */
 
-/** Where a decoded code sits in the frame, in the source's pixels. */
-export interface DetectedBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+import type { DetectedBox } from "./frame-dedupe";
+
+/** Where a decoded code sits in the frame, in the source's pixels (declared in frame-dedupe.ts, shared with the app). */
+export type { DetectedBox };
 
 export interface DetectedCode {
   rawValue: string;

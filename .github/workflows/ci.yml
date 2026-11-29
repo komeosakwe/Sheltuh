@@ -61,3 +61,34 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+
+  # The native app (mobile/: its own package and lockfile, no workspaces). No secrets: the bundle is built with
+  # placeholder public values, then scanned for anything that looks like a server-only key.
+  mobile:
+    name: Native app (types, lint, tests, export)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_PUBLIC_API_ORIGIN: https://sheltuh.com.au
+      EXPO_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npx expo install --check
+      - run: npx tsc --noEmit
+      - run: npx eslint .
+      - run: npx jest --ci
+      - run: npx expo export --platform ios --platform android --output-dir dist
+      # The same bundles as plain JavaScript, where a key's characters can be told apart (scripts/scan-bundle.mjs).
+      - run: npx expo export --platform ios --platform android --no-bytecode --output-dir dist-js
+      - run: node scripts/scan-bundle.mjs dist-js
+      - run: npx expo-doctor

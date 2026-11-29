@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The native app (mobile/) isn't styled with Tailwind: never scan it for class names. */
+@source not "../mobile";
 
 /*
  * Sheltüh design tokens: the redesign's rules (docs/design-system.md, "Sheltüh · Rules"), on a
