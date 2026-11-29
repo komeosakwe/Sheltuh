@@ -1,0 +1,65 @@
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { usePalette } from "~/theme/palette";
+import { brand, radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
+import { AppText } from "./AppText";
+
+interface Props {
+  label: string;
+  onPress: () => void;
+  /**
+   * `signal`: the screen's one primary action (orange, black label); `solid`: black (white in Dark and at the
+   * door); `outline`: the 1.5pt stroke.
+   */
+  variant?: "signal" | "solid" | "outline";
+  busy?: boolean;
+  /** Said while busy ("Signing in…"); the label otherwise. */
+  busyLabel?: string;
+  disabled?: boolean;
+  hint?: string;
+}
+
+/** A 48pt button, its label free to wrap at large text sizes. */
+export function Button({ label, onPress, variant = "solid", busy = false, busyLabel, disabled = false, hint }: Props) {
+  const palette = usePalette();
+  const fill =
+    variant === "signal" ? brand.signal : variant === "solid" ? palette.accent : "transparent";
+  const ink =
+    variant === "signal" ? brand.signalForeground : variant === "solid" ? palette.accentForeground : palette.foreground;
+  const inactive = disabled || busy;
+  const shown = busy && busyLabel ? busyLabel : label;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={shown}
+      accessibilityHint={hint}
+      accessibilityState={{ disabled: inactive, busy }}
+      disabled={inactive}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: disabled ? palette.surface : fill },
+        variant === "outline" && { borderWidth: strokeControl, borderColor: palette.foreground },
+        pressed && styles.pressed,
+      ]}
+    >
+      <View style={styles.inner}>
+        {busy ? <ActivityIndicator color={ink} /> : null}
+        <AppText variant="button" style={{ color: disabled ? palette.disabled : ink, textAlign: "center" }}>
+          {shown}
+        </AppText>
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  button: {
+    minHeight: TARGET_MIN,
+    borderRadius: radius.control,
+    paddingHorizontal: space(3),
+    paddingVertical: space(1.5),
+    justifyContent: "center",
+  },
+  inner: { flexDirection: "row", alignItems: "center", justifyContent: "center", columnGap: space(1) },
+  pressed: { opacity: 0.8 },
+});

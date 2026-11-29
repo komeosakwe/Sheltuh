@@ -1,0 +1,35 @@
+import { Pressable, StyleSheet } from "react-native";
+import { space, TARGET_MIN } from "~/theme/tokens";
+import { AppText, type TextStyleName } from "./AppText";
+
+interface Props {
+  label: string;
+  onPress: () => void;
+  /** "link" goes somewhere (another screen, a web page); "button" acts here. */
+  role?: "link" | "button";
+  hint?: string;
+  variant?: TextStyleName;
+}
+
+/** Underlined words in a 48pt target: never orange (orange text fails on white). */
+export function TextLink({ label, onPress, role = "link", hint, variant = "bodyS" }: Props) {
+  return (
+    <Pressable
+      accessibilityRole={role}
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      onPress={onPress}
+      style={({ pressed }) => [styles.target, pressed && styles.pressed]}
+    >
+      <AppText variant={variant} style={styles.underline}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  target: { minHeight: TARGET_MIN, justifyContent: "center", alignSelf: "flex-start", paddingVertical: space(0.5) },
+  pressed: { opacity: 0.7 },
+  underline: { textDecorationLine: "underline" },
+});
