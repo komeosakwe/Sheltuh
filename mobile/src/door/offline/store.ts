@@ -99,6 +99,16 @@ export interface DoorStore {
   /** Adds a row; null when the event already has DOOR_STORE_CAP rows nobody may drop. */
   add(account: string, eventId: string, row: { kind: EntryKind; state: EntryState; payload: EntryPayload }): Promise<DoorEntry | null>;
   /**
+   * Adds a row in one transaction with deleting `replaces` (an older answer for the same code), and says which
+   * rows made room under the cap (`evicted`). If anything fails, nothing changed: the older rows are still there.
+   */
+  insert(
+    account: string,
+    eventId: string,
+    row: { kind: EntryKind; state: EntryState; payload: EntryPayload },
+    replaces?: number[],
+  ): Promise<{ entry: DoorEntry | null; evicted: number[] }>;
+  /**
    * Saves a row's new state and payload, and gives back what was stored: a row already pruned, or settled over
    * 24 hours ago, never gets its code or request id back.
    */
@@ -283,6 +293,59 @@ export function createDoorStore({
 
   const STALE = () => now() - PRUNE_AFTER_MS;
 
+  /**
+   * After a sign-out's wipe, nothing more is written until the next claim: a write that was already waiting would
+   * otherwise make a new key and leave a row behind on a phone that's been signed out.
+   */
+  let closed = false;
+  function assertOpenForWrites(): void {
+    if (closed) throw new Error("The door's storage was wiped.");
+  }
+
+  async function insertRow(
+    account: string,
+    eventId: string,
+    { kind, state, payload }: { kind: EntryKind; state: EntryState; payload: EntryPayload },
+    replaces: number[],
+  ): Promise<{ entry: DoorEntry | null; evicted: number[] }> {
+    assertOpenForWrites();
+    await open();
+    // Sealed first: a key or cipher failure changes nothing.
+    const sealed = await seal(account, eventId, kind, payload);
+    await db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const id of replaces) await db.run("DELETE FROM door_entries WHERE id = ? AND account = ?", [id, account]);
+      const evicted: number[] = [];
+      const [{ n }] = await db.all<{ n: number }>("SELECT COUNT(*) AS n FROM door_entries WHERE account = ? AND event_id = ?", [account, eventId]);
+      if (n >= DOOR_STORE_CAP) {
+        const marks = DROPPABLE.map(() => "?").join(", ");
+        const oldest = await db.all<{ id: number }>(
+          `SELECT id FROM door_entries WHERE account = ? AND event_id = ? AND state IN (${marks}) ORDER BY id LIMIT ?`,
+          [account, eventId, ...DROPPABLE, n - DOOR_STORE_CAP + 1],
+        );
+        if (n - oldest.length >= DOOR_STORE_CAP) {
+          await db.exec("ROLLBACK");
+          return { entry: null, evicted: [] };
+        }
+        for (const { id } of oldest) {
+          await db.run("DELETE FROM door_entries WHERE id = ?", [id]);
+          evicted.push(id);
+        }
+      }
+      const createdAt = now();
+      const settledAt = state === "pending" ? null : createdAt;
+      const { lastInsertRowId } = await db.run(
+        "INSERT INTO door_entries (account, event_id, kind, state, created_at, settled_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [account, eventId, kind, state, createdAt, settledAt, sealed],
+      );
+      await db.exec("COMMIT");
+      return { entry: { id: lastInsertRowId, eventId, kind, state, createdAt, settledAt, payload }, evicted };
+    } catch (error) {
+      await db.exec("ROLLBACK").catch(() => undefined);
+      throw error;
+    }
+  }
+
   const COLUMNS = "id, event_id, kind, state, created_at, settled_at, payload";
 
   return {
@@ -292,6 +355,7 @@ export function createDoorStore({
       serial(async () => {
         // A wipe that didn't finish comes first, whoever signs in.
         if (await wipeMarker.get()) await wipeAll();
+        closed = false;
         await open();
         const [owner] = await db.all<{ value: string }>("SELECT value FROM door_meta WHERE name = ?", [OWNER]);
         if (owner?.value === account) return;
@@ -308,36 +372,13 @@ export function createDoorStore({
         return readAll(account, rows);
       }),
 
-    add: (account, eventId, { kind, state, payload }) =>
-      serial(async () => {
-        await open();
-        const [{ n }] = await db.all<{ n: number }>("SELECT COUNT(*) AS n FROM door_entries WHERE account = ? AND event_id = ?", [account, eventId]);
-        if (n >= DOOR_STORE_CAP) {
-          const marks = DROPPABLE.map(() => "?").join(", ");
-          await db.run(
-            `DELETE FROM door_entries WHERE id IN (
-               SELECT id FROM door_entries WHERE account = ? AND event_id = ? AND state IN (${marks}) ORDER BY id LIMIT ?
-             )`,
-            [account, eventId, ...DROPPABLE, n - DOOR_STORE_CAP + 1],
-          );
-          const [{ n: left }] = await db.all<{ n: number }>("SELECT COUNT(*) AS n FROM door_entries WHERE account = ? AND event_id = ?", [
-            account,
-            eventId,
-          ]);
-          if (left >= DOOR_STORE_CAP) return null;
-        }
-        const createdAt = now();
-        const settledAt = state === "pending" ? null : createdAt;
-        const sealed = await seal(account, eventId, kind, payload);
-        const { lastInsertRowId } = await db.run(
-          "INSERT INTO door_entries (account, event_id, kind, state, created_at, settled_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?)",
-          [account, eventId, kind, state, createdAt, settledAt, sealed],
-        );
-        return { id: lastInsertRowId, eventId, kind, state, createdAt, settledAt, payload };
-      }),
+    add: (account, eventId, row) => serial(async () => (await insertRow(account, eventId, row, [])).entry),
+
+    insert: (account, eventId, row, replaces = []) => serial(() => insertRow(account, eventId, row, replaces)),
 
     update: (account, entry) =>
       serial(async () => {
+        assertOpenForWrites();
         await open();
         const [row] = await db.all<{ pruned: number }>("SELECT pruned FROM door_entries WHERE id = ? AND account = ?", [entry.id, account]);
         const cut = row?.pruned === 1 || (entry.settledAt !== null && entry.settledAt <= STALE());
@@ -412,6 +453,7 @@ export function createDoorStore({
 
     setCached: (account, name, value) =>
       serial(async () => {
+        assertOpenForWrites();
         await open();
         const sealed = FORMAT + (await cipher.seal(encoder.encode(value), await keyForWriting(), cacheData(account, name)));
         await db.run("INSERT OR REPLACE INTO door_cache (account, name, saved_at, payload) VALUES (?, ?, ?, ?)", [account, name, now(), sealed]);
@@ -447,11 +489,16 @@ export function createDoorStore({
 
     setSetting: (name, value) =>
       serial(async () => {
+        assertOpenForWrites();
         await open();
         await db.run("INSERT OR REPLACE INTO door_meta (name, value) VALUES (?, ?)", [SETTING + name, value]);
       }),
 
-    wipe: () => serial(wipeAll),
+    wipe: () =>
+      serial(async () => {
+        closed = true;
+        await wipeAll();
+      }),
   };
 }
 

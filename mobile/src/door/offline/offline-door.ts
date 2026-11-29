@@ -139,7 +139,14 @@ export class OfflineDoor {
   openEvent(eventId: string): Promise<EventDoorLog> {
     let log = this.logs.get(eventId);
     if (!log) {
-      log = EventDoorLog.open(this.options.store, this.options.account, eventId, () => this.snapshot.status === "ready" && this.snapshot.enabled);
+      log = EventDoorLog.open(
+        this.options.store,
+        this.options.account,
+        eventId,
+        () => this.snapshot.status === "ready" && this.snapshot.enabled,
+        // A review marked: the picker's badges are counted again (a failure only leaves them a moment stale).
+        () => void this.refreshCounts().catch(() => undefined),
+      );
       log.then(
         (opened) => this.opened.set(eventId, opened),
         () => this.logs.delete(eventId),
@@ -158,9 +165,11 @@ export class OfflineDoor {
       enqueue: async (scan, decidedAt) => {
         if (this.disposed) throw new Error("The door has closed.");
         if (!(await log.enqueue(scan, decidedAt))) return false;
+        // Saved: it's a let-in now, whatever follows. The sync starts, and the counts are read on their own (a
+        // failure there must never report the stored let-in as unsaved).
         if (this.disposed) return true;
-        await this.refreshCounts();
         this.sync.kick();
+        void this.refreshCounts().catch(() => undefined);
         return true;
       },
     };

@@ -63,6 +63,56 @@ describe("the guard and the queue (one event, one account)", () => {
     expect((await store.entries("acct-1", "evt-1")).length).toBe(2);
   });
 
+  it("a newer answer that can't be saved leaves the older one refusing the code (CodeRabbit 4730300192)", async () => {
+    const { log, store } = await openLog();
+    await log.recordAnswer(scan("7KQM-2HXD"), admitted, 1000);
+    const failing = await EventDoorLog.open(
+      { ...store, insert: () => Promise.reject(new Error("disk full")) },
+      "acct-1",
+      "evt-1",
+      () => on,
+    );
+    await expect(failing.recordAnswer(scan("7KQM-2HXD"), { outcome: "already_checked_in", ticket: TICKET }, 2000)).rejects.toThrow();
+    expect(failing.sighting("7KQM-2HXD")).toEqual({ how: "admitted", at: 1000, pending: false });
+    expect((await store.entries("acct-1", "evt-1")).map((e) => e.kind)).toEqual(["admitted"]);
+  });
+
+  it("the replacement is one transaction: a failure part-way changes nothing on disk", async () => {
+    const { log, store, db } = await openLog();
+    await log.recordAnswer(scan("7KQM-2HXD"), admitted, 1000);
+    // Inserting fails after the old row's delete ran: the transaction rolls it back.
+    db.raw.exec("CREATE TRIGGER no_more BEFORE INSERT ON door_entries BEGIN SELECT RAISE(ABORT, 'full'); END;");
+    await expect(log.recordAnswer(scan("7KQM-2HXD"), { outcome: "invalid" }, 2000)).rejects.toThrow();
+    expect((await store.entries("acct-1", "evt-1")).map((e) => [e.kind, e.payload.at])).toEqual([["admitted", 1000]]);
+    expect(log.sighting("7KQM-2HXD")).toMatchObject({ how: "admitted" });
+  });
+
+  it("rows evicted under the cap leave the open guard too", async () => {
+    const { log, db, store } = await openLog();
+    await log.recordAnswer(scan("7KQM-2HXD"), admitted, 1000);
+    const sealed = (db.raw.prepare("SELECT payload FROM door_entries").get() as { payload: string }).payload;
+    const insert = db.raw.prepare("INSERT INTO door_entries (account, event_id, kind, state, created_at, payload) VALUES ('acct-1', 'evt-1', 'queued', 'pending', 0, ?)");
+    for (let i = 1; i < 2000; i += 1) insert.run(sealed);
+    expect(await log.enqueue(scan("ABCD-EFGH", 2), 2)).toBe(true);
+    // The oldest settled row (the admitted answer) made room: the guard no longer refuses its code.
+    expect(log.sighting("7KQM-2HXD")).toBeNull();
+    expect((await store.entries("acct-1", "evt-1")).some((e) => e.kind === "admitted")).toBe(false);
+  });
+
+  it("after a sign-out's wipe, a write that was waiting leaves nothing behind (no new key, no row)", async () => {
+    const { log, store, keys, db } = await openLog();
+    const writing = log.recordAnswer(scan("7KQM-2HXD"), admitted, 1000);
+    const wiping = store.wipe();
+    await writing.catch(() => undefined);
+    await wiping;
+    await expect(log.recordAnswer(scan("ABCD-EFGH"), admitted, 2000)).rejects.toThrow();
+    expect(keys.value).toBeNull();
+    expect((db.raw.prepare("SELECT COUNT(*) AS n FROM door_entries").get() as { n: number }).n).toBe(0);
+    // The next claim opens it again.
+    await store.claim("acct-1");
+    await expect(store.add("acct-1", "evt-1", { kind: "refused", state: "done", payload: { code: "WXYZ-2345", last4: "2345", requestId: null, at: 1 } })).resolves.not.toBeNull();
+  });
+
   it("survives an app restart: the guard is rebuilt from the store", async () => {
     const { log, nextRun } = await openLog();
     await log.enqueue(scan("7KQM-2HXD"), 1234);
@@ -602,6 +652,8 @@ describe("the Offline door for an account", () => {
     expect(hooks.enabled()).toBe(true);
     door.noteLive(true);
     await hooks.enqueue(scan("7KQM-2HXD"), NOW.getTime());
+    // The count is read on its own, just after.
+    await advance();
     expect(door.getSnapshot().pending).toBe(1);
     await advance(5000);
     expect(send).not.toHaveBeenCalled();
@@ -652,6 +704,41 @@ describe("the Offline door for an account", () => {
     expect(await t.store.pendingCount("acct-1")).toBe(0);
     expect(t.keys.value).toBeNull();
     expect(door.getSnapshot()).toMatchObject({ enabled: false, pending: 0, sync: { kind: "stopped" } });
+    door.dispose();
+  });
+
+  it("a saved let-in is a let-in, even if reading the counts then fails (CodeRabbit 4730300191)", async () => {
+    const t = testStore();
+    const send = jest.fn<Promise<CheckInResult>, [string, DoorScan, AbortSignal]>().mockResolvedValue(admitted);
+    let countsFail = false;
+    const store: DoorStore = {
+      ...t.store,
+      pendingCount: (account) => (countsFail ? Promise.reject(new Error("locked")) : t.store.pendingCount(account)),
+    };
+    const door = new OfflineDoor({ store, account: "acct-1", send, signedInAccount: () => "acct-1" });
+    await door.init();
+    await door.setEnabled(true);
+    const hooks = door.hooksFor(await door.openEvent(EVENT_ID));
+    countsFail = true;
+    await expect(hooks.enqueue(scan("7KQM-2HXD"), NOW.getTime())).resolves.toBe(true);
+    // And the sync went on to replay it.
+    await advance(LIVE_QUIET_MS);
+    expect(send).toHaveBeenCalledTimes(1);
+    door.dispose();
+  });
+
+  it("marking a review done updates the picker's badge count", async () => {
+    const t = testStore();
+    const door = new OfflineDoor({ store: t.store, account: "acct-1", send: jest.fn(), signedInAccount: () => "acct-1" });
+    await t.store.claim("acct-1");
+    const added = await t.store.add("acct-1", EVENT_ID, { kind: "queued", state: "pending", payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: scan("x", 1).requestId, at: 1 } });
+    if (added) await t.store.update("acct-1", { ...added, state: "review", settledAt: NOW.getTime() });
+    await door.init();
+    expect(door.getSnapshot().reviews).toEqual({ [EVENT_ID]: 1 });
+    const log = await door.openEvent(EVENT_ID);
+    await log.markReviewed(added?.id ?? -1);
+    await advance();
+    expect(door.getSnapshot().reviews).toEqual({});
     door.dispose();
   });
 

@@ -28,13 +28,21 @@ export class EventDoorLog implements OfflineDoorHooks {
     readonly eventId: string,
     private readonly switchedOn: () => boolean,
     entries: DoorEntry[],
+    /** The account's counts may have changed (a review marked): the picker's badges are read again. */
+    private readonly onCountsChanged: () => void = () => undefined,
   ) {
     for (const entry of entries) this.rows.set(entry.id, entry);
     this.guard = new DoorGuard(entries);
   }
 
-  static async open(store: DoorStore, account: string, eventId: string, switchedOn: () => boolean): Promise<EventDoorLog> {
-    return new EventDoorLog(store, account, eventId, switchedOn, await store.entries(account, eventId));
+  static async open(
+    store: DoorStore,
+    account: string,
+    eventId: string,
+    switchedOn: () => boolean,
+    onCountsChanged?: () => void,
+  ): Promise<EventDoorLog> {
+    return new EventDoorLog(store, account, eventId, switchedOn, await store.entries(account, eventId), onCountsChanged);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -61,12 +69,14 @@ export class EventDoorLog implements OfflineDoorHooks {
 
   /** False when the event already holds 2,000 rows nobody may drop (nothing is stored then). */
   async enqueue(scan: DoorScan, decidedAt: number): Promise<boolean> {
-    const entry = await this.store.add(this.account, this.eventId, {
+    const { entry, evicted } = await this.store.insert(this.account, this.eventId, {
       kind: "queued",
       state: "pending",
       payload: { code: scan.code, last4: last4Of(scan.code), requestId: scan.requestId, at: decidedAt },
     });
     if (!entry) return false;
+    // Rows that made room under the cap leave the guard too.
+    for (const id of evicted) this.drop(id);
     this.put(entry);
     return true;
   }
@@ -74,13 +84,13 @@ export class EventDoorLog implements OfflineDoorHooks {
   async recordAnswer(scan: DoorScan, result: CheckInResult, at: number): Promise<void> {
     if (!this.switchedOn() || !isKnownOutcome(result)) return;
     const kind = result.outcome === "admitted" ? "admitted" : "refused";
-    // One answer per code is enough for the guard: the newest replaces older ones (never a let-in's own row).
-    for (const old of this.guard.rowsFor(scan.code)) {
-      if (old.kind === "queued") continue;
-      await this.store.remove(old.id);
-      this.drop(old.id);
-    }
-    const entry = await this.store.add(this.account, this.eventId, {
+    // One answer per code is enough for the guard: the newest replaces older ones (never a let-in's own row), in one
+    // transaction, so a failed save leaves the older answer in place (and the guard still refusing the code).
+    const replaces = this.guard
+      .rowsFor(scan.code)
+      .filter((old) => old.kind !== "queued")
+      .map((old) => old.id);
+    const { entry, evicted } = await this.store.insert(this.account, this.eventId, {
       kind,
       state: "done",
       payload: {
@@ -93,8 +103,10 @@ export class EventDoorLog implements OfflineDoorHooks {
         ...(result.checkInId && (result.outcome === "admitted" || result.outcome === "already_checked_in") ? { checkInId: result.checkInId } : {}),
         ...(result.ticket ? { ticketTypeName: result.ticket.ticketTypeName } : {}),
       },
-    });
-    if (entry) this.put(entry);
+    }, replaces);
+    if (!entry) return;
+    for (const id of [...replaces, ...evicted]) this.drop(id);
+    this.put(entry);
   }
 
   async forgetAdmission(checkInId: string): Promise<void> {
@@ -136,6 +148,7 @@ export class EventDoorLog implements OfflineDoorHooks {
     if (!entry || (entry.state !== "review" && entry.state !== "failed")) return;
     // What was stored: a row past its 24 hours keeps only the last 4 (never its code back).
     this.put(await this.store.update(this.account, { ...entry, state: "reviewed" }));
+    this.onCountsChanged();
   }
 
   private put(entry: DoorEntry): void {
