@@ -299,6 +299,40 @@ describe("AuthProvider", () => {
       expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
     });
 
+    it("never lets a reset's cleanup, still running when the screen closed, wipe a sign-in that started after it", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.auth.updateUser.mockImplementationOnce(async () => ({ data: {}, error: new AuthApiError("Password is too weak", 422, "weak_password") }));
+      await act(() => expect(auth.confirmPasswordReset("door@example.com", "123456", "weak")).rejects.toThrow());
+      let finishSignOut: () => void = () => undefined;
+      fake.auth.signOut.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSignOut = () => {
+              fake.stored.delete(SESSION_KEY);
+              fake.emit("SIGNED_OUT", null);
+              resolve({ error: null });
+            };
+          }),
+      );
+      // The screen closes (ending the reset, not waited for), and a sign-in starts while that's still out.
+      let ending: Promise<void> = Promise.resolve();
+      let signingIn: Promise<void> = Promise.resolve();
+      await act(async () => {
+        ending = auth.endPasswordReset();
+        signingIn = auth.signIn("door@example.com", "Secret123");
+      });
+      expect(fake.auth.signInWithPassword).not.toHaveBeenCalled();
+      await act(async () => {
+        finishSignOut();
+        await ending;
+        await signingIn;
+      });
+      expect(fake.wipe).not.toHaveBeenCalled();
+      await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
     it("ends the code's session at once after any other failure", async () => {
       const fake = fakeBackend();
       await mount(fake);
