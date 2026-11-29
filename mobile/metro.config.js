@@ -1,4 +1,4 @@
-// Metro for the app, plus the web repo's lib/ (docs/mobile-app.md, "Shared code"): only the files listed in
+// Metro for the app, plus the web repo's lib/ (mobile/README.md, "Layout"): only the files listed in
 // shared-modules.json are imported, and only through src/shared/index.ts (`@/…` resolves to `../…` through
 // tsconfig.json's paths, which Expo's Metro reads).
 const path = require("node:path");
