@@ -21,6 +21,8 @@ export class EventDoorLog implements OfflineDoorHooks {
   private readonly rows = new Map<number, DoorEntry>();
   private readonly listeners = new Set<() => void>();
   private version = 0;
+  /** The answer being saved: the next waits for it, so it sees (and replaces) that one's row. */
+  private answers: Promise<unknown> = Promise.resolve();
 
   private constructor(
     private readonly store: DoorStore,
@@ -81,8 +83,16 @@ export class EventDoorLog implements OfflineDoorHooks {
     return true;
   }
 
-  async recordAnswer(scan: DoorScan, result: CheckInResult, at: number): Promise<void> {
-    if (!this.switchedOn() || !isKnownOutcome(result)) return;
+  recordAnswer(scan: DoorScan, result: CheckInResult, at: number): Promise<void> {
+    if (!this.switchedOn() || !isKnownOutcome(result)) return Promise.resolve();
+    // One at a time, in the order answered: two saved at once would both miss the other's row, leaving two answers.
+    const saving = this.answers.then(() => this.saveAnswer(scan, result, at));
+    // The next answer is saved whatever this one did; this one's failure is its own caller's.
+    this.answers = saving.catch(() => undefined);
+    return saving;
+  }
+
+  private async saveAnswer(scan: DoorScan, result: CheckInResult, at: number): Promise<void> {
     const kind = result.outcome === "admitted" ? "admitted" : "refused";
     // One answer per code is enough for the guard: the newest replaces older ones (never a let-in's own row), in one
     // transaction, so a failed save leaves the older answer in place (and the guard still refusing the code).

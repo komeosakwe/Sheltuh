@@ -4,12 +4,16 @@ import { AccessibilityInfo, Alert, AppState, type AlertButton } from "react-nati
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import { appEnv, parseApiOrigin } from "~/config/env";
-import EventDoorScreen from "~/app/door/[eventId]/index";
+import EventDoorScreen, { notForgotten } from "~/app/door/[eventId]/index";
 import DoorPickerScreen from "~/app/door/index";
 import ReviewScreen from "~/app/door/[eventId]/review";
 import { AuthContext, SignOutFailedError, type AuthContextValue, type SignOutOptions } from "~/auth/AuthProvider";
-import { OfflineDoorProvider } from "~/door/offline/OfflineDoorProvider";
+import { useCachedDoorEvents } from "~/door/cached-door-events";
+import { OfflineDoor } from "~/door/offline/offline-door";
+import { OfflineDoorProvider, type useOfflineDoor } from "~/door/offline/OfflineDoorProvider";
 import { useEventLog } from "~/door/offline/useEventLog";
+import type { DoorEvent } from "~/door/picker";
+import type { DoorEventsState } from "~/door/useDoorEvents";
 import type { DoorStore } from "~/door/offline/store";
 import { LIVE_QUIET_MS } from "~/door/offline/sync";
 import type { CheckInInput } from "~/shared";
@@ -76,6 +80,18 @@ jest.mock("expo-router", () => ({
 }));
 let mockApi: ApiClient;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+// Unset: the provider's own door. Set: what the screens see instead (say, the account's door not made yet).
+let mockOfflineDoor: ReturnType<typeof useOfflineDoor> | undefined;
+jest.mock("~/door/offline/OfflineDoorProvider", () => {
+  const actual = jest.requireActual<typeof import("~/door/offline/OfflineDoorProvider")>("~/door/offline/OfflineDoorProvider");
+  return {
+    ...actual,
+    useOfflineDoor: () => {
+      const provided = actual.useOfflineDoor();
+      return mockOfflineDoor === undefined ? provided : mockOfflineDoor;
+    },
+  };
+});
 
 const scanPath = `/organisers/me/events/${EVENT_ID}/check-ins`;
 let scans: jest.Mock<Promise<unknown>, [CheckInInput]>;
@@ -146,6 +162,7 @@ beforeEach(() => {
   pickerLoads = jest.fn(async () => ({ items: [], counts: {} }));
   undos = jest.fn(async () => ({ outcome: "undone", checkInId: "66666666-6666-4666-8666-666666666666", ticket: { ticketTypeName: "General admission", codeLast4: "2HXD" } }));
   mockApi = fakeApi();
+  mockOfflineDoor = undefined;
   jest.mocked(notificationAsync).mockClear();
 });
 afterEach(() => {
@@ -559,6 +576,52 @@ describe("Needs review on the picker (CodeRabbit 4730300187)", () => {
     expect(saved && JSON.parse(saved.value)).toMatchObject([{ eventId: EVENT_ID, title: "Night Market" }]);
   });
 
+  it("an event under review that leaves the live list keeps its name in the next save (cached-door-events.ts:92)", async () => {
+    const t = testStore();
+    await refusedLetIn(t.store, EVENT_ID);
+    const event: DoorEvent = {
+      eventId: EVENT_ID,
+      title: "Night Market",
+      startsAt: "2026-10-17T08:00:00.000Z",
+      endsAt: "2026-10-17T12:00:00.000Z",
+      timeZone: "Australia/Melbourne",
+      venueName: "Queen Vic",
+      suburb: "Melbourne",
+      runBy: "organiser",
+    };
+    let names: string[] = [];
+    function Probe({ state }: { state: DoorEventsState }) {
+      const { saved } = useCachedDoorEvents(state);
+      names = saved?.events.map((e) => e.title) ?? [];
+      return null;
+    }
+    const ready = (events: DoorEvent[]): DoorEventsState => ({ status: "ready", events, refreshing: false, more: null, loadingMore: false, moreError: null });
+    const writes = jest.fn(t.store.setCached);
+    const store: DoorStore = { ...t.store, setCached: writes };
+    const tree = (state: DoorEventsState) => (
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <AuthContext.Provider value={authValue()}>
+          <OfflineDoorProvider store={store}>
+            <Probe state={state} />
+          </OfflineDoorProvider>
+        </AuthContext.Provider>
+      </SafeAreaProvider>
+    );
+    // Nothing saved on the phone yet: the event is in the first load, then closes and leaves the next one.
+    const view = await render(tree(ready([event])));
+    await advance();
+    expect(names).toEqual(["Night Market"]);
+    await view.rerender(tree(ready([])));
+    await advance();
+    const saved = await t.store.getCached("acct-1", "door-events");
+    expect(saved && JSON.parse(saved.value)).toMatchObject([{ eventId: EVENT_ID, title: "Night Market" }]);
+    expect(names).toEqual(["Night Market"]);
+    // It settles: catching up in memory doesn't save again and again.
+    const count = writes.mock.calls.length;
+    await advance(1000);
+    expect(writes.mock.calls.length).toBe(count);
+  });
+
   it("the review screen works for a closed event, straight from the picker", async () => {
     const t = testStore();
     await refusedLetIn(t.store, EVENT_ID);
@@ -592,11 +655,57 @@ describe("CodeRabbit minors on the door", () => {
     expect(await t.store.entries("acct-1", EVENT_ID)).toEqual([]);
   });
 
-  it("Sign out waits for the account's door, so its warning and wipe see the stored let-ins (sign-out.ts:39)", async () => {
+  it("an undo whose offline record can't be cleared is still undone, and says this phone may still refuse it offline ([eventId]/index.tsx:161)", async () => {
     const t = testStore();
-    // Signed in, but no door yet (the door's screens haven't made it): no Sign out to tap.
-    await renderDoor(t.store, <DoorPickerScreen />, authValue({ state: { status: "loading" } }));
+    await t.store.claim("acct-1");
+    await t.store.setSetting("offline-door", "on");
+    await t.store.add("acct-1", EVENT_ID, {
+      kind: "admitted",
+      state: "done",
+      payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: null, at: 1, checkInId: ADMISSION },
+    });
+    summaries.mockResolvedValue(summary({ recent: [logEntry({ checkInId: ADMISSION })] }));
+    const stuck: DoorStore = { ...t.store, remove: () => Promise.reject(new Error("locked")) };
+    await renderDoor(stuck);
+    await fireEvent.press(screen.getByRole("button", { name: /^Undo check-in, General admission/ }));
+    await fireEvent.press(screen.getByRole("button", { name: "Scanned by mistake" }));
+    const undo = screen.getAllByRole("button", { name: "Undo check-in" });
+    await fireEvent.press(undo[undo.length - 1]);
+    await advance();
+    // The undo stands: the sheet closed and it was said.
+    expect(undos).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("header", { name: "Undo this check-in?" })).toBeNull();
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Check-in undone. General admission, code ends 2HXD.", { queue: true });
+    // And what the phone couldn't do, shown and said.
+    const words = notForgotten("2HXD");
+    expect(words).toBe("Undone on Sheltüh, but this phone couldn’t clear its record of code ends 2HXD. Offline, it may still refuse it.");
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(words, { queue: true });
+    expect(await t.store.entries("acct-1", EVENT_ID)).toHaveLength(1);
+  });
+
+  it("Sign out waits for the signed-in account's door, so its warning and wipe see the stored let-ins (sign-out.ts:41)", async () => {
+    const t = testStore();
+    const offlineDoor = new OfflineDoor({ store: t.store, account: "acct-1", send: jest.fn(), signedInAccount: () => "acct-1" });
+    const tree = () => (
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <AuthContext.Provider value={authValue()}>
+          <DoorPickerScreen />
+        </AuthContext.Provider>
+      </SafeAreaProvider>
+    );
+    // Signed in, inside the door's screens, but the account's door not made yet: no Sign out to tap.
+    mockOfflineDoor = { door: null, snapshot: offlineDoor.getSnapshot() };
+    const view = await render(tree());
+    await advance();
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    // The door is there: Sign out is.
+    await offlineDoor.init();
+    mockOfflineDoor = { door: offlineDoor, snapshot: offlineDoor.getSnapshot() };
+    await view.rerender(tree());
+    await advance();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    offlineDoor.dispose();
   });
 
   it("a new account's door never gets the last account's log (useEventLog.ts:39)", async () => {
@@ -630,8 +739,10 @@ describe("CodeRabbit minors on the door", () => {
     account = "acct-2";
     await view.rerender(tree("acct-2"));
     await advance();
-    // Every log seen for the new account is its own (another account signing in wiped the store).
-    expect(seen.filter((s) => s.account === "acct-2").every((s) => s.sighting === null)).toBe(true);
+    // The new account's log did open, and every one seen for it is its own (another account signing in wiped the store).
+    const forNew = seen.filter((s) => s.account === "acct-2");
+    expect(forNew.length).toBeGreaterThan(0);
+    expect(forNew.every((s) => s.sighting === null)).toBe(true);
   });
 });
 

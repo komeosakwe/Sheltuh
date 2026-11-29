@@ -71,6 +71,8 @@ export class OfflineDoor {
   private liveInFlight = 0;
   private lastLiveAt = -Infinity;
   private disposed = false;
+  /** The last count read failed: the next wake reads again (until then the badges may be stale). */
+  private countsStale = false;
   private pruneTimer: ReturnType<typeof setInterval> | undefined;
   private readonly now: () => number;
 
@@ -156,8 +158,8 @@ export class OfflineDoor {
         this.options.account,
         eventId,
         () => this.snapshot.status === "ready" && this.snapshot.enabled,
-        // A review marked: the picker's badges are counted again (a failure only leaves them a moment stale).
-        () => void this.refreshCounts().catch(() => undefined),
+        // A review marked: the picker's badges are counted again (a failure leaves them stale until the next wake).
+        () => this.recount(),
       );
       log.then(
         (opened) => this.opened.set(eventId, opened),
@@ -181,7 +183,7 @@ export class OfflineDoor {
         // failure there must never report the stored let-in as unsaved).
         if (this.disposed) return true;
         this.sync.kick();
-        void this.refreshCounts().catch(() => undefined);
+        this.recount();
         return true;
       },
     };
@@ -199,9 +201,13 @@ export class OfflineDoor {
     this.sync.waitUntil(this.now() + retryAfterMs);
   }
 
-  /** Back online, or the app came to the front: sync (and prune). A 401 pause is tried once more. */
+  /**
+   * Back online, or the app came to the front: sync and prune, and read the counts again if the last read failed. A
+   * 401 pause is tried once more.
+   */
   wake(): void {
     if (this.disposed || this.snapshot.status !== "ready") return;
+    if (this.countsStale) this.recount();
     void this.prune();
     this.sync.resume();
     this.sync.kick();
@@ -266,10 +272,22 @@ export class OfflineDoor {
     if (!this.disposed) this.patch({ pending, ...reviewsOf(reviewEvents) });
   }
 
+  /** The counts read again in the background; a failure is remembered so the next wake retries it. */
+  private recount(): void {
+    void this.refreshCounts().then(
+      () => {
+        this.countsStale = false;
+      },
+      () => {
+        this.countsStale = true;
+      },
+    );
+  }
+
   private onSettled(entry: DoorEntry): void {
     this.opened.get(entry.eventId)?.settled(entry);
     // Only the counts on screen: the rows themselves are stored already.
-    void this.refreshCounts().catch(() => undefined);
+    this.recount();
   }
 
   private patch(next: Partial<OfflineDoorSnapshot>): void {

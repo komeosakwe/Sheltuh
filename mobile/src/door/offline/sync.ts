@@ -343,6 +343,8 @@ export class SyncRunner {
           this.setStatus({ kind: "signed-out" });
           return;
         case "wait":
+          // Retry-After: 0, or a date already past: nothing to wait for, so on at the replay pace (checked at the top).
+          if (step.ms <= 0) continue;
           this.waitUntil(this.now() + step.ms);
           return;
         case "backoff":

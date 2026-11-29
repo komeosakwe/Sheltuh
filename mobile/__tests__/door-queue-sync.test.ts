@@ -63,6 +63,29 @@ describe("the guard and the queue (one event, one account)", () => {
     expect((await store.entries("acct-1", "evt-1")).length).toBe(2);
   });
 
+  it("two answers for one code saved at once still leave one row, the newer (queue.ts:89)", async () => {
+    const { log, store } = await openLog();
+    const first = log.recordAnswer(scan("7KQM-2HXD"), { outcome: "invalid" }, 1000);
+    const second = log.recordAnswer(scan("7KQM-2HXD"), { ...admitted, checkInId: "c9" }, 1100);
+    await Promise.all([first, second]);
+    expect((await store.entries("acct-1", "evt-1")).map((e) => [e.kind, e.payload.at])).toEqual([["admitted", 1100]]);
+    // So an undo of the newer leaves nothing refusing the code.
+    await log.forgetAdmission("c9");
+    expect(log.sighting("7KQM-2HXD")).toBeNull();
+  });
+
+  it("an answer that fails to save doesn't stop the next one", async () => {
+    const { store } = await openLog();
+    const insert = jest.fn(store.insert).mockRejectedValueOnce(new Error("busy"));
+    const flaky = await EventDoorLog.open({ ...store, insert }, "acct-1", "evt-1", () => on);
+    const first = flaky.recordAnswer(scan("7KQM-2HXD"), { outcome: "invalid" }, 1000);
+    const second = flaky.recordAnswer(scan("7KQM-2HXD"), admitted, 1100);
+    await expect(first).rejects.toThrow("busy");
+    await second;
+    expect(flaky.sighting("7KQM-2HXD")).toEqual({ how: "admitted", at: 1100, pending: false });
+    expect((await store.entries("acct-1", "evt-1")).map((e) => e.kind)).toEqual(["admitted"]);
+  });
+
   it("a newer answer that can't be saved leaves the older one refusing the code (CodeRabbit 4730300192)", async () => {
     const { log, store } = await openLog();
     await log.recordAnswer(scan("7KQM-2HXD"), admitted, 1000);
@@ -350,6 +373,26 @@ describe("the sync", () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[1][1]).toEqual(send.mock.calls[0][1]);
     expect(await states(store)).toEqual([["7KQM-2HXD", "synced"]]);
+  });
+
+  it("429 with Retry-After: 0 (or a past date) goes on at the replay pace, never stalling until a kick (sync.ts:346)", async () => {
+    const { runner, store } = await setup([["evt-1", "7KQM-2HXD"]]);
+    send
+      .mockRejectedValueOnce(new ApiError(429, "x", undefined, undefined, 0))
+      .mockRejectedValueOnce(new ApiError(429, "x", undefined, undefined, 0))
+      .mockResolvedValue(admitted);
+    runner.kick();
+    await advance();
+    expect(send).toHaveBeenCalledTimes(1);
+    // Still one a second: no hot loop.
+    await advance(REPLAY_GAP_MS - 1);
+    expect(send).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    await advance(REPLAY_GAP_MS);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(await states(store)).toEqual([["7KQM-2HXD", "synced"]]);
+    expect(runner.getStatus()).toEqual({ kind: "idle" });
   });
 
   it("no answer or a 5xx: backs off, longer each time; back online (a kick) tries at once", async () => {
@@ -737,6 +780,31 @@ describe("the Offline door for an account", () => {
     expect(door.getSnapshot().reviews).toEqual({ [EVENT_ID]: 1 });
     const log = await door.openEvent(EVENT_ID);
     await log.markReviewed(added?.id ?? -1);
+    await advance();
+    expect(door.getSnapshot().reviews).toEqual({});
+    door.dispose();
+  });
+
+  it("a review marked while the counts can't be read stays marked, and the next wake reads them again (offline-door.ts:160)", async () => {
+    const t = testStore();
+    let countsFail = false;
+    const store: DoorStore = {
+      ...t.store,
+      reviewEvents: (account) => (countsFail ? Promise.reject(new Error("locked")) : t.store.reviewEvents(account)),
+    };
+    const door = new OfflineDoor({ store, account: "acct-1", send: jest.fn(), signedInAccount: () => "acct-1" });
+    await t.store.claim("acct-1");
+    const added = await t.store.add("acct-1", EVENT_ID, { kind: "queued", state: "pending", payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: scan("x", 1).requestId, at: 1 } });
+    if (added) await t.store.update("acct-1", { ...added, state: "review", settledAt: NOW.getTime() });
+    await door.init();
+    const log = await door.openEvent(EVENT_ID);
+    countsFail = true;
+    await log.markReviewed(added?.id ?? -1);
+    await advance();
+    expect(log.needsReview()).toEqual([]);
+    expect(door.getSnapshot().reviews).toEqual({ [EVENT_ID]: 1 });
+    countsFail = false;
+    door.wake();
     await advance();
     expect(door.getSnapshot().reviews).toEqual({});
     door.dispose();

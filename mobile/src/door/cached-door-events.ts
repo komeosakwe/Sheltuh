@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isUuid } from "~/api/ids";
-import { EVENT_LIST_CACHE } from "./offline/offline-door";
+import { EVENT_LIST_CACHE, type OfflineDoor } from "./offline/offline-door";
 import { useOfflineDoor } from "./offline/OfflineDoorProvider";
 import type { DoorEvent } from "./picker";
 import type { DoorEventsState } from "./useDoorEvents";
@@ -64,6 +64,8 @@ export function useCachedDoorEvents(state: DoorEventsState): { offline: CachedDo
   const reviews = offlineDoor?.snapshot.reviews;
   const [saved, setSaved] = useState<CachedDoorEvents | null>(null);
   const [read, setRead] = useState(false);
+  // The door and load whose list was last saved, and that list: the in-memory copy catching up doesn't save it again.
+  const lastSaved = useRef<{ door: OfflineDoor; events: DoorEvent[]; json: string } | null>(null);
   const failed = state.status === "error";
   useEffect(() => {
     if (!door) return;
@@ -88,8 +90,24 @@ export function useCachedDoorEvents(state: DoorEventsState): { offline: CachedDo
     // After the saved list has been read, so events under review aren't dropped from it.
     if (!door || !events || !read) return;
     const list = listToSave(events, saved?.events ?? null, reviews ?? {});
+    const json = JSON.stringify(list);
+    const last = lastSaved.current;
+    if (last && last.door === door && last.events === events && last.json === json) return;
+    let live = true;
     // Best effort: without it the picker just can't show a list offline.
-    void door.saveCached(EVENT_LIST_CACHE, JSON.stringify(list)).catch(() => undefined);
+    void door.saveCached(EVENT_LIST_CACHE, json).then(
+      () => {
+        lastSaved.current = { door, events, json };
+        if (!live) return;
+        // What's on the phone now, so the next save still keeps an event under review that has left the live list.
+        // Unchanged, the same object stays (no re-render).
+        setSaved((current) => (current && JSON.stringify(current.events) === json ? current : { events: list, savedAt: Date.now() }));
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
   }, [door, events, read, saved, reviews]);
   return { offline: failed ? saved : null, saved };
 }

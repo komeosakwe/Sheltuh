@@ -34,6 +34,12 @@ import { StateMessage } from "~/ui/StateMessage";
 /** Said on the door when its store can't be used: online scans still work, the guard doesn't. */
 export const NO_GUARD = "Copies of earlier offline let-ins can’t be refused on this phone: its storage couldn’t be opened.";
 
+/** Said when Sheltüh undid a check-in but this phone couldn't forget it admitted the ticket. */
+export function notForgotten(codeLast4: string | null): string {
+  const ticket = codeLast4 ? `code ends ${codeLast4}` : "the ticket";
+  return `Undone on Sheltüh, but this phone couldn’t clear its record of ${ticket}. Offline, it may still refuse it.`;
+}
+
 /** VoiceOver's focus goes to `ref`'s element (the field after a result, Recent scans after an undo). */
 function focus(ref: { current: TextInputInstance | TextInstance | null }): void {
   const tag = ref.current ? findNodeHandle(ref.current) : null;
@@ -92,6 +98,7 @@ export default function EventDoorScreen() {
   const [undoTarget, setUndoTarget] = useState<UndoTarget | null>(null);
   const [undoFromPanel, setUndoFromPanel] = useState<number | null>(null);
   const [touching, setTouching] = useState(false);
+  const [forgetFailed, setForgetFailed] = useState<string | null>(null);
 
   const display = snapshot.display;
   const resultId = display.kind === "result" ? display.id : null;
@@ -156,9 +163,13 @@ export default function EventDoorScreen() {
         announceQueued("That check-in was already undone.");
       }
       // Either way Sheltüh no longer counts it: scanning the ticket again should go to Sheltüh, even offline, so this
-      // phone forgets it admitted it. (If the phone can't save that, the guard keeps refusing the code offline only:
-      // the safe side.)
-      void log?.forgetAdmission(target.checkInId).catch(() => undefined);
+      // phone forgets it admitted it. If the phone can't save that, the undo still stands, but the guard keeps
+      // refusing the code offline: said, so the door knows why.
+      void log?.forgetAdmission(target.checkInId).catch(() => {
+        const words = notForgotten(target.codeLast4);
+        setForgetFailed(words);
+        announceQueued(words);
+      });
       const fromPanel = undoFromPanel;
       closeUndo();
       focusAfter.current = "recent";
@@ -270,6 +281,11 @@ export default function EventDoorScreen() {
         {storeFailed ? (
           <AppText variant="bodyS" tone="danger" accessibilityRole="alert">
             {NO_GUARD}
+          </AppText>
+        ) : null}
+        {forgetFailed ? (
+          <AppText variant="bodyS" tone="danger" accessibilityRole="alert">
+            {forgetFailed}
           </AppText>
         ) : null}
         <CameraScanner
