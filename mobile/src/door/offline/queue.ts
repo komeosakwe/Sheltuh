@@ -119,7 +119,14 @@ export class EventDoorLog implements OfflineDoorHooks {
     this.put(entry);
   }
 
-  async forgetAdmission(checkInId: string): Promise<void> {
+  forgetAdmission(checkInId: string): Promise<void> {
+    // After any answer still being saved, so that answer's row is in the guard to be removed (not saved back after).
+    const forgetting = this.answers.then(() => this.removeAdmission(checkInId));
+    this.answers = forgetting.catch(() => undefined);
+    return forgetting;
+  }
+
+  private async removeAdmission(checkInId: string): Promise<void> {
     for (const entry of this.guard.rowsForAdmission(checkInId)) {
       if (entry.kind === "queued" && entry.state !== "synced") continue;
       await this.store.remove(entry.id);

@@ -622,6 +622,56 @@ describe("Needs review on the picker (CodeRabbit 4730300187)", () => {
     expect(writes.mock.calls.length).toBe(count);
   });
 
+  it("a list sent again while an older save is still out is saved again, not skipped (cached-door-events.ts:95)", async () => {
+    const t = testStore();
+    const event = (eventId: string, title: string): DoorEvent => ({
+      eventId,
+      title,
+      startsAt: "2026-10-17T08:00:00.000Z",
+      endsAt: "2026-10-17T12:00:00.000Z",
+      timeZone: "Australia/Melbourne",
+      venueName: "Queen Vic",
+      suburb: "Melbourne",
+      runBy: "organiser",
+    });
+    const both = [event(EVENT_ID, "Night Market"), event("33333333-3333-4333-8333-333333333333", "Day Market")];
+    const one = [both[0]];
+    function Probe({ state }: { state: DoorEventsState }) {
+      useCachedDoorEvents(state);
+      return null;
+    }
+    const ready = (events: DoorEvent[]): DoorEventsState => ({ status: "ready", events, refreshing: false, more: null, loadingMore: false, moreError: null });
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    const setCached = jest.fn(async (...args: Parameters<DoorStore["setCached"]>) => {
+      if (hold) await hold;
+      return t.store.setCached(...args);
+    });
+    const store: DoorStore = { ...t.store, setCached };
+    const tree = (state: DoorEventsState) => (
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <AuthContext.Provider value={authValue()}>
+          <OfflineDoorProvider store={store}>
+            <Probe state={state} />
+          </OfflineDoorProvider>
+        </AuthContext.Provider>
+      </SafeAreaProvider>
+    );
+    const view = await render(tree(ready(both)));
+    await advance();
+    // The next save is held; meanwhile the first load comes back (the same list as the save already done).
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await view.rerender(tree(ready(one)));
+    await view.rerender(tree(ready(both)));
+    hold = null;
+    release();
+    await advance();
+    const saved = await t.store.getCached("acct-1", "door-events");
+    expect(saved && JSON.parse(saved.value).map((e: DoorEvent) => e.title)).toEqual(["Night Market", "Day Market"]);
+  });
+
   it("the review screen works for a closed event, straight from the picker", async () => {
     const t = testStore();
     await refusedLetIn(t.store, EVENT_ID);

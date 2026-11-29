@@ -74,6 +74,25 @@ describe("the guard and the queue (one event, one account)", () => {
     expect(log.sighting("7KQM-2HXD")).toBeNull();
   });
 
+  it("an undo while its answer is still saving removes that answer's row (queue.ts:89)", async () => {
+    const { store } = await openLog();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const insert = jest.fn(async (...args: Parameters<typeof store.insert>) => {
+      await held;
+      return store.insert(...args);
+    });
+    const slow = await EventDoorLog.open({ ...store, insert }, "acct-1", "evt-1", () => on);
+    const saving = slow.recordAnswer(scan("7KQM-2HXD"), { ...admitted, checkInId: "c9" }, 1000);
+    const forgetting = slow.forgetAdmission("c9");
+    release();
+    await Promise.all([saving, forgetting]);
+    expect(slow.sighting("7KQM-2HXD")).toBeNull();
+    expect(await store.entries("acct-1", "evt-1")).toEqual([]);
+  });
+
   it("an answer that fails to save doesn't stop the next one", async () => {
     const { store } = await openLog();
     const insert = jest.fn(store.insert).mockRejectedValueOnce(new Error("busy"));
