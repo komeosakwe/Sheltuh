@@ -93,6 +93,18 @@ describe("password reset form", () => {
     expect(screen.getByLabelText("Reset code")).toBeTruthy();
   });
 
+  it("doesn't go on to sign-in when the screen has left before the new password was set", async () => {
+    let finish: () => void = () => undefined;
+    const confirmPasswordReset = jest.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const { onDone, view } = await renderForm({ confirmPasswordReset });
+    await toConfirmStep();
+    await confirm("123456", "NewSecret1");
+    await view.unmount();
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
   it("explains a CAPTCHA refusal and points to the website", async () => {
     await renderForm({ requestPasswordReset: jest.fn().mockRejectedValue(new AuthApiError("captcha verification process failed", 400, "captcha_failed")) });
     await fireEvent.changeText(screen.getByLabelText(/^Email/), "door@example.com");
