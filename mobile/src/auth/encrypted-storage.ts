@@ -8,8 +8,10 @@
  *   value can't be moved to another name, and any change to it fails to decrypt;
  * - a value that won't decrypt (a different key, a damaged file) is deleted and read as signed out;
  * - `wipe` (sign-out) deletes the key first (so every value is unreadable even if deleting the files fails),
- *   then every value; it waits for writes already running (so none lands after it), and a write that starts
- *   during it waits for it.
+ *   then every value;
+ * - every operation (read, write, remove, wipe) runs in turn, in the order it was called, so none interleaves
+ *   with another: a wipe sees every earlier write land and none after it, and a read never acts on a value or a
+ *   key that changed under it.
  *
  * The pieces are injected so the logic is tested with real AES-GCM (Node's WebCrypto) and in-memory stores;
  * src/auth/device-storage.ts binds them to expo-crypto, expo-secure-store and expo-file-system.
@@ -58,53 +60,36 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 export function createEncryptedStorage({ blobs, keys, cipher }: { blobs: BlobStore; keys: KeyStore; cipher: Cipher }): EncryptedStorage {
-  // The key, once read or made, for the rest of the run (Supabase reads the session for every request); one
-  // lookup or creation at a time, so two first writes can't each make a key. Only `wipe` removes it.
-  let keyPromise: Promise<string> | null = null;
-  // Bumped by `wipe`: a key read that started before a wipe never caches the key the wipe deleted.
-  let generation = 0;
-  // The writes still running: a wipe waits for them, so one that started before it can't land after it.
-  const writes = new Set<Promise<void>>();
-  // The wipe running, if any: a write that starts during it waits for it, then writes under a new key.
-  let wiping: Promise<void> = Promise.resolve();
-
-  async function existingKey(): Promise<string | null> {
-    if (keyPromise) return keyPromise;
-    const started = generation;
-    const stored = await keys.get();
-    if (started !== generation) return null;
-    if (stored) keyPromise ??= Promise.resolve(stored);
-    return stored;
+  // The operations still to run, one after another in the order called.
+  let tail: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(operation: () => Promise<T>): Promise<T> {
+    const run = tail.then(operation);
+    // The next operation runs whatever this one did; this one's failure is its own caller's.
+    tail = run.catch(() => undefined);
+    return run;
   }
 
-  function keyForWriting(): Promise<string> {
-    if (keyPromise) return keyPromise;
-    const started = generation;
-    const made: Promise<string> = (async () => {
-      const stored = await keys.get();
-      // A key read from before a wipe is the deleted one: make a new one instead.
-      if (stored && started === generation) return stored;
-      const created = await cipher.generateKey();
-      await keys.set(created);
-      return created;
-    })().then(
-      (key) => {
-        // A wipe ran meanwhile: don't keep a key from before it for later reads and writes.
-        if (started !== generation && keyPromise === made) keyPromise = null;
-        return key;
-      },
-      (error: unknown) => {
-        if (keyPromise === made) keyPromise = null;
-        throw error;
-      },
-    );
-    keyPromise = made;
-    return made;
+  // The key, once read or made, for the rest of the run (Supabase reads the session for every request). Only
+  // `wipe` forgets it. Operations run in turn, so two first writes can't each make a key.
+  let cachedKey: string | null = null;
+
+  async function existingKey(): Promise<string | null> {
+    cachedKey ??= await keys.get();
+    return cachedKey;
+  }
+
+  async function keyForWriting(): Promise<string> {
+    const stored = await existingKey();
+    if (stored) return stored;
+    const created = await cipher.generateKey();
+    await keys.set(created);
+    cachedKey = created;
+    return created;
   }
 
   /** Deletes the key, then every value; throws the first failure after trying both. */
   async function wipeNow(): Promise<void> {
-    keyPromise = null;
+    cachedKey = null;
     const failures: unknown[] = [];
     // The key first: once it's gone nothing stored can be read, even if deleting the files fails.
     try {
@@ -120,54 +105,34 @@ export function createEncryptedStorage({ blobs, keys, cipher }: { blobs: BlobSto
     if (failures.length > 0) throw failures[0];
   }
 
-  return {
-    async getItem(name) {
-      const stored = await blobs.read(name);
-      if (stored === null) return null;
-      const key = await existingKey();
-      if (!stored.startsWith(FORMAT) || !key) {
-        await blobs.remove(name);
-        return null;
-      }
-      try {
-        const plaintext = await cipher.open(stored.slice(FORMAT.length), key, encoder.encode(name));
-        return decoder.decode(plaintext);
-      } catch {
-        // Another key or a damaged value: unreadable for good, so it's dropped and the person signs in again.
-        await blobs.remove(name);
-        return null;
-      }
-    },
-
-    setItem(name, value) {
-      const write = (async () => {
-        await wiping;
-        const key = await keyForWriting();
-        const sealed = await cipher.seal(encoder.encode(value), key, encoder.encode(name));
-        await blobs.write(name, FORMAT + sealed);
-      })();
-      writes.add(write);
-      const done = () => void writes.delete(write);
-      write.then(done, done);
-      return write;
-    },
-
-    async removeItem(name) {
+  async function read(name: string): Promise<string | null> {
+    const stored = await blobs.read(name);
+    if (stored === null) return null;
+    const key = await existingKey();
+    if (!stored.startsWith(FORMAT) || !key) {
       await blobs.remove(name);
-    },
+      return null;
+    }
+    try {
+      const plaintext = await cipher.open(stored.slice(FORMAT.length), key, encoder.encode(name));
+      return decoder.decode(plaintext);
+    } catch {
+      // Another key or a damaged value: unreadable for good, so it's dropped and the person signs in again.
+      await blobs.remove(name);
+      return null;
+    }
+  }
 
-    wipe() {
-      generation += 1;
-      keyPromise = null;
-      const before = [...writes];
-      const run = (async () => {
-        // Writes that started before the wipe land first, so the wipe removes them (and any key they made).
-        await Promise.allSettled(before);
-        await wipeNow();
-      })();
-      // Later writes only wait for it; its failure is the wipe caller's.
-      wiping = run.catch(() => undefined);
-      return run;
-    },
+  async function write(name: string, value: string): Promise<void> {
+    const key = await keyForWriting();
+    const sealed = await cipher.seal(encoder.encode(value), key, encoder.encode(name));
+    await blobs.write(name, FORMAT + sealed);
+  }
+
+  return {
+    getItem: (name) => inTurn(() => read(name)),
+    setItem: (name, value) => inTurn(() => write(name, value)),
+    removeItem: (name) => inTurn(() => blobs.remove(name)),
+    wipe: () => inTurn(wipeNow),
   };
 }
