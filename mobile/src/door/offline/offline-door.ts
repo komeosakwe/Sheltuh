@@ -72,6 +72,7 @@ export class OfflineDoor {
       await store.prune();
       const [enabled, vibrate, pending] = await Promise.all([store.getSetting(ENABLED), store.getSetting(VIBRATE), store.pendingCount(account)]);
       this.patch({ status: "ready", error: null, enabled: enabled === "on", vibrate: vibrate !== "off", pending });
+      this.sync.start();
       this.sync.kick();
     } catch (error) {
       this.patch({
@@ -149,9 +150,9 @@ export class OfflineDoor {
     this.patch({ enabled: false, vibrate: true, pending: 0 });
   }
 
+  /** The door's screens closed: no more syncing until init() again. */
   dispose(): void {
     this.sync.stop();
-    this.listeners.clear();
   }
 
   private async refreshPending(): Promise<void> {

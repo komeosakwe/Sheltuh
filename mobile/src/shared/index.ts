@@ -56,6 +56,7 @@ export {
 export { formatSeatLine, speakSeatLine } from "@/lib/seating/format";
 export {
   eventZone,
+  formatDayTime,
   formatEventDateKey,
   formatEventDateShort,
   formatEventDateTimeRange,

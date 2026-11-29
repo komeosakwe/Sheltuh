@@ -131,6 +131,11 @@ export class SyncRunner {
     this.kick();
   }
 
+  /** After stop(): ready to sync again (the door's screens came back). */
+  start(): void {
+    if (this.status.kind === "stopped") this.setStatus({ kind: "idle" });
+  }
+
   stop(): void {
     this.setStatus({ kind: "stopped" });
     this.clearTimer();

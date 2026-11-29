@@ -1,10 +1,11 @@
 import { useRouter } from "expo-router";
 import { useMemo } from "react";
-import { Alert, RefreshControl } from "react-native";
+import { RefreshControl } from "react-native";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { DoorEventList } from "~/door/DoorEventList";
 import { groupDoorEvents } from "~/door/picker";
+import { useDoorSignOut } from "~/door/sign-out";
 import { useDoorEvents, useNow } from "~/door/useDoorEvents";
 import { usePalette } from "~/theme/palette";
 import { AppHeader } from "~/ui/AppHeader";
@@ -28,11 +29,9 @@ export default function DoorPickerScreen() {
   const now = useNow();
   const groups = useMemo(() => (state.status === "ready" ? groupDoorEvents(state.events, now) : []), [state, now]);
 
-  const signOut = () =>
-    Alert.alert("Sign out of Sheltüh?", "You’ll need your email and password to sign in again on this phone.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Sign out", style: "destructive", onPress: () => void auth.signOut() },
-    ]);
+  // Asks first, warning if offline let-ins haven't synced, then wipes this phone's Offline door.
+  const doorSignOut = useDoorSignOut();
+  const signOut = () => void doorSignOut();
 
   return (
     <>

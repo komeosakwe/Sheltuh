@@ -1,0 +1,475 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import type { ReactElement } from "react";
+import { AccessibilityInfo, AppState, Linking } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ApiError } from "~/api/client";
+import { CameraScanner, decodeCounts } from "~/door/CameraScanner";
+import type { AppDoorResult } from "~/door/door-result";
+import { announcementFor, panelCopy } from "~/door/door-words";
+import { ManualEntry } from "~/door/ManualEntry";
+import { reviewLines } from "~/door/NeedsReview";
+import type { DoorEntry } from "~/door/offline/store";
+import { RecentScans } from "~/door/RecentScans";
+import { ResultPanel } from "~/door/ResultPanel";
+import { signOutWarning } from "~/door/sign-out";
+import { reasonError, undoErrorOutcome } from "~/door/undo-reason";
+import { UndoSheet } from "~/door/UndoSheet";
+import type { CheckInResult, UndoTarget } from "~/shared";
+import { PaletteScope } from "~/theme/palette";
+import { door, doorTones } from "~/theme/tokens";
+import { admitted, EARLIER, logEntry, NOW, TICKET } from "./door-fixtures";
+
+// expo-camera, faked: the permission the hook reports, and the props CameraView was last given.
+type Permission = { granted: boolean; canAskAgain: boolean; status: string; expires: "never" };
+let mockPermission: Permission | null = null;
+const mockRequestPermission = jest.fn();
+let mockCameraProps: Record<string, unknown> | null = null;
+jest.mock("expo-camera", () => {
+  const { createElement } = jest.requireActual<typeof import("react")>("react");
+  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
+  return {
+    useCameraPermissions: () => [mockPermission, mockRequestPermission, jest.fn()],
+    CameraView: (props: Record<string, unknown>) => {
+      mockCameraProps = props;
+      return createElement(View, { testID: "door-camera" });
+    },
+  };
+});
+
+const SCAN = { code: "7KQM-2HXD", requestId: "00000000-0000-4000-8000-000000000001" };
+const ZONE = "Australia/Melbourne";
+const shown = { includeHiddenElements: true } as const;
+
+function wrap(node: ReactElement) {
+  return render(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+      <PaletteScope palette={door}>{node}</PaletteScope>
+    </SafeAreaProvider>,
+  );
+}
+
+beforeEach(() => {
+  jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+  // The app is in the foreground (the camera only runs then).
+  Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
+  mockPermission = null;
+  mockCameraProps = null;
+  mockRequestPermission.mockReset().mockResolvedValue({ granted: true });
+});
+afterEach(() => jest.restoreAllMocks());
+
+const permission = (granted: boolean, canAskAgain: boolean): Permission => ({
+  granted,
+  canAskAgain,
+  status: granted ? "granted" : canAskAgain ? "undetermined" : "denied",
+  expires: "never",
+});
+
+/** Lays the slot out at 390×292, as on an iPhone. */
+async function layOut() {
+  await fireEvent(screen.getByLabelText("Scanner"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 292 } } });
+}
+
+describe("the camera scanner", () => {
+  it("asks for the camera only on a tap, saying what it's for", async () => {
+    mockPermission = permission(false, true);
+    await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
+    expect(screen.getByRole("header", { name: "Scan tickets with your camera" })).toBeTruthy();
+    expect(screen.getByText("Your phone will ask to use the camera. Nothing is recorded: only the ticket code is sent to check it.")).toBeTruthy();
+    expect(mockRequestPermission).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Allow camera" }));
+    expect(mockRequestPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it("denied for good: says so, offers Settings, and leaves typing to the field below", async () => {
+    mockPermission = permission(false, false);
+    const openSettings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
+    await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
+    expect(screen.getByRole("header", { name: "Camera access is off" })).toBeTruthy();
+    expect(screen.getByText("Turn on Camera for Sheltüh in Settings, then come back. Until then, type codes below.")).toBeTruthy();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Open Settings" }));
+    expect(openSettings).toHaveBeenCalled();
+  });
+
+  it("allowed: the rear camera reads QR codes only, and says it's on", async () => {
+    mockPermission = permission(true, true);
+    await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
+    expect(screen.getByTestId("door-camera")).toBeTruthy();
+    expect(mockCameraProps).toMatchObject({ facing: "back", barcodeScannerSettings: { barcodeTypes: ["qr"] }, enableTorch: false });
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("Camera on. Hold the ticket’s QR code inside the frame.");
+  });
+
+  it("takes a code centred in the reticle and ignores one at the edge of the frame", async () => {
+    mockPermission = permission(true, true);
+    const onDecoded = jest.fn();
+    await wrap(<CameraScanner accepting onDecoded={onDecoded} overlay={null} />);
+    await layOut();
+    const scan = (r: unknown) => (mockCameraProps?.onBarcodeScanned as (r: unknown) => void)(r);
+    scan({ data: "SH1:7KQM-2HXD", type: "qr", cornerPoints: [], bounds: { origin: { x: 150, y: 100 }, size: { width: 90, height: 90 } } });
+    expect(onDecoded).toHaveBeenCalledWith("SH1:7KQM-2HXD");
+    scan({ data: "SH1:ABCD-EFGH", type: "qr", cornerPoints: [], bounds: { origin: { x: 0, y: 0 }, size: { width: 40, height: 40 } } });
+    expect(onDecoded).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops listening for codes while it isn't taking them", async () => {
+    mockPermission = permission(true, true);
+    await wrap(<CameraScanner accepting={false} onDecoded={jest.fn()} overlay={null} />);
+    expect(mockCameraProps?.onBarcodeScanned).toBeUndefined();
+  });
+
+  it("the torch is a toggle with a fixed name", async () => {
+    mockPermission = permission(true, true);
+    await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
+    const torch = screen.getByRole("switch", { name: "Torch" });
+    expect(torch.props.accessibilityState).toMatchObject({ checked: false });
+    await fireEvent.press(torch);
+    expect(screen.getByRole("switch", { name: "Torch" }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(mockCameraProps?.enableTorch).toBe(true);
+  });
+
+  it("a camera that won't start: says so, and Try again starts it afresh", async () => {
+    mockPermission = permission(true, true);
+    await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
+    await act(async () => (mockCameraProps?.onMountError as (e: { message: string }) => void)({ message: "busy" }));
+    expect(await screen.findByRole("header", { name: "The camera couldn’t start" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByTestId("door-camera")).toBeTruthy();
+  });
+
+  it.each([
+    ["centred", { origin: { x: 150, y: 100 }, size: { width: 90, height: 90 } }, true],
+    ["at the edge", { origin: { x: 0, y: 0 }, size: { width: 40, height: 40 } }, false],
+    ["with no geometry (zero bounds)", { origin: { x: 0, y: 0 }, size: { width: 0, height: 0 } }, true],
+    ["outside the view (another coordinate space)", { origin: { x: 2000, y: 3000 }, size: { width: 200, height: 200 } }, true],
+  ])("decodeCounts: a code %s", (_label, bounds, counts) => {
+    expect(decodeCounts(bounds, { width: 390, height: 292 })).toBe(counts);
+  });
+});
+
+describe("the result panel", () => {
+  const handlers = () => ({
+    onRetry: jest.fn(),
+    onDismiss: jest.fn(),
+    onSignIn: jest.fn(),
+    onBack: jest.fn(),
+    onLetInOffline: jest.fn(),
+    onUndo: jest.fn(),
+    onPauseChange: jest.fn(),
+  });
+  const buttons = () => screen.queryAllByRole("button").map((b) => b.props.accessibilityLabel as string);
+  const server = (result: CheckInResult, ownAgoMs: number | null = null): AppDoorResult => ({ kind: "server", scan: SCAN, result, ownAgoMs });
+
+  async function show(result: AppDoorResult, busy = false) {
+    const h = handlers();
+    await wrap(<ResultPanel result={result} busy={busy} timeZone={ZONE} {...h} />);
+    return h;
+  }
+
+  it("admitted: LET IN on the green fill, the ticket, and no actions", async () => {
+    await show(server(admitted));
+    expect(screen.getByRole("header", { name: "LET IN" })).toBeTruthy();
+    expect(screen.getByText("Checked in")).toBeTruthy();
+    expect(screen.getByText("General admission")).toBeTruthy();
+    expect(screen.getByText("Ticket 2 of 3 · Code ends 2HXD")).toBeTruthy();
+    expect(buttons()).toEqual([]);
+    expect(screen.getByTestId("result-panel")).toHaveStyle({ backgroundColor: doorTones.admit });
+  });
+
+  it("a seated ticket names its seat, larger", async () => {
+    await show(server({ ...admitted, ticket: { ...TICKET, seat: { section: "Stalls", row: "F", seat: "12", kind: "standard" } } }));
+    expect(screen.getByText("Stalls · Row F · Seat 12")).toBeTruthy();
+  });
+
+  it("already checked in: DON'T LET IN on red, when, and Undo for its admission", async () => {
+    jest.useFakeTimers({ now: NOW });
+    const h = await show(server({ outcome: "already_checked_in", ticket: TICKET, checkedInAt: EARLIER, checkInId: "c1" }, 4000));
+    expect(screen.getByRole("header", { name: "DON’T LET IN" })).toBeTruthy();
+    expect(screen.getByText("First checked in 8:42 pm (14 min ago)")).toBeTruthy();
+    expect(screen.getByText("Checked in on this device 4 sec ago.")).toBeTruthy();
+    expect(screen.getByTestId("result-panel")).toHaveStyle({ backgroundColor: doorTones.refuse });
+    expect(buttons()).toEqual(["Scan next", "Undo check-in"]);
+    await fireEvent.press(screen.getByRole("button", { name: "Undo check-in" }));
+    expect(h.onUndo).toHaveBeenCalledWith({ checkInId: "c1", at: EARLIER, codeLast4: "2HXD", ticketTypeName: "General admission" });
+    jest.useRealTimers();
+  });
+
+  it("wrong event names it in bold", async () => {
+    await show(server({ outcome: "other_event", ticket: TICKET, otherEventTitle: "Late Show" }));
+    expect(screen.getByText("Late Show")).toHaveStyle({ fontFamily: "InstrumentSans-SemiBold" });
+    expect(buttons()).toEqual(["Scan next"]);
+  });
+
+  it.each<[string, ApiError, string, string[]]>([
+    ["network", new ApiError(0, "x"), "Couldn’t reach Sheltüh. Nothing was marked. Retry when you have signal.", ["Retry", "Scan another"]],
+    ["429", new ApiError(429, "x"), "Too many scans in the last few minutes. Nothing was marked. Wait a few seconds, then retry.", ["Retry", "Scan another"]],
+    ["5xx", new ApiError(502, "x"), "Sheltüh had a problem. Nothing was marked. Retry in a moment.", ["Retry", "Scan another"]],
+    ["400", new ApiError(400, "x"), "This scan couldn’t be sent. Nothing was marked. Type the code below instead.", ["Scan another"]],
+    ["401", new ApiError(401, "x"), "You’ve been signed out. Nothing was marked. Sign in again, then retry.", ["Sign in", "Scan another"]],
+    ["404", new ApiError(404, "x"), "This account can’t check people in for this event. Nothing was marked.", ["Back to your events", "Scan another"]],
+  ])("Not verified, %s: the amber frame, why, and the right actions", async (_label, error, detail, actions) => {
+    const { unverifiedReasonOf } = jest.requireActual<typeof import("~/door/scan-errors")>("~/door/scan-errors");
+    await show({ kind: "unverified", scan: SCAN, reason: unverifiedReasonOf(error) });
+    expect(screen.getByRole("header", { name: "NOT VERIFIED" })).toBeTruthy();
+    expect(screen.getByText("Don’t let in yet")).toBeTruthy();
+    expect(screen.getByText(detail)).toBeTruthy();
+    expect(buttons()).toEqual(actions);
+    expect(screen.getByTestId("result-panel")).toHaveStyle({ borderColor: doorTones.hold, backgroundColor: door.background });
+  });
+
+  it("retrying: Retry is busy and the panel stays", async () => {
+    await show({ kind: "unverified", scan: SCAN, reason: "network" }, true);
+    expect(screen.getByRole("button", { name: "Retrying…" }).props.accessibilityState).toMatchObject({ busy: true });
+  });
+
+  it("an outcome this build doesn't know fails closed: Not verified, only Scan another", async () => {
+    await show(server({ ...admitted, outcome: "admitted_vip" } as unknown as CheckInResult));
+    expect(screen.getByRole("header", { name: "NOT VERIFIED" })).toBeTruthy();
+    expect(screen.queryByText("LET IN")).toBeNull();
+    expect(screen.getByText("Sheltüh sent an answer this app doesn’t recognise. Update the app, then check the code again.")).toBeTruthy();
+    expect(buttons()).toEqual(["Scan another"]);
+  });
+
+  it("offline: amber, can't verify, and the staff's two choices", async () => {
+    const h = await show({ kind: "offline", scan: SCAN, reason: "network", problem: null });
+    expect(screen.getByRole("header", { name: "OFFLINE" })).toBeTruthy();
+    expect(screen.getByText("Can’t verify")).toBeTruthy();
+    expect(buttons()).toEqual(["Let in, check later", "Don’t let in"]);
+    expect(screen.getByTestId("result-panel")).toHaveStyle({ borderColor: doorTones.hold });
+    await fireEvent.press(screen.getByRole("button", { name: "Let in, check later" }));
+    expect(h.onLetInOffline).toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole("button", { name: "Don’t let in" }));
+    expect(h.onDismiss).toHaveBeenCalled();
+  });
+
+  it("offline and full: no let-in", async () => {
+    await show({ kind: "offline", scan: SCAN, reason: "network", problem: "full" });
+    expect(buttons()).toEqual(["Don’t let in"]);
+  });
+
+  it("scanned on this device: refused with no override", async () => {
+    await show({ kind: "seen-here", scan: SCAN, sighting: { how: "queued", at: Date.parse(EARLIER), pending: true } });
+    expect(screen.getByRole("header", { name: "DON’T LET IN" })).toBeTruthy();
+    expect(screen.getByText("Scanned on this device")).toBeTruthy();
+    expect(screen.getByText("Let in offline on this phone at 8:42 pm. Sheltüh hasn’t checked it yet.")).toBeTruthy();
+    expect(buttons()).toEqual(["Scan next"]);
+  });
+
+  it("queued: amber, never green, and no actions", async () => {
+    await show({ kind: "queued", scan: SCAN });
+    expect(screen.getByRole("header", { name: "OFFLINE" })).toBeTruthy();
+    expect(screen.getByText("Let in, check later")).toBeTruthy();
+    expect(screen.queryByText("LET IN")).toBeNull();
+    expect(buttons()).toEqual([]);
+  });
+
+  it("a finger on the panel pauses its countdown", async () => {
+    const h = await show(server({ outcome: "invalid" }));
+    await fireEvent(screen.getByTestId("result-panel"), "touchStart");
+    expect(h.onPauseChange).toHaveBeenLastCalledWith(true);
+    await fireEvent(screen.getByTestId("result-panel"), "touchEnd");
+    expect(h.onPauseChange).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe("the door's words", () => {
+  it("says the web's announcements, and the app's for the Offline door", () => {
+    expect(announcementFor({ kind: "server", scan: SCAN, result: admitted, ownAgoMs: null }, ZONE)).toBe("Let in. General admission, ticket 2 of 3.");
+    expect(announcementFor({ kind: "foreign" }, ZONE)).toBe("Don’t let in. Not a Sheltüh ticket.");
+    expect(announcementFor({ kind: "unverified", scan: SCAN, reason: "network" }, ZONE)).toBe(
+      "Not verified. Don’t let in yet. Couldn’t reach Sheltüh. Retry when you have signal.",
+    );
+    expect(announcementFor({ kind: "server", scan: SCAN, result: { outcome: "vip" } as unknown as CheckInResult, ownAgoMs: null }, ZONE)).toBe(
+      "Not verified. Don’t let in yet. Update the app, then check the code again.",
+    );
+    expect(announcementFor({ kind: "offline", scan: SCAN, reason: "network", problem: null }, ZONE)).toBe(
+      "Offline. Can’t verify. Let in, check later, or don’t let in.",
+    );
+    expect(announcementFor({ kind: "queued", scan: SCAN }, ZONE)).toBe("Let in offline. Sheltüh checks it when this phone is back online.");
+    expect(announcementFor({ kind: "seen-here", scan: SCAN, sighting: { how: "admitted", at: Date.parse(EARLIER), pending: false } }, ZONE)).toBe(
+      "Don’t let in. Checked in on this phone at 8:42 pm.",
+    );
+  });
+
+  it("names a foreign QR code without sending it", () => {
+    expect(panelCopy({ kind: "foreign" }, NOW, ZONE)).toEqual({
+      headline: "Don’t let in",
+      reason: "Not a Sheltüh ticket",
+      lines: [{ text: "This QR code isn’t a Sheltüh ticket. Ask for the ticket email or the Sheltüh confirmation page." }],
+    });
+  });
+});
+
+describe("typing a code", () => {
+  it("refuses what isn't a code, says why, and sends nothing", async () => {
+    const onSubmit = jest.fn();
+    await wrap(<ManualEntry busy={false} onSubmit={onSubmit} />);
+    await fireEvent.changeText(screen.getByLabelText("Type a code"), "hello");
+    await fireEvent.press(screen.getByRole("button", { name: "Check" }));
+    const error = "That’s not a ticket code. Codes have 8 letters and numbers, like 7KQM-2HXD.";
+    expect(screen.getByText(error, shown)).toBeTruthy();
+    expect(screen.getByLabelText(`Type a code. ${error}`)).toBeTruthy();
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(error);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("sends the canonical code; clears after an answer, keeps it after Not verified", async () => {
+    const onSubmit = jest.fn().mockResolvedValueOnce("unverified").mockResolvedValueOnce("verified");
+    await wrap(<ManualEntry busy={false} onSubmit={onSubmit} />);
+    const field = screen.getByLabelText("Type a code");
+    await fireEvent.changeText(field, " sh1:7kqm 2hxd ");
+    await fireEvent.press(screen.getByRole("button", { name: "Check" }));
+    expect(onSubmit).toHaveBeenCalledWith("7KQM-2HXD");
+    await waitFor(() => expect(screen.getByLabelText("Type a code").props.value).toBe(" sh1:7kqm 2hxd "));
+    await fireEvent(screen.getByLabelText("Type a code"), "submitEditing");
+    await waitFor(() => expect(screen.getByLabelText("Type a code").props.value).toBe(""));
+  });
+
+  it("busy: Check says Checking… and sends nothing more", async () => {
+    const onSubmit = jest.fn();
+    await wrap(<ManualEntry busy onSubmit={onSubmit} />);
+    await fireEvent.changeText(screen.getByLabelText("Type a code"), "7KQM-2HXD");
+    expect(screen.getByRole("button", { name: "Checking…" })).toBeTruthy();
+    await fireEvent(screen.getByLabelText("Type a code"), "submitEditing");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("undo", () => {
+  const target: UndoTarget = { checkInId: "c1", at: EARLIER, codeLast4: "2HXD", ticketTypeName: "General admission" };
+
+  async function open(onSubmit = jest.fn().mockResolvedValue({ ok: true })) {
+    const onClose = jest.fn();
+    const onSignIn = jest.fn();
+    await wrap(<UndoSheet target={target} timeZone={ZONE} onClose={onClose} onSubmit={onSubmit} onSignIn={onSignIn} />);
+    return { onSubmit, onClose, onSignIn };
+  }
+
+  it("says what it undoes, and needs a reason of 3 to 200 characters, counted as the server does", async () => {
+    const { onSubmit } = await open();
+    expect(screen.getByRole("header", { name: "Undo this check-in?" })).toBeTruthy();
+    expect(
+      screen.getByText("General admission · code ends 2HXD · checked in 8:42 pm. They’ll count as not checked in, and the ticket can be scanned again."),
+    ).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Reason"), " ok ");
+    await fireEvent.press(screen.getByRole("button", { name: "Undo check-in" }));
+    expect(screen.getByText("Give a reason of at least 3 characters.", shown)).toBeTruthy();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(reasonError("👍👍")).toBe("Give a reason of at least 3 characters.");
+    expect(reasonError("👍👍👍")).toBeNull();
+    expect(reasonError("x".repeat(201))).toBe("Keep the reason to 200 characters or fewer.");
+  });
+
+  it("a suggestion fills the reason; it's sent trimmed", async () => {
+    const { onSubmit } = await open();
+    await fireEvent.press(screen.getByRole("button", { name: "Scanned by mistake" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Undo check-in" }));
+    expect(onSubmit).toHaveBeenCalledWith(target, "Scanned by mistake");
+  });
+
+  it("shows the server's field error and notices, with Sign in after a 401", async () => {
+    const onSubmit = jest
+      .fn()
+      .mockResolvedValueOnce(undoErrorOutcome(new ApiError(400, "x", { reason: "Reasons can’t contain links." })))
+      .mockResolvedValueOnce(undoErrorOutcome(new ApiError(401, "x")));
+    const { onSignIn } = await open(onSubmit);
+    await fireEvent.changeText(screen.getByLabelText("Reason"), "see http://x");
+    await fireEvent.press(screen.getByRole("button", { name: "Undo check-in" }));
+    expect(await screen.findByText("Reasons can’t contain links.", shown)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Undo check-in" }));
+    expect(await screen.findByText("You’ve been signed out. Sign in again to undo.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    expect(onSignIn).toHaveBeenCalled();
+  });
+
+  it("Keep it closes without undoing", async () => {
+    const { onSubmit, onClose } = await open();
+    const keep = screen.getAllByRole("button", { name: "Keep it" });
+    await fireEvent.press(keep[keep.length - 1]);
+    expect(onClose).toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each<[number, string]>([
+    [404, "That check-in can’t be found. Refresh the list and try again."],
+    [429, "Too many scans and undos right now. Wait a few seconds and try again."],
+    [0, "Couldn’t undo. Nothing changed. Check your connection and try again."],
+  ])("the API's %i in words", (status, notice) => {
+    expect(undoErrorOutcome(new ApiError(status, "x"))).toEqual({ ok: false, notice });
+  });
+});
+
+describe("recent scans", () => {
+  it("lists the newest 20 with their labels, and Undo named for its ticket", async () => {
+    const onUndo = jest.fn();
+    const entries = [
+      logEntry(),
+      logEntry({ checkInId: "c2", result: "invalid", codeLast4: null, ticketTypeName: null, undoable: false }),
+      logEntry({ checkInId: "c3", result: "undone", reason: "Scanned by mistake", undoable: false }),
+      ...Array.from({ length: 25 }, (_, i) => logEntry({ checkInId: `x${i}`, result: "already_checked_in", undoable: false })),
+    ];
+    await wrap(<RecentScans entries={entries} refreshing={false} refreshFailed={false} onRefresh={jest.fn()} onUndo={onUndo} timeZone={ZONE} />);
+    expect(screen.getByRole("header", { name: "Recent scans" })).toBeTruthy();
+    expect(screen.getByText("Checked in")).toBeTruthy();
+    expect(screen.getByText("Not valid")).toBeTruthy();
+    expect(screen.getByText("General admission · Code ends 2HXD · Reason: Scanned by mistake")).toBeTruthy();
+    expect(screen.getAllByText("Already checked in")).toHaveLength(17);
+    const undo = screen.getByRole("button", { name: /^Undo check-in, General admission, code ends 2HXD, / });
+    await fireEvent.press(undo);
+    expect(onUndo).toHaveBeenCalledWith(entries[0]);
+  });
+
+  it("empty, and a failed refresh, say so", async () => {
+    await wrap(<RecentScans entries={[]} refreshing={false} refreshFailed onRefresh={jest.fn()} onUndo={jest.fn()} />);
+    expect(screen.getByText("No scans yet. Scanned tickets show here.")).toBeTruthy();
+    expect(screen.getByText("Couldn’t refresh the list. It updates again when you’re back online.")).toBeTruthy();
+  });
+});
+
+describe("needs review", () => {
+  const entry = (overrides: Partial<DoorEntry>): DoorEntry => ({
+    id: 1,
+    eventId: "evt-1",
+    kind: "queued",
+    state: "review",
+    createdAt: 0,
+    settledAt: 0,
+    payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: null, at: Date.parse(EARLIER) },
+    ...overrides,
+  });
+
+  it("each shows Sheltüh's answer, the ticket type, the last 4 and when it was let in", () => {
+    const now = NOW;
+    expect(
+      reviewLines(
+        entry({ payload: { code: null, last4: "2HXD", requestId: null, at: Date.parse(EARLIER), answer: { outcome: "already_checked_in", ticketTypeName: "General admission", checkedInAt: "2026-10-17T09:30:00.000Z" } } }),
+        ZONE,
+        now,
+      ),
+    ).toEqual({ title: "Already checked in at 8:30 pm", detail: "General admission · Code ends 2HXD · Let in offline Sat 17 Oct, 8:42 pm" });
+    expect(reviewLines(entry({ state: "failed", payload: { code: null, last4: "2HXD", requestId: null, at: Date.parse(EARLIER), failedStatus: 404 } }), ZONE, now).title).toBe(
+      "Couldn’t sync: this account can’t check people in for this event any more",
+    );
+    expect(reviewLines(entry({ payload: { code: null, last4: "2HXD", requestId: null, at: 0, answer: { outcome: "mystery" } } }), ZONE, now).title).toBe(
+      "An answer this app doesn’t recognise",
+    );
+  });
+});
+
+describe("signing out", () => {
+  it("warns, with the number, when let-ins haven't synced", () => {
+    expect(signOutWarning(0)).toEqual({
+      title: "Sign out of Sheltüh?",
+      message: "You’ll need your email and password to sign in again on this phone.",
+      confirm: "Sign out",
+    });
+    expect(signOutWarning(3)).toEqual({
+      title: "3 offline let-ins haven’t synced",
+      message: "Signing out deletes them from this phone, and Sheltüh never checks them. Stay signed in with a connection until they sync.",
+      confirm: "Sign out and delete",
+    });
+    expect(signOutWarning(1).title).toBe("1 offline let-in hasn’t synced");
+    expect(signOutWarning(null).confirm).toBe("Sign out and delete");
+  });
+});
