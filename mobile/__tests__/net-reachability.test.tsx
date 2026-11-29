@@ -1,5 +1,6 @@
 import { render } from "@testing-library/react-native";
 import { Text } from "react-native";
+import { appEnv, parseApiOrigin } from "~/config/env";
 import { useOnline } from "~/door/useOnline";
 
 // NetInfo, recording what's called in which order.
@@ -28,6 +29,7 @@ describe("NetInfo's reachability check", () => {
         <Probe />
       </>,
     );
-    expect(mockCalls).toEqual(["configure https://sheltuh.example/", "subscribe", "subscribe"]);
+    // The build's own API origin (sheltuh.example in Jest, or whatever the CI env sets).
+    expect(mockCalls).toEqual([`configure ${parseApiOrigin(appEnv.apiOrigin)}/`, "subscribe", "subscribe"]);
   });
 });

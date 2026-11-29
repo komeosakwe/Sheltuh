@@ -3,6 +3,7 @@ import { notificationAsync } from "expo-haptics";
 import { AccessibilityInfo, Alert, AppState, type AlertButton } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
+import { appEnv, parseApiOrigin } from "~/config/env";
 import EventDoorScreen from "~/app/door/[eventId]/index";
 import DoorPickerScreen from "~/app/door/index";
 import ReviewScreen from "~/app/door/[eventId]/review";
@@ -257,7 +258,9 @@ describe("the event's door", () => {
   it("checks reachability with Sheltüh, never Google", async () => {
     const NetInfo = jest.requireMock<{ default: { configure: jest.Mock } }>("@react-native-community/netinfo").default;
     await renderDoor(testStore().store);
-    expect(NetInfo.configure).toHaveBeenCalledWith(expect.objectContaining({ reachabilityUrl: "https://sheltuh.example/", reachabilityMethod: "HEAD" }));
+    expect(NetInfo.configure).toHaveBeenCalledWith(
+      expect.objectContaining({ reachabilityUrl: `${parseApiOrigin(appEnv.apiOrigin)}/`, reachabilityMethod: "HEAD" }),
+    );
   });
 
   it.each<[number, string]>([
