@@ -3679,7 +3679,22 @@ scanner at `/dashboard/[eventId]/check-in` (`components/check-in/*`,
   - **The log shows the sync time**, not the time staff let them in: the
     replay is an ordinary check-in with the original scan's request id.
   - **Replays share the account's rate limit** (600 per 5 minutes) with
-    live scans; a 429 waits for Retry-After before the next replay.
+    every live scan on every phone on that login. Each phone paces its
+    replays (at most one a second, and 300 in any 5 minutes), pauses them
+    for the Retry-After of any 429 it sees, live or replayed, and keeps
+    that wait across a restart. Several phones replaying at once after an
+    outage can still use up the allowance between them, so live scans
+    there may get "Too many scans" (Not verified) until it frees up.
+  - **The guard only remembers while the switch is on.** Codes are
+    recorded for the guard only while "Offline door" is on, so a code
+    scanned before it was turned on isn't refused offline.
+  - **A fabricated QR in the ticket format is accepted offline** if staff
+    let it in: the phone can only check the format. Its sync answers
+    `invalid` and it's listed under Needs review.
+  - **When an event's 2,000 rows are full, the oldest settled ones go**
+    (synced let-ins, reviewed ones, and the guard's record of the server's
+    answers), so the guard can forget the oldest codes it saw at a very
+    large event.
   - **Unsynced let-ins exist only on that phone.** Signing out (after a
     warning with the number) or another account signing in deletes them,
     and Sheltüh never checks them. A session that simply expires keeps
@@ -3691,6 +3706,13 @@ scanner at `/dashboard/[eventId]/check-in` (`components/check-in/*`,
     a key in the keychain (`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`), bound to
     the account, event and kind; a stored code is cut to its last four
     characters 24 hours after it settles (`mobile/src/door/offline/`).
+    Not encrypted, because SQLite queries them: the account's user id,
+    event ids, each row's kind, state and times, and the on/off settings.
+    `secure_delete` is on and a wipe VACUUMs. A wipe deletes the key
+    first; if the rest fails, a keychain marker makes the next sign-in
+    finish it, whoever signs in.
+  - NetInfo checks reachability with a HEAD of the API's own origin
+    (there's no health route), not Google's `generate_204`.
 - **A screenshot of a QR admits whoever arrives first.** The code is a
   bearer credential: a copied ticket gets in once, and the real holder then
   sees `already_checked_in` (with the time, so staff can judge). Undo

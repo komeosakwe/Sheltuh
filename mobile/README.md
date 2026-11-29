@@ -89,9 +89,11 @@ connection when the stored session needs a refresh gives "Couldn’t reach Shelt
 - **The session file is in the phone's backups.** It's in the app's documents folder, so an iCloud backup holds
   it, but only as AES-GCM ciphertext: its key is in the keychain with "this device only", so it never leaves the
   phone and a backup restored elsewhere can't read it (the app then just asks to sign in).
-- **The Offline door's database is in the phone's backups too**, as the session file is: only as AES-GCM
-  ciphertext, with its own this-device-only keychain key, so a backup restored elsewhere can't read it (and the
-  phone deletes rows it can't read). Its own limits (two offline phones can both let in one copied ticket,
+- **The Offline door's database is in the phone's backups too**, as the session file is. The codes, request ids
+  and answers are AES-GCM ciphertext under their own this-device-only keychain key, so a backup restored
+  elsewhere can't read them (the phone deletes rows it can't read). The account's user id, event ids, each row's
+  kind, state and times, and the on/off settings are plain, because SQLite queries them. NetInfo checks the
+  connection with a HEAD of the API's own origin, never Google's. Its own limits (two offline phones can both let in one copied ticket,
   flagged at sync; the counts leave out unsynced let-ins) are in docs/architecture.md, "Accepted limits
   (check-in)". A 401 at the door is "Check again", as in the picker: let-ins wait for the same account.
 - **The project's CAPTCHA must stay off while the app exists.** The app has no human check, so with Supabase's
