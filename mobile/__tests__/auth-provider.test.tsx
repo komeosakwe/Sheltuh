@@ -175,7 +175,7 @@ describe("AuthProvider", () => {
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
-    it("never lets a slow sign-out wipe a sign-in that started after it", async () => {
+    it("makes a sign-in asked for during a slow sign-out wait for it, wipe and all", async () => {
       const fake = fakeBackend();
       await mount(fake);
       await act(() => auth.signIn("door@example.com", "Secret123"));
@@ -199,6 +199,7 @@ describe("AuthProvider", () => {
         () =>
           new Promise((resolve) => {
             finishSignIn = () => {
+              fake.stored.set(SESSION_KEY, "the new session");
               fake.emit("SIGNED_IN", session("admin"));
               resolve({ data: {}, error: null });
             };
@@ -210,11 +211,14 @@ describe("AuthProvider", () => {
         finishSignOut();
         await signingOut;
       });
+      // The sign-in ran only once the sign-out (its wipe included) had finished.
+      await waitFor(() => expect(fake.auth.signInWithPassword).toHaveBeenCalledTimes(2));
+      expect(fake.wipe).toHaveBeenCalledTimes(1);
       await act(async () => {
         finishSignIn();
         await signingIn;
       });
-      expect(fake.storage.wipe).not.toHaveBeenCalled();
+      await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
     it("makes a sign-in wait for a sign-out's storage wipe, so the wipe can't delete the new session", async () => {
@@ -344,8 +348,10 @@ describe("AuthProvider", () => {
         await ending;
         await signingIn;
       });
-      // The reset's wipe ran, before the sign-in stored its session.
-      expect(fake.wipe).toHaveBeenCalledTimes(1);
+      // The reset's wipes ran before the sign-in stored its session.
+      const signedInAt = fake.auth.signInWithPassword.mock.invocationCallOrder.at(-1) ?? 0;
+      expect(fake.wipe).toHaveBeenCalled();
+      expect(fake.wipe.mock.invocationCallOrder.every((order) => order < signedInAt)).toBe(true);
       await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
@@ -397,10 +403,15 @@ describe("AuthProvider", () => {
         confirming = auth.confirmPasswordReset("door@example.com", "123456", "weak");
       });
       // The screen closes (its unmount ends the reset) before Supabase has checked the code.
-      await act(() => auth.endPasswordReset());
+      // Queued behind the reset it ends, so not waited for here.
+      let leaving: Promise<void> = Promise.resolve();
+      await act(async () => {
+        leaving = auth.endPasswordReset();
+      });
       await act(async () => {
         finishVerify();
         await expect(confirming).rejects.toBeInstanceOf(ResetEndedError);
+        await leaving;
       });
       expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
       expect(fake.stored.has(SESSION_KEY)).toBe(false);
@@ -429,7 +440,11 @@ describe("AuthProvider", () => {
         confirming = auth.confirmPasswordReset("door@example.com", "123456", "NewSecret1");
       });
       // The screen closes, and they sign in while Supabase is still checking the code.
-      await act(() => auth.endPasswordReset());
+      // Queued behind the reset it ends, so not waited for here.
+      let leaving: Promise<void> = Promise.resolve();
+      await act(async () => {
+        leaving = auth.endPasswordReset();
+      });
       let signingIn: Promise<void> = Promise.resolve();
       await act(async () => {
         signingIn = auth.signIn("door@example.com", "Secret123");
@@ -438,11 +453,53 @@ describe("AuthProvider", () => {
       await act(async () => {
         finishVerify();
         await expect(confirming).rejects.toBeInstanceOf(ResetEndedError);
+        await leaving;
         await signingIn;
       });
       expect(fake.auth.updateUser).not.toHaveBeenCalled();
       expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
       expect(fake.stored.get(SESSION_KEY)).toBe("the new session");
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
+    it("never checks a new code whose screen left while an earlier reset's cleanup held it up", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.auth.updateUser.mockImplementationOnce(async () => ({ data: {}, error: new AuthApiError("Password is too weak", 422, "weak_password") }));
+      await act(() => expect(auth.confirmPasswordReset("door@example.com", "123456", "weak")).rejects.toThrow());
+      expect(fake.auth.verifyOtp).toHaveBeenCalledTimes(1);
+      // The earlier reset's cleanup is held ("Send a new code"), a new code is confirmed behind it, then the screen
+      // closes and they sign in.
+      let finishSignOut: () => void = () => undefined;
+      fake.auth.signOut.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSignOut = () => {
+              fake.stored.delete(SESSION_KEY);
+              fake.emit("SIGNED_OUT", null);
+              resolve({ error: null });
+            };
+          }),
+      );
+      let earlier: Promise<void> = Promise.resolve();
+      let confirming: Promise<void> = Promise.resolve();
+      let leaving: Promise<void> = Promise.resolve();
+      let signingIn: Promise<void> = Promise.resolve();
+      await act(async () => {
+        earlier = auth.endPasswordReset();
+        confirming = auth.confirmPasswordReset("door@example.com", "654321", "NewSecret1");
+        leaving = auth.endPasswordReset();
+        signingIn = auth.signIn("door@example.com", "Secret123");
+      });
+      await act(async () => {
+        finishSignOut();
+        await earlier;
+        await expect(confirming).rejects.toBeInstanceOf(ResetEndedError);
+        await leaving;
+        await signingIn;
+      });
+      expect(fake.auth.verifyOtp).toHaveBeenCalledTimes(1);
+      await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
@@ -457,10 +514,15 @@ describe("AuthProvider", () => {
       await act(async () => {
         confirming = auth.confirmPasswordReset("door@example.com", "123456", "Same1234");
       });
-      await act(() => auth.endPasswordReset());
+      // Queued behind the reset it ends, so not waited for here.
+      let leaving: Promise<void> = Promise.resolve();
+      await act(async () => {
+        leaving = auth.endPasswordReset();
+      });
       await act(async () => {
         refuse();
         await expect(confirming).rejects.toThrow("Same");
+        await leaving;
       });
       expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
       expect(fake.stored.has(SESSION_KEY)).toBe(false);

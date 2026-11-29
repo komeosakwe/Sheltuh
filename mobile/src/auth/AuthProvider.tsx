@@ -140,35 +140,39 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   // While a reset code's session exists it isn't a sign-in: the reset screen stays put.
   const resetting = useRef(false);
   const recovery = useRef<{ email: string } | null>(null);
-  // The reset in flight (a token per confirmPasswordReset call); null once the screen has left it. A reset whose
-  // screen left while Supabase was still answering ends its own session when the answer comes.
+  // The reset asked for last (a token per confirmPasswordReset call); null once the screen has left it. A reset
+  // whose screen left before it ran never checks its code, and one that left while Supabase was answering ends
+  // its own session when the answer comes.
   const resetOwner = useRef<object | null>(null);
-  // A reset code's check still out (and, if its screen left meanwhile, ending its session): a sign-in or another
-  // reset waits for it, so the code's session can't land over the sign-in's, or be ended on top of it.
-  const pendingReset = useRef<Promise<unknown>>(Promise.resolve());
   // Bumped by every sign-in and sign-out: a slower sign-out that finishes after a newer sign-in began must not
   // wipe that sign-in's session or show it as signed out.
   const generation = useRef(0);
   // Counts Supabase's auth events: a session read that finishes after a newer event mustn't overwrite it.
   const authEvents = useRef(0);
-  // The storage wipes still running: a sign-in waits for them, so a wipe can't delete the session it stores.
-  const cleanup = useRef<Promise<unknown>>(Promise.resolve());
+  // Every operation that changes the session (a sign-in, a reset's steps, a sign-out, ending a refused session,
+  // the launch wipe) runs in turn, in the order called, so none lands in the middle of another: a wipe never
+  // deletes a newer session, and a reset code's session never lands over a sign-in or is ended on top of one.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = useCallback(<T,>(operation: () => Promise<T>): Promise<T> => {
+    const run = queue.current.then(operation);
+    // The next operation runs whatever this one did; this one's failure is its own caller's.
+    queue.current = run.catch(() => undefined);
+    return run;
+  }, []);
 
   /** Wipes this phone's session storage; resolves to whether that worked. */
-  const wipeStorage = useCallback((): Promise<boolean> => {
-    if (!storage) return Promise.resolve(true);
-    const wiping = storage.wipe().then(
+  const wipeStorage = useCallback(async (): Promise<boolean> => {
+    if (!storage) return true;
+    return storage.wipe().then(
       () => true,
       () => false,
     );
-    cleanup.current = Promise.all([cleanup.current, wiping]);
-    return wiping;
   }, [storage]);
 
   /**
    * Reads the stored session again: signed in, "offline" when a refresh couldn't reach Supabase (it keeps the
    * session stored then, and nothing is wiped), or signed out. Signed out, whatever an earlier sign-out's failed
-   * wipe left (the key, the session folder) is wiped now, so "Restart the app" clears it; a sign-in waits for it.
+   * wipe left (the key, the session folder) is wiped now (in turn), so "Restart the app" clears it.
    */
   const retrySession = useCallback(async () => {
     if (!client) return;
@@ -186,10 +190,13 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
     setState(next);
     if (next.status !== "signed-out") return;
-    if (await wipeStorage()) return;
-    if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
-    setState({ status: "signed-out", cleanupFailed: true });
-  }, [client, wipeStorage]);
+    await inTurn(async () => {
+      if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+      if (await wipeStorage()) return;
+      if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+      setState({ status: "signed-out", cleanupFailed: true });
+    });
+  }, [client, inTurn, wipeStorage]);
 
   useEffect(() => {
     if (!client) return;
@@ -249,14 +256,13 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   }, [requireClient]);
 
   const signIn = useCallback(
-    async (email: string, password: string) => {
-      generation.current += 1;
-      await pendingReset.current;
-      await cleanup.current;
-      const { error } = await requireClient().auth.signInWithPassword({ email, password });
-      throwIfError(error);
-    },
-    [requireClient],
+    (email: string, password: string) =>
+      inTurn(async () => {
+        generation.current += 1;
+        const { error } = await requireClient().auth.signInWithPassword({ email, password });
+        throwIfError(error);
+      }),
+    [inTurn, requireClient],
   );
 
   const requestPasswordReset = useCallback(
@@ -296,62 +302,58 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     [readSession, requireClient, wipeStorage],
   );
 
-  const signOut = useCallback(async () => {
-    const mine = ++generation.current;
-    const { remaining, cleanupFailed } = await endSession("local", mine);
-    if (cleanupFailed) throw new CleanupFailedError();
-    if (remaining !== null && generation.current === mine) {
-      // Still signed in (or unknown): the screen shows the session that's there, and the person is told.
-      if (remaining) setState(stateOf(remaining));
-      throw new SignOutFailedError();
-    }
-  }, [endSession]);
+  const signOut = useCallback(
+    () =>
+      inTurn(async () => {
+        const mine = ++generation.current;
+        const { remaining, cleanupFailed } = await endSession("local", mine);
+        if (cleanupFailed) throw new CleanupFailedError();
+        if (remaining !== null && generation.current === mine) {
+          // Still signed in (or unknown): the screen shows the session that's there, and the person is told.
+          if (remaining) setState(stateOf(remaining));
+          throw new SignOutFailedError();
+        }
+      }),
+    [endSession, inTurn],
+  );
 
+  /** Ends a checked reset code's session, if there is one: run only in turn (inside a queued operation). */
   const endRecovery = useCallback(async () => {
     if (!recovery.current) return;
     recovery.current = null;
     const mine = ++generation.current;
-    // One cleanup, the sign-out and the wipe together, that a sign-in waits for (the screen ends a reset on leaving
-    // without waiting). The wipe always runs, even once a sign-in has superseded it: that sign-in waits for this,
-    // so the wipe can't delete what it stores, and a sign-in that fails must not leave the code's session behind.
-    // Only showing signed out is skipped then.
-    const ending = (async () => {
-      try {
-        // The web ends a reset's session everywhere (its default sign-out); a stale copy here is wiped either way,
-        // so this last wipe is what says whether the phone is clear.
-        const { remaining } = await endSession("global", mine);
-        // A session still there (or unknown) means Supabase didn't end the code's session: said on its own, apart
-        // from a failed wipe of this phone.
-        const resetSessionKept = remaining !== null;
-        const cleanupFailed = !(await wipeStorage());
-        if (generation.current !== mine) return;
-        setState({
-          status: "signed-out",
-          ...(cleanupFailed ? { cleanupFailed } : {}),
-          ...(resetSessionKept ? { resetSessionKept } : {}),
-        });
-      } finally {
-        resetting.current = false;
-      }
-    })();
-    // Only for waiting on: a failure still reaches this call's caller below.
-    cleanup.current = Promise.all([cleanup.current, ending.catch(() => undefined)]);
-    await ending;
+    try {
+      // The web ends a reset's session everywhere (its default sign-out); a stale copy here is wiped either way, so
+      // this last wipe is what says whether the phone is clear.
+      const { remaining } = await endSession("global", mine);
+      // A session still there (or unknown) means Supabase didn't end the code's session: said on its own, apart
+      // from a failed wipe of this phone.
+      const resetSessionKept = remaining !== null;
+      const cleanupFailed = !(await wipeStorage());
+      if (generation.current !== mine) return;
+      setState({
+        status: "signed-out",
+        ...(cleanupFailed ? { cleanupFailed } : {}),
+        ...(resetSessionKept ? { resetSessionKept } : {}),
+      });
+    } finally {
+      resetting.current = false;
+    }
   }, [endSession, wipeStorage]);
 
   const confirmPasswordReset = useCallback(
-    async (email: string, code: string, newPassword: string) => {
-      const auth = requireClient().auth;
+    (email: string, code: string, newPassword: string) => {
+      // Owned from the call, so leaving the screen after it (even before it runs) is seen.
       const mine = {};
       resetOwner.current = mine;
       const departed = () => resetOwner.current !== mine;
-      await pendingReset.current;
-      if (recovery.current?.email !== email) {
-        await endRecovery();
-        // After the wait: an earlier reset's cleanup still running clears the flag when it ends.
-        await cleanup.current;
-        resetting.current = true;
-        const checking = (async () => {
+      return inTurn(async () => {
+        const auth = requireClient().auth;
+        if (recovery.current?.email !== email) {
+          await endRecovery();
+          // The screen left before the code was checked: it never is (its own ending is queued after this).
+          if (departed()) throw new ResetEndedError();
+          resetting.current = true;
           const verified = await auth.verifyOtp({ email, token: code.trim(), type: "recovery" });
           if (verified.error) {
             resetting.current = false;
@@ -362,27 +364,26 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
             await endRecovery();
             throw new ResetEndedError();
           }
-        })();
-        // Only for waiting on: a failure still reaches this call's caller below.
-        pendingReset.current = Promise.all([pendingReset.current, checking.catch(() => undefined)]);
-        await checking;
-      }
-      const updated = await auth.updateUser({ password: newPassword });
-      if (updated.error) {
-        // (A screen that left while this was out already ended the checked code's session.)
-        if (!keepsRecovery(updated.error)) await endRecovery();
-        throw updated.error;
-      }
-      await endRecovery();
+        } else if (departed()) {
+          throw new ResetEndedError();
+        }
+        const updated = await auth.updateUser({ password: newPassword });
+        if (updated.error) {
+          // Kept for a retry only while the screen is there to retry from.
+          if (!keepsRecovery(updated.error) || departed()) await endRecovery();
+          throw updated.error;
+        }
+        await endRecovery();
+      });
     },
-    [endRecovery, requireClient],
+    [endRecovery, inTurn, requireClient],
   );
 
-  /** The screen ends the reset (it closed, or "Send a new code"): also one still waiting on Supabase. */
-  const endPasswordReset = useCallback(async () => {
+  /** The screen ends the reset (it closed, or "Send a new code"): also one asked for but not yet run, or still out. */
+  const endPasswordReset = useCallback(() => {
     resetOwner.current = null;
-    await endRecovery();
-  }, [endRecovery]);
+    return inTurn(endRecovery);
+  }, [endRecovery, inTurn]);
 
   const recheckSession = useCallback(async (): Promise<SessionCheck> => {
     const auth = requireClient().auth;
@@ -395,16 +396,18 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     }
     if (result.data.session) return "signed-in";
     if (result.error && isAuthRetryableFetchError(result.error)) return "offline";
-    // A sign-in or sign-out since the refresh began decides now (the refused session was the one before it): what's
-    // on the phone now is the answer, and nothing is ended here.
-    if (generation.current !== started) {
-      const now = await readSession();
-      return now ? "signed-in" : now === null ? "signed-out" : "offline";
-    }
-    // Supabase refused the session (or there's none): it's over, so this phone's copy goes too.
-    const { remaining } = await endSession("local", ++generation.current);
-    return remaining === null ? "signed-out" : "offline";
-  }, [endSession, readSession, requireClient]);
+    return inTurn(async (): Promise<SessionCheck> => {
+      // A sign-in or sign-out since the refresh began decides now (the refused session was the one before it):
+      // what's on the phone now is the answer, and nothing is ended here.
+      if (generation.current !== started) {
+        const now = await readSession();
+        return now ? "signed-in" : now === null ? "signed-out" : "offline";
+      }
+      // Supabase refused the session (or there's none): it's over, so this phone's copy goes too.
+      const { remaining } = await endSession("local", ++generation.current);
+      return remaining === null ? "signed-out" : "offline";
+    });
+  }, [endSession, inTurn, readSession, requireClient]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
