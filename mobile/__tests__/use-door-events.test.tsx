@@ -49,6 +49,8 @@ describe("the door picker's events", () => {
     const { api, paths, control } = pagedApi();
     const { result } = await renderHook(() => useDoorEvents(api, false, NOW));
     await waitFor(() => expect(ready(result.current.state)).toBe(true));
+    // There is a continuation, so only the refresh guard can stop Load more below.
+    expect(result.current.state).toMatchObject({ status: "ready", more: expect.anything() });
     const firstPages = paths.length;
     // A reload starts; until it lands the list is refreshing.
     let release: () => void = () => undefined;
@@ -62,6 +64,28 @@ describe("the door picker's events", () => {
     expect(result.current.state).toMatchObject({ loadingMore: false });
     // Only the reload's own first page was asked for.
     expect(paths).toHaveLength(firstPages + 1);
+    await act(async () => release());
+  });
+
+  it("doesn't load more from the old list while a load for a new account scope runs", async () => {
+    const { api, paths, control } = pagedApi();
+    const { result, rerender } = await renderHook(({ isAdmin }: { isAdmin: boolean }) => useDoorEvents(api, isAdmin, NOW), {
+      initialProps: { isAdmin: false },
+    });
+    await waitFor(() => expect(ready(result.current.state)).toBe(true));
+    expect(result.current.state).toMatchObject({ status: "ready", more: expect.anything() });
+    const firstPages = paths.length;
+    let release: () => void = () => undefined;
+    control.answer = async () => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return { items: [], counts: {} };
+    };
+    await rerender({ isAdmin: true });
+    expect(result.current.state).toMatchObject({ status: "ready", refreshing: true });
+    await act(async () => result.current.loadMore());
+    expect(result.current.state).toMatchObject({ loadingMore: false });
+    // Only the new scope's first load asked for anything.
+    expect(paths.every((path, i) => i < firstPages || !path.includes("cursor="))).toBe(true);
     await act(async () => release());
   });
 });

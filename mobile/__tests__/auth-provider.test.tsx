@@ -60,6 +60,7 @@ function fakeBackend() {
     }),
     resetPasswordForEmail: jest.fn(ok),
     verifyOtp: jest.fn(async (): Promise<Result> => {
+      stored.set(SESSION_KEY, "the reset code's session");
       emit("SIGNED_IN", session());
       return { data: {}, error: null };
     }),
@@ -380,9 +381,37 @@ describe("AuthProvider", () => {
         await ending;
         await signingIn;
       });
-      expect(fake.wipe).not.toHaveBeenCalled();
+      // The reset's wipe ran, before the sign-in stored its session.
+      expect(fake.wipe).toHaveBeenCalledTimes(1);
       await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
       expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
+    it("still wipes a reset's session when a sign-in queued behind its cleanup fails", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.auth.updateUser.mockImplementationOnce(async () => ({ data: {}, error: new AuthApiError("Password is too weak", 422, "weak_password") }));
+      await act(() => expect(auth.confirmPasswordReset("door@example.com", "123456", "weak")).rejects.toThrow());
+      expect(fake.stored.get(SESSION_KEY)).toBe("the reset code's session");
+      // The global sign-out fails on the server (the session stays stored), and a sign-in is queued behind it.
+      let failSignOut: () => void = () => undefined;
+      fake.auth.signOut.mockImplementationOnce(
+        () => new Promise((resolve) => (failSignOut = () => resolve({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }))),
+      );
+      fake.auth.signInWithPassword.mockImplementationOnce(async () => ({ data: {}, error: new AuthApiError("Invalid login credentials", 400, "invalid_credentials") }));
+      let ending: Promise<void> = Promise.resolve();
+      let signingIn: Promise<void> = Promise.resolve();
+      await act(async () => {
+        ending = auth.endPasswordReset();
+        signingIn = auth.signIn("door@example.com", "wrong");
+      });
+      await act(async () => {
+        failSignOut();
+        await ending;
+        await expect(signingIn).rejects.toThrow("Invalid login credentials");
+      });
+      expect(fake.wipe).toHaveBeenCalled();
+      expect(fake.stored.has(SESSION_KEY)).toBe(false);
     });
 
     it("keeps a new code's session hidden while an earlier reset's cleanup is still running", async () => {
@@ -469,14 +498,43 @@ describe("AuthProvider", () => {
         checking = auth.recheckSession();
       });
       await act(() => auth.signIn("door@example.com", "Secret123"));
+      let result = "";
       await act(async () => {
         refuse();
-        await checking;
+        result = await checking;
       });
+      expect(result).toBe("signed-in");
       expect(fake.auth.signOut).not.toHaveBeenCalled();
       expect(fake.wipe).not.toHaveBeenCalled();
       await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
       expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
+    it("is signed out, ending nothing more, when a sign-out finished while a refused refresh was out", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      let refuse: () => void = () => undefined;
+      fake.auth.refreshSession.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            refuse = () => resolve({ data: { session: null }, error: new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found") });
+          }),
+      );
+      let checking: Promise<string> = Promise.resolve("");
+      await act(async () => {
+        checking = auth.recheckSession();
+      });
+      await act(() => auth.signOut());
+      fake.auth.signOut.mockClear();
+      let result = "";
+      await act(async () => {
+        refuse();
+        result = await checking;
+      });
+      expect(result).toBe("signed-out");
+      expect(fake.auth.signOut).not.toHaveBeenCalled();
+      expect(screen.getByText("signed-out")).toBeTruthy();
     });
 
     it("is signed in when the refresh works", async () => {

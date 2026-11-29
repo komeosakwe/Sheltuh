@@ -235,8 +235,12 @@ describe("encrypted session storage", () => {
     const wiping = storage.wipe();
     await clearing;
     // The wipe is deleting the values when the write starts: the write lands after, not before, the delete.
+    const setsBefore = keys.sets;
     const writing = storage.setItem(NAME, "new session");
     await new Promise((resolve) => setTimeout(resolve, 0));
+    // Still waiting: it hasn't made its key, or written anything.
+    expect(keys.sets).toBe(setsBefore);
+    expect(keys.value).toBeNull();
     finishClear();
     await wiping;
     await writing;
@@ -244,7 +248,88 @@ describe("encrypted session storage", () => {
     expect(await storage.getItem(NAME)).toBe("new session");
   });
 
-  it("never keeps a key a wipe deleted, when a read was looking it up at the time", async () => {
+  it("never lets an old read delete a session written after it", async () => {
+    const { storage, blobs, keys } = setup();
+    await storage.setItem(NAME, SESSION);
+    const later = createEncryptedStorage({ blobs, keys, cipher: nodeCipher });
+    // The read's key lookup is slow; a sign-out and a new sign-in are asked for meanwhile.
+    let release: () => void = () => undefined;
+    let lookupStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (lookupStarted = resolve));
+    const realGet = keys.get;
+    const oldKey = keys.value;
+    keys.get = () =>
+      new Promise<string | null>((resolve) => {
+        release = () => resolve(oldKey);
+        lookupStarted();
+      });
+    const reading = later.getItem(NAME);
+    await started;
+    const wiping = later.wipe();
+    const writing = later.setItem(NAME, "the new session");
+    keys.get = realGet;
+    // Time for anything not made to wait (the wipe, the write) to land before the read goes on.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    await Promise.all([reading, wiping, writing]);
+    expect(await later.getItem(NAME)).toBe("the new session");
+  });
+
+  it("finishes a read before a wipe asked for after it, never after the wipe", async () => {
+    // The read's decrypt is slow, and a wipe is asked for in the middle of it.
+    let release: () => void = () => undefined;
+    let openStarted: () => void = () => undefined;
+    const opening = new Promise<void>((resolve) => (openStarted = resolve));
+    const realOpen = nodeCipher.open;
+    const slowCipher: Cipher = {
+      ...nodeCipher,
+      open: (sealed, key, data) =>
+        new Promise<Uint8Array>((resolve, reject) => {
+          release = () => void realOpen(sealed, key, data).then(resolve, reject);
+          openStarted();
+        }),
+    };
+    const { blobs, keys } = setup();
+    await createEncryptedStorage({ blobs, keys, cipher: nodeCipher }).setItem(NAME, SESSION);
+    const slow = createEncryptedStorage({ blobs, keys, cipher: slowCipher });
+    const order: string[] = [];
+    const reading = slow.getItem(NAME).then((value) => void order.push(`read:${value === null ? "none" : "session"}`));
+    await opening;
+    const wiping = slow.wipe().then(() => void order.push("wipe"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order).toEqual([]);
+    release();
+    await Promise.all([reading, wiping]);
+    expect(order).toEqual(["read:session", "wipe"]);
+    expect(await slow.getItem(NAME)).toBeNull();
+  });
+
+  it("never loses a write to an earlier wipe that's still running", async () => {
+    const { storage, keys } = setup();
+    await storage.setItem(NAME, SESSION);
+    // The first wipe's key removal is slow; a second wipe and a write are asked for meanwhile.
+    let release: () => void = () => undefined;
+    let removeStarted: () => void = () => undefined;
+    const removing = new Promise<void>((resolve) => (removeStarted = resolve));
+    const realRemove = keys.remove;
+    keys.remove = () =>
+      new Promise<void>((resolve) => {
+        keys.remove = realRemove;
+        release = () => void realRemove().then(resolve);
+        removeStarted();
+      });
+    const first = storage.wipe();
+    await removing;
+    const second = storage.wipe();
+    const writing = storage.setItem(NAME, "the new session");
+    // Time for anything not made to wait (the second wipe, the write) to land before the first wipe goes on.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    await Promise.all([first, second, writing]);
+    expect(await storage.getItem(NAME)).toBe("the new session");
+  });
+
+  it("never keeps a key a wipe deleted, when a read was looking it up as the wipe was asked for", async () => {
     const { storage, blobs, keys, nextRun } = setup();
     await storage.setItem(NAME, SESSION);
     const sealed = blobs.data.get(NAME) ?? "";
@@ -262,9 +347,11 @@ describe("encrypted session storage", () => {
       });
     const reading = later.getItem(NAME);
     await started;
-    await later.wipe();
+    const wiping = later.wipe();
     release();
-    expect(await reading).toBeNull();
+    // The read was asked for first, so it finishes first, and the wipe then forgets the key it read.
+    expect(await reading).toBe(SESSION);
+    await wiping;
     keys.get = realGet;
     // The old ciphertext, restored, stays unreadable: the old key wasn't cached.
     blobs.data.set(NAME, sealed);
