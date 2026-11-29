@@ -8,12 +8,13 @@ import DoorPickerScreen from "~/app/door/index";
 import ReviewScreen from "~/app/door/[eventId]/review";
 import { AuthContext, SignOutFailedError, type AuthContextValue, type SignOutOptions } from "~/auth/AuthProvider";
 import { OfflineDoorProvider } from "~/door/offline/OfflineDoorProvider";
+import { useEventLog } from "~/door/offline/useEventLog";
 import type { DoorStore } from "~/door/offline/store";
 import { LIVE_QUIET_MS } from "~/door/offline/sync";
 import type { CheckInInput } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { door } from "~/theme/tokens";
-import { admitted, deferred, EVENT_ID, NOW, summary } from "./door-fixtures";
+import { admitted, deferred, EVENT_ID, logEntry, NOW, summary } from "./door-fixtures";
 import { fakeAuth } from "./fake-auth";
 import { testStore } from "./door-store-helpers";
 import { summaryItem } from "./fixtures";
@@ -70,6 +71,7 @@ const scanPath = `/organisers/me/events/${EVENT_ID}/check-ins`;
 let scans: jest.Mock<Promise<unknown>, [CheckInInput]>;
 let summaries: jest.Mock<Promise<unknown>, []>;
 let pickerLoads: jest.Mock<Promise<unknown>, []>;
+let undos: jest.Mock<Promise<unknown>, []>;
 
 function fakeApi(): ApiClient {
   return {
@@ -78,6 +80,7 @@ function fakeApi(): ApiClient {
     request: async <T,>(path: string, options: RequestOptions = {}) => {
       if (path === scanPath && options.method === "POST") return (await scans(options.body as CheckInInput)) as T;
       if (path === scanPath) return (await summaries()) as T;
+      if (path.startsWith(`${scanPath}/`) && path.endsWith("/undo")) return (await undos()) as T;
       if (path.startsWith("/organisers/me/events/summary")) return (await pickerLoads()) as T;
       throw new ApiError(404, `No route for ${path}`);
     },
@@ -131,6 +134,7 @@ beforeEach(() => {
   scans = jest.fn();
   summaries = jest.fn(async () => summary());
   pickerLoads = jest.fn(async () => ({ items: [], counts: {} }));
+  undos = jest.fn(async () => ({ outcome: "undone", checkInId: "66666666-6666-4666-8666-666666666666", ticket: { ticketTypeName: "General admission", codeLast4: "2HXD" } }));
   mockApi = fakeApi();
   jest.mocked(notificationAsync).mockClear();
 });
@@ -477,6 +481,73 @@ describe("Needs review on the picker (CodeRabbit 4730300187)", () => {
     summaries.mockRejectedValue(new ApiError(0, "x"));
     await renderDoor(t.store, <ReviewScreen />);
     expect(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" })).toBeTruthy();
+  });
+});
+
+describe("CodeRabbit minors on the door", () => {
+  const ADMISSION = "77777777-7777-4777-8777-777777777777";
+
+  it("an undo Sheltüh says was already done still makes this phone forget the admission ([eventId]/index.tsx:157)", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    await t.store.setSetting("offline-door", "on");
+    await t.store.add("acct-1", EVENT_ID, {
+      kind: "admitted",
+      state: "done",
+      payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: null, at: 1, checkInId: ADMISSION },
+    });
+    summaries.mockResolvedValue(summary({ recent: [logEntry({ checkInId: ADMISSION })] }));
+    undos.mockResolvedValue({ outcome: "not_checked_in", ticket: { ticketTypeName: "General admission", codeLast4: "2HXD" } });
+    await renderDoor(t.store);
+    await fireEvent.press(screen.getByRole("button", { name: /^Undo check-in, General admission/ }));
+    await fireEvent.press(screen.getByRole("button", { name: "Scanned by mistake" }));
+    const undo = screen.getAllByRole("button", { name: "Undo check-in" });
+    await fireEvent.press(undo[undo.length - 1]);
+    await advance();
+    expect(undos).toHaveBeenCalledTimes(1);
+    expect(await t.store.entries("acct-1", EVENT_ID)).toEqual([]);
+  });
+
+  it("Sign out waits for the account's door, so its warning and wipe see the stored let-ins (sign-out.ts:39)", async () => {
+    const t = testStore();
+    // Signed in, but no door yet (the door's screens haven't made it): no Sign out to tap.
+    await renderDoor(t.store, <DoorPickerScreen />, authValue({ state: { status: "loading" } }));
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  });
+
+  it("a new account's door never gets the last account's log (useEventLog.ts:39)", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    await t.store.setSetting("offline-door", "on");
+    await t.store.add("acct-1", EVENT_ID, {
+      kind: "admitted",
+      state: "done",
+      payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: null, at: 1 },
+    });
+    const seen: { account: string; sighting: unknown }[] = [];
+    let account = "acct-1";
+    function Probe() {
+      const { log } = useEventLog(EVENT_ID);
+      if (log) seen.push({ account, sighting: log.sighting("7KQM-2HXD") });
+      return null;
+    }
+    const tree = (userId: string) => (
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <AuthContext.Provider value={authValue({ state: { status: "signed-in", userId, email: "door@example.com", isAdmin: false } })}>
+          <OfflineDoorProvider store={t.store}>
+            <Probe />
+          </OfflineDoorProvider>
+        </AuthContext.Provider>
+      </SafeAreaProvider>
+    );
+    const view = await render(tree("acct-1"));
+    await advance();
+    expect(seen.some((s) => s.account === "acct-1" && s.sighting !== null)).toBe(true);
+    account = "acct-2";
+    await view.rerender(tree("acct-2"));
+    await advance();
+    // Every log seen for the new account is its own (another account signing in wiped the store).
+    expect(seen.filter((s) => s.account === "acct-2").every((s) => s.sighting === null)).toBe(true);
   });
 });
 

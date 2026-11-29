@@ -46,6 +46,8 @@ interface Props {
   onUndo?: (target: UndoTarget) => void;
   /** A finger is on the panel: the auto-return waits. */
   onPauseChange: (paused: boolean) => void;
+  /** VoiceOver is on: panels don't go by themselves, so every one has a way back to the viewfinder. */
+  screenReader?: boolean;
 }
 
 function Line({ line, color }: { line: PanelLine; color: string }) {
@@ -69,7 +71,20 @@ function Line({ line, color }: { line: PanelLine; color: string }) {
  * treatment, so colour is never the only signal. It appears and goes without animation, and the scan rules keep
  * it from changing more than once a second (WCAG 2.3.1). VoiceOver hears it from the announcement, not here.
  */
-export function ResultPanel({ result, retrying, saving, timeZone, onRetry, onDismiss, onSignIn, onBack, onLetInOffline, onUndo, onPauseChange }: Props) {
+export function ResultPanel({
+  result,
+  retrying,
+  saving,
+  timeZone,
+  onRetry,
+  onDismiss,
+  onSignIn,
+  onBack,
+  onLetInOffline,
+  onUndo,
+  onPauseChange,
+  screenReader = false,
+}: Props) {
   const tone = toneOf(result);
   const palette = PANEL_PALETTE[tone];
   const copy = panelCopy(result, new Date(), timeZone);
@@ -87,8 +102,9 @@ export function ResultPanel({ result, retrying, saving, timeZone, onRetry, onDis
     actions.push({ label: "Retry", busyLabel: "Retrying…", variant: "solid", onPress: onRetry });
     if (result.problem !== "full") actions.push({ label: "Let in, check later", variant: "outline", onPress: onLetInOffline });
     actions.push({ label: "Don’t let in", variant: "outline", onPress: onDismiss });
-  } else if (result.kind === "queued") {
-    // Returns by itself, as Let in does.
+  } else if (result.kind === "queued" || tone === "admit") {
+    // These return by themselves; with VoiceOver on they wait, so they say how to go back.
+    if (screenReader) actions.push({ label: "Scan next", variant: "outline", onPress: onDismiss });
   } else if (tone === "hold") {
     // A server answer this build doesn't recognise: no Retry (the same request id replays the same answer).
     actions.push({ label: "Scan another", variant: "outline", onPress: onDismiss });

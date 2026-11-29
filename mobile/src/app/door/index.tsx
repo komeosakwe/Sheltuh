@@ -48,13 +48,13 @@ export default function DoorPickerScreen() {
     return map;
   }, [saved, state]);
   // Warns first if offline let-ins haven't synced; once signed out, wipes this phone's Offline door.
-  const signOut = useDoorSignOut();
+  const { signOut, ready: signOutReady } = useDoorSignOut();
   // Coming back to the list (from an event, or another screen): the doors may have changed.
   useFocusEffect(refreshIfStale);
 
   return (
     <>
-      <AppHeader title="Door check-in" action={{ label: "Sign out", onPress: signOut }} />
+      <AppHeader title="Door check-in" action={signOutReady ? { label: "Sign out", onPress: signOut } : undefined} />
       <Screen
         refreshControl={
           state.status === "ready" ? (

@@ -3,7 +3,6 @@ import { AppState } from "react-native";
 import { checkInTicket } from "~/api/check-ins";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
-import { configureReachability } from "../net-reachability";
 import { useOnline } from "../useOnline";
 import { deviceDoorStore } from "./device";
 import { OfflineDoor, type OfflineDoorSnapshot } from "./offline-door";
@@ -72,11 +71,6 @@ export function OfflineDoorProvider({ children, store }: { children: ReactNode; 
   const [holder] = useState(doorHolder);
 
   useEffect(() => {
-    if (!api) return;
-    configureReachability(api.origin);
-  }, [api]);
-
-  useEffect(() => {
     if (!api || !account) return;
     const created = new OfflineDoor({
       store: store ?? deviceDoorStore(),
@@ -96,7 +90,10 @@ export function OfflineDoorProvider({ children, store }: { children: ReactNode; 
     };
   }, [api, account, store, holder]);
 
-  const door = useSyncExternalStore(holder.subscribe, holder.get);
+  // Only the signed-in account's own door: in the render where the account has just changed, the last account's
+  // door is still held (its effect cleanup hasn't run yet), and nothing may use it.
+  const held = useSyncExternalStore(holder.subscribe, holder.get);
+  const door = held && held.account === account ? held : null;
   const wake = useMemo(() => (door ? () => door.wake() : undefined), [door]);
   useOnline(wake);
 

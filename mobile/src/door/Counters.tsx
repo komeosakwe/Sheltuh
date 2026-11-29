@@ -35,13 +35,16 @@ export function Counters({
   const palette = usePalette();
   const { checkedIn, ticketsSold, capacity } = summary;
   const toCome = Math.max(0, ticketsSold - checkedIn);
-  const previous = useRef<number | undefined>(undefined);
+  // The count VoiceOver last heard (the first one shown counts as heard: nothing is said on load). A count still
+  // waiting to be said is rescheduled when anything else changes, rather than lost with its timer.
+  const heard = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    const before = previous.current;
-    previous.current = checkedIn;
-    if (before === undefined || before === checkedIn) return;
+    if (heard.current === undefined) heard.current = checkedIn;
+    if (heard.current === checkedIn) return;
     const timer = setTimeout(() => {
+      // Within 4 s of a result its own announcement covers it: this count stays unsaid (and isn't retried).
+      heard.current = checkedIn;
       if (Date.now() - lastResultAt < COUNT_QUIET_AFTER_RESULT_MS) return;
       announceQueued(`${count(checkedIn)} of ${count(ticketsSold)} checked in.`);
     }, DOOR_TIMING.countAnnounceDebounceMs);

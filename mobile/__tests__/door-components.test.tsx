@@ -57,7 +57,8 @@ function wrap(node: ReactElement) {
 
 beforeEach(() => {
   jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
-  jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined);
+  // React Native's Jest setup makes these mocks already, so spying returns the same one: its calls are cleared here.
+  jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined).mockClear();
   // The app is in the foreground (the camera only runs then).
   Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
   mockPermission = null;
@@ -422,7 +423,8 @@ describe("undo", () => {
   it.each<[number, string]>([
     [404, "That check-in can’t be found. Refresh the list and try again."],
     [429, "Too many scans and undos right now. Wait a few seconds and try again."],
-    [0, "Couldn’t undo. Nothing changed. Check your connection and try again."],
+    // No answer: the undo may have gone through, so nothing is promised.
+    [0, "Couldn’t confirm the undo. Check Recent scans to see whether it went through, then try again if not."],
   ])("the API's %i in words", (status, notice) => {
     expect(undoErrorOutcome(new ApiError(status, "x"))).toEqual({ ok: false, notice });
   });
@@ -661,5 +663,74 @@ describe("review fixes", () => {
     expect(await config.reachabilityTest(new Response(null, { status: 200 }))).toBe(true);
     expect(await config.reachabilityTest(new Response(null, { status: 204 }))).toBe(true);
     expect(await config.reachabilityTest(new Response(null, { status: 503 }))).toBe(false);
+  });
+});
+
+describe("CodeRabbit minors", () => {
+  it("counts an undo reason as the server does, after NFC (undo-reason.ts:19)", () => {
+    // 101 "é" written as e + combining accent: 202 code points, 101 characters once normalised.
+    expect(reasonError("e\u0301".repeat(101))).toBeNull();
+    expect(reasonError("e\u0301".repeat(201))).toBe("Keep the reason to 200 characters or fewer.");
+    expect(reasonError("ab")).toBe("Give a reason of at least 3 characters.");
+    expect(reasonError("👍".repeat(200))).toBeNull();
+  });
+
+  it.each<[string, AppDoorResult]>([
+    ["Let in", { kind: "server", scan: SCAN, result: admitted, ownAgoMs: null }],
+    ["queued", { kind: "queued", scan: SCAN }],
+  ])("%s offers Scan next while VoiceOver is on, and nothing otherwise (ResultPanel.tsx:90)", async (_label, result) => {
+    const props = {
+      result,
+      retrying: false,
+      saving: false,
+      timeZone: ZONE,
+      onRetry: jest.fn(),
+      onDismiss: jest.fn(),
+      onSignIn: jest.fn(),
+      onBack: jest.fn(),
+      onLetInOffline: jest.fn(),
+      onPauseChange: jest.fn(),
+    };
+    const view = await wrap(<ResultPanel {...props} />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    await view.rerender(
+      <SafeAreaProvider>
+        <PaletteScope palette={door}>
+          <ResultPanel {...props} screenReader />
+        </PaletteScope>
+      </SafeAreaProvider>,
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Scan next" }));
+    expect(props.onDismiss).toHaveBeenCalled();
+  });
+
+  it("a count still waiting to be said survives another change, and is said once (Counters.tsx:43)", async () => {
+    jest.useFakeTimers({ now: NOW });
+    const at = (checkedIn: number, ticketsSold = 240) => (
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <PaletteScope palette={door}>
+          <Counters summary={summary({ checkedIn, ticketsSold })} updatedAt={null} refreshFailed={false} unsynced={0} />
+        </PaletteScope>
+      </SafeAreaProvider>
+    );
+    const view = await render(at(100));
+    await view.rerender(at(101));
+    await act(async () => jest.advanceTimersByTime(500));
+    // Tickets sold changes before the count is said: the timer goes, the count is still said.
+    await view.rerender(at(101, 241));
+    await act(async () => jest.advanceTimersByTime(2000));
+    const said = jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mock.calls.map(([message]) => message);
+    expect(said.filter((message) => message.includes("checked in."))).toEqual(["101 of 241 checked in."]);
+    jest.useRealTimers();
+  });
+
+  it("an earlier check doesn't clear a code typed while it was out (ManualEntry.tsx:47)", async () => {
+    const answer = deferred<"verified">();
+    await wrap(<ManualEntry busy={false} onSubmit={() => answer.promise} />);
+    await fireEvent.changeText(screen.getByLabelText("Type a code"), "7KQM-2HXD");
+    await fireEvent.press(screen.getByRole("button", { name: "Check" }));
+    await fireEvent.changeText(screen.getByLabelText("Type a code"), "7KQM-2HXF");
+    await act(async () => answer.resolve("verified"));
+    expect(screen.getByLabelText("Type a code").props.value).toBe("7KQM-2HXF");
   });
 });

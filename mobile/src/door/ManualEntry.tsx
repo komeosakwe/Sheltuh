@@ -43,8 +43,10 @@ export function ManualEntry({
       return;
     }
     setError(null);
+    const submitted = value;
     const outcome = await onSubmit(code);
-    if (outcome === "verified") setValue("");
+    // Cleared only if it's still what was sent: a code typed meanwhile stays for its own Check.
+    if (outcome === "verified") setValue((current) => (current === submitted ? "" : current));
   }
 
   return (

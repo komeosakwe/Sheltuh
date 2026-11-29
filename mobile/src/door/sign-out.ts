@@ -33,8 +33,12 @@ export function signOutWarning(unsynced: number | null): SignOutWarning {
  * saved data". A session that ends by itself (a 401 the session check confirms, or one found expired at launch)
  * doesn't wipe it: its let-ins wait, encrypted, for the same account, and are wiped if another account signs in.
  */
-export function useDoorSignOut(): () => void {
-  const door = useOfflineDoor()?.door ?? null;
+export function useDoorSignOut(): { signOut: () => void; ready: boolean } {
+  const offline = useOfflineDoor();
+  const door = offline?.door ?? null;
+  // Until the account's door exists, the warning and the wipe can't see its stored let-ins: Sign out waits for it
+  // (a moment, while the door's screens mount). A build with no API never makes one: plain sign-out then.
+  const ready = door !== null || offline === null || offline.snapshot.status === "error";
   const warning = useCallback(async () => {
     if (!door) return PLAIN_SIGN_OUT;
     try {
@@ -47,5 +51,6 @@ export function useDoorSignOut(): () => void {
   const alsoWipe = useCallback(async () => {
     await door?.wipe();
   }, [door]);
-  return useSignOutPrompt({ warning, alsoWipe });
+  const signOut = useSignOutPrompt({ warning, alsoWipe });
+  return { signOut, ready };
 }

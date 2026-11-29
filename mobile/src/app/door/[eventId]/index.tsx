@@ -152,12 +152,13 @@ export default function EventDoorScreen() {
       if (result.outcome === "undone") {
         adjustCheckedIn(-1);
         announceQueued(`Check-in undone. ${result.ticket.ticketTypeName}, code ends ${result.ticket.codeLast4}.`);
-        // Scanning the ticket again should go to Sheltüh, even offline: this phone forgets it admitted it. (If the
-        // phone can't save that, the guard keeps refusing the code offline only: the safe side.)
-        void log?.forgetAdmission(target.checkInId).catch(() => undefined);
       } else {
         announceQueued("That check-in was already undone.");
       }
+      // Either way Sheltüh no longer counts it: scanning the ticket again should go to Sheltüh, even offline, so this
+      // phone forgets it admitted it. (If the phone can't save that, the guard keeps refusing the code offline only:
+      // the safe side.)
+      void log?.forgetAdmission(target.checkInId).catch(() => undefined);
       const fromPanel = undoFromPanel;
       closeUndo();
       focusAfter.current = "recent";
@@ -210,6 +211,7 @@ export default function EventDoorScreen() {
         onLetInOffline={() => void machine.letInOffline()}
         onUndo={(target) => openUndo(target, display.id)}
         onPauseChange={setTouching}
+        screenReader={screenReader}
       />
     ) : display.kind === "checking" && display.showText ? (
       <View style={[styles.checking, { backgroundColor: palette.background }]}>

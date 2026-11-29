@@ -101,6 +101,11 @@ export class OfflineDoor {
 
   getSnapshot = (): OfflineDoorSnapshot => this.snapshot;
 
+  /** The account this door is for. */
+  get account(): string {
+    return this.options.account;
+  }
+
   /** Claims the phone for this account (wiping another's), prunes, reads the settings, and starts syncing. */
   async init(): Promise<void> {
     const { store, account } = this.options;
