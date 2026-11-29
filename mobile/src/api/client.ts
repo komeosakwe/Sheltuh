@@ -1,0 +1,183 @@
+/**
+ * The app's own client for Sheltüh's API (the web's route handlers), with the web's ApiError semantics
+ * (lib/api/client.ts): any HTTP error is an ApiError with the status and the body's `error`; status 0 means
+ * the request didn't get an answer (no connection, or the timeout). Differences for a phone: the origin is
+ * absolute (EXPO_PUBLIC_API_ORIGIN), the Bearer token is read fresh for every request, a failure to get one
+ * is a 401, and a 429's (or 503's) Retry-After is parsed onto the error.
+ */
+
+/** A currently valid access token, read right before each request. Rejects when signed out. */
+export type GetToken = () => Promise<string>;
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public fieldErrors?: Record<string, string>,
+    /** The whole error body, for routes that send more than `error` and `fieldErrors`. */
+    public body?: Record<string, unknown>,
+    /** How long the server asked us to wait (429, 503), in milliseconds; null when it didn't say. */
+    public retryAfterMs: number | null = null,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** Thrown when the caller's own signal aborts the request (never an ApiError). */
+export class RequestAbortedError extends Error {
+  constructor() {
+    super("The request was cancelled.");
+    this.name = "AbortError";
+  }
+}
+
+export const REQUEST_TIMEOUT_MS = 30_000;
+export const TIMED_OUT_MESSAGE = "Sheltüh took too long to answer. Try again.";
+export const OFFLINE_MESSAGE = "Couldn’t reach Sheltüh. Check your connection, then try again.";
+export const SIGNED_OUT_MESSAGE = "You’ve been signed out. Sign in again.";
+
+/**
+ * A Retry-After header in milliseconds from `now`: delta-seconds ("300") or an HTTP date. Null when absent or
+ * unreadable; never negative.
+ */
+export function parseRetryAfter(value: string | null | undefined, now: number): number | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  if (!/[a-z]/i.test(trimmed)) return null;
+  const at = Date.parse(trimmed);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST";
+  /** Sent as JSON. */
+  body?: unknown;
+  /** Cancels the request: RequestAbortedError, even if the answer had already arrived. */
+  signal?: AbortSignal;
+  /** Defaults to REQUEST_TIMEOUT_MS. */
+  timeoutMs?: number;
+  /** Send the Bearer token (default). False for public routes. */
+  auth?: boolean;
+}
+
+export interface ApiClient {
+  /** The API's origin, e.g. https://sheltuh.com.au. */
+  readonly origin: string;
+  /** `path` is under /api: "/organisers/me/events/summary". */
+  request<T>(path: string, options?: RequestOptions): Promise<T>;
+  /** A same-origin path from the API (an event's `imageUrl`) as an absolute URL; anything else is dropped. */
+  assetUrl(path: string | undefined): string | undefined;
+}
+
+export interface ApiClientConfig {
+  /** Already checked (src/config/env.ts parseApiOrigin). */
+  origin: string;
+  getToken: GetToken;
+  fetch?: typeof fetch;
+  now?: () => number;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function fieldErrorsOf(data: Record<string, unknown> | undefined): Record<string, string> | undefined {
+  const raw = data?.fieldErrors;
+  if (!isRecord(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) if (typeof value === "string") out[key] = value;
+  return out;
+}
+
+/** Rejects once `signal` aborts, so a stuck token refresh can't outlast the timeout. */
+function untilAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(new RequestAbortedError());
+    else signal.addEventListener("abort", () => reject(new RequestAbortedError()));
+  });
+}
+
+export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThis.fetch, now = Date.now }: ApiClientConfig): ApiClient {
+  async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    // One signal for the request: the caller's, plus the timeout.
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    const callerSignal = options.signal;
+    const forwardAbort = () => controller.abort();
+    if (callerSignal?.aborted) forwardAbort();
+    else callerSignal?.addEventListener("abort", forwardAbort);
+    const stopped = untilAborted(controller.signal);
+    // Never an unhandled rejection when nothing awaits it any more.
+    stopped.catch(() => undefined);
+
+    /** Why the request stopped, once it has: the caller's cancel, or the timeout. */
+    const stopReason = (): Error | null => {
+      if (callerSignal?.aborted) return new RequestAbortedError();
+      if (timedOut) return new ApiError(0, TIMED_OUT_MESSAGE);
+      return null;
+    };
+
+    try {
+      const headers: Record<string, string> = { accept: "application/json" };
+      if (options.body !== undefined) headers["content-type"] = "application/json";
+      if (options.auth !== false) {
+        let token: string;
+        try {
+          token = await Promise.race([getToken(), stopped]);
+        } catch {
+          throw stopReason() ?? new ApiError(401, SIGNED_OUT_MESSAGE);
+        }
+        headers.authorization = `Bearer ${token}`;
+      }
+
+      let res: Response;
+      try {
+        res = await Promise.race([
+          fetchImpl(`${origin}/api${path}`, {
+            method: options.method ?? "GET",
+            headers,
+            body: options.body === undefined ? undefined : JSON.stringify(options.body),
+            signal: controller.signal,
+          }),
+          stopped,
+        ]);
+      } catch {
+        throw stopReason() ?? new ApiError(0, OFFLINE_MESSAGE);
+      }
+
+      const contentType = res.headers.get("content-type") ?? "";
+      const data: unknown = contentType.includes("application/json")
+        ? await Promise.race([res.json(), stopped]).catch(() => undefined)
+        : undefined;
+      // Stopped while the body was being read: never hand back a missing body as a result.
+      const interrupted = stopReason();
+      if (interrupted) throw interrupted;
+
+      if (!res.ok) {
+        const body = isRecord(data) ? data : undefined;
+        const message = (typeof body?.error === "string" && body.error) || `Request failed (${res.status}).`;
+        const retryAfterMs = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("retry-after"), now()) : null;
+        throw new ApiError(res.status, message, fieldErrorsOf(body), body, retryAfterMs);
+      }
+      return data as T;
+    } finally {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", forwardAbort);
+    }
+  }
+
+  return {
+    origin,
+    request,
+    assetUrl(path) {
+      if (!path || !path.startsWith("/") || path.startsWith("//")) return undefined;
+      return `${origin}${path}`;
+    },
+  };
+}
