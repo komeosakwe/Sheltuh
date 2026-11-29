@@ -143,6 +143,9 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   // The reset in flight (a token per confirmPasswordReset call); null once the screen has left it. A reset whose
   // screen left while Supabase was still answering ends its own session when the answer comes.
   const resetOwner = useRef<object | null>(null);
+  // A reset code's check still out (and, if its screen left meanwhile, ending its session): a sign-in or another
+  // reset waits for it, so the code's session can't land over the sign-in's, or be ended on top of it.
+  const pendingReset = useRef<Promise<unknown>>(Promise.resolve());
   // Bumped by every sign-in and sign-out: a slower sign-out that finishes after a newer sign-in began must not
   // wipe that sign-in's session or show it as signed out.
   const generation = useRef(0);
@@ -248,6 +251,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const signIn = useCallback(
     async (email: string, password: string) => {
       generation.current += 1;
+      await pendingReset.current;
       await cleanup.current;
       const { error } = await requireClient().auth.signInWithPassword({ email, password });
       throwIfError(error);
@@ -341,21 +345,27 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       const mine = {};
       resetOwner.current = mine;
       const departed = () => resetOwner.current !== mine;
+      await pendingReset.current;
       if (recovery.current?.email !== email) {
         await endRecovery();
         // After the wait: an earlier reset's cleanup still running clears the flag when it ends.
         await cleanup.current;
         resetting.current = true;
-        const verified = await auth.verifyOtp({ email, token: code.trim(), type: "recovery" });
-        if (verified.error) {
-          resetting.current = false;
-          throw verified.error;
-        }
-        recovery.current = { email };
-        if (departed()) {
-          await endRecovery();
-          throw new ResetEndedError();
-        }
+        const checking = (async () => {
+          const verified = await auth.verifyOtp({ email, token: code.trim(), type: "recovery" });
+          if (verified.error) {
+            resetting.current = false;
+            throw verified.error;
+          }
+          recovery.current = { email };
+          if (departed()) {
+            await endRecovery();
+            throw new ResetEndedError();
+          }
+        })();
+        // Only for waiting on: a failure still reaches this call's caller below.
+        pendingReset.current = Promise.all([pendingReset.current, checking.catch(() => undefined)]);
+        await checking;
       }
       const updated = await auth.updateUser({ password: newPassword });
       if (updated.error) {

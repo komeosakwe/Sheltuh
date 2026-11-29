@@ -410,6 +410,42 @@ describe("AuthProvider", () => {
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
+    it("makes a sign-in wait for a left reset's code check, so the code's session never lands over it", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      let finishVerify: () => void = () => undefined;
+      fake.auth.verifyOtp.mockImplementationOnce(
+        () =>
+          new Promise<Result>((resolve) => {
+            finishVerify = () => {
+              fake.stored.set(SESSION_KEY, "the reset code's session");
+              fake.emit("SIGNED_IN", session());
+              resolve({ data: {}, error: null });
+            };
+          }),
+      );
+      let confirming: Promise<void> = Promise.resolve();
+      await act(async () => {
+        confirming = auth.confirmPasswordReset("door@example.com", "123456", "NewSecret1");
+      });
+      // The screen closes, and they sign in while Supabase is still checking the code.
+      await act(() => auth.endPasswordReset());
+      let signingIn: Promise<void> = Promise.resolve();
+      await act(async () => {
+        signingIn = auth.signIn("door@example.com", "Secret123");
+      });
+      expect(fake.auth.signInWithPassword).not.toHaveBeenCalled();
+      await act(async () => {
+        finishVerify();
+        await expect(confirming).rejects.toBeInstanceOf(ResetEndedError);
+        await signingIn;
+      });
+      expect(fake.auth.updateUser).not.toHaveBeenCalled();
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(fake.stored.get(SESSION_KEY)).toBe("the new session");
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
     it("ends a reset whose screen closed while a refused password was out", async () => {
       const fake = fakeBackend();
       await mount(fake);
