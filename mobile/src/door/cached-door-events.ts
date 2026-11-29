@@ -67,6 +67,10 @@ export function useCachedDoorEvents(state: DoorEventsState): { offline: CachedDo
   // The door and load whose list was last sent to be saved, and that list: the store saves in order, so the last one
   // sent is what ends up on the phone, and the in-memory copy catching up doesn't save it again.
   const lastSaved = useRef<{ door: OfflineDoor; events: DoorEvent[]; json: string } | null>(null);
+  const currentDoor = useRef(door);
+  useEffect(() => {
+    currentDoor.current = door;
+  }, [door]);
   const failed = state.status === "error";
   useEffect(() => {
     if (!door) return;
@@ -94,13 +98,13 @@ export function useCachedDoorEvents(state: DoorEventsState): { offline: CachedDo
     const json = JSON.stringify(list);
     const last = lastSaved.current;
     if (last && last.door === door && last.events === events && last.json === json) return;
-    let live = true;
     const sent = { door, events, json };
     lastSaved.current = sent;
     // Best effort: without it the picker just can't show a list offline.
     void door.saveCached(EVENT_LIST_CACHE, json).then(
       () => {
-        if (!live) return;
+        // Still the last list sent for this door (even if the effect has run again since, skipping the same list).
+        if (lastSaved.current !== sent || currentDoor.current !== door) return;
         // What's on the phone now, so the next save still keeps an event under review that has left the live list.
         // Unchanged, the same object stays (no re-render).
         setSaved((current) => (current && JSON.stringify(current.events) === json ? current : { events: list, savedAt: Date.now() }));
@@ -110,9 +114,6 @@ export function useCachedDoorEvents(state: DoorEventsState): { offline: CachedDo
         if (lastSaved.current === sent) lastSaved.current = null;
       },
     );
-    return () => {
-      live = false;
-    };
   }, [door, events, read, saved, reviews]);
   return { offline: failed ? saved : null, saved };
 }

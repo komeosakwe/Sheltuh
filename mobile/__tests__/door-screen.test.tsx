@@ -622,6 +622,60 @@ describe("Needs review on the picker (CodeRabbit 4730300187)", () => {
     expect(writes.mock.calls.length).toBe(count);
   });
 
+  it("a save still out when the stored list is read again still lands in memory (cached-door-events.ts:99)", async () => {
+    const t = testStore();
+    const event = (eventId: string, title: string): DoorEvent => ({
+      eventId,
+      title,
+      startsAt: "2026-10-17T08:00:00.000Z",
+      endsAt: "2026-10-17T12:00:00.000Z",
+      timeZone: "Australia/Melbourne",
+      venueName: "Queen Vic",
+      suburb: "Melbourne",
+      runBy: "organiser",
+    });
+    const both = [event(EVENT_ID, "Night Market"), event("33333333-3333-4333-8333-333333333333", "Day Market")];
+    await t.store.claim("acct-1");
+    await t.store.setCached("acct-1", "door-events", JSON.stringify([both[0]]));
+    let names: string[] = [];
+    function Probe({ state }: { state: DoorEventsState }) {
+      const { saved } = useCachedDoorEvents(state);
+      names = saved?.events.map((e) => e.title) ?? [];
+      return null;
+    }
+    const ready = (events: DoorEvent[]): DoorEventsState => ({ status: "ready", events, refreshing: false, more: null, loadingMore: false, moreError: null });
+    const failed: DoorEventsState = { status: "error", message: "Couldn’t reach Sheltüh." };
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    const setCached = jest.fn(async (...args: Parameters<DoorStore["setCached"]>) => {
+      if (hold) await hold;
+      return t.store.setCached(...args);
+    });
+    const store: DoorStore = { ...t.store, setCached };
+    const tree = (state: DoorEventsState) => (
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <AuthContext.Provider value={authValue()}>
+          <OfflineDoorProvider store={store}>
+            <Probe state={state} />
+          </OfflineDoorProvider>
+        </AuthContext.Provider>
+      </SafeAreaProvider>
+    );
+    const view = await render(tree(failed));
+    await advance();
+    expect(names).toEqual(["Night Market"]);
+    // Back from an error: the stored list is read again while the new one's save is held.
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await view.rerender(tree(ready(both)));
+    await advance();
+    hold = null;
+    release();
+    await advance();
+    expect(names).toEqual(["Night Market", "Day Market"]);
+  });
+
   it("a list sent again while an older save is still out is saved again, not skipped (cached-door-events.ts:95)", async () => {
     const t = testStore();
     const event = (eventId: string, title: string): DoorEvent => ({
