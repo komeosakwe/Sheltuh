@@ -297,13 +297,14 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     recovery.current = null;
     const mine = ++generation.current;
     // One cleanup, the sign-out and the wipe together, that a sign-in waits for (the screen ends a reset on leaving
-    // without waiting). Once a sign-in has superseded it, it neither wipes nor shows signed out.
+    // without waiting). The wipe always runs, even once a sign-in has superseded it: that sign-in waits for this,
+    // so the wipe can't delete what it stores, and a sign-in that fails must not leave the code's session behind.
+    // Only showing signed out is skipped then.
     const ending = (async () => {
       try {
         // The web ends a reset's session everywhere (its default sign-out); a stale copy here is wiped either way,
         // so this last wipe is what says whether the phone is clear.
         const { remaining } = await endSession("global", mine);
-        if (generation.current !== mine) return;
         // A session still there (or unknown) means Supabase didn't end the code's session: said on its own, apart
         // from a failed wipe of this phone.
         const resetSessionKept = remaining !== null;
@@ -359,12 +360,16 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     }
     if (result.data.session) return "signed-in";
     if (result.error && isAuthRetryableFetchError(result.error)) return "offline";
-    // A sign-in or sign-out since the refresh began decides now: the refused session was the one before it.
-    if (generation.current !== started) return "signed-in";
+    // A sign-in or sign-out since the refresh began decides now (the refused session was the one before it): what's
+    // on the phone now is the answer, and nothing is ended here.
+    if (generation.current !== started) {
+      const now = await readSession();
+      return now ? "signed-in" : now === null ? "signed-out" : "offline";
+    }
     // Supabase refused the session (or there's none): it's over, so this phone's copy goes too.
     const { remaining } = await endSession("local", ++generation.current);
     return remaining === null ? "signed-out" : "offline";
-  }, [endSession, requireClient]);
+  }, [endSession, readSession, requireClient]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
