@@ -8,7 +8,8 @@
  *   value can't be moved to another name, and any change to it fails to decrypt;
  * - a value that won't decrypt (a different key, a damaged file) is deleted and read as signed out;
  * - `wipe` (sign-out) deletes the key first (so every value is unreadable even if deleting the files fails),
- *   then every value.
+ *   then every value; it waits for writes already running (so none lands after it), and a write that starts
+ *   during it waits for it.
  *
  * The pieces are injected so the logic is tested with real AES-GCM (Node's WebCrypto) and in-memory stores;
  * src/auth/device-storage.ts binds them to expo-crypto, expo-secure-store and expo-file-system.
@@ -62,6 +63,10 @@ export function createEncryptedStorage({ blobs, keys, cipher }: { blobs: BlobSto
   let keyPromise: Promise<string> | null = null;
   // Bumped by `wipe`: a key read that started before a wipe never caches the key the wipe deleted.
   let generation = 0;
+  // The writes still running: a wipe waits for them, so one that started before it can't land after it.
+  const writes = new Set<Promise<void>>();
+  // The wipe running, if any: a write that starts during it waits for it, then writes under a new key.
+  let wiping: Promise<void> = Promise.resolve();
 
   async function existingKey(): Promise<string | null> {
     if (keyPromise) return keyPromise;
@@ -97,6 +102,24 @@ export function createEncryptedStorage({ blobs, keys, cipher }: { blobs: BlobSto
     return made;
   }
 
+  /** Deletes the key, then every value; throws the first failure after trying both. */
+  async function wipeNow(): Promise<void> {
+    keyPromise = null;
+    const failures: unknown[] = [];
+    // The key first: once it's gone nothing stored can be read, even if deleting the files fails.
+    try {
+      await keys.remove();
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      await blobs.clear();
+    } catch (error) {
+      failures.push(error);
+    }
+    if (failures.length > 0) throw failures[0];
+  }
+
   return {
     async getItem(name) {
       const stored = await blobs.read(name);
@@ -116,32 +139,35 @@ export function createEncryptedStorage({ blobs, keys, cipher }: { blobs: BlobSto
       }
     },
 
-    async setItem(name, value) {
-      const key = await keyForWriting();
-      const sealed = await cipher.seal(encoder.encode(value), key, encoder.encode(name));
-      await blobs.write(name, FORMAT + sealed);
+    setItem(name, value) {
+      const write = (async () => {
+        await wiping;
+        const key = await keyForWriting();
+        const sealed = await cipher.seal(encoder.encode(value), key, encoder.encode(name));
+        await blobs.write(name, FORMAT + sealed);
+      })();
+      writes.add(write);
+      const done = () => void writes.delete(write);
+      write.then(done, done);
+      return write;
     },
 
     async removeItem(name) {
       await blobs.remove(name);
     },
 
-    async wipe() {
+    wipe() {
       generation += 1;
       keyPromise = null;
-      const failures: unknown[] = [];
-      // The key first: once it's gone nothing stored can be read, even if deleting the files fails.
-      try {
-        await keys.remove();
-      } catch (error) {
-        failures.push(error);
-      }
-      try {
-        await blobs.clear();
-      } catch (error) {
-        failures.push(error);
-      }
-      if (failures.length > 0) throw failures[0];
+      const before = [...writes];
+      const run = (async () => {
+        // Writes that started before the wipe land first, so the wipe removes them (and any key they made).
+        await Promise.allSettled(before);
+        await wipeNow();
+      })();
+      // Later writes only wait for it; its failure is the wipe caller's.
+      wiping = run.catch(() => undefined);
+      return run;
     },
   };
 }
