@@ -331,6 +331,34 @@ describe("the event's door", () => {
     expect(screen.getByTestId("door-camera")).toBeTruthy();
   });
 
+  it.each([
+    ["no answer", new ApiError(0, "x")],
+    ["a 503", new ApiError(503, "x")],
+  ])("after a 401 and a good session check, the door stays closed until Sheltüh answers (%s first) (CodeRabbit 4730348762)", async (_label, failure) => {
+    summaries.mockRejectedValueOnce(new ApiError(401, "x"));
+    await renderDoor(testStore().store);
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    // The session is fine; the summary request then hangs.
+    const pending = deferred<unknown>();
+    summaries.mockReturnValueOnce(pending.promise);
+    await fireEvent.press(screen.getByRole("button", { name: "Check again" }));
+    await advance();
+    expect(screen.getByText("Checking…")).toBeTruthy();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    expect(screen.queryByLabelText(/^Type a code/)).toBeNull();
+    // It fails without an answer: still closed.
+    pending.reject(failure);
+    await advance();
+    expect(screen.getByRole("header", { name: "Couldn’t reach Sheltüh" })).toBeTruthy();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Offline door" })).toBeNull();
+    // A later success opens it.
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await advance();
+    expect(screen.getByTestId("door-camera")).toBeTruthy();
+    expect(screen.getByLabelText("100 of 240 checked in. 140 to come. Capacity 300.")).toBeTruthy();
+  });
+
   it("a refresh 401 asks to check the session, with the door closed", async () => {
     await renderDoor(testStore().store);
     summaries.mockRejectedValue(new ApiError(401, "x"));

@@ -181,7 +181,19 @@ export default function EventDoorScreen() {
       <>
         <AppHeader title="Door check-in" back={{ label: "Your events", onPress: back }} />
         <Screen>
-          {problem.action === "recheck" ? (
+          {summary.reopening ? (
+            // The session checked out; Sheltüh hasn't answered for the event yet. Still closed.
+            <AppText tone="muted" accessibilityLiveRegion="polite">
+              Checking…
+            </AppText>
+          ) : summary.reopenFailed ? (
+            <StateMessage
+              alert
+              title="Couldn’t reach Sheltüh"
+              body="The door stays closed until Sheltüh answers. Check your connection, then try again."
+              action={{ label: "Try again", onPress: summary.retryFirstLoad }}
+            />
+          ) : problem.action === "recheck" ? (
             <SessionCheck onValid={summary.retryFirstLoad} />
           ) : (
             <StateMessage alert title={problem.title} body={problem.body} action={{ label: "Back to your events", onPress: back }} />

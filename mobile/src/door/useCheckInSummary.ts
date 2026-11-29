@@ -17,9 +17,21 @@ interface SummaryState {
    * from before: the door closes. Cleared by a load that works.
    */
   terminalError: ApiError | null;
+  /** Trying to reopen a closed door (after the session checked out): the door stays closed until it answers. */
+  reopening: boolean;
+  /** That try got no answer (offline, a 5xx): still closed, and it can be tried again. */
+  reopenFailed: boolean;
 }
 
-const INITIAL: SummaryState = { summary: null, firstError: null, refreshFailed: false, updatedAt: null, terminalError: null };
+const INITIAL: SummaryState = {
+  summary: null,
+  firstError: null,
+  refreshFailed: false,
+  updatedAt: null,
+  terminalError: null,
+  reopening: false,
+  reopenFailed: false,
+};
 
 /** An answer that closes the door; anything else (no answer, a 5xx, 429) keeps it open. */
 export function isTerminal(error: unknown): error is ApiError {
@@ -51,15 +63,18 @@ export function useCheckInSummary(api: ApiClient | null, eventId: string) {
       const summary = await getCheckInSummary(api, eventId);
       if (!mounted.current || mine < staleBefore.current || mine <= applied.current) return;
       applied.current = mine;
-      setState({ summary, firstError: null, refreshFailed: false, updatedAt: new Date().toISOString(), terminalError: null });
+      setState({ ...INITIAL, summary, updatedAt: new Date().toISOString() });
     } catch (error) {
       if (!mounted.current || mine <= applied.current) return;
       applied.current = mine;
       // Only a newer success clears a terminal answer: a newer failure with no answer (offline, a 5xx) says nothing
       // new about access, so the door stays closed.
       setState((prev) => {
-        const terminalError = isTerminal(error) ? error : prev.terminalError;
-        return prev.summary ? { ...prev, refreshFailed: true, terminalError } : { ...prev, firstError: error, terminalError };
+        const terminal = isTerminal(error);
+        const terminalError = terminal ? error : prev.terminalError;
+        const reopenFailed = !terminal && terminalError !== null && (prev.reopening || prev.reopenFailed);
+        const next = { ...prev, terminalError, reopening: false, reopenFailed };
+        return prev.summary ? { ...next, refreshFailed: true } : { ...next, firstError: error };
       });
     }
   }, [api, eventId]);
@@ -116,8 +131,12 @@ export function useCheckInSummary(api: ApiClient | null, eventId: string) {
     }
   }, [load]);
 
+  /**
+   * Try again: after a first load with no answer, from scratch; after a closed door's session checked out, as a
+   * reopen, which keeps it closed until Sheltüh's answer comes (a 401's recheck says nothing about the event).
+   */
   const retryFirstLoad = useCallback(() => {
-    setState(INITIAL);
+    setState((prev) => (prev.terminalError ? { ...prev, reopening: true, reopenFailed: false } : INITIAL));
     void load();
   }, [load]);
 
