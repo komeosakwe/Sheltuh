@@ -1,0 +1,119 @@
+/**
+ * Supabase's session storage on the phone (the native app plan, §2.2). A session is several kilobytes, more
+ * than the keychain item limit, so the session itself is a file and only its key is in the keychain:
+ *
+ * - one random AES-256 key per install, in SecureStore with AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY (never in a
+ *   backup, never on another phone);
+ * - each stored value is AES-GCM encrypted with a fresh nonce, with its storage name as additional data, so a
+ *   value can't be moved to another name, and any change to it fails to decrypt;
+ * - a value that won't decrypt (a different key, a damaged file) is deleted and read as signed out;
+ * - `wipe` (sign-out) deletes every value and the key itself.
+ *
+ * The pieces are injected so the logic is tested with real AES-GCM (Node's WebCrypto) and in-memory stores;
+ * src/auth/device-storage.ts binds them to expo-crypto, expo-secure-store and expo-file-system.
+ */
+
+/** Where the ciphertext lives (files in the app's sandbox on a phone). */
+export interface BlobStore {
+  read(name: string): Promise<string | null>;
+  write(name: string, value: string): Promise<void>;
+  remove(name: string): Promise<void>;
+  /** Removes every value this store holds. */
+  clear(): Promise<void>;
+}
+
+/** Where the key lives (the keychain on a phone). */
+export interface KeyStore {
+  get(): Promise<string | null>;
+  set(key: string): Promise<void>;
+  remove(): Promise<void>;
+}
+
+/** AES-GCM with a base64 key; `seal` returns one base64 string holding the nonce, the ciphertext and the tag. */
+export interface Cipher {
+  generateKey(): Promise<string>;
+  seal(plaintext: Uint8Array, key: string, additionalData: Uint8Array): Promise<string>;
+  /** Rejects when the key, the additional data or the sealed value doesn't match. */
+  open(sealed: string, key: string, additionalData: Uint8Array): Promise<Uint8Array>;
+}
+
+/** The shape Supabase's `auth.storage` takes. */
+export interface SessionStorage {
+  getItem(name: string): Promise<string | null>;
+  setItem(name: string, value: string): Promise<void>;
+  removeItem(name: string): Promise<void>;
+}
+
+export interface EncryptedStorage extends SessionStorage {
+  /** Deletes every stored value and the key: nothing stored before can be read again. */
+  wipe(): Promise<void>;
+}
+
+/** Marks the format, so a later change can read (or drop) what an older build wrote. */
+const FORMAT = "v1.";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+export function createEncryptedStorage({ blobs, keys, cipher }: { blobs: BlobStore; keys: KeyStore; cipher: Cipher }): EncryptedStorage {
+  // The key, once read or made, for the rest of the run (Supabase reads the session for every request); one
+  // lookup or creation at a time, so two first writes can't each make a key. Only `wipe` removes it.
+  let keyPromise: Promise<string> | null = null;
+
+  async function existingKey(): Promise<string | null> {
+    if (keyPromise) return keyPromise;
+    const stored = await keys.get();
+    if (stored) keyPromise ??= Promise.resolve(stored);
+    return stored;
+  }
+
+  function keyForWriting(): Promise<string> {
+    keyPromise ??= (async () => {
+      const stored = await keys.get();
+      if (stored) return stored;
+      const created = await cipher.generateKey();
+      await keys.set(created);
+      return created;
+    })().catch((error: unknown) => {
+      keyPromise = null;
+      throw error;
+    });
+    return keyPromise;
+  }
+
+  return {
+    async getItem(name) {
+      const stored = await blobs.read(name);
+      if (stored === null) return null;
+      const key = await existingKey();
+      if (!stored.startsWith(FORMAT) || !key) {
+        await blobs.remove(name);
+        return null;
+      }
+      try {
+        const plaintext = await cipher.open(stored.slice(FORMAT.length), key, encoder.encode(name));
+        return decoder.decode(plaintext);
+      } catch {
+        // Another key or a damaged value: unreadable for good, so it's dropped and the person signs in again.
+        await blobs.remove(name);
+        return null;
+      }
+    },
+
+    async setItem(name, value) {
+      const key = await keyForWriting();
+      const sealed = await cipher.seal(encoder.encode(value), key, encoder.encode(name));
+      await blobs.write(name, FORMAT + sealed);
+    },
+
+    async removeItem(name) {
+      await blobs.remove(name);
+    },
+
+    async wipe() {
+      keyPromise = null;
+      await blobs.clear();
+      await keys.remove();
+    },
+  };
+}

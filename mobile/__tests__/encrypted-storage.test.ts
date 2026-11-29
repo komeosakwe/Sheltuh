@@ -1,0 +1,160 @@
+import { webcrypto } from "node:crypto";
+import { createEncryptedStorage, type BlobStore, type Cipher, type KeyStore } from "~/auth/encrypted-storage";
+
+/** A copy on a plain ArrayBuffer, as WebCrypto's types want. */
+const plain = (bytes: Uint8Array) => new Uint8Array(bytes);
+
+/** Real AES-256-GCM (Node's WebCrypto), in expo-crypto's combined layout: 12-byte nonce, ciphertext, 16-byte tag. */
+const subtle = webcrypto.subtle;
+const toB64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+const fromB64 = (text: string) => new Uint8Array(Buffer.from(text, "base64"));
+const importKey = (key: string) => subtle.importKey("raw", fromB64(key), "AES-GCM", false, ["encrypt", "decrypt"]);
+
+const nodeCipher: Cipher = {
+  async generateKey() {
+    return toB64(webcrypto.getRandomValues(new Uint8Array(32)));
+  },
+  async seal(plaintext, key, additionalData) {
+    const iv = webcrypto.getRandomValues(new Uint8Array(12));
+    const sealed = new Uint8Array(
+      await subtle.encrypt({ name: "AES-GCM", iv, additionalData: plain(additionalData) }, await importKey(key), plain(plaintext)),
+    );
+    return toB64(new Uint8Array([...iv, ...sealed]));
+  },
+  async open(sealed, key, additionalData) {
+    const bytes = fromB64(sealed);
+    const opened = await subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12), additionalData: plain(additionalData) }, await importKey(key), bytes.slice(12));
+    return new Uint8Array(opened);
+  },
+};
+
+function memoryBlobs(): BlobStore & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    read: async (name) => data.get(name) ?? null,
+    write: async (name, value) => void data.set(name, value),
+    remove: async (name) => void data.delete(name),
+    clear: async () => data.clear(),
+  };
+}
+
+function memoryKeys(): KeyStore & { value: string | null; sets: number } {
+  const store = {
+    value: null as string | null,
+    sets: 0,
+    get: async () => store.value,
+    set: async (key: string) => {
+      store.sets += 1;
+      store.value = key;
+    },
+    remove: async () => {
+      store.value = null;
+    },
+  };
+  return store;
+}
+
+const NAME = "sb-project-auth-token";
+const SESSION = JSON.stringify({ access_token: "eyJ.access.token", refresh_token: "refresh-secret", user: { email: "door@example.com" } });
+
+function setup() {
+  const blobs = memoryBlobs();
+  const keys = memoryKeys();
+  /** The same stores in a later run of the app (the key is read once per run). */
+  const nextRun = () => createEncryptedStorage({ blobs, keys, cipher: nodeCipher });
+  return { blobs, keys, nextRun, storage: nextRun() };
+}
+
+describe("encrypted session storage", () => {
+  it("reads back what it wrote", async () => {
+    const { storage } = setup();
+    await storage.setItem(NAME, SESSION);
+    expect(await storage.getItem(NAME)).toBe(SESSION);
+    expect(await storage.getItem("never-written")).toBeNull();
+  });
+
+  it("stores only ciphertext, with a fresh nonce each time, and one key", async () => {
+    const { storage, blobs, keys } = setup();
+    await storage.setItem(NAME, SESSION);
+    const first = blobs.data.get(NAME) ?? "";
+    expect(first.startsWith("v1.")).toBe(true);
+    expect(first).not.toContain("refresh-secret");
+    expect(Buffer.from(first.slice(3), "base64").toString("latin1")).not.toContain("refresh-secret");
+    await storage.setItem(NAME, SESSION);
+    expect(blobs.data.get(NAME)).not.toBe(first);
+    expect(keys.sets).toBe(1);
+  });
+
+  it("makes one key when two writes come at once", async () => {
+    const { storage, keys } = setup();
+    await Promise.all([storage.setItem(NAME, SESSION), storage.setItem(`${NAME}-code-verifier`, "verifier")]);
+    expect(keys.sets).toBe(1);
+    expect(await storage.getItem(`${NAME}-code-verifier`)).toBe("verifier");
+  });
+
+  it("reads it back in a later run", async () => {
+    const { storage, nextRun } = setup();
+    await storage.setItem(NAME, SESSION);
+    expect(await nextRun().getItem(NAME)).toBe(SESSION);
+  });
+
+  it("drops a value that was changed, moved to another name, or sealed with another key", async () => {
+    const { storage, blobs, keys, nextRun } = setup();
+    await storage.setItem(NAME, SESSION);
+    const sealed = blobs.data.get(NAME) ?? "";
+
+    const bytes = Buffer.from(sealed.slice(3), "base64");
+    bytes[20] ^= 1;
+    blobs.data.set(NAME, `v1.${bytes.toString("base64")}`);
+    expect(await storage.getItem(NAME)).toBeNull();
+    expect(blobs.data.has(NAME)).toBe(false);
+
+    blobs.data.set("another-name", sealed);
+    expect(await storage.getItem("another-name")).toBeNull();
+
+    // A later run with a different key (say, the keychain was reset but the files came back from somewhere).
+    blobs.data.set(NAME, sealed);
+    keys.value = await nodeCipher.generateKey();
+    expect(await nextRun().getItem(NAME)).toBeNull();
+    expect(blobs.data.has(NAME)).toBe(false);
+  });
+
+  it("reads nothing when the key is gone, or the value isn't in its format", async () => {
+    const { storage, blobs, keys, nextRun } = setup();
+    await storage.setItem(NAME, SESSION);
+    keys.value = null;
+    expect(await nextRun().getItem(NAME)).toBeNull();
+    expect(blobs.data.has(NAME)).toBe(false);
+    blobs.data.set(NAME, SESSION);
+    expect(await storage.getItem(NAME)).toBeNull();
+    expect(blobs.data.has(NAME)).toBe(false);
+  });
+
+  it("removes one value", async () => {
+    const { storage } = setup();
+    await storage.setItem(NAME, SESSION);
+    await storage.setItem("other", "kept");
+    await storage.removeItem(NAME);
+    expect(await storage.getItem(NAME)).toBeNull();
+    expect(await storage.getItem("other")).toBe("kept");
+  });
+
+  it("wipes every value and the key, so nothing written before can be read", async () => {
+    const { storage, blobs, keys } = setup();
+    await storage.setItem(NAME, SESSION);
+    const sealed = blobs.data.get(NAME) ?? "";
+    const oldKey = keys.value;
+    await storage.wipe();
+    expect(blobs.data.size).toBe(0);
+    expect(keys.value).toBeNull();
+    // Even restored, the old ciphertext is unreadable: the key it needs is gone.
+    blobs.data.set(NAME, sealed);
+    expect(await storage.getItem(NAME)).toBeNull();
+    // The next write makes a new key.
+    await storage.setItem(NAME, SESSION);
+    expect(keys.value).not.toBeNull();
+    expect(keys.value).not.toBe(oldKey);
+    expect(await storage.getItem(NAME)).toBe(SESSION);
+  });
+});
