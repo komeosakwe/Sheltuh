@@ -53,6 +53,14 @@ export function useDoorEvents(api: ApiClient | null, isAdmin: boolean, now: numb
   const freshUntil = useRef<number | null>(null);
   const moreController = useRef<AbortController | null>(null);
 
+  // A new account scope (another API client, or admin on or off) starts a full load, as reload does: the list is
+  // marked refreshing at once, so Load more waits for it rather than reading on from the old list's continuation.
+  const [scope, setScope] = useState({ api, isAdmin });
+  if (scope.api !== api || scope.isAdmin !== isAdmin) {
+    setScope({ api, isAdmin });
+    setState((previous) => (previous.status === "ready" ? { ...previous, refreshing: true } : { status: "loading" }));
+  }
+
   useEffect(() => {
     if (!api) return;
     const controller = new AbortController();
