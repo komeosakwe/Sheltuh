@@ -96,7 +96,9 @@ function Probe() {
   });
   const { state } = value;
   if (state.status === "signed-in") return <Text>{`in:${state.isAdmin ? "admin" : "organiser"}`}</Text>;
-  return <Text>{state.status === "signed-out" && state.cleanupFailed ? "signed-out:cleanup-failed" : state.status}</Text>;
+  if (state.status !== "signed-out") return <Text>{state.status}</Text>;
+  const flags = [state.cleanupFailed ? "cleanup-failed" : "", state.resetSessionKept ? "reset-session-kept" : ""].filter(Boolean);
+  return <Text>{["signed-out", ...flags].join(":")}</Text>;
 }
 
 /** `fn`'s result, run inside one awaited act(). */
@@ -386,7 +388,9 @@ describe("AuthProvider", () => {
       // The global sign-out fails on the server and leaves the session on the phone.
       fake.auth.signOut.mockImplementationOnce(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
       await act(() => auth.confirmPasswordReset("door@example.com", "123456", "NewSecret1"));
-      expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
+      // This phone was wiped: only the server's session is left, and that's what's said.
+      expect(fake.wipe).toHaveBeenCalled();
+      expect(screen.getByText("signed-out:reset-session-kept")).toBeTruthy();
     });
 
     it("ends the code's session at once after any other failure", async () => {

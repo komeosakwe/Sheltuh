@@ -16,8 +16,11 @@ export type AuthState =
    * a launch without a connection): not signed out, and nothing is wiped. A refresh that works signs back in.
    */
   | { status: "offline" }
-  /** `cleanupFailed`: signed out, but wiping this phone's session storage failed (the screen says so). */
-  | { status: "signed-out"; cleanupFailed?: boolean }
+  /**
+   * `cleanupFailed`: signed out, but wiping this phone's session storage failed. `resetSessionKept`: this phone is
+   * clear, but Supabase didn't end a reset code's session (it's still good elsewhere). The sign-in screen says each.
+   */
+  | { status: "signed-out"; cleanupFailed?: boolean; resetSessionKept?: boolean }
   | { status: "signed-in"; userId: string; email: string | undefined; isAdmin: boolean };
 
 /** Sign out didn't happen: the session is still on this phone (the screen still shows it). */
@@ -30,6 +33,10 @@ export class SignOutFailedError extends Error {
 
 /** What the person is told when this phone's saved sign-in data couldn't be wiped. */
 export const CLEANUP_FAILED_MESSAGE = "Signed out, but this phone couldn’t clear its saved data. Restart the app.";
+
+/** What the person is told when a reset code's session couldn't be ended (the web's sign-out ends every session). */
+export const RESET_SESSION_KEPT_MESSAGE =
+  "Signed out on this phone, but Sheltüh couldn’t end the reset session. Sign in on sheltuh.com.au, then sign out there to end it.";
 
 /** Signed out, but wiping this phone's session storage failed: the key or files may still be on it. */
 export class CleanupFailedError extends Error {
@@ -297,11 +304,16 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
         // so this last wipe is what says whether the phone is clear.
         const { remaining } = await endSession("global", mine);
         if (generation.current !== mine) return;
-        // A session still there (or unknown) means the code's session wasn't ended: said as a failed cleanup.
-        const ended = remaining === null;
-        const cleanupFailed = !(await wipeStorage()) || !ended;
+        // A session still there (or unknown) means Supabase didn't end the code's session: said on its own, apart
+        // from a failed wipe of this phone.
+        const resetSessionKept = remaining !== null;
+        const cleanupFailed = !(await wipeStorage());
         if (generation.current !== mine) return;
-        setState(cleanupFailed ? { status: "signed-out", cleanupFailed } : { status: "signed-out" });
+        setState({
+          status: "signed-out",
+          ...(cleanupFailed ? { cleanupFailed } : {}),
+          ...(resetSessionKept ? { resetSessionKept } : {}),
+        });
       } finally {
         resetting.current = false;
       }

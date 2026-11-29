@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { CLEANUP_FAILED_MESSAGE, useAuth } from "~/auth/AuthProvider";
+import { CLEANUP_FAILED_MESSAGE, RESET_SESSION_KEPT_MESSAGE, useAuth } from "~/auth/AuthProvider";
 import { SignInForm } from "~/auth/SignInForm";
 import { AppHeader } from "~/ui/AppHeader";
 import { Screen } from "~/ui/Screen";
@@ -12,6 +12,8 @@ export default function SignInScreen() {
   const { state } = useAuth();
   // A sign-out (or an ended session) whose storage wipe failed: said here, where the app lands.
   const cleanupFailed = state.status === "signed-out" && state.cleanupFailed === true;
+  // A reset whose code's session Supabase didn't end.
+  const resetSessionKept = state.status === "signed-out" && state.resetSessionKept === true;
   return (
     <>
       <AppHeader title="Sign in" />
@@ -21,6 +23,11 @@ export default function SignInScreen() {
         {cleanupFailed ? (
           <AppText tone="danger" variant="bodyS" accessibilityRole="alert">
             {CLEANUP_FAILED_MESSAGE}
+          </AppText>
+        ) : null}
+        {resetSessionKept ? (
+          <AppText tone="danger" variant="bodyS" accessibilityRole="alert">
+            {RESET_SESSION_KEPT_MESSAGE}
           </AppText>
         ) : null}
         <SignInForm

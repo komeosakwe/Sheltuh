@@ -170,6 +170,22 @@ describe("signing out", () => {
     expect(said).toEqual(["Still signed in", "Couldn’t sign out. Check your connection, then try again."]);
   });
 
+  it("says on the sign-in screen when a reset's session couldn't be ended, apart from this phone's wipe", async () => {
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <AuthContext.Provider value={fakeAuth({ status: "signed-out", resetSessionKept: true })}>
+          <SignInScreen />
+        </AuthContext.Provider>
+      </SafeAreaProvider>,
+    );
+    expect(
+      screen.getByRole("alert", {
+        name: "Signed out on this phone, but Sheltüh couldn’t end the reset session. Sign in on sheltuh.com.au, then sign out there to end it.",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/couldn’t clear its saved data/)).toBeNull();
+  });
+
   it("says it on the sign-in screen too, where the app lands", async () => {
     await render(
       <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
@@ -179,6 +195,7 @@ describe("signing out", () => {
       </SafeAreaProvider>,
     );
     expect(screen.getByRole("alert", { name: "Signed out, but this phone couldn’t clear its saved data. Restart the app." })).toBeTruthy();
+    expect(screen.queryByText(/couldn’t end the reset session/)).toBeNull();
   });
 });
 
