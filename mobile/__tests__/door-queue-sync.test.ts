@@ -1,6 +1,6 @@
 import { ApiError } from "~/api/client";
 import { OfflineDoor, PRUNE_EVERY_MS, STORAGE_FAILED } from "~/door/offline/offline-door";
-import { PRUNE_AFTER_MS, type DoorEntry } from "~/door/offline/store";
+import { PRUNE_AFTER_MS, type DoorEntry, type DoorStore } from "~/door/offline/store";
 import { EventDoorLog } from "~/door/offline/queue";
 import {
   backoffMs,
@@ -439,6 +439,139 @@ describe("the sync", () => {
     await advance(10_000);
     expect(send).not.toHaveBeenCalled();
     expect(runner.getStatus()).toEqual({ kind: "stopped" });
+  });
+
+  /** A runner over `store` with this test's send, live flag and statuses. */
+  function runnerOver(store: DoorStore) {
+    return new SyncRunner({
+      store,
+      account: "acct-1",
+      send: (eventId, s, signal) => send(eventId, s, signal),
+      liveBusy: () => busy,
+      onSettled: (entry) => settled.push(entry),
+      onStatus: (status) => statuses.push(status),
+    });
+  }
+
+  it("a 429 wait that runs out while a replay is out wakes the queue once that replay settles (CodeRabbit 4730300193)", async () => {
+    const { runner } = await setup([
+      ["evt-1", "7KQM-2HXD"],
+      ["evt-1", "ABCD-EFGH"],
+    ]);
+    const first = deferred<CheckInResult>();
+    send.mockReturnValueOnce(first.promise).mockResolvedValue(admitted);
+    runner.kick();
+    await advance();
+    runner.waitUntil(NOW.getTime() + 1000);
+    await advance(2000);
+    // The wait is over, but the first is still out: nothing else goes yet.
+    expect(send).toHaveBeenCalledTimes(1);
+    first.resolve(admitted);
+    await advance();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("…and after a replay that backs off, the next try still comes (CodeRabbit 4730300193)", async () => {
+    const { runner } = await setup([["evt-1", "7KQM-2HXD"]]);
+    const first = deferred<CheckInResult>();
+    send.mockReturnValueOnce(first.promise).mockResolvedValue(admitted);
+    runner.kick();
+    await advance();
+    runner.waitUntil(NOW.getTime() + 1000);
+    await advance(2000);
+    first.reject(new ApiError(0, "x"));
+    await advance();
+    expect(runner.getStatus()).toMatchObject({ kind: "waiting", why: "unreachable" });
+    await advance(2000);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("a 429 that comes while the queue is being read still holds the next send (CodeRabbit 4730300195)", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    await t.store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: scan("x", 1).requestId, at: 1 } });
+    const reading = deferred<void>();
+    const slow: DoorStore = { ...t.store, nextPending: (account) => reading.promise.then(() => t.store.nextPending(account)) };
+    const runner = runnerOver(slow);
+    send.mockResolvedValue(admitted);
+    runner.kick();
+    await advance();
+    runner.waitUntil(NOW.getTime() + 60_000);
+    reading.resolve();
+    await advance(59_000);
+    expect(send).not.toHaveBeenCalled();
+    await advance(1000);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("a storage failure during a 429 wait never shortens it (CodeRabbit 4730300195)", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    for (const [n, code] of [[1, "7KQM-2HXD"], [2, "ABCD-EFGH"]] as const) {
+      await t.store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: { code, last4: code.slice(-4), requestId: scan("x", n).requestId, at: n } });
+    }
+    const failing: DoorStore = { ...t.store, update: () => Promise.reject(new Error("disk full")) };
+    const runner = runnerOver(failing);
+    const first = deferred<CheckInResult>();
+    send.mockReturnValueOnce(first.promise).mockResolvedValue(admitted);
+    runner.kick();
+    await advance();
+    runner.waitUntil(NOW.getTime() + 60_000);
+    first.resolve(admitted);
+    await advance(30_000);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(runner.getStatus()).toMatchObject({ kind: "waiting", why: "rate-limited", until: NOW.getTime() + 60_000 });
+  });
+
+  it("a store failure after stop() doesn't start it again", async () => {
+    const t = testStore();
+    const reading = deferred<null>();
+    const runner = runnerOver({ ...t.store, nextPending: () => reading.promise });
+    runner.kick();
+    await advance();
+    runner.stop();
+    reading.reject(new Error("sqlite"));
+    await advance(120_000);
+    expect(runner.getStatus()).toEqual({ kind: "stopped" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("a live scan that starts while the queue is read goes first, and the replay's pace isn't spent", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    await t.store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: scan("x", 1).requestId, at: 1 } });
+    const reading = deferred<void>();
+    const runner = runnerOver({ ...t.store, nextPending: (account) => reading.promise.then(() => t.store.nextPending(account)) });
+    send.mockResolvedValue(admitted);
+    runner.kick();
+    await advance();
+    busy = true;
+    reading.resolve();
+    await advance(5000);
+    expect(send).not.toHaveBeenCalled();
+    busy = false;
+    await advance(LIVE_QUIET_MS);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("a runner made again for the same store and account keeps the pace (no fresh budget)", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    for (const [n, code] of [[1, "7KQM-2HXD"], [2, "ABCD-EFGH"]] as const) {
+      await t.store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: { code, last4: code.slice(-4), requestId: scan("x", n).requestId, at: n } });
+    }
+    send.mockResolvedValue(admitted);
+    const first = runnerOver(t.store);
+    first.kick();
+    await advance();
+    first.dispose();
+    expect(send).toHaveBeenCalledTimes(1);
+    const second = runnerOver(t.store);
+    second.kick();
+    await advance(999);
+    expect(send).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("stop() ends it", async () => {

@@ -107,20 +107,43 @@ export interface SyncOptions {
   now?: () => number;
 }
 
+/**
+ * When recent replays went, per store and account: shared by every runner for them, so a runner made again (after
+ * a sign-out and back, say) keeps to the same one-a-second gap and 5-minute budget as one that never stopped.
+ */
+const histories = new WeakMap<DoorStore, Map<string, number[]>>();
+function historyFor(store: DoorStore, account: string): number[] {
+  let byAccount = histories.get(store);
+  if (!byAccount) {
+    byAccount = new Map();
+    histories.set(store, byAccount);
+  }
+  let sent = byAccount.get(account);
+  if (!sent) {
+    sent = [];
+    byAccount.set(account, sent);
+  }
+  return sent;
+}
+
 export class SyncRunner {
   private status: SyncStatus = { kind: "idle" };
   private running = false;
+  /** A kick, or a timer, came while a run was going: run again once it ends (if nothing else is scheduled). */
   private again = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
   private controller: AbortController | null = null;
   private disposed = false;
-  /** When recent replays went, for the pacing. */
-  private sent: number[] = [];
+  /** Sheltüh's 429 deadline (epoch ms): no replay is sent before it, whatever the status says. */
+  private rateLimitedUntil = 0;
+  /** When recent replays went, for the pacing (shared per store and account). */
+  private readonly sent: number[];
   private readonly now: () => number;
 
   constructor(private readonly options: SyncOptions) {
     this.now = options.now ?? Date.now;
+    this.sent = historyFor(options.store, options.account);
   }
 
   getStatus(): SyncStatus {
@@ -129,13 +152,11 @@ export class SyncRunner {
 
   /**
    * Sync now if there's anything to sync: on opening the door, after a let-in, when the phone is back online, and
-   * when the app comes to the front. A rate-limit wait is kept (Sheltüh asked for it); a back-off is cut short.
+   * when the app comes to the front. A back-off is cut short; a 429's wait and the pacing still hold, because both
+   * are checked again before anything is sent.
    */
   kick(): void {
-    const status = this.status;
-    if (status.kind === "stopped" || status.kind === "signed-out") return;
-    // A wait Sheltüh asked for, or the spent budget, is kept; only a back-off is cut short.
-    if (status.kind === "waiting" && status.why !== "unreachable") return;
+    if (!this.mayRun()) return;
     if (this.running) {
       this.again = true;
       return;
@@ -157,16 +178,15 @@ export class SyncRunner {
   }
 
   /**
-   * Sheltüh asked to wait (a live scan's 429, or a wait remembered from before a restart): no replay until
-   * `until`. A later wait replaces an earlier one; an earlier one never shortens it.
+   * Sheltüh asked to wait (a live scan's 429, a replay's, or a wait remembered from before a restart): no replay
+   * until `until`. A later deadline replaces an earlier one; an earlier one never shortens it.
    */
   waitUntil(until: number): void {
-    if (this.disposed || this.status.kind === "stopped" || this.status.kind === "signed-out") return;
-    const current = this.status.kind === "waiting" && this.status.why === "rate-limited" ? this.status.until : 0;
-    const ms = Math.max(until, current) - this.now();
-    if (ms <= 0) return;
-    this.setStatus({ kind: "waiting", until: this.now() + ms, why: "rate-limited" });
-    this.later(ms);
+    if (this.disposed) return;
+    this.rateLimitedUntil = Math.max(this.rateLimitedUntil, until);
+    if (!this.mayRun() || this.rateLimitedUntil <= this.now()) return;
+    this.setStatus({ kind: "waiting", until: this.rateLimitedUntil, why: "rate-limited" });
+    this.later(this.rateLimitedUntil - this.now());
   }
 
   /** For good: the door closed, or the account changed. start() won't bring it back. */
@@ -181,11 +201,16 @@ export class SyncRunner {
     this.controller?.abort();
   }
 
+  private mayRun(): boolean {
+    return !this.disposed && this.status.kind !== "stopped" && this.status.kind !== "signed-out";
+  }
+
   /** How long before the next replay may go: a second after the last, and within the 5-minute budget. */
   private paceMs(): { ms: number; why: "gap" | "paced" } {
     const { gapMs, budget, windowMs } = this.options.pace ?? { gapMs: REPLAY_GAP_MS, budget: REPLAY_BUDGET, windowMs: REPLAY_WINDOW_MS };
     const now = this.now();
-    this.sent = this.sent.filter((at) => now - at < windowMs);
+    // In place: the list is shared with any other runner for this store and account.
+    while (this.sent.length > 0 && now - this.sent[0] >= windowMs) this.sent.shift();
     if (this.sent.length >= budget) return { ms: this.sent[0] + windowMs - now, why: "paced" };
     const last = this.sent[this.sent.length - 1];
     return { ms: last === undefined ? 0 : Math.max(0, last + gapMs - now), why: "gap" };
@@ -210,92 +235,121 @@ export class SyncRunner {
     this.clearTimer();
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      if (this.status.kind !== "stopped" && this.status.kind !== "signed-out") void this.run();
+      if (!this.mayRun()) return;
+      // A replay is still out: wake once it settles (the deadline is checked again before the next one goes).
+      if (this.running) this.again = true;
+      else void this.run();
     }, ms);
+  }
+
+  /** Waits out what's left of Sheltüh's deadline, or `ms` (a back-off), whichever is longer. */
+  private backOff(ms: number): void {
+    const rateLeft = this.rateLimitedUntil - this.now();
+    if (rateLeft >= ms) {
+      this.setStatus({ kind: "waiting", until: this.rateLimitedUntil, why: "rate-limited" });
+      this.later(rateLeft);
+      return;
+    }
+    this.setStatus({ kind: "waiting", until: this.now() + ms, why: "unreachable" });
+    this.later(ms);
   }
 
   private async run(): Promise<void> {
     if (this.running) return;
     this.running = true;
     try {
-      for (;;) {
-        if (this.isStopped()) return;
-        if (this.options.liveBusy()) {
-          // Live scans come first: look again shortly.
-          this.setStatus({ kind: "syncing" });
-          this.later(LIVE_QUIET_MS);
-          return;
-        }
-        if (this.options.canSend && !this.options.canSend()) {
-          // Not this queue's account any more (signing out, or another account): nothing goes.
-          this.setStatus({ kind: "signed-out" });
-          return;
-        }
-        const entry = await this.options.store.nextPending(this.options.account);
-        if (this.isStopped()) return;
-        if (!entry || !entry.payload.code || !entry.payload.requestId) {
-          if (entry) {
-            // A pending row without its code can't be replayed (it shouldn't exist): it needs a person.
-            await this.settle(entry, { kind: "failed", status: 0 });
-            continue;
-          }
-          this.setStatus({ kind: "idle" });
-          if (this.again) {
-            this.again = false;
-            continue;
-          }
-          return;
-        }
-        // Something to send: within the pace (one a second, the 5-minute budget).
-        const wait = this.paceMs();
-        if (wait.ms > 0) {
-          if (wait.why === "paced") this.setStatus({ kind: "waiting", until: this.now() + wait.ms, why: "paced" });
-          else this.setStatus({ kind: "syncing" });
-          this.later(wait.ms);
-          return;
-        }
-        this.again = false;
-        this.setStatus({ kind: "syncing" });
-        this.sent.push(this.now());
-        const step = await this.replay(entry, { code: entry.payload.code, requestId: entry.payload.requestId });
-        if (this.isStopped()) return;
-        // A live scan's 429 came while this was out: its wait stands (a settled answer is still stored).
-        if (this.status.kind === "waiting" && this.status.why === "rate-limited" && step.kind !== "signed-out") {
-          if (step.kind === "synced" || step.kind === "review" || step.kind === "failed") await this.settle(entry, step);
-          else if (step.kind === "wait") this.waitUntil(this.now() + step.ms);
-          return;
-        }
-        switch (step.kind) {
-          case "synced":
-          case "review":
-          case "failed":
-            this.failures = 0;
-            await this.settle(entry, step);
-            continue;
-          case "signed-out":
-            this.setStatus({ kind: "signed-out" });
-            return;
-          case "wait":
-            this.setStatus({ kind: "waiting", until: this.now() + step.ms, why: "rate-limited" });
-            this.later(step.ms);
-            return;
-          case "backoff": {
-            this.failures += 1;
-            const ms = backoffMs(this.failures);
-            this.setStatus({ kind: "waiting", until: this.now() + ms, why: "unreachable" });
-            this.later(ms);
-            return;
-          }
-        }
-      }
+      await this.loop();
     } catch {
-      // The store failed (SQLite, the keychain): try again later rather than spin.
-      this.failures += 1;
-      const ms = backoffMs(this.failures);
-      this.setStatus({ kind: "waiting", until: this.now() + ms, why: "unreachable" });
-      this.later(ms);
+      // The store failed (SQLite, the keychain): try again later rather than spin, but not after stop(), and
+      // never sooner than Sheltüh's own wait.
+      if (this.mayRun()) {
+        this.failures += 1;
+        this.backOff(backoffMs(this.failures));
+      }
     } finally {
       this.running = false;
+      // Something asked for a run while this one went (a kick, or a wait that ran out mid-replay), and nothing
+      // else is scheduled: go again. A timer that's set (a back-off, a wait still in force) is left to fire.
+      if (this.again && this.timer === undefined && this.mayRun()) {
+        this.again = false;
+        void this.run();
+      }
+    }
+  }
+
+  private async loop(): Promise<void> {
+    for (;;) {
+      if (!this.mayRun()) return;
+      if (this.options.liveBusy()) {
+        // Live scans come first: look again shortly.
+        this.setStatus({ kind: "syncing" });
+        this.later(LIVE_QUIET_MS);
+        return;
+      }
+      if (this.options.canSend && !this.options.canSend()) {
+        // Not this queue's account any more (signing out, or another account): nothing goes.
+        this.setStatus({ kind: "signed-out" });
+        return;
+      }
+      const entry = await this.options.store.nextPending(this.options.account);
+      if (!this.mayRun()) return;
+      if (!entry || !entry.payload.code || !entry.payload.requestId) {
+        if (entry) {
+          // A pending row without its code can't be replayed (it shouldn't exist): it needs a person.
+          await this.settle(entry, { kind: "failed", status: 0 });
+          continue;
+        }
+        this.setStatus({ kind: "idle" });
+        if (this.again) {
+          this.again = false;
+          continue;
+        }
+        return;
+      }
+      // Right before sending, everything is checked again (reading the queue takes a moment): Sheltüh's deadline,
+      // a live scan that started meanwhile, then the pace.
+      const rateLeft = this.rateLimitedUntil - this.now();
+      if (rateLeft > 0) {
+        this.setStatus({ kind: "waiting", until: this.rateLimitedUntil, why: "rate-limited" });
+        this.later(rateLeft);
+        return;
+      }
+      if (this.options.liveBusy()) {
+        this.setStatus({ kind: "syncing" });
+        this.later(LIVE_QUIET_MS);
+        return;
+      }
+      const wait = this.paceMs();
+      if (wait.ms > 0) {
+        if (wait.why === "paced") this.setStatus({ kind: "waiting", until: this.now() + wait.ms, why: "paced" });
+        else this.setStatus({ kind: "syncing" });
+        this.later(wait.ms);
+        return;
+      }
+      this.again = false;
+      this.setStatus({ kind: "syncing" });
+      this.sent.push(this.now());
+      const step = await this.replay(entry, { code: entry.payload.code, requestId: entry.payload.requestId });
+      if (this.isStopped()) return;
+      switch (step.kind) {
+        case "synced":
+        case "review":
+        case "failed":
+          this.failures = 0;
+          await this.settle(entry, step);
+          // A 429 that came while this was out is checked before the next send.
+          continue;
+        case "signed-out":
+          this.setStatus({ kind: "signed-out" });
+          return;
+        case "wait":
+          this.waitUntil(this.now() + step.ms);
+          return;
+        case "backoff":
+          this.failures += 1;
+          this.backOff(backoffMs(this.failures));
+          return;
+      }
     }
   }
 
