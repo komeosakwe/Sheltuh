@@ -77,6 +77,22 @@ describe("password reset form", () => {
     expect(confirmPasswordReset).toHaveBeenLastCalledWith("door@example.com", "123456", "L0nger-and-rarer");
   });
 
+  it("clears the service's error about a field once that field is edited, and keeps one about another", async () => {
+    const confirmPasswordReset = jest.fn().mockRejectedValue(new AuthApiError("Token has expired or is invalid", 403, "otp_expired"));
+    await renderForm({ confirmPasswordReset });
+    await toConfirmStep();
+    await confirm("123456", "NewSecret1");
+    const expired = "That code is wrong or has expired. Check it, or ask for a new one.";
+    expect(await screen.findByText(expired)).toBeTruthy();
+    // The new password isn't what the error is about: it stays.
+    await fireEvent.changeText(screen.getByLabelText(/^New password/), "NewSecret2");
+    expect(screen.getByText(expired)).toBeTruthy();
+    expect(screen.getByLabelText(`Reset code. ${expired}`)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText(/^Reset code/), "654321");
+    expect(screen.queryByText(expired, shown)).toBeNull();
+    expect(screen.getByLabelText("Reset code")).toBeTruthy();
+  });
+
   it("explains a CAPTCHA refusal and points to the website", async () => {
     await renderForm({ requestPasswordReset: jest.fn().mockRejectedValue(new AuthApiError("captcha verification process failed", 400, "captcha_failed")) });
     await fireEvent.changeText(screen.getByLabelText(/^Email/), "door@example.com");

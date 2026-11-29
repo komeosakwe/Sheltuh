@@ -21,16 +21,12 @@ export function signOutWarning(unsynced: number | null): SignOutWarning {
   };
 }
 
-const WIPE_FAILED = {
-  title: "This phone’s offline door wasn’t cleared",
-  message: "It stays encrypted on this phone, and is deleted if another account signs in here.",
-};
-
 /**
- * Signing out on purpose (the picker's Sign out), through A1's prompt: warns first when let-ins haven't synced;
- * once the session has really ended, wipes this phone's Offline door (rows, settings and key). If sign-out fails
- * the person is still signed in and nothing is deleted. A session that ends by itself doesn't come through here:
- * its let-ins wait, encrypted, for the same account to sign back in, and are wiped if another account does.
+ * Signing out on purpose (the picker's Sign out), through A1's prompt: warns first when let-ins haven't synced,
+ * and wipes this phone's Offline door (rows, settings and key) as part of sign-out's own cleanup, so only once the
+ * session is really gone, with the next sign-in waiting for it; a failed wipe is said as A1's "couldn't clear its
+ * saved data". A session that ends by itself (a 401 the session check confirms, or one found expired at launch)
+ * doesn't wipe it: its let-ins wait, encrypted, for the same account, and are wiped if another account signs in.
  */
 export function useDoorSignOut(): () => void {
   const door = useOfflineDoor()?.door ?? null;
@@ -43,8 +39,8 @@ export function useDoorSignOut(): () => void {
       return signOutWarning(null);
     }
   }, [door]);
-  const afterSignOut = useCallback(async () => {
+  const alsoWipe = useCallback(async () => {
     await door?.wipe();
   }, [door]);
-  return useSignOutPrompt({ warning, afterSignOut, afterSignOutFailed: WIPE_FAILED });
+  return useSignOutPrompt({ warning, alsoWipe });
 }

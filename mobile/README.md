@@ -73,7 +73,8 @@ On now / Today / Later, with "today" in the event's own time zone. It reloads (a
 list or the app comes back into view, and when time passes the point where the pages it read could miss an event;
 an account with more events than one load reads gets "Load more events". A 403 is "For approved organisers". A 401
 re-checks the session with Supabase, which ends it only if it's really over: the app never signs out on a
-session that might still be good (no connection, a refresh that couldn't reach Supabase).
+session that might still be good (no connection, a refresh that couldn't reach Supabase). Opening the app without a
+connection when the stored session needs a refresh gives "Couldn’t reach Sheltüh" with Try again, not sign-in.
 
 ## Accepted risks
 

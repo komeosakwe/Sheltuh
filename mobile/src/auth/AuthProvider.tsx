@@ -11,7 +11,13 @@ export type AuthState =
   /** The build is missing its public env: nothing can sign in. */
   | { status: "unconfigured"; problems: string[] }
   | { status: "loading" }
-  | { status: "signed-out" }
+  /**
+   * A session is stored on this phone, but Supabase couldn't be reached to refresh it (say, an expired session at
+   * a launch without a connection): not signed out, and nothing is wiped. A refresh that works signs back in.
+   */
+  | { status: "offline" }
+  /** `cleanupFailed`: signed out, but wiping this phone's session storage failed (the screen says so). */
+  | { status: "signed-out"; cleanupFailed?: boolean }
   | { status: "signed-in"; userId: string; email: string | undefined; isAdmin: boolean };
 
 /** Sign out didn't happen: the session is still on this phone (the screen still shows it). */
@@ -20,6 +26,21 @@ export class SignOutFailedError extends Error {
     super("Couldn’t sign out. Check your connection, then try again.");
     this.name = "SignOutFailedError";
   }
+}
+
+/** What the person is told when this phone's saved sign-in data couldn't be wiped. */
+export const CLEANUP_FAILED_MESSAGE = "Signed out, but this phone couldn’t clear its saved data. Restart the app.";
+
+/** Signed out, but wiping this phone's session storage failed: the key or files may still be on it. */
+export class CleanupFailedError extends Error {
+  constructor() {
+    super(CLEANUP_FAILED_MESSAGE);
+    this.name = "CleanupFailedError";
+  }
+}
+
+export interface SignOutOptions {
+  alsoWipe?: () => Promise<void>;
 }
 
 /** What re-checking the session after the API's 401 found. */
@@ -40,15 +61,20 @@ export interface AuthContextValue {
   endPasswordReset(): Promise<void>;
   /**
    * Ends this phone's session only (other door phones on the same login stay signed in) and wipes its storage.
-   * Rejects with SignOutFailedError when the session is still there.
+   * Rejects with SignOutFailedError when the session is still there, and with CleanupFailedError when it's
+   * signed out but the wipe failed. `alsoWipe` is more of this phone's data to wipe with it (the door's Offline
+   * door store, on a sign-out on purpose only): part of the same cleanup, so it never runs while the session is
+   * still there, the next sign-in waits for it, and its failure is a CleanupFailedError too.
    */
-  signOut(): Promise<void>;
+  signOut(options?: SignOutOptions): Promise<void>;
   /**
    * After the API answered 401: refreshes the session. "signed-out" only when Supabase refused it (then this
    * phone's copy is ended); "offline" when Supabase couldn't be reached; never a sign-out on a session that may
    * still be good.
    */
   recheckSession(): Promise<SessionCheck>;
+  /** While "offline": reads the stored session again (it's signed in, still offline, or signed out). */
+  retrySession(): Promise<void>;
   /** A currently valid access token, read fresh per request (src/auth/session-token.ts). */
   getAccessToken(): Promise<string>;
 }
@@ -108,15 +134,62 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   // Bumped by every sign-in and sign-out: a slower sign-out that finishes after a newer sign-in began must not
   // wipe that sign-in's session or show it as signed out.
   const generation = useRef(0);
+  // Counts Supabase's auth events: a session read that finishes after a newer event mustn't overwrite it.
+  const authEvents = useRef(0);
+  // The storage wipes still running: a sign-in waits for them, so a wipe can't delete the session it stores.
+  const cleanup = useRef<Promise<unknown>>(Promise.resolve());
+
+  /** Wipes this phone's session storage (and `alsoWipe`'s data); resolves to whether all of it worked. */
+  const wipeStorage = useCallback((alsoWipe?: () => Promise<void>): Promise<boolean> => {
+    const tasks = [storage?.wipe(), alsoWipe?.()].filter((task): task is Promise<void> => task !== undefined);
+    if (tasks.length === 0) return Promise.resolve(true);
+    const wiping = Promise.allSettled(tasks).then((results) => results.every((result) => result.status === "fulfilled"));
+    cleanup.current = Promise.all([cleanup.current, wiping]);
+    return wiping;
+  }, [storage]);
+
+  /**
+   * Reads the stored session again: signed in, "offline" when a refresh couldn't reach Supabase (it keeps the
+   * session stored then, and nothing is wiped), or signed out. Signed out, whatever an earlier sign-out's failed
+   * wipe left (the key, the session folder) is wiped now, so "Restart the app" clears it; a sign-in waits for it.
+   */
+  const retrySession = useCallback(async () => {
+    if (!client) return;
+    const mine = generation.current;
+    const events = authEvents.current;
+    let next: AuthState;
+    try {
+      const { data, error } = await client.auth.getSession();
+      if (data.session) next = stateOf(data.session);
+      else next = error && isAuthRetryableFetchError(error) ? { status: "offline" } : { status: "signed-out" };
+    } catch {
+      // The stored session couldn't be read: as the access-token reader does, that's offline, not signed out.
+      next = { status: "offline" };
+    }
+    if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+    setState(next);
+    if (next.status !== "signed-out") return;
+    if (await wipeStorage()) return;
+    if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+    setState({ status: "signed-out", cleanupFailed: true });
+  }, [client, wipeStorage]);
 
   useEffect(() => {
     if (!client) return;
-    const { data } = client.auth.onAuthStateChange((_event, session) => {
+    const { data } = client.auth.onAuthStateChange((event, session) => {
+      authEvents.current += 1;
       if (resetting.current) return;
+      if (event === "INITIAL_SESSION" && !session) {
+        // Supabase also starts with no session when it couldn't refresh an expired one for want of a connection,
+        // though it keeps it stored: the session is read again to tell that from signed out. (Outside this
+        // callback: Supabase's advice is no auth calls inside it.)
+        setTimeout(() => void retrySession(), 0);
+        return;
+      }
       setState(stateOf(session));
     });
     return () => data.subscription.unsubscribe();
-  }, [client]);
+  }, [client, retrySession]);
 
   // Refresh tokens only while the app is in the foreground (Supabase's advice for React Native).
   useEffect(() => {
@@ -156,6 +229,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const signIn = useCallback(
     async (email: string, password: string) => {
       generation.current += 1;
+      await cleanup.current;
       const { error } = await requireClient().auth.signInWithPassword({ email, password });
       throwIfError(error);
     },
@@ -170,9 +244,16 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     [requireClient],
   );
 
-  /** Ends this phone's session with `scope`, wipes the storage, and shows signed out, unless it's been superseded. */
+  /**
+   * Ends this phone's session with `scope`, wipes the storage, and shows signed out, unless it's been superseded.
+   * `remaining` is the session still there (undefined when unknown or superseded); `cleanupFailed`, a failed wipe.
+   */
   const endSession = useCallback(
-    async (scope: "local" | "global", mine: number): Promise<Session | null | undefined> => {
+    async (
+      scope: "local" | "global",
+      mine: number,
+      alsoWipe?: () => Promise<void>,
+    ): Promise<{ remaining: Session | null | undefined; cleanupFailed: boolean }> => {
       const auth = requireClient().auth;
       await auth.stopAutoRefresh().catch(() => undefined);
       try {
@@ -180,24 +261,26 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       } catch {
         // Whether a session remains is read below.
       }
-      if (generation.current !== mine) return undefined;
+      const superseded = { remaining: undefined, cleanupFailed: false };
+      if (generation.current !== mine) return superseded;
       const remaining = await readSession();
-      if (generation.current !== mine) return undefined;
+      if (generation.current !== mine) return superseded;
       if (remaining === null) {
         // Gone from Supabase's storage: now make it unreadable for good (the key goes first).
-        await storage?.wipe().catch(() => undefined);
-        if (generation.current === mine) setState({ status: "signed-out" });
-      } else if (AppState.currentState === "active") {
-        void auth.startAutoRefresh();
+        const cleanupFailed = !(await wipeStorage(alsoWipe));
+        if (generation.current === mine) setState(cleanupFailed ? { status: "signed-out", cleanupFailed } : { status: "signed-out" });
+        return { remaining, cleanupFailed };
       }
-      return remaining;
+      if (AppState.currentState === "active") void auth.startAutoRefresh();
+      return { remaining, cleanupFailed: false };
     },
-    [readSession, requireClient, storage],
+    [readSession, requireClient, wipeStorage],
   );
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (options?: SignOutOptions) => {
     const mine = ++generation.current;
-    const remaining = await endSession("local", mine);
+    const { remaining, cleanupFailed } = await endSession("local", mine, options?.alsoWipe);
+    if (cleanupFailed) throw new CleanupFailedError();
     if (remaining !== null && generation.current === mine) {
       // Still signed in (or unknown): the screen shows the session that's there, and the person is told.
       if (remaining) setState(stateOf(remaining));
@@ -208,12 +291,13 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const endRecovery = useCallback(async () => {
     if (!recovery.current) return;
     recovery.current = null;
-    // The web ends a reset's session everywhere (its default sign-out); a stale copy here is wiped either way.
+    // The web ends a reset's session everywhere (its default sign-out); a stale copy here is wiped either way, so
+    // this last wipe is what says whether the phone is clear.
     await endSession("global", ++generation.current);
-    await storage?.wipe().catch(() => undefined);
+    const cleanupFailed = !(await wipeStorage());
     resetting.current = false;
-    setState({ status: "signed-out" });
-  }, [endSession, storage]);
+    setState(cleanupFailed ? { status: "signed-out", cleanupFailed } : { status: "signed-out" });
+  }, [endSession, wipeStorage]);
 
   const confirmPasswordReset = useCallback(
     async (email: string, code: string, newPassword: string) => {
@@ -221,6 +305,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       if (recovery.current?.email !== email) {
         await endRecovery();
         resetting.current = true;
+        await cleanup.current;
         const verified = await auth.verifyOtp({ email, token: code.trim(), type: "recovery" });
         if (verified.error) {
           resetting.current = false;
@@ -249,7 +334,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     if (result.data.session) return "signed-in";
     if (result.error && isAuthRetryableFetchError(result.error)) return "offline";
     // Supabase refused the session (or there's none): it's over, so this phone's copy goes too.
-    const remaining = await endSession("local", ++generation.current);
+    const { remaining } = await endSession("local", ++generation.current);
     return remaining === null ? "signed-out" : "offline";
   }, [endSession, requireClient]);
 
@@ -262,9 +347,10 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       endPasswordReset: endRecovery,
       signOut,
       recheckSession,
+      retrySession,
       getAccessToken,
     }),
-    [state, signIn, requestPasswordReset, confirmPasswordReset, endRecovery, signOut, recheckSession, getAccessToken],
+    [state, signIn, requestPasswordReset, confirmPasswordReset, endRecovery, signOut, recheckSession, retrySession, getAccessToken],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

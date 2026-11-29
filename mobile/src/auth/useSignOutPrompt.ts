@@ -1,6 +1,8 @@
 import { useCallback } from "react";
 import { Alert } from "react-native";
-import { SignOutFailedError, useAuth } from "./AuthProvider";
+import { CleanupFailedError, SignOutFailedError, useAuth } from "./AuthProvider";
+
+const CLEANUP_FAILED_DETAIL = "This phone couldn’t clear its saved data. Restart the app.";
 
 /** What the sign-out question says. */
 export interface SignOutWarning {
@@ -20,16 +22,17 @@ export interface SignOutPromptOptions {
   /** Reads what would be lost and words the question (the door's unsynced offline let-ins). Plain without it. */
   warning?: () => Promise<SignOutWarning>;
   /**
-   * After the session has really ended (never when sign-out failed and the person is still signed in): clears
-   * what this phone kept for the account (the door's offline store). A failure is said, not thrown.
+   * More of this phone's data to wipe with the session (the door's offline store): run by signOut's own cleanup,
+   * only once the session is really gone, and waited on by the next sign-in (AuthProvider's SignOutOptions).
    */
-  afterSignOut?: () => Promise<void>;
-  /** Said when `afterSignOut` failed. */
-  afterSignOutFailed?: { title: string; message: string };
+  alsoWipe?: () => Promise<void>;
 }
 
-/** Asks to sign out, and says so when it didn't happen (the screen then still shows the session that's there). */
-export function useSignOutPrompt({ warning, afterSignOut, afterSignOutFailed }: SignOutPromptOptions = {}): () => void {
+/**
+ * Asks to sign out, and says so when it didn't happen (the screen then still shows the session that's there), or
+ * when it did but this phone couldn't clear its saved data.
+ */
+export function useSignOutPrompt({ warning, alsoWipe }: SignOutPromptOptions = {}): () => void {
   const auth = useAuth();
   return useCallback(() => {
     const ask = (words: SignOutWarning) =>
@@ -39,23 +42,18 @@ export function useSignOutPrompt({ warning, afterSignOut, afterSignOutFailed }: 
           text: words.confirm,
           style: "destructive",
           onPress: () => {
-            auth.signOut().then(
-              async () => {
-                if (!afterSignOut) return;
-                try {
-                  await afterSignOut();
-                } catch {
-                  if (afterSignOutFailed) Alert.alert(afterSignOutFailed.title, afterSignOutFailed.message);
-                }
-              },
-              (error: unknown) => {
-                Alert.alert("Still signed in", error instanceof SignOutFailedError ? error.message : "Couldn’t sign out. Try again.");
-              },
-            );
+            auth.signOut(alsoWipe ? { alsoWipe } : undefined).catch((error: unknown) => {
+              // Signed out (the app is on sign-in already), but the phone kept some of its saved data.
+              if (error instanceof CleanupFailedError) {
+                Alert.alert("Signed out", CLEANUP_FAILED_DETAIL);
+                return;
+              }
+              Alert.alert("Still signed in", error instanceof SignOutFailedError ? error.message : "Couldn’t sign out. Try again.");
+            });
           },
         },
       ]);
     if (warning) void warning().then(ask, () => ask(PLAIN_SIGN_OUT));
     else ask(PLAIN_SIGN_OUT);
-  }, [auth, warning, afterSignOut, afterSignOutFailed]);
+  }, [auth, warning, alsoWipe]);
 }

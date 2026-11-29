@@ -34,10 +34,14 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
   const passwordRef = useRef<TextInputInstance>(null);
   useAnnouncement(error ?? fieldErrors.email ?? fieldErrors.password);
 
-  /** Typing in a field clears its own error (a form-level error stays until the next try). */
+  /** Typing in a field clears its own error, and a refused sign-in's error: it was about the old credentials. */
   const edit = (field: "email" | "password", set: (value: string) => void) => (value: string) => {
     set(value);
     if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    if (error) {
+      setError(null);
+      setErrorFields([]);
+    }
   };
 
   async function submit() {

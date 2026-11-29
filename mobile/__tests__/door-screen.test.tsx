@@ -5,7 +5,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import EventDoorScreen from "~/app/door/[eventId]/index";
 import DoorPickerScreen from "~/app/door/index";
-import { AuthContext, SignOutFailedError, type AuthContextValue } from "~/auth/AuthProvider";
+import { AuthContext, SignOutFailedError, type AuthContextValue, type SignOutOptions } from "~/auth/AuthProvider";
 import { OfflineDoorProvider } from "~/door/offline/OfflineDoorProvider";
 import type { DoorStore } from "~/door/offline/store";
 import { LIVE_QUIET_MS } from "~/door/offline/sync";
@@ -272,7 +272,10 @@ describe("signing out from the picker", () => {
       buttons = given ?? [];
     });
     scans.mockRejectedValue(new ApiError(0, "x"));
-    const signOut = jest.fn(async () => undefined);
+    // As AuthProvider's: the session goes, then its cleanup runs the door's wipe.
+    const signOut = jest.fn(async (options?: SignOutOptions) => {
+      await options?.alsoWipe?.();
+    });
     await renderDoor(t.store, <DoorPickerScreen />, authValue({ signOut }));
     await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
     await advance();

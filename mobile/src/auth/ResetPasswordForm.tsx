@@ -50,10 +50,14 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
   const { endPasswordReset } = auth;
   useEffect(() => () => void endPasswordReset().catch(() => undefined), [endPasswordReset]);
 
-  /** Typing in a field clears its own error (a form-level error stays until the next try). */
+  /**
+   * Typing in a field clears its own error, and the service's error when it's about that field (say, an expired
+   * code); an error that isn't about a field (no connection) stays until the next try.
+   */
   const edit = (field: Field, set: (value: string) => void) => (value: string) => {
     set(value);
     if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    if (error && errorFields.includes(field)) clear();
   };
 
   function focusFirst(fields: readonly Field[], order: readonly Field[]) {

@@ -1,9 +1,10 @@
 import { AuthApiError, AuthRetryableFetchError, type Session, type SupabaseClient } from "@supabase/supabase-js";
-import { act, render, screen } from "@testing-library/react-native";
+import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { useEffect } from "react";
 import { AppState, Text, type AppStateStatus } from "react-native";
-import { AuthProvider, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
+import { AuthProvider, CleanupFailedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
+import { createAuthClient } from "~/auth/supabase";
 
 type Listener = (event: string, session: Session | null) => void;
 type Result = { data: object; error: Error | null };
@@ -18,10 +19,17 @@ function session(role?: string): Session {
   };
 }
 
-/** Supabase's auth, faked: it tells listeners about sign-ins and sign-outs as the real one does. */
+/** Where Supabase keeps the session in the fake's storage. */
+const SESSION_KEY = "sb-project-auth-token";
+
+/**
+ * Supabase's auth, faked: it tells listeners about sign-ins and sign-outs as the real one does, and keeps the
+ * session in the (in-memory) storage, as the real one does in the phone's.
+ */
 function fakeBackend() {
   const listeners: Listener[] = [];
   const calls: string[] = [];
+  const stored = new Map<string, string>();
   let current: Session | null = null;
   const emit = (event: string, next: Session | null) => {
     current = next;
@@ -40,11 +48,13 @@ function fakeBackend() {
     }),
     getSession: jest.fn(async () => ({ data: { session: current }, error: null })),
     signInWithPassword: jest.fn(async (): Promise<Result> => {
+      stored.set(SESSION_KEY, "the new session");
       emit("SIGNED_IN", session("admin"));
       return { data: {}, error: null };
     }),
     signOut: jest.fn(async (_options: { scope: string }): Promise<{ error: Error | null }> => {
       calls.push("signOut");
+      stored.delete(SESSION_KEY);
       emit("SIGNED_OUT", null);
       return { error: null };
     }),
@@ -59,13 +69,20 @@ function fakeBackend() {
       error: null,
     })),
   };
+  const wipe = jest.fn(async (): Promise<void> => {
+    stored.clear();
+  });
   const storage: EncryptedStorage = {
-    getItem: jest.fn(async () => null),
-    setItem: jest.fn(async () => undefined),
-    removeItem: jest.fn(async () => undefined),
-    wipe: jest.fn(async () => undefined),
+    getItem: jest.fn(async (name: string) => stored.get(name) ?? null),
+    setItem: jest.fn(async (name: string, value: string) => {
+      stored.set(name, value);
+    }),
+    removeItem: jest.fn(async (name: string) => {
+      stored.delete(name);
+    }),
+    wipe,
   };
-  return { auth, storage, calls, emit, backend: { client: { auth } as unknown as SupabaseClient, storage } };
+  return { auth, storage, stored, wipe, calls, emit, backend: { client: { auth } as unknown as SupabaseClient, storage } };
 }
 
 let auth: AuthContextValue;
@@ -77,7 +94,9 @@ function Probe() {
     auth = value;
     seen.push(value.state.status);
   });
-  return <Text>{value.state.status === "signed-in" ? `in:${value.state.isAdmin ? "admin" : "organiser"}` : value.state.status}</Text>;
+  const { state } = value;
+  if (state.status === "signed-in") return <Text>{`in:${state.isAdmin ? "admin" : "organiser"}`}</Text>;
+  return <Text>{state.status === "signed-out" && state.cleanupFailed ? "signed-out:cleanup-failed" : state.status}</Text>;
 }
 
 /** `fn`'s result, run inside one awaited act(). */
@@ -96,6 +115,9 @@ async function mount(fake: ReturnType<typeof fakeBackend>) {
     </AuthProvider>,
   );
   await screen.findByText("signed-out");
+  // The launch's own wipe (signed out at launch: nothing of an earlier session may be left).
+  await waitFor(() => expect(fake.wipe).toHaveBeenCalledTimes(1));
+  fake.wipe.mockClear();
   seen.length = 0;
 }
 
@@ -179,6 +201,89 @@ describe("AuthProvider", () => {
       expect(fake.storage.wipe).not.toHaveBeenCalled();
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
+    it("makes a sign-in wait for a sign-out's storage wipe, so the wipe can't delete the new session", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      let finishWipe: () => void = () => undefined;
+      fake.wipe.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishWipe = () => {
+              fake.stored.clear();
+              resolve();
+            };
+          }),
+      );
+      let signingOut: Promise<void> = Promise.resolve();
+      await act(async () => {
+        signingOut = auth.signOut();
+      });
+      expect(fake.wipe).toHaveBeenCalledTimes(1);
+      // A new sign-in starts while the wipe is still running: it waits for it.
+      let signingIn: Promise<void> = Promise.resolve();
+      await act(async () => {
+        signingIn = auth.signIn("door@example.com", "Secret123");
+      });
+      expect(fake.auth.signInWithPassword).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        finishWipe();
+        await signingOut;
+        await signingIn;
+      });
+      expect(fake.auth.signInWithPassword).toHaveBeenCalledTimes(2);
+      await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
+    it("wipes the door's offline store with the session, and only once the session is gone", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      const alsoWipe = jest.fn(async () => undefined);
+      // The session is still there: nothing of the door's is wiped.
+      fake.auth.signOut.mockImplementationOnce(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
+      await act(() => expect(auth.signOut({ alsoWipe })).rejects.toBeInstanceOf(SignOutFailedError));
+      expect(alsoWipe).not.toHaveBeenCalled();
+      await act(() => auth.signOut({ alsoWipe }));
+      expect(alsoWipe).toHaveBeenCalledTimes(1);
+      expect(fake.storage.wipe).toHaveBeenCalled();
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("a door wipe that fails is this phone's failed cleanup, and the next sign-in waits for it", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      let failWipe: () => void = () => undefined;
+      const alsoWipe = jest.fn(() => new Promise<void>((_, reject) => (failWipe = () => reject(new Error("sqlite")))));
+      let signingOut: Promise<void> = Promise.resolve();
+      let signingIn: Promise<void> = Promise.resolve();
+      fake.auth.signInWithPassword.mockClear();
+      await act(async () => {
+        signingOut = auth.signOut({ alsoWipe });
+        await waitFor(() => expect(alsoWipe).toHaveBeenCalled());
+        signingIn = auth.signIn("door@example.com", "Secret123");
+        await Promise.resolve();
+        expect(fake.auth.signInWithPassword).not.toHaveBeenCalled();
+        failWipe();
+        await expect(signingOut).rejects.toBeInstanceOf(CleanupFailedError);
+        await signingIn;
+      });
+      expect(fake.auth.signInWithPassword).toHaveBeenCalledTimes(1);
+    });
+
+    it("signs out, but says so, when this phone's storage couldn't be wiped", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.wipe.mockRejectedValueOnce(new Error("keychain unavailable"));
+      await act(() => expect(auth.signOut()).rejects.toBeInstanceOf(CleanupFailedError));
+      expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
+      // The next sign-in is a clean start.
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
   });
 
   describe("password reset", () => {
@@ -220,6 +325,15 @@ describe("AuthProvider", () => {
       fake.auth.signOut.mockClear();
       await act(() => auth.endPasswordReset());
       expect(fake.auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it("sets the password, and says so on sign-in, when the code's session couldn't be wiped from this phone", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.wipe.mockRejectedValue(new Error("files unavailable"));
+      await act(() => auth.confirmPasswordReset("door@example.com", "123456", "NewSecret1"));
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
     });
 
     it("ends the code's session at once after any other failure", async () => {
@@ -264,6 +378,100 @@ describe("AuthProvider", () => {
       expect(await inAct(() => auth.recheckSession())).toBe("signed-out");
       expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
       expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+  });
+
+  describe("launching signed out", () => {
+    async function launch(fake: ReturnType<typeof fakeBackend>) {
+      await render(
+        <AuthProvider backend={fake.backend}>
+          <Probe />
+        </AuthProvider>,
+      );
+    }
+
+    it("wipes what an earlier sign-out's failed wipe left on the phone", async () => {
+      const fake = fakeBackend();
+      fake.stored.set("sb-project-auth-token-code-verifier", "left over");
+      await launch(fake);
+      await waitFor(() => expect(fake.wipe).toHaveBeenCalledTimes(1));
+      expect(fake.stored.size).toBe(0);
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("keeps saying so when that wipe fails too", async () => {
+      const fake = fakeBackend();
+      fake.wipe.mockRejectedValueOnce(new Error("keychain unavailable"));
+      await launch(fake);
+      expect(await screen.findByText("signed-out:cleanup-failed")).toBeTruthy();
+    });
+  });
+
+  describe("launching with a session that's expired, without a connection", () => {
+    // Supabase's real client, as the app makes it, over an in-memory storage holding an expired session.
+    const URL = "https://project.supabase.example";
+    const KEY = "sb-project-auth-token";
+    const user = { id: "user-1", email: "door@example.com", app_metadata: {}, user_metadata: {}, aud: "authenticated", created_at: "" };
+    const expired = () => ({
+      access_token: "expired-access",
+      refresh_token: "refresh",
+      token_type: "bearer",
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) - 60,
+      user,
+    });
+
+    function realBackend() {
+      const stored = new Map<string, string>([[KEY, JSON.stringify(expired())]]);
+      const storage: EncryptedStorage = {
+        getItem: async (name) => stored.get(name) ?? null,
+        setItem: async (name, value) => {
+          stored.set(name, value);
+        },
+        removeItem: async (name) => {
+          stored.delete(name);
+        },
+        wipe: jest.fn(async () => {
+          stored.clear();
+        }),
+      };
+      return { stored, storage, backend: { client: createAuthClient(URL, "sb_publishable_test", storage), storage } };
+    }
+
+    let online = false;
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
+      online = false;
+      jest.spyOn(console, "warn").mockImplementation(() => undefined);
+      jest.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        if (!online) throw new TypeError("Network request failed");
+        const fresh = { ...expired(), access_token: "fresh-access", refresh_token: "refresh-2", expires_at: Math.floor(Date.now() / 1000) + 3600 };
+        return new Response(JSON.stringify(fresh), { status: 200, headers: { "content-type": "application/json" } });
+      });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it("offers a retry, not sign-in, keeps the stored session, and signs in once Supabase answers", async () => {
+      const real = realBackend();
+      const view = await render(
+        <AuthProvider backend={real.backend}>
+          <Probe />
+        </AuthProvider>,
+      );
+      // Supabase retries the refresh for most of a 30-second tick before it gives up.
+      await act(() => jest.advanceTimersByTimeAsync(31_000));
+      expect(screen.getByText("offline")).toBeTruthy();
+      expect(seen).not.toContain("signed-out");
+      expect(real.storage.wipe).not.toHaveBeenCalled();
+      expect(real.stored.get(KEY)).toContain("expired-access");
+
+      // Back online, after Supabase's cool-down on a failed refresh: the retry signs back in.
+      online = true;
+      await act(() => jest.advanceTimersByTimeAsync(61_000));
+      await act(() => auth.retrySession());
+      expect(screen.getByText("in:organiser")).toBeTruthy();
+      expect(real.stored.get(KEY)).toContain("fresh-access");
+      await view.unmount();
     });
   });
 
