@@ -15,46 +15,75 @@ export interface OfflineDoorSnapshot {
   vibrate: boolean;
   /** Let-ins waiting to sync, across this account's events. */
   pending: number;
+  /** Let-ins that need review, per event. */
+  reviews: Record<string, number>;
   sync: SyncStatus;
 }
 
 const ENABLED = "offline-door";
+const VIBRATE = "vibrate";
+/** When a 429 said replays may go again (epoch ms), kept across a restart. */
+const RATE_LIMIT_UNTIL = "rate-limit-until";
+/** The picker's last event list (src/door/cached-door-events.ts). */
+export const EVENT_LIST_CACHE = "door-events";
 /** Why the Offline door can't be used: the phone's storage or keychain refused (say, before the first unlock). */
 export const STORAGE_FAILED = "This phone’s storage couldn’t be opened. Restart the app, and unlock the phone if it’s locked.";
-const VIBRATE = "vibrate";
+/** How often codes are cut to their last 4 while the door is open (as well as at opening and on coming back). */
+export const PRUNE_EVERY_MS = 15 * 60 * 1000;
+
+export interface OfflineDoorOptions {
+  store: DoorStore;
+  account: string;
+  send(eventId: string, scan: DoorScan, signal: AbortSignal): Promise<CheckInResult>;
+  /** The account signed in right now (null when none): replays go only while it's `account`. */
+  signedInAccount(): string | null;
+  now?: () => number;
+}
 
 /**
  * The Offline door for the signed-in account (the native app plan §2.1), without React: the settings, each
  * open event's log (src/door/offline/queue.ts), and the sync. src/door/offline/OfflineDoorProvider.tsx binds it
- * to the phone (expo-sqlite, SecureStore, NetInfo, AppState) and to the screens.
+ * to the phone (expo-sqlite, SecureStore, NetInfo, AppState) and to the screens. Once disposed it does nothing
+ * more: every await in init and wake checks, and the sync is ended for good.
  */
 export class OfflineDoor {
-  private snapshot: OfflineDoorSnapshot = { status: "loading", error: null, enabled: false, vibrate: true, pending: 0, sync: { kind: "idle" } };
+  private snapshot: OfflineDoorSnapshot = {
+    status: "loading",
+    error: null,
+    enabled: false,
+    vibrate: true,
+    pending: 0,
+    reviews: {},
+    sync: { kind: "idle" },
+  };
   private readonly listeners = new Set<() => void>();
   private readonly logs = new Map<string, Promise<EventDoorLog>>();
   private readonly opened = new Map<string, EventDoorLog>();
   private readonly sync: SyncRunner;
-  private liveInFlight = false;
+  /** Live scan requests out now (a counter: two can overlap at a retry's edge). */
+  private liveInFlight = 0;
   private lastLiveAt = -Infinity;
+  private disposed = false;
+  private pruneTimer: ReturnType<typeof setInterval> | undefined;
   private readonly now: () => number;
 
-  constructor(
-    private readonly options: {
-      store: DoorStore;
-      account: string;
-      send(eventId: string, scan: DoorScan, signal: AbortSignal): Promise<CheckInResult>;
-      now?: () => number;
-    },
-  ) {
+  constructor(private readonly options: OfflineDoorOptions) {
     this.now = options.now ?? Date.now;
     this.sync = new SyncRunner({
       store: options.store,
       account: options.account,
       send: options.send,
       now: this.now,
-      liveBusy: () => this.liveInFlight || this.now() - this.lastLiveAt < LIVE_QUIET_MS,
+      canSend: () => !this.disposed && options.signedInAccount() === options.account,
+      liveBusy: () => this.liveInFlight > 0 || this.now() - this.lastLiveAt < LIVE_QUIET_MS,
       onSettled: (entry) => this.onSettled(entry),
-      onStatus: (sync) => this.patch({ sync }),
+      onStatus: (sync) => {
+        this.patch({ sync });
+        if (sync.kind === "waiting" && sync.why === "rate-limited") {
+          // Kept across a restart: a 429's wait doesn't end because the app did.
+          void options.store.setSetting(RATE_LIMIT_UNTIL, String(sync.until)).catch(() => undefined);
+        }
+      },
     });
   }
 
@@ -70,13 +99,27 @@ export class OfflineDoor {
     const { store, account } = this.options;
     try {
       await store.open();
+      if (this.disposed) return;
       await store.claim(account);
+      if (this.disposed) return;
       await store.prune();
-      const [enabled, vibrate, pending] = await Promise.all([store.getSetting(ENABLED), store.getSetting(VIBRATE), store.pendingCount(account)]);
-      this.patch({ status: "ready", error: null, enabled: enabled === "on", vibrate: vibrate !== "off", pending });
+      if (this.disposed) return;
+      const [enabled, vibrate, pending, reviews, waitUntil] = await Promise.all([
+        store.getSetting(ENABLED),
+        store.getSetting(VIBRATE),
+        store.pendingCount(account),
+        store.reviewCounts(account),
+        store.getSetting(RATE_LIMIT_UNTIL),
+      ]);
+      if (this.disposed) return;
+      this.patch({ status: "ready", error: null, enabled: enabled === "on", vibrate: vibrate !== "off", pending, reviews });
       this.sync.start();
-      this.sync.kick();
+      const until = Number(waitUntil);
+      if (Number.isFinite(until) && until > this.now()) this.sync.waitUntil(until);
+      else this.sync.kick();
+      this.pruneTimer = setInterval(() => void this.prune(), PRUNE_EVERY_MS);
     } catch {
+      if (this.disposed) return;
       // Fixed words: SQLite's and the keychain's own messages aren't for the door.
       this.patch({ status: "error", error: STORAGE_FAILED, enabled: false });
     }
@@ -109,12 +152,14 @@ export class OfflineDoor {
   /** The scan machine's offline side for `log`: a let-in also counts as waiting and starts the sync. */
   hooksFor(log: EventDoorLog): OfflineDoorHooks {
     return {
-      enabled: () => log.enabled(),
+      enabled: () => !this.disposed && log.enabled(),
       sighting: (code) => log.sighting(code),
       hasRoom: () => log.hasRoom(),
       enqueue: async (scan, decidedAt) => {
+        if (this.disposed) throw new Error("The door has closed.");
         if (!(await log.enqueue(scan, decidedAt))) return false;
-        await this.refreshPending();
+        if (this.disposed) return true;
+        await this.refreshCounts();
         this.sync.kick();
         return true;
       },
@@ -123,45 +168,87 @@ export class OfflineDoor {
 
   /** A live scan's request started or ended: replays wait for it (and a moment after). */
   noteLive(inFlight: boolean): void {
-    this.liveInFlight = inFlight;
+    this.liveInFlight = Math.max(0, this.liveInFlight + (inFlight ? 1 : -1));
     this.lastLiveAt = this.now();
+  }
+
+  /** A live scan got a 429: replays wait as long as Sheltüh asked. */
+  noteRateLimited(retryAfterMs: number): void {
+    if (this.disposed || this.snapshot.status !== "ready") return;
+    this.sync.waitUntil(this.now() + retryAfterMs);
   }
 
   /** Back online, or the app came to the front: sync (and prune). A 401 pause is tried once more. */
   wake(): void {
-    if (this.snapshot.status !== "ready") return;
-    void this.options.store.prune().catch(() => undefined);
+    if (this.disposed || this.snapshot.status !== "ready") return;
+    void this.prune();
     this.sync.resume();
     this.sync.kick();
   }
 
-  /** Let-ins that would be lost by signing out now. */
-  async unsyncedCount(): Promise<number> {
-    if (this.snapshot.status !== "ready") return 0;
+  /** Cuts codes settled over 24 hours ago to their last 4, and has every open log read its rows again. */
+  async prune(): Promise<void> {
+    if (this.disposed || this.snapshot.status !== "ready") return;
+    try {
+      await this.options.store.prune();
+      for (const log of this.opened.values()) {
+        if (this.disposed) return;
+        await log.reload();
+      }
+    } catch {
+      // The next prune (in 15 minutes, on coming back, or at opening) tries again; the rows stay encrypted.
+    }
+  }
+
+  /**
+   * Let-ins that would be lost by signing out now: a plain count, so it's asked whatever the door's state. It
+   * rejects when the store can't be read (the sign-out then warns that some may not have synced).
+   */
+  unsyncedCount(): Promise<number> {
     return this.options.store.pendingCount(this.options.account);
+  }
+
+  /** Let-ins that need review, per event (the picker's badges). */
+  reviewCounts(): Record<string, number> {
+    return this.snapshot.reviews;
+  }
+
+  /** The picker's last event list, sealed for this account (wiped with everything else). */
+  saveCached(name: string, value: string): Promise<void> {
+    return this.options.store.setCached(this.options.account, name, value);
+  }
+
+  readCached(name: string): Promise<{ value: string; savedAt: number } | null> {
+    return this.options.store.getCached(this.options.account, name);
   }
 
   /** Sign-out: stops syncing and deletes everything on the phone, the key included. */
   async wipe(): Promise<void> {
-    this.sync.stop();
+    this.sync.dispose();
+    clearInterval(this.pruneTimer);
     this.logs.clear();
     this.opened.clear();
     await this.options.store.wipe();
-    this.patch({ enabled: false, vibrate: true, pending: 0 });
+    this.patch({ enabled: false, vibrate: true, pending: 0, reviews: {} });
   }
 
-  /** The door's screens closed: no more syncing until init() again. */
+  /** The door's screens closed, or the account changed: nothing more happens on this one. */
   dispose(): void {
-    this.sync.stop();
+    this.disposed = true;
+    clearInterval(this.pruneTimer);
+    this.sync.dispose();
   }
 
-  private async refreshPending(): Promise<void> {
-    this.patch({ pending: await this.options.store.pendingCount(this.options.account) });
+  private async refreshCounts(): Promise<void> {
+    const { store, account } = this.options;
+    const [pending, reviews] = await Promise.all([store.pendingCount(account), store.reviewCounts(account)]);
+    if (!this.disposed) this.patch({ pending, reviews });
   }
 
   private onSettled(entry: DoorEntry): void {
     this.opened.get(entry.eventId)?.settled(entry);
-    void this.refreshPending().catch(() => undefined);
+    // Only the counts on screen: the rows themselves are stored already.
+    void this.refreshCounts().catch(() => undefined);
   }
 
   private patch(next: Partial<OfflineDoorSnapshot>): void {

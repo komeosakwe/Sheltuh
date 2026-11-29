@@ -17,7 +17,7 @@ const KEPT = new Set(["pending", "review", "failed"]);
  * - `settled`: the sync's answer for one of this event's let-ins (src/door/offline/sync.ts).
  */
 export class EventDoorLog implements OfflineDoorHooks {
-  private readonly guard: DoorGuard;
+  private guard: DoorGuard;
   private readonly rows = new Map<number, DoorEntry>();
   private readonly listeners = new Set<() => void>();
   private version = 0;
@@ -103,6 +103,15 @@ export class EventDoorLog implements OfflineDoorHooks {
       await this.store.remove(entry.id);
       this.drop(entry.id);
     }
+  }
+
+  /** Reads the event's rows again (after a prune cut codes to their last 4, the guard forgets them). */
+  async reload(): Promise<void> {
+    const entries = await this.store.entries(this.account, this.eventId);
+    this.rows.clear();
+    for (const entry of entries) this.rows.set(entry.id, entry);
+    this.guard = new DoorGuard(entries);
+    this.changed();
   }
 
   /** A row of this event changed elsewhere (the sync). */

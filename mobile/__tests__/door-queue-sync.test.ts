@@ -1,18 +1,21 @@
 import { ApiError } from "~/api/client";
-import { OfflineDoor, STORAGE_FAILED } from "~/door/offline/offline-door";
+import { OfflineDoor, PRUNE_EVERY_MS, STORAGE_FAILED } from "~/door/offline/offline-door";
+import { PRUNE_AFTER_MS, type DoorEntry } from "~/door/offline/store";
 import { EventDoorLog } from "~/door/offline/queue";
-import type { DoorEntry } from "~/door/offline/store";
 import {
   backoffMs,
   BACKOFF_MAX_MS,
   classifySync,
   DEFAULT_RETRY_AFTER_MS,
   LIVE_QUIET_MS,
+  REPLAY_BUDGET,
+  REPLAY_GAP_MS,
+  REPLAY_WINDOW_MS,
   SyncRunner,
   type SyncStatus,
 } from "~/door/offline/sync";
 import type { CheckInResult, DoorScan } from "~/shared";
-import { admitted, advance, deferred, NOW, TICKET, useDoorClock } from "./door-fixtures";
+import { admitted, advance, deferred, EVENT_ID, NOW, TICKET, useDoorClock } from "./door-fixtures";
 import { testStore } from "./door-store-helpers";
 
 const scan = (code: string, n = 1): DoorScan => ({ code, requestId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` });
@@ -219,7 +222,12 @@ describe("the sync", () => {
     await advance(5000);
     expect(send).toHaveBeenCalledTimes(1);
     first.resolve(admitted);
+    // The first took over a second, so the next goes at once; then one a second.
     await advance();
+    expect(send).toHaveBeenCalledTimes(2);
+    await advance(REPLAY_GAP_MS - 1);
+    expect(send).toHaveBeenCalledTimes(2);
+    await advance(1);
     expect(send.mock.calls.map((c) => [c[0], c[1].code, c[1].requestId])).toEqual([
       ["evt-1", "7KQM-2HXD", scan("7KQM-2HXD", 1).requestId],
       ["evt-2", "ABCD-EFGH", scan("ABCD-EFGH", 2).requestId],
@@ -246,7 +254,7 @@ describe("the sync", () => {
       .mockRejectedValueOnce(new ApiError(404, "x"))
       .mockRejectedValueOnce(new ApiError(409, "x"));
     runner.kick();
-    await advance();
+    await advance(4 * REPLAY_GAP_MS);
     const entries = await store.entries("acct-1", "evt-1");
     expect(entries.map((e) => e.state)).toEqual(["review", "review", "failed", "failed"]);
     expect(entries[0].payload.answer).toEqual({ outcome: "already_checked_in", ticketTypeName: "General admission", checkedInAt: "2026-10-17T09:42:00.000Z" });
@@ -272,7 +280,7 @@ describe("the sync", () => {
       ["ABCD-EFGH", "pending"],
     ]);
     runner.resume();
-    await advance();
+    await advance(2 * REPLAY_GAP_MS);
     expect(await states(store)).toEqual([
       ["7KQM-2HXD", "synced"],
       ["ABCD-EFGH", "synced"],
@@ -310,7 +318,8 @@ describe("the sync", () => {
     // 8s now, but the phone is back online.
     send.mockResolvedValue(admitted);
     runner.kick();
-    await advance();
+    // Still never more than one a second.
+    await advance(REPLAY_GAP_MS);
     expect(send).toHaveBeenCalledTimes(4);
     expect(await states(store)).toEqual([["7KQM-2HXD", "synced"]]);
   });
@@ -342,6 +351,96 @@ describe("the sync", () => {
     expect(runner.getStatus()).toEqual({ kind: "idle" });
   });
 
+  it("paces replays: one a second, and no more than the budget in any window (then waits, and goes on)", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    for (let n = 1; n <= 5; n += 1) {
+      await t.store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: { code: `ABCD-EF${"GHJKL"[n - 1]}${n + 1}`, last4: "x", requestId: scan("x", n).requestId, at: n } });
+    }
+    const runner = new SyncRunner({
+      store: t.store,
+      account: "acct-1",
+      send: (eventId, s, signal) => send(eventId, s, signal),
+      liveBusy: () => false,
+      onSettled: () => undefined,
+      onStatus: (status) => statuses.push(status),
+      pace: { gapMs: 1000, budget: 3, windowMs: 10_000 },
+    });
+    send.mockResolvedValue(admitted);
+    runner.kick();
+    await advance();
+    expect(send).toHaveBeenCalledTimes(1);
+    await advance(999);
+    expect(send).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    await advance(1000);
+    expect(send).toHaveBeenCalledTimes(3);
+    // The budget's spent until the first of them is 10 s old.
+    expect(runner.getStatus()).toEqual({ kind: "waiting", until: NOW.getTime() + 10_000, why: "paced" });
+    runner.kick();
+    await advance(7999);
+    expect(send).toHaveBeenCalledTimes(3);
+    await advance(1);
+    expect(send).toHaveBeenCalledTimes(4);
+    // The real figures: well under the API's 600 per 5 minutes.
+    expect([REPLAY_GAP_MS, REPLAY_BUDGET, REPLAY_WINDOW_MS]).toEqual([1000, 300, 300_000]);
+  });
+
+  it("a live scan's 429 pauses replays for its Retry-After, even one already out", async () => {
+    const { runner } = await setup([
+      ["evt-1", "7KQM-2HXD"],
+      ["evt-1", "ABCD-EFGH"],
+    ]);
+    const first = deferred<CheckInResult>();
+    send.mockReturnValueOnce(first.promise).mockResolvedValue(admitted);
+    runner.kick();
+    await advance();
+    runner.waitUntil(NOW.getTime() + 60_000);
+    first.resolve(admitted);
+    await advance(30_000);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(runner.getStatus()).toMatchObject({ kind: "waiting", why: "rate-limited" });
+    await advance(30_000);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends nothing while the signed-in account isn't the queue's", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    await t.store.add("acct-1", "evt-1", { kind: "queued", state: "pending", payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: scan("x", 1).requestId, at: 1 } });
+    let signedIn: string | null = null;
+    const runner = new SyncRunner({
+      store: t.store,
+      account: "acct-1",
+      send: (eventId, s, signal) => send(eventId, s, signal),
+      liveBusy: () => false,
+      onSettled: () => undefined,
+      onStatus: () => undefined,
+      canSend: () => signedIn === "acct-1",
+    });
+    send.mockResolvedValue(admitted);
+    runner.kick();
+    await advance(60_000);
+    expect(send).not.toHaveBeenCalled();
+    expect(runner.getStatus()).toEqual({ kind: "signed-out" });
+    signedIn = "acct-1";
+    runner.resume();
+    await advance();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispose is for good: start() doesn't bring it back", async () => {
+    const { runner } = await setup([["evt-1", "7KQM-2HXD"]]);
+    send.mockResolvedValue(admitted);
+    runner.dispose();
+    runner.start();
+    runner.kick();
+    await advance(10_000);
+    expect(send).not.toHaveBeenCalled();
+    expect(runner.getStatus()).toEqual({ kind: "stopped" });
+  });
+
   it("stop() ends it", async () => {
     const { runner } = await setup([["evt-1", "7KQM-2HXD"]]);
     send.mockRejectedValue(new ApiError(0, "x"));
@@ -361,7 +460,7 @@ describe("the Offline door for an account", () => {
   it("starts with the switch off, remembers it, and a live scan holds the sync back", async () => {
     const t = testStore();
     const send = jest.fn<Promise<CheckInResult>, [string, DoorScan, AbortSignal]>().mockResolvedValue(admitted);
-    const door = new OfflineDoor({ store: t.store, account: "acct-1", send });
+    const door = new OfflineDoor({ store: t.store, account: "acct-1", send, signedInAccount: () => "acct-1" });
     await door.init();
     expect(door.getSnapshot()).toMatchObject({ status: "ready", enabled: false, vibrate: true, pending: 0 });
     await door.setEnabled(true);
@@ -382,7 +481,7 @@ describe("the Offline door for an account", () => {
     expect(log.sighting("7KQM-2HXD")).toEqual({ how: "queued", at: NOW.getTime(), pending: false });
 
     // A later run: the switch is still on.
-    const again = new OfflineDoor({ store: t.nextRun(), account: "acct-1", send });
+    const again = new OfflineDoor({ store: t.nextRun(), account: "acct-1", send, signedInAccount: () => "acct-1" });
     await again.init();
     expect(again.getSnapshot().enabled).toBe(true);
     door.dispose();
@@ -392,13 +491,13 @@ describe("the Offline door for an account", () => {
   it("another account signing in starts from nothing: the switch off, no let-ins", async () => {
     const t = testStore();
     const send = jest.fn<Promise<CheckInResult>, [string, DoorScan, AbortSignal]>().mockRejectedValue(new ApiError(0, "x"));
-    const first = new OfflineDoor({ store: t.store, account: "acct-1", send });
+    const first = new OfflineDoor({ store: t.store, account: "acct-1", send, signedInAccount: () => "acct-1" });
     await first.init();
     await first.setEnabled(true);
     await first.hooksFor(await first.openEvent("evt-1")).enqueue(scan("7KQM-2HXD"), 1);
     first.dispose();
 
-    const second = new OfflineDoor({ store: t.nextRun(), account: "acct-2", send });
+    const second = new OfflineDoor({ store: t.nextRun(), account: "acct-2", send, signedInAccount: () => "acct-2" });
     await second.init();
     expect(second.getSnapshot()).toMatchObject({ status: "ready", enabled: false, pending: 0 });
     expect(await second.unsyncedCount()).toBe(0);
@@ -409,7 +508,7 @@ describe("the Offline door for an account", () => {
   it("sign-out's wipe: says how many would be lost first, then deletes them and the key", async () => {
     const t = testStore();
     const send = jest.fn<Promise<CheckInResult>, [string, DoorScan, AbortSignal]>().mockRejectedValue(new ApiError(0, "x"));
-    const door = new OfflineDoor({ store: t.store, account: "acct-1", send });
+    const door = new OfflineDoor({ store: t.store, account: "acct-1", send, signedInAccount: () => "acct-1" });
     await door.init();
     await door.setEnabled(true);
     const hooks = door.hooksFor(await door.openEvent("evt-1"));
@@ -423,10 +522,94 @@ describe("the Offline door for an account", () => {
     door.dispose();
   });
 
+  it("a live scan's 429 wait outlives a restart", async () => {
+    const t = testStore();
+    const send = jest.fn<Promise<CheckInResult>, [string, DoorScan, AbortSignal]>().mockResolvedValue(admitted);
+    const door = new OfflineDoor({ store: t.store, account: "acct-1", send, signedInAccount: () => "acct-1" });
+    await door.init();
+    await t.store.add("acct-1", EVENT_ID, { kind: "queued", state: "pending", payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: scan("x", 1).requestId, at: 1 } });
+    door.noteRateLimited(300_000);
+    await advance();
+    door.dispose();
+    const again = new OfflineDoor({ store: t.nextRun(), account: "acct-1", send, signedInAccount: () => "acct-1" });
+    await again.init();
+    await advance(299_000);
+    expect(send).not.toHaveBeenCalled();
+    expect(again.getSnapshot().sync).toMatchObject({ kind: "waiting", why: "rate-limited", until: NOW.getTime() + 300_000 });
+    await advance(1000);
+    expect(send).toHaveBeenCalledTimes(1);
+    again.dispose();
+  });
+
+  it("disposed while it opens: it never becomes ready, syncs or prunes", async () => {
+    const t = testStore();
+    const opening = deferred<void>();
+    const slow = { ...t.store, open: () => opening.promise.then(() => t.store.open()) };
+    await t.store.claim("acct-1");
+    await t.store.add("acct-1", EVENT_ID, { kind: "queued", state: "pending", payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: scan("x", 1).requestId, at: 1 } });
+    const send = jest.fn<Promise<CheckInResult>, [string, DoorScan, AbortSignal]>().mockResolvedValue(admitted);
+    const door = new OfflineDoor({ store: slow, account: "acct-1", send, signedInAccount: () => "acct-1" });
+    const initing = door.init();
+    door.dispose();
+    opening.resolve();
+    await initing;
+    await advance(PRUNE_EVERY_MS * 2);
+    expect(door.getSnapshot().status).toBe("loading");
+    expect(send).not.toHaveBeenCalled();
+    door.wake();
+    await advance(10_000);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("a replay doesn't go once another account is signed in", async () => {
+    const t = testStore();
+    let signedIn: string | null = "acct-1";
+    const send = jest.fn<Promise<CheckInResult>, [string, DoorScan, AbortSignal]>().mockResolvedValue(admitted);
+    const door = new OfflineDoor({ store: t.store, account: "acct-1", send, signedInAccount: () => signedIn });
+    await door.init();
+    await t.store.add("acct-1", EVENT_ID, { kind: "queued", state: "pending", payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: scan("x", 1).requestId, at: 1 } });
+    signedIn = "acct-2";
+    door.wake();
+    await advance(10_000);
+    expect(send).not.toHaveBeenCalled();
+    door.dispose();
+  });
+
+  it("prunes every 15 minutes while open, and the open log forgets the cut codes", async () => {
+    const t = testStore();
+    const send = jest.fn<Promise<CheckInResult>, [string, DoorScan, AbortSignal]>().mockResolvedValue(admitted);
+    const door = new OfflineDoor({ store: t.store, account: "acct-1", send, signedInAccount: () => "acct-1" });
+    await door.init();
+    await door.setEnabled(true);
+    const log = await door.openEvent(EVENT_ID);
+    await log.recordAnswer(scan("7KQM-2HXD"), admitted, Date.now());
+    expect(log.sighting("7KQM-2HXD")).not.toBeNull();
+    await advance(PRUNE_AFTER_MS);
+    await advance(PRUNE_EVERY_MS);
+    expect(log.sighting("7KQM-2HXD")).toBeNull();
+    door.dispose();
+  });
+
+  it("counts unsynced let-ins for the sign-out warning whatever the door's state", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    await t.store.add("acct-1", EVENT_ID, { kind: "queued", state: "pending", payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: scan("x", 1).requestId, at: 1 } });
+    const door = new OfflineDoor({ store: t.store, account: "acct-1", send: jest.fn(), signedInAccount: () => "acct-1" });
+    // Not initialised (still "loading"): still counted.
+    expect(await door.unsyncedCount()).toBe(1);
+    const broken = new OfflineDoor({
+      store: { ...t.store, pendingCount: () => Promise.reject(new Error("locked")) },
+      account: "acct-1",
+      send: jest.fn(),
+      signedInAccount: () => "acct-1",
+    });
+    await expect(broken.unsyncedCount()).rejects.toThrow();
+  });
+
   it("says why when the phone's storage can't be opened, and the switch stays off", async () => {
     const t = testStore();
     const broken = { ...t.store, open: () => Promise.reject(new Error("The keychain isn’t available until the phone is unlocked.")) };
-    const door = new OfflineDoor({ store: broken, account: "acct-1", send: jest.fn() });
+    const door = new OfflineDoor({ store: broken, account: "acct-1", send: jest.fn(), signedInAccount: () => "acct-1" });
     await door.init();
     // Fixed words: never the keychain's or SQLite's own message.
     expect(door.getSnapshot()).toMatchObject({ status: "error", enabled: false, error: STORAGE_FAILED });

@@ -2,12 +2,13 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo } from "react-native";
 import { checkInTicket } from "~/api/check-ins";
-import type { ApiClient } from "~/api/client";
+import { ApiError, type ApiClient } from "~/api/client";
 import type { CheckInResult, DoorScan } from "~/shared";
 import { toneOf, type AppDoorResult } from "./door-result";
 import { announcementFor } from "./door-words";
 import { buzzFor } from "./feedback";
 import type { OfflineDoor } from "./offline/offline-door";
+import { DEFAULT_RETRY_AFTER_MS } from "./offline/sync";
 import type { EventDoorLog } from "./offline/queue";
 import { ScanMachine, type ScanSnapshot } from "./scan-machine";
 
@@ -48,6 +49,10 @@ export function useDoorScanner({ api, eventId, door, log, vibrate, timeZone, onS
         offlineDoor?.noteLive(true);
         try {
           return await checkInTicket(api, eventId, scan, signal);
+        } catch (error) {
+          // Over the account's allowance: replays wait too, as long as Sheltüh asked, so live scans get it back.
+          if (error instanceof ApiError && error.status === 429) offlineDoor?.noteRateLimited(error.retryAfterMs ?? DEFAULT_RETRY_AFTER_MS);
+          throw error;
         } finally {
           offlineDoor?.noteLive(false);
         }

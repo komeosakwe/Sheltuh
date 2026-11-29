@@ -43,7 +43,7 @@ jest.mock("expo-haptics", () => ({
 jest.mock("expo-keep-awake", () => ({ useKeepAwake: jest.fn() }));
 jest.mock("@react-native-community/netinfo", () => ({
   __esModule: true,
-  default: { addEventListener: () => () => undefined },
+  default: { addEventListener: () => () => undefined, configure: jest.fn() },
 }));
 let mockUuid = 0;
 jest.mock("expo-crypto", () => ({
