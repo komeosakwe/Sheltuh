@@ -34,6 +34,12 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
   const passwordRef = useRef<TextInputInstance>(null);
   useAnnouncement(error ?? fieldErrors.email ?? fieldErrors.password);
 
+  /** Typing in a field clears its own error (a form-level error stays until the next try). */
+  const edit = (field: "email" | "password", set: (value: string) => void) => (value: string) => {
+    set(value);
+    if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  };
+
   async function submit() {
     if (busy) return;
     setError(null);
@@ -71,7 +77,7 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
         ref={emailRef}
         label="Email"
         value={email}
-        onChangeText={setEmail}
+        onChangeText={edit("email", setEmail)}
         autoCapitalize="none"
         autoComplete="email"
         autoCorrect={false}
@@ -87,7 +93,7 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
         ref={passwordRef}
         label="Password"
         value={password}
-        onChangeText={setPassword}
+        onChangeText={edit("password", setPassword)}
         secureTextEntry
         autoCapitalize="none"
         autoComplete="current-password"

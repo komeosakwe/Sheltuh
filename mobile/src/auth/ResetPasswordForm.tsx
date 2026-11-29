@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View, type TextInputInstance } from "react-native";
 import { emailError, passwordError } from "~/shared";
 import { space } from "~/theme/tokens";
@@ -8,7 +8,7 @@ import { Button } from "~/ui/Button";
 import { LegalNote } from "~/ui/LegalNote";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
-import { resetConfirmErrorCopy, resetRequestErrorCopy, type AuthField } from "./auth-errors";
+import { PASSWORD_RULES_LINE, resetConfirmErrorCopy, resetRequestErrorCopy, type AuthField } from "./auth-errors";
 import { useAuth } from "./AuthProvider";
 
 type Field = "email" | "code" | "newPassword";
@@ -19,8 +19,8 @@ interface Props {
   onBack: () => void;
 }
 
-/** The web's rules (lib/auth/password-rules.ts, which checks them here too), in a sentence. */
-const RULES_HELP = "Use 8 or more characters, with an uppercase letter, a lowercase letter and a number.";
+/** The web's rules (lib/auth/password-rules.ts, which checks them here too). */
+const RULES_HELP = `Needs ${PASSWORD_RULES_LINE}.`;
 
 /** The reset form's fields among an error's (a sign-in "password" isn't one of them). */
 const formFields = (fields: readonly AuthField[]): Field[] => fields.filter((field): field is Field => field !== "password");
@@ -28,7 +28,8 @@ const formFields = (fields: readonly AuthField[]): Field[] => fields.filter((fie
 /**
  * Password reset by emailed code, the web's flow (components/auth/ForgotPasswordForm.tsx): send a code to the
  * address, then type the code and a new password. The code signs in for a moment, the password is set on that
- * session, and it's ended, so they sign in with the new one.
+ * session, and it's ended, so they sign in with the new one. A password Supabase refuses keeps the checked code:
+ * the retry sends only the new password. Leaving the screen, or "Send a new code", ends the code's session.
  */
 export function ResetPasswordForm({ onDone, onBack }: Props) {
   const auth = useAuth();
@@ -44,6 +45,16 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
   const codeRef = useRef<TextInputInstance>(null);
   const newPasswordRef = useRef<TextInputInstance>(null);
   useAnnouncement(error ?? fieldErrors.email ?? fieldErrors.code ?? fieldErrors.newPassword);
+
+  // A checked code's session never outlives the screen.
+  const { endPasswordReset } = auth;
+  useEffect(() => () => void endPasswordReset().catch(() => undefined), [endPasswordReset]);
+
+  /** Typing in a field clears its own error (a form-level error stays until the next try). */
+  const edit = (field: Field, set: (value: string) => void) => (value: string) => {
+    set(value);
+    if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  };
 
   function focusFirst(fields: readonly Field[], order: readonly Field[]) {
     const first = order.find((field) => fields.includes(field));
@@ -118,7 +129,7 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
           ref={emailRef}
           label="Email"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={edit("email", setEmail)}
           autoCapitalize="none"
           autoComplete="email"
           autoCorrect={false}
@@ -144,7 +155,7 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
         ref={codeRef}
         label="Reset code"
         value={code}
-        onChangeText={setCode}
+        onChangeText={edit("code", setCode)}
         keyboardType="number-pad"
         autoComplete="one-time-code"
         textContentType="oneTimeCode"
@@ -158,7 +169,7 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
         ref={newPasswordRef}
         label="New password"
         value={newPassword}
-        onChangeText={setNewPassword}
+        onChangeText={edit("newPassword", setNewPassword)}
         secureTextEntry
         autoCapitalize="none"
         autoComplete="new-password"
@@ -174,11 +185,15 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
       <TextLink
         label="Send a new code"
         role="button"
+        disabled={busy}
         onPress={() => {
+          if (busy) return;
           clear();
           setFieldErrors({});
           setCode("");
+          setNewPassword("");
           setStep("request");
+          void endPasswordReset().catch(() => undefined);
         }}
       />
     </View>

@@ -44,7 +44,7 @@ export function Button({ label, onPress, variant = "solid", busy = false, busyLa
     >
       <View style={styles.inner}>
         {busy ? <ActivityIndicator color={ink} /> : null}
-        <AppText variant="button" style={{ color: disabled ? palette.disabled : ink, textAlign: "center" }}>
+        <AppText variant="button" style={[styles.label, { color: disabled ? palette.disabled : ink }]}>
           {shown}
         </AppText>
       </View>
@@ -61,5 +61,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   inner: { flexDirection: "row", alignItems: "center", justifyContent: "center", columnGap: space(1) },
+  // Shrinks beside the spinner, so a long label wraps at large text instead of overflowing.
+  label: { flexShrink: 1, textAlign: "center" },
   pressed: { opacity: 0.8 },
 });

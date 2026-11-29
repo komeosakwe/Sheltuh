@@ -9,7 +9,7 @@ export function siteUrl(path: string): string {
 export const privacyUrl = () => siteUrl("/privacy");
 export const termsUrl = () => siteUrl("/terms");
 
-/** Opens a page of the site in the phone's browser. */
+/** Opens a page of the site in the phone's browser (if none will open it, there's nothing more to do). */
 export function openSitePage(url: string): void {
-  void Linking.openURL(url);
+  Linking.openURL(url).catch(() => undefined);
 }

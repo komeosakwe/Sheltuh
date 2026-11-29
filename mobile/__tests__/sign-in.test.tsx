@@ -4,16 +4,10 @@ import { AccessibilityInfo } from "react-native";
 import { signInErrorCopy } from "~/auth/auth-errors";
 import { AuthContext, type AuthContextValue } from "~/auth/AuthProvider";
 import { SignInForm } from "~/auth/SignInForm";
+import { fakeAuth } from "./fake-auth";
 
 async function renderForm(signIn: AuthContextValue["signIn"]) {
-  const auth: AuthContextValue = {
-    state: { status: "signed-out" },
-    signIn,
-    requestPasswordReset: jest.fn(),
-    confirmPasswordReset: jest.fn(),
-    signOut: jest.fn(),
-    getAccessToken: jest.fn(),
-  };
+  const auth = fakeAuth({ status: "signed-out" }, { signIn });
   const onForgotPassword = jest.fn();
   await render(
     <AuthContext.Provider value={auth}>
@@ -50,6 +44,15 @@ describe("sign-in", () => {
     await submit();
     expect(await screen.findByText("Enter a valid email", shown)).toBeTruthy();
     expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it("clears a field's error as it's edited", async () => {
+    await renderForm(jest.fn());
+    await submit();
+    expect(await screen.findByText("Enter your email", shown)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText(/^Email/), "d");
+    expect(screen.queryByText("Enter your email", shown)).toBeNull();
+    expect(screen.getByText("Enter your password", shown)).toBeTruthy();
   });
 
   it("signs in with the trimmed email", async () => {
@@ -92,9 +95,11 @@ describe("sign-in error copy", () => {
   it.each([
     [new AuthApiError("Email not confirmed", 400, "email_not_confirmed"), /Confirm your email address first/, ["email"]],
     [new AuthApiError("Request rate limit reached", 429, "over_request_rate_limit"), /Too many tries/, []],
-    [new AuthApiError("captcha verification process failed", 400, "captcha_failed"), /couldn’t check this sign-in/, []],
+    [new AuthApiError("captcha verification process failed", 400, "captcha_failed"), /^Sign-in from the app isn’t available right now\. Sign in on sheltuh\.com\.au\.$/, []],
+    [new AuthApiError("captcha protection: request disallowed (timeout-or-duplicate)", 400, undefined), /^Sign-in from the app isn’t available/, []],
     [new AuthApiError("User is banned", 400, "user_banned"), /can’t sign in/, []],
-    [new Error("Something new"), /Something new/, ["email", "password"]],
+    // Never the error's own words (they could be anything, in any language).
+    [new Error("Something internal: stack at 0x1"), /^Couldn’t sign in\. Try again\.$/, []],
   ])("%s", (error, message, fields) => {
     const copy = signInErrorCopy(error);
     expect(copy.message).toMatch(message);

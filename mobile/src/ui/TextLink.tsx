@@ -9,19 +9,23 @@ interface Props {
   role?: "link" | "button";
   hint?: string;
   variant?: TextStyleName;
+  /** Can't be used right now (e.g. while the form is busy): greyed out, and said as dimmed. */
+  disabled?: boolean;
 }
 
 /** Underlined words in a 48pt target: never orange (orange text fails on white). */
-export function TextLink({ label, onPress, role = "link", hint, variant = "bodyS" }: Props) {
+export function TextLink({ label, onPress, role = "link", hint, variant = "bodyS", disabled = false }: Props) {
   return (
     <Pressable
       accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityHint={hint}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.target, pressed && styles.pressed]}
     >
-      <AppText variant={variant} style={styles.underline}>
+      <AppText variant={variant} tone={disabled ? "muted" : "foreground"} style={styles.underline}>
         {label}
       </AppText>
     </Pressable>
