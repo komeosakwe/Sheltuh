@@ -179,6 +179,18 @@ describe("the API client", () => {
       await expect(pending).resolves.toMatchObject({ status: 0, message: TIMED_OUT_MESSAGE });
     });
 
+    it("keeps an HTTP error's status and Retry-After when the timeout cuts off its body", async () => {
+      const stalled = (): Response => {
+        const res = new Response(null, { status: 429, headers: { "content-type": "application/json", "retry-after": "120" } });
+        jest.spyOn(res, "json").mockReturnValue(new Promise(() => undefined));
+        return res;
+      };
+      const { fetch } = fakeFetch(async () => stalled());
+      const pending = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch, now: () => 0 }).request("/x").catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await expect(pending).resolves.toMatchObject({ name: "ApiError", status: 429, retryAfterMs: 120_000, message: "Request failed (429)." });
+    });
+
     it("counts a stuck token refresh against the timeout", async () => {
       const { fetch } = fakeFetch(async () => json(200, {}));
       const never = () => new Promise<string>(() => undefined);

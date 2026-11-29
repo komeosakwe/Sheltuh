@@ -175,9 +175,10 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
       const data: unknown = contentType.includes("application/json")
         ? await Promise.race([res.json() as Promise<unknown>, stopped]).catch(() => undefined)
         : undefined;
-      // Stopped while the body was being read: never hand back a missing body as a result.
+      // Stopped while the body was being read: never hand back a missing body as a result. An HTTP error whose
+      // body the timeout cut off is still that error (its status and Retry-After); the caller's cancel always wins.
       const interrupted = stopReason();
-      if (interrupted) throw interrupted;
+      if (interrupted && (res.ok || interrupted instanceof RequestAbortedError)) throw interrupted;
 
       if (!res.ok) {
         const body = isRecord(data) ? data : undefined;

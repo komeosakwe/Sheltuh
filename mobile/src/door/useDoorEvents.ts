@@ -98,7 +98,8 @@ export function useDoorEvents(api: ApiClient | null, isAdmin: boolean, now: numb
   }, [now, state.status, refreshIfStale]);
 
   const loadMore = useCallback(() => {
-    if (!api || state.status !== "ready" || !state.more || state.loadingMore) return;
+    // Not while a reload runs: it replaces the list and where it stops, so a page read on from the old one is stale.
+    if (!api || state.status !== "ready" || !state.more || state.loadingMore || state.refreshing) return;
     const from = state.more;
     const controller = new AbortController();
     moreController.current?.abort();
@@ -118,6 +119,11 @@ export function useDoorEvents(api: ApiClient | null, isAdmin: boolean, now: numb
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
+        // A 401 needs the session checking, as on the first load; any other failure is said under the list.
+        if (error instanceof ApiError && error.status === 401) {
+          setState({ status: "session-check" });
+          return;
+        }
         setState((previous) => (previous.status === "ready" ? { ...previous, loadingMore: false, moreError: messageOf(error) } : previous));
       },
     );

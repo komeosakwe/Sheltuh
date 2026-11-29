@@ -190,6 +190,60 @@ describe("encrypted session storage", () => {
     expect(await storage.getItem(NAME)).toBeNull();
   });
 
+  it("never lets a write that started before a wipe be read after it", async () => {
+    const { storage, blobs, keys } = setup();
+    await storage.setItem(NAME, SESSION);
+    const later = createEncryptedStorage({ blobs, keys, cipher: nodeCipher });
+    // The write's key lookup is slow, and a wipe starts in the middle of it.
+    let release: () => void = () => undefined;
+    let lookupStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (lookupStarted = resolve));
+    const realGet = keys.get;
+    const oldKey = keys.value;
+    keys.get = () =>
+      new Promise<string | null>((resolve) => {
+        release = () => resolve(oldKey);
+        lookupStarted();
+      });
+    const writing = later.setItem(NAME, "the old session, written late");
+    await started;
+    const wiping = later.wipe();
+    keys.get = realGet;
+    release();
+    await writing;
+    await wiping;
+    expect(keys.value).toBeNull();
+    expect(blobs.data.size).toBe(0);
+    expect(await later.getItem(NAME)).toBeNull();
+    // A write after the wipe is read back, under a new key.
+    await later.setItem(NAME, SESSION);
+    expect(await later.getItem(NAME)).toBe(SESSION);
+  });
+
+  it("makes a write that starts during a wipe wait for it", async () => {
+    const { storage, blobs, keys } = setup();
+    await storage.setItem(NAME, SESSION);
+    let finishClear: () => void = () => undefined;
+    let clearStarted: () => void = () => undefined;
+    const clearing = new Promise<void>((resolve) => (clearStarted = resolve));
+    const realClear = blobs.clear;
+    blobs.clear = () =>
+      new Promise<void>((resolve) => {
+        finishClear = () => void realClear().then(resolve);
+        clearStarted();
+      });
+    const wiping = storage.wipe();
+    await clearing;
+    // The wipe is deleting the values when the write starts: the write lands after, not before, the delete.
+    const writing = storage.setItem(NAME, "new session");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    finishClear();
+    await wiping;
+    await writing;
+    expect(keys.value).not.toBeNull();
+    expect(await storage.getItem(NAME)).toBe("new session");
+  });
+
   it("never keeps a key a wipe deleted, when a read was looking it up at the time", async () => {
     const { storage, blobs, keys, nextRun } = setup();
     await storage.setItem(NAME, SESSION);

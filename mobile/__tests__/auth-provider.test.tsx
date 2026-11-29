@@ -46,7 +46,7 @@ function fakeBackend() {
     stopAutoRefresh: jest.fn(async () => {
       calls.push("stopAutoRefresh");
     }),
-    getSession: jest.fn(async () => ({ data: { session: current }, error: null })),
+    getSession: jest.fn(async (): Promise<{ data: { session: Session | null }; error: Error | null }> => ({ data: { session: current }, error: null })),
     signInWithPassword: jest.fn(async (): Promise<Result> => {
       stored.set(SESSION_KEY, "the new session");
       emit("SIGNED_IN", session("admin"));
@@ -96,7 +96,9 @@ function Probe() {
   });
   const { state } = value;
   if (state.status === "signed-in") return <Text>{`in:${state.isAdmin ? "admin" : "organiser"}`}</Text>;
-  return <Text>{state.status === "signed-out" && state.cleanupFailed ? "signed-out:cleanup-failed" : state.status}</Text>;
+  if (state.status !== "signed-out") return <Text>{state.status}</Text>;
+  const flags = [state.cleanupFailed ? "cleanup-failed" : "", state.resetSessionKept ? "reset-session-kept" : ""].filter(Boolean);
+  return <Text>{["signed-out", ...flags].join(":")}</Text>;
 }
 
 /** `fn`'s result, run inside one awaited act(). */
@@ -157,6 +159,19 @@ describe("AuthProvider", () => {
       expect(fake.storage.wipe).not.toHaveBeenCalled();
       expect(screen.getByText("in:admin")).toBeTruthy();
       await expect(auth.getAccessToken()).resolves.toBe("access");
+    });
+
+    it("stays signed in, wiping nothing, when the session after signing out couldn't be read offline", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      // The sign-out didn't remove it, and reading it back needed a refresh that couldn't reach Supabase.
+      fake.auth.signOut.mockImplementationOnce(async () => ({ error: new AuthRetryableFetchError("Failed to fetch", 0) }));
+      fake.auth.getSession.mockImplementationOnce(async () => ({ data: { session: null }, error: new AuthRetryableFetchError("Failed to fetch", 0) }));
+      await act(() => expect(auth.signOut()).rejects.toBeInstanceOf(SignOutFailedError));
+      expect(fake.wipe).not.toHaveBeenCalled();
+      await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
+      expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
     it("never lets a slow sign-out wipe a sign-in that started after it", async () => {
@@ -370,6 +385,51 @@ describe("AuthProvider", () => {
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
+    it("keeps a new code's session hidden while an earlier reset's cleanup is still running", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.auth.updateUser.mockImplementationOnce(async () => ({ data: {}, error: new AuthApiError("Password is too weak", 422, "weak_password") }));
+      await act(() => expect(auth.confirmPasswordReset("door@example.com", "123456", "weak")).rejects.toThrow());
+      let finishSignOut: () => void = () => undefined;
+      fake.auth.signOut.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSignOut = () => {
+              fake.emit("SIGNED_OUT", null);
+              resolve({ error: null });
+            };
+          }),
+      );
+      let finishUpdate: () => void = () => undefined;
+      fake.auth.updateUser.mockImplementationOnce(() => new Promise<Result>((resolve) => (finishUpdate = () => resolve({ data: {}, error: null }))));
+      // "Send a new code" ends the first reset without waiting, and the new code is sent before that's done.
+      let confirming: Promise<void> = Promise.resolve();
+      await act(async () => {
+        void auth.endPasswordReset();
+        confirming = auth.confirmPasswordReset("door@example.com", "654321", "NewSecret1");
+      });
+      await act(async () => finishSignOut());
+      expect(fake.auth.verifyOtp).toHaveBeenCalledTimes(2);
+      expect(seen).not.toContain("signed-in");
+      await act(async () => {
+        finishUpdate();
+        await confirming;
+      });
+      expect(seen).not.toContain("signed-in");
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("says so when the code's session couldn't be ended", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      // The global sign-out fails on the server and leaves the session on the phone.
+      fake.auth.signOut.mockImplementationOnce(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
+      await act(() => auth.confirmPasswordReset("door@example.com", "123456", "NewSecret1"));
+      // This phone was wiped: only the server's session is left, and that's what's said.
+      expect(fake.wipe).toHaveBeenCalled();
+      expect(screen.getByText("signed-out:reset-session-kept")).toBeTruthy();
+    });
+
     it("ends the code's session at once after any other failure", async () => {
       const fake = fakeBackend();
       await mount(fake);
@@ -390,6 +450,32 @@ describe("AuthProvider", () => {
       fake.auth.refreshSession.mockImplementationOnce(() => Promise.reject(new Error("boom")));
       expect(await inAct(() => auth.recheckSession())).toBe("offline");
       expect(fake.auth.signOut).not.toHaveBeenCalled();
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
+    it("never ends a newer sign-in when the refused refresh was from before it", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      let refuse: () => void = () => undefined;
+      fake.auth.refreshSession.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            refuse = () => resolve({ data: { session: null }, error: new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found") });
+          }),
+      );
+      let checking: Promise<string> = Promise.resolve("");
+      await act(async () => {
+        checking = auth.recheckSession();
+      });
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      await act(async () => {
+        refuse();
+        await checking;
+      });
+      expect(fake.auth.signOut).not.toHaveBeenCalled();
+      expect(fake.wipe).not.toHaveBeenCalled();
+      await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
