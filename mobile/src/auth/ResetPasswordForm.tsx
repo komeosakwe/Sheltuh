@@ -49,6 +49,14 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
   // A checked code's session never outlives the screen.
   const { endPasswordReset } = auth;
   useEffect(() => () => void endPasswordReset().catch(() => undefined), [endPasswordReset]);
+  // Whether the screen is still here when a reset comes back: one that left doesn't navigate or say anything.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   /**
    * Typing in a field clears its own error, and the service's error when it's about that field (say, an expired
@@ -107,8 +115,9 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
     setBusy(true);
     try {
       await auth.confirmPasswordReset(email, code.trim(), newPassword);
-      onDone();
+      if (mounted.current) onDone();
     } catch (err) {
+      if (!mounted.current) return;
       const copy = resetConfirmErrorCopy(err);
       setError(copy.message);
       setErrorFields(copy.fields);

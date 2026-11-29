@@ -677,7 +677,7 @@ describe("AuthProvider", () => {
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
-    it("never ends a newer sign-in when the refused refresh was from before it", async () => {
+    it("makes a sign-in asked for during a refused refresh wait for it, then signs in", async () => {
       const fake = fakeBackend();
       await mount(fake);
       await act(() => auth.signIn("door@example.com", "Secret123"));
@@ -689,46 +689,55 @@ describe("AuthProvider", () => {
           }),
       );
       let checking: Promise<string> = Promise.resolve("");
+      let signingIn: Promise<void> = Promise.resolve();
       await act(async () => {
         checking = auth.recheckSession();
+        signingIn = auth.signIn("door@example.com", "Secret123");
       });
-      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(fake.auth.signInWithPassword).toHaveBeenCalledTimes(1);
       let result = "";
       await act(async () => {
         refuse();
         result = await checking;
+        await signingIn;
       });
-      expect(result).toBe("signed-in");
-      expect(fake.auth.signOut).not.toHaveBeenCalled();
-      expect(fake.wipe).not.toHaveBeenCalled();
+      // The refused session ended first; the sign-in after it is the one that's there.
+      expect(result).toBe("signed-out");
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
       await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
-    it("is signed out, ending nothing more, when a sign-out finished while a refused refresh was out", async () => {
+    it("runs a sign-out asked for during a refresh after it, so the rotated session is removed too", async () => {
       const fake = fakeBackend();
       await mount(fake);
       await act(() => auth.signIn("door@example.com", "Secret123"));
-      let refuse: () => void = () => undefined;
+      let rotate: () => void = () => undefined;
       fake.auth.refreshSession.mockImplementationOnce(
         () =>
           new Promise((resolve) => {
-            refuse = () => resolve({ data: { session: null }, error: new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found") });
+            rotate = () => {
+              fake.stored.set(SESSION_KEY, "the rotated session");
+              fake.emit("TOKEN_REFRESHED", session("admin"));
+              resolve({ data: { session: session("admin") }, error: null });
+            };
           }),
       );
       let checking: Promise<string> = Promise.resolve("");
+      let signingOut: Promise<void> = Promise.resolve();
       await act(async () => {
         checking = auth.recheckSession();
+        signingOut = auth.signOut();
       });
-      await act(() => auth.signOut());
-      fake.auth.signOut.mockClear();
+      expect(fake.auth.signOut).not.toHaveBeenCalled();
       let result = "";
       await act(async () => {
-        refuse();
+        rotate();
         result = await checking;
+        await signingOut;
       });
-      expect(result).toBe("signed-out");
-      expect(fake.auth.signOut).not.toHaveBeenCalled();
+      expect(result).toBe("signed-in");
+      expect(fake.stored.has(SESSION_KEY)).toBe(false);
       expect(screen.getByText("signed-out")).toBeTruthy();
     });
 
@@ -846,6 +855,32 @@ describe("AuthProvider", () => {
       expect(real.stored.get(KEY)).toContain("fresh-access");
       await view.unmount();
     });
+  });
+
+  it("restarts the token refresh after a sign-in that follows a sign-out, only while in the foreground", async () => {
+    const fake = fakeBackend();
+    await mount(fake);
+    await act(() => auth.signIn("door@example.com", "Secret123"));
+    await act(() => auth.signOut());
+    // The test environment's AppState has no real state: set one for this test, and put it back after.
+    const original = Object.getOwnPropertyDescriptor(AppState, "currentState");
+    const setState = (value: AppStateStatus) => Object.defineProperty(AppState, "currentState", { value, configurable: true, writable: true });
+    setState("active");
+    try {
+      fake.auth.startAutoRefresh.mockClear();
+      fake.auth.signInWithPassword.mockImplementationOnce(async () => ({ data: {}, error: new AuthApiError("Invalid login credentials", 400, "invalid_credentials") }));
+      await act(() => expect(auth.signIn("door@example.com", "wrong")).rejects.toThrow());
+      expect(fake.auth.startAutoRefresh).not.toHaveBeenCalled();
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(fake.auth.startAutoRefresh).toHaveBeenCalledTimes(1);
+      setState("background");
+      await act(() => auth.signOut());
+      fake.auth.startAutoRefresh.mockClear();
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(fake.auth.startAutoRefresh).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(AppState, "currentState", original);
+    }
   });
 
   it("refreshes tokens only while the app is in the foreground", async () => {
