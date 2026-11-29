@@ -429,13 +429,13 @@ describe("the Offline door (staff override)", () => {
   let sightings: Map<string, Sighting>;
   let enabled: boolean;
   let room: boolean;
-  let enqueue: jest.Mock<Promise<void>, [DoorScan, number]>;
+  let enqueue: jest.Mock<Promise<boolean>, [DoorScan, number]>;
 
   beforeEach(() => {
     sightings = new Map();
     enabled = true;
     room = true;
-    enqueue = jest.fn<Promise<void>, [DoorScan, number]>(async () => undefined);
+    enqueue = jest.fn<Promise<boolean>, [DoorScan, number]>(async () => true);
     machine.dispose();
     makeMachine({
       enabled: () => enabled,
@@ -535,6 +535,15 @@ describe("the Offline door (staff override)", () => {
     expect(result()).toMatchObject({ kind: "offline", problem: "full" });
     await machine.letInOffline();
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("a store that fills up as the let-in is saved: no let-in, and the panel says it's full", async () => {
+    enqueue.mockResolvedValue(false);
+    send.mockRejectedValue(new ApiError(0, "x"));
+    await type("7KQM-2HXD");
+    await machine.letInOffline();
+    expect(result()).toMatchObject({ kind: "offline", problem: "full" });
+    expect(machine.getSnapshot().inFlight).toBe(false);
   });
 
   it("a let-in that couldn't be saved isn't a let-in: the panel says so and stays", async () => {

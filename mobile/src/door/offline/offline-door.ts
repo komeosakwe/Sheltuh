@@ -114,9 +114,10 @@ export class OfflineDoor {
       sighting: (code) => log.sighting(code),
       hasRoom: () => log.hasRoom(),
       enqueue: async (scan, decidedAt) => {
-        await log.enqueue(scan, decidedAt);
+        if (!(await log.enqueue(scan, decidedAt))) return false;
         await this.refreshPending();
         this.sync.kick();
+        return true;
       },
     };
   }

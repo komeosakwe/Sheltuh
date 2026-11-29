@@ -55,8 +55,11 @@ export interface OfflineDoorHooks {
   sighting(code: string): Sighting | null;
   /** Whether another offline let-in fits (2,000 per event). */
   hasRoom(): boolean;
-  /** Stores a let-in for Sheltüh to check later. Rejects if it couldn't be saved (then nobody is let in). */
-  enqueue(scan: DoorScan, decidedAt: number): Promise<void>;
+  /**
+   * Stores a let-in for Sheltüh to check later: false when the event's 2,000 are all still waiting; rejects if it
+   * couldn't be saved. Either way nobody is let in.
+   */
+  enqueue(scan: DoorScan, decidedAt: number): Promise<boolean>;
 }
 
 export interface ScanMachineOptions {
@@ -164,8 +167,13 @@ export class ScanMachine {
     }
     this.setInFlight(true);
     try {
-      await offline.enqueue(scan, this.now());
+      const queued = await offline.enqueue(scan, this.now());
       if (this.disposed) return;
+      if (!queued) {
+        this.setInFlight(false);
+        this.replaceResult(current.id, { ...current.result, problem: "full" });
+        return;
+      }
       // The queued entry owns the request id now: its sync replays it.
       this.unresolved.resolve(scan.code);
       this.setInFlight(false);

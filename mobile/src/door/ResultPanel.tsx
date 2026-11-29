@@ -97,7 +97,6 @@ export function ResultPanel({ result, busy, timeZone, onRetry, onDismiss, onSign
     <PaletteScope palette={palette}>
       <View
         testID="result-panel"
-        accessibilityLabel={`Result: ${tone}`}
         style={[styles.panel, { backgroundColor: palette.background }, tone === "hold" && styles.holdFrame]}
         onTouchStart={() => onPauseChange(true)}
         onTouchEnd={() => onPauseChange(false)}

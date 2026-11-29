@@ -1,6 +1,6 @@
 import { ApiError } from "~/api/client";
 import { OfflineDoor } from "~/door/offline/offline-door";
-import { EventDoorLog, QueueFullError } from "~/door/offline/queue";
+import { EventDoorLog } from "~/door/offline/queue";
 import type { DoorEntry } from "~/door/offline/store";
 import {
   backoffMs,
@@ -32,7 +32,7 @@ describe("the guard and the queue (one event, one account)", () => {
   it("a let-in is stored pending with its scan's request id, and the guard refuses the code from then on", async () => {
     const { log, store } = await openLog();
     expect(log.sighting("7KQM-2HXD")).toBeNull();
-    await log.enqueue(scan("7KQM-2HXD"), 1234);
+    expect(await log.enqueue(scan("7KQM-2HXD"), 1234)).toBe(true);
     expect(log.sighting("7KQM-2HXD")).toEqual({ how: "queued", at: 1234, pending: true });
     expect(log.pending()).toBe(1);
     const [entry] = await store.entries("acct-1", "evt-1");
@@ -85,7 +85,7 @@ describe("the guard and the queue (one event, one account)", () => {
     const sealed = (db.raw.prepare("SELECT payload FROM door_entries").get() as { payload: string }).payload;
     const insert = db.raw.prepare("INSERT INTO door_entries (account, event_id, kind, state, created_at, payload) VALUES ('acct-1', 'evt-1', 'queued', 'pending', 0, ?)");
     for (let i = 1; i < 2000; i += 1) insert.run(sealed);
-    await expect(log.enqueue(scan("ABCD-EFGH", 2), 2)).rejects.toBeInstanceOf(QueueFullError);
+    expect(await log.enqueue(scan("ABCD-EFGH", 2), 2)).toBe(false);
     expect(log.sighting("ABCD-EFGH")).toBeNull();
   });
 

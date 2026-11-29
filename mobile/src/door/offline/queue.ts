@@ -6,13 +6,6 @@ import { DOOR_STORE_CAP, last4Of, type DoorEntry, type DoorStore } from "./store
 /** States that hold a row in the store for good (until synced, or reviewed): what fills the 2,000. */
 const KEPT = new Set(["pending", "review", "failed"]);
 
-export class QueueFullError extends Error {
-  constructor() {
-    super("This phone’s offline list is full. Let nobody else in offline until it syncs.");
-    this.name = "QueueFullError";
-  }
-}
-
 /**
  * One event's Offline door on this phone, for one account (the native app plan §2.1): the guard, the queue of
  * let-ins, and what needs review. It's the scan machine's `offline` side (OfflineDoorHooks).
@@ -66,14 +59,16 @@ export class EventDoorLog implements OfflineDoorHooks {
     return kept < DOOR_STORE_CAP;
   }
 
-  async enqueue(scan: DoorScan, decidedAt: number): Promise<void> {
+  /** False when the event already holds 2,000 rows nobody may drop (nothing is stored then). */
+  async enqueue(scan: DoorScan, decidedAt: number): Promise<boolean> {
     const entry = await this.store.add(this.account, this.eventId, {
       kind: "queued",
       state: "pending",
       payload: { code: scan.code, last4: last4Of(scan.code), requestId: scan.requestId, at: decidedAt },
     });
-    if (!entry) throw new QueueFullError();
+    if (!entry) return false;
     this.put(entry);
+    return true;
   }
 
   async recordAnswer(scan: DoorScan, result: CheckInResult, at: number): Promise<void> {
