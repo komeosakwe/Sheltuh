@@ -21,10 +21,11 @@ const UNAVAILABLE: OfflineDoorSnapshot = {
   vibrate: true,
   pending: 0,
   reviews: {},
+  reviewEvents: [],
   sync: { kind: "stopped" },
 };
 
-const LOADING: OfflineDoorSnapshot = { status: "loading", error: null, enabled: false, vibrate: true, pending: 0, reviews: {}, sync: { kind: "idle" } };
+const LOADING: OfflineDoorSnapshot = { status: "loading", error: null, enabled: false, vibrate: true, pending: 0, reviews: {}, reviewEvents: [], sync: { kind: "idle" } };
 
 const OfflineDoorContext = createContext<OfflineDoorContextValue | null>(null);
 

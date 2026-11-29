@@ -7,7 +7,8 @@ import { useCachedDoorEvents, type CachedDoorEvents } from "~/door/cached-door-e
 import { DoorEventList } from "~/door/DoorEventList";
 import { useOfflineDoor } from "~/door/offline/OfflineDoorProvider";
 import { SessionCheck } from "~/door/SessionCheck";
-import { groupDoorEvents } from "~/door/picker";
+import { NeedsReviewEvents } from "~/door/NeedsReviewEvents";
+import { groupDoorEvents, type DoorEvent } from "~/door/picker";
 import { useDoorSignOut } from "~/door/sign-out";
 import { useDoorEvents, useNow, type DoorEventsState } from "~/door/useDoorEvents";
 import { formatDayTime, PLATFORM_TIME_ZONE } from "~/shared";
@@ -34,9 +35,18 @@ export default function DoorPickerScreen() {
   const { state, reload, refreshIfStale, loadMore } = useDoorEvents(api, isAdmin, now);
   const groups = useMemo(() => (state.status === "ready" ? groupDoorEvents(state.events, now) : []), [state, now]);
   // Without a connection: the list this phone last loaded, said as such.
-  const cached = useCachedDoorEvents(state);
+  const { offline: cached, saved } = useCachedDoorEvents(state);
   const cachedGroups = useMemo(() => (cached ? groupDoorEvents(cached.events, now) : []), [cached, now]);
-  const reviews = useOfflineDoor()?.snapshot.reviews ?? {};
+  const offlineSnapshot = useOfflineDoor()?.snapshot;
+  const reviews = offlineSnapshot?.reviews ?? {};
+  const reviewEvents = offlineSnapshot?.reviewEvents ?? [];
+  // Names for the Needs review section: the list just loaded, then the saved one.
+  const known = useMemo(() => {
+    const map = new Map<string, DoorEvent>();
+    for (const event of saved?.events ?? []) map.set(event.eventId, event);
+    if (state.status === "ready") for (const event of state.events) map.set(event.eventId, event);
+    return map;
+  }, [saved, state]);
   // Warns first if offline let-ins haven't synced; once signed out, wipes this phone's Offline door.
   const signOut = useDoorSignOut();
   // Coming back to the list (from an event, or another screen): the doors may have changed.
@@ -61,6 +71,11 @@ export default function DoorPickerScreen() {
           cachedGroups={cachedGroups}
           reviews={reviews}
           onOpen={(eventId) => router.push({ pathname: "/door/[eventId]", params: { eventId } })}
+        />
+        <NeedsReviewEvents
+          items={reviewEvents}
+          events={known}
+          onOpen={(eventId) => router.push({ pathname: "/door/[eventId]/review", params: { eventId } })}
         />
         <TextLink label="Acknowledgements" onPress={() => router.push("/acknowledgements")} />
       </Screen>

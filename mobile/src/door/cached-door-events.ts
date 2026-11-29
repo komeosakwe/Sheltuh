@@ -44,33 +44,52 @@ export interface CachedDoorEvents {
 }
 
 /**
- * The picker's list kept on the phone (encrypted in the Offline door's store, for this account only, wiped with
- * it): saved each time it loads, and read back when it can't, so the door can still be opened without a
- * connection. Null until there is one to show.
+ * What to save: the list just loaded, plus any event from the saved one that still has let-ins to review (a closed
+ * event drops out of the live list, but the picker's Needs review section still names it).
  */
-export function useCachedDoorEvents(state: DoorEventsState): CachedDoorEvents | null {
-  const door = useOfflineDoor()?.door ?? null;
-  const [cached, setCached] = useState<CachedDoorEvents | null>(null);
-  const events = state.status === "ready" ? state.events : null;
-  useEffect(() => {
-    if (!door || !events) return;
-    // Best effort: without it the picker just can't show a list offline.
-    void door.saveCached(EVENT_LIST_CACHE, JSON.stringify(events)).catch(() => undefined);
-  }, [door, events]);
+export function listToSave(loaded: DoorEvent[], saved: DoorEvent[] | null, reviews: Record<string, number>): DoorEvent[] {
+  const ids = new Set(loaded.map((event) => event.eventId));
+  const kept = (saved ?? []).filter((event) => !ids.has(event.eventId) && (reviews[event.eventId] ?? 0) > 0);
+  return [...loaded, ...kept];
+}
+
+/**
+ * The picker's list kept on the phone (encrypted in the Offline door's store, for this account only, wiped with
+ * it): saved each time it loads, and read back so the door can still be opened without a connection (`offline`,
+ * only when the list couldn't load), and so events under review keep their names (`saved`, always).
+ */
+export function useCachedDoorEvents(state: DoorEventsState): { offline: CachedDoorEvents | null; saved: CachedDoorEvents | null } {
+  const offlineDoor = useOfflineDoor();
+  const door = offlineDoor?.door ?? null;
+  const reviews = offlineDoor?.snapshot.reviews;
+  const [saved, setSaved] = useState<CachedDoorEvents | null>(null);
+  const [read, setRead] = useState(false);
   const failed = state.status === "error";
   useEffect(() => {
-    if (!door || !failed) return;
+    if (!door) return;
     let live = true;
     door.readCached(EVENT_LIST_CACHE).then(
-      (saved) => {
-        const parsed = saved ? parseDoorEvents(saved.value) : null;
-        if (live) setCached(saved && parsed ? { events: parsed, savedAt: saved.savedAt } : null);
+      (stored) => {
+        const parsed = stored ? parseDoorEvents(stored.value) : null;
+        if (!live) return;
+        setSaved(stored && parsed ? { events: parsed, savedAt: stored.savedAt } : null);
+        setRead(true);
       },
-      () => undefined,
+      () => {
+        if (live) setRead(true);
+      },
     );
     return () => {
       live = false;
     };
   }, [door, failed]);
-  return failed ? cached : null;
+  const events = state.status === "ready" ? state.events : null;
+  useEffect(() => {
+    // After the saved list has been read, so events under review aren't dropped from it.
+    if (!door || !events || !read) return;
+    const list = listToSave(events, saved?.events ?? null, reviews ?? {});
+    // Best effort: without it the picker just can't show a list offline.
+    void door.saveCached(EVENT_LIST_CACHE, JSON.stringify(list)).catch(() => undefined);
+  }, [door, events, read, saved, reviews]);
+  return { offline: failed ? saved : null, saved };
 }

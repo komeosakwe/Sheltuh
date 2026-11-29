@@ -83,6 +83,14 @@ export interface DoorEntry {
   payload: EntryPayload;
 }
 
+/** An event with offline let-ins that need review (the picker's Needs review section). */
+export interface ReviewEvent {
+  eventId: string;
+  count: number;
+  /** When the earliest of them was stored (a plain column: the let-in's own time is encrypted). */
+  firstAt: number;
+}
+
 export const DOOR_STORE_CAP = 2000;
 export const PRUNE_AFTER_MS = 24 * 60 * 60 * 1000;
 
@@ -120,6 +128,8 @@ export interface DoorStore {
   pendingCount(account: string): Promise<number>;
   /** Let-ins that need review (refused at sync, or couldn't sync), per event. */
   reviewCounts(account: string): Promise<Record<string, number>>;
+  /** The events with let-ins that need review, oldest first: how many, and when the first was let in (epoch ms). */
+  reviewEvents(account: string): Promise<ReviewEvent[]>;
   /** A small encrypted value kept for the account (the picker's last event list), with when it was saved. */
   getCached(account: string, name: string): Promise<{ value: string; savedAt: number } | null>;
   setCached(account: string, name: string, value: string): Promise<void>;
@@ -430,6 +440,17 @@ export function createDoorStore({
           [account],
         );
         return Object.fromEntries(rows.map((row) => [row.event_id, row.n]));
+      }),
+
+    reviewEvents: (account) =>
+      serial(async () => {
+        await open();
+        const rows = await db.all<{ event_id: string; n: number; first_at: number }>(
+          `SELECT event_id, COUNT(*) AS n, MIN(created_at) AS first_at FROM door_entries
+            WHERE account = ? AND kind = 'queued' AND state IN ('review', 'failed') GROUP BY event_id ORDER BY first_at`,
+          [account],
+        );
+        return rows.map((row) => ({ eventId: row.event_id, count: row.n, firstAt: row.first_at }));
       }),
 
     getCached: (account, name) =>

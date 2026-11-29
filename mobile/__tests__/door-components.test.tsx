@@ -549,7 +549,7 @@ describe("review fixes", () => {
     const onOffline = jest.fn(async () => undefined);
     await wrap(
       <DoorSettings
-        snapshot={{ status: "ready", error: null, enabled: false, vibrate: true, pending: 0, reviews: {}, sync: { kind: "idle" } }}
+        snapshot={{ status: "ready", error: null, enabled: false, vibrate: true, pending: 0, reviews: {}, reviewEvents: [], sync: { kind: "idle" } }}
         onVibrate={onVibrate}
         onOffline={onOffline}
       />,

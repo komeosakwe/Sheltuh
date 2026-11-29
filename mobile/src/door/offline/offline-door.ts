@@ -1,8 +1,12 @@
 import type { CheckInResult, DoorScan } from "~/shared";
 import type { OfflineDoorHooks } from "../scan-machine";
 import { EventDoorLog } from "./queue";
-import type { DoorEntry, DoorStore } from "./store";
+import type { DoorEntry, DoorStore, ReviewEvent } from "./store";
 import { LIVE_QUIET_MS, SyncRunner, type SyncStatus } from "./sync";
+
+function reviewsOf(reviewEvents: ReviewEvent[]): { reviews: Record<string, number>; reviewEvents: ReviewEvent[] } {
+  return { reviews: Object.fromEntries(reviewEvents.map((event) => [event.eventId, event.count])), reviewEvents };
+}
 
 /** The door's settings on this phone, and how its offline queue stands. */
 export interface OfflineDoorSnapshot {
@@ -17,6 +21,8 @@ export interface OfflineDoorSnapshot {
   pending: number;
   /** Let-ins that need review, per event. */
   reviews: Record<string, number>;
+  /** The same, as a list with when the first was stored (the picker's Needs review section). */
+  reviewEvents: ReviewEvent[];
   sync: SyncStatus;
 }
 
@@ -54,6 +60,7 @@ export class OfflineDoor {
     vibrate: true,
     pending: 0,
     reviews: {},
+    reviewEvents: [],
     sync: { kind: "idle" },
   };
   private readonly listeners = new Set<() => void>();
@@ -104,15 +111,15 @@ export class OfflineDoor {
       if (this.disposed) return;
       await store.prune();
       if (this.disposed) return;
-      const [enabled, vibrate, pending, reviews, waitUntil] = await Promise.all([
+      const [enabled, vibrate, pending, reviewEvents, waitUntil] = await Promise.all([
         store.getSetting(ENABLED),
         store.getSetting(VIBRATE),
         store.pendingCount(account),
-        store.reviewCounts(account),
+        store.reviewEvents(account),
         store.getSetting(RATE_LIMIT_UNTIL),
       ]);
       if (this.disposed) return;
-      this.patch({ status: "ready", error: null, enabled: enabled === "on", vibrate: vibrate !== "off", pending, reviews });
+      this.patch({ status: "ready", error: null, enabled: enabled === "on", vibrate: vibrate !== "off", pending, ...reviewsOf(reviewEvents) });
       this.sync.start();
       const until = Number(waitUntil);
       if (Number.isFinite(until) && until > this.now()) this.sync.waitUntil(until);
@@ -238,7 +245,7 @@ export class OfflineDoor {
     this.logs.clear();
     this.opened.clear();
     await this.options.store.wipe();
-    this.patch({ enabled: false, vibrate: true, pending: 0, reviews: {} });
+    this.patch({ enabled: false, vibrate: true, pending: 0, reviews: {}, reviewEvents: [] });
   }
 
   /** The door's screens closed, or the account changed: nothing more happens on this one. */
@@ -250,8 +257,8 @@ export class OfflineDoor {
 
   private async refreshCounts(): Promise<void> {
     const { store, account } = this.options;
-    const [pending, reviews] = await Promise.all([store.pendingCount(account), store.reviewCounts(account)]);
-    if (!this.disposed) this.patch({ pending, reviews });
+    const [pending, reviewEvents] = await Promise.all([store.pendingCount(account), store.reviewEvents(account)]);
+    if (!this.disposed) this.patch({ pending, ...reviewsOf(reviewEvents) });
   }
 
   private onSettled(entry: DoorEntry): void {

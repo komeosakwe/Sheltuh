@@ -5,6 +5,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import EventDoorScreen from "~/app/door/[eventId]/index";
 import DoorPickerScreen from "~/app/door/index";
+import ReviewScreen from "~/app/door/[eventId]/review";
 import { AuthContext, SignOutFailedError, type AuthContextValue, type SignOutOptions } from "~/auth/AuthProvider";
 import { OfflineDoorProvider } from "~/door/offline/OfflineDoorProvider";
 import type { DoorStore } from "~/door/offline/store";
@@ -411,7 +412,9 @@ describe("the picker without a connection", () => {
     await renderDoor(t.store, <DoorPickerScreen />);
     expect(screen.getByRole("header", { name: "Couldn’t load your events" })).toBeTruthy();
     expect(screen.getByText("Saved on this phone Sat 17 Oct, 8:56 pm. It may be out of date.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /^Night Market\..*Offline let-ins: 1 needs review$/ })).toBeTruthy();
+    // The door's own row, and the Needs review section's.
+    expect(screen.getAllByRole("link", { name: /^Night Market\..*Offline let-ins: 1 needs review$/ })).toHaveLength(2);
+    expect(screen.getByRole("header", { name: "Needs review" })).toBeTruthy();
   });
 
   it("saves the list each time it loads, sealed for the account", async () => {
@@ -420,6 +423,60 @@ describe("the picker without a connection", () => {
     await renderDoor(t.store, <DoorPickerScreen />);
     const saved = await t.store.getCached("acct-1", "door-events");
     expect(saved && JSON.parse(saved.value)).toMatchObject([{ eventId: EVENT_ID, title: "Basement jazz" }]);
+  });
+});
+
+describe("Needs review on the picker (CodeRabbit 4730300187)", () => {
+  /** A let-in Sheltüh refused at sync, for `eventId`. */
+  async function refusedLetIn(store: DoorStore, eventId: string) {
+    await store.claim("acct-1");
+    const entry = await store.add("acct-1", eventId, {
+      kind: "queued",
+      state: "pending",
+      payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: "00000000-0000-4000-8000-000000000009", at: 1 },
+    });
+    if (entry) await store.update("acct-1", { ...entry, state: "review", settledAt: NOW.getTime() });
+  }
+
+  it("lists a closed event's let-ins under Needs review and opens its review list directly", async () => {
+    const t = testStore();
+    const closed = "55555555-5555-4555-8555-555555555555";
+    await refusedLetIn(t.store, closed);
+    // Online, with no open doors: the closed event isn't in the list, but its let-ins are still reachable.
+    await renderDoor(t.store, <DoorPickerScreen />);
+    expect(screen.getByRole("header", { name: "No doors open right now" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Needs review" })).toBeTruthy();
+    const row = screen.getByRole("link", { name: /^Event\. Let in offline Sat 17 Oct, .*\. Offline let-ins: 1 needs review$/ });
+    await fireEvent.press(row);
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/door/[eventId]/review", params: { eventId: closed } });
+  });
+
+  it("keeps the name of a closed event under review when the list is saved again", async () => {
+    const t = testStore();
+    await refusedLetIn(t.store, EVENT_ID);
+    const closedEvent = {
+      eventId: EVENT_ID,
+      title: "Night Market",
+      startsAt: "2026-10-16T08:00:00.000Z",
+      endsAt: "2026-10-16T12:00:00.000Z",
+      timeZone: "Australia/Melbourne",
+      venueName: "Queen Vic",
+      suburb: "Melbourne",
+      runBy: "organiser",
+    };
+    await t.store.setCached("acct-1", "door-events", JSON.stringify([closedEvent]));
+    await renderDoor(t.store, <DoorPickerScreen />);
+    expect(screen.getByRole("link", { name: /^Night Market\. .*Offline let-ins: 1 needs review$/ })).toBeTruthy();
+    const saved = await t.store.getCached("acct-1", "door-events");
+    expect(saved && JSON.parse(saved.value)).toMatchObject([{ eventId: EVENT_ID, title: "Night Market" }]);
+  });
+
+  it("the review screen works for a closed event, straight from the picker", async () => {
+    const t = testStore();
+    await refusedLetIn(t.store, EVENT_ID);
+    summaries.mockRejectedValue(new ApiError(0, "x"));
+    await renderDoor(t.store, <ReviewScreen />);
+    expect(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" })).toBeTruthy();
   });
 });
 
