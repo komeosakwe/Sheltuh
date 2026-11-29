@@ -8,7 +8,7 @@ import type { DoorEntry } from "./store";
  * rows are added, synced, pruned or undone. A row whose code was cut to its last four characters no longer
  * matches anything.
  *
- * Offline, a code it knows is refused with no override ("Scanned on this device at 8:42 pm"); and a let-in that
+ * Offline, a code it knows is refused with no override ("Scanned on this phone at 8:42 pm"); and a let-in that
  * hasn't synced is refused even online, before any request (src/door/scan-machine.ts).
  */
 export class DoorGuard {

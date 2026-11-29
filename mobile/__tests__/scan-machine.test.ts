@@ -556,6 +556,21 @@ describe("the Offline door (staff override)", () => {
     expect(result()?.kind).toBe("offline");
   });
 
+  it("Retry on the offline panel resends the same request id, and a lost admission shows Let in", async () => {
+    send.mockRejectedValueOnce(new ApiError(0, "x"));
+    await type("7KQM-2HXD");
+    expect(result()?.kind).toBe("offline");
+    const retried = deferred<CheckInResult>();
+    send.mockReturnValueOnce(retried.promise);
+    machine.retry();
+    await advance();
+    expect(display()).toMatchObject({ kind: "result", retrying: true, result: { kind: "offline" } });
+    expect(requestIdOf(1)).toBe(requestIdOf(0));
+    retried.resolve(admitted);
+    await advance();
+    expect(tone()).toBe("admit");
+  });
+
   it("retyping the offline panel's code retries it with the same request id", async () => {
     send.mockRejectedValueOnce(new ApiError(0, "x"));
     await type("7KQM-2HXD");

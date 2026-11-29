@@ -1,11 +1,11 @@
 import { StyleSheet, View } from "react-native";
-import { useNow } from "./useDoorEvents";
 import { doorTones, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { TextLink } from "~/ui/TextLink";
 import { DoorIcon } from "./DoorIcon";
 import type { OfflineDoorSnapshot } from "./offline/offline-door";
+import { useNow } from "./useDoorEvents";
 
 /**
  * The web's offline banner (§5.A5), from NetInfo: amber, with the alert icon and words. NetInfo can be wrong, so
@@ -36,9 +36,9 @@ export function syncLine(snapshot: OfflineDoorSnapshot, now: number): string | n
     case "syncing":
       return `${waiting} Syncing…`;
     case "waiting":
-      return sync.why === "rate-limited"
-        ? `${waiting} Sheltüh asked this phone to wait: trying again in ${minutes(sync.until - now)} min.`
-        : `${waiting} Sheltüh can’t be reached: trying again shortly.`;
+      if (sync.why === "rate-limited") return `${waiting} Sheltüh asked this phone to wait: trying again in ${minutes(sync.until - now)} min.`;
+      if (sync.why === "paced") return `${waiting} Pacing them so live scans come first: more in ${minutes(sync.until - now)} min.`;
+      return `${waiting} Sheltüh can’t be reached: trying again shortly.`;
     case "signed-out":
       return `${waiting} Sheltüh didn’t accept this sign-in: check again to sync them.`;
     default:

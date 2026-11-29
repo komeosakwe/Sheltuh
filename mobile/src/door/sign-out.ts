@@ -12,11 +12,16 @@ export function signOutWarning(unsynced: number | null): SignOutWarning {
     };
   }
   if (unsynced === 0) return PLAIN_SIGN_OUT;
-  const them = unsynced === 1 ? "1 offline let-in hasn’t" : `${unsynced.toLocaleString("en-AU")} offline let-ins haven’t`;
+  if (unsynced === 1) {
+    return {
+      title: "1 offline let-in hasn’t synced",
+      message: "Signing out deletes it from this phone, and Sheltüh never checks it. Stay signed in with a connection until it syncs.",
+      confirm: "Sign out and delete",
+    };
+  }
   return {
-    title: `${them} synced`,
-    message:
-      "Signing out deletes them from this phone, and Sheltüh never checks them. Stay signed in with a connection until they sync.",
+    title: `${unsynced.toLocaleString("en-AU")} offline let-ins haven’t synced`,
+    message: "Signing out deletes them from this phone, and Sheltüh never checks them. Stay signed in with a connection until they sync.",
     confirm: "Sign out and delete",
   };
 }

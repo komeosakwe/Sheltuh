@@ -13,7 +13,7 @@
  *
  * The Offline door (the native app plan §2.1) adds, only when `offline` is given:
  * - a code this phone let in offline that hasn't synced is refused here, before any request ("Scanned on this
- *   device"), so a copy can't be let in again;
+ *   phone"), so a copy can't be let in again;
  * - with the switch on and Sheltüh unreachable (no answer, the timeout or a 5xx), a code this phone already
  *   admitted, let in or refused is refused with no override; any other code gets the amber "Offline: can't
  *   verify", where staff choose "Let in, check later" (queued, still amber) or "Don't let in".
@@ -148,10 +148,11 @@ export class ScanMachine {
     return this.send(scan, false);
   }
 
-  /** Retry the Not-verified scan with its own request id. */
+  /** Retry the Not-verified (or offline) scan with its own request id. */
   retry(): void {
     const current = this.snapshot.display;
-    if (this.snapshot.inFlight || current.kind !== "result" || current.result.kind !== "unverified") return;
+    if (this.snapshot.inFlight || current.kind !== "result") return;
+    if (current.result.kind !== "unverified" && current.result.kind !== "offline") return;
     void this.send(current.result.scan, true);
   }
 

@@ -10,3 +10,11 @@ export function useAnnouncement(message: string | null | undefined): void {
     if (message) AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
 }
+
+/**
+ * Says `message` after whatever VoiceOver is saying (counts, back online, an undo, the sync), so it never cuts off
+ * a result's announcement. TalkBack has no queue option, so there it's said as usual.
+ */
+export function announceQueued(message: string): void {
+  AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true });
+}

@@ -35,17 +35,31 @@ export function UndoSheet({
 }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
+  // While an undo is out, the sheet stays: the scrim and Android's back button wait for the answer.
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    if (!busy) onClose();
+  };
   return (
-    <Modal visible={target !== null} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={target !== null} transparent animationType="none" onRequestClose={close} statusBarTranslucent>
       <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Pressable style={styles.dismiss} accessibilityRole="button" accessibilityLabel="Keep it" onPress={onClose} />
+        <Pressable style={styles.dismiss} accessibilityRole="button" accessibilityLabel="Keep it" disabled={busy} onPress={close} />
         <View
           style={[styles.sheet, { backgroundColor: palette.background, borderTopColor: palette.foreground, paddingBottom: insets.bottom + space(2) }]}
           accessibilityViewIsModal
         >
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
             {target ? (
-              <UndoForm key={target.checkInId} target={target} timeZone={timeZone} onClose={onClose} onSubmit={onSubmit} onSignIn={onSignIn} />
+              <UndoForm
+                key={target.checkInId}
+                target={target}
+                timeZone={timeZone}
+                busy={busy}
+                setBusy={setBusy}
+                onClose={close}
+                onSubmit={onSubmit}
+                onSignIn={onSignIn}
+              />
             ) : null}
           </ScrollView>
         </View>
@@ -57,10 +71,14 @@ export function UndoSheet({
 function UndoForm({
   target,
   timeZone,
+  busy,
+  setBusy,
   onClose,
   onSubmit,
   onSignIn,
 }: {
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
   target: UndoTarget;
   timeZone?: string;
   onClose: () => void;
@@ -70,7 +88,6 @@ function UndoForm({
   const [reason, setReason] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; signIn: boolean } | null>(null);
-  const [busy, setBusy] = useState(false);
 
   async function submit() {
     if (busy) return;
@@ -85,8 +102,8 @@ function UndoForm({
     setFieldError(null);
     setBusy(true);
     const outcome = await onSubmit(target, trimmed);
-    if (outcome.ok) return; // The sheet closes.
     setBusy(false);
+    if (outcome.ok) return; // The sheet closes.
     if ("fieldError" in outcome) {
       setFieldError(outcome.fieldError);
       AccessibilityInfo.announceForAccessibility(outcome.fieldError);
@@ -117,7 +134,7 @@ function UndoForm({
         returnKeyType="done"
         onSubmitEditing={() => void submit()}
       />
-      <View style={styles.suggestions} accessibilityLabel="Suggested reasons">
+      <View style={styles.suggestions}>
         {SUGGESTIONS.map((suggestion) => (
           <Button
             key={suggestion}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, Switch, View } from "react-native";
+import { Pressable, StyleSheet, Switch, View } from "react-native";
 import { usePalette } from "~/theme/palette";
 import { doorTones, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -11,33 +11,44 @@ function Toggle({
   value,
   disabled,
   onChange,
+  onColor,
 }: {
   label: string;
   help: string;
   value: boolean;
   disabled?: boolean;
   onChange: (on: boolean) => void;
+  /** The track's colour when on: the foreground, or amber for the Offline door (it changes what offline means). */
+  onColor: string;
 }) {
   const palette = usePalette();
+  // The whole row is the switch (a 48pt target with its words); the Switch itself only shows the state.
   return (
-    <View style={styles.toggle}>
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={help}
+      accessibilityState={{ checked: value, disabled: disabled === true }}
+      disabled={disabled}
+      onPress={() => onChange(!value)}
+      style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}
+    >
       <View style={styles.toggleText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <AppText variant="label">{label}</AppText>
         <AppText variant="bodyS" tone="muted">
           {help}
         </AppText>
       </View>
-      <Switch
-        accessibilityLabel={label}
-        accessibilityHint={help}
-        value={value}
-        disabled={disabled}
-        onValueChange={onChange}
-        trackColor={{ false: palette.surfaceBorder, true: doorTones.hold }}
-        thumbColor={palette.foreground}
-        ios_backgroundColor={palette.surfaceBorder}
-      />
-    </View>
+      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Switch
+          value={value}
+          disabled={disabled}
+          trackColor={{ false: palette.surfaceBorder, true: onColor }}
+          thumbColor={value && onColor === palette.foreground ? palette.background : palette.foreground}
+          ios_backgroundColor={palette.surfaceBorder}
+        />
+      </View>
+    </Pressable>
   );
 }
 
@@ -56,6 +67,7 @@ export function DoorSettings({
   onVibrate: (on: boolean) => Promise<void>;
   onOffline: (on: boolean) => Promise<void>;
 }) {
+  const palette = usePalette();
   const [problem, setProblem] = useState<string | null>(null);
   const run = (task: Promise<void>) =>
     task.then(
@@ -64,8 +76,14 @@ export function DoorSettings({
     );
   const unavailable = snapshot.status !== "ready";
   return (
-    <View style={styles.box} accessibilityLabel="Door settings">
-      <Toggle label="Vibrate" help="A buzz for each result." value={snapshot.vibrate} onChange={(on) => void run(onVibrate(on))} />
+    <View style={styles.box}>
+      <Toggle
+        label="Vibrate"
+        help="A buzz for each result."
+        value={snapshot.vibrate}
+        onColor={palette.foreground}
+        onChange={(on) => void run(onVibrate(on))}
+      />
       <Toggle
         label="Offline door"
         help={
@@ -74,6 +92,7 @@ export function DoorSettings({
             : "Off. Without a connection, every scan is Not verified. Turn it on before doors open to let people in offline and check later."
         }
         value={snapshot.enabled}
+        onColor={doorTones.hold}
         disabled={unavailable}
         onChange={(on) => void run(onOffline(on))}
       />
@@ -95,4 +114,5 @@ const styles = StyleSheet.create({
   box: { rowGap: space(2) },
   toggle: { flexDirection: "row", alignItems: "center", columnGap: space(2), minHeight: TARGET_MIN },
   toggleText: { flex: 1, rowGap: space(0.5) },
+  pressed: { opacity: 0.8 },
 });

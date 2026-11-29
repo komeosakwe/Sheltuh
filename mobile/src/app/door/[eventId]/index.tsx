@@ -1,12 +1,12 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
-import { AccessibilityInfo, RefreshControl, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, findNodeHandle, RefreshControl, StyleSheet, View, type TextInputInstance, type TextInstance } from "react-native";
 import { undoCheckIn } from "~/api/check-ins";
 import { useApiClient } from "~/api/useApiClient";
 import { CameraScanner } from "~/door/CameraScanner";
 import { doorProblemOf } from "~/door/check-in-errors";
-import { Counters } from "~/door/Counters";
+import { Counters, CountsUnavailable } from "~/door/Counters";
 import { DoorSettings } from "~/door/DoorSettings";
 import { ManualEntry } from "~/door/ManualEntry";
 import { useOfflineDoor } from "~/door/offline/OfflineDoorProvider";
@@ -21,17 +21,30 @@ import { useCheckInSummary } from "~/door/useCheckInSummary";
 import { useDoorScanner } from "~/door/useDoorScanner";
 import { useOnline } from "~/door/useOnline";
 import { useRecheck } from "~/door/useRecheck";
+import { useScreenReader } from "~/door/useScreenReader";
 import { eventZone, formatEventDateTimeRange, zoneSuffix, type CheckInResult, type UndoTarget } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
+import { announceQueued } from "~/ui/announce";
 import { AppHeader } from "~/ui/AppHeader";
 import { AppText } from "~/ui/AppText";
 import { Screen } from "~/ui/Screen";
 import { StateMessage } from "~/ui/StateMessage";
 
+/** Said on the door when its store can't be used: online scans still work, the guard doesn't. */
+export const NO_GUARD = "Copies of earlier offline let-ins can’t be refused on this phone: its storage couldn’t be opened.";
+
+/** VoiceOver's focus goes to `ref`'s element (the field after a result, Recent scans after an undo). */
+function focus(ref: { current: TextInputInstance | TextInstance | null }): void {
+  const tag = ref.current ? findNodeHandle(ref.current) : null;
+  if (typeof tag === "number") AccessibilityInfo.setAccessibilityFocus(tag);
+}
+
 /**
  * An event's door (docs/design/check-in.md; the native app plan §2.1): the counters, the camera scanner and its
  * result panel, typing a code, the Offline door, recent scans and undo. The screen stays awake while it's open.
+ * Only an answer that this account can't check in here (401, 403, 404, 409) closes the door; without a
+ * connection it stays open, so the Offline door can be used after a relaunch.
  */
 export default function EventDoorScreen() {
   useKeepAwake();
@@ -44,17 +57,21 @@ export default function EventDoorScreen() {
   const door = offline?.door ?? null;
   const offlineSnapshot = offline?.snapshot;
   const { log, error: logError } = useEventLog(eventId);
+  const screenReader = useScreenReader();
+  const fieldRef = useRef<TextInputInstance>(null);
+  const recentRef = useRef<TextInstance>(null);
 
   const summary = useCheckInSummary(api, eventId);
   const zone = eventZone(summary.summary?.event.timeZone);
   const { adjustCheckedIn, scheduleRefresh, load: reloadSummary } = summary;
   const online = useOnline(
     useCallback(() => {
-      AccessibilityInfo.announceForAccessibility("Back online.");
+      announceQueued("Back online.");
       void reloadSummary();
     }, [reloadSummary]),
   );
 
+  const [lastResultAt, setLastResultAt] = useState(-Infinity);
   const onServerResult = useCallback(
     (result: CheckInResult) => {
       if (result.outcome === "admitted") adjustCheckedIn(1);
@@ -74,18 +91,53 @@ export default function EventDoorScreen() {
 
   const [undoTarget, setUndoTarget] = useState<UndoTarget | null>(null);
   const [undoFromPanel, setUndoFromPanel] = useState<number | null>(null);
+  const [touching, setTouching] = useState(false);
+
+  const display = snapshot.display;
+  const resultId = display.kind === "result" ? display.id : null;
+
+  // The panel's countdown waits while a finger is on it, while the undo it opened is open, and whenever a screen
+  // reader is on (VoiceOver users dismiss it themselves; Recent scans keeps every answer). Each new panel starts
+  // unpaused in the machine, so this is applied again per panel.
+  useEffect(() => {
+    machine?.setPaused(touching || undoFromPanel !== null || screenReader);
+  }, [machine, touching, undoFromPanel, screenReader, resultId]);
+
+  // A result appearing quiets the count's announcement for a moment; one going sends VoiceOver to the field
+  // (or to Recent scans, after an undo).
+  const focusAfter = useRef<"field" | "recent" | null>(null);
+  const shownBefore = useRef<number | null>(null);
+  useEffect(() => {
+    const before = shownBefore.current;
+    shownBefore.current = resultId;
+    if (resultId !== null && resultId !== before) setLastResultAt(Date.now());
+    if (before !== null && resultId === null && screenReader) {
+      const target = focusAfter.current ?? "field";
+      focusAfter.current = null;
+      focus(target === "recent" ? recentRef : fieldRef);
+    }
+  }, [resultId, screenReader]);
+
+  // Said as they change, after whatever VoiceOver is saying: going offline, the sync done, new ones to review.
+  const pending = offlineSnapshot?.pending ?? 0;
+  const reviews = log?.needsReview().length ?? 0;
+  const said = useRef({ online, pending, reviews });
+  useEffect(() => {
+    const before = said.current;
+    said.current = { online, pending, reviews };
+    if (before.online && !online) announceQueued("You’re offline.");
+    if (before.pending > 0 && pending === 0) announceQueued("All offline let-ins synced.");
+    if (reviews > before.reviews) announceQueued(reviews === 1 ? "1 offline let-in needs review." : `${reviews} offline let-ins need review.`);
+  }, [online, pending, reviews]);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/door"));
 
   function openUndo(target: UndoTarget, fromPanel: number | null) {
     setUndoFromPanel(fromPanel);
-    // The refusal it came from doesn't time out behind the sheet.
-    if (fromPanel !== null) machine?.setPaused(true);
     setUndoTarget(target);
   }
 
   function closeUndo() {
-    if (undoFromPanel !== null) machine?.setPaused(false);
     setUndoFromPanel(null);
     setUndoTarget(null);
   }
@@ -99,17 +151,19 @@ export default function EventDoorScreen() {
       }
       if (result.outcome === "undone") {
         adjustCheckedIn(-1);
-        AccessibilityInfo.announceForAccessibility(`Check-in undone. ${result.ticket.ticketTypeName}, code ends ${result.ticket.codeLast4}.`);
+        announceQueued(`Check-in undone. ${result.ticket.ticketTypeName}, code ends ${result.ticket.codeLast4}.`);
         // Scanning the ticket again should go to Sheltüh, even offline: this phone forgets it admitted it. (If the
         // phone can't save that, the guard keeps refusing the code offline only: the safe side.)
         void log?.forgetAdmission(target.checkInId).catch(() => undefined);
       } else {
-        AccessibilityInfo.announceForAccessibility("That check-in was already undone.");
+        announceQueued("That check-in was already undone.");
       }
       const fromPanel = undoFromPanel;
       closeUndo();
+      focusAfter.current = "recent";
       // Undone from an Already-checked-in panel: that refusal no longer holds, so the panel goes.
       if (fromPanel !== null) machine?.dismiss(fromPanel);
+      else if (screenReader) focus(recentRef);
       scheduleRefresh();
       return { ok: true };
     } catch (error) {
@@ -117,9 +171,10 @@ export default function EventDoorScreen() {
     }
   }
 
+  // Only an answer that this account can't check in here closes the door. No connection (or a 5xx) keeps it open.
   const firstError = summary.summary === null ? summary.firstError : null;
-  if (firstError) {
-    const problem = doorProblemOf(firstError);
+  const problem = firstError ? doorProblemOf(firstError) : null;
+  if (problem && problem.action !== "retry") {
     return (
       <>
         <AppHeader title="Door check-in" back={{ label: "Your events", onPress: back }} />
@@ -127,29 +182,25 @@ export default function EventDoorScreen() {
           {problem.action === "recheck" ? (
             <SessionCheck onValid={summary.retryFirstLoad} />
           ) : (
-          <StateMessage
-            alert
-            title={problem.title}
-            body={problem.body}
-            action={
-              problem.action === "retry"
-                ? { label: "Try again", onPress: summary.retryFirstLoad }
-                : { label: "Back to your events", onPress: back }
-            }
-          />
+            <StateMessage alert title={problem.title} body={problem.body} action={{ label: "Back to your events", onPress: back }} />
           )}
         </Screen>
       </>
     );
   }
 
-  const display = snapshot.display;
+  // The guard has to be open before a code is checked (so an unsynced let-in is refused); a store that can't be
+  // used doesn't hold the door, but says what that costs.
+  const storeFailed = offlineSnapshot?.status === "error" || logError !== null;
+  const doorReady = !offline || log !== null || storeFailed;
+
   const overlay =
     display.kind === "result" && machine ? (
       <ResultPanel
         key={display.id}
         result={display.result}
-        busy={display.retrying || (snapshot.inFlight && display.result.kind === "offline")}
+        retrying={display.retrying}
+        saving={snapshot.inFlight && !display.retrying && display.result.kind === "offline"}
         timeZone={zone}
         onRetry={() => machine.retry()}
         onDismiss={() => machine.dismiss()}
@@ -157,9 +208,7 @@ export default function EventDoorScreen() {
         onBack={back}
         onLetInOffline={() => void machine.letInOffline()}
         onUndo={(target) => openUndo(target, display.id)}
-        onPauseChange={(paused) => {
-          if (undoFromPanel === null) machine.setPaused(paused);
-        }}
+        onPauseChange={setTouching}
       />
     ) : display.kind === "checking" && display.showText ? (
       <View style={[styles.checking, { backgroundColor: palette.background }]}>
@@ -183,30 +232,52 @@ export default function EventDoorScreen() {
         {data ? (
           <>
             <AppText tone="muted">{`${formatEventDateTimeRange(data.event.startsAt, data.event.endsAt, zone)}${zoneSuffix(zone, data.event.state, data.event.startsAt)}`}</AppText>
-            <Counters summary={data} updatedAt={summary.updatedAt} refreshFailed={summary.refreshFailed} unsynced={log?.pending() ?? 0} />
+            <Counters
+              summary={data}
+              updatedAt={summary.updatedAt}
+              refreshFailed={summary.refreshFailed}
+              unsynced={log?.pending() ?? 0}
+              lastResultAt={lastResultAt}
+            />
           </>
+        ) : problem ? (
+          <CountsUnavailable onRetry={summary.retryFirstLoad} />
         ) : (
           <AppText tone="muted" accessibilityLiveRegion="polite">
             Loading check-in…
           </AppText>
         )}
-        <CameraScanner accepting={machine?.acceptingDecodes ?? false} onDecoded={(raw) => machine?.submitDecoded(raw)} overlay={overlay} />
-        <ManualEntry busy={snapshot.inFlight} onSubmit={(code) => (machine ? machine.submitManual(code) : Promise.resolve("ignored"))} />
+        {!doorReady ? (
+          <AppText tone="muted" accessibilityLiveRegion="polite">
+            Getting the door ready…
+          </AppText>
+        ) : null}
+        {storeFailed ? (
+          <AppText variant="bodyS" tone="danger" accessibilityRole="alert">
+            {NO_GUARD}
+          </AppText>
+        ) : null}
+        <CameraScanner
+          accepting={doorReady && undoTarget === null && (machine?.acceptingDecodes ?? false)}
+          onDecoded={(raw) => machine?.submitDecoded(raw)}
+          overlay={overlay}
+        />
+        <ManualEntry
+          busy={snapshot.inFlight}
+          notReady={!doorReady}
+          inputRef={fieldRef}
+          onSubmit={(code) => (machine && doorReady ? machine.submitManual(code) : Promise.resolve("ignored"))}
+        />
         {offlineSnapshot ? (
           <SyncStatus
             snapshot={offlineSnapshot}
-            needsReview={log?.needsReview().length ?? 0}
+            needsReview={reviews}
             onReview={() => router.push({ pathname: "/door/[eventId]/review", params: { eventId } })}
             onSignIn={() => recheck(() => door?.wake())}
           />
         ) : null}
         {offlineSnapshot && door ? (
           <DoorSettings snapshot={offlineSnapshot} onVibrate={(on) => door.setVibrate(on)} onOffline={(on) => door.setEnabled(on)} />
-        ) : null}
-        {logError ? (
-          <AppText variant="bodyS" tone="danger" accessibilityRole="alert">
-            {`The offline door couldn’t open for this event. ${logError}`}
-          </AppText>
         ) : null}
         {data ? (
           <RecentScans
@@ -216,6 +287,7 @@ export default function EventDoorScreen() {
             onRefresh={() => void summary.refreshNow()}
             onUndo={(entry) => openUndo(entry, null)}
             timeZone={zone}
+            headerRef={recentRef}
           />
         ) : null}
       </Screen>

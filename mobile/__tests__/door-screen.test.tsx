@@ -12,7 +12,7 @@ import { LIVE_QUIET_MS } from "~/door/offline/sync";
 import type { CheckInInput } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { door } from "~/theme/tokens";
-import { admitted, EVENT_ID, NOW, summary } from "./door-fixtures";
+import { admitted, deferred, EVENT_ID, NOW, summary } from "./door-fixtures";
 import { fakeAuth } from "./fake-auth";
 import { testStore } from "./door-store-helpers";
 
@@ -25,11 +25,12 @@ import { testStore } from "./door-store-helpers";
 type Permission = { granted: boolean; canAskAgain: boolean; status: string; expires: "never" };
 let mockPermission: Permission | null = null;
 let mockCameraProps: Record<string, unknown> | null = null;
+const mockGetPermission = jest.fn(async () => mockPermission);
 jest.mock("expo-camera", () => {
   const { createElement } = jest.requireActual<typeof import("react")>("react");
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   return {
-    useCameraPermissions: () => [mockPermission, jest.fn(async () => mockPermission), jest.fn()],
+    useCameraPermissions: () => [mockPermission, jest.fn(async () => mockPermission), mockGetPermission],
     CameraView: (props: Record<string, unknown>) => {
       mockCameraProps = props;
       return createElement(View, { testID: "door-camera" });
@@ -46,6 +47,7 @@ jest.mock("@react-native-community/netinfo", () => ({
   default: { addEventListener: () => () => undefined, configure: jest.fn() },
 }));
 let mockUuid = 0;
+let mockScreenReader = false;
 jest.mock("expo-crypto", () => ({
   ...jest.requireActual("expo-crypto"),
   randomUUID: () => {
@@ -116,10 +118,13 @@ const camera = (data: string) =>
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
   jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+  jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined);
+  jest.spyOn(AccessibilityInfo, "isScreenReaderEnabled").mockResolvedValue(mockScreenReader);
   Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
   mockPermission = { granted: true, canAskAgain: true, status: "granted", expires: "never" };
   mockCameraProps = null;
   mockUuid = 0;
+  mockScreenReader = false;
   scans = jest.fn();
   summaries = jest.fn(async () => summary());
   mockApi = fakeApi();
@@ -153,7 +158,7 @@ describe("the event's door", () => {
     scans.mockRejectedValueOnce(new ApiError(401, "x")).mockResolvedValue(admitted);
     const auth = await renderDoor(testStore().store);
     await typeAndCheck("7KQM-2HXD");
-    expect(screen.getByText("You’ve been signed out. Nothing was marked. Sign in again, then retry.")).toBeTruthy();
+    expect(screen.getByText("Sheltüh didn’t accept this sign-in. Nothing was marked. Check again: if it’s still good, the scan is sent again.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Check again" }));
     await advance();
     expect(auth.recheckSession).toHaveBeenCalled();
@@ -167,6 +172,84 @@ describe("the event's door", () => {
     await renderDoor(testStore().store);
     await typeAndCheck("7KQM-2HXD");
     expect(screen.getByRole("header", { name: "NOT VERIFIED" })).toBeTruthy();
+  });
+
+  it.each([
+    ["no answer", new ApiError(0, "x")],
+    ["a 5xx", new ApiError(503, "x")],
+  ])("offline at opening (%s): the door stays usable, with the counts unavailable", async (_label, error) => {
+    summaries.mockRejectedValue(error);
+    scans.mockRejectedValue(new ApiError(0, "x"));
+    await renderDoor(testStore().store);
+    expect(screen.getByLabelText("Counts unavailable: Sheltüh can’t be reached.")).toBeTruthy();
+    expect(screen.getByTestId("door-camera")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("switch", { name: "Offline door" }));
+    await advance();
+    await typeAndCheck("7KQM-2HXD");
+    expect(screen.getByRole("header", { name: "OFFLINE" })).toBeTruthy();
+    // Back online: Try again brings the counts.
+    summaries.mockResolvedValue(summary());
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await advance();
+    expect(screen.getByLabelText("100 of 240 checked in. 140 to come. Capacity 300.")).toBeTruthy();
+  });
+
+  it("holds scans with Getting the door ready… until the event's offline log is open", async () => {
+    const t = testStore();
+    const opening = deferred<void>();
+    const slow: DoorStore = { ...t.store, entries: (account, eventId) => opening.promise.then(() => t.store.entries(account, eventId)) };
+    scans.mockResolvedValue(admitted);
+    await renderDoor(slow);
+    expect(screen.getAllByText("Getting the door ready…").length).toBeGreaterThan(0);
+    expect(mockCameraProps?.onBarcodeScanned).toBeUndefined();
+    expect(screen.getByRole("button", { name: "Getting the door ready…" }).props.accessibilityState).toMatchObject({ disabled: true });
+    opening.resolve();
+    await advance();
+    expect(screen.queryByText("Getting the door ready…")).toBeNull();
+    expect(mockCameraProps?.onBarcodeScanned).toBeDefined();
+  });
+
+  it("a store that can't be opened doesn't hold the door, but says copies can't be refused", async () => {
+    const t = testStore();
+    const broken: DoorStore = { ...t.store, open: () => Promise.reject(new Error("locked")) };
+    scans.mockResolvedValue(admitted);
+    await renderDoor(broken);
+    expect(screen.getByText("Copies of earlier offline let-ins can’t be refused on this phone: its storage couldn’t be opened.")).toBeTruthy();
+    await typeAndCheck("7KQM-2HXD");
+    expect(screen.getByRole("header", { name: "LET IN" })).toBeTruthy();
+  });
+
+  it("no camera decodes while the undo sheet is open", async () => {
+    await renderDoor(testStore().store);
+    expect(mockCameraProps?.onBarcodeScanned).toBeDefined();
+    await fireEvent.press(screen.getByRole("button", { name: /^Undo check-in, General admission/ }));
+    await advance();
+    expect(screen.getByRole("header", { name: "Undo this check-in?" })).toBeTruthy();
+    expect(mockCameraProps?.onBarcodeScanned).toBeUndefined();
+  });
+
+  it("a live scan's 429 pauses the sync for its Retry-After, kept on the phone", async () => {
+    const t = testStore();
+    scans.mockRejectedValue(new ApiError(429, "x", undefined, undefined, 120_000));
+    await renderDoor(t.store);
+    await typeAndCheck("7KQM-2HXD");
+    expect(await t.store.getSetting("rate-limit-until")).toBe(String(NOW.getTime() + 120_000));
+  });
+
+  it("with VoiceOver on, a result stays until it's dismissed", async () => {
+    mockScreenReader = true;
+    jest.spyOn(AccessibilityInfo, "isScreenReaderEnabled").mockResolvedValue(true);
+    scans.mockResolvedValue(admitted);
+    await renderDoor(testStore().store);
+    await typeAndCheck("7KQM-2HXD");
+    await advance(10_000);
+    expect(screen.getByRole("header", { name: "LET IN" })).toBeTruthy();
+  });
+
+  it("checks reachability with Sheltüh, never Google", async () => {
+    const NetInfo = jest.requireMock<{ default: { configure: jest.Mock } }>("@react-native-community/netinfo").default;
+    await renderDoor(testStore().store);
+    expect(NetInfo.configure).toHaveBeenCalledWith(expect.objectContaining({ reachabilityUrl: "https://sheltuh.example/", reachabilityMethod: "HEAD" }));
   });
 
   it("refreshes the counts every 15 seconds", async () => {
@@ -197,7 +280,7 @@ describe("the event's door", () => {
   it("the Offline door is off by default: offline is plain Not verified", async () => {
     scans.mockRejectedValue(new ApiError(0, "x"));
     await renderDoor(testStore().store);
-    expect(screen.getByRole("switch", { name: "Offline door" }).props.value).toBe(false);
+    expect(screen.getByRole("switch", { name: "Offline door" }).props.accessibilityState).toMatchObject({ checked: false });
     await typeAndCheck("7KQM-2HXD");
     expect(screen.getByRole("header", { name: "NOT VERIFIED" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Let in, check later" })).toBeNull();
@@ -207,7 +290,7 @@ describe("the event's door", () => {
     const t = testStore();
     scans.mockRejectedValue(new ApiError(0, "x"));
     await renderDoor(t.store);
-    await fireEvent(screen.getByRole("switch", { name: "Offline door" }), "valueChange", true);
+    await fireEvent.press(screen.getByRole("switch", { name: "Offline door" }));
     await advance();
     expect(await t.store.getSetting("offline-door")).toBe("on");
 
@@ -231,7 +314,7 @@ describe("the event's door", () => {
     const sent = scans.mock.calls.length;
     await camera("SH1:7KQM-2HXD");
     await advance();
-    expect(screen.getByText("Scanned on this device")).toBeTruthy();
+    expect(screen.getByText("Scanned on this phone")).toBeTruthy();
     expect(scans.mock.calls.length).toBe(sent);
 
     // Back online: the sync replays it with the same request id.
@@ -240,13 +323,14 @@ describe("the event's door", () => {
     expect(scans.mock.calls[scans.mock.calls.length - 1][0]).toEqual({ code: "7KQM-2HXD", requestId: "00000000-0000-4000-8000-000000000001" });
     expect(screen.queryByText(/waiting to sync/)).toBeNull();
     expect(await t.store.pendingCount("acct-1")).toBe(0);
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("All offline let-ins synced.", { queue: true });
   });
 
   it("a let-in Sheltüh refuses at sync needs review", async () => {
     const t = testStore();
     scans.mockRejectedValue(new ApiError(0, "x"));
     await renderDoor(t.store);
-    await fireEvent(screen.getByRole("switch", { name: "Offline door" }), "valueChange", true);
+    await fireEvent.press(screen.getByRole("switch", { name: "Offline door" }));
     await advance();
     await typeAndCheck("7KQM-2HXD");
     scans.mockResolvedValue({ outcome: "already_checked_in", ticket: admitted.ticket, checkedInAt: "2026-10-17T09:30:00.000Z" });
@@ -281,7 +365,7 @@ describe("signing out from the picker", () => {
     await advance();
     expect(alert).toHaveBeenCalledWith(
       "1 offline let-in hasn’t synced",
-      "Signing out deletes them from this phone, and Sheltüh never checks them. Stay signed in with a connection until they sync.",
+      "Signing out deletes it from this phone, and Sheltüh never checks it. Stay signed in with a connection until it syncs.",
       expect.any(Array),
     );
     expect(buttons.map((b) => b.text)).toEqual(["Cancel", "Sign out and delete"]);

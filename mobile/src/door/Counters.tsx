@@ -1,9 +1,14 @@
 import { useEffect, useRef } from "react";
-import { AccessibilityInfo, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { checkedInPercent, DOOR_TIMING, eventZone, formatEventTime, type CheckInSummary } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
+import { announceQueued } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
+import { TextLink } from "~/ui/TextLink";
+
+/** A changed count isn't said this soon after a result (the result's own announcement comes first). */
+export const COUNT_QUIET_AFTER_RESULT_MS = 4000;
 
 const count = (n: number) => n.toLocaleString("en-AU");
 
@@ -17,7 +22,10 @@ export function Counters({
   updatedAt,
   refreshFailed,
   unsynced,
+  lastResultAt = -Infinity,
 }: {
+  /** When the latest result appeared (epoch ms): the count isn't said within 4 s of it. */
+  lastResultAt?: number;
   summary: CheckInSummary;
   updatedAt: string | null;
   refreshFailed: boolean;
@@ -33,12 +41,12 @@ export function Counters({
     const before = previous.current;
     previous.current = checkedIn;
     if (before === undefined || before === checkedIn) return;
-    const timer = setTimeout(
-      () => AccessibilityInfo.announceForAccessibility(`${count(checkedIn)} of ${count(ticketsSold)} checked in.`),
-      DOOR_TIMING.countAnnounceDebounceMs,
-    );
+    const timer = setTimeout(() => {
+      if (Date.now() - lastResultAt < COUNT_QUIET_AFTER_RESULT_MS) return;
+      announceQueued(`${count(checkedIn)} of ${count(ticketsSold)} checked in.`);
+    }, DOOR_TIMING.countAnnounceDebounceMs);
     return () => clearTimeout(timer);
-  }, [checkedIn, ticketsSold]);
+  }, [checkedIn, ticketsSold, lastResultAt]);
 
   return (
     <View style={styles.box}>
@@ -86,3 +94,23 @@ const styles = StyleSheet.create({
   track: { height: 4, width: "100%" },
   fill: { height: 4 },
 });
+
+/**
+ * No counts yet: Sheltüh couldn't be reached when the door opened. The door still works (typing, the camera, the
+ * Offline door); the counts come when it answers (back online, or Try again).
+ */
+export function CountsUnavailable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <View style={styles.box}>
+      <View accessible accessibilityLabel="Counts unavailable: Sheltüh can’t be reached." style={styles.row}>
+        <AppText variant="numeral" tone="muted">
+          —
+        </AppText>
+        <View style={styles.labels}>
+          <AppText variant="bodyS">Counts unavailable: Sheltüh can’t be reached</AppText>
+        </View>
+      </View>
+      <TextLink label="Try again" role="button" onPress={onRetry} />
+    </View>
+  );
+}

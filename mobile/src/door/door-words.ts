@@ -6,7 +6,6 @@ import {
   formatCheckedInAt,
   formatEventTime,
   formatSeatLine,
-  ownScanNote,
   resultAnnouncement,
   UNVERIFIED_DETAIL,
   type CheckInTicket,
@@ -15,6 +14,18 @@ import {
 import { toneOf, type AppDoorResult, type Sighting } from "./door-result";
 
 export const HEADLINE: Record<DoorTone, string> = { admit: "Let in", refuse: "Don’t let in", hold: "Not verified" };
+
+/**
+ * A 401 on the phone: A1's session check, never a sign-out (the web's words say "Sign in again"). If the session
+ * is still good, the same scan is sent again.
+ */
+export const SIGNED_OUT_DETAIL = "Sheltüh didn’t accept this sign-in. Nothing was marked. Check again: if it’s still good, the scan is sent again.";
+export const SIGNED_OUT_SPOKEN = "Not verified. Don’t let in yet. Sheltüh didn’t accept this sign-in. Check again.";
+
+/** "Checked in on this phone 4 sec ago." (the web's ownScanNote, in the app's word for it). */
+export function ownScanNote(agoMs: number): string {
+  return `Checked in on this phone ${Math.max(1, Math.round(agoMs / 1000))} sec ago.`;
+}
 
 /** For a server answer this build doesn't recognise (fail closed). */
 export const UNKNOWN_OUTCOME_DETAIL = "Sheltüh sent an answer this app doesn’t recognise. Update the app, then check the code again.";
@@ -68,7 +79,11 @@ export function panelCopy(result: AppDoorResult, now: Date, timeZone: string): P
         lines: [{ text: "This QR code isn’t a Sheltüh ticket. Ask for the ticket email or the Sheltüh confirmation page." }],
       };
     case "unverified":
-      return { headline, reason: "Don’t let in yet", lines: [{ text: UNVERIFIED_DETAIL[result.reason] }] };
+      return {
+        headline,
+        reason: "Don’t let in yet",
+        lines: [{ text: result.reason === "signed-out" ? SIGNED_OUT_DETAIL : UNVERIFIED_DETAIL[result.reason] }],
+      };
     case "offline":
       return {
         headline: "Offline",
@@ -86,7 +101,7 @@ export function panelCopy(result: AppDoorResult, now: Date, timeZone: string): P
     case "seen-here":
       return {
         headline,
-        reason: "Scanned on this device",
+        reason: "Scanned on this phone",
         lines: [{ text: sightingLine(result.sighting, timeZone) }, { text: `Code ends ${result.scan.code.slice(-4)}.` }],
       };
     case "queued":
@@ -158,6 +173,8 @@ export function announcementFor(result: AppDoorResult, timeZone: string): string
       return `Don’t let in. ${sightingLine(result.sighting, timeZone)}`;
     case "queued":
       return "Let in offline. Sheltüh checks it when this phone is back online.";
+    case "unverified":
+      return result.reason === "signed-out" ? SIGNED_OUT_SPOKEN : resultAnnouncement(result, timeZone);
     case "server":
       if (toneOf(result) === "hold") return "Not verified. Don’t let in yet. Update the app, then check the code again.";
       return resultAnnouncement(result, timeZone);

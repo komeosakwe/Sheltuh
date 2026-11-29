@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { AccessibilityInfo, StyleSheet, View, type TextInputInstance } from "react-native";
 import { normaliseTypedCode } from "~/shared";
 import { space } from "~/theme/tokens";
@@ -14,13 +14,26 @@ export const NOT_A_CODE = "That’s not a ticket code. Codes have 8 letters and 
  * server answer and keeps the code otherwise, so checking it again retries the same scan. No placeholder: the
  * hint shows the format, and a code-shaped placeholder can pass for a code already typed.
  */
-export function ManualEntry({ busy, onSubmit }: { busy: boolean; onSubmit: (code: string) => Promise<ManualOutcome> }) {
+export function ManualEntry({
+  busy,
+  notReady = false,
+  onSubmit,
+  inputRef,
+}: {
+  busy: boolean;
+  /** The door isn't ready yet (its offline guard is loading): nothing is checked until it is. */
+  notReady?: boolean;
+  onSubmit: (code: string) => Promise<ManualOutcome>;
+  /** The field, for VoiceOver focus to come back to after a result. */
+  inputRef?: RefObject<TextInputInstance | null>;
+}) {
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const input = useRef<TextInputInstance>(null);
+  const own = useRef<TextInputInstance>(null);
+  const input = inputRef ?? own;
 
   async function submit() {
-    if (busy) return;
+    if (busy || notReady) return;
     const code = normaliseTypedCode(value);
     if (!code) {
       setError(NOT_A_CODE);
@@ -57,7 +70,14 @@ export function ManualEntry({ busy, onSubmit }: { busy: boolean; onSubmit: (code
           onSubmitEditing={() => void submit()}
         />
       </View>
-      <Button label="Check" busyLabel="Checking…" busy={busy} variant="solid" onPress={() => void submit()} />
+      <Button
+        label={notReady ? "Getting the door ready…" : "Check"}
+        busyLabel="Checking…"
+        busy={busy}
+        disabled={notReady}
+        variant="solid"
+        onPress={() => void submit()}
+      />
     </View>
   );
 }

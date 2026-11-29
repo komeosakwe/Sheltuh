@@ -32,8 +32,10 @@ export function undoTargetOf(result: AppDoorResult): UndoTarget | null {
 
 interface Props {
   result: AppDoorResult;
-  /** A retry, or the offline let-in being saved: its button is busy and the panel stays. */
-  busy: boolean;
+  /** A retry's request is out: Retry says "Retrying…", the rest wait, and the panel stays. */
+  retrying: boolean;
+  /** The offline let-in is being saved: every button waits (no label changes). */
+  saving: boolean;
   timeZone: string;
   onRetry: () => void;
   onDismiss: () => void;
@@ -67,7 +69,7 @@ function Line({ line, color }: { line: PanelLine; color: string }) {
  * treatment, so colour is never the only signal. It appears and goes without animation, and the scan rules keep
  * it from changing more than once a second (WCAG 2.3.1). VoiceOver hears it from the announcement, not here.
  */
-export function ResultPanel({ result, busy, timeZone, onRetry, onDismiss, onSignIn, onBack, onLetInOffline, onUndo, onPauseChange }: Props) {
+export function ResultPanel({ result, retrying, saving, timeZone, onRetry, onDismiss, onSignIn, onBack, onLetInOffline, onUndo, onPauseChange }: Props) {
   const tone = toneOf(result);
   const palette = PANEL_PALETTE[tone];
   const copy = panelCopy(result, new Date(), timeZone);
@@ -81,7 +83,9 @@ export function ResultPanel({ result, busy, timeZone, onRetry, onDismiss, onSign
     if (result.reason === "no-access") actions.push({ label: "Back to your events", variant: "solid", onPress: onBack });
     actions.push({ label: "Scan another", variant: "outline", onPress: onDismiss });
   } else if (result.kind === "offline") {
-    if (result.problem !== "full") actions.push({ label: "Let in, check later", busyLabel: "Saving…", variant: "solid", onPress: onLetInOffline });
+    // Retry first: the signal may be back. Letting them in unchecked is the outline choice.
+    actions.push({ label: "Retry", busyLabel: "Retrying…", variant: "solid", onPress: onRetry });
+    if (result.problem !== "full") actions.push({ label: "Let in, check later", variant: "outline", onPress: onLetInOffline });
     actions.push({ label: "Don’t let in", variant: "outline", onPress: onDismiss });
   } else if (result.kind === "queued") {
     // Returns by itself, as Let in does.
@@ -107,7 +111,8 @@ export function ResultPanel({ result, busy, timeZone, onRetry, onDismiss, onSign
         <View style={styles.body}>
           <View style={styles.headRow}>
             <DoorIcon name={ICON[tone]} size={48} color={ink} />
-            <Text accessibilityRole="header" style={[styles.headline, { color: ink }]}>
+            {/* Capped at 1.5× so "DON'T LET IN" still fits beside its icon at the largest text sizes. */}
+            <Text accessibilityRole="header" maxFontSizeMultiplier={1.5} style={[styles.headline, { color: ink }]}>
               {copy.headline.toUpperCase()}
             </Text>
           </View>
@@ -122,8 +127,8 @@ export function ResultPanel({ result, busy, timeZone, onRetry, onDismiss, onSign
                   key={action.label}
                   label={action.label}
                   busyLabel={action.busyLabel}
-                  busy={busy && action.busyLabel !== undefined}
-                  disabled={busy && action.busyLabel === undefined}
+                  busy={retrying && action.busyLabel !== undefined}
+                  disabled={saving || (retrying && action.busyLabel === undefined)}
                   variant={action.variant}
                   onPress={action.onPress}
                 />

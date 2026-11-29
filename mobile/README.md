@@ -35,11 +35,11 @@ Sign in with an approved organiser's account (or an admin's, for Sheltüh-run ev
    a free ticket for it with an email you can read. The ticket email has the QR code.
 2. In the app, open the event under "Door check-in" and allow the camera.
 3. Scan the QR (on another screen, or printed): **Let in**, a buzz, and the count goes up. Scan it again after 3
-   seconds: **Don't let in, Already checked in**, "Checked in on this device … sec ago", with Undo check-in.
+   seconds: **Don't let in, Already checked in**, "Checked in on this phone … sec ago", with Undo check-in.
 4. Undo it (a reason of 3 or more characters), then scan again: Let in.
 5. Offline door: turn on "Offline door", then Airplane Mode. Scan a ticket: amber **Offline, Can't verify**.
    "Let in, check later" queues it ("1 let in offline, waiting to sync"); scanning it again is refused ("Scanned
-   on this device"). Turn Airplane Mode off: it syncs within a few seconds (or straight away on coming back to
+   on this phone"). Turn Airplane Mode off: it syncs within a few seconds (or straight away on coming back to
    the app). A ticket that was already checked in shows under "Needs review".
 6. Sign out from the picker with a let-in still waiting: the warning says how many would be deleted.
 

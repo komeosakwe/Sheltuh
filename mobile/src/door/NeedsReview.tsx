@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { formatDayTime, formatEventTime, type CheckInOutcome } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
+import { announceQueued } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { DoorIcon } from "./DoorIcon";
@@ -101,7 +102,10 @@ export function NeedsReview({
                   accessibilityLabel={`Mark reviewed, code ends ${entry.payload.last4}`}
                   onPress={() =>
                     void onReviewed(entry.id).then(
-                      () => setProblem(null),
+                      () => {
+                        setProblem(null);
+                        announceQueued(`Marked reviewed. Code ends ${entry.payload.last4}.`);
+                      },
                       () => setProblem("Couldn’t save that on this phone. Try again."),
                     )
                   }

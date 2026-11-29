@@ -56,8 +56,12 @@ interface Props {
  */
 export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
   const palette = usePalette();
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const active = useAppActive();
+  // Back from Settings (or anywhere): the permission may have changed there.
+  useEffect(() => {
+    if (active) void getPermission().catch(() => undefined);
+  }, [active, getPermission]);
   const [torch, setTorch] = useState(false);
   const [mountError, setMountError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -140,7 +144,12 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
             style={[styles.reticle, { left: reticle.x, top: reticle.y, width: reticle.width, height: reticle.height, borderColor: palette.foreground }]}
           />
         ) : null}
-        <View style={styles.controls}>
+        {/* Under a result the controls are covered: VoiceOver mustn't find them there. */}
+        <View
+          style={styles.controls}
+          accessibilityElementsHidden={Boolean(overlay)}
+          importantForAccessibility={overlay ? "no-hide-descendants" : "auto"}
+        >
           <Pressable
             accessibilityRole="switch"
             accessibilityLabel="Torch"
@@ -165,7 +174,7 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
 
   return (
     <View
-      accessibilityLabel="Scanner"
+      testID="scanner-slot"
       style={[styles.slot, { minHeight, backgroundColor: palette.surface }]}
       onLayout={(event) => setSlot(event.nativeEvent.layout)}
     >

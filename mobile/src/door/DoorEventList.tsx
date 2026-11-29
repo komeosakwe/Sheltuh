@@ -7,10 +7,18 @@ import { doorWhen, doorWhere, type DoorEvent, type DoorGroup } from "./picker";
 interface Props {
   groups: DoorGroup[];
   onOpen: (event: DoorEvent) => void;
+  /** This phone's offline let-ins that need review, per event: a badge on the row. */
+  reviews?: Record<string, number>;
+}
+
+/** "2 need review", or null. */
+export function reviewBadge(count: number | undefined): string | null {
+  if (!count) return null;
+  return count === 1 ? "1 needs review" : `${count.toLocaleString("en-AU")} need review`;
 }
 
 /** The picker's groups (On now, Today, Later), each a heading over its events. */
-export function DoorEventList({ groups, onOpen }: Props) {
+export function DoorEventList({ groups, onOpen, reviews }: Props) {
   return (
     <View style={styles.groups}>
       {groups.map((group) => (
@@ -19,7 +27,7 @@ export function DoorEventList({ groups, onOpen }: Props) {
             {group.title}
           </AppText>
           {group.data.map((event) => (
-            <DoorEventRow key={event.eventId} event={event} onOpen={onOpen} />
+            <DoorEventRow key={event.eventId} event={event} onOpen={onOpen} badge={reviewBadge(reviews?.[event.eventId])} />
           ))}
         </View>
       ))}
@@ -27,7 +35,7 @@ export function DoorEventList({ groups, onOpen }: Props) {
   );
 }
 
-function DoorEventRow({ event, onOpen }: { event: DoorEvent; onOpen: (event: DoorEvent) => void }) {
+function DoorEventRow({ event, onOpen, badge }: { event: DoorEvent; onOpen: (event: DoorEvent) => void; badge: string | null }) {
   const palette = usePalette();
   const when = doorWhen(event);
   const where = doorWhere(event);
@@ -35,7 +43,7 @@ function DoorEventRow({ event, onOpen }: { event: DoorEvent; onOpen: (event: Doo
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={[event.title, when, where, runBy].filter(Boolean).join(". ")}
+      accessibilityLabel={[event.title, when, where, runBy, badge ? `Offline let-ins: ${badge}` : null].filter(Boolean).join(". ")}
       accessibilityHint="Opens door check-in"
       onPress={() => onOpen(event)}
       style={({ pressed }) => [
@@ -55,6 +63,13 @@ function DoorEventRow({ event, onOpen }: { event: DoorEvent; onOpen: (event: Doo
       {runBy ? (
         <View style={[styles.tag, { borderColor: palette.foreground }]}>
           <AppText variant="label">{runBy}</AppText>
+        </View>
+      ) : null}
+      {badge ? (
+        <View style={[styles.tag, { borderColor: palette.danger }]}>
+          <AppText variant="label" tone="danger">
+            {badge}
+          </AppText>
         </View>
       ) : null}
     </Pressable>

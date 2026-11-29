@@ -1,7 +1,8 @@
-import { StyleSheet, View } from "react-native";
+import type { RefObject } from "react";
+import { StyleSheet, Text, View, type TextInstance } from "react-native";
 import { eventZone, formatEventTime, formatMessageTime, formatSeatLine, recentRow, speakSeatLine, type CheckInLogEntry } from "~/shared";
 import { usePalette } from "~/theme/palette";
-import { doorTones, space } from "~/theme/tokens";
+import { doorTones, space, type } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { DoorIcon } from "./DoorIcon";
@@ -30,7 +31,10 @@ export function RecentScans({
   onRefresh,
   onUndo,
   timeZone,
+  headerRef,
 }: {
+  /** The heading, for VoiceOver focus after an undo. */
+  headerRef?: RefObject<TextInstance | null>;
   entries: CheckInLogEntry[];
   refreshing: boolean;
   refreshFailed: boolean;
@@ -44,9 +48,10 @@ export function RecentScans({
   return (
     <View style={[styles.section, { borderTopColor: palette.foreground }]}>
       <View style={styles.head}>
-        <AppText variant="heading" accessibilityRole="header" style={styles.title}>
+        {/* Plain Text (it takes a ref), in the heading style. */}
+        <Text ref={headerRef} accessibilityRole="header" style={[type.heading, styles.title, { color: palette.foreground }]}>
           Recent scans
-        </AppText>
+        </Text>
         <Button label="Refresh" busyLabel="Refreshing…" busy={refreshing} variant="outline" onPress={onRefresh} />
       </View>
       {refreshFailed ? (
