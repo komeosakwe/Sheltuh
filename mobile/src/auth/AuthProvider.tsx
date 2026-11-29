@@ -291,12 +291,25 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const endRecovery = useCallback(async () => {
     if (!recovery.current) return;
     recovery.current = null;
-    // The web ends a reset's session everywhere (its default sign-out); a stale copy here is wiped either way, so
-    // this last wipe is what says whether the phone is clear.
-    await endSession("global", ++generation.current);
-    const cleanupFailed = !(await wipeStorage());
-    resetting.current = false;
-    setState(cleanupFailed ? { status: "signed-out", cleanupFailed } : { status: "signed-out" });
+    const mine = ++generation.current;
+    // One cleanup, the sign-out and the wipe together, that a sign-in waits for (the screen ends a reset on leaving
+    // without waiting). Once a sign-in has superseded it, it neither wipes nor shows signed out.
+    const ending = (async () => {
+      try {
+        // The web ends a reset's session everywhere (its default sign-out); a stale copy here is wiped either way,
+        // so this last wipe is what says whether the phone is clear.
+        await endSession("global", mine);
+        if (generation.current !== mine) return;
+        const cleanupFailed = !(await wipeStorage());
+        if (generation.current !== mine) return;
+        setState(cleanupFailed ? { status: "signed-out", cleanupFailed } : { status: "signed-out" });
+      } finally {
+        resetting.current = false;
+      }
+    })();
+    // Only for waiting on: a failure still reaches this call's caller below.
+    cleanup.current = Promise.all([cleanup.current, ending.catch(() => undefined)]);
+    await ending;
   }, [endSession, wipeStorage]);
 
   const confirmPasswordReset = useCallback(
