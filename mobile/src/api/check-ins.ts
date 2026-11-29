@@ -1,5 +1,6 @@
 import type { CheckInInput, CheckInResult, CheckInSummary, UndoCheckInInput, UndoCheckInResult } from "~/shared";
-import type { ApiClient } from "./client";
+import { ApiError, type ApiClient } from "./client";
+import { isUuid } from "./ids";
 
 /**
  * Door check-in (docs/architecture.md, "Check-in"): the approved organiser who owns the event, or an admin for
@@ -8,9 +9,13 @@ import type { ApiClient } from "./client";
  */
 export type { CheckInInput, CheckInResult, UndoCheckInInput, UndoCheckInResult };
 
-export const checkInsPath = (eventId: string) => `/organisers/me/events/${encodeURIComponent(eventId)}/check-ins`;
+/** The event's check-ins path; an event id that isn't a uuid is a 404 without a request (as the API answers it). */
+export function checkInsPath(eventId: string): string {
+  if (!isUuid(eventId)) throw new ApiError(404, "Event not found.");
+  return `/organisers/me/events/${eventId}/check-ins`;
+}
 
 /** Live counters and the newest 20 log entries. */
-export function getCheckInSummary(api: ApiClient, eventId: string, signal?: AbortSignal): Promise<CheckInSummary> {
+export async function getCheckInSummary(api: ApiClient, eventId: string, signal?: AbortSignal): Promise<CheckInSummary> {
   return api.request<CheckInSummary>(checkInsPath(eventId), { signal });
 }

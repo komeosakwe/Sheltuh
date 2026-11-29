@@ -6,8 +6,20 @@
  * is a 401, and a 429's (or 503's) Retry-After is parsed onto the error.
  */
 
-/** A currently valid access token, read right before each request. Rejects when signed out. */
+/**
+ * A currently valid access token, read right before each request. Rejects with SignedOutError when there's no
+ * session, or with an ApiError (status 0) when it couldn't be refreshed for now (no connection): the session
+ * may well still be good, so that's never read as signed out.
+ */
 export type GetToken = () => Promise<string>;
+
+/** No session (and no retryable failure behind that): the person has to sign in again. */
+export class SignedOutError extends Error {
+  constructor() {
+    super("You’ve been signed out. Sign in again.");
+    this.name = "SignedOutError";
+  }
+}
 
 export class ApiError extends Error {
   constructor(
@@ -36,6 +48,8 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 export const TIMED_OUT_MESSAGE = "Sheltüh took too long to answer. Try again.";
 export const OFFLINE_MESSAGE = "Couldn’t reach Sheltüh. Check your connection, then try again.";
 export const SIGNED_OUT_MESSAGE = "You’ve been signed out. Sign in again.";
+/** A success whose body is missing or isn't JSON: a Wi-Fi sign-in page in the way, or a cut-off answer. */
+export const INCOMPLETE_MESSAGE = "Sheltüh’s answer didn’t come through in full. Check your connection, then try again.";
 
 /**
  * A Retry-After header in milliseconds from `now`: delta-seconds ("300") or an HTTP date. Null when absent or
@@ -130,8 +144,13 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
         let token: string;
         try {
           token = await Promise.race([getToken(), stopped]);
-        } catch {
-          throw stopReason() ?? new ApiError(401, SIGNED_OUT_MESSAGE);
+        } catch (error) {
+          const stop = stopReason();
+          if (stop) throw stop;
+          if (error instanceof SignedOutError) throw new ApiError(401, SIGNED_OUT_MESSAGE);
+          if (error instanceof ApiError) throw error;
+          // Anything else (a refresh that threw): no answer for now, not signed out.
+          throw new ApiError(0, OFFLINE_MESSAGE);
         }
         headers.authorization = `Bearer ${token}`;
       }
@@ -152,8 +171,9 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
       }
 
       const contentType = res.headers.get("content-type") ?? "";
+      // undefined: no JSON body (not JSON, unreadable, or cut off).
       const data: unknown = contentType.includes("application/json")
-        ? await Promise.race([res.json(), stopped]).catch(() => undefined)
+        ? await Promise.race([res.json() as Promise<unknown>, stopped]).catch(() => undefined)
         : undefined;
       // Stopped while the body was being read: never hand back a missing body as a result.
       const interrupted = stopReason();
@@ -165,6 +185,8 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
         const retryAfterMs = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("retry-after"), now()) : null;
         throw new ApiError(res.status, message, fieldErrorsOf(body), body, retryAfterMs);
       }
+      // Every route answers JSON: a success without it didn't really reach Sheltüh (or didn't arrive whole).
+      if (data === undefined || data === null) throw new ApiError(0, INCOMPLETE_MESSAGE);
       return data as T;
     } finally {
       clearTimeout(timer);

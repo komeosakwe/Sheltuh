@@ -1,10 +1,12 @@
 import {
   ApiError,
   createApiClient,
+  INCOMPLETE_MESSAGE,
   OFFLINE_MESSAGE,
   parseRetryAfter,
   REQUEST_TIMEOUT_MS,
   RequestAbortedError,
+  SignedOutError,
   SIGNED_OUT_MESSAGE,
   TIMED_OUT_MESSAGE,
 } from "~/api/client";
@@ -63,11 +65,46 @@ describe("the API client", () => {
     expect(getToken).not.toHaveBeenCalled();
   });
 
-  it("is a 401 without calling the API when there's no token", async () => {
+  it("is a 401 without calling the API only when there's no session", async () => {
     const { fetch } = fakeFetch(async () => json(200, {}));
-    const api = createApiClient({ origin: ORIGIN, getToken: () => Promise.reject(new Error("no session")), fetch });
+    const api = createApiClient({ origin: ORIGIN, getToken: () => Promise.reject(new SignedOutError()), fetch });
     await expect(api.request("/x")).rejects.toMatchObject({ name: "ApiError", status: 401, message: SIGNED_OUT_MESSAGE });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("is status 0, never signed out, when the token couldn't be refreshed", async () => {
+    const { fetch } = fakeFetch(async () => json(200, {}));
+    const offline = createApiClient({ origin: ORIGIN, getToken: () => Promise.reject(new ApiError(0, OFFLINE_MESSAGE)), fetch });
+    await expect(offline.request("/x")).rejects.toMatchObject({ status: 0, message: OFFLINE_MESSAGE });
+    const threw = createApiClient({ origin: ORIGIN, getToken: () => Promise.reject(new Error("storage exploded")), fetch });
+    await expect(threw.request("/x")).rejects.toMatchObject({ status: 0, message: OFFLINE_MESSAGE });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no body", () => new Response(null, { status: 200 })],
+    ["HTML (a Wi-Fi sign-in page)", () => new Response("<html>Log in to Free WiFi</html>", { status: 200, headers: { "content-type": "text/html" } })],
+    ["cut-off JSON", () => new Response('{"items": [', { status: 200, headers: { "content-type": "application/json" } })],
+    ["JSON null", () => json(200, null)],
+  ])("is status 0 for a success with %s", async (_label, answer) => {
+    const { fetch } = fakeFetch(async () => answer());
+    await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch }).request("/x")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 0,
+      message: INCOMPLETE_MESSAGE,
+    });
+  });
+
+  it("throws the cancel, not the missing body, when the caller aborted while it was read", async () => {
+    const controller = new AbortController();
+    const { fetch } = fakeFetch(async () => {
+      controller.abort();
+      return new Response(null, { status: 200 });
+    });
+    const error = await createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch })
+      .request("/x", { signal: controller.signal })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RequestAbortedError);
   });
 
   it("throws the web's ApiError for an HTTP error: status, the body's error, its field errors and the body", async () => {
