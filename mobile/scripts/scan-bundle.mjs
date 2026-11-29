@@ -10,7 +10,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const PATTERNS = [
-  { name: "Supabase secret key", pattern: /sb_secret_[A-Za-z0-9]/ },
+  // Supabase's secret keys are base64url after the prefix, so the first character can be "-" or "_" too.
+  { name: "Supabase secret key", pattern: /sb_secret_[A-Za-z0-9_-]/ },
   { name: "Stripe secret key", pattern: /sk_(live|test)_[A-Za-z0-9]/ },
   { name: "Stripe restricted key", pattern: /rk_(live|test)_[A-Za-z0-9]/ },
   { name: "Stripe webhook secret", pattern: /whsec_[A-Za-z0-9]/ },

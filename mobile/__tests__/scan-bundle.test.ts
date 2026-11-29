@@ -30,8 +30,16 @@ describe("the bundle scan", () => {
     expect(scan(clean)).toMatchObject({ status: 0 });
   });
 
+  it("passes supabase-js's own bare prefix, however it's quoted", () => {
+    const prefix = join("sb_", "secret_");
+    expect(scan(`var a=h("${prefix}"),b='${prefix}',c=\`${prefix}\`;`)).toMatchObject({ status: 0 });
+  });
+
   it.each([
     ["Supabase secret key", join("sb_", "secret_", "Abc123def")],
+    // base64url: a key can start with "-" or "_" after the prefix.
+    ["Supabase secret key", join("sb_", "secret_", "-Abc123def")],
+    ["Supabase secret key", join("sb_", "secret_", "_Abc123def")],
     ["Stripe secret key", join("sk_", "live_", "Abc123")],
     ["Stripe restricted key", join("rk_", "test_", "Abc123")],
     ["Stripe webhook secret", join("wh", "sec_", "Abc123")],
