@@ -2,7 +2,7 @@ import { AuthApiError, AuthRetryableFetchError, type Session, type SupabaseClien
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { useEffect } from "react";
 import { AppState, Text, type AppStateStatus } from "react-native";
-import { AuthProvider, CleanupFailedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
+import { AuthProvider, CleanupFailedError, ResetEndedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
 import { createAuthClient } from "~/auth/supabase";
 
@@ -412,6 +412,61 @@ describe("AuthProvider", () => {
       });
       expect(fake.wipe).toHaveBeenCalled();
       expect(fake.stored.has(SESSION_KEY)).toBe(false);
+    });
+
+    it("ends a reset whose screen closed while the code was being checked", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      let finishVerify: () => void = () => undefined;
+      fake.auth.verifyOtp.mockImplementationOnce(
+        () =>
+          new Promise<Result>((resolve) => {
+            finishVerify = () => {
+              fake.stored.set(SESSION_KEY, "the reset code's session");
+              fake.emit("SIGNED_IN", session());
+              resolve({ data: {}, error: null });
+            };
+          }),
+      );
+      fake.auth.updateUser.mockImplementation(async () => ({ data: {}, error: new AuthApiError("Password is too weak", 422, "weak_password") }));
+      let confirming: Promise<void> = Promise.resolve();
+      await act(async () => {
+        confirming = auth.confirmPasswordReset("door@example.com", "123456", "weak");
+      });
+      // The screen closes (its unmount ends the reset) before Supabase has checked the code.
+      await act(() => auth.endPasswordReset());
+      await act(async () => {
+        finishVerify();
+        await expect(confirming).rejects.toBeInstanceOf(ResetEndedError);
+      });
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(fake.stored.has(SESSION_KEY)).toBe(false);
+      expect(seen).not.toContain("signed-in");
+      // The reset flag is cleared: a later sign-in shows.
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
+    it("ends a reset whose screen closed while a refused password was out", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      let refuse: () => void = () => undefined;
+      fake.auth.updateUser.mockImplementationOnce(
+        () => new Promise<Result>((resolve) => (refuse = () => resolve({ data: {}, error: new AuthApiError("Same", 422, "same_password") }))),
+      );
+      let confirming: Promise<void> = Promise.resolve();
+      await act(async () => {
+        confirming = auth.confirmPasswordReset("door@example.com", "123456", "Same1234");
+      });
+      await act(() => auth.endPasswordReset());
+      await act(async () => {
+        refuse();
+        await expect(confirming).rejects.toThrow("Same");
+      });
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(fake.stored.has(SESSION_KEY)).toBe(false);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
     it("keeps a new code's session hidden while an earlier reset's cleanup is still running", async () => {

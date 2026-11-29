@@ -50,6 +50,14 @@ export interface SignOutOptions {
   alsoWipe?: () => Promise<void>;
 }
 
+/** The reset screen closed while the reset was still out: its session has been ended, the password not set. */
+export class ResetEndedError extends Error {
+  constructor() {
+    super("The password reset was closed before it finished.");
+    this.name = "ResetEndedError";
+  }
+}
+
 /** What re-checking the session after the API's 401 found. */
 export type SessionCheck = "signed-in" | "signed-out" | "offline";
 
@@ -138,6 +146,9 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   // While a reset code's session exists it isn't a sign-in: the reset screen stays put.
   const resetting = useRef(false);
   const recovery = useRef<{ email: string } | null>(null);
+  // The reset in flight (a token per confirmPasswordReset call); null once the screen has left it. A reset whose
+  // screen left while Supabase was still answering ends its own session when the answer comes.
+  const resetOwner = useRef<object | null>(null);
   // Bumped by every sign-in and sign-out: a slower sign-out that finishes after a newer sign-in began must not
   // wipe that sign-in's session or show it as signed out.
   const generation = useRef(0);
@@ -335,6 +346,9 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const confirmPasswordReset = useCallback(
     async (email: string, code: string, newPassword: string) => {
       const auth = requireClient().auth;
+      const mine = {};
+      resetOwner.current = mine;
+      const departed = () => resetOwner.current !== mine;
       if (recovery.current?.email !== email) {
         await endRecovery();
         // After the wait: an earlier reset's cleanup still running clears the flag when it ends.
@@ -346,9 +360,14 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
           throw verified.error;
         }
         recovery.current = { email };
+        if (departed()) {
+          await endRecovery();
+          throw new ResetEndedError();
+        }
       }
       const updated = await auth.updateUser({ password: newPassword });
       if (updated.error) {
+        // (A screen that left while this was out already ended the checked code's session.)
         if (!keepsRecovery(updated.error)) await endRecovery();
         throw updated.error;
       }
@@ -356,6 +375,12 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     },
     [endRecovery, requireClient],
   );
+
+  /** The screen ends the reset (it closed, or "Send a new code"): also one still waiting on Supabase. */
+  const endPasswordReset = useCallback(async () => {
+    resetOwner.current = null;
+    await endRecovery();
+  }, [endRecovery]);
 
   const recheckSession = useCallback(async (): Promise<SessionCheck> => {
     const auth = requireClient().auth;
@@ -385,13 +410,13 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       signIn,
       requestPasswordReset,
       confirmPasswordReset,
-      endPasswordReset: endRecovery,
+      endPasswordReset,
       signOut,
       recheckSession,
       retrySession,
       getAccessToken,
     }),
-    [state, signIn, requestPasswordReset, confirmPasswordReset, endRecovery, signOut, recheckSession, retrySession, getAccessToken],
+    [state, signIn, requestPasswordReset, confirmPasswordReset, endPasswordReset, signOut, recheckSession, retrySession, getAccessToken],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
