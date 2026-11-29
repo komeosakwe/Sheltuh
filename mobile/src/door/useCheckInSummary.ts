@@ -45,15 +45,22 @@ export function useCheckInSummary(api: ApiClient | null, eventId: string) {
     if (!api) return;
     started.current += 1;
     const mine = started.current;
+    // Answers apply newest first, successes and failures alike: one older than the newest applied is dropped, so
+    // an older success can't reopen a door a newer 403 closed.
     try {
       const summary = await getCheckInSummary(api, eventId);
-      if (!mounted.current || mine < staleBefore.current || mine < applied.current) return;
+      if (!mounted.current || mine < staleBefore.current || mine <= applied.current) return;
       applied.current = mine;
       setState({ summary, firstError: null, refreshFailed: false, updatedAt: new Date().toISOString(), terminalError: null });
     } catch (error) {
-      if (!mounted.current || mine < applied.current) return;
-      const terminalError = isTerminal(error) ? error : null;
-      setState((prev) => (prev.summary ? { ...prev, refreshFailed: true, terminalError } : { ...prev, firstError: error, terminalError }));
+      if (!mounted.current || mine <= applied.current) return;
+      applied.current = mine;
+      // Only a newer success clears a terminal answer: a newer failure with no answer (offline, a 5xx) says nothing
+      // new about access, so the door stays closed.
+      setState((prev) => {
+        const terminalError = isTerminal(error) ? error : prev.terminalError;
+        return prev.summary ? { ...prev, refreshFailed: true, terminalError } : { ...prev, firstError: error, terminalError };
+      });
     }
   }, [api, eventId]);
 

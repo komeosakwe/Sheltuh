@@ -48,9 +48,18 @@ jest.mock("expo-haptics", () => ({
 jest.mock("expo-keep-awake", () => ({ useKeepAwake: jest.fn() }));
 jest.mock("@react-native-community/netinfo", () => ({
   __esModule: true,
-  default: { addEventListener: () => () => undefined, configure: jest.fn() },
+  default: {
+    addEventListener: (listener: (state: { isConnected: boolean; isInternetReachable: boolean }) => void) => {
+      mockNetListeners.push(listener);
+      return () => {
+        mockNetListeners = mockNetListeners.filter((l) => l !== listener);
+      };
+    },
+    configure: jest.fn(),
+  },
 }));
 let mockUuid = 0;
+let mockNetListeners: ((state: { isConnected: boolean; isInternetReachable: boolean }) => void)[] = [];
 let mockScreenReader = false;
 jest.mock("expo-crypto", () => ({
   ...jest.requireActual("expo-crypto"),
@@ -276,6 +285,50 @@ describe("the event's door", () => {
     expect(screen.getByRole("header", { name: title })).toBeTruthy();
     expect(screen.queryByTestId("door-camera")).toBeNull();
     expect(screen.queryByLabelText(/^Type a code/)).toBeNull();
+  });
+
+  it.each([
+    ["succeeds", () => Promise.resolve(summary())],
+    ["fails with a 5xx", () => Promise.reject(new ApiError(503, "x"))],
+  ])("an older refresh that %s after a newer 403 can't reopen the door (CodeRabbit 4730340009)", async (_label, older) => {
+    await renderDoor(testStore().store);
+    // The 15-second refresh goes out and hangs.
+    const pending = deferred<unknown>();
+    summaries.mockReturnValueOnce(pending.promise);
+    await advance(15_000);
+    // A newer one (Refresh) says this account can't check in here: the door closes.
+    summaries.mockRejectedValueOnce(new ApiError(403, "x"));
+    await fireEvent.press(screen.getByRole("button", { name: "Refresh" }));
+    await advance();
+    expect(screen.getByRole("header", { name: "For approved organisers" })).toBeTruthy();
+    // Then the older one answers: it's dropped, and the door stays closed.
+    older().then(pending.resolve, pending.reject);
+    await advance();
+    expect(screen.getByRole("header", { name: "For approved organisers" })).toBeTruthy();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+  });
+
+  it("a newer success after a 403 reopens the door; a newer failure with no answer doesn't", async () => {
+    await renderDoor(testStore().store);
+    summaries.mockRejectedValueOnce(new ApiError(403, "x"));
+    await advance(15_000);
+    expect(screen.getByRole("header", { name: "For approved organisers" })).toBeTruthy();
+    // Back online: a load with no answer keeps it closed.
+    summaries.mockRejectedValueOnce(new ApiError(0, "x"));
+    await act(async () => {
+      for (const listener of mockNetListeners) listener({ isConnected: false, isInternetReachable: false });
+      for (const listener of mockNetListeners) listener({ isConnected: true, isInternetReachable: true });
+    });
+    await advance();
+    expect(screen.getByRole("header", { name: "For approved organisers" })).toBeTruthy();
+    expect(summaries).toHaveBeenCalledTimes(3);
+    // Back online again, and this time Sheltüh answers: the door opens.
+    await act(async () => {
+      for (const listener of mockNetListeners) listener({ isConnected: false, isInternetReachable: false });
+      for (const listener of mockNetListeners) listener({ isConnected: true, isInternetReachable: true });
+    });
+    await advance();
+    expect(screen.getByTestId("door-camera")).toBeTruthy();
   });
 
   it("a refresh 401 asks to check the session, with the door closed", async () => {
