@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { getCheckInSummary } from "~/api/check-ins";
-import type { ApiClient } from "~/api/client";
+import { ApiError, type ApiClient } from "~/api/client";
 import { DOOR_TIMING, type CheckInSummary } from "~/shared";
 
 interface SummaryState {
@@ -12,9 +12,19 @@ interface SummaryState {
   refreshFailed: boolean;
   /** When the numbers on screen were last loaded (ISO). */
   updatedAt: string | null;
+  /**
+   * The latest load said this account can't check in here (401, 403, 404, 409), whether or not there are numbers
+   * from before: the door closes. Cleared by a load that works.
+   */
+  terminalError: ApiError | null;
 }
 
-const INITIAL: SummaryState = { summary: null, firstError: null, refreshFailed: false, updatedAt: null };
+const INITIAL: SummaryState = { summary: null, firstError: null, refreshFailed: false, updatedAt: null, terminalError: null };
+
+/** An answer that closes the door; anything else (no answer, a 5xx, 429) keeps it open. */
+export function isTerminal(error: unknown): error is ApiError {
+  return error instanceof ApiError && [401, 403, 404, 409].includes(error.status);
+}
 
 /**
  * The counters and the newest 20 scans (the web's useCheckInSummary, docs/design/check-in.md §5.A1): loaded on
@@ -39,10 +49,11 @@ export function useCheckInSummary(api: ApiClient | null, eventId: string) {
       const summary = await getCheckInSummary(api, eventId);
       if (!mounted.current || mine < staleBefore.current || mine < applied.current) return;
       applied.current = mine;
-      setState({ summary, firstError: null, refreshFailed: false, updatedAt: new Date().toISOString() });
+      setState({ summary, firstError: null, refreshFailed: false, updatedAt: new Date().toISOString(), terminalError: null });
     } catch (error) {
       if (!mounted.current || mine < applied.current) return;
-      setState((prev) => (prev.summary ? { ...prev, refreshFailed: true } : { ...prev, firstError: error }));
+      const terminalError = isTerminal(error) ? error : null;
+      setState((prev) => (prev.summary ? { ...prev, refreshFailed: true, terminalError } : { ...prev, firstError: error, terminalError }));
     }
   }, [api, eventId]);
 
@@ -55,8 +66,10 @@ export function useCheckInSummary(api: ApiClient | null, eventId: string) {
     };
   }, [load]);
 
-  // Every 15 s in the foreground (none in the background), and straight away on coming back.
-  const ready = state.summary !== null;
+  // Every 15 s in the foreground (none in the background), and straight away on coming back: once loaded, and
+  // after a first load that failed for want of an answer (so counts come back by themselves), never after one
+  // that closed the door.
+  const ready = state.terminalError === null && (state.summary !== null || state.firstError !== null);
   useEffect(() => {
     if (!ready) return;
     let timer: ReturnType<typeof setInterval> | undefined;

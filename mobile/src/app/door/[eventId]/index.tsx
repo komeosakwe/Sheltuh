@@ -171,9 +171,10 @@ export default function EventDoorScreen() {
     }
   }
 
-  // Only an answer that this account can't check in here closes the door. No connection (or a 5xx) keeps it open.
+  // Only an answer that this account can't check in here closes the door, on the first load or any refresh after
+  // it (the numbers from before don't keep it open). No connection, or a 5xx, keeps it open.
   const firstError = summary.summary === null ? summary.firstError : null;
-  const problem = firstError ? doorProblemOf(firstError) : null;
+  const problem = summary.terminalError ? doorProblemOf(summary.terminalError) : firstError ? doorProblemOf(firstError) : null;
   if (problem && problem.action !== "retry") {
     return (
       <>

@@ -255,6 +255,45 @@ describe("the event's door", () => {
     expect(NetInfo.configure).toHaveBeenCalledWith(expect.objectContaining({ reachabilityUrl: "https://sheltuh.example/", reachabilityMethod: "HEAD" }));
   });
 
+  it.each<[number, string]>([
+    [403, "For approved organisers"],
+    [404, "Event not found"],
+    [409, "Tickets are sold elsewhere"],
+  ])("a refresh that answers %i closes the door, numbers from before or not (CodeRabbit 4730300185)", async (status, title) => {
+    scans.mockResolvedValue(admitted);
+    await renderDoor(testStore().store);
+    expect(screen.getByLabelText("100 of 240 checked in. 140 to come. Capacity 300.")).toBeTruthy();
+    summaries.mockRejectedValue(new ApiError(status, "x"));
+    await advance(15_000);
+    expect(screen.getByRole("header", { name: title })).toBeTruthy();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    expect(screen.queryByLabelText(/^Type a code/)).toBeNull();
+  });
+
+  it("a refresh 401 asks to check the session, with the door closed", async () => {
+    await renderDoor(testStore().store);
+    summaries.mockRejectedValue(new ApiError(401, "x"));
+    await advance(15_000);
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+  });
+
+  it("a refresh with no answer keeps the door open, with the last numbers", async () => {
+    await renderDoor(testStore().store);
+    summaries.mockRejectedValue(new ApiError(0, "x"));
+    await advance(15_000);
+    expect(screen.getByTestId("door-camera")).toBeTruthy();
+    expect(screen.getByLabelText("100 of 240 checked in. 140 to come. Capacity 300.")).toBeTruthy();
+  });
+
+  it("a first load with no answer is tried again every 15 seconds, so the counts come back by themselves", async () => {
+    summaries.mockRejectedValueOnce(new ApiError(503, "x"));
+    await renderDoor(testStore().store);
+    expect(screen.getByLabelText("Counts unavailable: Sheltüh can’t be reached.")).toBeTruthy();
+    await advance(15_000);
+    expect(screen.getByLabelText("100 of 240 checked in. 140 to come. Capacity 300.")).toBeTruthy();
+  });
+
   it("refreshes the counts every 15 seconds", async () => {
     await renderDoor(testStore().store);
     expect(summaries).toHaveBeenCalledTimes(1);
