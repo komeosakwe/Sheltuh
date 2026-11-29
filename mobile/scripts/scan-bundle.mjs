@@ -5,6 +5,7 @@
 // separators, so a key's end can't be told there, and supabase-js itself holds the bare prefix "sb_secret_"
 // (it checks a key's kind), which is why each pattern needs key characters after the prefix.
 // Usage: node scripts/scan-bundle.mjs dist-js
+import { Buffer } from "node:buffer";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -13,7 +14,24 @@ const PATTERNS = [
   { name: "Stripe secret key", pattern: /sk_(live|test)_[A-Za-z0-9]/ },
   { name: "Stripe restricted key", pattern: /rk_(live|test)_[A-Za-z0-9]/ },
   { name: "Stripe webhook secret", pattern: /whsec_[A-Za-z0-9]/ },
+  { name: "PEM block (a private key or certificate)", pattern: /-----BEGIN [A-Z0-9 ]+-----/ },
+  { name: "Postgres URL with a password", pattern: /postgres(?:ql)?:\/\/[^\s"'`:@/]+:[^\s"'`@/]+@/ },
+  { name: "Google API key", pattern: /AIza[0-9A-Za-z_-]{35}/ },
 ];
+
+/** JWTs in the text whose payload says `"role": "service_role"` (Supabase's legacy all-powerful key). */
+function serviceRoleJwts(text) {
+  const found = [];
+  for (const match of text.matchAll(/eyJ[A-Za-z0-9_-]+\.(eyJ[A-Za-z0-9_-]+)\.[A-Za-z0-9_-]*/g)) {
+    try {
+      const payload = JSON.parse(Buffer.from(match[1], "base64url").toString("utf8"));
+      if (payload && payload.role === "service_role") found.push(match[0].slice(0, 12));
+    } catch {
+      // Not a JWT after all.
+    }
+  }
+  return found;
+}
 
 const dir = process.argv[2];
 if (!dir) {
@@ -38,6 +56,7 @@ const found = [];
 for (const file of scanned) {
   const text = readFileSync(file, "utf8");
   for (const { name, pattern } of PATTERNS) if (pattern.test(text)) found.push(`${path.relative(dir, file)}: ${name}`);
+  if (serviceRoleJwts(text).length > 0) found.push(`${path.relative(dir, file)}: Supabase service_role JWT`);
 }
 if (found.length > 0) {
   console.error(`Server-only keys in the bundle:\n  ${found.join("\n  ")}`);
