@@ -354,7 +354,16 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
           // The screen left before the code was checked: it never is (its own ending is queued after this).
           if (departed()) throw new ResetEndedError();
           resetting.current = true;
-          const verified = await auth.verifyOtp({ email, token: code.trim(), type: "recovery" });
+          let verified: Awaited<ReturnType<typeof auth.verifyOtp>>;
+          try {
+            verified = await auth.verifyOtp({ email, token: code.trim(), type: "recovery" });
+          } catch (error) {
+            // It threw (say, storing the session failed): a code's session may be partly stored, so it's ended as
+            // a left reset's is (a global sign-out, then a wipe, the reset flag cleared), and the error goes on.
+            recovery.current = { email };
+            await endRecovery();
+            throw error;
+          }
           if (verified.error) {
             resetting.current = false;
             throw verified.error;
