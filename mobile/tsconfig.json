@@ -1,0 +1,14 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    // TypeScript 6 loads no @types by default: Jest's globals, and Node's for the tests' fs and WebCrypto.
+    "types": ["jest", "node"],
+    "noFallthroughCasesInSwitch": true,
+    "paths": {
+      "@/*": ["../*"],
+      "~/*": ["./src/*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"]
+}

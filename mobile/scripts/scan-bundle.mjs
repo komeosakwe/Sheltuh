@@ -1,0 +1,46 @@
+// Fails when an exported JavaScript bundle holds anything shaped like a server-only key: the app's JavaScript
+// is readable by anyone who has the app, so only the Supabase publishable key may be in it.
+//
+// Scan a plain-JavaScript export (`expo export --no-bytecode`): Hermes bytecode packs its strings with no
+// separators, so a key's end can't be told there, and supabase-js itself holds the bare prefix "sb_secret_"
+// (it checks a key's kind), which is why each pattern needs key characters after the prefix.
+// Usage: node scripts/scan-bundle.mjs dist-js
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+
+const PATTERNS = [
+  { name: "Supabase secret key", pattern: /sb_secret_[A-Za-z0-9]/ },
+  { name: "Stripe secret key", pattern: /sk_(live|test)_[A-Za-z0-9]/ },
+  { name: "Stripe restricted key", pattern: /rk_(live|test)_[A-Za-z0-9]/ },
+  { name: "Stripe webhook secret", pattern: /whsec_[A-Za-z0-9]/ },
+];
+
+const dir = process.argv[2];
+if (!dir) {
+  console.error("Usage: node scripts/scan-bundle.mjs <export dir>");
+  process.exit(2);
+}
+
+function files(at) {
+  return readdirSync(at).flatMap((name) => {
+    const full = path.join(at, name);
+    return statSync(full).isDirectory() ? files(full) : [full];
+  });
+}
+
+const scanned = files(dir).filter((file) => /\.(js|map|json)$/.test(file));
+const bundles = scanned.filter((file) => file.endsWith(".js"));
+if (bundles.length === 0) {
+  console.error(`No JavaScript bundles under ${dir}: run expo export --no-bytecode first.`);
+  process.exit(2);
+}
+const found = [];
+for (const file of scanned) {
+  const text = readFileSync(file, "utf8");
+  for (const { name, pattern } of PATTERNS) if (pattern.test(text)) found.push(`${path.relative(dir, file)}: ${name}`);
+}
+if (found.length > 0) {
+  console.error(`Server-only keys in the bundle:\n  ${found.join("\n  ")}`);
+  process.exit(1);
+}
+console.log(`No server-only keys in ${scanned.length} files (${bundles.length} bundles).`);
