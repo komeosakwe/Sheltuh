@@ -10,6 +10,7 @@ export function fakeAuth(state: AuthState, overrides: Partial<AuthContextValue> 
     endPasswordReset: jest.fn(async () => undefined),
     signOut: jest.fn(async () => undefined),
     recheckSession: jest.fn(async () => "signed-in" as const),
+    retrySession: jest.fn(async () => undefined),
     getAccessToken: jest.fn(async () => "token"),
     ...overrides,
   };

@@ -5,6 +5,7 @@ import DoorPickerScreen from "~/app/door/index";
 import { Alert, type AlertButton } from "react-native";
 import { AuthContext, CleanupFailedError, SignOutFailedError, type AuthContextValue } from "~/auth/AuthProvider";
 import SignInScreen from "~/app/sign-in";
+import { OfflineSession } from "~/auth/OfflineSession";
 import EventDoorScreen from "~/app/door/[eventId]/index";
 import { fakeAuth } from "./fake-auth";
 import { eventUuid, OWN_ID, summaryItem } from "./fixtures";
@@ -178,6 +179,24 @@ describe("signing out", () => {
       </SafeAreaProvider>,
     );
     expect(screen.getByRole("alert", { name: "Signed out, but this phone couldn’t clear its saved data. Restart the app." })).toBeTruthy();
+  });
+});
+
+describe("opening offline with a stored session", () => {
+  it("offers a retry, never sign-in", async () => {
+    const auth = fakeAuth({ status: "offline" });
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <AuthContext.Provider value={auth}>
+          <OfflineSession />
+        </AuthContext.Provider>
+      </SafeAreaProvider>,
+    );
+    expect(screen.getByRole("header", { name: "Couldn’t reach Sheltüh" })).toBeTruthy();
+    expect(screen.getByText("You’re still signed in on this phone. Check your connection, then try again.")).toBeTruthy();
+    expect(screen.queryByLabelText(/^Password/)).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(auth.retrySession).toHaveBeenCalledTimes(1);
   });
 });
 

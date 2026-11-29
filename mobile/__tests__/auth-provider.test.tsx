@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { AppState, Text, type AppStateStatus } from "react-native";
 import { AuthProvider, CleanupFailedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
+import { createAuthClient } from "~/auth/supabase";
 
 type Listener = (event: string, session: Session | null) => void;
 type Result = { data: object; error: Error | null };
@@ -337,6 +338,74 @@ describe("AuthProvider", () => {
       expect(await inAct(() => auth.recheckSession())).toBe("signed-out");
       expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
       expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+  });
+
+  describe("launching with a session that's expired, without a connection", () => {
+    // Supabase's real client, as the app makes it, over an in-memory storage holding an expired session.
+    const URL = "https://project.supabase.example";
+    const KEY = "sb-project-auth-token";
+    const user = { id: "user-1", email: "door@example.com", app_metadata: {}, user_metadata: {}, aud: "authenticated", created_at: "" };
+    const expired = () => ({
+      access_token: "expired-access",
+      refresh_token: "refresh",
+      token_type: "bearer",
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) - 60,
+      user,
+    });
+
+    function realBackend() {
+      const stored = new Map<string, string>([[KEY, JSON.stringify(expired())]]);
+      const storage: EncryptedStorage = {
+        getItem: async (name) => stored.get(name) ?? null,
+        setItem: async (name, value) => {
+          stored.set(name, value);
+        },
+        removeItem: async (name) => {
+          stored.delete(name);
+        },
+        wipe: jest.fn(async () => {
+          stored.clear();
+        }),
+      };
+      return { stored, storage, backend: { client: createAuthClient(URL, "sb_publishable_test", storage), storage } };
+    }
+
+    let online = false;
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
+      online = false;
+      jest.spyOn(console, "warn").mockImplementation(() => undefined);
+      jest.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        if (!online) throw new TypeError("Network request failed");
+        const fresh = { ...expired(), access_token: "fresh-access", refresh_token: "refresh-2", expires_at: Math.floor(Date.now() / 1000) + 3600 };
+        return new Response(JSON.stringify(fresh), { status: 200, headers: { "content-type": "application/json" } });
+      });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it("offers a retry, not sign-in, keeps the stored session, and signs in once Supabase answers", async () => {
+      const real = realBackend();
+      const view = await render(
+        <AuthProvider backend={real.backend}>
+          <Probe />
+        </AuthProvider>,
+      );
+      // Supabase retries the refresh for most of a 30-second tick before it gives up.
+      await act(() => jest.advanceTimersByTimeAsync(31_000));
+      expect(screen.getByText("offline")).toBeTruthy();
+      expect(seen).not.toContain("signed-out");
+      expect(real.storage.wipe).not.toHaveBeenCalled();
+      expect(real.stored.get(KEY)).toContain("expired-access");
+
+      // Back online, after Supabase's cool-down on a failed refresh: the retry signs back in.
+      online = true;
+      await act(() => jest.advanceTimersByTimeAsync(61_000));
+      await act(() => auth.retrySession());
+      expect(screen.getByText("in:organiser")).toBeTruthy();
+      expect(real.stored.get(KEY)).toContain("fresh-access");
+      await view.unmount();
     });
   });
 

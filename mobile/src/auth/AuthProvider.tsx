@@ -11,6 +11,11 @@ export type AuthState =
   /** The build is missing its public env: nothing can sign in. */
   | { status: "unconfigured"; problems: string[] }
   | { status: "loading" }
+  /**
+   * A session is stored on this phone, but Supabase couldn't be reached to refresh it (say, an expired session at
+   * a launch without a connection): not signed out, and nothing is wiped. A refresh that works signs back in.
+   */
+  | { status: "offline" }
   /** `cleanupFailed`: signed out, but wiping this phone's session storage failed (the screen says so). */
   | { status: "signed-out"; cleanupFailed?: boolean }
   | { status: "signed-in"; userId: string; email: string | undefined; isAdmin: boolean };
@@ -62,6 +67,8 @@ export interface AuthContextValue {
    * still be good.
    */
   recheckSession(): Promise<SessionCheck>;
+  /** While "offline": reads the stored session again (it's signed in, still offline, or signed out). */
+  retrySession(): Promise<void>;
   /** A currently valid access token, read fresh per request (src/auth/session-token.ts). */
   getAccessToken(): Promise<string>;
 }
@@ -121,17 +128,48 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   // Bumped by every sign-in and sign-out: a slower sign-out that finishes after a newer sign-in began must not
   // wipe that sign-in's session or show it as signed out.
   const generation = useRef(0);
+  // Counts Supabase's auth events: a session read that finishes after a newer event mustn't overwrite it.
+  const authEvents = useRef(0);
   // The storage wipes still running: a sign-in waits for them, so a wipe can't delete the session it stores.
   const cleanup = useRef<Promise<unknown>>(Promise.resolve());
 
+  /**
+   * Reads the stored session again: signed in, "offline" when a refresh couldn't reach Supabase (it keeps the
+   * session stored then), or signed out. Never wipes anything.
+   */
+  const retrySession = useCallback(async () => {
+    if (!client) return;
+    const mine = generation.current;
+    const events = authEvents.current;
+    let next: AuthState;
+    try {
+      const { data, error } = await client.auth.getSession();
+      if (data.session) next = stateOf(data.session);
+      else next = error && isAuthRetryableFetchError(error) ? { status: "offline" } : { status: "signed-out" };
+    } catch {
+      // The stored session couldn't be read: as the access-token reader does, that's offline, not signed out.
+      next = { status: "offline" };
+    }
+    if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+    setState(next);
+  }, [client]);
+
   useEffect(() => {
     if (!client) return;
-    const { data } = client.auth.onAuthStateChange((_event, session) => {
+    const { data } = client.auth.onAuthStateChange((event, session) => {
+      authEvents.current += 1;
       if (resetting.current) return;
+      if (event === "INITIAL_SESSION" && !session) {
+        // Supabase also starts with no session when it couldn't refresh an expired one for want of a connection,
+        // though it keeps it stored: the session is read again to tell that from signed out. (Outside this
+        // callback: Supabase's advice is no auth calls inside it.)
+        setTimeout(() => void retrySession(), 0);
+        return;
+      }
       setState(stateOf(session));
     });
     return () => data.subscription.unsubscribe();
-  }, [client]);
+  }, [client, retrySession]);
 
   // Refresh tokens only while the app is in the foreground (Supabase's advice for React Native).
   useEffect(() => {
@@ -296,9 +334,10 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       endPasswordReset: endRecovery,
       signOut,
       recheckSession,
+      retrySession,
       getAccessToken,
     }),
-    [state, signIn, requestPasswordReset, confirmPasswordReset, endRecovery, signOut, recheckSession, getAccessToken],
+    [state, signIn, requestPasswordReset, confirmPasswordReset, endRecovery, signOut, recheckSession, retrySession, getAccessToken],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
