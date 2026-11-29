@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { CLEANUP_FAILED_MESSAGE, useAuth } from "~/auth/AuthProvider";
 import { SignInForm } from "~/auth/SignInForm";
 import { AppHeader } from "~/ui/AppHeader";
 import { Screen } from "~/ui/Screen";
@@ -8,12 +9,20 @@ import { TextLink } from "~/ui/TextLink";
 export default function SignInScreen() {
   const router = useRouter();
   const { reset } = useLocalSearchParams<{ reset?: string }>();
+  const { state } = useAuth();
+  // A sign-out (or an ended session) whose storage wipe failed: said here, where the app lands.
+  const cleanupFailed = state.status === "signed-out" && state.cleanupFailed === true;
   return (
     <>
       <AppHeader title="Sign in" />
       <Screen>
         <AppText variant="title">Door check-in</AppText>
         <AppText tone="muted">Sign in with your Sheltüh organiser account to check people in at your event.</AppText>
+        {cleanupFailed ? (
+          <AppText tone="danger" variant="bodyS" accessibilityRole="alert">
+            {CLEANUP_FAILED_MESSAGE}
+          </AppText>
+        ) : null}
         <SignInForm
           notice={reset === "1" ? "Your password has been changed. Sign in with your new password." : undefined}
           onForgotPassword={() => router.push("/reset-password")}

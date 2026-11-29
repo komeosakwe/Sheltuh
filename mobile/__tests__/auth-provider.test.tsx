@@ -2,7 +2,7 @@ import { AuthApiError, AuthRetryableFetchError, type Session, type SupabaseClien
 import { act, render, screen } from "@testing-library/react-native";
 import { useEffect } from "react";
 import { AppState, Text, type AppStateStatus } from "react-native";
-import { AuthProvider, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
+import { AuthProvider, CleanupFailedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
 
 type Listener = (event: string, session: Session | null) => void;
@@ -18,10 +18,17 @@ function session(role?: string): Session {
   };
 }
 
-/** Supabase's auth, faked: it tells listeners about sign-ins and sign-outs as the real one does. */
+/** Where Supabase keeps the session in the fake's storage. */
+const SESSION_KEY = "sb-project-auth-token";
+
+/**
+ * Supabase's auth, faked: it tells listeners about sign-ins and sign-outs as the real one does, and keeps the
+ * session in the (in-memory) storage, as the real one does in the phone's.
+ */
 function fakeBackend() {
   const listeners: Listener[] = [];
   const calls: string[] = [];
+  const stored = new Map<string, string>();
   let current: Session | null = null;
   const emit = (event: string, next: Session | null) => {
     current = next;
@@ -40,11 +47,13 @@ function fakeBackend() {
     }),
     getSession: jest.fn(async () => ({ data: { session: current }, error: null })),
     signInWithPassword: jest.fn(async (): Promise<Result> => {
+      stored.set(SESSION_KEY, "the new session");
       emit("SIGNED_IN", session("admin"));
       return { data: {}, error: null };
     }),
     signOut: jest.fn(async (_options: { scope: string }): Promise<{ error: Error | null }> => {
       calls.push("signOut");
+      stored.delete(SESSION_KEY);
       emit("SIGNED_OUT", null);
       return { error: null };
     }),
@@ -59,13 +68,20 @@ function fakeBackend() {
       error: null,
     })),
   };
+  const wipe = jest.fn(async (): Promise<void> => {
+    stored.clear();
+  });
   const storage: EncryptedStorage = {
-    getItem: jest.fn(async () => null),
-    setItem: jest.fn(async () => undefined),
-    removeItem: jest.fn(async () => undefined),
-    wipe: jest.fn(async () => undefined),
+    getItem: jest.fn(async (name: string) => stored.get(name) ?? null),
+    setItem: jest.fn(async (name: string, value: string) => {
+      stored.set(name, value);
+    }),
+    removeItem: jest.fn(async (name: string) => {
+      stored.delete(name);
+    }),
+    wipe,
   };
-  return { auth, storage, calls, emit, backend: { client: { auth } as unknown as SupabaseClient, storage } };
+  return { auth, storage, stored, wipe, calls, emit, backend: { client: { auth } as unknown as SupabaseClient, storage } };
 }
 
 let auth: AuthContextValue;
@@ -77,7 +93,9 @@ function Probe() {
     auth = value;
     seen.push(value.state.status);
   });
-  return <Text>{value.state.status === "signed-in" ? `in:${value.state.isAdmin ? "admin" : "organiser"}` : value.state.status}</Text>;
+  const { state } = value;
+  if (state.status === "signed-in") return <Text>{`in:${state.isAdmin ? "admin" : "organiser"}`}</Text>;
+  return <Text>{state.status === "signed-out" && state.cleanupFailed ? "signed-out:cleanup-failed" : state.status}</Text>;
 }
 
 /** `fn`'s result, run inside one awaited act(). */
@@ -179,6 +197,52 @@ describe("AuthProvider", () => {
       expect(fake.storage.wipe).not.toHaveBeenCalled();
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
+    it("makes a sign-in wait for a sign-out's storage wipe, so the wipe can't delete the new session", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      let finishWipe: () => void = () => undefined;
+      fake.wipe.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishWipe = () => {
+              fake.stored.clear();
+              resolve();
+            };
+          }),
+      );
+      let signingOut: Promise<void> = Promise.resolve();
+      await act(async () => {
+        signingOut = auth.signOut();
+      });
+      expect(fake.wipe).toHaveBeenCalledTimes(1);
+      // A new sign-in starts while the wipe is still running: it waits for it.
+      let signingIn: Promise<void> = Promise.resolve();
+      await act(async () => {
+        signingIn = auth.signIn("door@example.com", "Secret123");
+      });
+      expect(fake.auth.signInWithPassword).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        finishWipe();
+        await signingOut;
+        await signingIn;
+      });
+      expect(fake.auth.signInWithPassword).toHaveBeenCalledTimes(2);
+      await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
+    it("signs out, but says so, when this phone's storage couldn't be wiped", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.wipe.mockRejectedValueOnce(new Error("keychain unavailable"));
+      await act(() => expect(auth.signOut()).rejects.toBeInstanceOf(CleanupFailedError));
+      expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
+      // The next sign-in is a clean start.
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
   });
 
   describe("password reset", () => {
@@ -220,6 +284,15 @@ describe("AuthProvider", () => {
       fake.auth.signOut.mockClear();
       await act(() => auth.endPasswordReset());
       expect(fake.auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it("sets the password, and says so on sign-in, when the code's session couldn't be wiped from this phone", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.wipe.mockRejectedValue(new Error("files unavailable"));
+      await act(() => auth.confirmPasswordReset("door@example.com", "123456", "NewSecret1"));
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
     });
 
     it("ends the code's session at once after any other failure", async () => {

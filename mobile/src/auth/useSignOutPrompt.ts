@@ -1,8 +1,13 @@
 import { useCallback } from "react";
 import { Alert } from "react-native";
-import { SignOutFailedError, useAuth } from "./AuthProvider";
+import { CleanupFailedError, SignOutFailedError, useAuth } from "./AuthProvider";
 
-/** Asks to sign out, and says so when it didn't happen (the screen then still shows the session that's there). */
+const CLEANUP_FAILED_DETAIL = "This phone couldn’t clear its saved data. Restart the app.";
+
+/**
+ * Asks to sign out, and says so when it didn't happen (the screen then still shows the session that's there), or
+ * when it did but this phone couldn't clear its saved data.
+ */
 export function useSignOutPrompt(): () => void {
   const auth = useAuth();
   return useCallback(
@@ -14,6 +19,11 @@ export function useSignOutPrompt(): () => void {
           style: "destructive",
           onPress: () => {
             auth.signOut().catch((error: unknown) => {
+              // Signed out (the app is on sign-in already), but the phone kept some of its saved data.
+              if (error instanceof CleanupFailedError) {
+                Alert.alert("Signed out", CLEANUP_FAILED_DETAIL);
+                return;
+              }
               Alert.alert(
                 "Still signed in",
                 error instanceof SignOutFailedError ? error.message : "Couldn’t sign out. Try again.",

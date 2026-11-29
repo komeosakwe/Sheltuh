@@ -1,8 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { ApiError, type ApiClient } from "~/api/client";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import DoorPickerScreen from "~/app/door/index";
-import { AuthContext, type AuthContextValue } from "~/auth/AuthProvider";
+import { Alert, type AlertButton } from "react-native";
+import { AuthContext, CleanupFailedError, SignOutFailedError, type AuthContextValue } from "~/auth/AuthProvider";
+import SignInScreen from "~/app/sign-in";
 import EventDoorScreen from "~/app/door/[eventId]/index";
 import { fakeAuth } from "./fake-auth";
 import { eventUuid, OWN_ID, summaryItem } from "./fixtures";
@@ -133,6 +135,49 @@ describe("the door picker screen", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Load more events" }));
     expect(await screen.findByText("Event 5")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Load more events" })).toBeNull();
+  });
+});
+
+describe("signing out", () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
+    mockApi = fakeApi(() => ({ items: [], counts: {} }));
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  /** Taps Sign out, confirms it, and returns what the app said afterwards. */
+  async function signOutWith(signOut: AuthContextValue["signOut"]) {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    await renderPicker({ signOut });
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    const buttons: AlertButton[] = alert.mock.calls[0]?.[2] ?? [];
+    buttons.find((button) => button.text === "Sign out")?.onPress?.();
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
+    return alert.mock.calls[1];
+  }
+
+  it("says when it signed out but this phone couldn't clear its saved data", async () => {
+    const said = await signOutWith(jest.fn(async () => Promise.reject(new CleanupFailedError())));
+    expect(said).toEqual(["Signed out", "This phone couldn’t clear its saved data. Restart the app."]);
+  });
+
+  it("says when it's still signed in", async () => {
+    const said = await signOutWith(jest.fn(async () => Promise.reject(new SignOutFailedError())));
+    expect(said).toEqual(["Still signed in", "Couldn’t sign out. Check your connection, then try again."]);
+  });
+
+  it("says it on the sign-in screen too, where the app lands", async () => {
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <AuthContext.Provider value={fakeAuth({ status: "signed-out", cleanupFailed: true })}>
+          <SignInScreen />
+        </AuthContext.Provider>
+      </SafeAreaProvider>,
+    );
+    expect(screen.getByRole("alert", { name: "Signed out, but this phone couldn’t clear its saved data. Restart the app." })).toBeTruthy();
   });
 });
 
