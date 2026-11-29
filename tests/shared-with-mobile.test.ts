@@ -89,10 +89,10 @@ describe("code shared with the native app", () => {
   });
 
   it("tells runtime imports from type imports", () => {
-    // door-copy.ts stays web-only: it uses the web's API client at runtime.
-    const imports = importsOf("lib/check-in/door-copy.ts");
-    expect(imports).toContainEqual({ specifier: "@/lib/api/client", typeOnly: false });
-    expect(imports).toContainEqual({ specifier: "@/lib/api/types", typeOnly: true });
+    // door-copy.ts stays web-only: it uses the web's API client at runtime. The words it re-exports are shared.
+    expect(importsOf("lib/check-in/door-copy.ts")).toContainEqual({ specifier: "@/lib/api/client", typeOnly: false });
+    expect(importsOf("lib/check-in/door-words.ts")).toContainEqual({ specifier: "@/lib/api/types", typeOnly: true });
+    expect(importsOf("lib/check-in/door-words.ts")).toContainEqual({ specifier: "@/lib/format", typeOnly: false });
     expect(importsOf("lib/check-in/detector.ts")).toContainEqual({ specifier: "barcode-detector/ponyfill", typeOnly: false });
   });
 
