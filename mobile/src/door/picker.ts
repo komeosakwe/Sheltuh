@@ -1,3 +1,4 @@
+import { isUuid } from "~/api/ids";
 import {
   eventZone,
   formatEventDateKey,
@@ -9,7 +10,7 @@ import {
 } from "~/shared";
 
 /**
- * Which events the door picker offers, and how it groups them (the native app plan, §2.1 "Event list"):
+ * Which events the door picker offers, and how it groups them (mobile/README.md, "The door picker"):
  * Sheltüh-ticketed events only (an external event has no Sheltüh tickets to check), from 12 hours before the
  * start until the end, grouped On now / Today / Later, with "today" in the event's own time zone.
  */
@@ -48,7 +49,8 @@ export interface DoorGroup {
 
 /** One of the organiser's own events, or null when it isn't Sheltüh-ticketed. */
 export function fromOrganiserSummary(item: OrganiserEventSummary): DoorEvent | null {
-  if (item.ticketingMode === "external") return null;
+  // An id that isn't a uuid never goes into a route or an API path.
+  if (item.ticketingMode === "external" || !isUuid(item.eventId)) return null;
   return {
     eventId: item.eventId,
     title: item.title,
@@ -65,7 +67,7 @@ export function fromOrganiserSummary(item: OrganiserEventSummary): DoorEvent | n
 /** A platform-managed organiser's event from the admin list, or null when it isn't Sheltüh-ticketed. */
 export function fromAdminEvent(record: AdminEventRecord): DoorEvent | null {
   // A missing mode is "sheltuh" (lib/api/types.ts EventRecord.ticketingMode).
-  if (record.ticketingMode === "external") return null;
+  if (record.ticketingMode === "external" || !isUuid(record.eventId)) return null;
   return {
     eventId: record.eventId,
     title: record.title,

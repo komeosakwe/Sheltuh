@@ -59,7 +59,7 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
   const [permission, requestPermission] = useCameraPermissions();
   const active = useAppActive();
   const [torch, setTorch] = useState(false);
-  const [mountError, setMountError] = useState<string | null>(null);
+  const [mountError, setMountError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [slot, setSlot] = useState<LayoutRectangle | null>(null);
   const [asking, setAsking] = useState(false);
@@ -105,7 +105,7 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
         action={{
           label: "Try again",
           onPress: () => {
-            setMountError(null);
+            setMountError(false);
             setAttempt((n) => n + 1);
           },
         }}
@@ -130,7 +130,7 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
                 }
               : undefined
           }
-          onMountError={(event) => setMountError(event.message || "The camera couldn’t start.")}
+          onMountError={() => setMountError(true)}
         />
         {reticle ? (
           <View

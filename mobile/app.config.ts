@@ -1,7 +1,9 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
+import { parseApiOrigin, parseSupabaseUrl, publishableKeyProblem } from "./src/config/env.ts";
+
 /**
- * The app's config (docs: the native app plan, §2.5). Env per EAS profile is only the three public values:
+ * The app's config (mobile/README.md). Env per EAS profile is only the three public values:
  * EXPO_PUBLIC_API_ORIGIN, EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY. They're baked into
  * the JavaScript bundle, so none of them may be a secret.
  */
@@ -12,21 +14,30 @@ export const PRODUCTION_API_ORIGIN = "https://sheltuh.com.au";
 /** Prefixes of server-only keys (Supabase secret, Stripe live/test/restricted, Stripe webhook). */
 const SECRET_PREFIXES = ["sb_secret_", "sk_live", "sk_test", "rk_", "whsec_"];
 
-/** Throws when the build's public env could ship a mistake: a secret key, or a production build off production. */
+const PUBLIC_NAMES = ["EXPO_PUBLIC_API_ORIGIN", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY"] as const;
+
+/**
+ * Throws when the build's public env could ship a mistake, in every profile: a server-only key in any public
+ * value, or a Supabase key that isn't a publishable one (a JWT included: the service_role key is one). A
+ * production build must also use the production API and https Supabase. (Plain http is for development builds
+ * only, checked again at run time: src/config/env.ts.)
+ */
 export function assertReleaseEnv(env: Record<string, string | undefined>): void {
-  for (const name of ["EXPO_PUBLIC_API_ORIGIN", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]) {
-    const value = env[name] ?? "";
+  for (const name of PUBLIC_NAMES) {
+    const value = env[name]?.trim() ?? "";
     if (SECRET_PREFIXES.some((prefix) => value.startsWith(prefix))) {
       throw new Error(`${name} looks like a server-only secret. Only the publishable key may be in the app.`);
     }
   }
+  const keyProblem = publishableKeyProblem(env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
+  if (keyProblem) throw new Error(keyProblem);
   const profile = env.EAS_BUILD_PROFILE ?? env.APP_PROFILE;
   if (profile === "production") {
-    if (env.EXPO_PUBLIC_API_ORIGIN !== PRODUCTION_API_ORIGIN) {
+    if (parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
       throw new Error(`A production build must use EXPO_PUBLIC_API_ORIGIN=${PRODUCTION_API_ORIGIN}.`);
     }
-    if (!env.EXPO_PUBLIC_SUPABASE_URL?.startsWith("https://") || !env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
-      throw new Error("A production build needs EXPO_PUBLIC_SUPABASE_URL (https) and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
+    if (!parseSupabaseUrl(env.EXPO_PUBLIC_SUPABASE_URL, false)) {
+      throw new Error("A production build needs EXPO_PUBLIC_SUPABASE_URL as an https address.");
     }
   }
 }
@@ -59,7 +70,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ],
     },
     plugins: [
-      "expo-router",
+      // No /_sitemap screen listing every route.
+      ["expo-router", { sitemap: false }],
       "expo-font",
       // The camera is A2; the permission is declared now so the config is final. Never the microphone.
       ["expo-camera", { cameraPermission: CAMERA_PERMISSION, microphonePermission: false, recordAudioAndroid: false }],

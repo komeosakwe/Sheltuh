@@ -1,5 +1,5 @@
 import { ApiError } from "~/api/client";
-import { OfflineDoor } from "~/door/offline/offline-door";
+import { OfflineDoor, STORAGE_FAILED } from "~/door/offline/offline-door";
 import { EventDoorLog } from "~/door/offline/queue";
 import type { DoorEntry } from "~/door/offline/store";
 import {
@@ -419,7 +419,8 @@ describe("the Offline door for an account", () => {
     const broken = { ...t.store, open: () => Promise.reject(new Error("The keychain isn’t available until the phone is unlocked.")) };
     const door = new OfflineDoor({ store: broken, account: "acct-1", send: jest.fn() });
     await door.init();
-    expect(door.getSnapshot()).toMatchObject({ status: "error", enabled: false, error: "The keychain isn’t available until the phone is unlocked." });
+    // Fixed words: never the keychain's or SQLite's own message.
+    expect(door.getSnapshot()).toMatchObject({ status: "error", enabled: false, error: STORAGE_FAILED });
     expect((await door.openEvent("evt-1")).enabled()).toBe(false);
     door.dispose();
   });

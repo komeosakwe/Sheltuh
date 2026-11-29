@@ -29,7 +29,7 @@ export type UndoOutcome = { ok: true } | { ok: false; fieldError: string } | { o
 export function undoErrorOutcome(error: unknown): UndoOutcome {
   if (error instanceof ApiError) {
     if (error.status === 400 && error.fieldErrors?.reason) return { ok: false, fieldError: error.fieldErrors.reason };
-    if (error.status === 401) return { ok: false, notice: "You’ve been signed out. Sign in again to undo.", signIn: true };
+    if (error.status === 401) return { ok: false, notice: "Sheltüh didn’t accept this sign-in. Check again, then undo.", signIn: true };
     if (error.status === 404) return { ok: false, notice: "That check-in can’t be found. Refresh the list and try again." };
     if (error.status === 429) return { ok: false, notice: "Too many scans and undos right now. Wait a few seconds and try again." };
   }

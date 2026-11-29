@@ -76,7 +76,8 @@ export function ResultPanel({ result, busy, timeZone, onRetry, onDismiss, onSign
   const actions: { label: string; busyLabel?: string; variant: "solid" | "outline"; onPress: () => void }[] = [];
   if (result.kind === "unverified") {
     if (canRetry(result.reason)) actions.push({ label: "Retry", busyLabel: "Retrying…", variant: "solid", onPress: onRetry });
-    if (result.reason === "signed-out") actions.push({ label: "Sign in", variant: "solid", onPress: onSignIn });
+    // A 401: A1's session check (never a sign-out from here); a good session retries the scan.
+    if (result.reason === "signed-out") actions.push({ label: "Check again", variant: "solid", onPress: onSignIn });
     if (result.reason === "no-access") actions.push({ label: "Back to your events", variant: "solid", onPress: onBack });
     actions.push({ label: "Scan another", variant: "outline", onPress: onDismiss });
   } else if (result.kind === "offline") {

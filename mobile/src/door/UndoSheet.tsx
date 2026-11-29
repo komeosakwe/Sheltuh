@@ -135,7 +135,7 @@ function UndoForm({
           <AppText variant="bodyS" tone="danger">
             {notice.text}
           </AppText>
-          {notice.signIn ? <Button label="Sign in" variant="solid" onPress={onSignIn} /> : null}
+          {notice.signIn ? <Button label="Check again" variant="solid" onPress={onSignIn} /> : null}
         </View>
       ) : null}
       <View style={styles.actions}>

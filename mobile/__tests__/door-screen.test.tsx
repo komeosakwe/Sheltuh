@@ -5,14 +5,15 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import EventDoorScreen from "~/app/door/[eventId]/index";
 import DoorPickerScreen from "~/app/door/index";
-import { AuthContext, type AuthContextValue } from "~/auth/AuthProvider";
+import { AuthContext, SignOutFailedError, type AuthContextValue } from "~/auth/AuthProvider";
 import { OfflineDoorProvider } from "~/door/offline/OfflineDoorProvider";
 import type { DoorStore } from "~/door/offline/store";
 import { LIVE_QUIET_MS } from "~/door/offline/sync";
 import type { CheckInInput } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { door } from "~/theme/tokens";
-import { admitted, NOW, summary } from "./door-fixtures";
+import { admitted, EVENT_ID, NOW, summary } from "./door-fixtures";
+import { fakeAuth } from "./fake-auth";
 import { testStore } from "./door-store-helpers";
 
 /**
@@ -53,11 +54,15 @@ jest.mock("expo-crypto", () => ({
   },
 }));
 const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true };
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => ({ eventId: "evt-1" }) }));
+jest.mock("expo-router", () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => ({ eventId: "33333333-3333-4333-8333-333333333333" }),
+  useFocusEffect: jest.fn(),
+}));
 let mockApi: ApiClient;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 
-const scanPath = "/organisers/me/events/evt-1/check-ins";
+const scanPath = `/organisers/me/events/${EVENT_ID}/check-ins`;
 let scans: jest.Mock<Promise<unknown>, [CheckInInput]>;
 let summaries: jest.Mock<Promise<unknown>, []>;
 
@@ -74,15 +79,8 @@ function fakeApi(): ApiClient {
   };
 }
 
-function authValue(signOut = jest.fn(async () => undefined)): AuthContextValue {
-  return {
-    state: { status: "signed-in", userId: "acct-1", email: "door@example.com", isAdmin: false },
-    signIn: jest.fn(),
-    requestPasswordReset: jest.fn(),
-    confirmPasswordReset: jest.fn(),
-    signOut,
-    getAccessToken: jest.fn(async () => "token"),
-  };
+function authValue(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
+  return fakeAuth({ status: "signed-in", userId: "acct-1", email: "door@example.com", isAdmin: false }, overrides);
 }
 
 async function renderDoor(store: DoorStore, screenNode = <EventDoorScreen />, auth = authValue()) {
@@ -149,6 +147,26 @@ describe("the event's door", () => {
     await advance(2500);
     expect(screen.queryByTestId("result-panel")).toBeNull();
     expect(summaries).toHaveBeenCalledTimes(2);
+  });
+
+  it("a 401: Check again re-checks the session (never a sign-out) and, if it's good, retries the same scan", async () => {
+    scans.mockRejectedValueOnce(new ApiError(401, "x")).mockResolvedValue(admitted);
+    const auth = await renderDoor(testStore().store);
+    await typeAndCheck("7KQM-2HXD");
+    expect(screen.getByText("You’ve been signed out. Nothing was marked. Sign in again, then retry.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Check again" }));
+    await advance();
+    expect(auth.recheckSession).toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(scans.mock.calls[1][0]).toEqual(scans.mock.calls[0][0]);
+    expect(screen.getByRole("header", { name: "LET IN" })).toBeTruthy();
+  });
+
+  it("a success with no JSON body (a Wi-Fi sign-in page) is Not verified", async () => {
+    scans.mockRejectedValue(new ApiError(0, "Sheltüh’s answer didn’t come through in full. Check your connection, then try again."));
+    await renderDoor(testStore().store);
+    await typeAndCheck("7KQM-2HXD");
+    expect(screen.getByRole("header", { name: "NOT VERIFIED" })).toBeTruthy();
   });
 
   it("refreshes the counts every 15 seconds", async () => {
@@ -236,7 +254,7 @@ describe("the event's door", () => {
     await advance(LIVE_QUIET_MS);
     const review = screen.getByRole("link", { name: "1 offline let-in needs review" });
     await fireEvent.press(review);
-    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/door/[eventId]/review", params: { eventId: "evt-1" } });
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/door/[eventId]/review", params: { eventId: EVENT_ID } });
   });
 });
 
@@ -244,7 +262,7 @@ describe("signing out from the picker", () => {
   it("warns that unsynced let-ins will be deleted, then wipes them and the key, and signs out", async () => {
     const t = testStore();
     await t.store.claim("acct-1");
-    await t.store.add("acct-1", "evt-1", {
+    await t.store.add("acct-1", EVENT_ID, {
       kind: "queued",
       state: "pending",
       payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: "00000000-0000-4000-8000-000000000009", at: 1 },
@@ -255,7 +273,7 @@ describe("signing out from the picker", () => {
     });
     scans.mockRejectedValue(new ApiError(0, "x"));
     const signOut = jest.fn(async () => undefined);
-    await renderDoor(t.store, <DoorPickerScreen />, authValue(signOut));
+    await renderDoor(t.store, <DoorPickerScreen />, authValue({ signOut }));
     await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
     await advance();
     expect(alert).toHaveBeenCalledWith(
@@ -269,5 +287,30 @@ describe("signing out from the picker", () => {
     expect(await t.store.pendingCount("acct-1")).toBe(0);
     expect(t.keys.value).toBeNull();
     expect(signOut).toHaveBeenCalled();
+  });
+
+  it("a sign-out that fails deletes nothing: the person is still signed in", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    await t.store.add("acct-1", EVENT_ID, {
+      kind: "queued",
+      state: "pending",
+      payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: "00000000-0000-4000-8000-000000000009", at: 1 },
+    });
+    let buttons: AlertButton[] = [];
+    const alert = jest.spyOn(Alert, "alert").mockImplementation((_title, _message, given) => {
+      if (given) buttons = given;
+    });
+    scans.mockRejectedValue(new ApiError(0, "x"));
+    const signOut = jest.fn(async () => {
+      throw new SignOutFailedError();
+    });
+    await renderDoor(t.store, <DoorPickerScreen />, authValue({ signOut }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await advance();
+    await act(async () => buttons[1].onPress?.());
+    await advance();
+    expect(alert).toHaveBeenLastCalledWith("Still signed in", "Couldn’t sign out. Check your connection, then try again.");
+    expect(await t.store.pendingCount("acct-1")).toBe(1);
   });
 });

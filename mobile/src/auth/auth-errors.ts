@@ -1,4 +1,5 @@
 import { isAuthApiError, isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
+import { PASSWORD_RULES } from "~/shared";
 
 /** A form field an error belongs to: marked, described by the error, and focused first. */
 export type AuthField = "email" | "password" | "code" | "newPassword";
@@ -11,6 +12,9 @@ export interface AuthErrorCopy {
 const OFFLINE = "Couldn’t reach Sheltüh. Check your connection, then try again.";
 const TOO_MANY = "Too many tries in a few minutes. Wait a little, then try again.";
 
+/** The web's password rules (lib/auth/password-rules.ts), in a line: "8+ characters, uppercase letter, …". */
+export const PASSWORD_RULES_LINE = PASSWORD_RULES.map((rule, i) => (i === 0 ? rule.label : rule.label.toLowerCase())).join(", ");
+
 function codeOf(error: unknown): string | undefined {
   return isAuthError(error) && typeof error.code === "string" ? error.code : undefined;
 }
@@ -19,7 +23,16 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "";
 }
 
-/** The failures every auth call shares: no connection, too many tries, the CAPTCHA (off for the app). */
+/**
+ * Supabase refused the request for its CAPTCHA, as the web's lib/auth/turnstile.ts isCaptchaFailure reads it
+ * (code `captcha_failed`, or "captcha" in the message). The app has no human check, so the project's CAPTCHA must
+ * stay off while the app is in use (mobile/README.md, "Accepted risks").
+ */
+export function isCaptchaFailure(error: unknown): boolean {
+  return codeOf(error) === "captcha_failed" || /captcha/i.test(messageOf(error));
+}
+
+/** The failures every auth call shares: no connection, too many tries. */
 function common(error: unknown): AuthErrorCopy | null {
   const code = codeOf(error);
   const text = messageOf(error).toLowerCase();
@@ -30,14 +43,14 @@ function common(error: unknown): AuthErrorCopy | null {
     return { message: TOO_MANY, fields: [] };
   }
   if (/rate limit|too many/.test(text)) return { message: TOO_MANY, fields: [] };
-  if (code === "captcha_failed" || /captcha/.test(text)) {
-    return { message: "Sheltüh couldn’t check this sign-in. Try again later, or use sheltuh.com.au.", fields: [] };
-  }
   return null;
 }
 
 /** What a failed sign-in says, and which fields it marks (the service never says which of the two is wrong). */
 export function signInErrorCopy(error: unknown): AuthErrorCopy {
+  if (isCaptchaFailure(error)) {
+    return { message: "Sign-in from the app isn’t available right now. Sign in on sheltuh.com.au.", fields: [] };
+  }
   const shared = common(error);
   if (shared) return shared;
   const code = codeOf(error);
@@ -49,12 +62,15 @@ export function signInErrorCopy(error: unknown): AuthErrorCopy {
     return { message: "Confirm your email address first, with the code we emailed you, on sheltuh.com.au.", fields: ["email"] };
   }
   if (code === "user_banned") return { message: "This account can’t sign in. Contact Sheltüh support.", fields: [] };
-  return { message: messageOf(error) || "Couldn’t sign in. Try again.", fields: ["email", "password"] };
+  return { message: "Couldn’t sign in. Try again.", fields: [] };
 }
 
 /** What a failed "Send reset code" says. */
 export function resetRequestErrorCopy(error: unknown): AuthErrorCopy {
-  return common(error) ?? { message: messageOf(error) || "Couldn’t send a reset code. Try again.", fields: ["email"] };
+  if (isCaptchaFailure(error)) {
+    return { message: "Password reset from the app isn’t available right now. Reset it on sheltuh.com.au.", fields: [] };
+  }
+  return common(error) ?? { message: "Couldn’t send a reset code. Check the email address, then try again.", fields: ["email"] };
 }
 
 /** What a failed "Reset password" says: a wrong or expired code, a password the service refuses, or another failure. */
@@ -63,11 +79,12 @@ export function resetConfirmErrorCopy(error: unknown): AuthErrorCopy {
   if (shared) return shared;
   const code = codeOf(error);
   const text = messageOf(error).toLowerCase();
+  if (code === "weak_password") {
+    return { message: `Choose a stronger password: ${PASSWORD_RULES_LINE}, and not a common one.`, fields: ["newPassword"] };
+  }
+  if (code === "same_password") return { message: "Choose a password that’s different from your current one.", fields: ["newPassword"] };
   if (code === "otp_expired" || /token|otp|code|expired/.test(text)) {
     return { message: "That code is wrong or has expired. Check it, or ask for a new one.", fields: ["code"] };
   }
-  if (code === "weak_password" || code === "same_password" || /password/.test(text)) {
-    return { message: messageOf(error) || "Choose a different password.", fields: ["newPassword"] };
-  }
-  return { message: messageOf(error) || "Couldn’t reset your password. Try again.", fields: ["code"] };
+  return { message: "Couldn’t reset your password. Try again, or ask for a new code.", fields: [] };
 }

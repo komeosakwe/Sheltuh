@@ -1,11 +1,12 @@
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { AuthApiError, AuthRetryableFetchError, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { act, render, screen } from "@testing-library/react-native";
 import { useEffect } from "react";
 import { AppState, Text, type AppStateStatus } from "react-native";
-import { AuthProvider, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
+import { AuthProvider, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
 
 type Listener = (event: string, session: Session | null) => void;
+type Result = { data: object; error: Error | null };
 
 function session(role?: string): Session {
   return {
@@ -20,11 +21,13 @@ function session(role?: string): Session {
 /** Supabase's auth, faked: it tells listeners about sign-ins and sign-outs as the real one does. */
 function fakeBackend() {
   const listeners: Listener[] = [];
+  const calls: string[] = [];
   let current: Session | null = null;
   const emit = (event: string, next: Session | null) => {
     current = next;
     for (const listener of listeners) listener(event, next);
   };
+  const ok = async (): Promise<Result> => ({ data: {}, error: null });
   const auth = {
     onAuthStateChange: jest.fn((listener: Listener) => {
       listeners.push(listener);
@@ -32,22 +35,29 @@ function fakeBackend() {
       return { data: { subscription: { unsubscribe: jest.fn() } } };
     }),
     startAutoRefresh: jest.fn(async () => undefined),
-    stopAutoRefresh: jest.fn(async () => undefined),
+    stopAutoRefresh: jest.fn(async () => {
+      calls.push("stopAutoRefresh");
+    }),
     getSession: jest.fn(async () => ({ data: { session: current }, error: null })),
-    signInWithPassword: jest.fn(async () => {
+    signInWithPassword: jest.fn(async (): Promise<Result> => {
       emit("SIGNED_IN", session("admin"));
       return { data: {}, error: null };
     }),
-    signOut: jest.fn(async () => {
+    signOut: jest.fn(async (_options: { scope: string }): Promise<{ error: Error | null }> => {
+      calls.push("signOut");
       emit("SIGNED_OUT", null);
       return { error: null };
     }),
-    resetPasswordForEmail: jest.fn(async () => ({ data: {}, error: null })),
-    verifyOtp: jest.fn(async () => {
+    resetPasswordForEmail: jest.fn(ok),
+    verifyOtp: jest.fn(async (): Promise<Result> => {
       emit("SIGNED_IN", session());
       return { data: {}, error: null };
     }),
-    updateUser: jest.fn(async (): Promise<{ data: object; error: Error | null }> => ({ data: {}, error: null })),
+    updateUser: jest.fn(ok),
+    refreshSession: jest.fn(async (): Promise<{ data: { session: Session | null }; error: Error | null }> => ({
+      data: { session: current },
+      error: null,
+    })),
   };
   const storage: EncryptedStorage = {
     getItem: jest.fn(async () => null),
@@ -55,7 +65,7 @@ function fakeBackend() {
     removeItem: jest.fn(async () => undefined),
     wipe: jest.fn(async () => undefined),
   };
-  return { auth, storage, backend: { client: { auth } as unknown as SupabaseClient, storage } };
+  return { auth, storage, calls, emit, backend: { client: { auth } as unknown as SupabaseClient, storage } };
 }
 
 let auth: AuthContextValue;
@@ -70,6 +80,25 @@ function Probe() {
   return <Text>{value.state.status === "signed-in" ? `in:${value.state.isAdmin ? "admin" : "organiser"}` : value.state.status}</Text>;
 }
 
+/** `fn`'s result, run inside one awaited act(). */
+async function inAct<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  const box: { value?: T } = {};
+  await act(async () => {
+    box.value = await fn();
+  });
+  return box.value;
+}
+
+async function mount(fake: ReturnType<typeof fakeBackend>) {
+  await render(
+    <AuthProvider backend={fake.backend}>
+      <Probe />
+    </AuthProvider>,
+  );
+  await screen.findByText("signed-out");
+  seen.length = 0;
+}
+
 describe("AuthProvider", () => {
   let appStateListener: ((state: AppStateStatus) => void) | undefined;
   beforeEach(() => {
@@ -81,63 +110,166 @@ describe("AuthProvider", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it("signs in, reads the admin role, and signs out this phone only, wiping its storage", async () => {
-    const fake = fakeBackend();
-    await render(
-      <AuthProvider backend={fake.backend}>
-        <Probe />
-      </AuthProvider>,
-    );
-    expect(await screen.findByText("signed-out")).toBeTruthy();
-    await act(() => auth.signIn("door@example.com", "Secret123"));
-    expect(screen.getByText("in:admin")).toBeTruthy();
-    await expect(auth.getAccessToken()).resolves.toBe("access");
+  describe("sign-in and sign-out", () => {
+    it("signs in, reads the admin role, and signs out this phone only, wiping its storage", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(screen.getByText("in:admin")).toBeTruthy();
+      await expect(auth.getAccessToken()).resolves.toBe("access");
 
-    await act(() => auth.signOut());
-    expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
-    expect(fake.storage.wipe).toHaveBeenCalled();
-    expect(screen.getByText("signed-out")).toBeTruthy();
-    await expect(auth.getAccessToken()).rejects.toMatchObject({ name: "SignedOutError" });
+      await act(() => auth.signOut());
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+      expect(fake.calls).toEqual(["stopAutoRefresh", "signOut"]);
+      expect(fake.storage.wipe).toHaveBeenCalled();
+      expect(screen.getByText("signed-out")).toBeTruthy();
+      await expect(auth.getAccessToken()).rejects.toMatchObject({ name: "SignedOutError" });
+    });
+
+    it("says so, and stays signed in, when the session is still there after signing out", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.auth.signOut.mockImplementationOnce(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
+      await act(() => expect(auth.signOut()).rejects.toBeInstanceOf(SignOutFailedError));
+      expect(fake.storage.wipe).not.toHaveBeenCalled();
+      expect(screen.getByText("in:admin")).toBeTruthy();
+      await expect(auth.getAccessToken()).resolves.toBe("access");
+    });
+
+    it("never lets a slow sign-out wipe a sign-in that started after it", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      let finishSignOut: () => void = () => undefined;
+      fake.auth.signOut.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSignOut = () => {
+              fake.emit("SIGNED_OUT", null);
+              resolve({ error: null });
+            };
+          }),
+      );
+      let signingOut: Promise<void> = Promise.resolve();
+      await act(async () => {
+        signingOut = auth.signOut();
+      });
+      // A new sign-in starts while the old sign-out is still out, and is still out when that one finishes.
+      let finishSignIn: () => void = () => undefined;
+      fake.auth.signInWithPassword.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSignIn = () => {
+              fake.emit("SIGNED_IN", session("admin"));
+              resolve({ data: {}, error: null });
+            };
+          }),
+      );
+      let signingIn: Promise<void> = Promise.resolve();
+      await act(async () => {
+        signingIn = auth.signIn("door@example.com", "Secret123");
+        finishSignOut();
+        await signingOut;
+      });
+      await act(async () => {
+        finishSignIn();
+        await signingIn;
+      });
+      expect(fake.storage.wipe).not.toHaveBeenCalled();
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
   });
 
-  it("resets a password without ever showing the reset code's session as a sign-in", async () => {
-    const fake = fakeBackend();
-    await render(
-      <AuthProvider backend={fake.backend}>
-        <Probe />
-      </AuthProvider>,
-    );
-    await screen.findByText("signed-out");
-    seen.length = 0;
-    await act(() => auth.confirmPasswordReset("door@example.com", " 123456 ", "NewSecret1"));
-    expect(fake.auth.verifyOtp).toHaveBeenCalledWith({ email: "door@example.com", token: "123456", type: "recovery" });
-    expect(fake.auth.updateUser).toHaveBeenCalledWith({ password: "NewSecret1" });
-    expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
-    expect(fake.storage.wipe).toHaveBeenCalled();
-    expect(seen).not.toContain("signed-in");
+  describe("password reset", () => {
+    it("never shows the reset code's session as a sign-in, and ends it everywhere once the password is set", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.confirmPasswordReset("door@example.com", " 123456 ", "NewSecret1"));
+      expect(fake.auth.verifyOtp).toHaveBeenCalledWith({ email: "door@example.com", token: "123456", type: "recovery" });
+      expect(fake.auth.updateUser).toHaveBeenCalledWith({ password: "NewSecret1" });
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(fake.storage.wipe).toHaveBeenCalled();
+      expect(seen).not.toContain("signed-in");
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("keeps the checked code after a refused password, so the retry sends only the new password", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.auth.updateUser.mockImplementationOnce(async () => ({ data: {}, error: new AuthApiError("Password is too weak", 422, "weak_password") }));
+      await act(() => expect(auth.confirmPasswordReset("door@example.com", "123456", "weak")).rejects.toThrow("Password is too weak"));
+      expect(fake.auth.signOut).not.toHaveBeenCalled();
+
+      await act(() => auth.confirmPasswordReset("door@example.com", "123456", "Str0ngerPass"));
+      expect(fake.auth.verifyOtp).toHaveBeenCalledTimes(1);
+      expect(fake.auth.updateUser).toHaveBeenLastCalledWith({ password: "Str0ngerPass" });
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(seen).not.toContain("signed-in");
+    });
+
+    it("ends the checked code's session when asked (a new code, or leaving the screen)", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.auth.updateUser.mockImplementationOnce(async () => ({ data: {}, error: new AuthApiError("Same", 422, "same_password") }));
+      await act(() => expect(auth.confirmPasswordReset("door@example.com", "123456", "Same1234")).rejects.toThrow());
+      await act(() => auth.endPasswordReset());
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(fake.storage.wipe).toHaveBeenCalled();
+      // Nothing to end the second time.
+      fake.auth.signOut.mockClear();
+      await act(() => auth.endPasswordReset());
+      expect(fake.auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it("ends the code's session at once after any other failure", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.auth.updateUser.mockImplementationOnce(async () => ({ data: {}, error: new AuthApiError("Session expired", 401, "session_expired") }));
+      await act(() => expect(auth.confirmPasswordReset("door@example.com", "123456", "NewSecret1")).rejects.toThrow());
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
   });
 
-  it("ends the reset session even when the new password is refused", async () => {
-    const fake = fakeBackend();
-    fake.auth.updateUser.mockImplementationOnce(async () => ({ data: {}, error: new Error("Password is too weak") }));
-    await render(
-      <AuthProvider backend={fake.backend}>
-        <Probe />
-      </AuthProvider>,
-    );
-    await screen.findByText("signed-out");
-    await act(() => expect(auth.confirmPasswordReset("door@example.com", "123456", "weak")).rejects.toThrow("Password is too weak"));
-    expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
-    expect(screen.getByText("signed-out")).toBeTruthy();
+  describe("re-checking the session after the API's 401", () => {
+    it("is offline, and signs nothing out, when Supabase can't be reached", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.auth.refreshSession.mockImplementationOnce(async () => ({ data: { session: null }, error: new AuthRetryableFetchError("Failed to fetch", 0) }));
+      expect(await inAct(() => auth.recheckSession())).toBe("offline");
+      fake.auth.refreshSession.mockImplementationOnce(() => Promise.reject(new Error("boom")));
+      expect(await inAct(() => auth.recheckSession())).toBe("offline");
+      expect(fake.auth.signOut).not.toHaveBeenCalled();
+      expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
+    it("is signed in when the refresh works", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(await inAct(() => auth.recheckSession())).toBe("signed-in");
+      expect(fake.auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it("ends this phone's copy only when Supabase refused the session", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.auth.refreshSession.mockImplementationOnce(async () => ({
+        data: { session: null },
+        error: new AuthApiError("Invalid Refresh Token: Session Expired", 400, "session_expired"),
+      }));
+      expect(await inAct(() => auth.recheckSession())).toBe("signed-out");
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
   });
 
   it("refreshes tokens only while the app is in the foreground", async () => {
     const fake = fakeBackend();
-    await render(
-      <AuthProvider backend={fake.backend}>
-        <Probe />
-      </AuthProvider>,
-    );
+    await mount(fake);
     fake.auth.startAutoRefresh.mockClear();
     await act(async () => appStateListener?.("background"));
     expect(fake.auth.stopAutoRefresh).toHaveBeenCalled();

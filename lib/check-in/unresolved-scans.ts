@@ -13,15 +13,15 @@ import type { DoorScan } from "./door-outcome";
  * as a second scan, which would wrongly say "Already checked in" to a guest
  * it let in. A definite answer for the code clears it.
  *
- * `newRequestId` makes a fresh uuid: the browser's `crypto.randomUUID` by
- * default; the app passes expo-crypto's (Hermes has no `crypto.randomUUID`).
+ * `newRequestId` makes a fresh uuid: the web passes the browser's
+ * `crypto.randomUUID`, the app expo-crypto's (Hermes has no `crypto.randomUUID`).
  */
 export class UnresolvedScans {
   private scans = new Map<string, { requestId: string; at: number }>();
 
   constructor(
     private readonly windowMs: number,
-    private readonly newRequestId: () => string = () => crypto.randomUUID(),
+    private readonly newRequestId: () => string,
   ) {}
 
   /** `scan` ended without a definite answer at `now`. */

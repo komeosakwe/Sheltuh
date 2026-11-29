@@ -40,7 +40,7 @@ export function syncLine(snapshot: OfflineDoorSnapshot, now: number): string | n
         ? `${waiting} Sheltüh asked this phone to wait: trying again in ${minutes(sync.until - now)} min.`
         : `${waiting} Sheltüh can’t be reached: trying again shortly.`;
     case "signed-out":
-      return `${waiting} Sign in again to sync them.`;
+      return `${waiting} Sheltüh didn’t accept this sign-in: check again to sync them.`;
     default:
       return waiting;
   }
@@ -71,7 +71,7 @@ export function SyncStatus({
           {line}
         </AppText>
       ) : null}
-      {snapshot.pending > 0 && snapshot.sync.kind === "signed-out" ? <Button label="Sign in again" variant="solid" onPress={onSignIn} /> : null}
+      {snapshot.pending > 0 && snapshot.sync.kind === "signed-out" ? <Button label="Check again" variant="solid" onPress={onSignIn} /> : null}
       {needsReview > 0 ? (
         <TextLink
           label={needsReview === 1 ? "1 offline let-in needs review" : `${needsReview.toLocaleString("en-AU")} offline let-ins need review`}

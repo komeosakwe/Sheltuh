@@ -60,7 +60,7 @@ export function DoorSettings({
   const run = (task: Promise<void>) =>
     task.then(
       () => setProblem(null),
-      (error: unknown) => setProblem(error instanceof Error && error.message ? error.message : "Couldn’t save that setting on this phone."),
+      () => setProblem("Couldn’t save that setting on this phone. Try again."),
     );
   const unavailable = snapshot.status !== "ready";
   return (
@@ -79,7 +79,7 @@ export function DoorSettings({
       />
       {snapshot.status === "error" && snapshot.error ? (
         <AppText variant="bodyS" tone="danger" accessibilityRole="alert">
-          {`The offline door isn’t available on this phone: ${snapshot.error}`}
+          {`The offline door isn’t available. ${snapshot.error}`}
         </AppText>
       ) : null}
       {problem ? (

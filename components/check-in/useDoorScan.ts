@@ -72,7 +72,7 @@ export function useDoorScan({ eventId, getToken, onResultShown, onServerResult, 
   const nextId = useRef(0);
   const [filter] = useState(() => new SameCodeFilter(DOOR_TIMING.sameCodeMs));
   const ownAdmissions = useRef(new Map<string, number>());
-  const [unresolved] = useState(() => new UnresolvedScans(DOOR_TIMING.unresolvedReuseMs));
+  const [unresolved] = useState(() => new UnresolvedScans(DOOR_TIMING.unresolvedReuseMs, () => crypto.randomUUID()));
   const controller = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const remaining = useRef<{ id: number; ms: number }>({ id: -1, ms: 0 });

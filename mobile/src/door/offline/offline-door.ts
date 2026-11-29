@@ -19,6 +19,8 @@ export interface OfflineDoorSnapshot {
 }
 
 const ENABLED = "offline-door";
+/** Why the Offline door can't be used: the phone's storage or keychain refused (say, before the first unlock). */
+export const STORAGE_FAILED = "This phone’s storage couldn’t be opened. Restart the app, and unlock the phone if it’s locked.";
 const VIBRATE = "vibrate";
 
 /**
@@ -74,12 +76,9 @@ export class OfflineDoor {
       this.patch({ status: "ready", error: null, enabled: enabled === "on", vibrate: vibrate !== "off", pending });
       this.sync.start();
       this.sync.kick();
-    } catch (error) {
-      this.patch({
-        status: "error",
-        error: error instanceof Error && error.message ? error.message : "This phone’s storage couldn’t be opened.",
-        enabled: false,
-      });
+    } catch {
+      // Fixed words: SQLite's and the keychain's own messages aren't for the door.
+      this.patch({ status: "error", error: STORAGE_FAILED, enabled: false });
     }
   }
 

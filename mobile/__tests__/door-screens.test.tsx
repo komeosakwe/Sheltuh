@@ -46,7 +46,7 @@ describe("the door picker's list", () => {
 
 describe("why a door can't open", () => {
   it.each([
-    [401, "You’ve been signed out", "sign-in"],
+    [401, "Sheltüh didn’t accept this sign-in", "recheck"],
     [403, "For approved organisers", "back"],
     [404, "Event not found", "back"],
     [409, "Tickets are sold elsewhere", "back"],
@@ -55,6 +55,12 @@ describe("why a door can't open", () => {
     [0, "Couldn’t load check-in", "retry"],
   ])("%i", (status, title, action) => {
     expect(doorProblemOf(new ApiError(status, "Something."))).toMatchObject({ title, action });
+  });
+
+  it("never shows a raw error's words", () => {
+    expect(doorProblemOf(new TypeError("undefined is not a function")).body).toBe("Check your connection, then try again.");
+    expect(doorProblemOf(new ApiError(502, "<html>Bad gateway</html>")).body).toBe("Check your connection, then try again.");
+    expect(doorProblemOf(new ApiError(0, "Couldn’t reach Sheltüh.")).body).toBe("Couldn’t reach Sheltüh.");
   });
 
   it("explains an event whose tickets are sold elsewhere", () => {

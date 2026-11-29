@@ -1,15 +1,17 @@
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useMemo } from "react";
 import { RefreshControl } from "react-native";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { DoorEventList } from "~/door/DoorEventList";
+import { SessionCheck } from "~/door/SessionCheck";
 import { groupDoorEvents } from "~/door/picker";
 import { useDoorSignOut } from "~/door/sign-out";
-import { useDoorEvents, useNow } from "~/door/useDoorEvents";
+import { useDoorEvents, useNow, type DoorEventsState } from "~/door/useDoorEvents";
 import { usePalette } from "~/theme/palette";
 import { AppHeader } from "~/ui/AppHeader";
 import { AppText } from "~/ui/AppText";
+import { Button } from "~/ui/Button";
 import { Screen } from "~/ui/Screen";
 import { StateMessage } from "~/ui/StateMessage";
 import { TextLink } from "~/ui/TextLink";
@@ -25,13 +27,13 @@ export default function DoorPickerScreen() {
   const palette = usePalette();
   const isAdmin = auth.state.status === "signed-in" && auth.state.isAdmin;
   const api = useApiClient();
-  const { state, reload } = useDoorEvents(api, isAdmin);
   const now = useNow();
+  const { state, reload, refreshIfStale, loadMore } = useDoorEvents(api, isAdmin, now);
   const groups = useMemo(() => (state.status === "ready" ? groupDoorEvents(state.events, now) : []), [state, now]);
-
-  // Asks first, warning if offline let-ins haven't synced, then wipes this phone's Offline door.
-  const doorSignOut = useDoorSignOut();
-  const signOut = () => void doorSignOut();
+  // Warns first if offline let-ins haven't synced; once signed out, wipes this phone's Offline door.
+  const signOut = useDoorSignOut();
+  // Coming back to the list (from an event, or another screen): the doors may have changed.
+  useFocusEffect(refreshIfStale);
 
   return (
     <>
@@ -43,9 +45,13 @@ export default function DoorPickerScreen() {
           ) : undefined
         }
       >
-        <Body state={state} groups={groups} onRetry={reload} onSignIn={() => void auth.signOut()} onOpen={(eventId) =>
-          router.push({ pathname: "/door/[eventId]", params: { eventId } })
-        } />
+        <Body
+          state={state}
+          groups={groups}
+          onRetry={reload}
+          onLoadMore={loadMore}
+          onOpen={(eventId) => router.push({ pathname: "/door/[eventId]", params: { eventId } })}
+        />
         <TextLink label="Acknowledgements" onPress={() => router.push("/acknowledgements")} />
       </Screen>
     </>
@@ -56,13 +62,13 @@ function Body({
   state,
   groups,
   onRetry,
-  onSignIn,
+  onLoadMore,
   onOpen,
 }: {
-  state: ReturnType<typeof useDoorEvents>["state"];
+  state: DoorEventsState;
   groups: ReturnType<typeof groupDoorEvents>;
   onRetry: () => void;
-  onSignIn: () => void;
+  onLoadMore: () => void;
   onOpen: (eventId: string) => void;
 }) {
   switch (state.status) {
@@ -76,18 +82,33 @@ function Body({
           action={{ label: "Open sheltuh.com.au", onPress: () => openSitePage(siteUrl("/dashboard")) }}
         />
       );
-    case "signed-out":
-      return <StateMessage alert title="You’ve been signed out" body="Sign in again to check people in." action={{ label: "Sign in", onPress: onSignIn }} />;
+    case "session-check":
+      return <SessionCheck onValid={onRetry} />;
     case "error":
       return <StateMessage alert title="Couldn’t load your events" body={state.message} action={{ label: "Try again", onPress: onRetry }} />;
     case "ready":
-      return groups.length === 0 ? (
-        <StateMessage
-          title="No doors open right now"
-          body="Your Sheltüh-ticketed events show here from 12 hours before they start until they end. Pull down to check again."
-        />
-      ) : (
-        <DoorEventList groups={groups} onOpen={(event) => onOpen(event.eventId)} />
+      return (
+        <>
+          {groups.length === 0 ? (
+            <StateMessage
+              title={state.more ? "No doors open in the events read so far" : "No doors open right now"}
+              body="Your Sheltüh-ticketed events show here from 12 hours before they start until they end. Pull down to check again."
+            />
+          ) : (
+            <DoorEventList groups={groups} onOpen={(event) => onOpen(event.eventId)} />
+          )}
+          {state.more ? (
+            <>
+              <AppText tone="muted">You have more events than one load reads.</AppText>
+              <Button label="Load more events" busyLabel="Loading…" busy={state.loadingMore} onPress={onLoadMore} variant="outline" />
+            </>
+          ) : null}
+          {state.moreError ? (
+            <AppText tone="danger" variant="bodyS" accessibilityRole="alert">
+              {`Couldn’t load more. ${state.moreError}`}
+            </AppText>
+          ) : null}
+        </>
       );
   }
 }

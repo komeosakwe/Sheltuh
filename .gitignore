@@ -61,7 +61,7 @@ supabase/.temp/
 # Local story-card previews (scripts/preview-story-cards.ts)
 /story-card-previews/
 
-# The native app (mobile/; docs: the native app plan). Expo's generated and local files, and native builds.
+# The native app (mobile/README.md). Expo's generated and local files, and native builds.
 /mobile/.expo/
 /mobile/dist/
 /mobile/dist-js/

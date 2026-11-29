@@ -157,4 +157,63 @@ describe("encrypted session storage", () => {
     expect(keys.value).not.toBe(oldKey);
     expect(await storage.getItem(NAME)).toBe(SESSION);
   });
+
+  it("removes the key before the values, and still removes the values when removing the key fails", async () => {
+    const { storage, blobs, keys } = setup();
+    await storage.setItem(NAME, SESSION);
+    const order: string[] = [];
+    const realRemove = keys.remove;
+    keys.remove = async () => {
+      order.push("key");
+      throw new Error("keychain busy");
+    };
+    const realClear = blobs.clear;
+    blobs.clear = async () => {
+      order.push("values");
+      await realClear();
+    };
+    await expect(storage.wipe()).rejects.toThrow("keychain busy");
+    expect(order).toEqual(["key", "values"]);
+    expect(blobs.data.size).toBe(0);
+    keys.remove = realRemove;
+  });
+
+  it("removes the key even when removing the values fails", async () => {
+    const { storage, blobs, keys } = setup();
+    await storage.setItem(NAME, SESSION);
+    blobs.clear = async () => {
+      throw new Error("disk busy");
+    };
+    await expect(storage.wipe()).rejects.toThrow("disk busy");
+    expect(keys.value).toBeNull();
+    // The value left behind can't be read: its key is gone.
+    expect(await storage.getItem(NAME)).toBeNull();
+  });
+
+  it("never keeps a key a wipe deleted, when a read was looking it up at the time", async () => {
+    const { storage, blobs, keys, nextRun } = setup();
+    await storage.setItem(NAME, SESSION);
+    const sealed = blobs.data.get(NAME) ?? "";
+    const later = nextRun();
+    // The read's key lookup is slow, and a wipe lands in the middle of it.
+    let release: () => void = () => undefined;
+    let lookupStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (lookupStarted = resolve));
+    const realGet = keys.get;
+    const oldKey = keys.value;
+    keys.get = () =>
+      new Promise<string | null>((resolve) => {
+        release = () => resolve(oldKey);
+        lookupStarted();
+      });
+    const reading = later.getItem(NAME);
+    await started;
+    await later.wipe();
+    release();
+    expect(await reading).toBeNull();
+    keys.get = realGet;
+    // The old ciphertext, restored, stays unreadable: the old key wasn't cached.
+    blobs.data.set(NAME, sealed);
+    expect(await later.getItem(NAME)).toBeNull();
+  });
 });

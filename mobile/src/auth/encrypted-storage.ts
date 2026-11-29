@@ -1,5 +1,5 @@
 /**
- * Supabase's session storage on the phone (the native app plan, §2.2). A session is several kilobytes, more
+ * Supabase's session storage on the phone (mobile/README.md, "Accepted risks"). A session is several kilobytes, more
  * than the keychain item limit, so the session itself is a file and only its key is in the keychain:
  *
  * - one random AES-256 key per install, in SecureStore with AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY (never in a
@@ -7,7 +7,8 @@
  * - each stored value is AES-GCM encrypted with a fresh nonce, with its storage name as additional data, so a
  *   value can't be moved to another name, and any change to it fails to decrypt;
  * - a value that won't decrypt (a different key, a damaged file) is deleted and read as signed out;
- * - `wipe` (sign-out) deletes every value and the key itself.
+ * - `wipe` (sign-out) deletes the key first (so every value is unreadable even if deleting the files fails),
+ *   then every value.
  *
  * The pieces are injected so the logic is tested with real AES-GCM (Node's WebCrypto) and in-memory stores;
  * src/auth/device-storage.ts binds them to expo-crypto, expo-secure-store and expo-file-system.
@@ -59,26 +60,41 @@ export function createEncryptedStorage({ blobs, keys, cipher }: { blobs: BlobSto
   // The key, once read or made, for the rest of the run (Supabase reads the session for every request); one
   // lookup or creation at a time, so two first writes can't each make a key. Only `wipe` removes it.
   let keyPromise: Promise<string> | null = null;
+  // Bumped by `wipe`: a key read that started before a wipe never caches the key the wipe deleted.
+  let generation = 0;
 
   async function existingKey(): Promise<string | null> {
     if (keyPromise) return keyPromise;
+    const started = generation;
     const stored = await keys.get();
+    if (started !== generation) return null;
     if (stored) keyPromise ??= Promise.resolve(stored);
     return stored;
   }
 
   function keyForWriting(): Promise<string> {
-    keyPromise ??= (async () => {
+    if (keyPromise) return keyPromise;
+    const started = generation;
+    const made: Promise<string> = (async () => {
       const stored = await keys.get();
-      if (stored) return stored;
+      // A key read from before a wipe is the deleted one: make a new one instead.
+      if (stored && started === generation) return stored;
       const created = await cipher.generateKey();
       await keys.set(created);
       return created;
-    })().catch((error: unknown) => {
-      keyPromise = null;
-      throw error;
-    });
-    return keyPromise;
+    })().then(
+      (key) => {
+        // A wipe ran meanwhile: don't keep a key from before it for later reads and writes.
+        if (started !== generation && keyPromise === made) keyPromise = null;
+        return key;
+      },
+      (error: unknown) => {
+        if (keyPromise === made) keyPromise = null;
+        throw error;
+      },
+    );
+    keyPromise = made;
+    return made;
   }
 
   return {
@@ -111,9 +127,21 @@ export function createEncryptedStorage({ blobs, keys, cipher }: { blobs: BlobSto
     },
 
     async wipe() {
+      generation += 1;
       keyPromise = null;
-      await blobs.clear();
-      await keys.remove();
+      const failures: unknown[] = [];
+      // The key first: once it's gone nothing stored can be read, even if deleting the files fails.
+      try {
+        await keys.remove();
+      } catch (error) {
+        failures.push(error);
+      }
+      try {
+        await blobs.clear();
+      } catch (error) {
+        failures.push(error);
+      }
+      if (failures.length > 0) throw failures[0];
     },
   };
 }

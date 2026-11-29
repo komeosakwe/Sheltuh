@@ -4,7 +4,6 @@ import { useCallback, useState } from "react";
 import { AccessibilityInfo, RefreshControl, StyleSheet, View } from "react-native";
 import { undoCheckIn } from "~/api/check-ins";
 import { useApiClient } from "~/api/useApiClient";
-import { useAuth } from "~/auth/AuthProvider";
 import { CameraScanner } from "~/door/CameraScanner";
 import { doorProblemOf } from "~/door/check-in-errors";
 import { Counters } from "~/door/Counters";
@@ -15,11 +14,13 @@ import { useEventLog } from "~/door/offline/useEventLog";
 import { OfflineBanner, SyncStatus } from "~/door/OfflineStatus";
 import { RecentScans } from "~/door/RecentScans";
 import { ResultPanel } from "~/door/ResultPanel";
+import { SessionCheck } from "~/door/SessionCheck";
 import { undoErrorOutcome, type UndoOutcome } from "~/door/undo-reason";
 import { UndoSheet } from "~/door/UndoSheet";
 import { useCheckInSummary } from "~/door/useCheckInSummary";
 import { useDoorScanner } from "~/door/useDoorScanner";
 import { useOnline } from "~/door/useOnline";
+import { useRecheck } from "~/door/useRecheck";
 import { eventZone, formatEventDateTimeRange, zoneSuffix, type CheckInResult, type UndoTarget } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
@@ -36,7 +37,7 @@ export default function EventDoorScreen() {
   useKeepAwake();
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
   const router = useRouter();
-  const auth = useAuth();
+  const recheck = useRecheck();
   const api = useApiClient();
   const palette = usePalette();
   const offline = useOfflineDoor();
@@ -75,8 +76,6 @@ export default function EventDoorScreen() {
   const [undoFromPanel, setUndoFromPanel] = useState<number | null>(null);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/door"));
-  // The session ended by itself: sign in again. This phone's offline let-ins stay for the same account.
-  const signInAgain = () => void auth.signOut();
 
   function openUndo(target: UndoTarget, fromPanel: number | null) {
     setUndoFromPanel(fromPanel);
@@ -125,6 +124,9 @@ export default function EventDoorScreen() {
       <>
         <AppHeader title="Door check-in" back={{ label: "Your events", onPress: back }} />
         <Screen>
+          {problem.action === "recheck" ? (
+            <SessionCheck onValid={summary.retryFirstLoad} />
+          ) : (
           <StateMessage
             alert
             title={problem.title}
@@ -132,11 +134,10 @@ export default function EventDoorScreen() {
             action={
               problem.action === "retry"
                 ? { label: "Try again", onPress: summary.retryFirstLoad }
-                : problem.action === "sign-in"
-                  ? { label: "Sign in", onPress: signInAgain }
-                  : { label: "Back to your events", onPress: back }
+                : { label: "Back to your events", onPress: back }
             }
           />
+          )}
         </Screen>
       </>
     );
@@ -152,7 +153,7 @@ export default function EventDoorScreen() {
         timeZone={zone}
         onRetry={() => machine.retry()}
         onDismiss={() => machine.dismiss()}
-        onSignIn={signInAgain}
+        onSignIn={() => recheck(() => machine.retry())}
         onBack={back}
         onLetInOffline={() => void machine.letInOffline()}
         onUndo={(target) => openUndo(target, display.id)}
@@ -196,7 +197,7 @@ export default function EventDoorScreen() {
             snapshot={offlineSnapshot}
             needsReview={log?.needsReview().length ?? 0}
             onReview={() => router.push({ pathname: "/door/[eventId]/review", params: { eventId } })}
-            onSignIn={signInAgain}
+            onSignIn={() => recheck(() => door?.wake())}
           />
         ) : null}
         {offlineSnapshot && door ? (
@@ -204,7 +205,7 @@ export default function EventDoorScreen() {
         ) : null}
         {logError ? (
           <AppText variant="bodyS" tone="danger" accessibilityRole="alert">
-            {`The offline door couldn’t open for this event: ${logError}`}
+            {`The offline door couldn’t open for this event. ${logError}`}
           </AppText>
         ) : null}
         {data ? (
@@ -218,7 +219,7 @@ export default function EventDoorScreen() {
           />
         ) : null}
       </Screen>
-      <UndoSheet target={undoTarget} timeZone={zone} onClose={closeUndo} onSubmit={submitUndo} onSignIn={signInAgain} />
+      <UndoSheet target={undoTarget} timeZone={zone} onClose={closeUndo} onSubmit={submitUndo} onSignIn={() => recheck(() => undefined)} />
     </>
   );
 }

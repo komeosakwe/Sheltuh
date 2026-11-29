@@ -17,8 +17,8 @@ export function useEventLog(eventId: string): { log: EventDoorLog | null; error:
       (log) => {
         if (live) setState({ log, error: null });
       },
-      (error: unknown) => {
-        if (live) setState({ log: null, error: error instanceof Error && error.message ? error.message : "Couldn’t open this phone’s offline door." });
+      () => {
+        if (live) setState({ log: null, error: "This phone’s storage couldn’t be read. Restart the app, then try again." });
       },
     );
     return () => {

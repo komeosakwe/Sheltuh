@@ -3,11 +3,19 @@ import { ApiError, type ApiClient } from "~/api/client";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import DoorPickerScreen from "~/app/door/index";
 import { AuthContext, type AuthContextValue } from "~/auth/AuthProvider";
-import { summaryItem } from "./fixtures";
+import EventDoorScreen from "~/app/door/[eventId]/index";
+import { fakeAuth } from "./fake-auth";
+import { eventUuid, OWN_ID, summaryItem } from "./fixtures";
 
 // Names starting "mock" may be used in jest.mock's (hoisted) factories.
 const mockPush = jest.fn();
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }) }));
+let mockEventId = "";
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
+  useLocalSearchParams: () => ({ eventId: mockEventId }),
+  // On a real screen this runs when it comes into view; here, once on mount.
+  useFocusEffect: (effect: () => void) => jest.requireActual<typeof import("react")>("react").useEffect(effect, [effect]),
+}));
 
 let mockApi: ApiClient;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
@@ -22,23 +30,17 @@ function fakeApi(route: (path: string) => unknown): ApiClient {
   };
 }
 
-async function renderPicker(isAdmin = false) {
-  const auth: AuthContextValue = {
-    state: { status: "signed-in", userId: "u", email: "door@example.com", isAdmin },
-    signIn: jest.fn(),
-    requestPasswordReset: jest.fn(),
-    confirmPasswordReset: jest.fn(),
-    signOut: jest.fn(),
-    getAccessToken: jest.fn(),
-  };
+async function renderScreen(screenElement: React.ReactElement, overrides: Partial<AuthContextValue> = {}, isAdmin = false) {
+  const auth = fakeAuth({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin }, overrides);
   await render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
-      <AuthContext.Provider value={auth}>
-        <DoorPickerScreen />
-      </AuthContext.Provider>
+      <AuthContext.Provider value={auth}>{screenElement}</AuthContext.Provider>
     </SafeAreaProvider>,
   );
+  return auth;
 }
+
+const renderPicker = (overrides: Partial<AuthContextValue> = {}) => renderScreen(<DoorPickerScreen />, overrides);
 
 describe("the door picker screen", () => {
   beforeEach(() => {
@@ -51,9 +53,9 @@ describe("the door picker screen", () => {
     mockApi = fakeApi(() => ({
       items: [
         summaryItem(),
-        summaryItem({ eventId: "later", title: "Sunday brunch set", startsAt: "2026-11-28T14:00:00.000Z", endsAt: "2026-11-28T16:00:00.000Z" }),
-        summaryItem({ eventId: "next-week", title: "Next week", startsAt: "2026-12-05T08:00:00.000Z", endsAt: "2026-12-05T12:00:00.000Z" }),
-        summaryItem({ eventId: "ext", title: "Elsewhere", ticketingMode: "external" }),
+        summaryItem({ eventId: eventUuid(2), title: "Sunday brunch set", startsAt: "2026-11-28T14:00:00.000Z", endsAt: "2026-11-28T16:00:00.000Z" }),
+        summaryItem({ eventId: eventUuid(3), title: "Next week", startsAt: "2026-12-05T08:00:00.000Z", endsAt: "2026-12-05T12:00:00.000Z" }),
+        summaryItem({ eventId: eventUuid(4), title: "Elsewhere", ticketingMode: "external" }),
       ],
       counts: {},
     }));
@@ -63,7 +65,7 @@ describe("the door picker screen", () => {
     expect(screen.queryByText("Next week")).toBeNull();
     expect(screen.queryByText("Elsewhere")).toBeNull();
     await fireEvent.press(screen.getByRole("link", { name: /^Basement jazz\./ }));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: "/door/[eventId]", params: { eventId: "ev-own" } });
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/door/[eventId]", params: { eventId: OWN_ID } });
   });
 
   it("says it's for approved organisers on a 403", async () => {
@@ -92,5 +94,78 @@ describe("the door picker screen", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("header", { name: "Couldn’t load your events" });
     expect(calls).toBe(2);
+  });
+
+  it("re-checks the session on a 401, and never signs out from here", async () => {
+    let calls = 0;
+    mockApi = fakeApi(() => {
+      calls += 1;
+      if (calls === 1) throw new ApiError(401, "Sign in.");
+      return { items: [summaryItem()], counts: {} };
+    });
+    const auth = await renderPicker();
+    expect(await screen.findByRole("header", { name: "Sheltüh didn’t accept this sign-in" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("header", { name: "On now" })).toBeTruthy();
+    expect(auth.recheckSession).toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it("says when the re-check couldn't reach Sheltüh", async () => {
+    mockApi = fakeApi(() => {
+      throw new ApiError(401, "Sign in.");
+    });
+    const auth = await renderPicker({ recheckSession: jest.fn(async () => "offline" as const) });
+    await screen.findByRole("header", { name: "Sheltüh didn’t accept this sign-in" });
+    await fireEvent.press(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("Couldn’t reach Sheltüh to check it. Check your connection, then try again.")).toBeTruthy();
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it("offers Load more when one load didn't read every page", async () => {
+    let n = 0;
+    mockApi = fakeApi((path) => {
+      n += 1;
+      const item = summaryItem({ eventId: eventUuid(n), title: `Event ${n}`, startsAt: "2026-11-28T10:00:00.000Z", endsAt: "2026-11-28T12:00:00.000Z" });
+      return path.includes("cursor=c4") ? { items: [item], counts: {} } : { items: [item], nextCursor: `c${n}`, counts: {} };
+    });
+    await renderPicker();
+    await fireEvent.press(await screen.findByRole("button", { name: "Load more events" }));
+    expect(await screen.findByText("Event 5")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Load more events" })).toBeNull();
+  });
+});
+
+describe("an event's door", () => {
+  beforeEach(() => jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] }));
+  afterEach(() => jest.useRealTimers());
+
+  it("is Event not found, without asking the API, for an id that isn't a uuid", async () => {
+    const request = jest.fn();
+    mockApi = { origin: "https://sheltuh.example", assetUrl: () => undefined, request };
+    mockEventId = "../../admin/events";
+    await renderScreen(<EventDoorScreen />);
+    expect(await screen.findByRole("header", { name: "Event not found" })).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("re-checks the session on a 401, never signing out", async () => {
+    mockApi = fakeApi(() => {
+      throw new ApiError(401, "Sign in.");
+    });
+    mockEventId = OWN_ID;
+    const auth = await renderScreen(<EventDoorScreen />, { recheckSession: jest.fn(async () => "offline" as const) });
+    await fireEvent.press(await screen.findByRole("button", { name: "Check again" }));
+    expect(auth.recheckSession).toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it("explains an event whose tickets are sold elsewhere", async () => {
+    mockApi = fakeApi(() => {
+      throw new ApiError(409, "Tickets for this event are sold on another site.");
+    });
+    mockEventId = OWN_ID;
+    await renderScreen(<EventDoorScreen />);
+    expect(await screen.findByRole("header", { name: "Tickets are sold elsewhere" })).toBeTruthy();
   });
 });

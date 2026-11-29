@@ -5,6 +5,8 @@ import type { CheckInLogEntry, CheckInResult, CheckInSummary } from "~/shared";
  * Sat 17 Oct 2026, and a first check-in 14 minutes before.
  */
 export const NOW = new Date("2026-10-17T09:56:00.000Z");
+/** The event's id: a uuid, as every id the app puts in a path must be (src/api/ids.ts). */
+export const EVENT_ID = "33333333-3333-4333-8333-333333333333";
 export const EARLIER = "2026-10-17T09:42:00.000Z";
 
 export const TICKET = { ticketTypeName: "General admission", ticketNumber: 2, ticketCount: 3, codeLast4: "2HXD" };
@@ -26,7 +28,7 @@ export function logEntry(overrides: Partial<CheckInLogEntry> = {}): CheckInLogEn
 export function summary(overrides: Partial<CheckInSummary> = {}): CheckInSummary {
   return {
     event: {
-      eventId: "evt-1",
+      eventId: EVENT_ID,
       title: "Night Market",
       startsAt: "2026-10-17T08:00:00.000Z",
       endsAt: "2026-10-17T12:00:00.000Z",

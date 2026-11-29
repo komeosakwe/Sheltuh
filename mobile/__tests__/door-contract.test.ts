@@ -1,5 +1,5 @@
 import { checkInsPath, checkInTicket, undoCheckIn } from "~/api/check-ins";
-import type { ApiClient, RequestOptions } from "~/api/client";
+import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import { MAX_UNDO_REASON_LENGTH, MIN_UNDO_REASON_LENGTH } from "~/door/undo-reason";
 import type {
   CheckInInput,
@@ -45,16 +45,22 @@ describe("the door's API contract", () => {
         return {} as T;
       },
     };
-    await checkInTicket(api, "evt 1", { code: "7KQM-2HXD", requestId: "00000000-0000-4000-8000-000000000001" });
-    await undoCheckIn(api, "evt 1", "c/1", { reason: "Scanned by mistake" });
-    expect(checkInsPath("evt 1")).toBe("/organisers/me/events/evt%201/check-ins");
+    const event = "33333333-3333-4333-8333-333333333333";
+    const checkIn = "44444444-4444-4444-8444-444444444444";
+    await checkInTicket(api, event, { code: "7KQM-2HXD", requestId: "00000000-0000-4000-8000-000000000001" });
+    await undoCheckIn(api, event, checkIn, { reason: "Scanned by mistake" });
     expect(calls).toEqual([
       [
-        "/organisers/me/events/evt%201/check-ins",
+        `/organisers/me/events/${event}/check-ins`,
         { method: "POST", body: { code: "7KQM-2HXD", requestId: "00000000-0000-4000-8000-000000000001" }, signal: undefined },
       ],
-      ["/organisers/me/events/evt%201/check-ins/c%2F1/undo", { method: "POST", body: { reason: "Scanned by mistake" }, signal: undefined }],
+      [`/organisers/me/events/${event}/check-ins/${checkIn}/undo`, { method: "POST", body: { reason: "Scanned by mistake" }, signal: undefined }],
     ]);
+    // Ids that aren't uuids never reach a path: "not found", with no request (as the API would answer).
+    await expect(checkInTicket(api, "evt 1", { code: "7KQM-2HXD", requestId: "00000000-0000-4000-8000-000000000001" })).rejects.toMatchObject({ status: 404 });
+    await expect(undoCheckIn(api, event, "c/1", { reason: "Scanned by mistake" })).rejects.toMatchObject({ status: 404 });
+    expect(() => checkInsPath("../admin")).toThrow(ApiError);
+    expect(calls).toHaveLength(2);
     // Far under the API's 1 KB body limit.
     expect(JSON.stringify(calls[0][1]?.body).length).toBeLessThan(1024);
   });

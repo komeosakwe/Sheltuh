@@ -206,7 +206,7 @@ describe("the result panel", () => {
     ["429", new ApiError(429, "x"), "Too many scans in the last few minutes. Nothing was marked. Wait a few seconds, then retry.", ["Retry", "Scan another"]],
     ["5xx", new ApiError(502, "x"), "Sheltüh had a problem. Nothing was marked. Retry in a moment.", ["Retry", "Scan another"]],
     ["400", new ApiError(400, "x"), "This scan couldn’t be sent. Nothing was marked. Type the code below instead.", ["Scan another"]],
-    ["401", new ApiError(401, "x"), "You’ve been signed out. Nothing was marked. Sign in again, then retry.", ["Sign in", "Scan another"]],
+    ["401", new ApiError(401, "x"), "You’ve been signed out. Nothing was marked. Sign in again, then retry.", ["Check again", "Scan another"]],
     ["404", new ApiError(404, "x"), "This account can’t check people in for this event. Nothing was marked.", ["Back to your events", "Scan another"]],
   ])("Not verified, %s: the amber frame, why, and the right actions", async (_label, error, detail, actions) => {
     const { unverifiedReasonOf } = jest.requireActual<typeof import("~/door/scan-errors")>("~/door/scan-errors");
@@ -368,7 +368,7 @@ describe("undo", () => {
     expect(onSubmit).toHaveBeenCalledWith(target, "Scanned by mistake");
   });
 
-  it("shows the server's field error and notices, with Sign in after a 401", async () => {
+  it("shows the server's field error and notices, with Check again after a 401", async () => {
     const onSubmit = jest
       .fn()
       .mockResolvedValueOnce(undoErrorOutcome(new ApiError(400, "x", { reason: "Reasons can’t contain links." })))
@@ -378,8 +378,8 @@ describe("undo", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Undo check-in" }));
     expect(await screen.findByText("Reasons can’t contain links.", shown)).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Undo check-in" }));
-    expect(await screen.findByText("You’ve been signed out. Sign in again to undo.")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Sheltüh didn’t accept this sign-in. Check again, then undo.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Check again" }));
     expect(onSignIn).toHaveBeenCalled();
   });
 

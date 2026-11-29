@@ -1,0 +1,47 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+/** scripts/scan-bundle.mjs on a made-up export holding `code`: its exit code and what it printed. */
+function scan(code: string): { status: number; output: string } {
+  const dir = mkdtempSync(path.join(tmpdir(), "scan-bundle-"));
+  try {
+    mkdirSync(path.join(dir, "_expo"));
+    writeFileSync(path.join(dir, "_expo", "entry.js"), code);
+    const output = execFileSync(process.execPath, [path.resolve(__dirname, "../scripts/scan-bundle.mjs"), dir], { encoding: "utf8", stdio: "pipe" });
+    return { status: 0, output };
+  } catch (error) {
+    const failed = error as { status: number; stderr: string };
+    return { status: failed.status, output: failed.stderr };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Every key-like value is put together at run time, so none sits in this file as a literal.
+const join = (...parts: string[]) => parts.join("");
+const jwt = (payload: object) =>
+  ["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", Buffer.from(JSON.stringify(payload)).toString("base64url"), "c2lnbmF0dXJl"].join(".");
+
+describe("the bundle scan", () => {
+  it("passes a bundle with only public values and libraries' own prefixes", () => {
+    const clean = `var a=e.startsWith("${join("sb_", "secret_")}")?1:"network_";var k="sb_publishable_abc";var t="${jwt({ role: "anon" })}";`;
+    expect(scan(clean)).toMatchObject({ status: 0 });
+  });
+
+  it.each([
+    ["Supabase secret key", join("sb_", "secret_", "Abc123def")],
+    ["Stripe secret key", join("sk_", "live_", "Abc123")],
+    ["Stripe restricted key", join("rk_", "test_", "Abc123")],
+    ["Stripe webhook secret", join("wh", "sec_", "Abc123")],
+    ["PEM block", join("-----", "BEGIN PRIVATE KEY", "-----")],
+    ["Postgres URL with a password", join("postgres", "://admin:", "hunter2@db.example:5432/app")],
+    ["Google API key", join("AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw")],
+    ["Supabase service_role JWT", jwt({ iss: "supabase", role: "service_role" })],
+  ])("fails on a %s", (name, value) => {
+    const result = scan(`var x="${value}";`);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(name);
+  });
+});
