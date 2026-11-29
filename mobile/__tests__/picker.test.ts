@@ -10,7 +10,7 @@ import {
   mergeDoorEvents,
   type DoorEvent,
 } from "~/door/picker";
-import { adminRecord, summaryItem } from "./fixtures";
+import { ADMIN_ID, adminRecord, OWN_ID, summaryItem } from "./fixtures";
 
 /** Sat 28 Nov 2026, 8:00 pm in Melbourne (AEDT, UTC+11) and 5:00 pm in Perth (AWST, UTC+8). */
 const NOW = Date.parse("2026-11-28T09:00:00.000Z");
@@ -45,10 +45,13 @@ describe("which events the door picker offers", () => {
   });
 
   it("takes Sheltüh-ticketed events only, from either list", () => {
-    expect(fromOrganiserSummary(summaryItem())).toMatchObject({ eventId: "ev-own", runBy: "organiser", timeZone: "Australia/Melbourne" });
+    expect(fromOrganiserSummary(summaryItem())).toMatchObject({ eventId: OWN_ID, runBy: "organiser", timeZone: "Australia/Melbourne" });
     expect(fromOrganiserSummary(summaryItem({ ticketingMode: "external" }))).toBeNull();
-    expect(fromAdminEvent(adminRecord())).toMatchObject({ eventId: "ev-admin", runBy: "sheltuh" });
+    expect(fromAdminEvent(adminRecord())).toMatchObject({ eventId: ADMIN_ID, runBy: "sheltuh" });
     expect(fromAdminEvent(adminRecord({ ticketingMode: "external" }))).toBeNull();
+    // An id that isn't a uuid never becomes a route.
+    expect(fromOrganiserSummary(summaryItem({ eventId: "abc/../../x" }))).toBeNull();
+    expect(fromAdminEvent(adminRecord({ eventId: "" }))).toBeNull();
     // An older record without a mode is Sheltüh-ticketed, and one without a zone is Melbourne's.
     expect(fromAdminEvent(adminRecord({ ticketingMode: undefined, timeZone: undefined }))).toMatchObject({ timeZone: "Australia/Melbourne" });
   });

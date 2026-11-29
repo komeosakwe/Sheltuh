@@ -2,9 +2,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { getCheckInSummary } from "~/api/check-ins";
+import { ApiError } from "~/api/client";
 import { useApiClient } from "~/api/useApiClient";
-import { useAuth } from "~/auth/AuthProvider";
+import { isUuid } from "~/api/ids";
 import { doorProblemOf, type DoorProblem } from "~/door/check-in-errors";
+import { SessionCheck } from "~/door/SessionCheck";
 import { eventZone, formatEventDateTimeRange, zoneSuffix, type CheckInSummary } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
@@ -24,10 +26,12 @@ const count = (n: number) => n.toLocaleString("en-AU");
 export default function EventDoorScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
   const router = useRouter();
-  const auth = useAuth();
   const api = useApiClient();
   const palette = usePalette();
-  const [load, setLoad] = useState<Load>({ status: "loading" });
+  // An id that isn't a uuid never reaches the API: it's "Event not found" straight away.
+  const [load, setLoad] = useState<Load>(() =>
+    isUuid(eventId) ? { status: "loading" } : { status: "error", problem: doorProblemOf(new ApiError(404, "Event not found.")) },
+  );
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => {
     setLoad((previous) => (previous.status === "ready" ? { ...previous, refreshing: true } : { status: "loading" }));
@@ -36,7 +40,7 @@ export default function EventDoorScreen() {
   const back = () => (router.canGoBack() ? router.back() : router.replace("/door"));
 
   useEffect(() => {
-    if (!api || !eventId) return;
+    if (!api || !isUuid(eventId)) return;
     const controller = new AbortController();
     getCheckInSummary(api, eventId, controller.signal).then(
       (summary) => {
@@ -60,6 +64,8 @@ export default function EventDoorScreen() {
       >
         {load.status === "loading" ? (
           <AppText tone="muted">Loading check-in…</AppText>
+        ) : load.status === "error" && load.problem.action === "recheck" ? (
+          <SessionCheck onValid={reload} />
         ) : load.status === "error" ? (
           <StateMessage
             alert
@@ -68,9 +74,7 @@ export default function EventDoorScreen() {
             action={
               load.problem.action === "retry"
                 ? { label: "Try again", onPress: reload }
-                : load.problem.action === "sign-in"
-                  ? { label: "Sign in", onPress: () => void auth.signOut() }
-                  : { label: "Back to your events", onPress: back }
+                : { label: "Back to your events", onPress: back }
             }
           />
         ) : (
