@@ -100,8 +100,8 @@ describe("SameCodeFilter", () => {
 
 describe("UnresolvedScans", () => {
   it("keeps a Not-verified scan's request id for its code, for the window, until a definite answer", () => {
-    const ids = vi.spyOn(crypto, "randomUUID").mockReturnValue("22222222-2222-4222-8222-222222222222");
-    const unresolved = new UnresolvedScans(60_000);
+    const newId = vi.fn(() => "22222222-2222-4222-8222-222222222222");
+    const unresolved = new UnresolvedScans(60_000, newId);
     unresolved.remember(scan, 1000);
     expect(unresolved.scanFor(scan.code, 60_999)).toEqual(scan);
     expect(unresolved.scanFor("ABCD-EFGH", 2000).requestId).toBe("22222222-2222-4222-8222-222222222222");
@@ -109,7 +109,8 @@ describe("UnresolvedScans", () => {
     unresolved.remember(scan, 70_000);
     unresolved.resolve(scan.code);
     expect(unresolved.scanFor(scan.code, 70_001).requestId).toBe("22222222-2222-4222-8222-222222222222");
-    ids.mockRestore();
+    // A fresh id only for a scan with no unresolved one: the code in the window reused its own.
+    expect(newId).toHaveBeenCalledTimes(3);
   });
 });
 
