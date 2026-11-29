@@ -259,8 +259,11 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     (email: string, password: string) =>
       inTurn(async () => {
         generation.current += 1;
-        const { error } = await requireClient().auth.signInWithPassword({ email, password });
+        const auth = requireClient().auth;
+        const { error } = await auth.signInWithPassword({ email, password });
         throwIfError(error);
+        // An earlier sign-out stopped the token refresh; it runs again now, while the app is in the foreground.
+        if (AppState.currentState === "active") void auth.startAutoRefresh();
       }),
     [inTurn, requireClient],
   );
@@ -394,29 +397,26 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     return inTurn(endRecovery);
   }, [endRecovery, inTurn]);
 
-  const recheckSession = useCallback(async (): Promise<SessionCheck> => {
-    const auth = requireClient().auth;
-    const started = generation.current;
-    let result: Awaited<ReturnType<typeof auth.refreshSession>>;
-    try {
-      result = await auth.refreshSession();
-    } catch {
-      return "offline";
-    }
-    if (result.data.session) return "signed-in";
-    if (result.error && isAuthRetryableFetchError(result.error)) return "offline";
-    return inTurn(async (): Promise<SessionCheck> => {
-      // A sign-in or sign-out since the refresh began decides now (the refused session was the one before it):
-      // what's on the phone now is the answer, and nothing is ended here.
-      if (generation.current !== started) {
-        const now = await readSession();
-        return now ? "signed-in" : now === null ? "signed-out" : "offline";
-      }
-      // Supabase refused the session (or there's none): it's over, so this phone's copy goes too.
-      const { remaining } = await endSession("local", ++generation.current);
-      return remaining === null ? "signed-out" : "offline";
-    });
-  }, [endSession, inTurn, readSession, requireClient]);
+  // In turn, the refresh included: the refresh can store a rotated session, so a sign-out or sign-in asked for
+  // meanwhile runs after it rather than under it.
+  const recheckSession = useCallback(
+    () =>
+      inTurn(async (): Promise<SessionCheck> => {
+        const auth = requireClient().auth;
+        let result: Awaited<ReturnType<typeof auth.refreshSession>>;
+        try {
+          result = await auth.refreshSession();
+        } catch {
+          return "offline";
+        }
+        if (result.data.session) return "signed-in";
+        if (result.error && isAuthRetryableFetchError(result.error)) return "offline";
+        // Supabase refused the session (or there's none): it's over, so this phone's copy goes too.
+        const { remaining } = await endSession("local", ++generation.current);
+        return remaining === null ? "signed-out" : "offline";
+      }),
+    [endSession, inTurn, requireClient],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
