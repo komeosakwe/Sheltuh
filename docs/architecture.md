@@ -3537,6 +3537,17 @@ scanner at `/dashboard/[eventId]/check-in` (`components/check-in/*`,
   server's original answer. The panel for `already_checked_in` offers "Undo
   check-in" for the ticket's current admission (the result's `checkInId`),
   as well as Undo on undoable rows in Recent scans.
+- **The app's door** (`mobile/src/door/`, the native app plan) uses the
+  same endpoints and the same rules: `scan-machine.ts` is a port of the
+  web's `useDoorScan` (holds, returns, same-code filter, request ids kept
+  for a minute through the shared `lib/check-in/unresolved-scans.ts`, fail
+  closed), with the web's words from `lib/check-in/door-words.ts`. Its
+  Offline door (staff override, off by default) queues let-ins on the phone
+  and replays them oldest first, one at a time, yielding to live scans:
+  `admitted` is synced; a refusal or an unknown outcome needs review; 404
+  and 409 couldn't sync; 401 pauses until someone signs in again; 429 waits
+  for Retry-After; no answer or a 5xx backs off. No backend change: see the
+  accepted limits below.
 - **The code is the ticket.** A ticket code is 8 characters from a 32-letter
   alphabet without 0/O/1/I, split 4-4 (`7KQM-2HXD`): 40 random bits, one
   `crypto.getRandomValues` byte per character (32 divides 256, so
@@ -3648,8 +3659,38 @@ scanner at `/dashboard/[eventId]/check-in` (`components/check-in/*`,
   rate limit (600 per 5 minutes, roughly 2 a second sustained; enough for a
   few doors, not for a large venue's opening rush). Per-event staff accounts
   are the planned fix.
-- **No offline mode.** Every scan needs the server; without a connection
-  the scanner can only say verification is unavailable.
+- **No offline mode on the web.** Every scan needs the server; without a
+  connection the web's scanner can only say verification is unavailable.
+- **The app's Offline door trades certainty for a moving queue.** With the
+  per-phone "Offline door" switch on (off by default) and Sheltüh
+  unreachable (no answer, the 8-second timeout, or a 5xx), staff may let
+  someone in to be checked later. It's never shown as "Let in": that only
+  ever comes from the server. Limits:
+  - **Two offline phones can both let in one copied ticket.** Each phone
+    only knows what it scanned itself (its guard refuses a code it already
+    admitted, let in or had refused), and the app never downloads the
+    event's codes or hashes. The second let-in is flagged when it syncs:
+    the server answers `already_checked_in` and the phone lists it under
+    Needs review (last four characters, ticket type, the answer, when it
+    was let in).
+  - **The counters leave out unsynced let-ins.** The counts are the
+    server's; the phone says how many of its own let-ins are still
+    waiting ("Plus 3 let in offline on this phone").
+  - **The log shows the sync time**, not the time staff let them in: the
+    replay is an ordinary check-in with the original scan's request id.
+  - **Replays share the account's rate limit** (600 per 5 minutes) with
+    live scans; a 429 waits for Retry-After before the next replay.
+  - **Unsynced let-ins exist only on that phone.** Signing out (after a
+    warning with the number) or another account signing in deletes them,
+    and Sheltüh never checks them. A session that simply expires keeps
+    them, encrypted, for the same account.
+  - **At most 2,000 per event per phone** are kept; when every one of
+    them is still waiting to sync or needs review, the phone refuses new
+    offline let-ins rather than drop any.
+  - Storage: SQLite in the app's sandbox, each row AES-GCM encrypted with
+    a key in the keychain (`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`), bound to
+    the account, event and kind; a stored code is cut to its last four
+    characters 24 hours after it settles (`mobile/src/door/offline/`).
 - **A screenshot of a QR admits whoever arrives first.** The code is a
   bearer credential: a copied ticket gets in once, and the real holder then
   sees `already_checked_in` (with the time, so staff can judge). Undo
