@@ -1,5 +1,5 @@
 import { AuthApiError, AuthRetryableFetchError, type Session, type SupabaseClient } from "@supabase/supabase-js";
-import { act, render, screen } from "@testing-library/react-native";
+import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { useEffect } from "react";
 import { AppState, Text, type AppStateStatus } from "react-native";
 import { AuthProvider, CleanupFailedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
@@ -115,6 +115,9 @@ async function mount(fake: ReturnType<typeof fakeBackend>) {
     </AuthProvider>,
   );
   await screen.findByText("signed-out");
+  // The launch's own wipe (signed out at launch: nothing of an earlier session may be left).
+  await waitFor(() => expect(fake.wipe).toHaveBeenCalledTimes(1));
+  fake.wipe.mockClear();
   seen.length = 0;
 }
 
@@ -338,6 +341,32 @@ describe("AuthProvider", () => {
       expect(await inAct(() => auth.recheckSession())).toBe("signed-out");
       expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
       expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+  });
+
+  describe("launching signed out", () => {
+    async function launch(fake: ReturnType<typeof fakeBackend>) {
+      await render(
+        <AuthProvider backend={fake.backend}>
+          <Probe />
+        </AuthProvider>,
+      );
+    }
+
+    it("wipes what an earlier sign-out's failed wipe left on the phone", async () => {
+      const fake = fakeBackend();
+      fake.stored.set("sb-project-auth-token-code-verifier", "left over");
+      await launch(fake);
+      await waitFor(() => expect(fake.wipe).toHaveBeenCalledTimes(1));
+      expect(fake.stored.size).toBe(0);
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("keeps saying so when that wipe fails too", async () => {
+      const fake = fakeBackend();
+      fake.wipe.mockRejectedValueOnce(new Error("keychain unavailable"));
+      await launch(fake);
+      expect(await screen.findByText("signed-out:cleanup-failed")).toBeTruthy();
     });
   });
 

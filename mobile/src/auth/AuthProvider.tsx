@@ -133,9 +133,21 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   // The storage wipes still running: a sign-in waits for them, so a wipe can't delete the session it stores.
   const cleanup = useRef<Promise<unknown>>(Promise.resolve());
 
+  /** Wipes this phone's session storage; resolves to whether that worked. */
+  const wipeStorage = useCallback((): Promise<boolean> => {
+    if (!storage) return Promise.resolve(true);
+    const wiping = storage.wipe().then(
+      () => true,
+      () => false,
+    );
+    cleanup.current = Promise.all([cleanup.current, wiping]);
+    return wiping;
+  }, [storage]);
+
   /**
    * Reads the stored session again: signed in, "offline" when a refresh couldn't reach Supabase (it keeps the
-   * session stored then), or signed out. Never wipes anything.
+   * session stored then, and nothing is wiped), or signed out. Signed out, whatever an earlier sign-out's failed
+   * wipe left (the key, the session folder) is wiped now, so "Restart the app" clears it; a sign-in waits for it.
    */
   const retrySession = useCallback(async () => {
     if (!client) return;
@@ -152,7 +164,11 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     }
     if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
     setState(next);
-  }, [client]);
+    if (next.status !== "signed-out") return;
+    if (await wipeStorage()) return;
+    if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+    setState({ status: "signed-out", cleanupFailed: true });
+  }, [client, wipeStorage]);
 
   useEffect(() => {
     if (!client) return;
@@ -205,17 +221,6 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       return undefined;
     }
   }, [requireClient]);
-
-  /** Wipes this phone's session storage; resolves to whether that worked. */
-  const wipeStorage = useCallback((): Promise<boolean> => {
-    if (!storage) return Promise.resolve(true);
-    const wiping = storage.wipe().then(
-      () => true,
-      () => false,
-    );
-    cleanup.current = Promise.all([cleanup.current, wiping]);
-    return wiping;
-  }, [storage]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
