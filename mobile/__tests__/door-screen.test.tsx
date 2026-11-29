@@ -15,6 +15,7 @@ import { door } from "~/theme/tokens";
 import { admitted, deferred, EVENT_ID, NOW, summary } from "./door-fixtures";
 import { fakeAuth } from "./fake-auth";
 import { testStore } from "./door-store-helpers";
+import { summaryItem } from "./fixtures";
 
 /**
  * The event's door screen end to end, with the phone's pieces faked (camera, haptics, keep-awake, NetInfo) and
@@ -67,6 +68,7 @@ jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 const scanPath = `/organisers/me/events/${EVENT_ID}/check-ins`;
 let scans: jest.Mock<Promise<unknown>, [CheckInInput]>;
 let summaries: jest.Mock<Promise<unknown>, []>;
+let pickerLoads: jest.Mock<Promise<unknown>, []>;
 
 function fakeApi(): ApiClient {
   return {
@@ -75,7 +77,7 @@ function fakeApi(): ApiClient {
     request: async <T,>(path: string, options: RequestOptions = {}) => {
       if (path === scanPath && options.method === "POST") return (await scans(options.body as CheckInInput)) as T;
       if (path === scanPath) return (await summaries()) as T;
-      if (path.startsWith("/organisers/me/events/summary")) return { items: [], counts: {} } as T;
+      if (path.startsWith("/organisers/me/events/summary")) return (await pickerLoads()) as T;
       throw new ApiError(404, `No route for ${path}`);
     },
   };
@@ -127,6 +129,7 @@ beforeEach(() => {
   mockScreenReader = false;
   scans = jest.fn();
   summaries = jest.fn(async () => summary());
+  pickerLoads = jest.fn(async () => ({ items: [], counts: {} }));
   mockApi = fakeApi();
   jest.mocked(notificationAsync).mockClear();
 });
@@ -339,6 +342,45 @@ describe("the event's door", () => {
     const review = screen.getByRole("link", { name: "1 offline let-in needs review" });
     await fireEvent.press(review);
     expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/door/[eventId]/review", params: { eventId: EVENT_ID } });
+  });
+});
+
+describe("the picker without a connection", () => {
+  it("shows the list this phone last loaded, says when, and badges let-ins to review", async () => {
+    const t = testStore();
+    await t.store.claim("acct-1");
+    const saved = [
+      {
+        eventId: EVENT_ID,
+        title: "Night Market",
+        startsAt: "2026-10-17T08:00:00.000Z",
+        endsAt: "2026-10-17T12:00:00.000Z",
+        timeZone: "Australia/Melbourne",
+        venueName: "Queen Vic",
+        suburb: "Melbourne",
+        runBy: "organiser",
+      },
+    ];
+    await t.store.setCached("acct-1", "door-events", JSON.stringify(saved));
+    const entry = await t.store.add("acct-1", EVENT_ID, {
+      kind: "queued",
+      state: "pending",
+      payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: "00000000-0000-4000-8000-000000000009", at: 1 },
+    });
+    if (entry) await t.store.update("acct-1", { ...entry, state: "review", settledAt: NOW.getTime() });
+    pickerLoads.mockRejectedValue(new ApiError(0, "Couldn’t reach Sheltüh. Check your connection, then try again."));
+    await renderDoor(t.store, <DoorPickerScreen />);
+    expect(screen.getByRole("header", { name: "Couldn’t load your events" })).toBeTruthy();
+    expect(screen.getByText("Saved on this phone Sat 17 Oct, 8:56 pm. It may be out of date.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Night Market\..*Offline let-ins: 1 needs review$/ })).toBeTruthy();
+  });
+
+  it("saves the list each time it loads, sealed for the account", async () => {
+    const t = testStore();
+    pickerLoads.mockResolvedValue({ items: [summaryItem({ eventId: EVENT_ID, startsAt: "2026-10-17T08:00:00.000Z", endsAt: "2026-10-17T12:00:00.000Z" })], counts: {} });
+    await renderDoor(t.store, <DoorPickerScreen />);
+    const saved = await t.store.getCached("acct-1", "door-events");
+    expect(saved && JSON.parse(saved.value)).toMatchObject([{ eventId: EVENT_ID, title: "Basement jazz" }]);
   });
 });
 
