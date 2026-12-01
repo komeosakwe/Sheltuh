@@ -13,6 +13,14 @@ A curated creative-events discovery and ticketing marketplace, Melbourne-first.
 **Naming:** "Sheltüh" in branding; "Sheltuh" anywhere umlauts aren't supported
 (domains, legal, code identifiers, package names).
 
+## Brand
+
+All design and UI work follows the owner's brand guidelines, summarised in
+`docs/design/brand-guidelines.md`: black, white, cream `#FFFAE7` and signal
+orange `#FF4800`; Bootzy for display headlines, Instrument Sans for headings and
+body, IBM Plex Mono for functional details; the two-dot and Ü marks; supplied
+logo artwork only. They take priority over older `docs/design/` direction.
+
 ## Booking fee
 
 **6% of the ticket price + A$0.50 per paid ticket**, in `lib/fees.ts` (used
