@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { eventZone, undoAbout, type UndoTarget } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
+import { announceQueued } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { TextField } from "~/ui/TextField";
@@ -140,9 +141,12 @@ function UndoForm({
             key={suggestion}
             label={suggestion}
             variant="outline"
+            hint="Fills in the reason"
             onPress={() => {
               setReason(suggestion);
               setFieldError(null);
+              // The field changes out of VoiceOver's sight: said, so it's not a silent tap.
+              announceQueued(`Reason: ${suggestion}`);
             }}
           />
         ))}
