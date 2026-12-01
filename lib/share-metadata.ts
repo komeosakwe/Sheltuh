@@ -1,5 +1,6 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import { formatEventDateKey, formatEventDateShort, formatEventTime, zoneSuffix } from "./format";
+import { plainText } from "./formatted-text";
 import { eventPlaceName } from "./place";
 import type { StateCode } from "./time-zones";
 import { ORGANISER_PAGE_TITLE, ORGANISER_UNAVAILABLE_TITLE, organiserPageTitle } from "./organiser-profile";
@@ -94,7 +95,8 @@ export function eventShareDescription(event: EventShareFields): string {
   const place = [event.venueName.trim(), eventPlaceName(event)].filter(Boolean).join(", ");
   const lead = [shareDate(event.startsAt, event.timeZone, event.state), place].filter(Boolean).join(" · ");
   const room = SHARE_DESCRIPTION_MAX - lead.length - 2;
-  const excerpt = room > 20 ? plainExcerpt(event.description, room) : "";
+  // Without its formatting markers (lib/formatted-text.ts), measured after they're gone.
+  const excerpt = room > 20 ? plainExcerpt(plainText(event.description), room) : "";
   return excerpt ? `${lead}. ${excerpt}` : lead;
 }
 
@@ -210,7 +212,7 @@ export interface OrganiserShareFields {
  * files supply the card (their name and logo).
  */
 export function organiserMetadata(organiser: OrganiserShareFields, origin: string | undefined): Metadata {
-  const bio = plainExcerpt(organiser.description, SHARE_DESCRIPTION_MAX);
+  const bio = plainExcerpt(plainText(organiser.description), SHARE_DESCRIPTION_MAX);
   return pageShareMetadata(
     {
       title: organiserPageTitle(organiser.displayName),

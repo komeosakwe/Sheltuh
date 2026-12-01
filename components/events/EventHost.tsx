@@ -6,6 +6,7 @@ import OrganiserLinks from "@/components/organisers/OrganiserLinks";
 import OrganiserLogo from "@/components/organisers/OrganiserLogo";
 import { ButtonLink } from "@/components/ui/Button";
 import type { OrganiserSocialLinks } from "@/lib/api/types";
+import { plainText } from "@/lib/formatted-text";
 import { getSampleOrganiser, organiserProfileHref, sampleOrganiserId } from "@/lib/sample-organisers";
 import type { SheltuhEvent } from "@/lib/types";
 
@@ -26,7 +27,8 @@ function hostDetails(event: SheltuhEvent, demo: boolean): HostDetails {
     const sample = getSampleOrganiser(sampleOrganiserId(event.organiserName));
     if (sample) {
       const { websiteUrl, socialLinks, description } = sample.profile;
-      return { websiteUrl, socialLinks, bio: description };
+      // As the live excerpt (bioExcerpt): plain text, without the bio's formatting markers.
+      return { websiteUrl, socialLinks, bio: plainText(description) };
     }
   }
   return {

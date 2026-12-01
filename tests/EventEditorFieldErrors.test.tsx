@@ -79,7 +79,8 @@ const saveButton = () => screen.getByRole("button", { name: /^Save draft|^Saving
 describe("EventEditor — field errors are tied to their fields", () => {
   it.each([
     ["title", "Title", "Enter an event title.", undefined],
-    ["description", "Description", "Enter a description.", undefined],
+    // The formatting hint (Bold, Italic, Underline) describes it too.
+    ["description", "Description", "Enter a description.", "description-hint"],
     ["venueName", "Venue name", "Enter a venue name.", undefined],
     ["venueAddress", "Venue address", "Enter a venue address.", undefined],
   ])("%s: aria-invalid, and described by its error", async (id, label, message, hint) => {

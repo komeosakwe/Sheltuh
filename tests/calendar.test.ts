@@ -150,6 +150,22 @@ describe("calendar helpers", () => {
     expect(firstSentence("A$3.50 entry. Then more.")).toBe("A$3.50 entry.");
   });
 
+  it("firstSentence: plain text, without the description's formatting markers", () => {
+    expect(firstSentence("**Doors 7pm.** Bring ID")).toBe("Doors 7pm.");
+    expect(firstSentence("*Bring* __cash__. More.")).toBe("Bring cash.");
+    // Stars that don't format stay.
+    expect(firstSentence("A 5* hotel. More.")).toBe("A 5* hotel.");
+  });
+
+  it("calendar entries carry no formatting markers", () => {
+    const formatted = event({ description: "**Dub and roots** on a *hand-built* __sound system__. More." });
+    const google = new globalThis.URL(googleCalendarUrl(formatted, URL) ?? "");
+    expect(google.searchParams.get("details")).toBe(`Dub and roots on a hand-built sound system.\n\n${URL}`);
+    const ics = unfold(buildIcs(formatted, { url: URL, now: NOW }) ?? "").join("\n");
+    expect(ics).toContain("DESCRIPTION:Dub and roots on a hand-built sound system.");
+    expect(ics).not.toMatch(/\*|__/);
+  });
+
   it("icsFilename", () => {
     expect(icsFilename({ slug: "neon-static" })).toBe("neon-static.ics");
   });

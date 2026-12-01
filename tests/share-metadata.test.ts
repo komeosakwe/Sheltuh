@@ -10,6 +10,7 @@ import {
   eventShareDescription,
   inheritedShareImages,
   ORGANISER_NOT_FOUND_METADATA,
+  organiserMetadata,
   plainExcerpt,
   siteOrigin,
 } from "@/lib/share-metadata";
@@ -131,6 +132,19 @@ describe("share metadata helpers", () => {
     expect(plainExcerpt("Supercalifragilistic", 10)).toBe("Supercali…");
     expect(plainExcerpt("one, two, three", 10)).toBe("one, two…");
     expect(plainExcerpt("anything", 1)).toBe("");
+  });
+
+  it("eventShareDescription and organiserMetadata: the excerpt is plain text, without formatting markers", () => {
+    const base = { slug: "x", title: "X", venueName: "The Tote", suburb: "", startsAt: "2027-03-06T09:00:00.000Z" };
+    expect(eventShareDescription({ ...base, description: "**Four bands**, *one* __room__. 5* sound." })).toBe(
+      "Sat 6 Mar 2027, 8:00 pm · The Tote. Four bands, one room. 5* sound.",
+    );
+    const metadata = organiserMetadata(
+      { organiserId: "org-1", displayName: "Northside Noise", description: "**Loud** nights in *small* __rooms__." },
+      "https://sheltuh.example",
+    );
+    expect(metadata.description).toBe("Loud nights in small rooms.");
+    expect(metadata.openGraph?.description).toBe("Loud nights in small rooms.");
   });
 
   it("eventShareDescription: date and place even with an empty description", () => {

@@ -39,6 +39,7 @@ import type {
 } from "./types";
 import { ORGANISER_BIO_EXCERPT_LENGTH, remainingShownAtMost, type PublicTicketType } from "@/lib/api/public-events";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import { plainText } from "@/lib/formatted-text";
 import {
   SHELTUH_TEAM_ACTOR,
   type AdminHolderMessage,
@@ -544,7 +545,8 @@ const bioSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
  * "…". Undefined for a blank bio.
  */
 export function bioExcerpt(bio: string, max = ORGANISER_BIO_EXCERPT_LENGTH): string | undefined {
-  const text = bio.replace(/\s+/g, " ").trim();
+  // Without its formatting markers (lib/formatted-text.ts) first: the card shows plain text, and the limit is what it reads.
+  const text = plainText(bio).replace(/\s+/g, " ").trim();
   if (!text) return undefined;
   const graphemes = Array.from(bioSegmenter.segment(text), (part) => part.segment);
   if (graphemes.length <= max) return text;

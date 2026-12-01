@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useClipViewer } from "@/components/events/ClipViewer";
 import MessageField from "@/components/messages/MessageField";
 import { Button, buttonClass } from "@/components/ui/Button";
+import FormattedText from "@/components/ui/FormattedText";
 import { Notice } from "@/components/ui/Section";
 import { adminApproveEvent, adminRejectEvent, adminUnpublishEvent } from "@/lib/api/admin";
 import { getClipPreview } from "@/lib/api/clips";
@@ -147,7 +148,10 @@ export default function EventQueueItem({
           <VenueLocationLine item={item} />
         </header>
 
-        <p className="text-sm break-words whitespace-pre-wrap text-foreground">{item.description}</p>
+        {/* As the public sees it (bold, italic, underline): components/ui/FormattedText.tsx. */}
+        <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+          <FormattedText text={item.description} />
+        </p>
 
         <Tickets item={item} />
 

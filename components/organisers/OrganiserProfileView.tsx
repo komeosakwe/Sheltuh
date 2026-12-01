@@ -10,6 +10,7 @@ import VideoFacade from "@/components/organisers/VideoFacade";
 import BackLink from "@/components/ui/BackLink";
 import CategoryTag from "@/components/ui/CategoryTag";
 import EventCard from "@/components/ui/EventCard";
+import FormattedText from "@/components/ui/FormattedText";
 import { HOME_GRID } from "@/components/ui/grids";
 import SectionHead from "@/components/ui/SectionHead";
 import Strap from "@/components/ui/Strap";
@@ -187,7 +188,7 @@ export default function OrganiserProfileView({
 
         {profile.description && (
           <p className="body-l mt-6 max-w-2xl break-words whitespace-pre-line md:mt-8 lg:col-span-7 lg:row-start-2">
-            {profile.description}
+            <FormattedText text={profile.description} />
           </p>
         )}
 

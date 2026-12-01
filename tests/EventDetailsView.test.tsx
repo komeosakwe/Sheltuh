@@ -299,6 +299,19 @@ describe("EventDetailsView key facts under the title (Refinement, 22 Oct 2026)",
   });
 });
 
+describe("EventDetailsView description", () => {
+  it("shows About this event with the organiser's bold, italic and underline, as text only", () => {
+    const event = { ...findEvent("neon-static"), description: "**Doors 7pm.** Bring *ID*.\n__Cash bar__ <img src=x>" };
+    render(<EventDetailsView event={event} demo />);
+    const about = screen.getByRole("region", { name: "About this event" });
+    expect(within(about).getByText("Doors 7pm.", { selector: "strong" })).toBeInTheDocument();
+    expect(within(about).getByText("ID", { selector: "em" })).toBeInTheDocument();
+    expect(within(about).getByText("Cash bar", { selector: "span" })).toHaveClass("decoration-double");
+    expect(about.querySelector("img")).toBeNull();
+    expect(about).toHaveTextContent("Doors 7pm. Bring ID. Cash bar <img src=x>");
+  });
+});
+
 describe("EventDetailsView organiser", () => {
   it("says 'Hosted by {name}' straight under the title, the name itself the link to their profile for a live event", () => {
     const event = { ...findEvent("neon-static"), organiserId: "org 1", organiserName: "Northside Noise" };
