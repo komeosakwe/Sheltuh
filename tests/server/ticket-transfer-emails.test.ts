@@ -29,7 +29,9 @@ import {
 // The ticket transfer emails (lib/server/ticket-transfer-email.ts) and their delivery
 // (lib/server/email-outbox.ts, deliverTicketTransferEmail), end to end through the API and the outbox.
 
-const CODE = /[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/;
+// A ticket code standing on its own: not part of a longer base64url run, so a random offer token in a link
+// (lib/server/transfer-token.ts) that happens to hold "ABCD-EFGH" isn't mistaken for one.
+const CODE = /(?<![A-Za-z0-9_-])[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}(?![A-Za-z0-9_-])/;
 const GMAIL_CLIP_BYTES = 102 * 1024;
 
 let api: TestApi;
