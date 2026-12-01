@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import DemoNotice from "@/components/DemoNotice";
-import { Button, ButtonLink } from "@/components/ui/Button";
+import SignOutFailed from "@/components/auth/SignOutFailed";
+import { Button, ButtonLink, buttonClass } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/Section";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { signInMethodsLabel } from "@/lib/auth/oauth";
@@ -38,7 +39,7 @@ export default function AccountContent() {
   const [deleted, setDeleted] = useState(false);
 
   // Signs out everywhere; if that fails they're still signed in, and it says so under the button.
-  const signOut = useSignOutEverywhere(auth.signOut, () => router.push("/"));
+  const signOut = useSignOutEverywhere(auth, () => router.push("/"));
 
   if (!auth.configured) return <DemoAccount />;
   if (auth.status === "loading") return <LoadingState text="Loading your account…" />;
@@ -119,9 +120,11 @@ export default function AccountContent() {
             {signOut.pending ? "Signing out…" : "Sign out"}
           </Button>
           {signOut.error && (
-            <p role="alert" className="body-s text-danger">
-              {signOut.error}
-            </p>
+            <SignOutFailed
+              error={signOut.error}
+              onThisDeviceOnly={() => void signOut.signOutThisDevice()}
+              actionClassName={buttonClass("outline", "sm", "min-h-11 self-start")}
+            />
           )}
         </section>
 

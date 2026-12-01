@@ -7,7 +7,9 @@
  * expiry the draft is kept, so it can be finished after signing in again;
  * after someone signs themselves out, it's cleared from every tab.
  *
- * The tab signing out records it *before* asking Supabase to sign out: in
+ * The tab signing out records it once Supabase Auth has ended the account's
+ * sessions (a failed "sign out everywhere" records nothing) and *before*
+ * ending this browser's session, whose end is what reaches the other tabs: in
  * localStorage (which every tab reads when Supabase's sign-out reaches it,
  * and whose `storage` event is the fallback where there's no
  * BroadcastChannel), and on a BroadcastChannel (for a tab where Supabase's
@@ -46,7 +48,7 @@ export function endsSession(signal: UserSignOut | null, userId: string | undefin
   return Boolean(signal && userId && signal.userId === userId && signal.at >= since);
 }
 
-/** Records, for every tab, that `userId` is signing themselves out now. Call it before signing out. */
+/** Records, for every tab, that `userId` is signing themselves out now. Call it before ending this browser's session. */
 export function announceUserSignOut(userId: string, now: number = Date.now()): void {
   const signal: UserSignOut = { userId, at: now };
   try {

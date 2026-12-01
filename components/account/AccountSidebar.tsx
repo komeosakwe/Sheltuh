@@ -31,7 +31,7 @@ export default function AccountSidebar({
   const meta = [handle, upcoming].filter((part): part is string => part !== null).join(" · ");
 
   // Signs out everywhere; if that fails they're still signed in, and it says so under Log out.
-  const logOut = useSignOutEverywhere(auth.signOut, () => router.push("/"));
+  const logOut = useSignOutEverywhere(auth, () => router.push("/"));
 
   return (
     <DashSidebar
@@ -58,7 +58,7 @@ export default function AccountSidebar({
       onLogOut={signedIn ? logOut.signOut : undefined}
       logOutTone="signal"
       logOutPending={logOut.pending}
-      logOutError={logOut.error}
+      logOutFailure={logOut.error ? { error: logOut.error, thisDeviceOnly: () => void logOut.signOutThisDevice() } : null}
     />
   );
 }

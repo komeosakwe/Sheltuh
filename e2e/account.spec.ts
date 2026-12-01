@@ -97,6 +97,43 @@ test.describe("/account for a member who isn't an organiser, at 320px", () => {
   });
 });
 
+test.describe("/account: signing out everywhere fails, at 320px", () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  test("Sign out says so and stays signed in; Sign out of this device only then signs this browser out", async ({ page }) => {
+    await signedIn(page, { organiser: false });
+    // Supabase Auth refuses to end every session (a 5xx); this browser's own /logout still works.
+    const logouts: string[] = [];
+    await page.route("**/supabase-mock/**/logout*", (route) => {
+      const scope = new URL(route.request().url()).searchParams.get("scope") ?? "";
+      logouts.push(scope);
+      return scope === "global"
+        ? route.fulfill({ status: 500, json: { code: "unexpected_failure", message: "Internal server error" } })
+        : route.fulfill({ status: 204, body: "" });
+    });
+    await page.goto("/account");
+    const signIn = page.getByRole("region", { name: "Sign-in" });
+    await signIn.getByRole("button", { name: "Sign out" }).click({ timeout: 60_000 });
+
+    await expect(signIn.getByRole("alert")).toHaveText(
+      "Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.",
+    );
+    // Still signed in, here and on reload's storage; nothing else asked of Supabase.
+    await expect(page).toHaveURL(/\/account$/);
+    await expect(signIn.getByText("mia@example.com")).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("sb-127-auth-token"))).not.toBeNull();
+    expect(logouts).toEqual(["global"]);
+    const thisDevice = signIn.getByRole("button", { name: "Sign out of this device only" });
+    expect(await height(page, thisDevice)).toBeGreaterThanOrEqual(44);
+    await noSidewaysScroll(page);
+
+    await thisDevice.click();
+    await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("sb-127-auth-token"))).toBeNull();
+    expect(logouts).toEqual(["global", "local"]);
+  });
+});
+
 async function noSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

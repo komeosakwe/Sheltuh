@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import SignOutFailed from "@/components/auth/SignOutFailed";
 import { shownCount } from "@/lib/counts";
 import type { DashArea } from "./DashFrame";
 
@@ -51,7 +52,7 @@ export function DashSidebarBody({
   onLogOut,
   logOutTone,
   logOutPending = false,
-  logOutError = null,
+  logOutFailure = null,
   onNavigate,
 }: {
   area: DashArea;
@@ -66,8 +67,8 @@ export function DashSidebarBody({
   logOutTone: "signal" | "plain";
   /** Log out is under way (signing out everywhere): it says so, and ignores another press. */
   logOutPending?: boolean;
-  /** Log out failed (still signed in): said under it. */
-  logOutError?: string | null;
+  /** Log out failed (still signed in): why, said under it, with "Sign out of this device only". */
+  logOutFailure?: { error: string; thisDeviceOnly: () => void } | null;
   /** Called when a place is chosen (the drawer closes). */
   onNavigate?: () => void;
 }) {
@@ -130,10 +131,13 @@ export function DashSidebarBody({
           {logOutPending ? "Logging out…" : "Log out"}
         </button>
       )}
-      {onLogOut && logOutError && (
-        <p role="alert" className="body-s w-full px-4 text-danger">
-          {logOutError}
-        </p>
+      {onLogOut && logOutFailure && (
+        <SignOutFailed
+          error={logOutFailure.error}
+          onThisDeviceOnly={logOutFailure.thisDeviceOnly}
+          className="w-full px-4"
+          actionClassName="label-button flex min-h-12 w-full items-center rounded-card text-left text-foreground underline underline-offset-2 hover:bg-surface focus-visible:bg-surface"
+        />
       )}
     </>
   );

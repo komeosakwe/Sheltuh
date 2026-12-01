@@ -2,20 +2,29 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import AuthField, { fieldsForAuthError, useFocusAfterRender, type AuthErrorField } from "@/components/auth/AuthField";
 import HumanCheckField from "@/components/auth/HumanCheckField";
 import PasswordField from "@/components/auth/PasswordField";
-import { Button } from "@/components/ui/Button";
-import { SignOutEverywhereError, useAuth } from "@/lib/auth/AuthContext";
+import { Button, ButtonLink } from "@/components/ui/Button";
+import { SessionAlreadyEndedError, SignOutEverywhereError, useAuth } from "@/lib/auth/AuthContext";
 import { emailError, passwordError } from "@/lib/auth/password-rules";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { withNext } from "@/lib/safe-next-path";
 
 const FORM_ERROR_ID = "reset-error";
 
-/** The password is the new one, but the other sessions are still signed in: Try again only does the sign-out. */
-const SIGN_OUT_FAILED = "Your password was changed, but we couldn’t sign you out everywhere. Check your connection, then press Try again.";
+/** The password is the new one, but the account's other sessions may still be signed in, and this one is. */
+const STILL_SIGNED_IN = "Your password was changed, but we couldn’t sign you out everywhere. You’re still signed in on this device.";
+/** The password is the new one, but the reset code's session had already ended, so nothing else was signed out. */
+const ALREADY_ENDED =
+  "Your password was changed, but this browser was already signed out, so other devices weren’t. Sign in with your new password, then sign out.";
+
+/**
+ * After the password changed but signing out everywhere didn't (lib/auth/AuthContext.tsx): still signed in
+ * here (Try again; `tries` re-announces the words each time it fails), or signed out here already.
+ */
+type AfterReset = { kind: "still-signed-in"; tries: number } | { kind: "already-ended" };
 
 type Field = "email" | "code" | "newPassword";
 
@@ -35,14 +44,24 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<Field[]>([]);
   const [loading, setLoading] = useState(false);
-  // The reset went through but signing out everywhere didn't (lib/auth/AuthContext.tsx, SignOutEverywhereError).
-  const [passwordChanged, setPasswordChanged] = useState(false);
+  // The reset went through but signing out everywhere didn't: the form gives way to what's left to do.
+  const [afterReset, setAfterReset] = useState<AfterReset | null>(null);
+  const [finishing, setFinishing] = useState<"everywhere" | "here" | null>(null);
+  const tryAgainRef = useRef<HTMLButtonElement>(null);
+  const signInRef = useRef<HTMLAnchorElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const newPasswordRef = useRef<HTMLInputElement>(null);
   const focusAfterRender = useFocusAfterRender();
   // Only the request is guarded: confirming the code (verifyOtp) isn't.
   const humanCheck = useHumanCheck("reset-password");
+
+  // The form's button went with the form: focus goes to what's left to do (Try again, or Sign in).
+  const afterResetKind = afterReset?.kind;
+  useEffect(() => {
+    if (afterResetKind === "still-signed-in") tryAgainRef.current?.focus();
+    if (afterResetKind === "already-ended") signInRef.current?.focus();
+  }, [afterResetKind]);
 
   if (!auth.configured) {
     return (
@@ -109,7 +128,6 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
     event.preventDefault();
     if (loading) return;
     reset();
-    if (passwordChanged) return retrySignOut();
     const errors: Partial<Record<Field, string>> = {};
     if (!code.trim()) errors.code = "Enter the reset code";
     errors.newPassword = passwordError(newPassword, "Enter your new password");
@@ -119,29 +137,81 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
       await auth.confirmForgotPassword(email.trim(), code.trim(), newPassword);
       router.push(withNext("/login", next));
     } catch (err) {
-      if (err instanceof SignOutEverywhereError) {
-        // The code is used up: what's left is the sign-out, which Try again does (still signed in, so it can).
-        setPasswordChanged(true);
-        setError(SIGN_OUT_FAILED);
-        return;
-      }
+      if (passwordChangedAnyway(err)) return;
       showServerError(err instanceof Error ? err.message : "Couldn't reset your password.", ["code"]);
     } finally {
       setLoading(false);
     }
   }
 
-  async function retrySignOut() {
-    setLoading(true);
+  /**
+   * Whether `err` is the sign-out after a changed password failing (then shown as such): the code is used up and
+   * the new password set, so neither stays on screen.
+   */
+  function passwordChangedAnyway(err: unknown): boolean {
+    const kind =
+      err instanceof SessionAlreadyEndedError ? "already-ended" : err instanceof SignOutEverywhereError ? "still-signed-in" : null;
+    if (!kind) return false;
+    setCode("");
+    setNewPassword("");
+    setAfterReset((prev) => (kind === "already-ended" ? { kind } : { kind, tries: prev?.kind === "still-signed-in" ? prev.tries + 1 : 0 }));
+    return true;
+  }
+
+  async function finishEverywhere() {
+    if (finishing) return;
+    setFinishing("everywhere");
     try {
-      await auth.signOut();
+      await auth.finishPasswordReset();
       router.push(withNext("/login", next));
-    } catch {
-      // Still signed in, everywhere: the same words again (role="alert" says them again).
-      setError(SIGN_OUT_FAILED);
+    } catch (err) {
+      // Still signed in here: the words again (or signed out here after all).
+      if (!passwordChangedAnyway(err)) setAfterReset((prev) => (prev?.kind === "still-signed-in" ? { ...prev, tries: prev.tries + 1 } : prev));
     } finally {
-      setLoading(false);
+      setFinishing(null);
     }
+  }
+
+  async function finishHere() {
+    if (finishing) return;
+    setFinishing("here");
+    // This browser only (never rejects); not the person's own Sign out, so an accept link kept in this tab stays.
+    await auth.signOut("local");
+    router.push(withNext("/login", next));
+  }
+
+  if (afterReset?.kind === "already-ended") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p role="alert" className="text-sm text-danger">
+          {ALREADY_ENDED}
+        </p>
+        <ButtonLink ref={signInRef} href={withNext("/login", next)} className="w-full">
+          Sign in
+        </ButtonLink>
+      </div>
+    );
+  }
+
+  if (afterReset?.kind === "still-signed-in") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p key={afterReset.tries} role="alert" className="text-sm text-danger">
+          {STILL_SIGNED_IN}
+        </p>
+        <Button
+          ref={tryAgainRef}
+          busy={finishing !== null}
+          onClick={finishEverywhere}
+          className="w-full"
+        >
+          {finishing === "everywhere" ? "Signing out…" : "Try again"}
+        </Button>
+        <Button variant="outline" busy={finishing !== null} onClick={finishHere} className="w-full">
+          {finishing === "here" ? "Signing out…" : "Sign out of this device only"}
+        </Button>
+      </div>
+    );
   }
 
   const invalidBy = (field: Field) => (errorFields.includes(field) ? FORM_ERROR_ID : undefined);
@@ -195,7 +265,6 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
         name="code"
         required
         value={code}
-        readOnly={passwordChanged}
         onChange={(e) => setCode(e.target.value)}
         error={fieldErrors.code}
         invalidBy={invalidBy("code")}
@@ -208,7 +277,6 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
         name="newPassword"
         required
         value={newPassword}
-        readOnly={passwordChanged}
         onChange={(e) => {
           setNewPassword(e.target.value);
           if (fieldErrors.newPassword) setFieldErrors((f) => ({ ...f, newPassword: passwordError(e.target.value, "Enter your new password") }));
@@ -222,7 +290,7 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
       />
       {formError}
       <Button type="submit" busy={loading} className="w-full">
-        {passwordChanged ? (loading ? "Signing out…" : "Try again") : loading ? "Resetting…" : "Reset password"}
+        {loading ? "Resetting…" : "Reset password"}
       </Button>
     </form>
   );

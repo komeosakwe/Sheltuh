@@ -1,9 +1,24 @@
 // @vitest-environment jsdom
-import { AuthApiError, AuthRetryableFetchError, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
+import {
+  AuthApiError,
+  AuthRefreshDiscardedError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  type AuthChangeEvent,
+  type Session,
+} from "@supabase/supabase-js";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AuthProvider, SessionExpiredError, SignOutEverywhereError, useAuth, type AuthContextValue } from "@/lib/auth/AuthContext";
+import {
+  AuthProvider,
+  SessionAlreadyEndedError,
+  SessionExpiredError,
+  SIGN_OUT_EVERYWHERE_TIMEOUT_MS,
+  SignOutEverywhereError,
+  useAuth,
+  type AuthContextValue,
+} from "@/lib/auth/AuthContext";
 import { announceUserSignOut, endsSession, lastUserSignOut, onUserSignOut } from "@/lib/auth/sign-out-signal";
 import { keepOfferToken, keptOfferToken } from "@/lib/ticket-transfer-return";
 
@@ -23,6 +38,12 @@ const adminSignOut = vi.fn<(jwt: string, scope?: string) => Promise<{ data: null
   error: null,
 }));
 const getSession = vi.fn(async () => ({ data: { session: stored }, error: null as Error | null }));
+// A forced refresh (after a bad_jwt): by default, the same account with a new token.
+const refreshSession = vi.fn(async () => {
+  const next: Session | null = stored ? { ...stored, access_token: `${stored.user.id}-token-2` } : null;
+  stored = next;
+  return { data: { session: next, user: next?.user ?? null }, error: null as Error | null };
+});
 const verifyOtp = vi.fn(async () => ({ data: {}, error: null }));
 const updateUser = vi.fn(async () => ({ data: {}, error: null }));
 const client = {
@@ -33,6 +54,7 @@ const client = {
     },
     // What's in storage right now (shared by every tab): read when called.
     getSession,
+    refreshSession,
     signOut,
     verifyOtp,
     updateUser,
@@ -95,6 +117,7 @@ beforeEach(() => {
   signOut.mockClear();
   adminSignOut.mockClear();
   getSession.mockClear();
+  refreshSession.mockClear();
   verifyOtp.mockClear();
   updateUser.mockClear();
   render(
@@ -118,9 +141,10 @@ describe("AuthProvider: signedOutBy (was it the person's own Sign out?)", () => 
       expect(lastUserSignOut()).toBeNull();
       return { data: null, error: null };
     });
+    let recordedFirst: unknown;
     signOut.mockImplementationOnce(async () => {
       // Recorded first, so other tabs can already tell when Supabase's sign-out reaches them.
-      expect(lastUserSignOut()).toMatchObject({ userId: "user-a" });
+      recordedFirst = lastUserSignOut();
       return { error: null };
     });
     await act(async () => {
@@ -128,6 +152,7 @@ describe("AuthProvider: signedOutBy (was it the person's own Sign out?)", () => 
     });
     expect(adminSignOut).toHaveBeenCalledWith("user-a-token", "global");
     expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(recordedFirst).toMatchObject({ userId: "user-a" });
     expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
     // Supabase's own sign-out event arriving afterwards doesn't change that.
     supabaseSays(null);
@@ -202,6 +227,8 @@ describe("AuthProvider: signedOutBy (was it the person's own Sign out?)", () => 
 
 describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
   const OFFER = "T".repeat(40) + "k_-";
+  const STILL_SIGNED_IN = "Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.";
+  const ALREADY_ENDED = "This browser was already signed out, so other devices weren’t. Sign in again, then sign out.";
 
   /** Signs out (global unless asked), and what came of it: "done", or what it rejected with. */
   async function signOutNow(scope?: "global" | "local"): Promise<unknown> {
@@ -218,11 +245,20 @@ describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
 
   /** Nothing changed: still signed in as user-a, here (the stored session too), nothing recorded or forgotten. */
   function expectStillSignedIn() {
-    expect(current()).toMatchObject({ status: "signed-in", userId: "user-a", accessToken: "user-a-token" });
+    expect(current()).toMatchObject({ status: "signed-in", userId: "user-a" });
     expect(stored?.user.id).toBe("user-a");
     expect(signOut).not.toHaveBeenCalled();
     expect(lastUserSignOut()).toBeNull();
     expect(keptOfferToken()).toBe(OFFER);
+  }
+
+  /** Signed out here as the person's own sign-out (recorded, the accept link forgotten), the stored session gone. */
+  async function expectSignedOutHere() {
+    expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
+    expect(lastUserSignOut()).toMatchObject({ userId: "user-a" });
+    expect(keptOfferToken()).toBeNull();
+    expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+    await waitFor(() => expect(stored).toBeNull());
   }
 
   beforeEach(() => {
@@ -230,26 +266,55 @@ describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
     keepOfferToken(OFFER);
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("succeeds: every session ended on Supabase Auth with this session's token, then this browser's; signed out", async () => {
     expect(await signOutNow()).toBe("done");
     expect(adminSignOut).toHaveBeenCalledExactlyOnceWith("user-a-token", "global");
-    expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
     expect(adminSignOut.mock.invocationCallOrder[0]).toBeLessThan(signOut.mock.invocationCallOrder[0]);
-    expect(stored).toBeNull();
+    await expectSignedOutHere();
+  });
+
+  it("resolves without waiting for this browser's own /logout (its answer doesn't matter), which still removes the session", async () => {
+    let answer: () => void = () => {};
+    signOut.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            stored = null;
+            listener?.("SIGNED_OUT", null);
+            resolve({ error: null });
+          };
+        }),
+    );
+    expect(await signOutNow()).toBe("done");
     expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
-    expect(lastUserSignOut()).toMatchObject({ userId: "user-a" });
-    expect(keptOfferToken()).toBeNull();
+    expect(stored).not.toBeNull();
+    act(() => answer());
+    await waitFor(() => expect(stored).toBeNull());
+    expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
+  });
+
+  it("the account itself gone (user_not_found): nothing left signed in anywhere, so done", async () => {
+    adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("User not found", 404, "user_not_found") });
+    expect(await signOutNow()).toBe("done");
+    await expectSignedOutHere();
   });
 
   it.each([
     ["offline", new AuthRetryableFetchError("Failed to fetch", 0)],
     ["a 5xx", new AuthApiError("Internal server error", 500, "unexpected_failure")],
     ["a 429", new AuthApiError("Too many requests", 429, "over_request_rate_limit")],
+    // Keyed on the code: a 401 or 403 that isn't one of the known ones isn't "done".
+    ["a 401 without a known code", new AuthApiError("Unauthorized", 401, undefined)],
+    ["a 403 not_admin", new AuthApiError("Forbidden", 403, "not_admin")],
   ])("fails (%s): rejects with SignOutEverywhereError, and this browser stays signed in", async (_case, error) => {
     adminSignOut.mockResolvedValueOnce({ data: null, error });
     const outcome = await signOutNow();
     expect(outcome).toBeInstanceOf(SignOutEverywhereError);
-    expect(outcome).toMatchObject({ message: "Couldn’t sign out everywhere. Check your connection and try again.", cause: error });
+    expect(outcome).toMatchObject({ message: STILL_SIGNED_IN, cause: error });
     expectStillSignedIn();
   });
 
@@ -262,12 +327,35 @@ describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
     expectStillSignedIn();
   });
 
-  it("fails when the session can't be read (an expired token that can't be refreshed offline): still signed in", async () => {
-    const error = new AuthRetryableFetchError("Failed to fetch", 0);
+  it.each([
+    ["offline (an expired token that can't be refreshed)", new AuthRetryableFetchError("Failed to fetch", 0)],
+    ["another tab refreshing it at the same moment", new AuthRefreshDiscardedError()],
+  ])("fails when the session can't be read for a while (%s): still signed in", async (_case, error) => {
     getSession.mockResolvedValueOnce({ data: { session: null }, error });
     const outcome = await signOutNow();
     expect(outcome).toBeInstanceOf(SignOutEverywhereError);
     expect(adminSignOut).not.toHaveBeenCalled();
+    expectStillSignedIn();
+  });
+
+  it(`fails after ${SIGN_OUT_EVERYWHERE_TIMEOUT_MS / 1000} seconds without an answer: still signed in`, async () => {
+    vi.useFakeTimers();
+    adminSignOut.mockImplementationOnce(() => new Promise(() => {}));
+    let outcome: unknown;
+    const done = current()
+      .signOut()
+      .catch((err: unknown) => {
+        outcome = err;
+      });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SIGN_OUT_EVERYWHERE_TIMEOUT_MS - 1);
+    });
+    expect(outcome).toBeUndefined();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+    });
+    expect(outcome).toBeInstanceOf(SignOutEverywhereError);
     expectStillSignedIn();
   });
 
@@ -276,23 +364,81 @@ describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
     expect(await signOutNow()).toBeInstanceOf(SignOutEverywhereError);
     expect(await signOutNow()).toBe("done");
     expect(adminSignOut).toHaveBeenCalledTimes(2);
-    expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
+    await expectSignedOutHere();
   });
 
-  it.each([
-    ["401", new AuthApiError("invalid JWT", 401, "bad_jwt")],
-    ["403", new AuthApiError("Session not found", 403, "session_not_found")],
-    ["404", new AuthApiError("User not found", 404, "user_not_found")],
-  ])("a %s (the session or account had already ended, as auth-js reads it) signs out here", async (_case, error) => {
-    adminSignOut.mockResolvedValueOnce({ data: null, error });
+  it("bad_jwt (this device's clock is behind): refreshes the session and tries once more with the new token", async () => {
+    adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("invalid JWT: token is expired", 403, "bad_jwt") });
     expect(await signOutNow()).toBe("done");
-    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
-    expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(adminSignOut.mock.calls).toEqual([
+      ["user-a-token", "global"],
+      ["user-a-token-2", "global"],
+    ]);
+    await expectSignedOutHere();
+  });
+
+  it("bad_jwt again after the refresh: SignOutEverywhereError, still signed in (tried only once more)", async () => {
+    const badJwt = new AuthApiError("invalid JWT", 401, "bad_jwt");
+    adminSignOut.mockResolvedValueOnce({ data: null, error: badJwt }).mockResolvedValueOnce({ data: null, error: badJwt });
+    expect(await signOutNow()).toBeInstanceOf(SignOutEverywhereError);
+    expect(adminSignOut).toHaveBeenCalledTimes(2);
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expectStillSignedIn();
+  });
+
+  it("bad_jwt and the refresh can't reach Supabase: SignOutEverywhereError, still signed in", async () => {
+    adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("invalid JWT", 401, "bad_jwt") });
+    refreshSession.mockResolvedValueOnce({ data: { session: null, user: null }, error: new AuthRetryableFetchError("Failed to fetch", 0) });
+    expect(await signOutNow()).toBeInstanceOf(SignOutEverywhereError);
+    expect(adminSignOut).toHaveBeenCalledTimes(1);
+    expectStillSignedIn();
+  });
+
+  describe("this browser's session already dead: ended here too, SessionAlreadyEndedError (never 'done')", () => {
+    it.each([
+      [
+        "session_not_found (e.g. another device signed out its other sessions)",
+        () => adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("Session not found", 403, "session_not_found") }),
+      ],
+      [
+        // What auth-js actually hands over for Supabase Auth's session_not_found (lib/fetch.js).
+        "session_not_found, as auth-js reports it (AuthSessionMissingError)",
+        () => adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthSessionMissingError() }),
+      ],
+      [
+        "bad_jwt, then its refresh token is gone",
+        () => {
+          adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("invalid JWT", 401, "bad_jwt") });
+          refreshSession.mockResolvedValueOnce({
+            data: { session: null, user: null },
+            error: new AuthApiError("Invalid Refresh Token: Refresh Token Not Found", 400, "refresh_token_not_found"),
+          });
+        },
+      ],
+      [
+        "the session can't be read: its refresh token is gone",
+        () =>
+          getSession.mockResolvedValueOnce({
+            data: { session: null },
+            error: new AuthApiError("Invalid Refresh Token: Refresh Token Not Found", 400, "refresh_token_not_found"),
+          }),
+      ],
+      ["the session can't be read: none", () => getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthSessionMissingError() })],
+      ["no session here at all", () => getSession.mockResolvedValueOnce({ data: { session: null }, error: null })],
+    ])("%s", async (_case, arrange) => {
+      arrange();
+      const outcome = await signOutNow();
+      expect(outcome).toBeInstanceOf(SessionAlreadyEndedError);
+      expect(outcome).toMatchObject({ message: ALREADY_ENDED });
+      // Signed out here (the person pressed Sign out), so Try again can't loop on a dead session.
+      await expectSignedOutHere();
+    });
   });
 
   it("a local sign-out works offline: this browser's session goes, and it resolves", async () => {
     signOut.mockImplementationOnce(async () => {
-      // auth-js: removed here even though the request failed.
+      // auth-js: removed here even though the request failed (the access token hadn't expired).
       stored = null;
       listener?.("SIGNED_OUT", null);
       return { error: new AuthRetryableFetchError("Failed to fetch", 0) };
@@ -302,9 +448,19 @@ describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
     expect(stored).toBeNull();
     expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "session" });
   });
+
+  it("signOutThisDevice: the person's own sign-out (recorded, the accept link forgotten), this browser only", async () => {
+    await act(async () => {
+      await current().signOutThisDevice();
+    });
+    expect(adminSignOut).not.toHaveBeenCalled();
+    await expectSignedOutHere();
+  });
 });
 
-describe("AuthProvider: confirmForgotPassword ends every session, and says when it couldn't", () => {
+describe("AuthProvider: a password reset ends every session, and says when it couldn't", () => {
+  const OFFER = "T".repeat(40) + "k_-";
+
   /** The recovery code signs in (verifyOtp); the session is then this account's. */
   function recoverySignsIn() {
     verifyOtp.mockImplementationOnce(async () => {
@@ -314,42 +470,65 @@ describe("AuthProvider: confirmForgotPassword ends every session, and says when 
     });
   }
 
-  it("sets the password, then ends every session and this one", async () => {
-    recoverySignsIn();
+  async function settle(run: () => Promise<void>): Promise<unknown> {
+    let outcome: unknown = "done";
     await act(async () => {
-      await current().confirmForgotPassword("a@example.com", " 123456 ", "Hunter22x");
+      await run().catch((err: unknown) => {
+        outcome = err;
+      });
     });
+    return outcome;
+  }
+
+  beforeEach(() => keepOfferToken(OFFER));
+
+  it("sets the password, then ends every session and this one, without Sign out's side effects", async () => {
+    recoverySignsIn();
+    expect(await settle(() => current().confirmForgotPassword("a@example.com", " 123456 ", "Hunter22x"))).toBe("done");
     expect(verifyOtp).toHaveBeenCalledWith({ email: "a@example.com", token: "123456", type: "recovery" });
     expect(updateUser).toHaveBeenCalledWith({ password: "Hunter22x" });
     expect(adminSignOut).toHaveBeenCalledExactlyOnceWith("user-a-token", "global");
     expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
     expect(updateUser.mock.invocationCallOrder[0]).toBeLessThan(adminSignOut.mock.invocationCallOrder[0]);
     expect(current().status).toBe("signed-out");
+    await waitFor(() => expect(stored).toBeNull());
+    // Not the person's Sign out: an accept link kept in this tab stays, and nothing is announced.
+    expect(keptOfferToken()).toBe(OFFER);
+    expect(lastUserSignOut()).toBeNull();
   });
 
-  it("rejects with SignOutEverywhereError when the sign-out fails, keeping the recovery session for signOut() to try again", async () => {
+  it("rejects with SignOutEverywhereError when the sign-out fails, keeping the recovery session; finishPasswordReset tries again", async () => {
     recoverySignsIn();
     adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("Internal server error", 500, "unexpected_failure") });
-    let outcome: unknown;
-    await act(async () => {
-      await current()
-        .confirmForgotPassword("a@example.com", "123456", "Hunter22x")
-        .catch((err: unknown) => {
-          outcome = err;
-        });
-    });
-    expect(outcome).toBeInstanceOf(SignOutEverywhereError);
+    expect(await settle(() => current().confirmForgotPassword("a@example.com", "123456", "Hunter22x"))).toBeInstanceOf(
+      SignOutEverywhereError,
+    );
     expect(signOut).not.toHaveBeenCalled();
     expect(current()).toMatchObject({ status: "signed-in", userId: "user-a" });
 
-    expect(await act(async () => current().signOut())).toBeUndefined();
+    expect(await settle(() => current().finishPasswordReset())).toBe("done");
     expect(adminSignOut).toHaveBeenCalledTimes(2);
-    expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
+    expect(verifyOtp).toHaveBeenCalledTimes(1);
+    expect(current().status).toBe("signed-out");
+    await waitFor(() => expect(stored).toBeNull());
+    expect(keptOfferToken()).toBe(OFFER);
+    expect(lastUserSignOut()).toBeNull();
+  });
+
+  it("rejects with SessionAlreadyEndedError when the recovery session was already dead, and ends it here", async () => {
+    recoverySignsIn();
+    adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("Session not found", 403, "session_not_found") });
+    expect(await settle(() => current().confirmForgotPassword("a@example.com", "123456", "Hunter22x"))).toBeInstanceOf(
+      SessionAlreadyEndedError,
+    );
+    expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+    expect(current().status).toBe("signed-out");
+    expect(keptOfferToken()).toBe(OFFER);
   });
 });
 
 describe("AuthProvider: signOut in the demo (no Supabase)", () => {
-  it("signs out at once, global or local, without a client", async () => {
+  it("signs out at once, global, local or this device only, without a client", async () => {
     cleanup();
     configured = false;
     render(
@@ -367,6 +546,10 @@ describe("AuthProvider: signOut in the demo (no Supabase)", () => {
     });
     expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
     expect(keptOfferToken()).toBeNull();
+    await act(async () => {
+      await current().signOutThisDevice();
+    });
+    expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
     expect(getSession).not.toHaveBeenCalled();
     expect(adminSignOut).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();

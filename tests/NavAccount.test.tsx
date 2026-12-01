@@ -439,15 +439,27 @@ describe("avatar menu (from lg)", () => {
     const hidePopover = vi.fn();
     panel.hidePopover = hidePopover;
     fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
-    expect(await within(panel).findByRole("alert", { hidden: true })).toHaveTextContent(
-      "Couldn’t sign out everywhere. Check your connection and try again.",
-    );
+    expect(await within(panel).findByRole("alert", { hidden: true })).toHaveTextContent("Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.");
+    expect(within(panel).getByRole("button", { name: "Sign out of this device only", hidden: true })).toBeInTheDocument();
     expect(hidePopover).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
     expect(signOut).toHaveBeenCalledTimes(2);
     expect(within(panel).queryByRole("alert", { hidden: true })).toBeNull();
+  });
+
+  it("a failed Log out's words go when the menu closes, so reopening it doesn't show them again", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    const panel = requirePanel(renderNav(fakeAuthValue({ email: "latte@example.com", signOut })).panel);
+    fireToggle(panel, "open");
+    fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
+    expect(await within(panel).findByRole("alert", { hidden: true })).toHaveTextContent("Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.");
+    fireToggle(panel, "closed");
+    expect(within(panel).queryByRole("alert", { hidden: true })).toBeNull();
+    fireToggle(panel, "open");
+    expect(within(panel).queryByRole("alert", { hidden: true })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Sign out of this device only", hidden: true })).toBeNull();
   });
 
   it("marks the current page's row with aria-current and the dots on its label", () => {

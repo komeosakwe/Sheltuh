@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import SignOutFailed from "@/components/auth/SignOutFailed";
 import CountBadge from "@/components/ui/CountBadge";
 import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import AccountAvatar from "./AccountAvatar";
@@ -89,7 +90,7 @@ export default function AccountMenu({ account, initial }: { account: NavAccount;
   const [open, setOpen] = useState(false);
   // Signs out everywhere, then the menu closes and it's home. If that fails they're still signed in: the menu stays
   // open, with why under Log out (focus stays on it, to try again), until it closes.
-  const signOut = useSignOutEverywhere(auth.signOut, () => {
+  const signOut = useSignOutEverywhere(auth, () => {
     close();
     router.push("/");
   });
@@ -267,9 +268,13 @@ export default function AccountMenu({ account, initial }: { account: NavAccount;
             {signOut.pending ? "Logging out…" : "Log out"}
           </button>
           {signOut.error && (
-            <p role="alert" className="body-s px-4 py-2 text-danger">
-              {signOut.error}
-            </p>
+            <SignOutFailed
+              error={signOut.error}
+              onThisDeviceOnly={() => void signOut.signOutThisDevice()}
+              className="pt-2"
+              errorClassName="px-4"
+              actionClassName={rowClass}
+            />
           )}
         </nav>
       </div>

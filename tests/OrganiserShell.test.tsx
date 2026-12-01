@@ -2,7 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import SignOutNotice from "@/components/auth/SignOutNotice";
 import OrganiserShell from "@/components/dashboard/OrganiserShell";
+import { dismissSignOutNotice } from "@/lib/auth/sign-out-notice";
 import { SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import type { OrganiserRecord } from "@/lib/api/types";
 import { isFullScreenOrganiserPath, ORGANISER_NAV, organiserCurrent, organiserSectionFor } from "@/lib/organiser-nav";
@@ -48,6 +50,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  dismissSignOutNotice();
 });
 
 function renderShell(path = "/dashboard", auth: AuthContextValue = fakeAuthValue()) {
@@ -59,6 +62,8 @@ function renderShell(path = "/dashboard", auth: AuthContextValue = fakeAuthValue
           <h1>Your events</h1>
         </div>
       </OrganiserShell>
+      {/* The root layout's (app/layout.tsx). */}
+      <SignOutNotice />
     </FakeAuthProvider>,
   );
 }
@@ -223,24 +228,59 @@ describe("OrganiserShell — an approved organiser", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
   });
 
-  it("when signing out everywhere fails: the sidebar says so under Log out, the rail in a notice it can dismiss; still signed in", async () => {
+  it("when signing out everywhere fails: the sidebar says so under Log out, the rail in the page's notice; still signed in", async () => {
     const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
-    renderShell("/dashboard", fakeAuthValue({ signOut }));
-    const words = "Couldn’t sign out everywhere. Check your connection and try again.";
+    const auth = fakeAuthValue({ signOut });
+    renderShell("/dashboard", auth);
+    const words = "Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.";
 
     fireEvent.click(within(sidebar()).getByRole("button", { name: "Log out" }));
     expect(await within(sidebar()).findByRole("alert")).toHaveTextContent(words);
     expect(push).not.toHaveBeenCalled();
     expect(within(sidebar()).getByRole("button", { name: "Log out" })).toBeInTheDocument();
+    expect(within(sidebar()).getByRole("button", { name: "Sign out of this device only" })).toBeInTheDocument();
 
+    // The rail is too narrow for words: the page's sign-out notice (outside the rail) says it.
     fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
-    const notice = await within(rail()).findByRole("alert");
+    const notice = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>("[data-sign-out-notice]");
+      if (!element) throw new Error("no notice");
+      return element;
+    });
+    expect(notice).toHaveAttribute("role", "alert");
     expect(notice).toHaveTextContent(words);
     expect(notice).toHaveAttribute("data-surface", "page");
+    expect(rail()).not.toContainElement(notice);
+    expect(within(rail()).queryByRole("alert")).toBeNull();
     expect(push).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" })));
-    expect(within(rail()).queryByRole("alert")).toBeNull();
+    expect(document.querySelector("[data-sign-out-notice]")).toBeNull();
     expect(signOut).toHaveBeenCalledTimes(2);
+
+    // Its "Sign out of this device only": the person's own sign-out of this browser, then home.
+    fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
+    const again = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>("[data-sign-out-notice]");
+      if (!element) throw new Error("no notice");
+      return element;
+    });
+    fireEvent.click(within(again).getByRole("button", { name: "Sign out of this device only" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(auth.signOutThisDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it("the drawer's Log out failing: said under it, inside the drawer (the page behind is inert), not in the page's notice", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    fireEvent.click(within(rail()).getByRole("button", { name: "Show organiser menu" }));
+    const drawer = screen.getByRole("dialog", { name: "Organiser menu" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Log out" }));
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent(
+      "Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.",
+    );
+    expect(within(drawer).getByRole("button", { name: "Sign out of this device only" })).toBeInTheDocument();
+    expect(document.querySelector("[data-sign-out-notice]")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("the page column is the skip link's target (past the sidebar), not when there's no frame", () => {

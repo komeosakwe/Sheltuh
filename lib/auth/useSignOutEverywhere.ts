@@ -1,52 +1,86 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { SignOutEverywhereError, type AuthContextValue } from "./AuthContext";
+import { SessionAlreadyEndedError, SignOutEverywhereError, type AuthContextValue } from "./AuthContext";
+import { dismissSignOutNotice, showSignOutNotice } from "./sign-out-notice";
 
-/** Anything else going wrong (not expected: `signOut()` rejects with SignOutEverywhereError). */
-const SIGN_OUT_FAILED = "Couldn’t sign out. Try again.";
+/** Anything else going wrong (not expected: `signOut()` rejects with SignOutEverywhereError or SessionAlreadyEndedError). */
+export const SIGN_OUT_FAILED = "Couldn’t sign out. Try again.";
 
 export interface SignOutEverywhere {
-  /** Signs out everywhere (`auth.signOut()`), then calls `onSignedOut`; a second press while one is under way does nothing. */
+  /** Signs out everywhere (`auth.signOut()`), then calls `onSignedOut`; a press while one is under way does nothing. */
   signOut: () => Promise<void>;
+  /** "Sign out of this device only" (`auth.signOutThisDevice()`), then `onSignedOut`: offered with `error`. */
+  signOutThisDevice: () => Promise<void>;
   /** Under way: the button says so. */
   pending: boolean;
-  /** Why the last try failed (the person is still signed in), for the page to show; null otherwise. */
+  /** Why the last try failed, the person still signed in, for the button's surroundings to show; null otherwise. */
   error: string | null;
-  /** Puts `error` away (a notice's Dismiss). */
+  /** Puts `error` away. The same function on every render (AccountMenu's effect depends on it). */
   dismiss: () => void;
 }
 
 /**
  * The person's own Sign out / Log out button (the avatar menu, the account
  * and organiser sidebars, Settings): ends every session of the account
- * (AuthContext's `signOut()`, "global"). When that fails the person is still
- * signed in, everywhere: `error` says so, for the button's surroundings to
- * show (with role="alert"), and nothing else happens; pressing it again
- * tries again. On success, `onSignedOut` (e.g. going home).
+ * (AuthContext's `signOut()`, "global"), then `onSignedOut` (e.g. going home).
+ *
+ * - It fails, still signed in (SignOutEverywhereError, or anything
+ *   unexpected): `error` says so, for the button's surroundings to show with
+ *   role="alert" and "Sign out of this device only" (`signOutThisDevice`);
+ *   pressing it again tries again. With `notice` (the organiser rail, too
+ *   narrow for words) it's said in the page's sign-out notice instead.
+ * - This browser's session had already ended (SessionAlreadyEndedError): the
+ *   person is now signed out here, so the button's surroundings are gone;
+ *   the page's sign-out notice (components/auth/SignOutNotice.tsx) says it,
+ *   and `onSignedOut` isn't called (the page they're on shows signed out,
+ *   with its way to sign in again).
  */
-export function useSignOutEverywhere(signOut: AuthContextValue["signOut"], onSignedOut: () => void): SignOutEverywhere {
+export function useSignOutEverywhere(
+  auth: Pick<AuthContextValue, "signOut" | "signOutThisDevice">,
+  onSignedOut: () => void,
+  { notice = false }: { notice?: boolean } = {},
+): SignOutEverywhere {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const running = useRef(false);
+  const dismiss = useCallback(() => setError(null), []);
 
-  const run = useCallback(async () => {
+  async function signOutThisDevice() {
+    dismissSignOutNotice();
+    setError(null);
+    try {
+      await auth.signOutThisDevice();
+    } catch {
+      setError(SIGN_OUT_FAILED);
+      return;
+    }
+    onSignedOut();
+  }
+
+  async function signOut() {
     if (running.current) return;
     running.current = true;
     setPending(true);
     setError(null);
+    dismissSignOutNotice();
     try {
-      await signOut();
+      await auth.signOut();
     } catch (err) {
-      setError(err instanceof SignOutEverywhereError ? err.message : SIGN_OUT_FAILED);
+      if (err instanceof SessionAlreadyEndedError) {
+        showSignOutNotice({ text: err.message, whileSignedIn: false });
+        return;
+      }
+      const text = err instanceof SignOutEverywhereError ? err.message : SIGN_OUT_FAILED;
+      if (notice) showSignOutNotice({ text, whileSignedIn: true, thisDeviceOnly: () => void signOutThisDevice() });
+      else setError(text);
       return;
     } finally {
       running.current = false;
       setPending(false);
     }
     onSignedOut();
-  }, [signOut, onSignedOut]);
+  }
 
-  const dismiss = useCallback(() => setError(null), []);
-  return { signOut: run, pending, error, dismiss };
+  return { signOut, signOutThisDevice, pending, error, dismiss };
 }

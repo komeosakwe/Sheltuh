@@ -17,7 +17,7 @@ import {
 } from "@/components/dashboard/ui/icons";
 import type { OrganiserRecord } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
+import { useSignOutEverywhere, type SignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { ORGANISER_NAV, organiserCurrent, type OrganiserNavIcon } from "@/lib/organiser-nav";
 import OrganiserAvatar from "./OrganiserAvatar";
 
@@ -51,9 +51,13 @@ function useOrganiserNav(pathname: string) {
     icon: link.icon,
     current: organiserCurrent(link, pathname),
   }));
-  // Signs out everywhere; if that fails they're still signed in, and it says so by Log out.
-  const logOut = useSignOutEverywhere(auth.signOut, () => router.push("/"));
-  return { items, logOut };
+  const goHome = () => router.push("/");
+  return { items, auth, goHome };
+}
+
+/** DashSidebarBody's Log out failure, from a useSignOutEverywhere. */
+function failureOf(logOut: SignOutEverywhere) {
+  return logOut.error ? { error: logOut.error, thisDeviceOnly: () => void logOut.signOutThisDevice() } : null;
 }
 
 /**
@@ -62,7 +66,9 @@ function useOrganiserNav(pathname: string) {
  * places, and "→ Log out" in white (as the organiser frames draw it).
  */
 export function OrganiserSidebar({ organiser, pathname }: { organiser: Organiser; pathname: string }) {
-  const { items, logOut } = useOrganiserNav(pathname);
+  const { items, auth, goHome } = useOrganiserNav(pathname);
+  // Signs out everywhere; if that fails they're still signed in, and it says so under Log out.
+  const logOut = useSignOutEverywhere(auth, goHome);
   return (
     <DashSidebar
       area="organiser"
@@ -75,7 +81,7 @@ export function OrganiserSidebar({ organiser, pathname }: { organiser: Organiser
       onLogOut={logOut.signOut}
       logOutTone="plain"
       logOutPending={logOut.pending}
-      logOutError={logOut.error}
+      logOutFailure={failureOf(logOut)}
     />
   );
 }
@@ -126,7 +132,12 @@ function focusPageHeading() {
  * to the new page's heading when a place was chosen.
  */
 export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; pathname: string }) {
-  const { items, logOut } = useOrganiserNav(pathname);
+  const { items, auth, goHome } = useOrganiserNav(pathname);
+  // The rail's Log out: too narrow to say why it failed, so the page's sign-out notice does
+  // (components/auth/SignOutNotice.tsx), once, staying put (inert) while the drawer is open.
+  const railLogOut = useSignOutEverywhere(auth, goHome, { notice: true });
+  // The drawer's: said under it, inside the drawer (the page behind a modal is inert).
+  const drawerLogOut = useSignOutEverywhere(auth, goHome);
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const headingNext = useRef(false);
@@ -191,23 +202,10 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
           </ul>
         </nav>
         <div aria-hidden="true" className="flex-1" />
-        <button type="button" onClick={logOut.signOut} aria-disabled={logOut.pending || undefined} className={railItemClass(false)}>
+        <button type="button" onClick={railLogOut.signOut} aria-disabled={railLogOut.pending || undefined} className={railItemClass(false)}>
           <LogOutIcon />
-          <span className={RAIL_LABEL}>{logOut.pending ? "Logging out…" : "Log out"}</span>
+          <span className={RAIL_LABEL}>{railLogOut.pending ? "Logging out…" : "Log out"}</span>
         </button>
-        {/* The rail is too narrow to say why: a notice over the foot of the page (the drawer, when open, says it by its Log out). */}
-        {logOut.error && !open && (
-          <div
-            role="alert"
-            data-surface="page"
-            className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-89.5 items-center gap-3 rounded-control border border-surface-border bg-background py-1 pr-1 pl-4 text-foreground"
-          >
-            <p className="body-s min-w-0 flex-1 text-danger">{logOut.error}</p>
-            <button type="button" onClick={logOut.dismiss} className="label-button min-h-11 shrink-0 rounded-control px-3 hover:bg-surface">
-              Dismiss
-            </button>
-          </div>
-        )}
       </aside>
       <DashDrawer open={open} onClose={close} side="left" label="Organiser menu" name="organiser-drawer">
         <div className={`relative flex min-h-full ${SIDEBAR_COLUMN}`}>
@@ -228,10 +226,10 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
             meta={ORGANISER_META}
             navLabel={NAV_LABEL}
             items={items}
-            onLogOut={logOut.signOut}
+            onLogOut={drawerLogOut.signOut}
             logOutTone="plain"
-            logOutPending={logOut.pending}
-            logOutError={logOut.error}
+            logOutPending={drawerLogOut.pending}
+            logOutFailure={failureOf(drawerLogOut)}
             onNavigate={chose}
           />
         </div>

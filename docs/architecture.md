@@ -7325,20 +7325,42 @@ sign-up and password reset on the real project after deploying.
   sign-out that ends a password reset) first ends every session of the
   account on Supabase Auth (`/logout?scope=global`, with this session's
   token: `auth.admin.signOut`, which needs no service key), and only then
-  this browser's (`scope: "local"`). auth-js's own `signOut({ scope:
-  "global" })` isn't used for it, because when its request fails (offline,
-  a 5xx) it still removes this browser's session: the person would be signed
-  out here but not on their other devices, with no session left to try
-  again from. So when the request fails `signOut()` rejects with
-  `SignOutEverywhereError`, nothing is recorded or forgotten and this
-  browser stays signed in; the button says "Couldn’t sign out everywhere"
-  and can be pressed again (`lib/auth/useSignOutEverywhere.ts`;
-  `ForgotPasswordForm`'s Try again). A 401, 403 or 404 means the session or
-  account has already ended (as auth-js reads it) and counts as signed out.
-  This matters for organisers: the website's sign-out is how they sign a
-  lost door phone out (`mobile/README.md`). A local sign-out (a refused
-  wrong-account sign-in, Switch account, "Not you?") never fails: auth-js
-  removes this browser's session even offline.
+  this browser's (`scope: "local"`, not waited for: its answer doesn't
+  matter). auth-js's own `signOut({ scope: "global" })` isn't used for it:
+  when its request fails (offline, a 5xx) it still removes this browser's
+  session, leaving the person signed out here but not on their other
+  devices, with no session left to try again from; and it counts any 401,
+  403 or 404 as done, which can report success with nothing revoked. Only
+  Supabase Auth's "done" counts (no error, or `user_not_found`: the account
+  is gone), keyed on the error's code (`lib/auth/AuthContext.tsx`,
+  `endEverySession`):
+  - `bad_jwt` (say, this device's clock is behind): the session is
+    refreshed and the request tried once more;
+  - `session_not_found`, a refresh token that's gone, or no session here:
+    this browser's session is already dead (revoked, perhaps by another
+    device's "sign out other sessions"), so nothing else can be signed out
+    from it. It's ended here too and `signOut()` rejects with
+    `SessionAlreadyEndedError`: "This browser was already signed out, so
+    other devices weren’t. Sign in again, then sign out." Its button is gone
+    by then (signed out), so the page's sign-out notice says it
+    (`components/auth/SignOutNotice.tsx`, `lib/auth/sign-out-notice.ts`);
+  - anything else (a 5xx, a 429, offline, no answer in 15 seconds):
+    `SignOutEverywhereError`. Nothing is recorded or forgotten and this
+    browser stays signed in: "Couldn’t sign out everywhere. You’re still
+    signed in on this device. Try again in a moment.", with the button to
+    press again and "Sign out of this device only" (`signOutThisDevice`:
+    the person's own sign-out, here only) (`lib/auth/useSignOutEverywhere.ts`).
+  A failed reset sign-out replaces the reset form (the code and new
+  password leave the screen) with Try again (`finishPasswordReset`, which,
+  unlike Sign out, keeps an accept link kept in the tab) and "Sign out of
+  this device only". This matters for organisers: the website's sign-out is
+  how they sign a lost door phone out (`mobile/README.md`). A local
+  sign-out (a refused wrong-account sign-in, Switch account, "Not you?")
+  never rejects and shows signed out at once; auth-js removes this
+  browser's stored session even when its request fails, except when the
+  access token has expired and can't be refreshed (offline): then it
+  returns early, the stored session stays and a reload shows it signed in
+  again (accepted: no public auth-js call removes it).
 
 ## Human check
 
