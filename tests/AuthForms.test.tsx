@@ -486,7 +486,7 @@ describe("ForgotPasswordForm", () => {
     await resetTo();
     const outcome = await screen.findByRole("alert");
     expect(outcome).toHaveTextContent(
-      "Password changed.You were already signed out on this device, so your other devices are still signed in. Sign in with your new password, then sign out to end them.",
+      "Password changed.You were already signed out on this device, so we couldn’t sign out your other devices. Sign in with your new password, then sign out to end them.",
     );
     await waitFor(() => expect(outcome).toHaveFocus());
     const signIn = screen.getByRole("link", { name: "Sign in" });

@@ -150,7 +150,7 @@ test.describe("/account: signing out everywhere fails, at 320px", () => {
     const notice = page.getByRole("region", { name: "Sign out" });
     const message = notice.getByRole("alert");
     await expect(message).toHaveText(
-      "You were already signed out on this device, so your other devices are still signed in. Sign in again, then sign out to end them.",
+      "You were already signed out on this device, so we couldn’t sign out your other devices. Sign in again, then sign out to end them.",
     );
     await expect(message).toBeFocused();
     // Signed out here: the page says so, under the notice, and the stored session is gone.

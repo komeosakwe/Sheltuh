@@ -44,8 +44,9 @@ const refreshSession = vi.fn(async () => {
   stored = next;
   return { data: { session: next, user: next?.user ?? null }, error: null as Error | null };
 });
-const verifyOtp = vi.fn(async () => ({ data: {}, error: null }));
-const updateUser = vi.fn(async () => ({ data: {}, error: null }));
+// As auth-js answers: the account the code (or the session, for updateUser) is for.
+const verifyOtp = vi.fn(async () => ({ data: { user: stored?.user ?? null, session: stored }, error: null }));
+const updateUser = vi.fn(async () => ({ data: { user: stored?.user ?? null }, error: null }));
 const client = {
   auth: {
     onAuthStateChange: (callback: (event: AuthChangeEvent, session: Session | null) => void) => {
@@ -229,7 +230,7 @@ describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
   const OFFER = "T".repeat(40) + "k_-";
   const STILL_SIGNED_IN = "Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.";
   const ALREADY_ENDED =
-    "You were already signed out on this device, so your other devices are still signed in. Sign in again, then sign out to end them.";
+    "You were already signed out on this device, so we couldn’t sign out your other devices. Sign in again, then sign out to end them.";
 
   /** Signs out (global unless asked), and what came of it: "done", or what it rejected with. */
   async function signOutNow(scope?: "global" | "local"): Promise<unknown> {
@@ -396,6 +397,139 @@ describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
     expectStillSignedIn();
   });
 
+  it("bad_jwt and the refresh is rate limited (429): SignOutEverywhereError, still signed in, to try again", async () => {
+    adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("invalid JWT", 401, "bad_jwt") });
+    const limited = new AuthApiError("Request rate limit reached", 429, "over_request_rate_limit");
+    refreshSession.mockResolvedValueOnce({ data: { session: null, user: null }, error: limited });
+    const outcome = await signOutNow();
+    expect(outcome).toBeInstanceOf(SignOutEverywhereError);
+    expect(outcome).toMatchObject({ cause: limited });
+    expect(adminSignOut).toHaveBeenCalledTimes(1);
+    expectStillSignedIn();
+  });
+
+  describe("bound to the account it started for: another account signed in meanwhile (another tab) is left alone", () => {
+    /** Another tab signs in as user-b: storage has B's session (this tab hears of it later). */
+    function anotherTabSignsInAsB() {
+      stored = session("user-b");
+    }
+
+    /** B's session is untouched here: still stored, not signed out locally, nobody's sign-out announced. */
+    function expectBLeftAlone() {
+      expect(stored?.user.id).toBe("user-b");
+      expect(signOut).not.toHaveBeenCalled();
+      expect(adminSignOut.mock.calls.map(([jwt]) => jwt)).not.toContain("user-b-token");
+      expect(adminSignOut.mock.calls.map(([jwt]) => jwt)).not.toContain("user-b-token-2");
+      expect(lastUserSignOut()).toBeNull();
+    }
+
+    it("before anything is sent (this tab still shows A): nothing sent with B's token, SessionAlreadyEndedError", async () => {
+      anotherTabSignsInAsB();
+      expect(current().userId).toBe("user-a");
+      const outcome = await signOutNow();
+      expect(outcome).toBeInstanceOf(SessionAlreadyEndedError);
+      expect(adminSignOut).not.toHaveBeenCalled();
+      expectBLeftAlone();
+      expect(current()).toMatchObject({ status: "signed-in", userId: "user-a" });
+    });
+
+    it("bad_jwt, and by the refresh it's B's session: no retry with B's token, SessionAlreadyEndedError", async () => {
+      adminSignOut.mockImplementationOnce(async () => {
+        anotherTabSignsInAsB();
+        return { data: null, error: new AuthApiError("invalid JWT", 401, "bad_jwt") };
+      });
+      const outcome = await signOutNow();
+      expect(outcome).toBeInstanceOf(SessionAlreadyEndedError);
+      expect(refreshSession).toHaveBeenCalledTimes(1);
+      expect(adminSignOut.mock.calls).toEqual([["user-a-token", "global"]]);
+      expectBLeftAlone();
+    });
+
+    it("A's sessions ended, and by then it's B's session here: done, but B's isn't ended here or announced", async () => {
+      adminSignOut.mockImplementationOnce(async () => {
+        anotherTabSignsInAsB();
+        return { data: null, error: null };
+      });
+      expect(await signOutNow()).toBe("done");
+      expect(adminSignOut).toHaveBeenCalledExactlyOnceWith("user-a-token", "global");
+      expectBLeftAlone();
+      // A's own sign-out did happen: the accept link kept for A's round trip isn't left for B.
+      expect(keptOfferToken()).toBeNull();
+    });
+
+    it("A's session already dead, and by then it's B's session here: SessionAlreadyEndedError, B's left alone", async () => {
+      adminSignOut.mockImplementationOnce(async () => {
+        anotherTabSignsInAsB();
+        return { data: null, error: new AuthApiError("Session not found", 403, "session_not_found") };
+      });
+      expect(await signOutNow()).toBeInstanceOf(SessionAlreadyEndedError);
+      expectBLeftAlone();
+    });
+
+    it("the same account signed in again meanwhile (a new session of A): still A's, so ended as usual", async () => {
+      adminSignOut.mockImplementationOnce(async () => {
+        stored = session("user-a", "2026-10-25T11:00:00Z");
+        return { data: null, error: new AuthApiError("invalid JWT", 401, "bad_jwt") };
+      });
+      expect(await signOutNow()).toBe("done");
+      expect(adminSignOut.mock.calls).toEqual([
+        ["user-a-token", "global"],
+        ["user-a-token-2", "global"],
+      ]);
+      await expectSignedOutHere();
+    });
+  });
+
+  describe(`after ${SIGN_OUT_EVERYWHERE_TIMEOUT_MS / 1000} seconds it has failed, so nothing more is sent`, () => {
+    /** Starts signing out, lets the time limit pass, and returns what it rejected with. */
+    async function timeOut(): Promise<unknown> {
+      let outcome: unknown;
+      const done = current()
+        .signOut()
+        .catch((err: unknown) => {
+          outcome = err;
+        });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SIGN_OUT_EVERYWHERE_TIMEOUT_MS);
+        await done;
+      });
+      return outcome;
+    }
+
+    it("reading the session answers late: the sign-out isn't sent then", async () => {
+      vi.useFakeTimers();
+      let answer: () => void = () => {};
+      getSession.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = () => resolve({ data: { session: stored }, error: null }))),
+      );
+      expect(await timeOut()).toBeInstanceOf(SignOutEverywhereError);
+      await act(async () => answer());
+      expect(adminSignOut).not.toHaveBeenCalled();
+      expectStillSignedIn();
+    });
+
+    it("the refresh after a bad_jwt answers late: the retry isn't sent then", async () => {
+      vi.useFakeTimers();
+      adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("invalid JWT", 401, "bad_jwt") });
+      let answer: () => void = () => {};
+      refreshSession.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = () => {
+              const next = stored && { ...stored, access_token: "user-a-token-2" };
+              stored = next;
+              resolve({ data: { session: next, user: next?.user ?? null }, error: null });
+            };
+          }),
+      );
+      expect(await timeOut()).toBeInstanceOf(SignOutEverywhereError);
+      await act(async () => answer());
+      expect(adminSignOut).toHaveBeenCalledExactlyOnceWith("user-a-token", "global");
+      expect(signOut).not.toHaveBeenCalled();
+      expect(current()).toMatchObject({ status: "signed-in", userId: "user-a" });
+    });
+  });
+
   describe("this browser's session already dead: ended here too, SessionAlreadyEndedError (never 'done')", () => {
     it.each([
       [
@@ -465,9 +599,10 @@ describe("AuthProvider: a password reset ends every session, and says when it co
   /** The recovery code signs in (verifyOtp); the session is then this account's. */
   function recoverySignsIn() {
     verifyOtp.mockImplementationOnce(async () => {
-      stored = session("user-a");
-      listener?.("SIGNED_IN", stored);
-      return { data: {}, error: null };
+      const recovery = session("user-a");
+      stored = recovery;
+      listener?.("SIGNED_IN", recovery);
+      return { data: { user: recovery.user, session: recovery }, error: null };
     });
   }
 
@@ -514,6 +649,41 @@ describe("AuthProvider: a password reset ends every session, and says when it co
     await waitFor(() => expect(stored).toBeNull());
     expect(keptOfferToken()).toBe(OFFER);
     expect(lastUserSignOut()).toBeNull();
+  });
+
+  it("Try signing out again after another tab signed in as B: nothing sent with B's token, B's session left alone", async () => {
+    recoverySignsIn();
+    adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("Internal server error", 500, "unexpected_failure") });
+    expect(await settle(() => current().confirmForgotPassword("a@example.com", "123456", "Hunter22x"))).toBeInstanceOf(
+      SignOutEverywhereError,
+    );
+    supabaseSays(session("user-b"));
+
+    expect(await settle(() => current().finishPasswordReset())).toBeInstanceOf(SessionAlreadyEndedError);
+    expect(adminSignOut).toHaveBeenCalledExactlyOnceWith("user-a-token", "global");
+    expect(signOut).not.toHaveBeenCalled();
+    expect(stored?.user.id).toBe("user-b");
+    expect(current()).toMatchObject({ status: "signed-in", userId: "user-b" });
+  });
+
+  it("every session of the reset account ended, and by then it's B's session here: done, B's left alone", async () => {
+    recoverySignsIn();
+    adminSignOut.mockImplementationOnce(async () => {
+      stored = session("user-b");
+      return { data: null, error: null };
+    });
+    expect(await settle(() => current().confirmForgotPassword("a@example.com", "123456", "Hunter22x"))).toBe("done");
+    expect(adminSignOut).toHaveBeenCalledExactlyOnceWith("user-a-token", "global");
+    expect(signOut).not.toHaveBeenCalled();
+    expect(stored?.user.id).toBe("user-b");
+  });
+
+  it("finishPasswordReset with no reset confirmed here: sends nothing", async () => {
+    supabaseSays(session("user-b"));
+    expect(await settle(() => current().finishPasswordReset())).toBeInstanceOf(SessionAlreadyEndedError);
+    expect(getSession).not.toHaveBeenCalled();
+    expect(adminSignOut).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it("rejects with SessionAlreadyEndedError when the recovery session was already dead, and ends it here", async () => {

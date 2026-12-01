@@ -216,10 +216,12 @@ describe("AuthProvider: signOut", () => {
     expect(current().status).toBe("signed-out");
 
     act(() => listener?.("SIGNED_IN", stored));
+    // A call of its own, not the global sign-out's local one above.
+    signOut.mockClear();
     await act(async () => {
       await current().signOut("local");
     });
-    expect(signOut).toHaveBeenLastCalledWith({ scope: "local" });
+    expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
     expect(adminSignOut).toHaveBeenCalledTimes(1);
     expect(current().status).toBe("signed-out");
   });

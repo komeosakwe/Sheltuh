@@ -26,7 +26,8 @@ function focusPage() {
  * and its actions, which wrap under them on a phone. Each comes from the person pressing Sign out or Log out, so
  * focus moves to its words (an alert, read out once, `tabindex=-1`); Escape or Dismiss puts it away and focus
  * back on that button if it's still there, else on the page's heading. "Still signed in" offers Sign out of
- * this device only (and goes once signed out); "already signed out" offers Sign in, back to this page.
+ * this device only (and goes once signed out); "already signed out" offers Sign in, back to this page (and goes
+ * once signed in again, however that's done; not while another account was already signed in when it showed).
  */
 export default function SignOutNotice() {
   const notice = useSignOutNotice();
@@ -39,6 +40,15 @@ export default function SignOutNotice() {
   useEffect(() => {
     if (stale) dismissSignOutNotice();
   }, [stale]);
+
+  // Signed in again since an "already signed out" notice showed (any way in, not only its own Sign in link): it goes.
+  const lastStatus = useRef(status);
+  const noticeKind = notice?.kind;
+  useEffect(() => {
+    const before = lastStatus.current;
+    lastStatus.current = status;
+    if (status === "signed-in" && before !== "signed-in" && noticeKind === "already-ended") dismissSignOutNotice();
+  }, [status, noticeKind]);
 
   // A new notice: its words take focus (and scroll into view, as focus does).
   useEffect(() => {

@@ -281,6 +281,21 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(auth.signOutThisDevice).toHaveBeenCalledTimes(1);
   });
 
+  it("the rail's Log out failing after another Log out has started: no page notice for it (only the latest attempt's)", async () => {
+    let failRail: (err: Error) => void = () => {};
+    const signOut = vi
+      .fn<AuthContextValue["signOut"]>()
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (failRail = reject)))
+      .mockImplementationOnce(() => new Promise<void>(() => {}));
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Log out" }));
+    expect(signOut).toHaveBeenCalledTimes(2);
+    await act(async () => failRail(new SignOutEverywhereError(new Error("Failed to fetch"))));
+    expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("the drawer's Log out failing: said under it, inside the drawer (the page behind is inert), not in the page's notice", async () => {
     const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
     // jsdom has no scrollIntoView: record what's brought into view.

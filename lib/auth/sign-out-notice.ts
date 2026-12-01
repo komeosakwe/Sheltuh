@@ -38,7 +38,12 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-export function showSignOutNotice(notice: Omit<SignOutNotice, "id">): void {
+/**
+ * Shows `notice`, the outcome of sign-out attempt `of` (beginSignOutAttempt's number), unless a newer attempt has
+ * started since: then that one's outcome is what counts, and this one's isn't shown.
+ */
+export function showSignOutNotice(of: number, notice: Omit<SignOutNotice, "id">): void {
+  if (of !== attempt) return;
   next += 1;
   current = { ...notice, id: next };
   emit();

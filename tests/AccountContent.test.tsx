@@ -9,7 +9,7 @@ import { SiteMain } from "@/components/SiteFrame";
 import { SessionAlreadyEndedError, SessionExpiredError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { dismissSignOutNotice } from "@/lib/auth/sign-out-notice";
 import { useProfile } from "@/lib/auth/useProfile";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -356,7 +356,7 @@ describe("AccountContent", () => {
     const message = within(notice).getByRole("alert");
     expect(message.tagName).toBe("P");
     expect(message).toHaveTextContent(
-      /^You were already signed out on this device, so your other devices are still signed in\. Sign in again, then sign out to end them\.$/,
+      /^You were already signed out on this device, so we couldn’t sign out your other devices\. Sign in again, then sign out to end them\.$/,
     );
     await waitFor(() => expect(message).toHaveFocus());
     expect(within(notice).getAllByRole("alert")).toHaveLength(1);
@@ -369,6 +369,57 @@ describe("AccountContent", () => {
     fireEvent.keyDown(message, { key: "Escape" });
     expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Settings" })).toHaveFocus();
+  });
+
+  describe("the page's 'already signed out' notice and signing in again", () => {
+    const control: { signInAgain?: () => void } = {};
+
+    /** Settings under the root layout's main; Sign out rejects with SessionAlreadyEndedError, signed out here or not. */
+    function Harness({ signedOutHere }: { signedOutHere: boolean }) {
+      const [status, setStatus] = useState<"signed-in" | "signed-out">("signed-in");
+      useEffect(() => {
+        control.signInAgain = () => setStatus("signed-in");
+      });
+      const value = fakeAuthValue({
+        email: status === "signed-in" ? "mia@example.com" : undefined,
+        status,
+        signOut: async () => {
+          if (signedOutHere) setStatus("signed-out");
+          throw new SessionAlreadyEndedError();
+        },
+      });
+      return (
+        <FakeAuthProvider value={value}>
+          <SiteMain>
+            <h1>Settings</h1>
+            <AccountContent />
+          </SiteMain>
+        </FakeAuthProvider>
+      );
+    }
+
+    it("goes once signed in again by any way in (not only its own Sign in link)", async () => {
+      getMyProfile.mockResolvedValue(PROFILE);
+      render(<Harness signedOutHere />);
+      await screen.findByLabelText("Display name");
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      expect(await screen.findByRole("region", { name: "Sign out" })).toBeInTheDocument();
+      expect(screen.getByText("Sign in to manage your account")).toBeInTheDocument();
+      // Signed in again elsewhere (say, the header's Sign in, or another tab).
+      act(() => control.signInAgain?.());
+      await screen.findByLabelText("Display name");
+      await waitFor(() => expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull());
+    });
+
+    it("stays while the account signed in here was already another one when it showed (no new sign-in since)", async () => {
+      getMyProfile.mockResolvedValue(PROFILE);
+      render(<Harness signedOutHere={false} />);
+      await screen.findByLabelText("Display name");
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const notice = await screen.findByRole("region", { name: "Sign out" });
+      await waitFor(() => expect(within(notice).getByRole("alert")).toHaveFocus());
+      expect(screen.getByRole("region", { name: "Sign out" })).toBe(notice);
+    });
   });
 
   it("only the latest attempt's failure shows: Sign out again elsewhere takes this one's words away", async () => {

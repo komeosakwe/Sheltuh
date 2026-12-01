@@ -18,9 +18,9 @@ const FORM_ERROR_ID = "reset-error";
 const PASSWORD_CHANGED = "Password changed.";
 /** The account's other sessions may still be signed in, and this one is. */
 const STILL_SIGNED_IN = "We couldn’t sign you out everywhere. You’re still signed in on this device.";
-/** The reset code's session had already ended, so nothing else was signed out. */
+/** The reset code's session had already ended (or another account's took its place), so nothing else was signed out. */
 const ALREADY_ENDED =
-  "You were already signed out on this device, so your other devices are still signed in. Sign in with your new password, then sign out to end them.";
+  "You were already signed out on this device, so we couldn’t sign out your other devices. Sign in with your new password, then sign out to end them.";
 const OUTCOME_ID = "reset-outcome";
 
 /**

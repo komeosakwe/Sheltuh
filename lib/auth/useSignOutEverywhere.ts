@@ -31,7 +31,8 @@ export interface SignOutEverywhere {
  *   pressing it again tries again. With `notice` (the organiser rail, too
  *   narrow for words) it's said in the page's sign-out notice instead. Only
  *   the latest attempt's failure shows: pressing another Sign out / Log out
- *   button (the sidebar, then Settings) takes this one's words away.
+ *   button (the sidebar, then Settings) takes this one's words away, and an
+ *   earlier attempt failing after that doesn't put up the page's notice.
  * - This browser's session had already ended (SessionAlreadyEndedError): the
  *   person is now signed out here, so the button's surroundings are gone;
  *   the page's sign-out notice (components/auth/SignOutNotice.tsx) says it,
@@ -72,11 +73,11 @@ export function useSignOutEverywhere(
       await auth.signOut();
     } catch (err) {
       if (err instanceof SessionAlreadyEndedError) {
-        showSignOutNotice({ kind: "already-ended", text: err.message, opener });
+        showSignOutNotice(mine, { kind: "already-ended", text: err.message, opener });
         return;
       }
       const text = err instanceof SignOutEverywhereError ? err.message : SIGN_OUT_FAILED;
-      if (notice) showSignOutNotice({ kind: "still-signed-in", text, thisDeviceOnly: () => void signOutThisDevice(), opener });
+      if (notice) showSignOutNotice(mine, { kind: "still-signed-in", text, thisDeviceOnly: () => void signOutThisDevice(), opener });
       else setFailure({ attempt: mine, text });
       return;
     } finally {
