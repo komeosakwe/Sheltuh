@@ -25,6 +25,12 @@ const DISALLOWED = /(?![\n\r\t])\p{Cc}|(?![\u200C\u200D])\p{Cf}|[\u2028\u2029]/u
 // The one legitimate use of \p{Cf} tag characters: emoji tag sequences (the
 // flags of England, Scotland and Wales). Removed before the check above.
 export const EMOJI_TAG_SEQUENCE = /\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{1,8}\u{E007F}/gu;
+// A lone (unpaired) surrogate: JSON can carry one ("\ud800") but no database text can hold it (jsonb refuses
+// it, which would be a 500). With the u flag a pair is one code point, so only an unpaired half matches.
+const LONE_SURROGATE = /\p{Cs}/u;
+// A run of more combining marks than any real text has (UAX #15's stream-safe limit is 30). Refused before
+// NFC, whose reordering of a long run of marks is quadratic; tooManyMarks refuses far fewer per character anyway.
+const MARK_RUN = /\p{M}{31}/u;
 // Something visible: a letter, number, punctuation mark or symbol (emoji are symbols).
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 
@@ -76,6 +82,14 @@ export function parseMessageText(
   // Before anything else looks at it.
   if (value.length > maxLength * 4) {
     errors[field] = tooLong;
+    return "";
+  }
+  if (LONE_SURROGATE.test(value)) {
+    errors[field] = `${label} can't contain incomplete characters. Try retyping it.`;
+    return "";
+  }
+  if (MARK_RUN.test(value)) {
+    errors[field] = `${label} can't stack accents or other marks on one character.`;
     return "";
   }
   if (DISALLOWED.test(value.replace(EMOJI_TAG_SEQUENCE, ""))) {

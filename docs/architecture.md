@@ -1293,8 +1293,11 @@ moderation.
   zero-width (non-)joiners that emoji and several scripts need and emoji flag
   tag sequences; and the line and paragraph separators (U+2028/U+2029):
   "Descriptions can't contain control, invisible or text-direction
-  characters." Also refused: nothing visible ("This can't be blank."), accents
-  or other marks stacked on one character, and more than 4000 characters.
+  characters." Also refused: unpaired surrogates ("Descriptions can't contain
+  incomplete characters. Try retyping it.", before Dec 2026 a 500 from the
+  database), nothing visible ("This can't be blank."), accents or other marks
+  stacked on one character (a run of more than 30 is refused before NFC runs),
+  and more than 4000 characters.
 - **Cleaned**: NFC, CRLF and CR to LF, trailing spaces and tabs stripped from
   each line, at most one blank line in a row, trimmed. The response and the
   stored row carry the cleaned text.
@@ -1330,7 +1333,7 @@ common format characters; U+2028/U+2029):
 ```sql
 select id, slug, status, updated_at
 from public.events
-where description ~ '[\x01-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\u2028\u2029]'
+where description ~ '[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\u2028\u2029]'
 order by updated_at desc;
 ```
 
@@ -2578,9 +2581,11 @@ Direct messages between members who met on a Who's Going list
   blank lines, and rejects control characters, line/paragraph separators and
   every invisible format character (`\p{Cf}`: zero-width spaces, bidi
   controls and marks, soft hyphens, BOM, ...) except the zero-width joiner and
-  non-joiner, and the tag characters of emoji flag sequences. Input over
-  4000 UTF-16 units is refused before any cleaning runs, every cleaning step
-  is linear, and request bodies over 256 KB are refused (413) before parsing.
+  non-joiner, and the tag characters of emoji flag sequences; also unpaired
+  surrogates (which the database's jsonb would refuse: a 400, not a 500) and
+  runs of more than 30 combining marks (refused before NFC, whose reordering
+  of such a run is quadratic). Input over 4000 UTF-16 units is refused before
+  any cleaning runs, every cleaning step is linear, and request bodies over 256 KB are refused (413) before parsing.
   First messages can't contain links; they're looked for on a folded copy
   (NFKC, invisible characters removed, other full stops as ".") and catch the
   usual disguises (`example . com`, `example dot com`, `example[.]com`,

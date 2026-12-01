@@ -1,4 +1,5 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseDescription } from "@/lib/server/event-input";
 import { adminCreateEvent, adminGetEvent, adminUpdateEvent } from "@/lib/server/handlers/admin-authoring";
 import { createEventDraft, getMyEvent, updateEventDraft } from "@/lib/server/handlers/events";
 import type { AdminEventRecord } from "@/lib/server/types";
@@ -81,6 +82,33 @@ describe("event descriptions on create (POST /events)", () => {
     const res = await create(`Z${"́".repeat(20)}algo night`);
     expect(res.status).toBe(400);
     expect(res.body.fieldErrors).toEqual({ description: "Descriptions can't stack accents or other marks on one character." });
+  });
+
+  it("refuses an unpaired surrogate with a 400, not a database error", async () => {
+    for (const description of ["Hi \uD800 there", "Hi \uDC00", "\uD83C"]) {
+      const res = await create(description);
+      expect(res.status, JSON.stringify(description)).toBe(400);
+      expect(res.body.fieldErrors).toEqual({ description: "Descriptions can't contain incomplete characters. Try retyping it." });
+    }
+    // A pair is one character (an emoji), and fine.
+    expect((await create("Hi \uD83C\uDFB8")).status).toBe(201);
+  });
+
+  it("refuses a long run of combining marks before normalising it (NFC reorders them in quadratic time)", async () => {
+    const description = `a${"\u0301".repeat(7999)}${"\u0316".repeat(7999)}`;
+    const res = await create(description);
+    expect(res.status).toBe(400);
+    expect(res.body.fieldErrors).toEqual({ description: "Descriptions can't stack accents or other marks on one character." });
+
+    const normalize = vi.spyOn(String.prototype, "normalize");
+    try {
+      const errors: Record<string, string> = {};
+      expect(parseDescription(description, errors)).toBe("");
+      expect(errors.description).toBe("Descriptions can't stack accents or other marks on one character.");
+      expect(normalize).not.toHaveBeenCalled();
+    } finally {
+      normalize.mockRestore();
+    }
   });
 
   it("normalises to NFC and LF line breaks, strips trailing spaces and collapses runs of blank lines", async () => {
