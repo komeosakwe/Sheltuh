@@ -54,7 +54,8 @@ export class SignOutEverywhereError extends Error {
 }
 
 /** The words for SessionAlreadyEndedError. */
-export const SESSION_ALREADY_ENDED = "This browser was already signed out, so other devices weren’t. Sign in again, then sign out.";
+export const SESSION_ALREADY_ENDED =
+  "You were already signed out on this device, so your other devices are still signed in. Sign in again, then sign out to end them.";
 
 /**
  * Signing out everywhere couldn't be done from here because this browser's

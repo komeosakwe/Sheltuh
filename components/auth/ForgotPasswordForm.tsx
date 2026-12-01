@@ -14,15 +14,18 @@ import { withNext } from "@/lib/safe-next-path";
 
 const FORM_ERROR_ID = "reset-error";
 
-/** The password is the new one, but the account's other sessions may still be signed in, and this one is. */
-const STILL_SIGNED_IN = "Your password was changed, but we couldn’t sign you out everywhere. You’re still signed in on this device.";
-/** The password is the new one, but the reset code's session had already ended, so nothing else was signed out. */
+/** After a changed password, said first: the reset worked. What's left follows it. */
+const PASSWORD_CHANGED = "Password changed.";
+/** The account's other sessions may still be signed in, and this one is. */
+const STILL_SIGNED_IN = "We couldn’t sign you out everywhere. You’re still signed in on this device.";
+/** The reset code's session had already ended, so nothing else was signed out. */
 const ALREADY_ENDED =
-  "Your password was changed, but this browser was already signed out, so other devices weren’t. Sign in with your new password, then sign out.";
+  "You were already signed out on this device, so your other devices are still signed in. Sign in with your new password, then sign out to end them.";
+const OUTCOME_ID = "reset-outcome";
 
 /**
  * After the password changed but signing out everywhere didn't (lib/auth/AuthContext.tsx): still signed in
- * here (Try again; `tries` re-announces the words each time it fails), or signed out here already.
+ * here (Try signing out again; `tries` re-announces the words each time it fails), or signed out here already.
  */
 type AfterReset = { kind: "still-signed-in"; tries: number } | { kind: "already-ended" };
 
@@ -47,8 +50,7 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
   // The reset went through but signing out everywhere didn't: the form gives way to what's left to do.
   const [afterReset, setAfterReset] = useState<AfterReset | null>(null);
   const [finishing, setFinishing] = useState<"everywhere" | "here" | null>(null);
-  const tryAgainRef = useRef<HTMLButtonElement>(null);
-  const signInRef = useRef<HTMLAnchorElement>(null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const newPasswordRef = useRef<HTMLInputElement>(null);
@@ -56,11 +58,10 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
   // Only the request is guarded: confirming the code (verifyOtp) isn't.
   const humanCheck = useHumanCheck("reset-password");
 
-  // The form's button went with the form: focus goes to what's left to do (Try again, or Sign in).
+  // The form's button went with the form: focus goes to what happened (read in full, then Tab to what's left).
   const afterResetKind = afterReset?.kind;
   useEffect(() => {
-    if (afterResetKind === "still-signed-in") tryAgainRef.current?.focus();
-    if (afterResetKind === "already-ended") signInRef.current?.focus();
+    if (afterResetKind) outcomeRef.current?.focus();
   }, [afterResetKind]);
 
   if (!auth.configured) {
@@ -180,32 +181,39 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
     router.push(withNext("/login", next));
   }
 
-  if (afterReset?.kind === "already-ended") {
-    return (
-      <div className="flex flex-col gap-4">
-        <p role="alert" className="text-sm text-danger">
-          {ALREADY_ENDED}
+  if (afterReset) {
+    // "Password changed." first, plainly: the reset worked. Then what's left, ruled in red, not all of it red.
+    // An alert (again, re-mounted, each time Try signing out again fails), and focused when it first shows.
+    const outcome = (
+      <div
+        key={afterReset.kind === "still-signed-in" ? afterReset.tries : "ended"}
+        ref={outcomeRef}
+        id={OUTCOME_ID}
+        role="alert"
+        tabIndex={-1}
+        className="flex flex-col gap-2 outline-offset-2"
+      >
+        <p className="body-m font-semibold text-foreground">{PASSWORD_CHANGED}</p>
+        <p className="border-l-2 border-danger pl-3 text-sm text-foreground">
+          {afterReset.kind === "still-signed-in" ? STILL_SIGNED_IN : ALREADY_ENDED}
         </p>
-        <ButtonLink ref={signInRef} href={withNext("/login", next)} className="w-full">
-          Sign in
-        </ButtonLink>
       </div>
     );
-  }
-
-  if (afterReset?.kind === "still-signed-in") {
+    if (afterReset.kind === "already-ended") {
+      return (
+        <div className="flex flex-col gap-4">
+          {outcome}
+          <ButtonLink href={withNext("/login", next)} aria-describedby={OUTCOME_ID} className="w-full">
+            Sign in
+          </ButtonLink>
+        </div>
+      );
+    }
     return (
       <div className="flex flex-col gap-4">
-        <p key={afterReset.tries} role="alert" className="text-sm text-danger">
-          {STILL_SIGNED_IN}
-        </p>
-        <Button
-          ref={tryAgainRef}
-          busy={finishing !== null}
-          onClick={finishEverywhere}
-          className="w-full"
-        >
-          {finishing === "everywhere" ? "Signing out…" : "Try again"}
+        {outcome}
+        <Button busy={finishing !== null} onClick={finishEverywhere} aria-describedby={OUTCOME_ID} className="w-full">
+          {finishing === "everywhere" ? "Signing out…" : "Try signing out again"}
         </Button>
         <Button variant="outline" busy={finishing !== null} onClick={finishHere} className="w-full">
           {finishing === "here" ? "Signing out…" : "Sign out of this device only"}

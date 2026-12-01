@@ -273,7 +273,7 @@ export default function AccountMenu({ account, initial }: { account: NavAccount;
               onThisDeviceOnly={() => void signOut.signOutThisDevice()}
               className="pt-2"
               errorClassName="px-4"
-              actionClassName={rowClass}
+              actionClassName={rowClass.replace("min-h-10", "min-h-11")}
             />
           )}
         </nav>

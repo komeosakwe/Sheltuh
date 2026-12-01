@@ -202,10 +202,19 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
           </ul>
         </nav>
         <div aria-hidden="true" className="flex-1" />
-        <button type="button" onClick={railLogOut.signOut} aria-disabled={railLogOut.pending || undefined} className={railItemClass(false)}>
+        {/* While it works the label stays (a longer one would grow the button): it dims, and the status says so. */}
+        <button
+          type="button"
+          onClick={railLogOut.signOut}
+          aria-disabled={railLogOut.pending || undefined}
+          className={`${railItemClass(false)} aria-disabled:opacity-60`}
+        >
           <LogOutIcon />
-          <span className={RAIL_LABEL}>{railLogOut.pending ? "Logging out…" : "Log out"}</span>
+          <span className={RAIL_LABEL}>Log out</span>
         </button>
+        <span role="status" className="sr-only">
+          {railLogOut.pending ? "Logging out…" : ""}
+        </span>
       </aside>
       <DashDrawer open={open} onClose={close} side="left" label="Organiser menu" name="organiser-drawer">
         <div className={`relative flex min-h-full ${SIDEBAR_COLUMN}`}>

@@ -12,7 +12,6 @@ import Nav from "@/components/Nav";
 import { NavAccountProvider } from "@/components/nav/useNavAccount";
 import { HideOnSwipe, SiteMain } from "@/components/SiteFrame";
 import ServiceWorkerRegistration from "@/components/pwa/ServiceWorkerRegistration";
-import SignOutNotice from "@/components/auth/SignOutNotice";
 import RouteProgress from "@/components/RouteProgress";
 import ThemeSync from "@/components/theme/ThemeSync";
 import { isApiConfigured } from "@/lib/api/client";
@@ -108,8 +107,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                     <HideOnSwipe>
                       <Footer />
                     </HideOnSwipe>
-                    {/* A sign-out's outcome that outlives its button (lib/auth/sign-out-notice.ts). */}
-                    <SignOutNotice />
                   </NavAccountProvider>
                 </ClipViewerProvider>
               </FavouritesProvider>

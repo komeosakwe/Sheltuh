@@ -1,46 +1,101 @@
 "use client";
 
-import { useEffect } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { dismissSignOutNotice, useSignOutNotice } from "@/lib/auth/sign-out-notice";
+import { withNext } from "@/lib/safe-next-path";
 
-const actionClass = "label-button min-h-11 shrink-0 rounded-control px-3 hover:bg-surface";
+const actionClass = "label-button inline-flex min-h-11 items-center rounded-control px-3 text-left hover:bg-hover focus-visible:bg-hover";
+
+/** Focus the page's heading (made focusable), else its main, for when the notice's opener is gone. */
+function focusPage() {
+  const heading = document.querySelector<HTMLElement>("#main h1");
+  if (heading) {
+    if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+    heading.focus();
+    if (document.activeElement === heading) return;
+  }
+  document.getElementById("main")?.focus();
+}
 
 /**
- * The sign-out notice (lib/auth/sign-out-notice.ts), over the foot of the page in the page's theme: the words
- * (an alert, read out once when they arrive), "Sign out of this device only" when offered, and Dismiss. It
- * stays until dismissed or another sign-out starts; one about still being signed in goes once signed out.
- * Behind an open modal (the organiser drawer) it's inert, as the rest of the page is.
+ * The sign-out notice (lib/auth/sign-out-notice.ts), in the page's flow at the top of its main content
+ * (components/SiteFrame.tsx), never over the page: a band as wide as the page with the words, ruled on the left,
+ * and its actions, which wrap under them on a phone. Each comes from the person pressing Sign out or Log out, so
+ * focus moves to its words (an alert, read out once, `tabindex=-1`); Escape or Dismiss puts it away and focus
+ * back on that button if it's still there, else on the page's heading. "Still signed in" offers Sign out of
+ * this device only (and goes once signed out); "already signed out" offers Sign in, back to this page.
  */
 export default function SignOutNotice() {
   const notice = useSignOutNotice();
   const { status } = useAuth();
-  const stale = notice !== null && notice.whileSignedIn && status !== "signed-in";
+  const pathname = usePathname() ?? "/";
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  const stale = notice !== null && notice.kind === "still-signed-in" && status !== "signed-in";
+  const shownId = notice && !stale ? notice.id : null;
 
   useEffect(() => {
     if (stale) dismissSignOutNotice();
   }, [stale]);
 
+  // A new notice: its words take focus (and scroll into view, as focus does).
+  useEffect(() => {
+    if (shownId !== null) messageRef.current?.focus();
+  }, [shownId]);
+
   if (!notice || stale) return null;
+
+  function dismiss() {
+    const opener = notice?.opener;
+    dismissSignOutNotice();
+    if (opener?.isConnected) {
+      opener.focus();
+      if (document.activeElement === opener) return;
+    }
+    focusPage();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    dismiss();
+  }
+
   return (
-    <div
-      key={notice.id}
-      role="alert"
-      data-surface="page"
+    <section
+      aria-label="Sign out"
       data-sign-out-notice=""
-      className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-120 flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-surface-border bg-background py-2 pr-2 pl-4 text-foreground"
+      onKeyDown={handleKeyDown}
+      className="border-b border-surface-border bg-surface"
     >
-      <p className="body-s min-w-0 flex-1 basis-56 text-danger">{notice.text}</p>
-      <div className="flex shrink-0 flex-wrap gap-1">
-        {notice.thisDeviceOnly && (
-          <button type="button" onClick={notice.thisDeviceOnly} className={actionClass}>
-            Sign out of this device only
+      <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:px-8">
+        <p
+          key={notice.id}
+          ref={messageRef}
+          role="alert"
+          tabIndex={-1}
+          className="body-s min-w-0 border-l-2 border-danger pl-3 text-foreground outline-offset-2 sm:flex-1 sm:basis-80"
+        >
+          {notice.text}
+        </p>
+        <div className="-mx-3 flex min-w-0 flex-wrap">
+          {notice.kind === "still-signed-in" && notice.thisDeviceOnly && (
+            <button type="button" onClick={notice.thisDeviceOnly} className={actionClass}>
+              Sign out of this device only
+            </button>
+          )}
+          {notice.kind === "already-ended" && (
+            <Link href={withNext("/login", pathname)} onClick={dismissSignOutNotice} className={actionClass}>
+              Sign in
+            </Link>
+          )}
+          <button type="button" onClick={dismiss} className={actionClass}>
+            Dismiss
           </button>
-        )}
-        <button type="button" onClick={dismissSignOutNotice} className={actionClass}>
-          Dismiss
-        </button>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

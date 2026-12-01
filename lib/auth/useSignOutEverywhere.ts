@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { SessionAlreadyEndedError, SignOutEverywhereError, type AuthContextValue } from "./AuthContext";
-import { dismissSignOutNotice, showSignOutNotice } from "./sign-out-notice";
+import { beginSignOutAttempt, showSignOutNotice, useLatestSignOutAttempt } from "./sign-out-notice";
 
 /** Anything else going wrong (not expected: `signOut()` rejects with SignOutEverywhereError or SessionAlreadyEndedError). */
 export const SIGN_OUT_FAILED = "Couldn’t sign out. Try again.";
@@ -29,7 +29,9 @@ export interface SignOutEverywhere {
  *   unexpected): `error` says so, for the button's surroundings to show with
  *   role="alert" and "Sign out of this device only" (`signOutThisDevice`);
  *   pressing it again tries again. With `notice` (the organiser rail, too
- *   narrow for words) it's said in the page's sign-out notice instead.
+ *   narrow for words) it's said in the page's sign-out notice instead. Only
+ *   the latest attempt's failure shows: pressing another Sign out / Log out
+ *   button (the sidebar, then Settings) takes this one's words away.
  * - This browser's session had already ended (SessionAlreadyEndedError): the
  *   person is now signed out here, so the button's surroundings are gone;
  *   the page's sign-out notice (components/auth/SignOutNotice.tsx) says it,
@@ -42,17 +44,18 @@ export function useSignOutEverywhere(
   { notice = false }: { notice?: boolean } = {},
 ): SignOutEverywhere {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // This button's last failure, with the attempt it belongs to: shown only while that's the latest attempt.
+  const [failure, setFailure] = useState<{ attempt: number; text: string } | null>(null);
+  const latest = useLatestSignOutAttempt();
   const running = useRef(false);
-  const dismiss = useCallback(() => setError(null), []);
+  const dismiss = useCallback(() => setFailure(null), []);
 
   async function signOutThisDevice() {
-    dismissSignOutNotice();
-    setError(null);
+    const mine = beginSignOutAttempt();
     try {
       await auth.signOutThisDevice();
     } catch {
-      setError(SIGN_OUT_FAILED);
+      setFailure({ attempt: mine, text: SIGN_OUT_FAILED });
       return;
     }
     onSignedOut();
@@ -61,19 +64,20 @@ export function useSignOutEverywhere(
   async function signOut() {
     if (running.current) return;
     running.current = true;
+    // Where focus was (the button): the page's notice gives it back on Dismiss.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const mine = beginSignOutAttempt();
     setPending(true);
-    setError(null);
-    dismissSignOutNotice();
     try {
       await auth.signOut();
     } catch (err) {
       if (err instanceof SessionAlreadyEndedError) {
-        showSignOutNotice({ text: err.message, whileSignedIn: false });
+        showSignOutNotice({ kind: "already-ended", text: err.message, opener });
         return;
       }
       const text = err instanceof SignOutEverywhereError ? err.message : SIGN_OUT_FAILED;
-      if (notice) showSignOutNotice({ text, whileSignedIn: true, thisDeviceOnly: () => void signOutThisDevice() });
-      else setError(text);
+      if (notice) showSignOutNotice({ kind: "still-signed-in", text, thisDeviceOnly: () => void signOutThisDevice(), opener });
+      else setFailure({ attempt: mine, text });
       return;
     } finally {
       running.current = false;
@@ -82,5 +86,6 @@ export function useSignOutEverywhere(
     onSignedOut();
   }
 
+  const error = failure && failure.attempt === latest ? failure.text : null;
   return { signOut, signOutThisDevice, pending, error, dismiss };
 }

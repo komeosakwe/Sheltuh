@@ -132,6 +132,42 @@ test.describe("/account: signing out everywhere fails, at 320px", () => {
     await expect.poll(() => page.evaluate(() => localStorage.getItem("sb-127-auth-token"))).toBeNull();
     expect(logouts).toEqual(["global", "local"]);
   });
+
+  test("already signed out on this device (session_not_found): a notice above the page says so, with Sign in and Dismiss inside the screen", async ({ page }) => {
+    await signedIn(page, { organiser: false });
+    await page.route("**/supabase-mock/**/logout*", (route) =>
+      new URL(route.request().url()).searchParams.get("scope") === "global"
+        ? route.fulfill({
+            status: 403,
+            headers: { "X-Supabase-Api-Version": "2024-01-01" },
+            json: { code: "session_not_found", message: "Session from session_id claim in JWT does not exist" },
+          })
+        : route.fulfill({ status: 204, body: "" }),
+    );
+    await page.goto("/account");
+    await page.getByRole("region", { name: "Sign-in" }).getByRole("button", { name: "Sign out" }).click({ timeout: 60_000 });
+
+    const notice = page.getByRole("region", { name: "Sign out" });
+    const message = notice.getByRole("alert");
+    await expect(message).toHaveText(
+      "You were already signed out on this device, so your other devices are still signed in. Sign in again, then sign out to end them.",
+    );
+    await expect(message).toBeFocused();
+    // Signed out here: the page says so, under the notice, and the stored session is gone.
+    await expect(page.getByText("Sign in to manage your account")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("sb-127-auth-token"))).toBeNull();
+    await expect(notice.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=%2Faccount");
+    expect(await notice.evaluate((el) => getComputedStyle(el).position)).toBe("static");
+    for (const action of [notice.getByRole("link", { name: "Sign in" }), notice.getByRole("button", { name: "Dismiss" })]) {
+      const box = await action.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(320);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    await noSidewaysScroll(page);
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+    await expect(notice).toBeHidden();
+  });
 });
 
 async function noSidewaysScroll(page: Page) {

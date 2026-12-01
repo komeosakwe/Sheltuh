@@ -228,7 +228,8 @@ describe("AuthProvider: signedOutBy (was it the person's own Sign out?)", () => 
 describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
   const OFFER = "T".repeat(40) + "k_-";
   const STILL_SIGNED_IN = "Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.";
-  const ALREADY_ENDED = "This browser was already signed out, so other devices weren’t. Sign in again, then sign out.";
+  const ALREADY_ENDED =
+    "You were already signed out on this device, so your other devices are still signed in. Sign in again, then sign out to end them.";
 
   /** Signs out (global unless asked), and what came of it: "done", or what it rejected with. */
   async function signOutNow(scope?: "global" | "local"): Promise<unknown> {

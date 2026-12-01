@@ -440,7 +440,10 @@ describe("avatar menu (from lg)", () => {
     panel.hidePopover = hidePopover;
     fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
     expect(await within(panel).findByRole("alert", { hidden: true })).toHaveTextContent("Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.");
-    expect(within(panel).getByRole("button", { name: "Sign out of this device only", hidden: true })).toBeInTheDocument();
+    // A 44px row (the menu's own are 40px as drawn).
+    const thisDevice = within(panel).getByRole("button", { name: "Sign out of this device only", hidden: true });
+    expect(thisDevice).toHaveClass("min-h-11");
+    expect(thisDevice).not.toHaveClass("min-h-10");
     expect(hidePopover).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));

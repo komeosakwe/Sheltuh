@@ -7340,18 +7340,25 @@ sign-up and password reset on the real project after deploying.
     this browser's session is already dead (revoked, perhaps by another
     device's "sign out other sessions"), so nothing else can be signed out
     from it. It's ended here too and `signOut()` rejects with
-    `SessionAlreadyEndedError`: "This browser was already signed out, so
-    other devices weren’t. Sign in again, then sign out." Its button is gone
-    by then (signed out), so the page's sign-out notice says it
-    (`components/auth/SignOutNotice.tsx`, `lib/auth/sign-out-notice.ts`);
+    `SessionAlreadyEndedError`: "You were already signed out on this device,
+    so your other devices are still signed in. Sign in again, then sign out
+    to end them." Its button is gone by then (signed out), so the page's
+    sign-out notice says it, with Sign in back to the page
+    (`components/auth/SignOutNotice.tsx`, `lib/auth/sign-out-notice.ts`: in
+    the flow at the top of the page's main content, never over it; focus
+    moves to its words, and Escape or Dismiss gives focus back to the
+    button pressed, or the page's heading);
   - anything else (a 5xx, a 429, offline, no answer in 15 seconds):
     `SignOutEverywhereError`. Nothing is recorded or forgotten and this
     browser stays signed in: "Couldn’t sign out everywhere. You’re still
     signed in on this device. Try again in a moment.", with the button to
     press again and "Sign out of this device only" (`signOutThisDevice`:
     the person's own sign-out, here only) (`lib/auth/useSignOutEverywhere.ts`).
+    Only the latest attempt's failure shows, so pressing another Sign out
+    button doesn't leave the same words in several places.
   A failed reset sign-out replaces the reset form (the code and new
-  password leave the screen) with Try again (`finishPasswordReset`, which,
+  password leave the screen) with "Password changed." and what's left,
+  focused, then Try signing out again (`finishPasswordReset`, which,
   unlike Sign out, keeps an accept link kept in the tab) and "Sign out of
   this device only". This matters for organisers: the website's sign-out is
   how they sign a lost door phone out (`mobile/README.md`). A local
