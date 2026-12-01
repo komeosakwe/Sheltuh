@@ -1,5 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useApiClient } from "~/api/useApiClient";
+import { useSavedEventZone } from "~/door/cached-door-events";
 import { NeedsReview } from "~/door/NeedsReview";
 import { useOfflineDoor } from "~/door/offline/OfflineDoorProvider";
 import { useEventLog } from "~/door/offline/useEventLog";
@@ -12,7 +13,8 @@ import { StateMessage } from "~/ui/StateMessage";
 
 /**
  * Needs review (the native app plan §2.1.4): the let-ins this phone made offline for the event that Sheltüh didn't
- * confirm at sync. It's read from the phone, so it works offline; the event's zone comes from Sheltüh when it can.
+ * confirm at sync. It's read from the phone, so it works offline; the event's zone comes from Sheltüh when it can,
+ * otherwise from the event list saved on the phone.
  */
 export default function NeedsReviewScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
@@ -22,7 +24,9 @@ export default function NeedsReviewScreen() {
   const { log, error: logError } = useEventLog(eventId);
   const offline = useOfflineDoor();
   const error = logError ?? (offline?.snapshot.status === "error" ? offline.snapshot.error : null);
-  const zone = eventZone(summary.summary?.event.timeZone);
+  const savedZone = useSavedEventZone(eventId);
+  // Sheltüh's copy of the event first; without it (offline), the zone saved with the picker's list.
+  const zone = eventZone(summary.summary?.event.timeZone ?? savedZone);
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/door/[eventId]", params: { eventId } }));
   return (
     <>

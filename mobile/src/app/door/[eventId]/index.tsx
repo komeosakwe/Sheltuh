@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, findNodeHandle, RefreshControl, StyleSheet, View, type TextInputInstance, type TextInstance } from "react-native";
 import { undoCheckIn } from "~/api/check-ins";
 import { useApiClient } from "~/api/useApiClient";
+import { useSavedEventZone } from "~/door/cached-door-events";
 import { CameraScanner } from "~/door/CameraScanner";
 import { doorProblemOf } from "~/door/check-in-errors";
 import { Counters, CountsUnavailable } from "~/door/Counters";
@@ -68,7 +69,9 @@ export default function EventDoorScreen() {
   const recentRef = useRef<TextInstance>(null);
 
   const summary = useCheckInSummary(api, eventId);
-  const zone = eventZone(summary.summary?.event.timeZone);
+  const savedZone = useSavedEventZone(eventId);
+  // Sheltüh's copy of the event first; without it (offline), the zone saved with the picker's list.
+  const zone = eventZone(summary.summary?.event.timeZone ?? savedZone);
   const { adjustCheckedIn, scheduleRefresh, load: reloadSummary } = summary;
   const online = useOnline(
     useCallback(() => {

@@ -735,6 +735,83 @@ describe("Needs review on the picker (CodeRabbit 4730300187)", () => {
   });
 });
 
+describe("the event's own time zone when Sheltüh can't be reached", () => {
+  // Melbourne is AEDT (UTC+11) on NOW's date, Brisbane AEST (UTC+10) and Perth AWST (UTC+8).
+  const LET_IN_AT = "2026-10-17T09:42:00.000Z";
+  const CHECKED_IN_AT = "2026-10-17T09:30:00.000Z";
+
+  /** The picker's list saved on this phone, with the event in `timeZone`. */
+  async function saveList(store: DoorStore, timeZone: string) {
+    await store.claim("acct-1");
+    const event: DoorEvent = {
+      eventId: EVENT_ID,
+      title: "Night Market",
+      startsAt: "2026-10-17T08:00:00.000Z",
+      endsAt: "2026-10-17T12:00:00.000Z",
+      timeZone,
+      venueName: "Kings Park",
+      suburb: "Perth",
+      runBy: "organiser",
+    };
+    await store.setCached("acct-1", "door-events", JSON.stringify([event]));
+  }
+
+  /** A let-in at LET_IN_AT that Sheltüh refused at sync: already checked in at CHECKED_IN_AT. */
+  async function refusedLetIn(store: DoorStore) {
+    await store.claim("acct-1");
+    const entry = await store.add("acct-1", EVENT_ID, {
+      kind: "queued",
+      state: "pending",
+      payload: { code: "7KQM-2HXD", last4: "2HXD", requestId: "00000000-0000-4000-8000-000000000009", at: Date.parse(LET_IN_AT) },
+    });
+    if (entry) {
+      await store.update("acct-1", {
+        ...entry,
+        state: "review",
+        settledAt: NOW.getTime(),
+        payload: { ...entry.payload, answer: { outcome: "already_checked_in", ticketTypeName: "General admission", checkedInAt: CHECKED_IN_AT } },
+      });
+    }
+  }
+
+  const brisbane = summary({ event: { ...summary().event, timeZone: "Australia/Brisbane", state: "QLD" } });
+  // `times`: the refused let-in's Already checked in and Let in offline times, then the panel's (a let-in at NOW).
+  const cases: { name: string; loaded: boolean; saved: string | null; times: [string, string, string] }[] = [
+    { name: "no summary, a saved Perth event: Perth times", loaded: false, saved: "Australia/Perth", times: ["5:30 pm", "5:42 pm", "5:56 pm"] },
+    { name: "no summary, nothing saved: Melbourne times, as before", loaded: false, saved: null, times: ["8:30 pm", "8:42 pm", "8:56 pm"] },
+    { name: "the summary's zone wins over the saved one", loaded: true, saved: "Australia/Perth", times: ["7:30 pm", "7:42 pm", "7:56 pm"] },
+  ];
+
+  it.each(cases)("Needs review: $name", async ({ loaded, saved, times: [checkedIn, letIn] }) => {
+    const t = testStore();
+    if (saved) await saveList(t.store, saved);
+    await refusedLetIn(t.store);
+    if (loaded) summaries.mockResolvedValue(brisbane);
+    else summaries.mockRejectedValue(new ApiError(0, "x"));
+    await renderDoor(t.store, <ReviewScreen />);
+    expect(screen.getByText(`Already checked in at ${checkedIn}`)).toBeTruthy();
+    expect(screen.getByText(new RegExp(`· Let in offline .*${letIn}$`))).toBeTruthy();
+  });
+
+  it.each(cases)("the Scanned on this phone panel: $name", async ({ loaded, saved, times: [, , panel] }) => {
+    const t = testStore();
+    if (saved) await saveList(t.store, saved);
+    if (loaded) summaries.mockResolvedValue(brisbane);
+    else summaries.mockRejectedValue(new ApiError(0, "x"));
+    scans.mockRejectedValue(new ApiError(0, "x"));
+    await renderDoor(t.store);
+    await fireEvent.press(screen.getByRole("switch", { name: "Offline door" }));
+    await advance();
+    await typeAndCheck("7KQM-2HXD");
+    await fireEvent.press(screen.getByRole("button", { name: "Let in, check later" }));
+    await advance(3000);
+    await camera("SH1:7KQM-2HXD");
+    await advance();
+    expect(screen.getByText("Scanned on this phone")).toBeTruthy();
+    expect(screen.getByText(`Let in offline on this phone at ${panel}. Sheltüh hasn’t checked it yet.`)).toBeTruthy();
+  });
+});
+
 describe("CodeRabbit minors on the door", () => {
   const ADMISSION = "77777777-7777-4777-8777-777777777777";
 
