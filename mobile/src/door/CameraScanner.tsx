@@ -1,13 +1,17 @@
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
-import { useEffect, useState, type ReactNode } from "react";
-import { AppState, Linking, Pressable, StyleSheet, View, type LayoutRectangle } from "react-native";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { AppState, Linking, Pressable, StyleSheet, View, type LayoutRectangle, type PressableInstance } from "react-native";
 import { isInsideReticle, RETICLE_RATIO, type DetectedBox } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
-import { useAnnouncement } from "~/ui/announce";
+import { announceQueued, focusOn, useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { DoorIcon } from "./DoorIcon";
+
+/** Said when the camera comes on, and when it's turned off. */
+export const CAMERA_ON = "Camera on. Hold the ticket’s QR code inside the frame.";
+export const CAMERA_OFF = "Camera off. You can still type codes below.";
 
 /** The reticle: a centred square, RETICLE_RATIO of the slot's shorter side (the web's). */
 export function reticleIn(slot: { width: number; height: number }): DetectedBox {
@@ -50,9 +54,10 @@ interface Props {
 
 /**
  * The scanner slot (docs/design/check-in.md §5.A3): the camera's permission, then the rear camera reading QR
- * codes only, with a static reticle and a Torch toggle. Without the camera (not allowed yet, turned off in
- * Settings, or failing), typing a code below still works. Nothing is recorded: the camera's frames never leave
- * the phone, only a decoded ticket code is sent. The camera stops while the app is in the background.
+ * codes only, with a static reticle, a Torch toggle and Stop camera. Without the camera (not allowed yet, turned
+ * off in Settings, failing, or stopped), typing a code below still works, and its result shows here. Nothing is
+ * recorded: the camera's frames never leave the phone, only a decoded ticket code is sent. The camera stops while
+ * the app is in the background.
  */
 export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
   const palette = usePalette();
@@ -67,10 +72,35 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
   const [attempt, setAttempt] = useState(0);
   const [slot, setSlot] = useState<LayoutRectangle | null>(null);
   const [asking, setAsking] = useState(false);
+  // Turned off by the person at the door: the camera unmounts (and the torch with it) until Start camera.
+  const [stopped, setStopped] = useState(false);
+  const stopRef = useRef<PressableInstance>(null);
+  const startRef = useRef<PressableInstance>(null);
+  const focusNext = useRef<"stop" | "start" | null>(null);
 
   const minHeight = slot ? Math.max(240, Math.round(slot.width * 0.75)) : 240;
-  const live = permission?.granted === true && !mountError;
-  useAnnouncement(live ? "Camera on. Hold the ticket’s QR code inside the frame." : null);
+  const live = permission?.granted === true && !mountError && !stopped;
+  // Stop and Start replace each other, so VoiceOver's focus goes to the one that's now there, before the
+  // camera's announcement is made.
+  useEffect(() => {
+    const target = focusNext.current;
+    if (!target) return;
+    focusNext.current = null;
+    focusOn(target === "stop" ? stopRef : startRef);
+  }, [stopped]);
+  useAnnouncement(live ? CAMERA_ON : null);
+
+  function stop() {
+    setTorch(false);
+    setStopped(true);
+    focusNext.current = "start";
+    announceQueued(CAMERA_OFF);
+  }
+
+  function start() {
+    setStopped(false);
+    focusNext.current = "stop";
+  }
 
   let body: ReactNode;
   if (!permission) {
@@ -115,6 +145,8 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
         }}
       />
     );
+  } else if (stopped) {
+    body = <State title="Camera off" body="You can still type codes below." action={{ label: "Start camera", onPress: start }} actionRef={startRef} />;
   } else {
     const reticle = slot ? reticleIn(slot) : null;
     body = (
@@ -157,7 +189,7 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
             accessibilityState={{ checked: torch }}
             onPress={() => setTorch((on) => !on)}
             style={({ pressed }) => [
-              styles.torch,
+              styles.control,
               { backgroundColor: torch ? palette.accent : palette.background, borderColor: palette.foreground },
               pressed && styles.pressed,
             ]}
@@ -165,6 +197,17 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
             {torch ? <DoorIcon name="check" size={20} color={palette.accentForeground} /> : null}
             <AppText variant="button" style={{ color: torch ? palette.accentForeground : palette.foreground }}>
               Torch
+            </AppText>
+          </Pressable>
+          <Pressable
+            ref={stopRef}
+            accessibilityRole="button"
+            accessibilityLabel="Stop camera"
+            onPress={stop}
+            style={({ pressed }) => [styles.control, { backgroundColor: palette.background, borderColor: palette.foreground }, pressed && styles.pressed]}
+          >
+            <AppText variant="button" style={{ color: palette.foreground }}>
+              Stop camera
             </AppText>
           </Pressable>
         </View>
@@ -191,10 +234,13 @@ function State({
   action,
   alert = false,
   actionRole,
+  actionRef,
 }: {
   title: string;
   body?: string;
   action?: { label: string; onPress: () => void; busy?: boolean };
+  /** The action's button, for moving VoiceOver's focus to it. */
+  actionRef?: Ref<PressableInstance>;
   alert?: boolean;
   actionRole?: "link";
 }) {
@@ -208,7 +254,15 @@ function State({
         </AppText>
       </View>
       {body ? <AppText tone="muted">{body}</AppText> : null}
-      {action ? <Button label={action.label} onPress={action.onPress} busy={action.busy} hint={actionRole === "link" ? "Opens the Settings app" : undefined} /> : null}
+      {action ? (
+        <Button
+          ref={actionRef}
+          label={action.label}
+          onPress={action.onPress}
+          busy={action.busy}
+          hint={actionRole === "link" ? "Opens the Settings app" : undefined}
+        />
+      ) : null}
     </View>
   );
 }
@@ -220,8 +274,18 @@ const styles = StyleSheet.create({
   stateTitle: { flexDirection: "row", alignItems: "center", columnGap: space(1) },
   flexText: { flexShrink: 1 },
   reticle: { position: "absolute", borderWidth: 3, borderRadius: radius.control },
-  controls: { position: "absolute", right: space(1), bottom: space(1), flexDirection: "row", columnGap: space(1) },
-  torch: {
+  // Right-aligned, wrapping onto a second row at large text sizes rather than off the slot's left edge.
+  controls: {
+    position: "absolute",
+    left: space(1),
+    right: space(1),
+    bottom: space(1),
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: space(1),
+  },
+  control: {
     minHeight: TARGET_MIN,
     minWidth: TARGET_MIN,
     paddingHorizontal: space(2),

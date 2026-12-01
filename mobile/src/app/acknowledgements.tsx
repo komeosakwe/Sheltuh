@@ -1,12 +1,17 @@
+import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { INSTRUMENT_SANS_OFL } from "~/legal/instrument-sans-ofl";
 import { AppHeader } from "~/ui/AppHeader";
 import { AppText } from "~/ui/AppText";
 import { Screen } from "~/ui/Screen";
 
-/** The fonts' licence, as the SIL Open Font License asks for when a font is bundled with software. */
+/**
+ * The fonts' licence, as the SIL Open Font License asks for when a font is bundled with software, and the app's
+ * version (app.config.ts), for support.
+ */
 export default function AcknowledgementsScreen() {
   const router = useRouter();
+  const version = Constants.expoConfig?.version;
   return (
     <>
       <AppHeader
@@ -21,6 +26,11 @@ export default function AcknowledgementsScreen() {
         <AppText variant="bodyS" selectable>
           {INSTRUMENT_SANS_OFL}
         </AppText>
+        {version ? (
+          <AppText variant="bodyS" tone="muted">
+            {`Version ${version}`}
+          </AppText>
+        ) : null}
       </Screen>
     </>
   );

@@ -6,10 +6,10 @@ import { parseDoorEvents } from "~/door/cached-door-events";
 import { reachabilityConfig } from "~/door/net-reachability";
 import { groupDoorEvents } from "~/door/picker";
 import type { ReactElement } from "react";
-import { AccessibilityInfo, AppState, Linking } from "react-native";
+import { AccessibilityInfo, Alert, AppState, Linking, Text, type AlertButton } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError } from "~/api/client";
-import { CameraScanner, decodeCounts } from "~/door/CameraScanner";
+import { CAMERA_OFF, CAMERA_ON, CameraScanner, decodeCounts } from "~/door/CameraScanner";
 import type { AppDoorResult } from "~/door/door-result";
 import { announcementFor, panelCopy } from "~/door/door-words";
 import { ManualEntry } from "~/door/ManualEntry";
@@ -23,6 +23,7 @@ import { UndoSheet } from "~/door/UndoSheet";
 import type { CheckInResult, UndoTarget } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { door, doorTones } from "~/theme/tokens";
+import { focusOn } from "~/ui/announce";
 import { admitted, deferred, EARLIER, EVENT_ID, logEntry, NOW, summary, TICKET } from "./door-fixtures";
 
 // expo-camera, faked: the permission the hook reports, and the props CameraView was last given.
@@ -43,16 +44,31 @@ jest.mock("expo-camera", () => {
   };
 });
 
+// Moving VoiceOver's focus needs a native tag, which Jest's renderer doesn't give: the helper is faked, and the
+// element it was sent to is read from its ref (Jest's host components keep their props).
+jest.mock("~/ui/announce", () => ({ ...jest.requireActual<typeof import("~/ui/announce")>("~/ui/announce"), focusOn: jest.fn() }));
+
+/** The accessibility label of the element VoiceOver's focus was last sent to. */
+function focusedLabel(): unknown {
+  const ref = jest.mocked(focusOn).mock.calls.at(-1)?.[0];
+  const target: unknown = ref?.current;
+  return target && typeof target === "object" && "props" in target ? (target.props as { accessibilityLabel?: string }).accessibilityLabel : undefined;
+}
+
 const SCAN = { code: "7KQM-2HXD", requestId: "00000000-0000-4000-8000-000000000001" };
 const ZONE = "Australia/Melbourne";
 const shown = { includeHiddenElements: true } as const;
 
-function wrap(node: ReactElement) {
-  return render(
+function wrapped(node: ReactElement) {
+  return (
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
       <PaletteScope palette={door}>{node}</PaletteScope>
-    </SafeAreaProvider>,
+    </SafeAreaProvider>
   );
+}
+
+function wrap(node: ReactElement) {
+  return render(wrapped(node));
 }
 
 beforeEach(() => {
@@ -136,6 +152,49 @@ describe("the camera scanner", () => {
     await fireEvent.press(torch);
     expect(screen.getByRole("switch", { name: "Torch" }).props.accessibilityState).toMatchObject({ checked: true });
     expect(mockCameraProps?.enableTorch).toBe(true);
+  });
+
+  it("Stop camera unmounts it with the torch off, says so, and Start camera brings it back", async () => {
+    mockPermission = permission(true, true);
+    jest.mocked(focusOn).mockClear();
+    await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
+    await fireEvent.press(screen.getByRole("switch", { name: "Torch" }));
+    expect(mockCameraProps?.enableTorch).toBe(true);
+    jest.mocked(AccessibilityInfo.announceForAccessibility).mockClear();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Stop camera" }));
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Torch" })).toBeNull();
+    expect(screen.getByRole("header", { name: "Camera off" })).toBeTruthy();
+    expect(screen.getByText("You can still type codes below.")).toBeTruthy();
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(CAMERA_OFF, { queue: true });
+    // VoiceOver's focus follows to Start camera, which replaced Stop.
+    expect(focusOn).toHaveBeenCalledTimes(1);
+    expect(focusedLabel()).toBe("Start camera");
+
+    mockCameraProps = null;
+    await fireEvent.press(screen.getByRole("button", { name: "Start camera" }));
+    expect(screen.getByTestId("door-camera")).toBeTruthy();
+    // The torch stayed off: it doesn't come back on with the camera.
+    expect(mockCameraProps).toMatchObject({ enableTorch: false });
+    expect(screen.getByRole("switch", { name: "Torch" }).props.accessibilityState).toMatchObject({ checked: false });
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(CAMERA_ON);
+    expect(screen.getByRole("button", { name: "Stop camera" })).toBeTruthy();
+    expect(focusOn).toHaveBeenCalledTimes(2);
+    expect(focusedLabel()).toBe("Stop camera");
+  });
+
+  it("stopped: a typed code's result still shows in the slot, and Camera off comes back after it", async () => {
+    mockPermission = permission(true, true);
+    const view = await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
+    await fireEvent.press(screen.getByRole("button", { name: "Stop camera" }));
+    await view.rerender(wrapped(<CameraScanner accepting={false} onDecoded={jest.fn()} overlay={<Text>LET IN</Text>} />));
+    expect(screen.getByText("LET IN")).toBeTruthy();
+    expect(screen.queryByRole("header", { name: "Camera off" })).toBeNull();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
+    await view.rerender(wrapped(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />));
+    expect(screen.getByRole("button", { name: "Start camera" })).toBeTruthy();
+    expect(screen.queryByTestId("door-camera")).toBeNull();
   });
 
   it("a camera that won't start: says so, and Try again starts it afresh", async () => {
@@ -390,9 +449,13 @@ describe("undo", () => {
     expect(reasonError("x".repeat(201))).toBe("Keep the reason to 200 characters or fewer.");
   });
 
-  it("a suggestion fills the reason; it's sent trimmed", async () => {
+  it("a suggestion fills the reason and says so; it's sent trimmed", async () => {
     const { onSubmit } = await open();
-    await fireEvent.press(screen.getByRole("button", { name: "Scanned by mistake" }));
+    const chip = screen.getByRole("button", { name: "Scanned by mistake" });
+    expect(chip.props.accessibilityHint).toBe("Fills in the reason");
+    await fireEvent.press(chip);
+    expect(screen.getByLabelText("Reason").props.value).toBe("Scanned by mistake");
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Reason: Scanned by mistake", { queue: true });
     await fireEvent.press(screen.getByRole("button", { name: "Undo check-in" }));
     expect(onSubmit).toHaveBeenCalledWith(target, "Scanned by mistake");
   });
@@ -618,17 +681,48 @@ describe("review fixes", () => {
     jest.useRealTimers();
   });
 
-  it("Mark reviewed says so", async () => {
-    const onReviewed = jest.fn(async () => undefined);
-    await wrap(
-      <NeedsReview
-        entries={[{ id: 1, eventId: EVENT_ID, kind: "queued", state: "review", createdAt: 0, settledAt: 0, payload: { code: null, last4: "2HXD", requestId: null, at: 0 } }]}
-        timeZone={ZONE}
-        onReviewed={onReviewed}
-      />,
-    );
-    await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" }));
-    await waitFor(() => expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Marked reviewed. Code ends 2HXD.", { queue: true }));
+  describe("Mark reviewed", () => {
+    let buttons: AlertButton[] = [];
+    async function press() {
+      buttons = [];
+      const alert = jest.spyOn(Alert, "alert").mockImplementation((_title, _message, given) => {
+        buttons = given ?? [];
+      });
+      const onReviewed = jest.fn(async (_id: number) => undefined);
+      await wrap(
+        <NeedsReview
+          entries={[{ id: 1, eventId: EVENT_ID, kind: "queued", state: "review", createdAt: 0, settledAt: 0, payload: { code: null, last4: "2HXD", requestId: null, at: 0 } }]}
+          timeZone={ZONE}
+          onReviewed={onReviewed}
+        />,
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" }));
+      expect(alert).toHaveBeenCalledWith(
+        "Mark reviewed?",
+        "Code ends 2HXD leaves this list on this phone. Do this once you’ve checked with the ticket holder.",
+        expect.any(Array),
+      );
+      expect(buttons.map((b) => [b.text, b.style])).toEqual([
+        ["Cancel", "cancel"],
+        ["Mark reviewed", undefined],
+      ]);
+      return onReviewed;
+    }
+
+    it("asks first; Cancel leaves the row", async () => {
+      const onReviewed = await press();
+      expect(onReviewed).not.toHaveBeenCalled();
+      await act(async () => buttons[0].onPress?.());
+      expect(onReviewed).not.toHaveBeenCalled();
+      expect(AccessibilityInfo.announceForAccessibilityWithOptions).not.toHaveBeenCalled();
+    });
+
+    it("confirmed, marks the row and says so", async () => {
+      const onReviewed = await press();
+      await act(async () => buttons[1].onPress?.());
+      expect(onReviewed).toHaveBeenCalledWith(1);
+      await waitFor(() => expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Marked reviewed. Code ends 2HXD.", { queue: true }));
+    });
   });
 
   it("the picker badges an event with let-ins to review", async () => {

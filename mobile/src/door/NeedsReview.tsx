@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { formatDayTime, formatEventTime, type CheckInOutcome } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
@@ -52,10 +52,20 @@ export function reviewLines(entry: DoorEntry, timeZone: string, now: Date): { ti
   return { title, detail };
 }
 
+/** The question before Mark reviewed: the row leaves the list for good. */
+export function markReviewedPrompt(last4: string): { title: string; message: string; confirm: string } {
+  return {
+    title: "Mark reviewed?",
+    message: `Code ends ${last4} leaves this list on this phone. Do this once you’ve checked with the ticket holder.`,
+    confirm: "Mark reviewed",
+  };
+}
+
 /**
  * Let-ins this phone made offline that Sheltüh didn't confirm at sync (the native app plan §2.1.4): refused (a
  * copied ticket let in twice is one of these), an answer this build doesn't know, or couldn't sync. Each shows
- * the last 4 characters, the ticket type, Sheltüh's answer and when it was let in, until marked reviewed.
+ * the last 4 characters, the ticket type, Sheltüh's answer and when it was let in, until marked reviewed (after
+ * a confirm).
  */
 export function NeedsReview({
   entries,
@@ -76,6 +86,24 @@ export function NeedsReview({
     );
   }
   const now = new Date();
+  function markReviewed(entry: DoorEntry) {
+    const last4 = entry.payload.last4;
+    const words = markReviewedPrompt(last4);
+    Alert.alert(words.title, words.message, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: words.confirm,
+        onPress: () =>
+          void onReviewed(entry.id).then(
+            () => {
+              setProblem(null);
+              announceQueued(`Marked reviewed. Code ends ${last4}.`);
+            },
+            () => setProblem("Couldn’t save that on this phone. Try again."),
+          ),
+      },
+    ]);
+  }
   return (
     <View style={styles.list} accessibilityRole="list">
       {problem ? (
@@ -100,15 +128,7 @@ export function NeedsReview({
                   label="Mark reviewed"
                   variant="outline"
                   accessibilityLabel={`Mark reviewed, code ends ${entry.payload.last4}`}
-                  onPress={() =>
-                    void onReviewed(entry.id).then(
-                      () => {
-                        setProblem(null);
-                        announceQueued(`Marked reviewed. Code ends ${entry.payload.last4}.`);
-                      },
-                      () => setProblem("Couldn’t save that on this phone. Try again."),
-                    )
-                  }
+                  onPress={() => markReviewed(entry)}
                 />
               </View>
             </View>

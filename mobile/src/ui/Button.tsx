@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import type { Ref } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, View, type PressableInstance } from "react-native";
 import { usePalette } from "~/theme/palette";
 import { brand, radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "./AppText";
@@ -18,10 +19,12 @@ interface Props {
   hint?: string;
   /** What VoiceOver calls it, when the visible label needs its context ("Undo check-in, General admission…"). */
   accessibilityLabel?: string;
+  /** For moving VoiceOver's focus to it (`focusOn`). */
+  ref?: Ref<PressableInstance>;
 }
 
 /** A 48pt button, its label free to wrap at large text sizes. */
-export function Button({ label, onPress, variant = "solid", busy = false, busyLabel, disabled = false, hint, accessibilityLabel }: Props) {
+export function Button({ label, onPress, variant = "solid", busy = false, busyLabel, disabled = false, hint, accessibilityLabel, ref }: Props) {
   const palette = usePalette();
   const fill =
     variant === "signal" ? brand.signal : variant === "solid" ? palette.accent : "transparent";
@@ -31,6 +34,7 @@ export function Button({ label, onPress, variant = "solid", busy = false, busyLa
   const shown = busy && busyLabel ? busyLabel : label;
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={busy ? shown : (accessibilityLabel ?? shown)}
       accessibilityHint={hint}

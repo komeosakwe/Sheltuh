@@ -1,7 +1,7 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, findNodeHandle, RefreshControl, StyleSheet, View, type TextInputInstance, type TextInstance } from "react-native";
+import { RefreshControl, StyleSheet, View, type TextInputInstance, type TextInstance } from "react-native";
 import { undoCheckIn } from "~/api/check-ins";
 import { useApiClient } from "~/api/useApiClient";
 import { CameraScanner } from "~/door/CameraScanner";
@@ -25,7 +25,7 @@ import { useScreenReader } from "~/door/useScreenReader";
 import { eventZone, formatEventDateTimeRange, zoneSuffix, type CheckInResult, type UndoTarget } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
-import { announceQueued } from "~/ui/announce";
+import { announceQueued, focusOn } from "~/ui/announce";
 import { AppHeader } from "~/ui/AppHeader";
 import { AppText } from "~/ui/AppText";
 import { Screen } from "~/ui/Screen";
@@ -38,12 +38,6 @@ export const NO_GUARD = "Copies of earlier offline let-ins can’t be refused on
 export function notForgotten(codeLast4: string | null): string {
   const ticket = codeLast4 ? `code ends ${codeLast4}` : "the ticket";
   return `Undone on Sheltüh, but this phone couldn’t clear its record of ${ticket}. Offline, it may still refuse it.`;
-}
-
-/** VoiceOver's focus goes to `ref`'s element (the field after a result, Recent scans after an undo). */
-function focus(ref: { current: TextInputInstance | TextInstance | null }): void {
-  const tag = ref.current ? findNodeHandle(ref.current) : null;
-  if (typeof tag === "number") AccessibilityInfo.setAccessibilityFocus(tag);
 }
 
 /**
@@ -121,7 +115,7 @@ export default function EventDoorScreen() {
     if (before !== null && resultId === null && screenReader) {
       const target = focusAfter.current ?? "field";
       focusAfter.current = null;
-      focus(target === "recent" ? recentRef : fieldRef);
+      focusOn(target === "recent" ? recentRef : fieldRef);
     }
   }, [resultId, screenReader]);
 
@@ -175,7 +169,7 @@ export default function EventDoorScreen() {
       focusAfter.current = "recent";
       // Undone from an Already-checked-in panel: that refusal no longer holds, so the panel goes.
       if (fromPanel !== null) machine?.dismiss(fromPanel);
-      else if (screenReader) focus(recentRef);
+      else if (screenReader) focusOn(recentRef);
       scheduleRefresh();
       return { ok: true };
     } catch (error) {
