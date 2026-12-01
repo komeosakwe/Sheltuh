@@ -21,7 +21,7 @@ import {
 import type { AppDoorResult } from "~/door/door-result";
 import { announcementFor, panelCopy } from "~/door/door-words";
 import { ManualEntry } from "~/door/ManualEntry";
-import { markReviewedPrompt, NeedsReview, reviewLines } from "~/door/NeedsReview";
+import { focusTarget, markReviewedPrompt, NeedsReview, reviewLines } from "~/door/NeedsReview";
 import type { DoorEntry } from "~/door/offline/store";
 import { RecentScans } from "~/door/RecentScans";
 import { ResultPanel } from "~/door/ResultPanel";
@@ -882,6 +882,22 @@ describe("review fixes", () => {
       expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Marked reviewed. Code ends 2HXD.", { queue: true });
     });
 
+    it("saves that finish out of order: focus goes to a row still shown, not the one taken first", async () => {
+      await open([row(1, "2HXD"), row(2, "9PLM"), row(3, "4RTW")], "2HXD");
+      // Row 1's save is slow; row 2 is marked and saved while it waits.
+      let finishFirst: () => void = () => undefined;
+      onReviewed.mockImplementationOnce(() => new Promise<undefined>((resolve) => (finishFirst = () => resolve(undefined))));
+      await act(async () => buttons[1].onPress?.());
+      await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed, code ends 9PLM" }));
+      await act(async () => buttons[1].onPress?.());
+      await waitFor(() => expect(focusOn).toHaveBeenCalledTimes(1));
+      expect(focusedProps()?.accessibilityLabel).toBe("Mark reviewed, code ends 4RTW");
+      await act(async () => finishFirst());
+      await waitFor(() => expect(focusOn).toHaveBeenCalledTimes(2));
+      expect(screen.queryByRole("button", { name: "Mark reviewed, code ends 2HXD" })).toBeNull();
+      expect(focusedProps()?.accessibilityLabel).toBe("Mark reviewed, code ends 4RTW");
+    });
+
     it("the last row marked: focus goes to the empty list's words", async () => {
       await open([row(1, "2HXD")], "2HXD");
       await act(async () => buttons[1].onPress?.());
@@ -890,6 +906,14 @@ describe("review fixes", () => {
       finishFocus();
       expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Marked reviewed. Code ends 2HXD.", { queue: true });
     });
+  });
+
+  it("focusTarget: nearest row after, else before, else any row shown, else the empty words", () => {
+    const b = new Map([[1, "b1"], [2, "b2"], [3, "b3"], [4, "b4"]]);
+    expect(focusTarget([{ id: 1 }, { id: 3 }], [2, 3], [1], b, "empty")).toBe("b3");
+    expect(focusTarget([{ id: 1 }], [2, 3], [1], b, "empty")).toBe("b1");
+    expect(focusTarget([{ id: 4 }], [2, 3], [1], b, "empty")).toBe("b4");
+    expect(focusTarget([], [2], [1], b, "empty")).toBe("empty");
   });
 
   it("the picker badges an event with let-ins to review", async () => {

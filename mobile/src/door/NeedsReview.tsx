@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View, type HostInstance, type TextInstance } from "react-native";
 import { formatDayTime, formatEventTime, type CheckInOutcome } from "~/shared";
 import { usePalette } from "~/theme/palette";
@@ -52,6 +52,24 @@ export function reviewLines(entry: DoorEntry, timeZone: string, now: Date): { ti
   return { title, detail };
 }
 
+/**
+ * Where focus goes after a row is marked reviewed, from the rows still shown: the nearest remaining row after it,
+ * else before it, else any row still shown, else the empty list's words. Worked out when focus moves, not at the
+ * tap, because another row's save can finish first and take the row that was next.
+ */
+export function focusTarget<T>(
+  rows: readonly { id: number }[],
+  after: readonly number[],
+  before: readonly number[],
+  buttons: ReadonlyMap<number, T>,
+  empty: T | null,
+): T | null {
+  if (rows.length === 0) return empty;
+  const remaining = new Set(rows.map((r) => r.id));
+  const id = after.find((i) => remaining.has(i)) ?? before.find((i) => remaining.has(i)) ?? rows[0].id;
+  return buttons.get(id) ?? null;
+}
+
 /** The question before Mark reviewed: the row leaves the list for good. */
 export function markReviewedPrompt(last4: string): { title: string; message: string; confirm: string } {
   return {
@@ -84,6 +102,11 @@ export function NeedsReview({
   const emptyRef = useRef<TextInstance>(null);
   // One question at a time: a second tap before the first alert shows doesn't open another.
   const asking = useRef(false);
+  // The rows as last drawn: focus is worked out from these when it moves, since saves can finish in any order.
+  const shown = useRef(entries);
+  useLayoutEffect(() => {
+    shown.current = entries;
+  }, [entries]);
   if (entries.length === 0) {
     return (
       <AppText ref={emptyRef} tone="muted" accessibilityLiveRegion="polite">
@@ -100,9 +123,10 @@ export function NeedsReview({
     };
     const last4 = entry.payload.last4;
     const words = markReviewedPrompt(last4);
-    // Where focus goes once this row has gone: the next row, else the one before, else the empty list's words.
+    // The rows around this one now, nearest first: after it, then before it.
     const index = entries.findIndex((e) => e.id === entry.id);
-    const nextId = (entries[index + 1] ?? entries[index - 1])?.id;
+    const after = entries.slice(index + 1).map((e) => e.id);
+    const before = entries.slice(0, Math.max(index, 0)).map((e) => e.id).reverse();
     Alert.alert(
       words.title,
       words.message,
@@ -118,7 +142,7 @@ export function NeedsReview({
                 // Read when focus moves (a frame on), once the list has redrawn without the row.
                 const target = {
                   get current(): HostInstance | null {
-                    return nextId === undefined ? emptyRef.current : (buttons.current.get(nextId) ?? null);
+                    return focusTarget(shown.current, after, before, buttons.current, emptyRef.current);
                   },
                 };
                 focusOn(target, () => announceQueued(`Marked reviewed. Code ends ${last4}.`));
