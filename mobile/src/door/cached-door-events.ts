@@ -117,3 +117,32 @@ export function useCachedDoorEvents(state: DoorEventsState): { offline: CachedDo
   }, [door, events, read, saved, reviews]);
   return { offline: failed ? saved : null, saved };
 }
+
+/**
+ * The event's time zone from the list saved on this phone, or undefined while it's read, when the event isn't in it
+ * or when it can't be read. For when Sheltüh's own copy of the event (the check-in summary) hasn't loaded, offline
+ * say, so the door's times aren't shown in Melbourne's zone for an event elsewhere. Sheltüh's copy stays first.
+ */
+export function useSavedEventZone(eventId: string): string | undefined {
+  const door = useOfflineDoor()?.door ?? null;
+  const [found, setFound] = useState<{ door: OfflineDoor; eventId: string; timeZone: string } | null>(null);
+  useEffect(() => {
+    if (!door) return;
+    let live = true;
+    door.readCached(EVENT_LIST_CACHE).then(
+      (stored) => {
+        const event = stored ? parseDoorEvents(stored.value)?.find((e) => e.eventId === eventId) : undefined;
+        if (live) setFound(event ? { door, eventId, timeZone: event.timeZone } : null);
+      },
+      () => {
+        // Best effort, as the picker's copy: unread, the times are in the platform's zone (as before this was
+        // read), and a store that can't be used is already shown on the door.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [door, eventId]);
+  // Only the answer for this door and event (not one still left from the last).
+  return found && found.door === door && found.eventId === eventId ? found.timeZone : undefined;
+}
