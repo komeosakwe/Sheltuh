@@ -7308,8 +7308,9 @@ sign-up and password reset on the real project after deploying.
   own, with a new form (keyed by account), so the draft is gone. The admin
   pages and the messages pages are keyed by account the same way, so a
   direct switch to another account remounts them. The person's **own Sign
-  out** isn't an expiry: before signing out it records, for every tab here,
-  that it was deliberate (`lib/auth/sign-out-signal.ts`: localStorage, read
+  out** isn't an expiry: once Supabase Auth has ended every session of the
+  account, and before this browser's own session goes, it records, for every
+  tab here, that it was deliberate (`lib/auth/sign-out-signal.ts`: localStorage, read
   when Supabase's sign-out reaches a tab, and a BroadcastChannel for a tab
   that heard Supabase first; the `storage` event where there's no
   BroadcastChannel), AuthContext reports `signedOutBy: "user"`, and every
@@ -7320,6 +7321,24 @@ sign-up and password reset on the real project after deploying.
   Going, the organiser logo) use the session's token when they're made; an
   admin action already in flight at the moment another admin signs in
   could go as them (the admin pages remount as soon as React hears of it).
+- **Signing out everywhere can fail.** The person's own Sign out (and the
+  sign-out that ends a password reset) first ends every session of the
+  account on Supabase Auth (`/logout?scope=global`, with this session's
+  token: `auth.admin.signOut`, which needs no service key), and only then
+  this browser's (`scope: "local"`). auth-js's own `signOut({ scope:
+  "global" })` isn't used for it, because when its request fails (offline,
+  a 5xx) it still removes this browser's session: the person would be signed
+  out here but not on their other devices, with no session left to try
+  again from. So when the request fails `signOut()` rejects with
+  `SignOutEverywhereError`, nothing is recorded or forgotten and this
+  browser stays signed in; the button says "Couldn’t sign out everywhere"
+  and can be pressed again (`lib/auth/useSignOutEverywhere.ts`;
+  `ForgotPasswordForm`'s Try again). A 401, 403 or 404 means the session or
+  account has already ended (as auth-js reads it) and counts as signed out.
+  This matters for organisers: the website's sign-out is how they sign a
+  lost door phone out (`mobile/README.md`). A local sign-out (a refused
+  wrong-account sign-in, Switch account, "Not you?") never fails: auth-js
+  removes this browser's session even offline.
 
 ## Human check
 

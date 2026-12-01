@@ -71,7 +71,8 @@ function renderFlow(initial: Partial<AuthContextValue> = SIGNED_OUT, { at = `/in
     const value = fakeAuthValue({
       ...overrides,
       ...fns,
-      signOut: (scope) => {
+      // Like the real one: signed out here at once, resolving once the session is gone.
+      signOut: async (scope) => {
         signOut(scope);
         setOverrides((prev) => ({ ...prev, ...SIGNED_OUT }));
       },

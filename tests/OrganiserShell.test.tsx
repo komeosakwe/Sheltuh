@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import OrganiserShell from "@/components/dashboard/OrganiserShell";
-import type { AuthContextValue } from "@/lib/auth/AuthContext";
+import { SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import type { OrganiserRecord } from "@/lib/api/types";
 import { isFullScreenOrganiserPath, ORGANISER_NAV, organiserCurrent, organiserSectionFor } from "@/lib/organiser-nav";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
@@ -194,7 +194,7 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(within(rail()).getAllByRole("link").filter((link) => link.querySelector(".bg-signal"))).toEqual([railLink]);
   });
 
-  it("the rail: each place an icon over its visible label, 56px, then Log out (labelled too)", () => {
+  it("the rail: each place an icon over its visible label, 56px, then Log out (labelled too)", async () => {
     const auth = fakeAuthValue();
     renderShell("/dashboard", auth);
     const aside = rail();
@@ -219,8 +219,28 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(links[0]).not.toHaveClass("hover:bg-surface-border");
     expect(links[1]).toHaveClass("hover:bg-surface-border", "focus-visible:bg-surface-border");
     fireEvent.click(within(aside).getByRole("button", { name: "Log out" }));
-    expect(auth.signOut).toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/");
+    expect(auth.signOut).toHaveBeenCalledWith();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
+  it("when signing out everywhere fails: the sidebar says so under Log out, the rail in a notice it can dismiss; still signed in", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    const words = "Couldn’t sign out everywhere. Check your connection and try again.";
+
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Log out" }));
+    expect(await within(sidebar()).findByRole("alert")).toHaveTextContent(words);
+    expect(push).not.toHaveBeenCalled();
+    expect(within(sidebar()).getByRole("button", { name: "Log out" })).toBeInTheDocument();
+
+    fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
+    const notice = await within(rail()).findByRole("alert");
+    expect(notice).toHaveTextContent(words);
+    expect(notice).toHaveAttribute("data-surface", "page");
+    expect(push).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" })));
+    expect(within(rail()).queryByRole("alert")).toBeNull();
+    expect(signOut).toHaveBeenCalledTimes(2);
   });
 
   it("the page column is the skip link's target (past the sidebar), not when there's no frame", () => {

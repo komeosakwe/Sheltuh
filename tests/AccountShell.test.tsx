@@ -7,7 +7,7 @@ import Nav from "@/components/Nav";
 import { NavAccountProvider } from "@/components/nav/useNavAccount";
 import type { AccountNavItem } from "@/components/account/useAccountNav";
 import type { AccountSummary, ProfileRecord } from "@/lib/api/types";
-import type { AuthContextValue } from "@/lib/auth/AuthContext";
+import { SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import type { ProfileState } from "@/lib/auth/useProfile";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
@@ -244,8 +244,18 @@ describe("AccountShell", () => {
     ]);
     expect(within(sidebar).getByRole("link", { name: "Messages, 3 unread" })).toHaveAttribute("href", "/messages");
     fireEvent.click(within(sidebar).getByRole("button", { name: "Log out" }));
-    expect(auth.signOut).toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/");
+    expect(auth.signOut).toHaveBeenCalledWith();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
+  it("when signing out everywhere fails, the sidebar says so under Log out and stays signed in", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    const { sidebar } = await renderShell(fakeAuthValue({ email: "latte@email.com", signOut }));
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Log out" }));
+    expect(await within(sidebar).findByRole("alert")).toHaveTextContent("Couldn’t sign out everywhere. Check your connection and try again.");
+    expect(push).not.toHaveBeenCalled();
+    expect(within(sidebar).getByText("Latte")).toBeInTheDocument();
+    expect(within(sidebar).getByRole("button", { name: "Log out" })).toBeInTheDocument();
   });
 
   it("shares the header's account: the profile and organiser record load once for both", async () => {

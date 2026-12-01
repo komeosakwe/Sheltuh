@@ -7,12 +7,15 @@ import AuthField, { fieldsForAuthError, useFocusAfterRender, type AuthErrorField
 import HumanCheckField from "@/components/auth/HumanCheckField";
 import PasswordField from "@/components/auth/PasswordField";
 import { Button } from "@/components/ui/Button";
-import { useAuth } from "@/lib/auth/AuthContext";
+import { SignOutEverywhereError, useAuth } from "@/lib/auth/AuthContext";
 import { emailError, passwordError } from "@/lib/auth/password-rules";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { withNext } from "@/lib/safe-next-path";
 
 const FORM_ERROR_ID = "reset-error";
+
+/** The password is the new one, but the other sessions are still signed in: Try again only does the sign-out. */
+const SIGN_OUT_FAILED = "Your password was changed, but we couldn’t sign you out everywhere. Check your connection, then press Try again.";
 
 type Field = "email" | "code" | "newPassword";
 
@@ -32,6 +35,8 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<Field[]>([]);
   const [loading, setLoading] = useState(false);
+  // The reset went through but signing out everywhere didn't (lib/auth/AuthContext.tsx, SignOutEverywhereError).
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const newPasswordRef = useRef<HTMLInputElement>(null);
@@ -104,6 +109,7 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
     event.preventDefault();
     if (loading) return;
     reset();
+    if (passwordChanged) return retrySignOut();
     const errors: Partial<Record<Field, string>> = {};
     if (!code.trim()) errors.code = "Enter the reset code";
     errors.newPassword = passwordError(newPassword, "Enter your new password");
@@ -113,7 +119,26 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
       await auth.confirmForgotPassword(email.trim(), code.trim(), newPassword);
       router.push(withNext("/login", next));
     } catch (err) {
+      if (err instanceof SignOutEverywhereError) {
+        // The code is used up: what's left is the sign-out, which Try again does (still signed in, so it can).
+        setPasswordChanged(true);
+        setError(SIGN_OUT_FAILED);
+        return;
+      }
       showServerError(err instanceof Error ? err.message : "Couldn't reset your password.", ["code"]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function retrySignOut() {
+    setLoading(true);
+    try {
+      await auth.signOut();
+      router.push(withNext("/login", next));
+    } catch {
+      // Still signed in, everywhere: the same words again (role="alert" says them again).
+      setError(SIGN_OUT_FAILED);
     } finally {
       setLoading(false);
     }
@@ -170,6 +195,7 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
         name="code"
         required
         value={code}
+        readOnly={passwordChanged}
         onChange={(e) => setCode(e.target.value)}
         error={fieldErrors.code}
         invalidBy={invalidBy("code")}
@@ -182,6 +208,7 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
         name="newPassword"
         required
         value={newPassword}
+        readOnly={passwordChanged}
         onChange={(e) => {
           setNewPassword(e.target.value);
           if (fieldErrors.newPassword) setFieldErrors((f) => ({ ...f, newPassword: passwordError(e.target.value, "Enter your new password") }));
@@ -195,7 +222,7 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
       />
       {formError}
       <Button type="submit" busy={loading} className="w-full">
-        {loading ? "Resetting…" : "Reset password"}
+        {passwordChanged ? (loading ? "Signing out…" : "Try again") : loading ? "Resetting…" : "Reset password"}
       </Button>
     </form>
   );

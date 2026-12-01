@@ -12,18 +12,21 @@ const exchangeCodeForSession = vi.fn();
 const verifyOtp = vi.fn();
 const updateUser = vi.fn();
 const signOut = vi.fn().mockResolvedValue({ error: null });
+const adminSignOut = vi.fn().mockResolvedValue({ data: null, error: null });
+let stored: Session | null = null;
 const client = {
   auth: {
     onAuthStateChange: (callback: (event: AuthChangeEvent, session: Session | null) => void) => {
       listener = callback;
       return { data: { subscription: { unsubscribe: () => {} } } };
     },
-    getSession: async () => ({ data: { session: null } }),
+    getSession: async () => ({ data: { session: stored }, error: null }),
     signInWithOAuth,
     exchangeCodeForSession,
     verifyOtp,
     updateUser,
     signOut,
+    admin: { signOut: adminSignOut },
   },
 };
 vi.mock("@/lib/supabase/config", () => ({ isSupabaseConfigured: true }));
@@ -49,6 +52,8 @@ beforeEach(() => {
   verifyOtp.mockReset();
   updateUser.mockReset();
   signOut.mockReset().mockResolvedValue({ error: null });
+  adminSignOut.mockReset().mockResolvedValue({ data: null, error: null });
+  stored = null;
   render(
     <AuthProvider>
       <Probe />
@@ -192,11 +197,30 @@ describe("AuthProvider: the account and its sign-in", () => {
 });
 
 describe("AuthProvider: signOut", () => {
-  it("ends every session by default (the person's own Sign out), or only this browser's when asked", () => {
-    act(() => current().signOut());
-    expect(signOut).toHaveBeenLastCalledWith({ scope: "global" });
-    act(() => current().signOut("local"));
+  it("ends every session by default (the person's own Sign out), or only this browser's when asked", async () => {
+    stored = {
+      access_token: "token-1",
+      refresh_token: "refresh",
+      expires_in: 3600,
+      token_type: "bearer",
+      user: { id: "u1", email: "a@example.com", app_metadata: {}, user_metadata: {}, aud: "authenticated", created_at: "" },
+    };
+    act(() => listener?.("SIGNED_IN", stored));
+    // Every session (on Supabase Auth, with this session's token), then this browser's.
+    await act(async () => {
+      await current().signOut();
+    });
+    expect(adminSignOut).toHaveBeenCalledExactlyOnceWith("token-1", "global");
     expect(signOut).toHaveBeenLastCalledWith({ scope: "local" });
+    expect(adminSignOut.mock.invocationCallOrder[0]).toBeLessThan(signOut.mock.invocationCallOrder[0]);
+    expect(current().status).toBe("signed-out");
+
+    act(() => listener?.("SIGNED_IN", stored));
+    await act(async () => {
+      await current().signOut("local");
+    });
+    expect(signOut).toHaveBeenLastCalledWith({ scope: "local" });
+    expect(adminSignOut).toHaveBeenCalledTimes(1);
     expect(current().status).toBe("signed-out");
   });
 });

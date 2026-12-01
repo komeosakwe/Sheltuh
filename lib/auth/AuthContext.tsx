@@ -1,6 +1,6 @@
 "use client";
 
-import type { Session } from "@supabase/supabase-js";
+import { isAuthApiError, isAuthSessionMissingError, type AuthError, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -25,6 +25,23 @@ export class OtherSessionsSignOutError extends Error {
   constructor(cause: unknown) {
     super("The password was saved, but the other sessions couldn't be signed out.", { cause });
     this.name = "OtherSessionsSignOutError";
+  }
+}
+
+/** The words for SignOutEverywhereError, for a page to show where the person pressed Sign out. */
+export const SIGN_OUT_EVERYWHERE_FAILED = "Couldn’t sign out everywhere. Check your connection and try again.";
+
+/**
+ * Signing out everywhere (`signOut()`, or the sign-out ending a password
+ * reset) didn't reach Supabase Auth, or it refused (offline, a 5xx): the
+ * account's other sessions (other browsers, the door phones) may still be
+ * signed in, so this one is kept too, for the person to try again. `cause`
+ * is Supabase's AuthError, or what was thrown.
+ */
+export class SignOutEverywhereError extends Error {
+  constructor(cause: unknown) {
+    super(SIGN_OUT_EVERYWHERE_FAILED, { cause });
+    this.name = "SignOutEverywhereError";
   }
 }
 
@@ -126,14 +143,22 @@ export interface AuthContextValue extends AuthState {
   setNewPassword: (password: string) => Promise<void>;
   /**
    * Signs out. `"global"` (the default) is the person's own Sign out: it ends
-   * every session this account has, on every device, and first tells every
-   * tab here that it was deliberate (`signedOutBy: "user"`), so none keeps a
-   * form on screen for it. `"local"` ends only this browser's (which every
-   * tab here shares), for refusing a sign-in made by mistake without signing
-   * the account out elsewhere; that isn't the person's own sign-out
-   * (`"session"`), so a form kept for the expected account stays.
+   * every session this account has, on every device, then this browser's,
+   * first telling every tab here that it was deliberate (`signedOutBy:
+   * "user"`), so none keeps a form on screen for it. It resolves once every
+   * session has ended, and rejects with SignOutEverywhereError when Supabase
+   * Auth couldn't end them (offline, a 5xx): then nothing here changes and
+   * this browser stays signed in, so the person can try again (the website's
+   * sign-out is how organisers sign a lost door phone out, mobile/README.md).
+   *
+   * `"local"` ends only this browser's session (which every tab here
+   * shares), for refusing a sign-in made by mistake without signing the
+   * account out elsewhere; that isn't the person's own sign-out
+   * (`"session"`), so a form kept for the expected account stays. It never
+   * rejects: this browser's session goes even offline (signed out here at
+   * once; it resolves when Supabase has removed it).
    */
-  signOut: (scope?: SignOutScope) => void;
+  signOut: (scope?: SignOutScope) => Promise<void>;
   refresh: () => Promise<void>;
   /**
    * Resolves a currently-valid access token, refreshing it first if the
@@ -193,6 +218,41 @@ function throwIfError(error: { message: string; code?: string } | null) {
   if (!error) return;
   if (isCaptchaFailure(error)) throw new HumanCheckError(error);
   throw new Error(error.message);
+}
+
+/**
+ * auth-js's own reading of a refused sign-out (GoTrueClient's `_signOut`): a
+ * 401, 403 or 404, or no session, means the session (or the account) has
+ * already ended, so there's nothing left to sign out.
+ */
+function alreadyEnded(error: AuthError): boolean {
+  return (isAuthApiError(error) && [401, 403, 404].includes(error.status)) || isAuthSessionMissingError(error);
+}
+
+/**
+ * Ends every session of the account signed in here, on Supabase Auth, while
+ * keeping this browser's: Supabase's `signOut({ scope: "global" })` removes
+ * this browser's session even when the request fails (auth-js 2.117), which
+ * would leave the person signed out here but still signed in everywhere else,
+ * with no session left to try again from. So the request is made directly
+ * (`auth.admin.signOut`, the call auth-js's own sign-out makes with the
+ * session's access token: no service key) and this browser's session is only
+ * ended afterwards, by the caller. Throws SignOutEverywhereError on a failure.
+ */
+async function endEverySession(client: SupabaseClient): Promise<void> {
+  // A token that's valid now: getSession refreshes an expired one.
+  const { data, error } = await client.auth.getSession();
+  if (error && !isAuthSessionMissingError(error)) throw new SignOutEverywhereError(error);
+  const token = data.session?.access_token;
+  // No session here: nothing this browser can sign out.
+  if (!token) return;
+  let result: { error: AuthError | null };
+  try {
+    result = await client.auth.admin.signOut(token, "global");
+  } catch (err) {
+    throw new SignOutEverywhereError(err);
+  }
+  if (result.error && !alreadyEnded(result.error)) throw new SignOutEverywhereError(result.error);
 }
 
 /** Supabase's `options` for a CAPTCHA token: none at all without one, so the call is as it was before Turnstile. */
@@ -299,14 +359,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // The recovery code signs the user in; the new password is then set on
-  // that session, which is ended so they sign in fresh with it.
+  // that session, and every session of the account is ended (anyone signed
+  // in before the reset loses access), this one too, so they sign in fresh
+  // with it. If that sign-out fails this rejects with SignOutEverywhereError
+  // and the recovery session stays signed in, for `signOut()` to try again.
   const confirmForgotPassword = useCallback(async (email: string, code: string, newPassword: string) => {
     const client = requireClient();
     const verified = await client.auth.verifyOtp({ email, token: code.trim(), type: "recovery" });
     throwIfError(verified.error);
     const updated = await client.auth.updateUser({ password: newPassword });
     throwIfError(updated.error);
-    await client.auth.signOut();
+    await endEverySession(client);
+    // Every session has ended: this browser's goes whatever the server says now.
+    await client.auth.signOut({ scope: "local" });
   }, []);
 
   const signInWithProvider = useCallback(async (provider: OAuthProvider, next?: string) => {
@@ -342,9 +407,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (others.error) throw new OtherSessionsSignOutError(others.error);
   }, []);
 
-  const signOut = useCallback((scope: SignOutScope = "global") => {
+  const signOut = useCallback(async (scope: SignOutScope = "global") => {
+    const client = getSupabaseBrowserClient();
     const byUser = scope === "global";
     if (byUser) {
+      // Every session first, while this one is kept: if that fails (SignOutEverywhereError) nothing below happens.
+      // In the demo (no Supabase) there are none.
+      if (client) await endEverySession(client);
       // A sent ticket's accept link this tab kept for the sign-in round trip: not for whoever signs in next. (The
       // accept page's Switch account signs out "local", which keeps it: that's the round trip.)
       forgetOfferToken();
@@ -352,8 +421,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signingOut.current = true;
       if (seen.current) announceUserSignOut(seen.current.userId);
     }
-    void getSupabaseBrowserClient()?.auth.signOut({ scope });
+    // This browser's session: auth-js removes it even when its request fails (offline), so its `error` isn't one to
+    // act on here (for "global", every session has already ended).
+    const local = client?.auth.signOut({ scope: "local" });
     setState(sessionToState(null, byUser ? "user" : "session"));
+    await local;
   }, []);
 
   const value = useMemo<AuthContextValue>(

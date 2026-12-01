@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Footer from "@/components/Footer";
 import Nav from "@/components/Nav";
 import { NavAccountProvider } from "@/components/nav/useNavAccount";
 import type { ProfileRecord } from "@/lib/api/types";
-import type { AuthContextValue } from "@/lib/auth/AuthContext";
+import { SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import type { ProfileState } from "@/lib/auth/useProfile";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
@@ -415,7 +415,7 @@ describe("avatar menu (from lg)", () => {
     expect(profile).toHaveFocus();
   });
 
-  it("closes after a row is chosen, and Log out signs out and goes home", () => {
+  it("closes after a row is chosen, and Log out signs out and goes home", async () => {
     const auth = fakeAuthValue({ email: "latte@example.com" });
     const panel = requirePanel(renderNav(auth).panel);
     const hidePopover = vi.fn();
@@ -425,8 +425,29 @@ describe("avatar menu (from lg)", () => {
     fireEvent.click(settings);
     expect(hidePopover).toHaveBeenCalledTimes(1);
     fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
-    expect(auth.signOut).toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/");
+    expect(auth.signOut).toHaveBeenCalledWith();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(hidePopover).toHaveBeenCalledTimes(2);
+  });
+
+  it("when signing out everywhere fails, the menu stays open and says so under Log out, which tries again", async () => {
+    const signOut = vi
+      .fn<AuthContextValue["signOut"]>()
+      .mockRejectedValueOnce(new SignOutEverywhereError(new Error("Failed to fetch")))
+      .mockResolvedValueOnce(undefined);
+    const panel = requirePanel(renderNav(fakeAuthValue({ email: "latte@example.com", signOut })).panel);
+    const hidePopover = vi.fn();
+    panel.hidePopover = hidePopover;
+    fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
+    expect(await within(panel).findByRole("alert", { hidden: true })).toHaveTextContent(
+      "Couldn’t sign out everywhere. Check your connection and try again.",
+    );
+    expect(hidePopover).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(within(panel).getByRole("button", { name: "Log out", hidden: true }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(signOut).toHaveBeenCalledTimes(2);
+    expect(within(panel).queryByRole("alert", { hidden: true })).toBeNull();
   });
 
   it("marks the current page's row with aria-current and the dots on its label", () => {

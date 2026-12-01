@@ -5,7 +5,7 @@ import AccountContent from "@/components/account/AccountContent";
 import { ApiError } from "@/lib/api/client";
 import type { ProfileRecord } from "@/lib/api/types";
 import { resetAccountStores } from "@/lib/auth/account-store";
-import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { SessionExpiredError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { useProfile } from "@/lib/auth/useProfile";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
@@ -256,8 +256,36 @@ describe("AccountContent", () => {
     // No scope: the default, global sign-out (every device), which is also what marks it as the
     // person's own, so no tab keeps a form on screen for it.
     expect(auth.signOut).toHaveBeenCalledWith();
-    expect(push).toHaveBeenCalledWith("/");
+    // Home once every session has ended.
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(screen.queryByRole("alert")).toBeNull();
     await screen.findByLabelText("Display name");
+  });
+
+  it("when signing out everywhere fails, says so and stays signed in, and Sign out tries again", async () => {
+    getMyProfile.mockResolvedValue(PROFILE);
+    let fail: (err: Error) => void = () => {};
+    const signOut = vi
+      .fn<AuthContextValue["signOut"]>()
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)))
+      .mockResolvedValueOnce(undefined);
+    renderAccount(fakeAuthValue({ email: "mia@example.com", signOut }));
+    await screen.findByLabelText("Display name");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    // Under way: it says so, and another press does nothing.
+    const busy = screen.getByRole("button", { name: "Signing out…" });
+    expect(busy).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(busy);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new SignOutEverywhereError(new Error("Failed to fetch"))));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t sign out everywhere. Check your connection and try again.");
+    expect(push).not.toHaveBeenCalled();
+    // Still the signed-in page, with Sign out to try again.
+    expect(screen.getByText("mia@example.com")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(signOut).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("says how the account signs in (Supabase's providers), as text, in a fixed order", async () => {

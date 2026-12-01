@@ -17,6 +17,7 @@ import {
 } from "@/components/dashboard/ui/icons";
 import type { OrganiserRecord } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { ORGANISER_NAV, organiserCurrent, type OrganiserNavIcon } from "@/lib/organiser-nav";
 import OrganiserAvatar from "./OrganiserAvatar";
 
@@ -50,10 +51,8 @@ function useOrganiserNav(pathname: string) {
     icon: link.icon,
     current: organiserCurrent(link, pathname),
   }));
-  function logOut() {
-    auth.signOut();
-    router.push("/");
-  }
+  // Signs out everywhere; if that fails they're still signed in, and it says so by Log out.
+  const logOut = useSignOutEverywhere(auth.signOut, () => router.push("/"));
   return { items, logOut };
 }
 
@@ -73,8 +72,10 @@ export function OrganiserSidebar({ organiser, pathname }: { organiser: Organiser
       name={organiser.displayName}
       meta={ORGANISER_META}
       items={items}
-      onLogOut={logOut}
+      onLogOut={logOut.signOut}
       logOutTone="plain"
+      logOutPending={logOut.pending}
+      logOutError={logOut.error}
     />
   );
 }
@@ -190,10 +191,23 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
           </ul>
         </nav>
         <div aria-hidden="true" className="flex-1" />
-        <button type="button" onClick={logOut} className={railItemClass(false)}>
+        <button type="button" onClick={logOut.signOut} aria-disabled={logOut.pending || undefined} className={railItemClass(false)}>
           <LogOutIcon />
-          <span className={RAIL_LABEL}>Log out</span>
+          <span className={RAIL_LABEL}>{logOut.pending ? "Logging out…" : "Log out"}</span>
         </button>
+        {/* The rail is too narrow to say why: a notice over the foot of the page (the drawer, when open, says it by its Log out). */}
+        {logOut.error && !open && (
+          <div
+            role="alert"
+            data-surface="page"
+            className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-89.5 items-center gap-3 rounded-control border border-surface-border bg-background py-1 pr-1 pl-4 text-foreground"
+          >
+            <p className="body-s min-w-0 flex-1 text-danger">{logOut.error}</p>
+            <button type="button" onClick={logOut.dismiss} className="label-button min-h-11 shrink-0 rounded-control px-3 hover:bg-surface">
+              Dismiss
+            </button>
+          </div>
+        )}
       </aside>
       <DashDrawer open={open} onClose={close} side="left" label="Organiser menu" name="organiser-drawer">
         <div className={`relative flex min-h-full ${SIDEBAR_COLUMN}`}>
@@ -214,8 +228,10 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
             meta={ORGANISER_META}
             navLabel={NAV_LABEL}
             items={items}
-            onLogOut={logOut}
+            onLogOut={logOut.signOut}
             logOutTone="plain"
+            logOutPending={logOut.pending}
+            logOutError={logOut.error}
             onNavigate={chose}
           />
         </div>

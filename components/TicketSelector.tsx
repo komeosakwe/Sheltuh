@@ -529,7 +529,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   // order goes the guest way: the account's address leaves the field (unless they'd typed their own), said, and
   // focus goes to the email field.
   function signOutHere() {
-    auth?.signOut("local");
+    void auth?.signOut("local");
     emailRevision.current += 1;
     // The account's address leaves the field: so does anything said about it (a "Use this" would put it back).
     setEmailError(null);

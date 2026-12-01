@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/Section";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { signInMethodsLabel } from "@/lib/auth/oauth";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
+import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { useProfile } from "@/lib/auth/useProfile";
 import { withNext } from "@/lib/safe-next-path";
 import { LoadingState } from "@/components/ui/ProgressLoader";
@@ -36,10 +37,8 @@ export default function AccountContent() {
   const signInMethods = signInMethodsLabel(auth.providers);
   const [deleted, setDeleted] = useState(false);
 
-  function handleSignOut() {
-    auth.signOut();
-    router.push("/");
-  }
+  // Signs out everywhere; if that fails they're still signed in, and it says so under the button.
+  const signOut = useSignOutEverywhere(auth.signOut, () => router.push("/"));
 
   if (!auth.configured) return <DemoAccount />;
   if (auth.status === "loading") return <LoadingState text="Loading your account…" />;
@@ -116,9 +115,14 @@ export default function AccountContent() {
               </>
             )}
           </p>
-          <Button variant="outline" size="sm" onClick={handleSignOut} className="min-h-11 self-start">
-            Sign out
+          <Button variant="outline" size="sm" onClick={signOut.signOut} busy={signOut.pending} className="min-h-11 self-start">
+            {signOut.pending ? "Signing out…" : "Sign out"}
           </Button>
+          {signOut.error && (
+            <p role="alert" className="body-s text-danger">
+              {signOut.error}
+            </p>
+          )}
         </section>
 
         {eventsRow && (

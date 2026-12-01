@@ -8,7 +8,7 @@ import InlineReauth from "@/components/auth/InlineReauth";
 import LoginForm from "@/components/auth/LoginForm";
 import SignupForm from "@/components/auth/SignupForm";
 import VerifyForm from "@/components/auth/VerifyForm";
-import type { AuthContextValue } from "@/lib/auth/AuthContext";
+import { SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 /*
@@ -412,6 +412,41 @@ describe("ForgotPasswordForm", () => {
     const busy = await screen.findByRole("button", { name: "Sending…" });
     expect(busy).not.toBeDisabled();
     expect(busy).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("a password changed but not signed out everywhere: says so, and Try again only signs out (everywhere), then sign in", async () => {
+    const signOut = vi
+      .fn<AuthContextValue["signOut"]>()
+      .mockRejectedValueOnce(new SignOutEverywhereError(new Error("Failed to fetch")))
+      .mockResolvedValueOnce(undefined);
+    const auth = renderWith(<ForgotPasswordForm next="/tickets" />, {
+      confirmForgotPassword: vi.fn<AuthContextValue["confirmForgotPassword"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch"))),
+      signOut,
+    });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "mia@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send reset code" }));
+    fireEvent.change(await screen.findByLabelText("Reset code"), { target: { value: "123456" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Hunter22x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+    const words = "Your password was changed, but we couldn’t sign you out everywhere. Check your connection, then press Try again.";
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(push).not.toHaveBeenCalled();
+    // The code is used up: the fields stay as they were, and no field is marked for it.
+    expect(screen.getByLabelText("Reset code")).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Reset code")).not.toHaveAttribute("aria-invalid");
+
+    // Still failing: said again, still no sign in.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(signOut).toHaveBeenCalledWith();
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(push).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/login?next=%2Ftickets"));
+    expect(signOut).toHaveBeenCalledTimes(2);
+    // Only the sign-out was tried again, never the (used) code.
+    expect(auth.confirmForgotPassword).toHaveBeenCalledTimes(1);
   });
 });
 

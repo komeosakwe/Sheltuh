@@ -166,7 +166,7 @@ export default function InlineReauth({ expectedAccount, onSignedIn }: Props) {
       await auth.signIn(email, password, token);
       if (expectedAccount && lockedEmail !== undefined && !sameAccount({ email }, { email: lockedEmail })) {
         // Signed in here, as the wrong account: this browser only, never the account's other devices.
-        auth.signOut("local");
+        void auth.signOut("local");
         setError(differentAccountMessage(expectedAccount));
         return;
       }

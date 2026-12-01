@@ -553,7 +553,7 @@ export default function CheckoutConfirmation() {
   function signInToSend(ticketNumber: number) {
     if (!sessionId) return;
     rememberReturnOrder(sessionId);
-    if (signedIn) auth?.signOut("local");
+    if (signedIn) void auth?.signOut("local");
     router.push(withNext("/login", `/checkout/success?send=${ticketNumber}`));
   }
 
