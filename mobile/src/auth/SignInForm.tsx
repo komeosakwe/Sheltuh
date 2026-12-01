@@ -1,0 +1,124 @@
+import { useRef, useState } from "react";
+import { StyleSheet, View, type TextInputInstance } from "react-native";
+import { emailError } from "~/shared";
+import { useAnnouncement } from "~/ui/announce";
+import { AppText } from "~/ui/AppText";
+import { Button } from "~/ui/Button";
+import { LegalNote } from "~/ui/LegalNote";
+import { TextField } from "~/ui/TextField";
+import { TextLink } from "~/ui/TextLink";
+import { space } from "~/theme/tokens";
+import { signInErrorCopy, type AuthField } from "./auth-errors";
+import { useAuth } from "./AuthProvider";
+
+interface Props {
+  onForgotPassword: () => void;
+  /** A line above the form, e.g. after a password reset. */
+  notice?: string;
+}
+
+/**
+ * Email and password sign-in (no sign-up in the app: accounts are made on sheltuh.com.au). Empty or malformed
+ * fields are caught before Supabase is called; on any error, focus goes to the first marked field and the
+ * error is said.
+ */
+export function SignInForm({ onForgotPassword, notice }: Props) {
+  const auth = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<"email" | "password", string>>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [errorFields, setErrorFields] = useState<AuthField[]>([]);
+  const [busy, setBusy] = useState(false);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  useAnnouncement(error ?? fieldErrors.email ?? fieldErrors.password);
+
+  /** Typing in a field clears its own error, and a refused sign-in's error: it was about the old credentials. */
+  const edit = (field: "email" | "password", set: (value: string) => void) => (value: string) => {
+    set(value);
+    if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    if (error) {
+      setError(null);
+      setErrorFields([]);
+    }
+  };
+
+  async function submit() {
+    if (busy) return;
+    setError(null);
+    setErrorFields([]);
+    const missing = { email: emailError(email), password: password ? undefined : "Enter your password" };
+    setFieldErrors(missing);
+    if (missing.email || missing.password) {
+      (missing.email ? emailRef : passwordRef).current?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      await auth.signIn(email.trim(), password);
+    } catch (err) {
+      const copy = signInErrorCopy(err);
+      setError(copy.message);
+      setErrorFields(copy.fields);
+      if (copy.fields.includes("email")) emailRef.current?.focus();
+      else if (copy.fields.includes("password")) passwordRef.current?.focus();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const inForm = (field: AuthField) => (errorFields.includes(field) && error ? error : undefined);
+
+  return (
+    <View style={styles.form}>
+      {notice ? (
+        <AppText accessibilityRole="text" variant="body">
+          {notice}
+        </AppText>
+      ) : null}
+      <TextField
+        ref={emailRef}
+        label="Email"
+        value={email}
+        onChangeText={edit("email", setEmail)}
+        autoCapitalize="none"
+        autoComplete="email"
+        autoCorrect={false}
+        keyboardType="email-address"
+        textContentType="username"
+        returnKeyType="next"
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        submitBehavior="submit"
+        error={fieldErrors.email}
+        formError={inForm("email")}
+      />
+      <TextField
+        ref={passwordRef}
+        label="Password"
+        value={password}
+        onChangeText={edit("password", setPassword)}
+        secureTextEntry
+        autoCapitalize="none"
+        autoComplete="current-password"
+        textContentType="password"
+        returnKeyType="go"
+        onSubmitEditing={() => void submit()}
+        error={fieldErrors.password}
+        formError={inForm("password")}
+      />
+      <TextLink label="Forgot password?" onPress={onForgotPassword} />
+      {error ? (
+        <AppText tone="danger" variant="bodyS" accessibilityRole="alert">
+          {error}
+        </AppText>
+      ) : null}
+      <Button label="Sign in" busyLabel="Signing in…" variant="signal" busy={busy} onPress={() => void submit()} />
+      <LegalNote />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  form: { rowGap: space(2) },
+});

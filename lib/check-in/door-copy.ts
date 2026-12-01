@@ -4,56 +4,14 @@
  * tested in one place.
  */
 import { ApiError } from "@/lib/api/client";
-import type { CheckInLogEntry, CheckInResult } from "@/lib/api/types";
+import type { CheckInLogEntry } from "@/lib/api/types";
 import { formatDayTime, formatEventTime } from "@/lib/format";
 import { speakSeatLine } from "@/lib/seating/format";
 import { PLATFORM_TIME_ZONE } from "@/lib/time-zones";
+import type { DoorResult, UnverifiedReason } from "./door-outcome";
 
-/** One scan: the canonical code and its request id (reused by its retries). */
-export interface DoorScan {
-  code: string;
-  requestId: string;
-}
-
-/** Why a scan couldn't be verified (nothing was marked). */
-export type UnverifiedReason = "network" | "rate-limited" | "server" | "signed-out" | "no-access" | "unsendable";
-
-/** What the result panel shows. */
-export type DoorResult =
-  /** The server answered. `ownAgoMs`: this device admitted this code that long ago (within the last minute). */
-  | { kind: "server"; scan: DoorScan; result: CheckInResult; ownAgoMs: number | null }
-  /** A QR code that isn't a Sheltüh ticket: shown locally, never sent. */
-  | { kind: "foreign" }
-  | { kind: "unverified"; scan: DoorScan; reason: UnverifiedReason };
-
-/** Let in, don't let in, or not verified: the panel's treatment, sound and vibration. */
-export type DoorTone = "admit" | "refuse" | "hold";
-
-/** The outcomes this client knows how to show. */
-const KNOWN_OUTCOMES: ReadonlySet<string> = new Set<CheckInResult["outcome"]>([
-  "admitted",
-  "already_checked_in",
-  "not_admissible",
-  "other_event",
-  "invalid",
-  "transferred",
-]);
-
-/**
- * Whether the server's answer is one this client understands. An outcome it
- * doesn't know (a newer server, a bad response) fails closed: Not verified,
- * never let in and never a definite refusal.
- */
-export function isKnownOutcome(result: CheckInResult): boolean {
-  return KNOWN_OUTCOMES.has(result.outcome);
-}
-
-export function toneOf(result: DoorResult): DoorTone {
-  if (result.kind === "unverified") return "hold";
-  if (result.kind === "server" && !isKnownOutcome(result.result)) return "hold";
-  if (result.kind === "server" && result.result.outcome === "admitted") return "admit";
-  return "refuse";
-}
+// The answer's meaning (shared with the native app) lives in door-outcome.ts; re-exported for the door's callers.
+export { isKnownOutcome, toneOf, type DoorResult, type DoorScan, type DoorTone, type UnverifiedReason } from "./door-outcome";
 
 /** Shown and said for a server answer this client doesn't recognise (fail closed). */
 export const UNKNOWN_OUTCOME_DETAIL = "Sheltüh sent an answer this page doesn’t recognise. Reload the page, then check the code again.";

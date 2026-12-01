@@ -31,6 +31,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The native app (mobile/) has its own package, tsconfig and ESLint config.
+    "mobile/**",
   ]),
 ]);
 

@@ -4,7 +4,14 @@
  * seen again within a few seconds of its result is ignored.
  */
 import { parseTicketCode } from "@/lib/ticket-code";
-import type { DetectedBox } from "./detector";
+
+/** Where a decoded code sits in the frame, in the source's pixels (lib/check-in/detector.ts reports these). */
+export interface DetectedBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 /** The reticle's side as a share of the scanner slot's shorter side. */
 export const RETICLE_RATIO = 0.7;

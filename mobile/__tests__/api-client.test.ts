@@ -1,0 +1,224 @@
+import {
+  ApiError,
+  createApiClient,
+  INCOMPLETE_MESSAGE,
+  OFFLINE_MESSAGE,
+  parseRetryAfter,
+  REQUEST_TIMEOUT_MS,
+  RequestAbortedError,
+  SignedOutError,
+  SIGNED_OUT_MESSAGE,
+  TIMED_OUT_MESSAGE,
+} from "~/api/client";
+
+const ORIGIN = "https://sheltuh.example";
+
+function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+}
+
+/** A fetch that records its calls and answers with `answer`. */
+function fakeFetch(answer: (url: string, init: RequestInit) => Promise<Response>) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetch = jest.fn((url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return answer(url, init);
+  });
+  return { calls, fetch: fetch as unknown as typeof globalThis.fetch };
+}
+
+/** A fetch that never answers until its signal aborts (then rejects, as fetch does). */
+const hangingFetch = (_url: string, init: RequestInit) =>
+  new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+
+/** Call `i`'s request header `name` (the client always sends a plain object of headers). */
+function headerOf(calls: { init: RequestInit }[], i: number, name: string): string | undefined {
+  const call = calls[i];
+  if (!call) throw new Error(`fetch wasn't called ${i + 1} times`);
+  return (call.init.headers as Record<string, string>)[name];
+}
+
+describe("the API client", () => {
+  it("calls the absolute API origin with a Bearer token read fresh for each request", async () => {
+    let n = 0;
+    const getToken = jest.fn(async () => `token-${++n}`);
+    const { calls, fetch } = fakeFetch(async () => json(200, { ok: true }));
+    const api = createApiClient({ origin: ORIGIN, getToken, fetch });
+
+    await expect(api.request("/organisers/me/events/summary?filter=live")).resolves.toEqual({ ok: true });
+    await api.request("/admin/events", { method: "POST", body: { a: 1 } });
+
+    expect(calls[0]?.url).toBe(`${ORIGIN}/api/organisers/me/events/summary?filter=live`);
+    expect(headerOf(calls, 0, "authorization")).toBe("Bearer token-1");
+    expect(headerOf(calls, 1, "authorization")).toBe("Bearer token-2");
+    expect(calls[1]?.init.method).toBe("POST");
+    expect(calls[1]?.init.body).toBe('{"a":1}');
+    expect(headerOf(calls, 1, "content-type")).toBe("application/json");
+    expect(getToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends no token to a public route", async () => {
+    const getToken = jest.fn(async () => "token");
+    const { calls, fetch } = fakeFetch(async () => json(200, {}));
+    await createApiClient({ origin: ORIGIN, getToken, fetch }).request("/events", { auth: false });
+    expect(headerOf(calls, 0, "authorization")).toBeUndefined();
+    expect(getToken).not.toHaveBeenCalled();
+  });
+
+  it("is a 401 without calling the API only when there's no session", async () => {
+    const { fetch } = fakeFetch(async () => json(200, {}));
+    const api = createApiClient({ origin: ORIGIN, getToken: () => Promise.reject(new SignedOutError()), fetch });
+    await expect(api.request("/x")).rejects.toMatchObject({ name: "ApiError", status: 401, message: SIGNED_OUT_MESSAGE });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("is status 0, never signed out, when the token couldn't be refreshed", async () => {
+    const { fetch } = fakeFetch(async () => json(200, {}));
+    const offline = createApiClient({ origin: ORIGIN, getToken: () => Promise.reject(new ApiError(0, OFFLINE_MESSAGE)), fetch });
+    await expect(offline.request("/x")).rejects.toMatchObject({ status: 0, message: OFFLINE_MESSAGE });
+    const threw = createApiClient({ origin: ORIGIN, getToken: () => Promise.reject(new Error("storage exploded")), fetch });
+    await expect(threw.request("/x")).rejects.toMatchObject({ status: 0, message: OFFLINE_MESSAGE });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no body", () => new Response(null, { status: 200 })],
+    ["HTML (a Wi-Fi sign-in page)", () => new Response("<html>Log in to Free WiFi</html>", { status: 200, headers: { "content-type": "text/html" } })],
+    ["cut-off JSON", () => new Response('{"items": [', { status: 200, headers: { "content-type": "application/json" } })],
+    ["JSON null", () => json(200, null)],
+  ])("is status 0 for a success with %s", async (_label, answer) => {
+    const { fetch } = fakeFetch(async () => answer());
+    await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch }).request("/x")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 0,
+      message: INCOMPLETE_MESSAGE,
+    });
+  });
+
+  it("throws the cancel, not the missing body, when the caller aborted while it was read", async () => {
+    const controller = new AbortController();
+    const { fetch } = fakeFetch(async () => {
+      controller.abort();
+      return new Response(null, { status: 200 });
+    });
+    const error = await createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch })
+      .request("/x", { signal: controller.signal })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RequestAbortedError);
+  });
+
+  it("throws the web's ApiError for an HTTP error: status, the body's error, its field errors and the body", async () => {
+    const { fetch } = fakeFetch(async () => json(400, { error: "Bad filter.", fieldErrors: { filter: "Unknown filter", n: 1 }, code: "x" }));
+    const error = await createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch })
+      .request("/x")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 400, message: "Bad filter.", fieldErrors: { filter: "Unknown filter" }, retryAfterMs: null });
+    expect((error as ApiError).body).toMatchObject({ code: "x" });
+  });
+
+  it("says the status when the error has no JSON body", async () => {
+    const { fetch } = fakeFetch(async () => new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }));
+    await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch }).request("/x")).rejects.toMatchObject({
+      status: 502,
+      message: "Request failed (502).",
+    });
+  });
+
+  it("reads a 429's Retry-After, in seconds or as a date", async () => {
+    const now = Date.parse("2026-11-28T10:00:00Z");
+    const seconds = fakeFetch(async () => json(429, { error: "Too many." }, { "retry-after": "300" }));
+    await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch: seconds.fetch, now: () => now }).request("/x")).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: 300_000,
+    });
+    const date = fakeFetch(async () => json(429, {}, { "retry-after": "Sat, 28 Nov 2026 10:01:30 GMT" }));
+    await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch: date.fetch, now: () => now }).request("/x")).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: 90_000,
+    });
+  });
+
+  it("parses Retry-After strictly", () => {
+    const now = Date.parse("2026-11-28T10:00:00Z");
+    expect(parseRetryAfter("0", now)).toBe(0);
+    expect(parseRetryAfter(" 12 ", now)).toBe(12_000);
+    expect(parseRetryAfter("Sat, 28 Nov 2026 09:00:00 GMT", now)).toBe(0);
+    expect(parseRetryAfter(null, now)).toBeNull();
+    expect(parseRetryAfter("-5", now)).toBeNull();
+    expect(parseRetryAfter("1.5", now)).toBeNull();
+    expect(parseRetryAfter("soon", now)).toBeNull();
+  });
+
+  it("is status 0 when the request gets no answer", async () => {
+    const { fetch } = fakeFetch(() => Promise.reject(new TypeError("Network request failed")));
+    await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch }).request("/x")).rejects.toMatchObject({
+      status: 0,
+      message: OFFLINE_MESSAGE,
+    });
+  });
+
+  describe("timeout", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("gives up after the timeout with status 0 and aborts the request", async () => {
+      const { calls, fetch } = fakeFetch(hangingFetch);
+      const pending = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch }).request("/x").catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+      expect(calls[0]?.init.signal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(pending).resolves.toMatchObject({ name: "ApiError", status: 0, message: TIMED_OUT_MESSAGE });
+      expect(calls[0]?.init.signal?.aborted).toBe(true);
+    });
+
+    it("takes a shorter timeout per request", async () => {
+      const { fetch } = fakeFetch(hangingFetch);
+      const pending = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch }).request("/x", { timeoutMs: 8000 }).catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(8000);
+      await expect(pending).resolves.toMatchObject({ status: 0, message: TIMED_OUT_MESSAGE });
+    });
+
+    it("keeps an HTTP error's status and Retry-After when the timeout cuts off its body", async () => {
+      const stalled = (): Response => {
+        const res = new Response(null, { status: 429, headers: { "content-type": "application/json", "retry-after": "120" } });
+        jest.spyOn(res, "json").mockReturnValue(new Promise(() => undefined));
+        return res;
+      };
+      const { fetch } = fakeFetch(async () => stalled());
+      const pending = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch, now: () => 0 }).request("/x").catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await expect(pending).resolves.toMatchObject({ name: "ApiError", status: 429, retryAfterMs: 120_000, message: "Request failed (429)." });
+    });
+
+    it("counts a stuck token refresh against the timeout", async () => {
+      const { fetch } = fakeFetch(async () => json(200, {}));
+      const never = () => new Promise<string>(() => undefined);
+      const pending = createApiClient({ origin: ORIGIN, getToken: never, fetch }).request("/x").catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await expect(pending).resolves.toMatchObject({ status: 0, message: TIMED_OUT_MESSAGE });
+      expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  it("throws the cancel, never an ApiError, when the caller aborts", async () => {
+    const { fetch } = fakeFetch(hangingFetch);
+    const controller = new AbortController();
+    const pending = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch })
+      .request("/x", { signal: controller.signal })
+      .catch((e: unknown) => e);
+    await Promise.resolve();
+    controller.abort();
+    const error = await pending;
+    expect(error).toBeInstanceOf(RequestAbortedError);
+    expect(error).not.toBeInstanceOf(ApiError);
+  });
+
+  it("makes the API's same-origin paths absolute, and drops anything else", () => {
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch: jest.fn() as unknown as typeof fetch });
+    expect(api.assetUrl("/api/events/abc/image?v=3")).toBe(`${ORIGIN}/api/events/abc/image?v=3`);
+    expect(api.assetUrl("//evil.example/x.png")).toBeUndefined();
+    expect(api.assetUrl("https://evil.example/x.png")).toBeUndefined();
+    expect(api.assetUrl(undefined)).toBeUndefined();
+  });
+});

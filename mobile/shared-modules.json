@@ -1,0 +1,16 @@
+{
+  "$comment": "The web files the native app may use, through mobile/src/shared/index.ts only. tests/shared-with-mobile.test.ts (web) checks each one's runtime imports stay inside this list and never reach React, Next, Node, server code or a package; typeOnly files are imported for their types alone.",
+  "modules": [
+    "lib/api/types.ts",
+    "lib/ticket-code.ts",
+    "lib/check-in/timing.ts",
+    "lib/check-in/frame-dedupe.ts",
+    "lib/check-in/manual-code.ts",
+    "lib/check-in/door-outcome.ts",
+    "lib/check-in/unresolved-scans.ts",
+    "lib/format.ts",
+    "lib/time-zones.ts",
+    "lib/auth/password-rules.ts"
+  ],
+  "typeOnly": ["lib/api/types.ts"]
+}
