@@ -3387,6 +3387,13 @@ The home page's Trending section (`lib/server/handlers/trending.ts`,
 `20261023000200_trending_distinct.sql`, `lib/api/trending.ts`).
 Computed in the database into a snapshot, which the public endpoint serves.
 
+**Sheltüh-ticketed first** (owner decision, December 2026). On the home page,
+Popular right now gives its first two places to trending events ticketed
+through Sheltüh (not `external`), the best-ranked of them after the visitor's
+state preference; everything else keeps its order
+(`sheltuhTicketedFirst`, `lib/home-sections.ts`). The snapshot and the API
+order are unchanged.
+
 **Score** `S = R · P · B`, defined only in SQL (`private.trending_*`):
 
 - **Daily utility**, per Melbourne day:

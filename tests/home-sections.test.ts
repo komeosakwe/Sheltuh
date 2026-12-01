@@ -292,6 +292,31 @@ describe("selectHomeSections", () => {
     expect(selectHomeSections([event("x", day(27))], [], NOW).popular).not.toBeNull();
   });
 
+  it("Popular's first two places go to events ticketed through Sheltüh, the rest keep the server's order", () => {
+    const ext = (id: string, d: number) => event(id, day(d), { ticketingMode: "external", externalTicketUrl: `https://example.com/${id}` });
+    const events = [ext("x1", 24), ext("x2", 27), event("s1", day(28)), ext("x3", 28), event("s2", day(29)), event("s3", day(29))];
+    const sections = selectHomeSections(events, events.map((e) => trend(e)), NOW);
+    if (sections.popular?.kind !== "popular") throw new Error("expected popular");
+    expect(sections.popular.items.map(({ event: e }) => e.id)).toEqual(["s1", "s2", "x1", "x2", "x3"]);
+  });
+
+  it("With one Sheltüh-ticketed trending event it leads; with none the order is the server's", () => {
+    const ext = (id: string, d: number) => event(id, day(d), { ticketingMode: "external", externalTicketUrl: `https://example.com/${id}` });
+    const one = [ext("x1", 24), ext("x2", 27), event("s1", day(28))];
+    const withOne = selectHomeSections(one, one.map((e) => trend(e)), NOW);
+    expect(popularEvents(withOne.popular).map((e) => e.id)).toEqual(["s1", "x1", "x2"]);
+    const none = [ext("x1", 24), ext("x2", 27), ext("x3", 28)];
+    const withNone = selectHomeSections(none, none.map((e) => trend(e)), NOW);
+    expect(popularEvents(withNone.popular).map((e) => e.id)).toEqual(["x1", "x2", "x3"]);
+  });
+
+  it("Among Sheltüh-ticketed trending events, the visitor's state still comes first", () => {
+    const ext = (id: string, d: number) => event(id, day(d), { ticketingMode: "external", externalTicketUrl: `https://example.com/${id}` });
+    const events = [event("nsw1", day(24), { state: "NSW" }), ext("x1", 27), event("vic1", day(28)), event("vic2", day(29)), ext("x2", 29)];
+    const sections = selectHomeSections(events, events.map((e) => trend(e)), NOW, [], "VIC");
+    expect(popularEvents(sections.popular).map((e) => e.id)).toEqual(["vic1", "vic2", "x1", "x2", "nsw1"]);
+  });
+
   it("Popular drops ended trending events (then falls back to Coming up)", () => {
     const events = [event("next", day(22)), event("a", day(27)), event("b", day(28))];
     const ended = event("old", "2026-10-01T08:00:00.000Z");
