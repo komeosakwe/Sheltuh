@@ -32,6 +32,7 @@ export { DOOR_TIMING } from "@/lib/check-in/timing";
 export {
   classifyDecode,
   isInsideReticle,
+  RETICLE_MIN_RATIO,
   RETICLE_RATIO,
   SameCodeFilter,
   type DecodedScan,

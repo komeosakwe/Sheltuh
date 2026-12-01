@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, StyleSheet, View, type HostInstance, type TextInstance } from "react-native";
 import { formatDayTime, formatEventTime, type CheckInOutcome } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
-import { announceQueued } from "~/ui/announce";
+import { announceQueued, focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { DoorIcon } from "./DoorIcon";
@@ -56,7 +56,7 @@ export function reviewLines(entry: DoorEntry, timeZone: string, now: Date): { ti
 export function markReviewedPrompt(last4: string): { title: string; message: string; confirm: string } {
   return {
     title: "Mark reviewed?",
-    message: `Code ends ${last4} leaves this list on this phone. Do this once you’ve checked with the ticket holder.`,
+    message: `Code ends ${last4} comes off this list on this phone, and you can’t put it back. Check with the ticket holder first.`,
     confirm: "Mark reviewed",
   };
 }
@@ -65,7 +65,8 @@ export function markReviewedPrompt(last4: string): { title: string; message: str
  * Let-ins this phone made offline that Sheltüh didn't confirm at sync (the native app plan §2.1.4): refused (a
  * copied ticket let in twice is one of these), an answer this build doesn't know, or couldn't sync. Each shows
  * the last 4 characters, the ticket type, Sheltüh's answer and when it was let in, until marked reviewed (after
- * a confirm).
+ * a confirm). The marked row goes, so VoiceOver's focus moves to the next row's Mark reviewed (or the one before,
+ * or the empty list's words).
  */
 export function NeedsReview({
   entries,
@@ -78,31 +79,58 @@ export function NeedsReview({
 }) {
   const palette = usePalette();
   const [problem, setProblem] = useState<string | null>(null);
+  // Each row's Mark reviewed, by id, and the empty list's words: where focus goes after a row is marked.
+  const buttons = useRef(new Map<number, HostInstance>());
+  const emptyRef = useRef<TextInstance>(null);
+  // One question at a time: a second tap before the first alert shows doesn't open another.
+  const asking = useRef(false);
   if (entries.length === 0) {
     return (
-      <AppText tone="muted" accessibilityLiveRegion="polite">
+      <AppText ref={emptyRef} tone="muted" accessibilityLiveRegion="polite">
         Nothing to review. Let-ins Sheltüh refuses when this phone syncs show here.
       </AppText>
     );
   }
   const now = new Date();
   function markReviewed(entry: DoorEntry) {
+    if (asking.current) return;
+    asking.current = true;
+    const answered = () => {
+      asking.current = false;
+    };
     const last4 = entry.payload.last4;
     const words = markReviewedPrompt(last4);
-    Alert.alert(words.title, words.message, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: words.confirm,
-        onPress: () =>
-          void onReviewed(entry.id).then(
-            () => {
-              setProblem(null);
-              announceQueued(`Marked reviewed. Code ends ${last4}.`);
-            },
-            () => setProblem("Couldn’t save that on this phone. Try again."),
-          ),
-      },
-    ]);
+    // Where focus goes once this row has gone: the next row, else the one before, else the empty list's words.
+    const index = entries.findIndex((e) => e.id === entry.id);
+    const nextId = (entries[index + 1] ?? entries[index - 1])?.id;
+    Alert.alert(
+      words.title,
+      words.message,
+      [
+        { text: "Cancel", style: "cancel", onPress: answered },
+        {
+          text: words.confirm,
+          onPress: () => {
+            answered();
+            void onReviewed(entry.id).then(
+              () => {
+                setProblem(null);
+                // Read when focus moves (a frame on), once the list has redrawn without the row.
+                const target = {
+                  get current(): HostInstance | null {
+                    return nextId === undefined ? emptyRef.current : (buttons.current.get(nextId) ?? null);
+                  },
+                };
+                focusOn(target, () => announceQueued(`Marked reviewed. Code ends ${last4}.`));
+              },
+              () => setProblem("Couldn’t save that on this phone. Try again."),
+            );
+          },
+        },
+      ],
+      // Android's Back (or a tap outside) dismisses it as Cancel.
+      { cancelable: true, onDismiss: answered },
+    );
   }
   return (
     <View style={styles.list} accessibilityRole="list">
@@ -125,6 +153,10 @@ export function NeedsReview({
               </View>
               <View style={styles.action}>
                 <Button
+                  ref={(node) => {
+                    if (node) buttons.current.set(entry.id, node);
+                    else buttons.current.delete(entry.id);
+                  }}
                   label="Mark reviewed"
                   variant="outline"
                   accessibilityLabel={`Mark reviewed, code ends ${entry.payload.last4}`}

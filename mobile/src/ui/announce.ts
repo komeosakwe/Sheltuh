@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { AccessibilityInfo, findNodeHandle, type HostInstance } from "react-native";
+import { AccessibilityInfo, type HostInstance } from "react-native";
 
 /**
  * Says `message` with VoiceOver (or TalkBack) whenever it changes to a new non-empty value: field errors after
@@ -19,8 +19,15 @@ export function announceQueued(message: string): void {
   AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true });
 }
 
-/** Moves VoiceOver's (or TalkBack's) focus to `ref`'s element, when it's on screen. */
-export function focusOn(ref: { current: HostInstance | null }): void {
-  const tag = ref.current ? findNodeHandle(ref.current) : null;
-  if (typeof tag === "number") AccessibilityInfo.setAccessibilityFocus(tag);
+/**
+ * Moves VoiceOver's (or TalkBack's) focus to `ref`'s element a frame from now, so a view that has only just mounted
+ * is there to take it, then runs `after` (an announcement, said once focus has moved, so neither cuts the other
+ * off). Returns a cancel, for an effect's cleanup.
+ */
+export function focusOn(ref: { current: HostInstance | null }, after?: () => void): () => void {
+  const frame = requestAnimationFrame(() => {
+    if (ref.current) AccessibilityInfo.sendAccessibilityEvent(ref.current, "focus");
+    after?.();
+  });
+  return () => cancelAnimationFrame(frame);
 }

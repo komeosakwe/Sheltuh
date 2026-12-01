@@ -5,15 +5,23 @@ import { DoorSettings } from "~/door/DoorSettings";
 import { parseDoorEvents } from "~/door/cached-door-events";
 import { reachabilityConfig } from "~/door/net-reachability";
 import { groupDoorEvents } from "~/door/picker";
-import type { ReactElement } from "react";
-import { AccessibilityInfo, Alert, AppState, Linking, Text, type AlertButton } from "react-native";
+import { useState, type ReactElement } from "react";
+import { AccessibilityInfo, Alert, AppState, Linking, StyleSheet, Text, type AlertButton, type AlertOptions, type HostInstance } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError } from "~/api/client";
-import { CAMERA_OFF, CAMERA_ON, CameraScanner, decodeCounts } from "~/door/CameraScanner";
+import {
+  CAMERA_OFF,
+  CAMERA_ON,
+  CameraScanner,
+  controlsFitOver,
+  decodeCounts,
+  RETICLE_CONTROLS_CLEARANCE,
+  reticleIn,
+} from "~/door/CameraScanner";
 import type { AppDoorResult } from "~/door/door-result";
 import { announcementFor, panelCopy } from "~/door/door-words";
 import { ManualEntry } from "~/door/ManualEntry";
-import { NeedsReview, reviewLines } from "~/door/NeedsReview";
+import { markReviewedPrompt, NeedsReview, reviewLines } from "~/door/NeedsReview";
 import type { DoorEntry } from "~/door/offline/store";
 import { RecentScans } from "~/door/RecentScans";
 import { ResultPanel } from "~/door/ResultPanel";
@@ -44,15 +52,21 @@ jest.mock("expo-camera", () => {
   };
 });
 
-// Moving VoiceOver's focus needs a native tag, which Jest's renderer doesn't give: the helper is faked, and the
-// element it was sent to is read from its ref (Jest's host components keep their props).
+// Moving VoiceOver's focus is faked (its own test is below): the element it was sent to is read from its ref (Jest's
+// host components keep their props), and what's said after the move waits for `finishFocus`, as for the frame.
 jest.mock("~/ui/announce", () => ({ ...jest.requireActual<typeof import("~/ui/announce")>("~/ui/announce"), focusOn: jest.fn() }));
+let afterFocus: (() => void)[] = [];
+function finishFocus() {
+  const pending = afterFocus;
+  afterFocus = [];
+  for (const after of pending) after();
+}
 
-/** The accessibility label of the element VoiceOver's focus was last sent to. */
-function focusedLabel(): unknown {
+/** The props of the element VoiceOver's focus was last sent to. */
+function focusedProps(): { accessibilityLabel?: string; children?: unknown } | undefined {
   const ref = jest.mocked(focusOn).mock.calls.at(-1)?.[0];
   const target: unknown = ref?.current;
-  return target && typeof target === "object" && "props" in target ? (target.props as { accessibilityLabel?: string }).accessibilityLabel : undefined;
+  return target && typeof target === "object" && "props" in target ? (target.props as { accessibilityLabel?: string; children?: unknown }) : undefined;
 }
 
 const SCAN = { code: "7KQM-2HXD", requestId: "00000000-0000-4000-8000-000000000001" };
@@ -80,6 +94,11 @@ beforeEach(() => {
   mockPermission = null;
   mockCameraProps = null;
   mockRequestPermission.mockReset().mockResolvedValue({ granted: true });
+  afterFocus = [];
+  jest.mocked(focusOn).mockReset().mockImplementation((_ref, after) => {
+    if (after) afterFocus.push(after);
+    return () => undefined;
+  });
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -156,7 +175,6 @@ describe("the camera scanner", () => {
 
   it("Stop camera unmounts it with the torch off, says so, and Start camera brings it back", async () => {
     mockPermission = permission(true, true);
-    jest.mocked(focusOn).mockClear();
     await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
     await fireEvent.press(screen.getByRole("switch", { name: "Torch" }));
     expect(mockCameraProps?.enableTorch).toBe(true);
@@ -167,10 +185,13 @@ describe("the camera scanner", () => {
     expect(screen.queryByRole("switch", { name: "Torch" })).toBeNull();
     expect(screen.getByRole("header", { name: "Camera off" })).toBeTruthy();
     expect(screen.getByText("You can still type codes below.")).toBeTruthy();
-    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(CAMERA_OFF, { queue: true });
-    // VoiceOver's focus follows to Start camera, which replaced Stop.
+    // VoiceOver's focus goes to Start camera, which replaced Stop; "Camera off" is said after the move, queued.
     expect(focusOn).toHaveBeenCalledTimes(1);
-    expect(focusedLabel()).toBe("Start camera");
+    expect(focusedProps()?.accessibilityLabel).toBe("Start camera");
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).not.toHaveBeenCalled();
+    finishFocus();
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(CAMERA_OFF, { queue: true });
+    jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mockClear();
 
     mockCameraProps = null;
     await fireEvent.press(screen.getByRole("button", { name: "Start camera" }));
@@ -178,10 +199,73 @@ describe("the camera scanner", () => {
     // The torch stayed off: it doesn't come back on with the camera.
     expect(mockCameraProps).toMatchObject({ enableTorch: false });
     expect(screen.getByRole("switch", { name: "Torch" }).props.accessibilityState).toMatchObject({ checked: false });
-    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(CAMERA_ON);
     expect(screen.getByRole("button", { name: "Stop camera" })).toBeTruthy();
     expect(focusOn).toHaveBeenCalledTimes(2);
-    expect(focusedLabel()).toBe("Stop camera");
+    expect(focusedProps()?.accessibilityLabel).toBe("Stop camera");
+    // Not said straight away (it would cut off "Stop camera, button"): queued, after the move.
+    expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).not.toHaveBeenCalled();
+    finishFocus();
+    expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(CAMERA_ON, { queue: true });
+    expect(screen.getByRole("button", { name: "Stop camera" }).props.accessibilityHint).toBe("Turns off the camera and torch");
+  });
+
+  it("the reticle keeps clear of the controls over the camera (the web's rule, for 48pt controls)", () => {
+    expect(RETICLE_CONTROLS_CLEARANCE).toBe(112);
+    // A 320pt phone's slot (288 wide, 240 tall): 70% would be 168, but the controls leave 240 − 112.
+    expect(reticleIn({ width: 288, height: 240 })).toEqual({ x: 80, y: 56, width: 128, height: 128 });
+    // A 390pt phone's: 180, not 204.
+    expect(reticleIn({ width: 390, height: 292 }).width).toBe(180);
+    // A tall slot keeps 70% of its shorter side.
+    expect(reticleIn({ width: 300, height: 600 }).width).toBeCloseTo(210);
+    // Never under half the shorter side.
+    expect(reticleIn({ width: 600, height: 200 }).width).toBe(100);
+    // Controls in a row of their own under the camera (120pt): centred in the camera above, at 70%, no clearance.
+    const above = reticleIn({ width: 288, height: 336 }, 120);
+    expect(above.width).toBeCloseTo(151.2);
+    expect(above.y).toBeCloseTo((216 - 151.2) / 2);
+    // Decodes go by the same reticle.
+    const centredAbove = { origin: { x: 134, y: 98 }, size: { width: 20, height: 20 } };
+    expect(decodeCounts(centredAbove, { width: 288, height: 336 }, 120)).toBe(true);
+    const inTheBand = { origin: { x: 134, y: 290 }, size: { width: 20, height: 20 } };
+    expect(decodeCounts(inTheBand, { width: 288, height: 336 }, 120)).toBe(false);
+  });
+
+  it("the controls sit over the camera when they fit in one 48pt row, and under it when they don't", async () => {
+    expect(controlsFitOver(288, [{ width: 110, height: 48 }, { width: 130, height: 48 }])).toBe(true);
+    // Too wide for one row inside the 8pt insets with the 16pt gap.
+    expect(controlsFitOver(288, [{ width: 130, height: 48 }, { width: 130, height: 48 }])).toBe(false);
+    // Taller than a 48pt target (large text): over the camera they'd cover the reticle.
+    expect(controlsFitOver(390, [{ width: 110, height: 60 }, { width: 130, height: 60 }])).toBe(false);
+
+    mockPermission = permission(true, true);
+    await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
+    await fireEvent(screen.getByTestId("scanner-slot"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 240 } } });
+    const layOutControl = (name: "Torch" | "Stop camera", width: number, height: number) =>
+      fireEvent(screen.getByRole(name === "Torch" ? "switch" : "button", { name }), "layout", { nativeEvent: { layout: { x: 0, y: 0, width, height } } });
+    const controls = () => StyleSheet.flatten(screen.getByTestId("camera-controls").props.style);
+    const slotHeight = () => StyleSheet.flatten(screen.getByTestId("scanner-slot").props.style).minHeight;
+
+    await layOutControl("Torch", 110, 48);
+    await layOutControl("Stop camera", 130, 48);
+    expect(controls()).toMatchObject({ left: 8, right: 8, bottom: 8 });
+    expect(slotHeight()).toBe(240);
+
+    // Large text: they don't fit, so they're a row along the bottom and the slot grows by its height.
+    await layOutControl("Torch", 150, 72);
+    await layOutControl("Stop camera", 190, 72);
+    expect(controls()).toMatchObject({ left: 0, right: 0, bottom: 0, padding: 8 });
+    await fireEvent(screen.getByTestId("camera-controls"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 168 } } });
+    expect(slotHeight()).toBe(240 + 168);
+  });
+
+  it("the torch's check has room kept while it's off, so turning it on doesn't move Stop camera", async () => {
+    mockPermission = permission(true, true);
+    await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
+    // The 20pt check's room, empty while off; the check takes it when on.
+    expect(StyleSheet.flatten(screen.getByTestId("torch-icon-room").props.style)).toMatchObject({ width: 20, height: 20 });
+    await fireEvent.press(screen.getByRole("switch", { name: "Torch" }));
+    expect(screen.queryByTestId("torch-icon-room")).toBeNull();
   });
 
   it("stopped: a typed code's result still shows in the slot, and Camera off comes back after it", async () => {
@@ -213,6 +297,38 @@ describe("the camera scanner", () => {
     ["outside the view (another coordinate space)", { origin: { x: 2000, y: 3000 }, size: { width: 200, height: 200 } }, true],
   ])("decodeCounts: a code %s", (_label, bounds, counts) => {
     expect(decodeCounts(bounds, { width: 390, height: 292 })).toBe(counts);
+  });
+});
+
+describe("moving VoiceOver's focus", () => {
+  const { focusOn: realFocusOn } = jest.requireActual<typeof import("~/ui/announce")>("~/ui/announce");
+
+  it("sends the focus event a frame later (a just-mounted view is there by then), then says what follows", () => {
+    jest.useFakeTimers();
+    // Stands in for the native view (only its identity matters to the mocked AccessibilityInfo).
+    const element = {} as HostInstance;
+    const ref: { current: HostInstance | null } = { current: null };
+    const said = jest.fn();
+    realFocusOn(ref, said);
+    expect(AccessibilityInfo.sendAccessibilityEvent).not.toHaveBeenCalled();
+    ref.current = element;
+    jest.advanceTimersByTime(16);
+    expect(AccessibilityInfo.sendAccessibilityEvent).toHaveBeenCalledWith(element, "focus");
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(AccessibilityInfo.sendAccessibilityEvent).mock.invocationCallOrder[0]).toBeLessThan(said.mock.invocationCallOrder[0]);
+    jest.useRealTimers();
+  });
+
+  it("cancelled before the frame, does nothing", () => {
+    jest.useFakeTimers();
+    jest.mocked(AccessibilityInfo.sendAccessibilityEvent).mockClear();
+    const said = jest.fn();
+    const cancel = realFocusOn({ current: {} as HostInstance }, said);
+    cancel();
+    jest.advanceTimersByTime(16);
+    expect(AccessibilityInfo.sendAccessibilityEvent).not.toHaveBeenCalled();
+    expect(said).not.toHaveBeenCalled();
+    jest.useRealTimers();
   });
 });
 
@@ -682,46 +798,97 @@ describe("review fixes", () => {
   });
 
   describe("Mark reviewed", () => {
+    const row = (id: number, last4: string): DoorEntry => ({
+      id,
+      eventId: EVENT_ID,
+      kind: "queued",
+      state: "review",
+      createdAt: 0,
+      settledAt: 0,
+      payload: { code: null, last4, requestId: null, at: 0 },
+    });
     let buttons: AlertButton[] = [];
-    async function press() {
-      buttons = [];
-      const alert = jest.spyOn(Alert, "alert").mockImplementation((_title, _message, given) => {
-        buttons = given ?? [];
-      });
-      const onReviewed = jest.fn(async (_id: number) => undefined);
-      await wrap(
+    let options: AlertOptions | undefined;
+    let alert: jest.SpyInstance;
+    let onReviewed: jest.Mock<Promise<void>, [number]>;
+
+    /** The review list as the screen keeps it: a marked row leaves it. */
+    function List({ initial }: { initial: DoorEntry[] }) {
+      const [entries, setEntries] = useState(initial);
+      return (
         <NeedsReview
-          entries={[{ id: 1, eventId: EVENT_ID, kind: "queued", state: "review", createdAt: 0, settledAt: 0, payload: { code: null, last4: "2HXD", requestId: null, at: 0 } }]}
+          entries={entries}
           timeZone={ZONE}
-          onReviewed={onReviewed}
-        />,
+          onReviewed={async (id) => {
+            await onReviewed(id);
+            setEntries((now) => now.filter((e) => e.id !== id));
+          }}
+        />
       );
-      await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" }));
-      expect(alert).toHaveBeenCalledWith(
-        "Mark reviewed?",
-        "Code ends 2HXD leaves this list on this phone. Do this once you’ve checked with the ticket holder.",
-        expect.any(Array),
+    }
+
+    async function open(entries: DoorEntry[], last4: string) {
+      buttons = [];
+      options = undefined;
+      alert = jest.spyOn(Alert, "alert").mockImplementation((_title, _message, given, opts) => {
+        buttons = given ?? [];
+        options = opts;
+      });
+      onReviewed = jest.fn(async (_id: number) => undefined);
+      await wrap(<List initial={entries} />);
+      await fireEvent.press(screen.getByRole("button", { name: `Mark reviewed, code ends ${last4}` }));
+    }
+
+    it("asks first, in words that say it can't be put back; Cancel (or Android's Back) leaves the row", async () => {
+      await open([row(1, "2HXD")], "2HXD");
+      expect(markReviewedPrompt("2HXD").message).toBe(
+        "Code ends 2HXD comes off this list on this phone, and you can’t put it back. Check with the ticket holder first.",
       );
+      expect(alert).toHaveBeenCalledWith("Mark reviewed?", markReviewedPrompt("2HXD").message, expect.any(Array), expect.objectContaining({ cancelable: true }));
       expect(buttons.map((b) => [b.text, b.style])).toEqual([
         ["Cancel", "cancel"],
         ["Mark reviewed", undefined],
       ]);
-      return onReviewed;
-    }
-
-    it("asks first; Cancel leaves the row", async () => {
-      const onReviewed = await press();
-      expect(onReviewed).not.toHaveBeenCalled();
       await act(async () => buttons[0].onPress?.());
       expect(onReviewed).not.toHaveBeenCalled();
       expect(AccessibilityInfo.announceForAccessibilityWithOptions).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" })).toBeTruthy();
+      // Dismissed with Back: asked again on the next tap.
+      await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" }));
+      await act(async () => options?.onDismiss?.());
+      await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" }));
+      expect(alert).toHaveBeenCalledTimes(3);
+      expect(onReviewed).not.toHaveBeenCalled();
     });
 
-    it("confirmed, marks the row and says so", async () => {
-      const onReviewed = await press();
+    it("a second tap before the question is answered doesn't ask twice", async () => {
+      await open([row(1, "2HXD")], "2HXD");
+      await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" }));
+      expect(alert).toHaveBeenCalledTimes(1);
+      await act(async () => buttons[0].onPress?.());
+      await fireEvent.press(screen.getByRole("button", { name: "Mark reviewed, code ends 2HXD" }));
+      expect(alert).toHaveBeenCalledTimes(2);
+    });
+
+    it("confirmed: marks the row, moves focus to the next row's Mark reviewed, then says so", async () => {
+      await open([row(1, "2HXD"), row(2, "9PLM")], "2HXD");
       await act(async () => buttons[1].onPress?.());
       expect(onReviewed).toHaveBeenCalledWith(1);
-      await waitFor(() => expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Marked reviewed. Code ends 2HXD.", { queue: true }));
+      await waitFor(() => expect(focusOn).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("button", { name: "Mark reviewed, code ends 2HXD" })).toBeNull();
+      expect(focusedProps()?.accessibilityLabel).toBe("Mark reviewed, code ends 9PLM");
+      expect(AccessibilityInfo.announceForAccessibilityWithOptions).not.toHaveBeenCalled();
+      finishFocus();
+      expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Marked reviewed. Code ends 2HXD.", { queue: true });
+    });
+
+    it("the last row marked: focus goes to the empty list's words", async () => {
+      await open([row(1, "2HXD")], "2HXD");
+      await act(async () => buttons[1].onPress?.());
+      await waitFor(() => expect(focusOn).toHaveBeenCalledTimes(1));
+      expect(focusedProps()?.children).toBe("Nothing to review. Let-ins Sheltüh refuses when this phone syncs show here.");
+      finishFocus();
+      expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith("Marked reviewed. Code ends 2HXD.", { queue: true });
     });
   });
 

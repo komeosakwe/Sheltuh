@@ -1,10 +1,20 @@
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { AppState, Linking, Pressable, StyleSheet, View, type LayoutRectangle, type PressableInstance } from "react-native";
-import { isInsideReticle, RETICLE_RATIO, type DetectedBox } from "~/shared";
+import {
+  AccessibilityInfo,
+  AppState,
+  Linking,
+  Pressable,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type LayoutRectangle,
+  type PressableInstance,
+} from "react-native";
+import { isInsideReticle, RETICLE_MIN_RATIO, RETICLE_RATIO, type DetectedBox } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
-import { announceQueued, focusOn, useAnnouncement } from "~/ui/announce";
+import { announceQueued, focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { DoorIcon } from "./DoorIcon";
@@ -13,10 +23,52 @@ import { DoorIcon } from "./DoorIcon";
 export const CAMERA_ON = "Camera on. Hold the ticket’s QR code inside the frame.";
 export const CAMERA_OFF = "Camera off. You can still type codes below.";
 
-/** The reticle: a centred square, RETICLE_RATIO of the slot's shorter side (the web's). */
-export function reticleIn(slot: { width: number; height: number }): DetectedBox {
-  const side = RETICLE_RATIO * Math.min(slot.width, slot.height);
-  return { x: (slot.width - side) / 2, y: (slot.height - side) / 2, width: side, height: side };
+interface Size {
+  width: number;
+  height: number;
+}
+
+/** The live controls (Torch, Stop camera) sit this far in from the slot's edges, this far apart. */
+export const CONTROLS_INSET = space(1);
+export const CONTROLS_GAP = space(2);
+
+/**
+ * Height kept clear of the controls over the camera, above and below the centred reticle, so they never cover a
+ * corner: 2 × (48 + 8). The web's RETICLE_CONTROLS_CLEARANCE_PX, for the app's 48pt controls.
+ */
+export const RETICLE_CONTROLS_CLEARANCE = 2 * (TARGET_MIN + CONTROLS_INSET);
+
+/**
+ * The reticle (the web's `reticleSide`, docs/design/check-in.md §4): a centred square, RETICLE_RATIO of the shorter
+ * side, but short enough to stay clear of the controls, and never under RETICLE_MIN_RATIO. It's both what's drawn
+ * and where a decode counts. When the controls don't fit over the camera they're a row along the slot's bottom,
+ * `controlsBand` tall: the reticle is then centred in the camera above them, with no clearance needed.
+ */
+export function reticleIn(slot: Size, controlsBand = 0): DetectedBox {
+  const area = { width: slot.width, height: Math.max(0, slot.height - controlsBand) };
+  const shorter = Math.min(area.width, area.height);
+  const clearance = controlsBand > 0 ? 0 : RETICLE_CONTROLS_CLEARANCE;
+  const side = Math.max(RETICLE_MIN_RATIO * shorter, Math.min(RETICLE_RATIO * shorter, area.height - clearance));
+  return { x: (area.width - side) / 2, y: (area.height - side) / 2, width: side, height: side };
+}
+
+/**
+ * Whether the controls fit over the camera: one row, inset from both edges, no taller than a 48pt target (so the
+ * reticle's clearance holds). At large text sizes they don't, and go under the camera instead. Measured on the
+ * controls themselves, whose size doesn't depend on where they are, so the choice never flips back and forth.
+ */
+export function controlsFitOver(slotWidth: number, controls: readonly Size[]): boolean {
+  const width = controls.reduce((sum, control) => sum + control.width, 0) + CONTROLS_GAP * (controls.length - 1) + 2 * CONTROLS_INSET;
+  return width <= slotWidth + 0.5 && controls.every((control) => control.height <= TARGET_MIN + 0.5);
+}
+
+function sizeOf(event: LayoutChangeEvent): Size {
+  const { width, height } = event.nativeEvent.layout;
+  return { width, height };
+}
+
+function sameSize(a: Size | undefined, b: Size): boolean {
+  return a !== undefined && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5;
 }
 
 /**
@@ -25,14 +77,14 @@ export function reticleIn(slot: { width: number; height: number }): DetectedBox 
  * them) and Android (divided by the screen density). Bounds can be empty (no geometry) or, on some phone we
  * haven't seen, in another space; when they can't be placed inside the view the decode is taken rather than lost.
  */
-export function decodeCounts(bounds: BarcodeScanningResult["bounds"] | undefined, slot: { width: number; height: number } | null): boolean {
+export function decodeCounts(bounds: BarcodeScanningResult["bounds"] | undefined, slot: Size | null, controlsBand = 0): boolean {
   if (!slot || slot.width <= 0 || slot.height <= 0 || !bounds) return true;
   const box = { x: bounds.origin.x, y: bounds.origin.y, width: bounds.size.width, height: bounds.size.height };
   if (!(box.width > 0 && box.height > 0)) return true;
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
   if (!(cx >= 0 && cy >= 0 && cx <= slot.width && cy <= slot.height)) return true;
-  return isInsideReticle(box, reticleIn(slot));
+  return isInsideReticle(box, reticleIn(slot, controlsBand));
 }
 
 function useAppActive(): boolean {
@@ -76,30 +128,42 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
   const [stopped, setStopped] = useState(false);
   const stopRef = useRef<PressableInstance>(null);
   const startRef = useRef<PressableInstance>(null);
-  const focusNext = useRef<"stop" | "start" | null>(null);
+  const toggled = useRef<"stop" | "start" | null>(null);
+  const [controlSizes, setControlSizes] = useState<{ torch?: Size; stop?: Size }>({});
+  const [band, setBand] = useState(0);
 
-  const minHeight = slot ? Math.max(240, Math.round(slot.width * 0.75)) : 240;
   const live = permission?.granted === true && !mountError && !stopped;
-  // Stop and Start replace each other, so VoiceOver's focus goes to the one that's now there, before the
-  // camera's announcement is made.
+  const below = Boolean(slot && controlSizes.torch && controlSizes.stop && !controlsFitOver(slot.width, [controlSizes.torch, controlSizes.stop]));
+  const controlsBand = live && below ? band : 0;
+  const previewHeight = slot ? Math.max(240, Math.round(slot.width * 0.75)) : 240;
+  const minHeight = previewHeight + controlsBand;
+
+  // Said as the camera comes on. After Stop or Start, the button that replaced the pressed one takes VoiceOver's
+  // focus first, then the change is said after it (queued), so neither cuts the other off.
   useEffect(() => {
-    const target = focusNext.current;
-    if (!target) return;
-    focusNext.current = null;
-    focusOn(target === "stop" ? stopRef : startRef);
-  }, [stopped]);
-  useAnnouncement(live ? CAMERA_ON : null);
+    const toggle = toggled.current;
+    toggled.current = null;
+    if (toggle === "stop") return focusOn(startRef, () => announceQueued(CAMERA_OFF));
+    if (toggle === "start") return focusOn(stopRef, () => announceQueued(CAMERA_ON));
+    if (live) AccessibilityInfo.announceForAccessibility(CAMERA_ON);
+  }, [live, stopped]);
 
   function stop() {
+    toggled.current = "stop";
     setTorch(false);
     setStopped(true);
-    focusNext.current = "start";
-    announceQueued(CAMERA_OFF);
   }
 
   function start() {
+    toggled.current = "start";
     setStopped(false);
-    focusNext.current = "stop";
+  }
+
+  function measured(control: "torch" | "stop") {
+    return (event: LayoutChangeEvent) => {
+      const size = sizeOf(event);
+      setControlSizes((sizes) => (sameSize(sizes[control], size) ? sizes : { ...sizes, [control]: size }));
+    };
   }
 
   let body: ReactNode;
@@ -148,7 +212,7 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
   } else if (stopped) {
     body = <State title="Camera off" body="You can still type codes below." action={{ label: "Start camera", onPress: start }} actionRef={startRef} />;
   } else {
-    const reticle = slot ? reticleIn(slot) : null;
+    const reticle = slot ? reticleIn(slot, controlsBand) : null;
     body = (
       <>
         <CameraView
@@ -162,7 +226,7 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
           onBarcodeScanned={
             accepting
               ? (scanned: BarcodeScanningResult) => {
-                  if (decodeCounts(scanned.bounds, slot)) onDecoded(scanned.data);
+                  if (decodeCounts(scanned.bounds, slot, controlsBand)) onDecoded(scanned.data);
                 }
               : undefined
           }
@@ -176,13 +240,17 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
             style={[styles.reticle, { left: reticle.x, top: reticle.y, width: reticle.width, height: reticle.height, borderColor: palette.foreground }]}
           />
         ) : null}
-        {/* Under a result the controls are covered: VoiceOver mustn't find them there. */}
+        {/* Under a result the controls are covered: VoiceOver mustn't find them there. When they don't fit over the
+            camera in one row, they're a row of their own along the bottom, and the slot grows by its height. */}
         <View
-          style={styles.controls}
+          testID="camera-controls"
+          style={[styles.controls, below ? [styles.controlsBelow, { backgroundColor: palette.surface }] : styles.controlsOver]}
+          onLayout={below ? (event) => setBand(event.nativeEvent.layout.height) : undefined}
           accessibilityElementsHidden={Boolean(overlay)}
           importantForAccessibility={overlay ? "no-hide-descendants" : "auto"}
         >
           <Pressable
+            onLayout={measured("torch")}
             accessibilityRole="switch"
             accessibilityLabel="Torch"
             accessibilityHint="For paper tickets. Turn it off for phone screens: it glares."
@@ -194,15 +262,18 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
               pressed && styles.pressed,
             ]}
           >
-            {torch ? <DoorIcon name="check" size={20} color={palette.accentForeground} /> : null}
+            {/* The check's room is kept while it's off, so turning the torch on doesn't move Stop camera. */}
+            {torch ? <DoorIcon name="check" size={20} color={palette.accentForeground} /> : <View testID="torch-icon-room" style={styles.iconRoom} />}
             <AppText variant="button" style={{ color: torch ? palette.accentForeground : palette.foreground }}>
               Torch
             </AppText>
           </Pressable>
           <Pressable
             ref={stopRef}
+            onLayout={measured("stop")}
             accessibilityRole="button"
             accessibilityLabel="Stop camera"
+            accessibilityHint="Turns off the camera and torch"
             onPress={stop}
             style={({ pressed }) => [styles.control, { backgroundColor: palette.background, borderColor: palette.foreground }, pressed && styles.pressed]}
           >
@@ -274,17 +345,11 @@ const styles = StyleSheet.create({
   stateTitle: { flexDirection: "row", alignItems: "center", columnGap: space(1) },
   flexText: { flexShrink: 1 },
   reticle: { position: "absolute", borderWidth: 3, borderRadius: radius.control },
-  // Right-aligned, wrapping onto a second row at large text sizes rather than off the slot's left edge.
-  controls: {
-    position: "absolute",
-    left: space(1),
-    right: space(1),
-    bottom: space(1),
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    gap: space(1),
-  },
+  // Right-aligned, and wrapping rather than running off the slot's left edge (then they're below the camera).
+  controls: { position: "absolute", flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: CONTROLS_GAP },
+  controlsOver: { left: CONTROLS_INSET, right: CONTROLS_INSET, bottom: CONTROLS_INSET },
+  controlsBelow: { left: 0, right: 0, bottom: 0, padding: CONTROLS_INSET },
+  iconRoom: { width: 20, height: 20 },
   control: {
     minHeight: TARGET_MIN,
     minWidth: TARGET_MIN,
