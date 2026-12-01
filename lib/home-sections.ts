@@ -191,6 +191,19 @@ export function preferState<T>(items: T[], state: StateCode | null | undefined, 
 
 const itself = (event: SheltuhEvent) => event;
 
+/** How many of Popular right now's first places go to events ticketed through Sheltüh (not on another site). */
+export const SHELTUH_TICKETED_FIRST = 2;
+
+/**
+ * The trending list with its best events ticketed through Sheltüh moved to the front: the first
+ * SHELTUH_TICKETED_FIRST of them (in the list's order, so the visitor's state still comes first among them),
+ * then everything else in its order. Fewer Sheltüh-ticketed events: as many as there are.
+ */
+export function sheltuhTicketedFirst(items: TrendingItem[]): TrendingItem[] {
+  const ours = items.filter(({ event }) => event.ticketingMode !== "external").slice(0, SHELTUH_TICKETED_FIRST);
+  return [...ours, ...items.filter((item) => !ours.includes(item))];
+}
+
 /** An event's state: an event without one is Victorian (as everywhere on the home). */
 const eventState = (event: SheltuhEvent): StateCode => event.state ?? "VIC";
 
@@ -277,13 +290,16 @@ export function selectHomeSections(
   const unclaimed = (event: SheltuhEvent) => !claimed.has(event.id);
   const claim = (list: SheltuhEvent[]) => list.forEach((event) => claimed.add(event.id));
 
-  // 1. The carousel: Popular right now (trending, in the server's order, three or more), otherwise
-  // Coming up (the soonest: not yet started, then any still running), with even one.
-  const trendingUpcoming = preferState(
-    trending.filter(({ event }) => isUpcomingEvent(event, now)),
-    preferredState,
-    (item) => item.event,
-  ).filter((item, index, list) => list.findIndex((other) => other.event.id === item.event.id) === index);
+  // 1. The carousel: Popular right now (trending, in the server's order, three or more, the first two places going to
+  // events ticketed through Sheltüh), otherwise Coming up (the soonest: not yet started, then any still running), with
+  // even one.
+  const trendingUpcoming = sheltuhTicketedFirst(
+    preferState(
+      trending.filter(({ event }) => isUpcomingEvent(event, now)),
+      preferredState,
+      (item) => item.event,
+    ).filter((item, index, list) => list.findIndex((other) => other.event.id === item.event.id) === index),
+  );
   const running = upcoming.filter((event) => startMs(event) <= nowMs);
   const soonest = preferState([...notStarted, ...running], preferredState, itself).slice(0, FEATURED_MAX);
   const popular: PopularSection | null =

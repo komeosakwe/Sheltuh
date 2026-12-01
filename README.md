@@ -1,45 +1,50 @@
 # Sheltüh
 
-A Melbourne-first curated creative events discovery and ticketing
-marketplace.
+A curated creative-events discovery and ticketing marketplace for
+Australia, starting in Melbourne. Live at [sheltuh.com.au](https://sheltuh.com.au).
 
 - **Stack:**
   - Next.js 16 (App Router) + TypeScript + Tailwind CSS v4, hosted on
     Vercel.
   - Supabase: Postgres for data, Auth for accounts.
   - Stripe Connect Express for payments and organiser payouts.
-  - Leaflet with Esri tiles for the map.
-- **Status:** feature-complete for the MVP flows below and tested against
-  real Postgres, but **not deployed yet**. See
-  [`docs/supabase-setup.md`](docs/supabase-setup.md) for the go-live steps.
+  - Leaflet maps (Mapbox tiles, Esri fallback); Google Places for venue
+    search (server-side).
 - **More:**
   - [`docs/architecture.md`](docs/architecture.md): data model, API and
     payment flow.
   - [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md): product rules,
     stack and working style.
+  - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and
+    [`docs/supabase-setup.md`](docs/supabase-setup.md): deploying and
+    go-live steps.
 
 ## What's built
 
-**Public, no account needed:**
-- `/`: curated event feed with category, date and free/paid filters.
-- `/map`: Scene Map.
-- `/events/[slug]`: event details and guest checkout. Free tickets are
-  issued instantly; paid tickets are paid for on `/checkout/pay`, in
-  Stripe's embedded checkout form.
-- `/checkout/success`: order confirmation with ticket codes, also emailed
-  to the buyer. An oversold order is refunded automatically.
+**Attendees, no account needed:**
+- `/`: curated event feed; `/search`, `/map` (Scene Map) and `/swipe`.
+- `/events/[slug]`: event details, Save and Share, Add to calendar,
+  directions, Who's Going, and checkout. Free tickets are issued instantly;
+  paid tickets are paid for in Stripe's embedded checkout.
+- Tickets by email with a QR code, Apple Wallet and Google Wallet passes,
+  and ticket transfers.
 
-**Accounts:** `/signup`, `/verify`, `/login`, `/forgot-password`.
+**Accounts:** sign up, verify by code, sign in (email and password; Google
+and Apple when configured), `/tickets` (My tickets), `/saved`, `/profile`,
+`/messages` (member messaging, blocking and reporting), `/following`.
 
-**Organisers** (need an admin-approved application):
-- `/organisers/apply`: apply, see your status, and edit and resubmit if
-  rejected.
-- `/dashboard`: event drafts, an optional event photo, ticket types with
-  a live fee preview, and submitting for review.
-- `/dashboard/payouts`: Stripe Connect onboarding.
+**Organisers** (each one approved by a person):
+- `/organisers/apply`: apply, see your status, edit and resubmit.
+- `/dashboard`: Overview, Events (editor with venue search and pins,
+  ticket types with a live fee preview, seat maps, self-publish), Orders,
+  Analytics with tracking links, QR codes and printable signs, door
+  check-in, Payouts (Stripe Connect) and Profile.
 
-**Admins:** `/admin/organisers` and `/admin/events` are review queues
-(approve, reject with a reason, unpublish).
+**Admins:** `/admin`: organiser and event review queues, events, orders,
+payouts, reports, invites, trending and email tools.
+
+**Also:** an installable web app (PWA). A native iOS and Android app (Expo)
+is being planned.
 
 ## Run it locally
 
@@ -88,8 +93,7 @@ scripts/             admin promotion, dev seed data
 tests/, e2e/         vitest (incl. tests/server API tests), Playwright
 ```
 
-## Not built yet
+## Archived work
 
-- QR check-in.
-- Venue coordinates.
-- "Who's Going".
+Old unmerged experiments are kept for reference only. One-off notes from
+past merges live in [`docs/archive/`](docs/archive/).
