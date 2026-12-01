@@ -34,7 +34,9 @@ Sign in with an approved organiser's account (or an admin's, for Sheltüh-run ev
 
 EAS Build, with three profiles in `eas.json`:
 
-- `development`: a development build (`expo-dev-client`) for internal install; `npx expo start` then serves it.
+- `development`: a development build (`expo-dev-client`) for internal install; serve it with
+  `APP_PROFILE=development npx expo start` (with the profile unset, the config is the store app's, whose id and
+  scheme the installed dev build doesn't have).
   It's a separate app, "Sheltüh Dev" (`au.com.sheltuh.app.dev`, its own keychain, session and Offline door), because
   it runs whatever project a link opens in it. **Never sign it in with a real organiser's or an admin's account,
   and never use it at a door**: point its environment at a test Supabase project.
