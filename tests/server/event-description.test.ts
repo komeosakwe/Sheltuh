@@ -173,6 +173,27 @@ describe("event descriptions on edit (PATCH /events/{id})", () => {
     expect((await edit(other.eventId, legacy)).status).toBe(400);
   });
 
+  it("keeps a legacy description with CRLF line breaks sent back as a textarea gives it (LF)", async () => {
+    const draft = await draftEvent(api, organiser);
+    const legacy = "Line one\u200B\r\nLine two";
+    await storeLegacyDescription(draft.eventId, legacy);
+    const res = await api.call(updateEventDraft, {
+      token: organiser.token,
+      params: { eventId: draft.eventId },
+      method: "PATCH",
+      body: eventInput({ title: "Renamed", description: "Line one\u200B\nLine two" }),
+    });
+    expect(res.status).toBe(200);
+    expect(await storedDescription(draft.eventId)).toBe(legacy);
+  });
+
+  it("checks a non-string description in full even when one is stored", async () => {
+    const draft = await draftEvent(api, organiser);
+    const res = await edit(draft.eventId, 42);
+    expect(res.status).toBe(400);
+    expect(Object.keys(res.body.fieldErrors)).toEqual(["description"]);
+  });
+
   it("is read back unchanged from GET /events/{id} after a cleaned save", async () => {
     const draft = await draftEvent(api, organiser);
     await edit(draft.eventId, "Café");

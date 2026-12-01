@@ -416,12 +416,18 @@ export const MAX_EVENT_DESCRIPTION_LENGTH = 4000;
  * **bold**, which are plain ASCII.
  *
  * `stored` is the description already saved, on edit: sent back unchanged
- * (after trimming, as it was trimmed when saved) it's kept exactly as it is,
+ * (after trimming, as it was trimmed when saved, and with its line breaks
+ * as a textarea gives them, CRLF read as LF) it's kept exactly as it is,
  * even if it predates these rules, so an event saved before them can still
  * have its other fields edited. Any change to it is checked in full.
  */
+/** Whether `a` and `b` are the same text once CRLF and CR line breaks are read as LF (a textarea's value is always LF). */
+function sameLines(a: string, b: string): boolean {
+  return a === b || a.replace(/\r\n?/g, "\n") === b.replace(/\r\n?/g, "\n");
+}
+
 export function parseDescription(value: unknown, errors: Record<string, string>, stored?: string): string {
-  if (stored !== undefined && typeof value === "string" && value.trim() === stored) return stored;
+  if (stored !== undefined && typeof value === "string" && sameLines(value.trim(), stored)) return stored;
   return parseMessageText(value, "description", errors, {
     allowLinks: true,
     label: "Descriptions",

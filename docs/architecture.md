@@ -1291,7 +1291,7 @@ moderation.
   included), every invisible format character (`\p{Cf}`: zero-width spaces,
   bidi overrides, isolates and marks, soft hyphens, BOM, ...), except the
   zero-width (non-)joiners that emoji and several scripts need and emoji flag
-  tag sequences, and the line and paragraph separators (U+2028/U+2029):
+  tag sequences; and the line and paragraph separators (U+2028/U+2029):
   "Descriptions can't contain control, invisible or text-direction
   characters." Also refused: nothing visible ("This can't be blank."), accents
   or other marks stacked on one character, and more than 4000 characters.
@@ -1307,11 +1307,16 @@ moderation.
   `__underline__`) are plain ASCII and pass through unchanged.
 - **Descriptions saved before these rules** are left as they are (no
   migration). On an edit, a description sent back unchanged (equal to the
-  stored one once trimmed, as the editor sends it) is kept as stored, even if
+  stored one once trimmed and with CRLF read as LF, as the editor's textarea
+  sends it) is kept as stored, even if
   it wouldn't pass today, so the event's other fields stay editable; any
   change to it is checked in full (`ParseEventOptions.storedDescription`,
   `storedOptionsOf`). The database doesn't enforce the rules (only the length
-  check), so SQL writes bypass them.
+  check), so SQL writes bypass them. Accepted race: the organiser's edit has
+  no `expectedUpdatedAt`, so if an admin cleans a legacy description between
+  the organiser's read and write, the organiser's save of the old text puts
+  it back (last write wins, as for every other field there; the admin's edit
+  is safe, a stale one is a 409).
 - **Editor**: `components/dashboard/EventEditor.tsx` shows
   `fieldErrors.description` under the description, marks it invalid and
   focuses it on its step (`tests/EventEditorDescription.test.tsx`).
@@ -1329,9 +1334,11 @@ where description ~ '[\x01-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u00AD\u0600-\u0605\u06
 order by updated_at desc;
 ```
 
-(Tag characters U+E0000–U+E007F outside flag emoji, and the rare `\p{Cf}`
-characters not listed, aren't caught by it; a row it lists can be fixed by its
-organiser or an admin by retyping the description.)
+(It doesn't catch tag characters U+E0000–U+E007F outside flag emoji, the rare
+`\p{Cf}` characters not listed (U+0890, U+0891, U+08E2 and some astral ones),
+or stacked combining marks. A row it lists can be fixed by retyping the
+description: by its organiser while the event is a draft or rejected, by an
+admin at any status.)
 
 ## Support Sheltüh
 
