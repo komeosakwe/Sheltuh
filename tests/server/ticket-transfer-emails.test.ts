@@ -29,9 +29,9 @@ import {
 // The ticket transfer emails (lib/server/ticket-transfer-email.ts) and their delivery
 // (lib/server/email-outbox.ts, deliverTicketTransferEmail), end to end through the API and the outbox.
 
-// A ticket code standing on its own: not part of a longer base64url run, so a random offer token in a link
-// (lib/server/transfer-token.ts) that happens to hold "ABCD-EFGH" isn't mistaken for one.
-const CODE = /(?<![A-Za-z0-9_-])[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}(?![A-Za-z0-9_-])/;
+// A ticket code. The offer's random token (lib/server/transfer-token.ts) can hold "ABCD-EFGH" by chance, so
+// it's taken out of a body before looking for one.
+const CODE = /[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/;
 const GMAIL_CLIP_BYTES = 102 * 1024;
 
 let api: TestApi;
@@ -110,7 +110,7 @@ describe("the offer (to the address typed)", () => {
     }
     // No code of any kind, no QR attachment, nothing about the order or the buyer.
     for (const body of [message.html, message.text]) {
-      expect(body).not.toMatch(CODE);
+      expect(body.replaceAll(token, "")).not.toMatch(CODE);
       expect(body).not.toContain(order.orderId);
       expect(body).not.toContain(orderReference(order.orderId).slice(1));
       expect(body).not.toContain(BUYER);
