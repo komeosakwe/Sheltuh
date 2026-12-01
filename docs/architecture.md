@@ -4427,7 +4427,7 @@ server):
   literal); `__x__` underline (exactly two underscores; one or three or more
   are literal). Nothing else: `~`, `#`, links, lists and backslash escapes
   are all text.
-- Per line: a span never crosses a line break.
+- Per line: a span never crosses a line break (`\n`, a lone `\r` or `\r\n`).
 - An opening marker is followed by a non-space and not preceded by a letter,
   digit or combining mark; a closing one mirrors that. So nothing formats
   inside a word (`M*A*S*H`, `2*3*4`, `snake__case`, `5* hotel`, `* bullet`

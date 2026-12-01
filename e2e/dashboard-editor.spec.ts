@@ -953,6 +953,9 @@ for (const vp of [
         }
         return null;
       });
+      // A non-Apple platform wherever the suite runs (macOS too): the hint says Ctrl, and Ctrl+I formats
+      // (useApplePlatform reads navigator.platform, and only falls back to the user agent when it's empty).
+      await page.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "Linux x86_64" }));
       await page.goto(`/dashboard/${draft.eventId}`);
       const description = page.getByLabel("Description", { exact: true });
       await expect(description).toHaveValue("Four bands, one room.", { timeout: 30_000 });
@@ -977,11 +980,11 @@ for (const vp of [
       await expect(description).toBeFocused();
       expect(await description.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe("bands");
 
-      // Ctrl+I on "room", and Ctrl+Z (the browser's own undo) takes it back: it was inserted like typing.
+      // Ctrl+I on "room", and the browser's own undo (Ctrl+Z, ⌘Z on macOS) takes it back: it was inserted like typing.
       await description.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.indexOf("room"), el.value.indexOf("room") + 4));
       await page.keyboard.press("Control+i");
       await expect(description).toHaveValue("Four **bands**, one *room*.");
-      await page.keyboard.press("Control+z");
+      await page.keyboard.press("ControlOrMeta+z");
       await expect(description).toHaveValue("Four **bands**, one room.");
       await page.keyboard.press("Control+i");
       await expect(description).toHaveValue("Four **bands**, one *room*.");

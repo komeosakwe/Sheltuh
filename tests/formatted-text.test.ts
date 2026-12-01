@@ -75,8 +75,12 @@ describe("formatRuns: the syntax", () => {
     expect(shape("***x** y*")).toEqual(["***x** y*"]);
   });
 
-  it("never carries a span across a line break (CRLF too)", () => {
+  it("never carries a span across a line break (CRLF and a lone CR too)", () => {
     expect(shape("**a\nb**")).toEqual(["**a\nb**"]);
+    expect(shape("**first\rsecond**")).toEqual(["**first\rsecond**"]);
+    expect(plainText("**first\rsecond**")).toBe("**first\rsecond**");
+    expect(shape("**a\r\nb**")).toEqual(["**a\r\nb**"]);
+    expect(shape("**a**\r*b*\r\n__c__")).toEqual(["b:a", "\r", "i:b", "\r\n", "u:c"]);
     expect(shape("**a**\r\n*b*")).toEqual(["b:a", "\r\n", "i:b"]);
     expect(shape("*a*\n\n__b__")).toEqual(["i:a", "\n\n", "u:b"]);
   });
@@ -89,6 +93,19 @@ describe("formatRuns: the syntax", () => {
     expect(shape("Ça *déjà* vu")).toEqual(["Ça ", "i:déjà", " vu"]);
     // A combining accent is part of the word before it.
     expect(shape("é*x*")).toEqual(["é*x*"]);
+  });
+
+  it("reads a letter outside the BMP (a surrogate pair) as a letter: no formatting inside such a word", () => {
+    expect(shape("𐐀*yes*𐐁")).toEqual(["𐐀*yes*𐐁"]);
+    expect(shape("𐐀**yes**")).toEqual(["𐐀**yes**"]);
+    expect(shape("a *𐐀𐐁* b")).toEqual(["a ", "i:𐐀𐐁", " b"]);
+    expect(shape("(**𝒳**)")).toEqual(["(", "b:𝒳", ")"]);
+    // A lone surrogate isn't a letter.
+    expect(shape("\ud801*x*")).toEqual(["\ud801", "i:x"]);
+  });
+
+  it("keeps a space between formatted words formatted with its span (a whitespace-only run is fine)", () => {
+    expect(shape("**a *b* __c__ d**")).toEqual(["b:a ", "bi:b", "b: ", "bu:c", "b: d"]);
   });
 
   it("keeps markup-looking text as text: nothing is HTML", () => {
@@ -137,7 +154,7 @@ function random(seed: number) {
   };
 }
 
-const PIECES = ["*", "**", "***", "_", "__", "a", "b", "é", " ", "\n", "\r\n", ".", "(", ")", "🎉", "5", "<", ">", "&", "\t"];
+const PIECES = ["*", "**", "***", "_", "__", "a", "b", "é", " ", "\n", "\r\n", "\r", ".", "(", ")", "🎉", "𐐀", "5", "'", "<", ">", "&", "\t"];
 
 describe("formatRuns: properties", () => {
   it("never throws; the runs read as plainText; text that isn't blank stays not blank; markers never cross a line", () => {
@@ -151,9 +168,7 @@ describe("formatRuns: properties", () => {
       if (text.trim()) expect(plainText(text).trim(), JSON.stringify(text)).not.toBe("");
       // Every line break survives, unformatted.
       expect(plainText(text).split("\n").length).toBe(text.split("\n").length);
-      for (const run of runs) if (run.text.includes("\n")) expect(run.bold || run.italic || run.underline).toBe(false);
-      // Formatted runs always have something visible.
-      for (const run of runs) if (run.bold || run.italic || run.underline) expect(run.text.trim()).not.toBe("");
+      for (const run of runs) if (/[\r\n]/.test(run.text)) expect(run.bold || run.italic || run.underline).toBe(false);
     }
   });
 
@@ -191,6 +206,68 @@ function toggle(marked: string, kind: FormatKind): string {
   return `${next.slice(0, edit.selectionStart)}[${next.slice(edit.selectionStart, edit.selectionEnd)}]${next.slice(edit.selectionEnd)}`;
 }
 
+
+const LETTER = /^[\p{L}\p{N}\p{M}]$/u;
+
+/**
+ * The toggle's selection rule, written out separately for the random test:
+ * per line (\n, \r or \r\n), the visible characters in the selection,
+ * trimmed of spaces and widened to whole words (letters, digits and marks as
+ * whole code points, and an apostrophe between two of them); for a caret, the
+ * word it's on or touching. Indices into visibleChars(text).
+ */
+function expectedSelection(text: string, a: number, b: number): Set<number> {
+  const chars = visibleChars(text);
+  const from = Math.min(a, b);
+  const to = Math.max(a, b);
+  const selected = new Set<number>();
+  const lineBreaks = /\r\n|\r|\n/g;
+  const lines: { offset: number; length: number }[] = [];
+  let start = 0;
+  for (let m = lineBreaks.exec(text); m; m = lineBreaks.exec(text)) {
+    lines.push({ offset: start, length: m.index - start });
+    start = m.index + m[0].length;
+  }
+  lines.push({ offset: start, length: text.length - start });
+  for (const { offset, length } of lines) {
+    const own = chars.flatMap((c, i) => (c.at >= offset && c.at < offset + length ? [i] : []));
+    const unit = (k: number) => (k >= 0 && k < own.length ? chars[own[k]].ch : undefined);
+    const codePoint = (k: number) => {
+      const c = unit(k);
+      if (c === undefined) return "";
+      const code = c.charCodeAt(0);
+      if (code >= 0xd800 && code <= 0xdbff) return c + (unit(k + 1) ?? "");
+      if (code >= 0xdc00 && code <= 0xdfff) return (unit(k - 1) ?? "") + c;
+      return c;
+    };
+    const isLetter = (k: number) => LETTER.test(codePoint(k));
+    const word = (k: number) => isLetter(k) || ((unit(k) === "'" || unit(k) === "’") && isLetter(k - 1) && isLetter(k + 1));
+    let first: number;
+    let last: number;
+    if (from === to) {
+      if (from < offset || from > offset + length) continue;
+      const p = own.filter((i) => chars[i].at < from).length;
+      const at = word(p) ? p : word(p - 1) ? p - 1 : -1;
+      if (at < 0) continue;
+      first = at;
+      last = at;
+      while (word(first - 1)) first--;
+      while (word(last + 1)) last++;
+    } else {
+      const inside = own.flatMap((i, k) => (chars[i].at >= from && chars[i].at < to ? [k] : []));
+      if (inside.length === 0) continue;
+      first = inside[0];
+      last = inside[inside.length - 1];
+      while (first <= last && /\s/.test(unit(first) ?? "")) first++;
+      while (last >= first && /\s/.test(unit(last) ?? "")) last--;
+      if (first > last) continue;
+      while (word(first) && word(first - 1)) first--;
+      while (word(last) && word(last + 1)) last++;
+    }
+    for (let k = first; k <= last; k++) selected.add(own[k]);
+  }
+  return selected;
+}
 
 describe("toggleFormat", () => {
   it.each<[string, FormatKind, string]>([
@@ -243,6 +320,9 @@ describe("toggleFormat", () => {
     ["a wo|rd b", "bold", "a **[word]** b"],
     ["a word| b", "italic", "a *[word]* b"],
     ["a |word b", "underline", "a __[word]__ b"],
+    ["a𐐀|b c", "bold", "**[a𐐀b]** c"],
+    ["x a[𐐀]b", "italic", "x *[a𐐀b]*"],
+    ["🎉|wow🎉", "bold", "🎉**[wow]**🎉"],
     ["a **word**| b", "bold", "a [word] b"],
     ["a | b", "bold", "no-word"],
     ["Doors.|", "bold", "no-word"],
@@ -257,6 +337,7 @@ describe("toggleFormat", () => {
     ["**[one**\n\n**two]**", "bold", "[one\n\ntwo]"],
     ["[**one**\ntwo]", "bold", "**[one**\n**two]**"],
     ["[one\r\ntwo]", "italic", "*[one*\r\n*two]*"],
+    ["[one\rtwo]", "bold", "**[one**\r**two]**"],
   ])("%j + %s → %j", (before, kind, after) => {
     expect(toggle(before, kind)).toBe(after);
   });
@@ -275,7 +356,7 @@ describe("toggleFormat", () => {
     }
   });
 
-  it("random text and selections: the words never change, and the kind is on (or off) exactly where selected", () => {
+  it("random text and selections: the words never change, and the kind is on (or off) exactly where expected", () => {
     const next = random(7);
     const kinds = ["bold", "italic", "underline"] as const;
     let done = 0;
@@ -284,26 +365,39 @@ describe("toggleFormat", () => {
       const length = Math.floor(next() * 24);
       for (let i = 0; i < length; i++) text += PIECES[Math.floor(next() * PIECES.length)];
       const a = Math.floor(next() * (text.length + 1));
-      const b = Math.floor(next() * (text.length + 1));
+      // A caret a quarter of the time.
+      const b = next() < 0.25 ? a : Math.floor(next() * (text.length + 1));
       const kind = kinds[n % 3];
+      const was = visibleChars(text);
+      // Worked out from the input alone, before toggling: which characters, and on or off.
+      const expected = expectedSelection(text, a, b);
+      const expectedOn = [...expected].some((i) => !/\s/.test(was[i].ch) && !was[i][kind]);
+
       const result = toggleFormat(text, a, b, kind);
+      const context = JSON.stringify({ text, a, b, kind });
+      if (expected.size === 0) {
+        expect(result.status, context).toBe("no-word");
+        continue;
+      }
+      expect(result.status, context).not.toBe("no-word");
       if (result.status !== "done") continue;
       done++;
-      const { edit, on } = result;
+      const { edit } = result;
       const after = applyTextEdit(text, edit);
-      const context = JSON.stringify({ text, a, b, kind, after });
-      expect(plainText(after), context).toBe(plainText(text));
-      expect(edit.selectionStart, context).toBeLessThanOrEqual(edit.selectionEnd);
+      const where = `${context} → ${JSON.stringify(after)}`;
+      expect(result.on, where).toBe(expectedOn);
+      expect(plainText(after), where).toBe(plainText(text));
 
       // Visible characters before and after, index for index (the plain text is the same).
-      const was = visibleChars(text);
       const now = visibleChars(after);
+      const nonSpace = (indices: Iterable<number>) => [...indices].filter((i) => !/\s/.test(now[i].ch)).sort((x, y) => x - y);
+      const selectedAfter = now.flatMap((c, i) => (c.at >= edit.selectionStart && c.at < edit.selectionEnd ? [i] : []));
+      expect(nonSpace(selectedAfter), where).toEqual(nonSpace(expected));
       for (let i = 0; i < now.length; i++) {
         if (/\s/.test(now[i].ch)) continue;
-        if (now[i].at >= edit.selectionStart && now[i].at < edit.selectionEnd) expect(now[i][kind], `${context} at ${i}`).toBe(on);
-        else expect(now[i][kind], `${context} at ${i}`).toBe(was[i][kind]);
+        expect(now[i][kind], `${where} at ${i}`).toBe(expected.has(i) ? expectedOn : was[i][kind]);
         for (const other of kinds) {
-          if (other !== kind) expect(now[i][other], `${context} ${other} at ${i}`).toBe(was[i][other]);
+          if (other !== kind) expect(now[i][other], `${where} ${other} at ${i}`).toBe(was[i][other]);
         }
       }
     }

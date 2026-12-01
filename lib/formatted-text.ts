@@ -5,7 +5,7 @@
  * browser and on the server: it never builds HTML, only runs of plain text
  * that components/ui/FormattedText.tsx renders as React text nodes.
  *
- * The syntax, per line (a span never crosses a line break):
+ * The syntax, per line (a span never crosses a line break: `\n`, `\r` or `\r\n`):
  * - `*x*` italic, `**x**` bold, `***x***` both; four or more stars are literal.
  * - `__x__` underline (exactly two underscores); one, or three or more, are literal.
  * - An opening marker is followed by a non-space and isn't preceded by a
@@ -26,12 +26,57 @@ export interface TextRun {
   underline: boolean;
 }
 
-/** Letters, digits and combining marks. One UTF-16 unit at a time, so either half of a surrogate pair (an emoji) is not one. */
-const WORD = /[\p{L}\p{N}\p{M}]/u;
+/** Letters, digits and combining marks, tested on whole code points. */
+const WORD = /^[\p{L}\p{N}\p{M}]$/u;
 const SPACE = /\s/u;
 
-function isWord(ch: string | undefined): boolean {
-  return ch !== undefined && WORD.test(ch);
+function isHighSurrogate(unit: string | undefined): boolean {
+  return unit !== undefined && unit.length === 1 && unit.charCodeAt(0) >= 0xd800 && unit.charCodeAt(0) <= 0xdbff;
+}
+
+function isLowSurrogate(unit: string | undefined): boolean {
+  return unit !== undefined && unit.length === 1 && unit.charCodeAt(0) >= 0xdc00 && unit.charCodeAt(0) <= 0xdfff;
+}
+
+/**
+ * Whether the UTF-16 unit at `i` (read through `unitAt`, a string or an array
+ * of units) belongs to a letter, digit or mark. Either half of a surrogate pair
+ * answers for the whole code point, so 𐐀 is a letter and 🎉 isn't; a lone
+ * surrogate isn't one. Offsets stay in UTF-16 units, as the textarea counts.
+ */
+function isWordAt(unitAt: (i: number) => string | undefined, i: number): boolean {
+  const unit = unitAt(i);
+  if (unit === undefined) return false;
+  if (isHighSurrogate(unit)) {
+    const low = unitAt(i + 1);
+    return isLowSurrogate(low) && WORD.test(unit + low);
+  }
+  if (isLowSurrogate(unit)) {
+    const high = unitAt(i - 1);
+    return isHighSurrogate(high) && WORD.test(`${high}${unit}`);
+  }
+  return WORD.test(unit);
+}
+
+/** A line and what ended it: `\n`, a lone `\r` and `\r\n` (one separator) all end a line; the last line's is "". */
+interface SplitLine {
+  text: string;
+  /** Where the line starts in the text, in UTF-16 units. */
+  offset: number;
+  separator: string;
+}
+
+/** The text's lines (a span never crosses one), with their separators kept as they were. */
+function splitLines(text: string): SplitLine[] {
+  const lines: SplitLine[] = [];
+  const separators = /\r\n|\r|\n/g;
+  let start = 0;
+  for (let match = separators.exec(text); match; match = separators.exec(text)) {
+    lines.push({ text: text.slice(start, match.index), offset: start, separator: match[0] });
+    start = match.index + match[0].length;
+  }
+  lines.push({ text: text.slice(start), offset: start, separator: "" });
+  return lines;
 }
 
 function isSpace(ch: string | undefined): boolean {
@@ -73,12 +118,13 @@ function delimitersOf(line: string): Delimiter[] {
     if (kind !== null) {
       const prev = i > 0 ? line[i - 1] : undefined;
       const next = j < line.length ? line[j] : undefined;
+      const unitAt = (k: number): string | undefined => (k >= 0 && k < line.length ? line[k] : undefined);
       found.push({
         start: i,
         length,
         kind,
-        canOpen: next !== undefined && !isSpace(next) && !isWord(prev),
-        canClose: prev !== undefined && !isSpace(prev) && !isWord(next),
+        canOpen: next !== undefined && !isSpace(next) && !isWordAt(unitAt, i - 1),
+        canClose: prev !== undefined && !isSpace(prev) && !isWordAt(unitAt, j),
         role: 0,
       });
     }
@@ -154,11 +200,10 @@ export function formatRuns(text: string): TextRun[] {
     if (last && last.bold === bold && last.italic === italic && last.underline === underline) last.text += part;
     else runs.push({ text: part, bold, italic, underline });
   };
-  const lines = text.split("\n");
-  lines.forEach((line, i) => {
-    if (i > 0) push("\n", false, false, false);
-    runsOfLine(line, push);
-  });
+  for (const line of splitLines(text)) {
+    runsOfLine(line.text, push);
+    push(line.separator, false, false, false);
+  }
   return runs;
 }
 
@@ -249,24 +294,25 @@ export interface VisibleChar {
 /** Every visible character of the text with its position and formatting: what a toggle is checked against. */
 export function visibleChars(text: string): VisibleChar[] {
   const out: VisibleChar[] = [];
-  let offset = 0;
-  text.split("\n").forEach((part, i) => {
-    if (i > 0) out.push({ ch: "\n", at: offset - 1, bold: false, italic: false, underline: false });
+  for (const { text: part, offset, separator } of splitLines(text)) {
     const line = visibleLine(part);
     line.chars.forEach((ch, k) => {
       const f = line.flags[k];
       out.push({ ch, at: offset + line.raw[k], bold: (f & BOLD) !== 0, italic: (f & ITALIC) !== 0, underline: (f & UNDERLINE) !== 0 });
     });
-    offset += part.length + 1;
-  });
+    for (let k = 0; k < separator.length; k++) {
+      out.push({ ch: separator[k], at: offset + part.length + k, bold: false, italic: false, underline: false });
+    }
+  }
   return out;
 }
 
 /** A letter, digit or mark, or an apostrophe between two of them ("don't"): what a selection is widened over. */
 function isWordChar(chars: string[], i: number): boolean {
   if (i < 0 || i >= chars.length) return false;
-  if (isWord(chars[i])) return true;
-  return (chars[i] === "'" || chars[i] === "’") && isWord(chars[i - 1]) && isWord(chars[i + 1]);
+  const unitAt = (k: number): string | undefined => (k >= 0 && k < chars.length ? chars[k] : undefined);
+  if (isWordAt(unitAt, i)) return true;
+  return (chars[i] === "'" || chars[i] === "’") && isWordAt(unitAt, i - 1) && isWordAt(unitAt, i + 1);
 }
 
 /** Underline can't start or end on a space: each underlined stretch loses the spaces at its edges. */
@@ -462,17 +508,14 @@ export function toggleFormat(value: string, selectionStart: number, selectionEnd
   const from = Math.max(0, Math.min(selectionStart, selectionEnd, value.length));
   const to = Math.min(value.length, Math.max(selectionStart, selectionEnd, from));
   const ranges: LineRange[] = [];
-  let offset = 0;
-  for (const text of value.split("\n")) {
+  for (const { text, offset } of splitLines(value)) {
+    if (offset > to) break;
     const lineEnd = offset + text.length;
     const touches = from === to ? from >= offset && from <= lineEnd : to > offset && from <= lineEnd;
-    if (touches) {
-      const visible = visibleLine(text);
-      const range = from === to ? caretWord(visible, offset, from) : selectedRange(visible, offset, from, to);
-      if (range) ranges.push({ offset, text, visible, ...range });
-    }
-    if (offset > to) break;
-    offset = lineEnd + 1;
+    if (!touches) continue;
+    const visible = visibleLine(text);
+    const range = from === to ? caretWord(visible, offset, from) : selectedRange(visible, offset, from, to);
+    if (range) ranges.push({ offset, text, visible, ...range });
   }
   if (ranges.length === 0) return { status: "no-word" };
 
