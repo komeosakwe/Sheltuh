@@ -1,5 +1,14 @@
-import type { ConfigContext } from "expo/config";
-import appConfig, { assertReleaseEnv, CAMERA_PERMISSION, PRIVACY_MANIFEST, PRODUCTION_API_ORIGIN } from "../app.config";
+import type { ConfigContext, ExpoConfig } from "expo/config";
+import appConfig, {
+  APP_ID,
+  assertReleaseEnv,
+  CAMERA_PERMISSION,
+  DEV_APP_ID,
+  PRIVACY_MANIFEST,
+  PRODUCTION_API_ORIGIN,
+  SECRET_PATTERNS,
+} from "../app.config";
+import SECRET_PATTERN_LIST from "../scripts/secret-patterns.json";
 
 const PUBLIC = {
   EXPO_PUBLIC_API_ORIGIN: PRODUCTION_API_ORIGIN,
@@ -11,9 +20,44 @@ const PUBLIC = {
 const jwt = (payload: object) =>
   ["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", Buffer.from(JSON.stringify(payload)).toString("base64url"), "c2lnbmF0dXJl"].join(".");
 
+/** Every key-like value is put together at run time, so none sits in this file as a literal. */
+const join = (...parts: string[]) => parts.join("");
+
+/** One value shaped like each shared pattern's key. */
+const SAMPLES: Record<string, string> = {
+  "Supabase secret key": join("sb_", "secret_", "Abc123"),
+  "Stripe secret key": join("sk_", "live_", "Abc123"),
+  "Stripe restricted key": join("rk_", "test_", "Abc123"),
+  "Stripe webhook secret": join("wh", "sec_", "Abc123"),
+  "Mapbox secret token": join("sk", ".eyJ1IjoiYSJ9", ".Abc123"),
+  "PEM block (a private key or certificate)": join("-----", "BEGIN PRIVATE KEY", "-----"),
+  "URL with a password": join("postgres", "://admin:", "hunter2@db.example:5432/app"),
+  "Google API key": join("AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw"),
+};
+
+const SET_NAMES = ["EAS_BUILD_PROFILE", "APP_PROFILE", "EXPO_PUBLIC_API_ORIGIN"] as const;
+
+/** The config with the build's profile set as EAS (or eas.json's APP_PROFILE) would set it, on the production API. */
+function configFor(profile: Partial<Record<"EAS_BUILD_PROFILE" | "APP_PROFILE", string>>): ExpoConfig {
+  const saved = SET_NAMES.map((name) => [name, process.env[name]] as const);
+  const env: Partial<Record<(typeof SET_NAMES)[number], string>> = { ...profile, EXPO_PUBLIC_API_ORIGIN: PRODUCTION_API_ORIGIN };
+  try {
+    for (const name of SET_NAMES) {
+      if (env[name] === undefined) delete process.env[name];
+      else process.env[name] = env[name];
+    }
+    return appConfig({ config: {} } as ConfigContext);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
 describe("app.config.ts", () => {
   it("is Sheltüh, au.com.sheltuh.app, portrait, phone only, no backups, and declares the camera but never the microphone", () => {
-    const config = appConfig({ config: {} } as ConfigContext);
+    const config = configFor({});
     expect(config).toMatchObject({
       name: "Sheltüh",
       slug: "sheltuh",
@@ -28,9 +72,12 @@ describe("app.config.ts", () => {
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.ACCESS_WIFI_STATE",
       ]),
     );
     expect(config.plugins).toContainEqual(["expo-router", { sitemap: false }]);
+    // No exp+sheltuh:// scheme from the development client.
+    expect(config.plugins).toContainEqual(["expo-dev-client", { addGeneratedScheme: false }]);
     expect(config.plugins).toContainEqual([
       "expo-camera",
       { cameraPermission: CAMERA_PERMISSION, microphonePermission: false, recordAudioAndroid: false },
@@ -38,8 +85,39 @@ describe("app.config.ts", () => {
     expect(CAMERA_PERMISSION).toBe("Sheltüh uses the camera to scan ticket QR codes at your event’s door.");
   });
 
+  it.each([
+    [{}],
+    [{ APP_PROFILE: "preview" }],
+    [{ APP_PROFILE: "production" }],
+    [{ EAS_BUILD_PROFILE: "production", APP_PROFILE: "production" }],
+  ])("keeps the store app's identity outside a development build (%j)", (profile) => {
+    const config = configFor(profile);
+    expect(APP_ID).toBe("au.com.sheltuh.app");
+    expect(config).toMatchObject({ name: "Sheltüh", scheme: APP_ID, ios: { bundleIdentifier: APP_ID }, android: { package: APP_ID } });
+  });
+
+  it.each([[{ APP_PROFILE: "development" }], [{ EAS_BUILD_PROFILE: "development" }], [{ EAS_BUILD_PROFILE: "development", APP_PROFILE: "development" }]])(
+    "gives a development build its own identity, so it never shares the store app's keychain, session or Offline door (%j)",
+    (profile) => {
+      const config = configFor(profile);
+      expect(DEV_APP_ID).toBe("au.com.sheltuh.app.dev");
+      expect(config).toMatchObject({
+        name: "Sheltüh Dev",
+        slug: "sheltuh",
+        scheme: DEV_APP_ID,
+        ios: { bundleIdentifier: DEV_APP_ID },
+        android: { package: DEV_APP_ID },
+      });
+    },
+  );
+
+  it("refuses a build that's both production and development", () => {
+    expect(() => assertReleaseEnv({ ...PUBLIC, EAS_BUILD_PROFILE: "development", APP_PROFILE: "production" })).toThrow(/disagree/);
+    expect(() => assertReleaseEnv({ ...PUBLIC, EAS_BUILD_PROFILE: "production", APP_PROFILE: "development" })).toThrow(/disagree/);
+  });
+
   it("has Apple's privacy manifest: no tracking, the required-reason APIs, and what it collects for the app only", () => {
-    const manifest = appConfig({ config: {} } as ConfigContext).ios?.privacyManifests;
+    const manifest = configFor({}).ios?.privacyManifests;
     expect(manifest).toBe(PRIVACY_MANIFEST);
     expect(manifest).toEqual({
       NSPrivacyTracking: false,
@@ -76,6 +154,40 @@ describe("app.config.ts", () => {
     expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production" })).not.toThrow();
     // Development and preview may point at a dev server (the app itself allows http only in a development build).
     expect(() => assertReleaseEnv({ ...PUBLIC, EAS_BUILD_PROFILE: "preview", EXPO_PUBLIC_API_ORIGIN: "http://192.168.1.20:3000" })).not.toThrow();
+    expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "development", EXPO_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321" })).not.toThrow();
+    expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production", EXPO_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321" })).toThrow(/https origin only/);
+  });
+
+  describe.each(["EXPO_PUBLIC_API_ORIGIN", "EXPO_PUBLIC_SUPABASE_URL"])("%s, in every profile", (name) => {
+    const profiles = [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }];
+
+    it.each([
+      ["missing", undefined],
+      ["not a URL", "not a url"],
+      ["with a user and password", join("postgres", "://user:", "pw@db.example:5432")],
+      ["with a user", "https://user@project.example"],
+      ["with a path", "https://project.example/rest/v1"],
+      ["with a query", "https://project.example/?key=abc"],
+      ["with a fragment", "https://project.example/#abc"],
+      ["another scheme", "ftp://project.example"],
+      ["http to a public host", "http://project.example"],
+    ])("must be a bare origin, not %s", (_case, value) => {
+      for (const profile of profiles) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, [name]: value })).toThrow(new RegExp(name));
+      }
+    });
+
+    it("may be https with a port, or (outside production) http to this computer or the local network", () => {
+      // (Production's API origin is checked again, as exactly https://sheltuh.com.au.)
+      for (const profile of profiles.filter((profile) => !Object.values(profile).includes("production"))) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, [name]: "https://project.example:8443" })).not.toThrow();
+      }
+      for (const lan of ["http://localhost:3000", "http://127.0.0.1:54321", "http://10.0.0.5", "http://192.168.1.20:3000", "http://172.16.0.1"]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "development", [name]: lan })).not.toThrow();
+        expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "preview", [name]: lan })).not.toThrow();
+        expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production", [name]: lan })).toThrow(new RegExp(name));
+      }
+    });
   });
 
   it("needs the publishable key in every profile, and never a JWT", () => {
@@ -107,5 +219,54 @@ describe("app.config.ts", () => {
 
   it("doesn't take a dotted host or version for a JWT", () => {
     expect(() => assertReleaseEnv({ ...PUBLIC, EXPO_PUBLIC_HOST: "sheltuh.com.au", EXPO_PUBLIC_VERSION: "1.2.3" })).not.toThrow();
+  });
+
+  it("checks for the same key shapes as the bundle scan (scripts/secret-patterns.json), each with a sample", () => {
+    expect(SECRET_PATTERNS.map(({ name, pattern }) => [name, pattern.source])).toEqual(
+      SECRET_PATTERN_LIST.map(({ name, pattern }) => [name, new RegExp(pattern).source]),
+    );
+    expect(Object.keys(SAMPLES).sort()).toEqual(SECRET_PATTERN_LIST.map(({ name }) => name).sort());
+  });
+
+  it.each(Object.entries(SAMPLES))("refuses a %s anywhere in any EXPO_PUBLIC_ value, whatever the profile", (kind, sample) => {
+    for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+      for (const value of [sample, `"${sample}"`, `https://project.example/?key=${sample}`, `note: ${sample} here`]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_SOMETHING_ELSE: value })).toThrow(
+          new RegExp(`EXPO_PUBLIC_SOMETHING_ELSE holds a ${kind.replace(/[()]/g, "\\$&")}, a server-only secret`),
+        );
+      }
+    }
+  });
+
+  it.each([
+    ["a quoted JWT", `"${jwt({ role: "service_role" })}"`],
+    ["a JWT in a query", `https://project.example/?apikey=${jwt({ role: "anon" })}`],
+    ["a Stripe key after a query", join("https://project.example/?key=", "sk_", "other")],
+  ])("refuses %s in an EXPO_PUBLIC_ value", (_case, value) => {
+    expect(() => assertReleaseEnv({ ...PUBLIC, EXPO_PUBLIC_SOMETHING_ELSE: value })).toThrow(/server-only secret/);
+  });
+
+  it.each([
+    ["a zero-width space before a Stripe key", join("\u200B", "sk_", "live_abc")],
+    ["a zero-width space in an origin", "https://sheltuh\u200B.com.au"],
+    ["a look-alike letter", "https://sh\u0435ltuh.com.au"],
+    ["a non-breaking space", "sb_publishable_abc\u00A0"],
+    ["a newline", "sb_publishable_abc\n"],
+  ])("refuses %s (anything outside printable ASCII)", (_case, value) => {
+    for (const name of ["EXPO_PUBLIC_API_ORIGIN", "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "EXPO_PUBLIC_SOMETHING_ELSE"]) {
+      expect(() => assertReleaseEnv({ ...PUBLIC, [name]: value })).toThrow(new RegExp(`${name} has a character that isn’t printable ASCII`));
+    }
+  });
+
+  it("still passes public values: a publishable key, a Mapbox public token, plain words with underscores", () => {
+    expect(() =>
+      assertReleaseEnv({
+        ...PUBLIC,
+        APP_PROFILE: "production",
+        EXPO_PUBLIC_MAPBOX_TOKEN: join("pk", ".eyJ1IjoiYSJ9", ".Abc123"),
+        EXPO_PUBLIC_FLAGS: "task_list,desk_view",
+        EXPO_PUBLIC_NOTE: "Door app (A3) for https://sheltuh.com.au",
+      }),
+    ).not.toThrow();
   });
 });

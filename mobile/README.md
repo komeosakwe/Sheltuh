@@ -22,11 +22,11 @@ own native code without changing that plan first.
    ```
 
    They're built into the app, so they must only ever be these public values: never a `sb_secret_` key or a
-   Stripe key (`app.config.ts` refuses them).
+   Stripe key. (`app.config.ts` refuses values shaped like the common server-only keys, but that's a safety net,
+   not proof a value is public.)
 4. `npx expo start --go` (`npx expo login` first links it to your Expo account; without `--go` it waits for a
-   development build). With the phone on the same Wi-Fi,
-   scan the QR code in the terminal with the iPhone's Camera app and open it in Expo Go. (If the phone can't
-   reach the computer: `npx expo start --go --tunnel`.)
+   development build). With the phone on the same Wi-Fi, scan the QR code in the terminal with the iPhone's
+   Camera app and open it in Expo Go. (If the phone can't reach the computer: `npx expo start --go --tunnel`.)
 
 Sign in with an approved organiser's account (or an admin's, for Sheltüh-run events).
 
@@ -35,15 +35,24 @@ Sign in with an approved organiser's account (or an admin's, for Sheltüh-run ev
 EAS Build, with three profiles in `eas.json`:
 
 - `development`: a development build (`expo-dev-client`) for internal install; `npx expo start` then serves it.
+  It's a separate app, "Sheltüh Dev" (`au.com.sheltuh.app.dev`, its own keychain, session and Offline door), because
+  it runs whatever project a link opens in it. **Never sign it in with a real organiser's or an admin's account,
+  and never use it at a door**: point its environment at a test Supabase project.
 - `preview`: a release build for internal install (Android APK, iOS ad hoc).
 - `production`: the store build (Android App Bundle); `eas submit` sends Android to Google Play's internal track
   as a draft.
 
 The three public `EXPO_PUBLIC_` values are EAS environment variables (plain text visibility) in the matching
-`development`, `preview` and `production` environments, never in git or `eas.json`. `app.config.ts` refuses a
-secret in any `EXPO_PUBLIC_` value, and a production build (`APP_PROFILE=production`) that isn't on
-`https://sheltuh.com.au`. Version numbers are remote and auto-incremented by EAS (`appVersionSource: remote`), and
-EAS manages the signing credentials: keep none in the repo.
+`development`, `preview` and `production` environments, never in git or `eas.json`. `app.config.ts` stops a
+build whose public values look wrong: an API or Supabase address that isn't a bare origin, a character outside
+printable ASCII, or anything shaped like a common server-only key (the same list as `npm run scan-bundle`). It's a
+safety net for mistakes, not proof a value is public. A production build (`APP_PROFILE=production`) must also be on
+`https://sheltuh.com.au`, https only. That lock comes from eas.json, so only EAS builds have it: a local release
+build (`npx expo run:ios --configuration Release`, `run:android --variant release`) isn't production-locked.
+
+Version numbers are remote and auto-incremented by EAS (`appVersionSource: remote`), and EAS manages the signing
+credentials. The Google Play service-account key for `eas submit` goes into EAS with `eas credentials`, never into
+git (`.gitignore` covers the usual download names): keep no credentials in the repo.
 
 ## Try the door with real tickets
 

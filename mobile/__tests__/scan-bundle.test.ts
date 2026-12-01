@@ -30,6 +30,12 @@ describe("the bundle scan", () => {
     expect(scan(clean)).toMatchObject({ status: 0 });
   });
 
+  it("passes a Mapbox public token and a URL with no password", () => {
+    expect(scan(`var m="${join("pk", ".eyJ1IjoiYSJ9", ".Abc123")}",u="https://user@host.example/",v="https://host.example:8443/";`)).toMatchObject({
+      status: 0,
+    });
+  });
+
   it("passes supabase-js's own bare prefix, however it's quoted", () => {
     const prefix = join("sb_", "secret_");
     expect(scan(`var a=h("${prefix}"),b='${prefix}',c=\`${prefix}\`;`)).toMatchObject({ status: 0 });
@@ -44,7 +50,9 @@ describe("the bundle scan", () => {
     ["Stripe restricted key", join("rk_", "test_", "Abc123")],
     ["Stripe webhook secret", join("wh", "sec_", "Abc123")],
     ["PEM block", join("-----", "BEGIN PRIVATE KEY", "-----")],
-    ["Postgres URL with a password", join("postgres", "://admin:", "hunter2@db.example:5432/app")],
+    ["URL with a password", join("postgres", "://admin:", "hunter2@db.example:5432/app")],
+    ["URL with a password", join("https", "://admin:", "hunter2@api.example/")],
+    ["Mapbox secret token", join("sk", ".eyJ1IjoiYSJ9", ".Abc123")],
     ["Google API key", join("AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw")],
     ["Supabase service_role JWT", jwt({ iss: "supabase", role: "service_role" })],
   ])("fails on a %s", (name, value) => {

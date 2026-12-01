@@ -82,3 +82,5 @@ supabase/.temp/
 /mobile/credentials.json
 # Google Play service-account keys (EAS Submit's serviceAccountKeyPath)
 *service-account*.json
+# A Google Cloud key as downloaded: <project-id>-<12 hex digits of the key id>.json
+/mobile/*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json

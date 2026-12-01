@@ -4,21 +4,15 @@
 // Scan a plain-JavaScript export (`expo export --no-bytecode`): Hermes bytecode packs its strings with no
 // separators, so a key's end can't be told there, and supabase-js itself holds the bare prefix "sb_secret_"
 // (it checks a key's kind), which is why each pattern needs key characters after the prefix.
+// The patterns are in secret-patterns.json, shared with app.config.ts's check of the build's EXPO_PUBLIC_ values.
 // Usage: node scripts/scan-bundle.mjs dist-js
 import { Buffer } from "node:buffer";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-const PATTERNS = [
-  // Supabase's secret keys are base64url after the prefix, so the first character can be "-" or "_" too.
-  { name: "Supabase secret key", pattern: /sb_secret_[A-Za-z0-9_-]/ },
-  { name: "Stripe secret key", pattern: /sk_(live|test)_[A-Za-z0-9]/ },
-  { name: "Stripe restricted key", pattern: /rk_(live|test)_[A-Za-z0-9]/ },
-  { name: "Stripe webhook secret", pattern: /whsec_[A-Za-z0-9]/ },
-  { name: "PEM block (a private key or certificate)", pattern: /-----BEGIN [A-Z0-9 ]+-----/ },
-  { name: "Postgres URL with a password", pattern: /postgres(?:ql)?:\/\/[^\s"'`:@/]+:[^\s"'`@/]+@/ },
-  { name: "Google API key", pattern: /AIza[0-9A-Za-z_-]{35}/ },
-];
+const PATTERNS = JSON.parse(readFileSync(new URL("./secret-patterns.json", import.meta.url), "utf8")).map(
+  ({ name, pattern }) => ({ name, pattern: new RegExp(pattern) }),
+);
 
 /** JWTs in the text whose payload says `"role": "service_role"` (Supabase's legacy all-powerful key). */
 function serviceRoleJwts(text) {

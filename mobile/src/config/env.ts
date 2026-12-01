@@ -24,7 +24,7 @@ const LOCAL_HOST = /^(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d
 export const PUBLISHABLE_KEY_PATTERN = /^sb_publishable_[A-Za-z0-9_-]+$/;
 
 /** Three dot-separated base64url parts starting `eyJ`: a JWT (the legacy anon and service_role keys are JWTs). */
-export const JWT_SHAPE = /^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
+const JWT_SHAPE = /^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
 
 /**
  * An origin as `https://host[:port]`, or null when it isn't one: https, or with `allowHttp` (development builds

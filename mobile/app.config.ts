@@ -1,6 +1,7 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-import { JWT_SHAPE, parseApiOrigin, parseSupabaseUrl, publishableKeyProblem } from "./src/config/env.ts";
+import { parseApiOrigin, parseSupabaseUrl, publishableKeyProblem } from "./src/config/env.ts";
+import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
 
 /**
  * The app's config (mobile/README.md). Env per EAS profile is only the three public values:
@@ -12,42 +13,85 @@ import { JWT_SHAPE, parseApiOrigin, parseSupabaseUrl, publishableKeyProblem } fr
 /** The only API origin a production build may talk to. */
 export const PRODUCTION_API_ORIGIN = "https://sheltuh.com.au";
 
-/** Prefixes of server-only keys (Supabase secret, Stripe secret/restricted, Stripe webhook). */
-const SECRET_PREFIXES = ["sb_secret_", "sk_", "rk_", "whsec_"];
+/** The store app's identity: bundle id, Android package and URL scheme. */
+export const APP_ID = "au.com.sheltuh.app";
+/**
+ * A development build's own identity. Its launcher opens whatever project a link names, so it must never share
+ * the store app's keychain, session file or Offline door database.
+ */
+export const DEV_APP_ID = "au.com.sheltuh.app.dev";
 
-/** Every EXPO_PUBLIC_ value in the env: Expo inlines any of them the code names, so each is checked. */
-function publicValues(env: Record<string, string | undefined>): [string, string][] {
-  return Object.entries(env)
-    .filter(([name]) => name.startsWith("EXPO_PUBLIC_"))
-    .map(([name, value]): [string, string] => [name, value?.trim() ?? ""]);
-}
+/** The server-only key shapes, the same list scripts/scan-bundle.mjs looks for in the exported bundle. */
+export const SECRET_PATTERNS = SECRET_PATTERN_LIST.map(({ name, pattern }) => ({ name, pattern: new RegExp(pattern) }));
 
 /**
- * Throws when the build's public env could ship a mistake, in every profile: a server-only key or a JWT (the
- * service_role key is one) in any EXPO_PUBLIC_ value, or a Supabase key that isn't a publishable one. A
- * production build (EAS_BUILD_PROFILE or APP_PROFILE is "production") must also use the production API and
- * https Supabase. (Plain http is for development builds only, checked again at run time: src/config/env.ts.)
+ * Stricter than the bundle scan, which has to pass library code (an anon JWT, words like "task_"): no public
+ * value may hold any JWT, or an `sk_`/`rk_` key of any kind.
  */
-export function assertReleaseEnv(env: Record<string, string | undefined>): void {
+const PUBLIC_VALUE_PATTERNS = [
+  ...SECRET_PATTERNS,
+  { name: "JWT (the service_role key is one)", pattern: /eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/ },
+  { name: "Stripe key", pattern: /(?:^|[^A-Za-z0-9])(?:sk|rk)_[A-Za-z0-9]/ },
+];
+
+/** Printable ASCII only: a hidden or look-alike character could hide a key's prefix from the patterns. */
+const PRINTABLE_ASCII = /^[\x20-\x7E]*$/;
+
+type Env = Record<string, string | undefined>;
+
+/** A production build: EAS's profile or eas.json's APP_PROFILE says so. */
+export function isProductionBuild(env: Env): boolean {
+  return env.EAS_BUILD_PROFILE === "production" || env.APP_PROFILE === "production";
+}
+
+/** A development build (expo-dev-client): EAS's profile or eas.json's APP_PROFILE says so. */
+export function isDevelopmentBuild(env: Env): boolean {
+  return env.EAS_BUILD_PROFILE === "development" || env.APP_PROFILE === "development";
+}
+
+/** Every EXPO_PUBLIC_ value in the env: Expo inlines any of them the code names, so each is checked. */
+function publicValues(env: Env): [string, string][] {
+  return Object.entries(env)
+    .filter(([name]) => name.startsWith("EXPO_PUBLIC_"))
+    .map(([name, value]): [string, string] => [name, value ?? ""]);
+}
+
+const originRule = (production: boolean) =>
+  production
+    ? "an https origin only (https://host or https://host:port)"
+    : "an origin only: https://host[:port], or http to this computer or the local network";
+
+/**
+ * Throws when the build's public env could ship a mistake. In every profile: an EXPO_PUBLIC_ value with a
+ * character outside printable ASCII, or anything shaped like a server-only key anywhere in one (the patterns
+ * above; a best-effort check, not proof a value is safe); an API or Supabase address that isn't a bare origin; a
+ * Supabase key that isn't a publishable one. A production build must also use the production API, and https only.
+ * (Plain http is for development builds only, checked again at run time: src/config/env.ts.)
+ */
+export function assertReleaseEnv(env: Env): void {
+  const production = isProductionBuild(env);
+  if (production && isDevelopmentBuild(env)) {
+    throw new Error("EAS_BUILD_PROFILE and APP_PROFILE disagree: one says production, the other development.");
+  }
   for (const [name, value] of publicValues(env)) {
-    if (SECRET_PREFIXES.some((prefix) => value.startsWith(prefix))) {
-      throw new Error(`${name} looks like a server-only secret. Only the publishable key may be in the app.`);
+    if (!PRINTABLE_ASCII.test(value)) {
+      throw new Error(`${name} has a character that isn’t printable ASCII (a hidden space or a look-alike): retype it.`);
     }
-    if (JWT_SHAPE.test(value)) {
-      throw new Error(
-        `${name} is a JWT, which may be a server-only secret (the service_role key is one). Only the publishable key may be in the app.`,
-      );
+    const secret = PUBLIC_VALUE_PATTERNS.find(({ pattern }) => pattern.test(value));
+    if (secret) {
+      throw new Error(`${name} holds a ${secret.name}, a server-only secret. Only the publishable key may be in the app.`);
     }
+  }
+  if (!parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, !production)) {
+    throw new Error(`EXPO_PUBLIC_API_ORIGIN must be ${originRule(production)}, with no user, path, query or fragment.`);
+  }
+  if (!parseSupabaseUrl(env.EXPO_PUBLIC_SUPABASE_URL, !production)) {
+    throw new Error(`EXPO_PUBLIC_SUPABASE_URL must be ${originRule(production)}, with no user, path, query or fragment.`);
   }
   const keyProblem = publishableKeyProblem(env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
   if (keyProblem) throw new Error(keyProblem);
-  if (env.EAS_BUILD_PROFILE === "production" || env.APP_PROFILE === "production") {
-    if (parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
-      throw new Error(`A production build must use EXPO_PUBLIC_API_ORIGIN=${PRODUCTION_API_ORIGIN}.`);
-    }
-    if (!parseSupabaseUrl(env.EXPO_PUBLIC_SUPABASE_URL, false)) {
-      throw new Error("A production build needs EXPO_PUBLIC_SUPABASE_URL as an https address.");
-    }
+  if (production && parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
+    throw new Error(`A production build must use EXPO_PUBLIC_API_ORIGIN=${PRODUCTION_API_ORIGIN}.`);
   }
 }
 
@@ -84,30 +128,34 @@ export const PRIVACY_MANIFEST = {
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   assertReleaseEnv(process.env);
+  const development = isDevelopmentBuild(process.env);
+  const id = development ? DEV_APP_ID : APP_ID;
   return {
     ...config,
-    name: "Sheltüh",
+    name: development ? "Sheltüh Dev" : "Sheltüh",
     slug: "sheltuh",
-    scheme: "au.com.sheltuh.app",
+    scheme: id,
     version: "0.1.0",
     orientation: "portrait",
     userInterfaceStyle: "automatic",
     ios: {
-      bundleIdentifier: "au.com.sheltuh.app",
+      bundleIdentifier: id,
       supportsTablet: false,
       config: { usesNonExemptEncryption: false },
       privacyManifests: PRIVACY_MANIFEST,
     },
     android: {
-      package: "au.com.sheltuh.app",
+      package: id,
       allowBackup: false,
-      // Never the microphone; the session lives in the app's own sandbox, so no shared storage either; and never
-      // drawing over other apps (React Native's debug manifest asks for it).
+      // Never the microphone; the session lives in the app's own sandbox, so no shared storage either; never
+      // drawing over other apps (React Native's debug manifest asks for it); and not the Wi-Fi details (NetInfo
+      // asks for them, for the network's name, which the app never reads; it checks the permission first).
       blockedPermissions: [
         "android.permission.RECORD_AUDIO",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.ACCESS_WIFI_STATE",
       ],
     },
     plugins: [
@@ -118,6 +166,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ["expo-camera", { cameraPermission: CAMERA_PERMISSION, microphonePermission: false, recordAudioAndroid: false }],
       // No Face ID prompt, and no Android backup of the keychain-held key (allowBackup is off anyway).
       ["expo-secure-store", { faceIDPermission: false, configureAndroidBackup: false }],
+      // No extra exp+sheltuh:// scheme: a development build opens projects only through its own scheme.
+      ["expo-dev-client", { addGeneratedScheme: false }],
     ],
     experiments: { typedRoutes: true },
   };
