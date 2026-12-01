@@ -8,6 +8,7 @@ import { ApiError, type GetToken } from "@/lib/api/client";
 import AdminOrganiserPicker, { type PickedOrganiser } from "@/components/admin/AdminOrganiserPicker";
 import EventClipField, { clipStatusText } from "@/components/dashboard/EventClipField";
 import EventImageField from "@/components/dashboard/EventImageField";
+import FormattingToolbar, { formattingHint, useTextFormatting } from "@/components/dashboard/FormattingToolbar";
 import { PayoutsNeededNotice, PayoutsPublishError, PayoutsPublishHint } from "@/components/dashboard/PayoutsRequired";
 import RefundPolicyField from "@/components/dashboard/RefundPolicyField";
 import MessageHoldersPanel from "@/components/dashboard/MessageHoldersPanel";
@@ -436,6 +437,8 @@ export default function EventEditor(props: Props) {
   // clip step after it failed (and the page wasn't told, or left).
   const [savedRecord, setSavedRecord] = useState<EventRecord | undefined>(initial);
   const formRef = useRef<HTMLFormElement>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const descriptionFormatting = useTextFormatting(descriptionRef, setDescription);
   // Organisers: the event as last saved here (or published from here, which the page may not have
   // passed back yet), else as loaded.
   const current = savedRecord ?? initial;
@@ -1691,14 +1694,22 @@ export default function EventEditor(props: Props) {
               <label htmlFor="description" className="eyebrow text-muted">
                 Description
               </label>
+              {/* Bold, italic and underline, stored as markers in the text (lib/formatted-text.ts). */}
+              <FormattingToolbar controls="description" formatting={descriptionFormatting} />
               <textarea
+                ref={descriptionRef}
                 id="description"
                 rows={6}
                 value={description}
                 {...invalidProps("description")}
+                aria-describedby={errors.description ? `description-hint ${errorId("description")}` : "description-hint"}
                 onChange={(e) => setDescription(e.target.value)}
+                onKeyDown={descriptionFormatting.onKeyDown}
                 className={fieldClass}
               />
+              <p id="description-hint" className="text-xs leading-4 text-muted">
+                Shown in About this event. {formattingHint(descriptionFormatting.apple)}
+              </p>
               {fieldError("description")}
             </div>
 

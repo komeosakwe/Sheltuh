@@ -244,7 +244,8 @@ Step title: `h2.display-md` "Build your event page". Intro `text-sm leading-5 te
 
 **Card 2: Event details** (`h3` "Event details"; helper "The name and description people see first.").
 - `title` input (`fieldClass`, add `font-semibold`; label "Title"), then `category` select (label "Category", options from `EVENT_CATEGORIES`, `sm:max-w-xs`), then `description` textarea (`rows={6}`, was 4; label "Description"). The DOM order changes from title, description, category to title, category, description; the error order in `invalidControlIds` is unaffected (category has no error).
-- Hint under description (new, `id="description-hint"`, `text-xs text-muted`): "Shown in About this event." When the field has an error, `aria-describedby` is both ids: `"description-hint description-error"`.
+- Above the textarea, the formatting toolbar (`FormattingToolbar`: a group "Format text" of three 44px buttons, `gap-2`, B, I and U, named Bold, Italic and Underline, with tooltips; Ctrl+B, I, U, or ⌘ on Apple devices, in the field and on the buttons; each press announced politely; docs/architecture.md "Formatted text").
+- Hint under description (`id="description-hint"`, `text-xs leading-4 text-muted`): "Shown in About this event. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style." (⌘B on Apple devices.) When the field has an error, `aria-describedby` is both ids: `"description-hint description-error"`.
 - Errors: `title-error`, `description-error` (existing, `text-sm text-danger`).
 
 **Card 3: Venue** (h3 "Venue"; helper "Where guests go. Publishing needs a confirmed pin on the map.").

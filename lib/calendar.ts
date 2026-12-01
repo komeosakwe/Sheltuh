@@ -8,6 +8,8 @@
  * at the right local time without needing a VTIMEZONE block.
  */
 
+import { plainText } from "./formatted-text";
+
 /** What a calendar entry needs from an event. */
 export interface CalendarEvent {
   id: string;
@@ -90,9 +92,12 @@ export function foldIcsLine(line: string): string {
   return lines.join(CRLF);
 }
 
-/** The description's first sentence (or all of it, if it has no sentence break), trimmed. */
+/**
+ * The description's first sentence (or all of it, if it has no sentence break), trimmed, as plain text: without
+ * its formatting markers (lib/formatted-text.ts), which calendars, emails and links would show as typed.
+ */
 export function firstSentence(text: string): string {
-  const trimmed = text.trim().replace(/\s+/g, " ");
+  const trimmed = plainText(text).trim().replace(/\s+/g, " ");
   const match = /^.*?[.!?](?=\s|$)/.exec(trimmed);
   return (match ? match[0] : trimmed).trim();
 }

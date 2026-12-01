@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import MessageField from "@/components/messages/MessageField";
 import { Button } from "@/components/ui/Button";
+import FormattedText from "@/components/ui/FormattedText";
 import { Notice } from "@/components/ui/Section";
 import {
   adminApproveOrganiser,
@@ -162,7 +163,10 @@ export default function OrganiserItem({
           </p>
         </header>
 
-        <p className="text-sm break-words whitespace-pre-wrap">{item.description}</p>
+        {/* As the public profile shows it (bold, italic, underline): components/ui/FormattedText.tsx. */}
+        <p className="text-sm break-words whitespace-pre-wrap">
+          <FormattedText text={item.description} />
+        </p>
 
         {/* Label above value on phones; from sm, labels in a column with their values aligned beside them. */}
         <dl className="flex flex-col gap-2 text-sm sm:grid sm:grid-cols-[8rem_1fr] sm:gap-x-3 sm:gap-y-1">

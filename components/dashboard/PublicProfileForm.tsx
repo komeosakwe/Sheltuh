@@ -7,15 +7,18 @@ import FeaturedVideoField, {
   featuredVideoInitial,
   featuredVideoUrlError,
 } from "@/components/organisers/FeaturedVideoField";
+import FormattingToolbar, { formattingHint, useTextFormatting } from "@/components/dashboard/FormattingToolbar";
 import SocialHandleFields from "@/components/organisers/SocialHandleFields";
 import { Button } from "@/components/ui/Button";
 import { fieldClass } from "@/components/ui/Field";
+import FormattedText from "@/components/ui/FormattedText";
 import { ApiError } from "@/lib/api/client";
 import { updateOrganiserProfile, type OrganiserProfileInput } from "@/lib/api/organisers";
 import type { OrganiserRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
 import { useAccountOwner } from "@/lib/auth/useAccountOwner";
 import { announceOrganiserChange } from "@/lib/auth/useOrganiser";
+import { hasFormatting } from "@/lib/formatted-text";
 import {
   MAX_BIO_LENGTH,
   SOCIAL_HANDLE_FIELDS,
@@ -82,6 +85,9 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
   const focusFirstError = useRef(false);
   const saveRef = useRef<HTMLButtonElement>(null);
   const statusTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const descriptionFormatting = useTextFormatting(descriptionRef, changeDescription);
 
   useEffect(() => {
     const timer = statusTimer;
@@ -115,6 +121,11 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
 
   function edited() {
     showStatus(null);
+  }
+
+  function changeDescription(value: string) {
+    setDescription(value);
+    edited();
   }
 
   function validate(): Record<string, string> {
@@ -212,20 +223,34 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
         <label htmlFor={fieldId("description")} className="text-sm font-medium text-foreground">
           Bio <span className="font-normal text-muted">(required)</span>
         </label>
+        {/* Bold, italic and underline, stored as markers in the text (lib/formatted-text.ts). */}
+        <FormattingToolbar controls={fieldId("description")} formatting={descriptionFormatting} />
         <textarea
+          ref={descriptionRef}
           id={fieldId("description")}
           rows={6}
           value={description}
-          onChange={(e) => {
-            setDescription(e.target.value);
-            edited();
-          }}
+          onChange={(e) => changeDescription(e.target.value)}
+          onKeyDown={descriptionFormatting.onKeyDown}
           aria-invalid={descriptionError ? true : undefined}
-          aria-describedby={[`${fieldId("description")}-count`, descriptionError && `${fieldId("description")}-error`]
+          aria-describedby={[
+            `${fieldId("description")}-hint`,
+            `${fieldId("description")}-count`,
+            descriptionError && `${fieldId("description")}-error`,
+          ]
             .filter(Boolean)
             .join(" ")}
           className={fieldClass}
         />
+        {/* The error first, straight under the field, so nothing below can push it out of view. */}
+        {descriptionError && (
+          <p id={`${fieldId("description")}-error`} className="text-sm text-danger">
+            {descriptionError}
+          </p>
+        )}
+        <p id={`${fieldId("description")}-hint`} className="text-xs text-muted">
+          {formattingHint(descriptionFormatting.apple)}
+        </p>
         <p
           id={`${fieldId("description")}-count`}
           className={`text-xs tabular-nums ${remaining < 0 ? "text-danger" : "text-muted"}`}
@@ -234,10 +259,29 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
             ? `${characters(remaining)} left`
             : `${characters(-remaining)} too many`}
         </p>
-        {descriptionError && (
-          <p id={`${fieldId("description")}-error`} className="text-sm text-danger">
-            {descriptionError}
-          </p>
+        {/* What the formatting looks like, once there is some: closed until asked for, so it never pushes the form down. */}
+        {hasFormatting(description) && (
+          <>
+            <button
+              type="button"
+              aria-expanded={previewOpen}
+              aria-controls={`${fieldId("description")}-preview`}
+              onClick={() => setPreviewOpen((open) => !open)}
+              className="inline-flex min-h-11 w-fit items-center text-sm text-foreground underline underline-offset-4 hover:decoration-2"
+            >
+              {previewOpen ? "Hide preview" : "Show preview"}
+            </button>
+            <div
+              id={`${fieldId("description")}-preview`}
+              hidden={!previewOpen}
+              data-bio-preview=""
+              className="border-l border-surface-border pl-3"
+            >
+              <p className="body-s break-words whitespace-pre-line">
+                <FormattedText text={description} />
+              </p>
+            </div>
+          </>
         )}
       </div>
 

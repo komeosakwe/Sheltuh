@@ -124,6 +124,21 @@ describe("/organisers/[organiserId] (live)", () => {
     expect(screen.getByText(/Loud nights in small rooms\./)).toBeInTheDocument();
   });
 
+  it("shows the bio's bold, italic and underline, as text (never HTML), with its line breaks", async () => {
+    getOrganiserProfile.mockResolvedValue(
+      profile({ description: "**Loud** nights in *small* rooms.\n__All ages__ where we can. <b>no</b>" }),
+    );
+    await renderPage();
+    const bold = await screen.findByText("Loud", { selector: "strong" });
+    const bio = bold.closest("p");
+    if (!bio) throw new Error("bio not rendered");
+    expect(within(bio).getByText("small", { selector: "em" })).toBeInTheDocument();
+    expect(within(bio).getByText("All ages", { selector: "span" })).toHaveClass("decoration-double");
+    expect(bio).toHaveClass("whitespace-pre-line");
+    expect(bio.textContent).toBe("Loud nights in small rooms.\nAll ages where we can. <b>no</b>");
+    expect(bio.querySelector("b")).toBeNull();
+  });
+
   it("falls back to the reviewed categories for a profile sent without chips, and has no chips list when they chose none", async () => {
     getOrganiserProfile.mockResolvedValue(profile({ profileTags: undefined, customTags: undefined }));
     await renderPage();

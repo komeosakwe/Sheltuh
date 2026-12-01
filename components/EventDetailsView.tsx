@@ -24,6 +24,7 @@ import TicketsHashFocus from "@/components/TicketsHashFocus";
 import BackLink from "@/components/ui/BackLink";
 import { buttonClass } from "@/components/ui/Button";
 import CategoryTag from "@/components/ui/CategoryTag";
+import FormattedText from "@/components/ui/FormattedText";
 import SoonTag from "@/components/ui/SoonTag";
 import { Panel } from "@/components/ui/Section";
 import ExternalGoing from "@/components/ExternalGoing";
@@ -598,7 +599,7 @@ export default function EventDetailsView({
 
             <Panel title="About this event" titleId="about-title" variant="plain">
               <p className="body-l max-w-2xl break-words whitespace-pre-line">
-                {missing?.description ? <Placeholder>Add a description</Placeholder> : event.description}
+                {missing?.description ? <Placeholder>Add a description</Placeholder> : <FormattedText text={event.description} />}
               </p>
             </Panel>
 

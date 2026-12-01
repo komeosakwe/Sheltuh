@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PublicProfileForm from "@/components/dashboard/PublicProfileForm";
 import PublicProfilePanel from "@/components/dashboard/PublicProfilePanel";
@@ -277,6 +277,60 @@ describe("PublicProfileForm", () => {
     save();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your organiser status changed");
     expect(announceOrganiserChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("PublicProfileForm — bold, italic and underline in the bio", () => {
+  it("has the toolbar and its hint, formats the selection, offers a preview, and saves the markers", async () => {
+    updateOrganiserProfile.mockResolvedValue({ ...RECORD, description: "Loud nights in **small** rooms." });
+    renderForm();
+    const bio = screen.getByLabelText("Bio (required)") as HTMLTextAreaElement;
+    expect(describedBy(bio)).toContain(
+      "Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+    );
+    const group = screen.getByRole("group", { name: "Format text" });
+    expect(within(group).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Bold", "Italic", "Underline"]);
+    // No preview until something is formatted.
+    expect(screen.queryByRole("button", { name: "Show preview" })).toBeNull();
+
+    bio.setSelectionRange(15, 20);
+    fireEvent.click(within(group).getByRole("button", { name: "Bold" }));
+    expect(bio).toHaveValue("Loud nights in **small** rooms.");
+    expect(screen.getByText("Bold on")).toBeInTheDocument();
+    // Markers count towards the 2,000 characters, as the database counts them.
+    expect(describedBy(bio)).toContain("1,969 characters left");
+
+    // The preview is closed until asked for, so it never pushes the rest of the form down.
+    const show = screen.getByRole("button", { name: "Show preview" });
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    expect(show).toHaveClass("min-h-11");
+    const preview = document.querySelector("[data-bio-preview]");
+    expect(preview).not.toBeVisible();
+    fireEvent.click(show);
+    expect(screen.getByRole("button", { name: "Hide preview" })).toHaveAttribute("aria-expanded", "true");
+    expect(preview).toBeVisible();
+    expect(preview?.querySelector("strong")).toHaveTextContent("small");
+
+    save();
+    await waitFor(() => expect(updateOrganiserProfile).toHaveBeenCalledTimes(1));
+    expect(updateOrganiserProfile.mock.calls[0][0]).toEqual({ description: "Loud nights in **small** rooms." });
+  });
+
+  it("shows the bio's error straight under the field, before the hint, the count and the preview", () => {
+    renderForm({ ...RECORD, description: "**Loud** nights." });
+    const bio = screen.getByLabelText("Bio (required)");
+    fireEvent.change(bio, { target: { value: "   " } });
+    save();
+    const error = screen.getByText("Enter a bio.");
+    expect(bio.nextElementSibling).toBe(error);
+  });
+
+  it("formats with Ctrl+B, I and U in the bio", () => {
+    renderForm();
+    const bio = screen.getByLabelText("Bio (required)") as HTMLTextAreaElement;
+    bio.setSelectionRange(0, 4);
+    expect(fireEvent.keyDown(bio, { key: "u", ctrlKey: true })).toBe(false);
+    expect(bio).toHaveValue("__Loud__ nights in small rooms.");
   });
 });
 

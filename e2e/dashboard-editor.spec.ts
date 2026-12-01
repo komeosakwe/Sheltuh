@@ -941,6 +941,68 @@ for (const vp of [
       expect((saved[0].ticketTypes as { description?: string }[])[0].description).toBe("Standing room, all four bands.");
     });
 
+    test("bold from the toolbar and italic from the keyboard: sent as markers, shown formatted in the preview", async ({ page }) => {
+      const saved: Record<string, unknown>[] = [];
+      const draft = freeDraft("evt-e2e-formatting");
+      await signedInAsOrganiser(page, (request, path) => {
+        const method = request.method();
+        if (method === "GET" && path === `/api/organisers/me/events/${draft.eventId}`) return { json: draft };
+        if (method === "PATCH" && path === `/api/events/${draft.eventId}`) {
+          saved.push(request.postDataJSON());
+          return { json: draft };
+        }
+        return null;
+      });
+      // A non-Apple platform wherever the suite runs (macOS too): the hint says Ctrl, and Ctrl+I formats
+      // (useApplePlatform reads navigator.platform, and only falls back to the user agent when it's empty).
+      await page.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "Linux x86_64" }));
+      await page.goto(`/dashboard/${draft.eventId}`);
+      const description = page.getByLabel("Description", { exact: true });
+      await expect(description).toHaveValue("Four bands, one room.", { timeout: 30_000 });
+      await expect(description).toHaveAccessibleDescription(
+        "Shown in About this event. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+      );
+
+      const toolbar = page.getByRole("group", { name: "Format text" });
+      for (const name of ["Bold", "Italic", "Underline"]) {
+        const box = await toolbar.getByRole("button", { name }).boundingBox();
+        expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44);
+        expect(box?.width ?? 0, name).toBeGreaterThanOrEqual(44);
+      }
+
+      // Select "bands" (as a double-click or drag would), then press Bold: the field keeps focus and the word stays selected.
+      await description.evaluate((el: HTMLTextAreaElement) => {
+        el.focus();
+        el.setSelectionRange(5, 10);
+      });
+      await toolbar.getByRole("button", { name: "Bold" }).click();
+      await expect(description).toHaveValue("Four **bands**, one room.");
+      await expect(description).toBeFocused();
+      expect(await description.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe("bands");
+
+      // Ctrl+I on "room", and the browser's own undo (Ctrl+Z, ⌘Z on macOS) takes it back: it was inserted like typing.
+      await description.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.indexOf("room"), el.value.indexOf("room") + 4));
+      await page.keyboard.press("Control+i");
+      await expect(description).toHaveValue("Four **bands**, one *room*.");
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect(description).toHaveValue("Four **bands**, one room.");
+      await page.keyboard.press("Control+i");
+      await expect(description).toHaveValue("Four **bands**, one *room*.");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+      const frame = page.frameLocator("iframe[title='Event page preview']");
+      await openPreview(page);
+      const about = frame.getByRole("region", { name: "About this event" });
+      await expect(about.locator("strong")).toHaveText("bands", { timeout: 15_000 });
+      await expect(about.locator("em")).toHaveText("room");
+      await expect(about).toContainText("Four bands, one room.");
+      await closePreview(page);
+
+      await page.getByRole("button", { name: "Save draft" }).click();
+      await expect.poll(() => saved.length, { timeout: 30_000 }).toBe(1);
+      expect(saved[0].description).toBe("Four **bands**, one *room*.");
+    });
+
     test("the Before you go rows: three to start, stacked on phones, refused by their input, shown in the preview, sent as on screen", async ({ page }) => {
       const saved: Record<string, unknown>[] = [];
       const draft = freeDraft("evt-e2e-before-you-go");

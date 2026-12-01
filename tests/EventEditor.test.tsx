@@ -518,3 +518,35 @@ describe("EventEditor — sequential release (opens when the ticket above sells 
     expect(box).not.toHaveAttribute("aria-invalid");
   });
 });
+
+describe("EventEditor — bold, italic and underline in the description", () => {
+  it("formats the selected words from the toolbar or the keyboard, says how in the hint, and saves the markers", async () => {
+    updateEventDraft.mockResolvedValue({ ...BASE_EVENT });
+    renderEditor({ description: "Doors at seven. Bring ID." });
+    const description = screen.getByLabelText("Description") as HTMLTextAreaElement;
+    expect(description).toHaveAccessibleDescription(
+      "Shown in About this event. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+    );
+    expect(screen.getByRole("group", { name: "Format text" })).toBeInTheDocument();
+
+    description.setSelectionRange(9, 14);
+    fireEvent.click(screen.getByRole("button", { name: "Bold" }));
+    expect(description).toHaveValue("Doors at **seven**. Bring ID.");
+    const id = description.value.indexOf("ID");
+    description.setSelectionRange(id, id + 2);
+    expect(fireEvent.keyDown(description, { key: "i", ctrlKey: true })).toBe(false);
+    expect(description).toHaveValue("Doors at **seven**. Bring *ID*.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
+    expect(updateEventDraft.mock.calls[0][1].description).toBe("Doors at **seven**. Bring *ID*.");
+  });
+
+  it("keeps the hint with the field's error", async () => {
+    renderEditor({ description: "" });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    const description = screen.getByLabelText("Description");
+    await waitFor(() => expect(description).toHaveAttribute("aria-invalid", "true"));
+    expect(description.getAttribute("aria-describedby")).toBe("description-hint description-error");
+  });
+});
