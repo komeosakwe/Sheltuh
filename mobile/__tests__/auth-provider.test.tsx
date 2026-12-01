@@ -256,6 +256,43 @@ describe("AuthProvider", () => {
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
+    it("wipes the door's offline store with the session, and only once the session is gone", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      const alsoWipe = jest.fn(async () => undefined);
+      // The session is still there: nothing of the door's is wiped.
+      fake.auth.signOut.mockImplementationOnce(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
+      await act(() => expect(auth.signOut({ alsoWipe })).rejects.toBeInstanceOf(SignOutFailedError));
+      expect(alsoWipe).not.toHaveBeenCalled();
+      await act(() => auth.signOut({ alsoWipe }));
+      expect(alsoWipe).toHaveBeenCalledTimes(1);
+      expect(fake.storage.wipe).toHaveBeenCalled();
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("a door wipe that fails is this phone's failed cleanup, and the next sign-in waits for it", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      let failWipe: () => void = () => undefined;
+      const alsoWipe = jest.fn(() => new Promise<void>((_, reject) => (failWipe = () => reject(new Error("sqlite")))));
+      let signingOut: Promise<void> = Promise.resolve();
+      let signingIn: Promise<void> = Promise.resolve();
+      fake.auth.signInWithPassword.mockClear();
+      await act(async () => {
+        signingOut = auth.signOut({ alsoWipe });
+        await waitFor(() => expect(alsoWipe).toHaveBeenCalled());
+        signingIn = auth.signIn("door@example.com", "Secret123");
+        await Promise.resolve();
+        expect(fake.auth.signInWithPassword).not.toHaveBeenCalled();
+        failWipe();
+        await expect(signingOut).rejects.toBeInstanceOf(CleanupFailedError);
+        await signingIn;
+      });
+      expect(fake.auth.signInWithPassword).toHaveBeenCalledTimes(1);
+    });
+
     it("signs out, but says so, when this phone's storage couldn't be wiped", async () => {
       const fake = fakeBackend();
       await mount(fake);

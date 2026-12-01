@@ -8,9 +8,11 @@
     "lib/check-in/manual-code.ts",
     "lib/check-in/door-outcome.ts",
     "lib/check-in/unresolved-scans.ts",
+    "lib/check-in/door-words.ts",
     "lib/format.ts",
     "lib/time-zones.ts",
-    "lib/auth/password-rules.ts"
+    "lib/auth/password-rules.ts",
+    "lib/seating/format.ts"
   ],
   "typeOnly": ["lib/api/types.ts"]
 }

@@ -10,13 +10,19 @@ const SECURE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };
 
-const keychain: KeyStore = {
-  get: () => SecureStore.getItemAsync(KEY_NAME, SECURE_OPTIONS),
-  set: (key) => SecureStore.setItemAsync(KEY_NAME, key, SECURE_OPTIONS),
-  remove: () => SecureStore.deleteItemAsync(KEY_NAME, SECURE_OPTIONS),
-};
+/** A keychain item holding one key: never in a backup, never on another phone. Also the Offline door's key. */
+export function keychainItem(name: string): KeyStore {
+  return {
+    get: () => SecureStore.getItemAsync(name, SECURE_OPTIONS),
+    set: (key) => SecureStore.setItemAsync(name, key, SECURE_OPTIONS),
+    remove: () => SecureStore.deleteItemAsync(name, SECURE_OPTIONS),
+  };
+}
 
-const aesGcm: Cipher = {
+const keychain: KeyStore = keychainItem(KEY_NAME);
+
+/** AES-256-GCM through expo-crypto (also the Offline door's rows, src/door/offline/device.ts). */
+export const aesGcm: Cipher = {
   async generateKey() {
     const key = await AESEncryptionKey.generate(AESKeySize.AES256);
     return key.encoded("base64");

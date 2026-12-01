@@ -16,10 +16,12 @@ interface Props {
   busyLabel?: string;
   disabled?: boolean;
   hint?: string;
+  /** What VoiceOver calls it, when the visible label needs its context ("Undo check-in, General admission…"). */
+  accessibilityLabel?: string;
 }
 
 /** A 48pt button, its label free to wrap at large text sizes. */
-export function Button({ label, onPress, variant = "solid", busy = false, busyLabel, disabled = false, hint }: Props) {
+export function Button({ label, onPress, variant = "solid", busy = false, busyLabel, disabled = false, hint, accessibilityLabel }: Props) {
   const palette = usePalette();
   const fill =
     variant === "signal" ? brand.signal : variant === "solid" ? palette.accent : "transparent";
@@ -30,7 +32,7 @@ export function Button({ label, onPress, variant = "solid", busy = false, busyLa
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={shown}
+      accessibilityLabel={busy ? shown : (accessibilityLabel ?? shown)}
       accessibilityHint={hint}
       accessibilityState={{ disabled: inactive, busy }}
       disabled={inactive}

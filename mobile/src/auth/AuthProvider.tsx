@@ -46,6 +46,10 @@ export class CleanupFailedError extends Error {
   }
 }
 
+export interface SignOutOptions {
+  alsoWipe?: () => Promise<void>;
+}
+
 /** The reset screen closed while the reset was still out: its session has been ended, the password not set. */
 export class ResetEndedError extends Error {
   constructor() {
@@ -73,9 +77,11 @@ export interface AuthContextValue {
   /**
    * Ends this phone's session only (other door phones on the same login stay signed in) and wipes its storage.
    * Rejects with SignOutFailedError when the session is still there, and with CleanupFailedError when it's
-   * signed out but the wipe failed.
+   * signed out but the wipe failed. `alsoWipe` is more of this phone's data to wipe with it (the door's Offline
+   * door store, on a sign-out on purpose only): part of the same cleanup, so it never runs while the session is
+   * still there, the next sign-in waits for it, and its failure is a CleanupFailedError too.
    */
-  signOut(): Promise<void>;
+  signOut(options?: SignOutOptions): Promise<void>;
   /**
    * After the API answered 401: refreshes the session. "signed-out" only when Supabase refused it (then this
    * phone's copy is ended); "offline" when Supabase couldn't be reached; never a sign-out on a session that may
@@ -160,13 +166,16 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     return run;
   }, []);
 
-  /** Wipes this phone's session storage; resolves to whether that worked. */
-  const wipeStorage = useCallback(async (): Promise<boolean> => {
-    if (!storage) return true;
-    return storage.wipe().then(
-      () => true,
-      () => false,
-    );
+  /**
+   * Wipes this phone's session storage (and `alsoWipe`'s data, the door's on a sign-out on purpose); resolves to
+   * whether all of it worked. Called inside a queued operation (inTurn), so nothing else changes the session
+   * meanwhile.
+   */
+  const wipeStorage = useCallback(async (alsoWipe?: () => Promise<void>): Promise<boolean> => {
+    const tasks = [storage?.wipe(), alsoWipe?.()].filter((task): task is Promise<void> => task !== undefined);
+    if (tasks.length === 0) return true;
+    const results = await Promise.allSettled(tasks);
+    return results.every((result) => result.status === "fulfilled");
   }, [storage]);
 
   /**
@@ -281,7 +290,11 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
    * `remaining` is the session still there (undefined when unknown or superseded); `cleanupFailed`, a failed wipe.
    */
   const endSession = useCallback(
-    async (scope: "local" | "global", mine: number): Promise<{ remaining: Session | null | undefined; cleanupFailed: boolean }> => {
+    async (
+      scope: "local" | "global",
+      mine: number,
+      alsoWipe?: () => Promise<void>,
+    ): Promise<{ remaining: Session | null | undefined; cleanupFailed: boolean }> => {
       const auth = requireClient().auth;
       await auth.stopAutoRefresh().catch(() => undefined);
       try {
@@ -295,7 +308,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       if (generation.current !== mine) return superseded;
       if (remaining === null) {
         // Gone from Supabase's storage: now make it unreadable for good (the key goes first).
-        const cleanupFailed = !(await wipeStorage());
+        const cleanupFailed = !(await wipeStorage(alsoWipe));
         if (generation.current === mine) setState(cleanupFailed ? { status: "signed-out", cleanupFailed } : { status: "signed-out" });
         return { remaining, cleanupFailed };
       }
@@ -306,10 +319,11 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   );
 
   const signOut = useCallback(
-    () =>
+    (options?: SignOutOptions) =>
       inTurn(async () => {
         const mine = ++generation.current;
-        const { remaining, cleanupFailed } = await endSession("local", mine);
+        // The door's wipe runs here, in the same queued operation, only once the session is confirmed gone.
+        const { remaining, cleanupFailed } = await endSession("local", mine, options?.alsoWipe);
         if (cleanupFailed) throw new CleanupFailedError();
         if (remaining !== null && generation.current === mine) {
           // Still signed in (or unknown): the screen shows the session that's there, and the person is told.
