@@ -5,9 +5,9 @@ event picker, the camera scanner with its results, undo, and the Offline door. E
 TypeScript strict. Its own package and lockfile: run everything from this folder, never from the repo root.
 
 Every module is an Expo SDK module that Expo Go includes (camera, secure-store, crypto, sqlite, haptics,
-keep-awake, NetInfo, at the versions in `node_modules/expo/bundledNativeModules.json`), so it runs in Expo Go on
-an iPhone until there's a development build. Don't add a library with its own native code without changing that
-plan first.
+keep-awake, NetInfo, at the versions in `node_modules/expo/bundledNativeModules.json`), so it still runs in Expo
+Go on an iPhone; `expo-dev-client` is only for the development build (see Builds). Don't add a library with its
+own native code without changing that plan first.
 
 ## Run it on an iPhone with Expo Go
 
@@ -23,11 +23,27 @@ plan first.
 
    They're built into the app, so they must only ever be these public values: never a `sb_secret_` key or a
    Stripe key (`app.config.ts` refuses them).
-4. `npx expo start` (`npx expo login` first links it to your Expo account). With the phone on the same Wi-Fi,
+4. `npx expo start --go` (`npx expo login` first links it to your Expo account; without `--go` it waits for a
+   development build). With the phone on the same Wi-Fi,
    scan the QR code in the terminal with the iPhone's Camera app and open it in Expo Go. (If the phone can't
-   reach the computer: `npx expo start --tunnel`.)
+   reach the computer: `npx expo start --go --tunnel`.)
 
 Sign in with an approved organiser's account (or an admin's, for Sheltüh-run events).
+
+## Builds
+
+EAS Build, with three profiles in `eas.json`:
+
+- `development`: a development build (`expo-dev-client`) for internal install; `npx expo start` then serves it.
+- `preview`: a release build for internal install (Android APK, iOS ad hoc).
+- `production`: the store build (Android App Bundle); `eas submit` sends Android to Google Play's internal track
+  as a draft.
+
+The three public `EXPO_PUBLIC_` values are EAS environment variables (plain text visibility) in the matching
+`development`, `preview` and `production` environments, never in git or `eas.json`. `app.config.ts` refuses a
+secret in any `EXPO_PUBLIC_` value, and a production build (`APP_PROFILE=production`) that isn't on
+`https://sheltuh.com.au`. Version numbers are remote and auto-incremented by EAS (`appVersionSource: remote`), and
+EAS manages the signing credentials: keep none in the repo.
 
 ## Try the door with real tickets
 

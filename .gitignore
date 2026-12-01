@@ -70,6 +70,10 @@ supabase/.temp/
 /mobile/expo-env.d.ts
 /mobile/web-build/
 /mobile/.metro-health-check*
+# Built app binaries (EAS local builds, downloads)
+*.apk
+*.aab
+*.ipa
 # App signing and store credentials: keep them in EAS or a password manager, never here
 *.jks
 *.keystore
