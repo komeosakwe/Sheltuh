@@ -176,8 +176,9 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
   async function finishHere() {
     if (finishing) return;
     setFinishing("here");
-    // This browser only (never rejects); not the person's own Sign out, so an accept link kept in this tab stays.
-    await auth.signOut("local");
+    // This browser only, if it's still the reset account's (never rejects); not the person's own Sign out, so an
+    // accept link kept in this tab stays.
+    await auth.finishPasswordResetHere();
     router.push(withNext("/login", next));
   }
 

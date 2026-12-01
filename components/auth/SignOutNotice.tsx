@@ -31,10 +31,11 @@ function focusPage() {
  */
 export default function SignOutNotice() {
   const notice = useSignOutNotice();
-  const { status } = useAuth();
+  const { status, userId } = useAuth();
   const pathname = usePathname() ?? "/";
   const messageRef = useRef<HTMLParagraphElement>(null);
-  const stale = notice !== null && notice.kind === "still-signed-in" && status !== "signed-in";
+  // "Still signed in" is the account's that pressed Sign out: gone once signed out, or another account is signed in.
+  const stale = notice !== null && notice.kind === "still-signed-in" && (status !== "signed-in" || userId !== notice.account);
   const shownId = notice && !stale ? notice.id : null;
 
   useEffect(() => {

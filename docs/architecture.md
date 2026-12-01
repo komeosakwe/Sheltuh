@@ -7357,9 +7357,13 @@ sign-up and password reset on the real project after deploying.
     the person's own sign-out, here only) (`lib/auth/useSignOutEverywhere.ts`).
     Only the latest attempt's failure shows (inline or in the page's
     notice), so pressing another Sign out button doesn't leave the same
-    words in several places. After the 15 seconds nothing more is sent
-    (a refresh finishing late doesn't send the retry); a request already
-    sent may still have been done, which the words don't deny.
+    words in several places. After the 15 seconds nothing more is sent or
+    refreshed (a late answer doesn't lead to a refresh or a retry); a
+    request already sent may still have been done, which the words don't
+    deny. One at a time: a second Sign out button pressed while one is
+    under way (the rail, then the drawer) shares its outcome, rather than
+    making its own attempt that would find the session the first just
+    ended and report "already signed out".
   - It's **bound to one account**: the one the tab shows, and the session
     read first (whose token is sent). If another tab signs in as a
     different account meanwhile, that session is never signed out: a
@@ -7368,12 +7372,25 @@ sign-up and password reset on the real project after deploying.
     the sign-out announced to other tabs) if it's still that account's
     (read from storage, not React state). Otherwise nothing more is sent
     and it rejects with `SessionAlreadyEndedError` (or resolves, if every
-    session of the first account had already been ended). The reset's
-    sign-out is bound to the account whose password changed, so Try
-    signing out again after another account signs in sends nothing.
-    Accepted: auth-js has no "sign out only if it's still this session",
-    so a sign-in landing between that storage read and auth-js's local
-    sign-out (a moment) would still be signed out here.
+    session of the first account had already been ended). With no account
+    shown in the tab (none seen), nothing is sent. The reset's sign-out is
+    bound to the account whose password changed (forgotten once it's
+    done), so Try signing out again after another account signs in sends
+    nothing. "Sign out of this device only" is bound the same way, to the
+    account whose sign-out failed (`signOutThisDevice(account)`, and
+    `finishPasswordResetHere` after a reset): another account here by then
+    is left alone and nothing is announced. A failure's words (inline, or
+    the page's "still signed in" notice) go once another account is signed
+    in here. Accepted: auth-js has no "sign out only if it's still this
+    session". Its local sign-out reads the session again, sends its own
+    `/logout`, and only then removes whatever is stored, so a sign-in that
+    lands in storage from our check until that `/logout` answers (about
+    one network round trip) is removed here too: that account is signed
+    out of this browser, not elsewhere. The removal also clears auth-js's
+    PKCE verifiers, so a Google or Apple sign-in under way in another tab
+    fails its code exchange and has to be started again. Both fail safe
+    (signed out, never signed in as someone else), and need two accounts
+    in two tabs within that round trip.
   - The forced refresh after `bad_jwt` answering 429 is for a while
     (`SignOutEverywhereError`), not a dead session: auth-js keeps the
     stored session while its access token hasn't expired.

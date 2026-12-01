@@ -312,6 +312,32 @@ describe("AccountContent", () => {
     expect(auth.signOutThisDevice).toHaveBeenCalledTimes(1);
   });
 
+  it("the failure is the account's that pressed Sign out: its device-only sign-out is for it, and it goes when another account signs in here", async () => {
+    getMyProfile.mockResolvedValue(PROFILE);
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    const a = fakeAuthValue({ userId: "user-a", email: "mia@example.com", signOut });
+    const { rerender } = render(
+      <FakeAuthProvider value={a}>
+        <AccountContent />
+      </FakeAuthProvider>,
+    );
+    await screen.findByLabelText("Display name");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out of this device only" }));
+    await waitFor(() => expect(a.signOutThisDevice).toHaveBeenCalledExactlyOnceWith("user-a"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    // Another tab signs in as B: A's failure (and its Sign out of this device only) goes.
+    rerender(
+      <FakeAuthProvider value={{ ...a, userId: "user-b", email: "b@example.com" }}>
+        <AccountContent />
+      </FakeAuthProvider>,
+    );
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Sign out of this device only" })).toBeNull();
+  });
+
   it("anything unexpected going wrong: a plain failure message, still signed in", async () => {
     getMyProfile.mockResolvedValue(PROFILE);
     renderAccount(fakeAuthValue({ email: "mia@example.com", signOut: vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new Error("boom")) }));

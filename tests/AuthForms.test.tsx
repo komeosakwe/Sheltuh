@@ -468,14 +468,16 @@ describe("ForgotPasswordForm", () => {
     expect(auth.confirmForgotPassword).toHaveBeenCalledTimes(1);
   });
 
-  it("then Sign out of this device only: this browser only (a local sign-out, keeping a kept accept link), then sign in", async () => {
+  it("then Sign out of this device only: this browser only, if it's still the reset account's (finishPasswordResetHere), then sign in", async () => {
     const auth = renderWith(<ForgotPasswordForm />, {
       confirmForgotPassword: vi.fn<AuthContextValue["confirmForgotPassword"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch"))),
     });
     await resetTo();
     fireEvent.click(await screen.findByRole("button", { name: "Sign out of this device only" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/login"));
-    expect(auth.signOut).toHaveBeenCalledExactlyOnceWith("local");
+    expect(auth.finishPasswordResetHere).toHaveBeenCalledTimes(1);
+    // Not an unbound local sign-out, which would end another account's session signed in here since.
+    expect(auth.signOut).not.toHaveBeenCalled();
     expect(auth.finishPasswordReset).not.toHaveBeenCalled();
   });
 

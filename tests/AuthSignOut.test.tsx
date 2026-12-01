@@ -508,6 +508,20 @@ describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
       expectStillSignedIn();
     });
 
+    it("the bad_jwt answers late: no refresh then (nor a retry)", async () => {
+      vi.useFakeTimers();
+      let answer: () => void = () => {};
+      adminSignOut.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => (answer = () => resolve({ data: null, error: new AuthApiError("invalid JWT", 401, "bad_jwt") }))),
+      );
+      expect(await timeOut()).toBeInstanceOf(SignOutEverywhereError);
+      await act(async () => answer());
+      expect(refreshSession).not.toHaveBeenCalled();
+      expect(adminSignOut).toHaveBeenCalledTimes(1);
+      expectStillSignedIn();
+    });
+
     it("the refresh after a bad_jwt answers late: the retry isn't sent then", async () => {
       vi.useFakeTimers();
       adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("invalid JWT", 401, "bad_jwt") });
@@ -586,10 +600,51 @@ describe("AuthProvider: signing out everywhere (signOut's outcome)", () => {
 
   it("signOutThisDevice: the person's own sign-out (recorded, the accept link forgotten), this browser only", async () => {
     await act(async () => {
-      await current().signOutThisDevice();
+      await current().signOutThisDevice("user-a");
     });
     expect(adminSignOut).not.toHaveBeenCalled();
     await expectSignedOutHere();
+  });
+
+  it("signOutThisDevice for A, with B signed in here since (another tab): B's left alone, nothing announced; resolves", async () => {
+    stored = session("user-b");
+    await act(async () => {
+      await current().signOutThisDevice("user-a");
+    });
+    expect(signOut).not.toHaveBeenCalled();
+    expect(stored?.user.id).toBe("user-b");
+    expect(lastUserSignOut()).toBeNull();
+    // A is gone from here: the accept link kept for A's round trip isn't left for B.
+    expect(keptOfferToken()).toBeNull();
+  });
+
+  it("two Sign out buttons at once share one sign-out: one request, and both get its outcome (done)", async () => {
+    let answer: () => void = () => {};
+    adminSignOut.mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve({ data: null, error: null }))));
+    const outcomes: unknown[] = [];
+    let both: Promise<unknown> = Promise.resolve();
+    act(() => {
+      both = Promise.all(
+        [current().signOut(), current().signOut()].map((p) =>
+          p.then(
+            () => outcomes.push("done"),
+            (err: unknown) => outcomes.push(err),
+          ),
+        ),
+      );
+    });
+    await waitFor(() => expect(adminSignOut).toHaveBeenCalled());
+    await act(async () => {
+      answer();
+      await both;
+    });
+    expect(outcomes).toEqual(["done", "done"]);
+    expect(adminSignOut).toHaveBeenCalledExactlyOnceWith("user-a-token", "global");
+    await expectSignedOutHere();
+    // Over: the next Sign out is a new one.
+    supabaseSays(session("user-a", "2026-10-25T12:00:00Z"));
+    expect(await signOutNow()).toBe("done");
+    expect(adminSignOut).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -678,6 +733,61 @@ describe("AuthProvider: a password reset ends every session, and says when it co
     expect(stored?.user.id).toBe("user-b");
   });
 
+  it("once the reset's sign-out is done, the reset account is forgotten: another finishPasswordReset sends nothing", async () => {
+    recoverySignsIn();
+    expect(await settle(() => current().confirmForgotPassword("a@example.com", "123456", "Hunter22x"))).toBe("done");
+    supabaseSays(session("user-a", "2026-10-25T12:00:00Z"));
+    expect(await settle(() => current().finishPasswordReset())).toBeInstanceOf(SessionAlreadyEndedError);
+    expect(adminSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("not knowing whose password it was (no user in auth-js's answers): nothing sent, SessionAlreadyEndedError", async () => {
+    recoverySignsIn();
+    updateUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+    verifyOtp.mockReset();
+    verifyOtp.mockImplementationOnce(async () => {
+      stored = session("user-a");
+      listener?.("SIGNED_IN", stored);
+      return { data: { user: null, session: stored }, error: null };
+    });
+    expect(await settle(() => current().confirmForgotPassword("a@example.com", "123456", "Hunter22x"))).toBeInstanceOf(
+      SessionAlreadyEndedError,
+    );
+    expect(adminSignOut).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(stored?.user.id).toBe("user-a");
+  });
+
+  describe("finishPasswordResetHere (Sign out of this device only, after a failed reset sign-out)", () => {
+    async function resetWhoseSignOutFails() {
+      recoverySignsIn();
+      adminSignOut.mockResolvedValueOnce({ data: null, error: new AuthApiError("Internal server error", 500, "unexpected_failure") });
+      expect(await settle(() => current().confirmForgotPassword("a@example.com", "123456", "Hunter22x"))).toBeInstanceOf(
+        SignOutEverywhereError,
+      );
+    }
+
+    it("still the reset account's session: ended here (not the person's own sign-out), and the account forgotten", async () => {
+      await resetWhoseSignOutFails();
+      expect(await settle(() => current().finishPasswordResetHere())).toBe("done");
+      expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+      expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "session" });
+      expect(lastUserSignOut()).toBeNull();
+      expect(keptOfferToken()).toBe(OFFER);
+      expect(await settle(() => current().finishPasswordReset())).toBeInstanceOf(SessionAlreadyEndedError);
+      expect(adminSignOut).toHaveBeenCalledTimes(1);
+    });
+
+    it("another account's session here by now (another tab): left alone; resolves", async () => {
+      await resetWhoseSignOutFails();
+      supabaseSays(session("user-b"));
+      expect(await settle(() => current().finishPasswordResetHere())).toBe("done");
+      expect(signOut).not.toHaveBeenCalled();
+      expect(stored?.user.id).toBe("user-b");
+      expect(current()).toMatchObject({ status: "signed-in", userId: "user-b" });
+    });
+  });
+
   it("finishPasswordReset with no reset confirmed here: sends nothing", async () => {
     supabaseSays(session("user-b"));
     expect(await settle(() => current().finishPasswordReset())).toBeInstanceOf(SessionAlreadyEndedError);
@@ -718,12 +828,33 @@ describe("AuthProvider: signOut in the demo (no Supabase)", () => {
     expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
     expect(keptOfferToken()).toBeNull();
     await act(async () => {
-      await current().signOutThisDevice();
+      await current().signOutThisDevice(undefined);
     });
     expect(current()).toMatchObject({ status: "signed-out", signedOutBy: "user" });
     expect(getSession).not.toHaveBeenCalled();
     expect(adminSignOut).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
+  });
+});
+
+describe("AuthProvider: signing out everywhere with no account seen in this tab", () => {
+  it("sends nothing (not even a session read) and rejects SessionAlreadyEndedError, leaving any stored session alone", async () => {
+    // Stored (say, by another tab) but never reported to this one.
+    stored = session("user-b");
+    let outcome: unknown = "done";
+    await act(async () => {
+      await current()
+        .signOut()
+        .catch((err: unknown) => {
+          outcome = err;
+        });
+    });
+    expect(outcome).toBeInstanceOf(SessionAlreadyEndedError);
+    expect(getSession).not.toHaveBeenCalled();
+    expect(adminSignOut).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(stored?.user.id).toBe("user-b");
+    expect(lastUserSignOut()).toBeNull();
   });
 });
 

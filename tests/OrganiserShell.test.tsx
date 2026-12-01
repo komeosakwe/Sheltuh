@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SiteMain } from "@/components/SiteFrame";
 import OrganiserShell from "@/components/dashboard/OrganiserShell";
@@ -279,6 +279,39 @@ describe("OrganiserShell — an approved organiser", () => {
     fireEvent.click(within(again).getByRole("button", { name: "Sign out of this device only" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
     expect(auth.signOutThisDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it("the rail's 'still signed in' notice is the account's: device-only is for it, and the notice goes when another account signs in", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    const a = fakeAuthValue({ userId: "user-a", signOut });
+    renderShell("/dashboard", a);
+    fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
+    const notice = await screen.findByRole("region", { name: "Sign out" });
+    fireEvent.click(within(notice).getByRole("button", { name: "Sign out of this device only" }));
+    await waitFor(() => expect(a.signOutThisDevice).toHaveBeenCalledExactlyOnceWith("user-a"));
+
+    cleanup();
+    let setAuth: (next: AuthContextValue) => void = () => {};
+    function Switchable() {
+      const [auth, set] = useState(a);
+      useEffect(() => {
+        setAuth = set;
+      }, []);
+      return (
+        <FakeAuthProvider value={auth}>
+          <SiteMain>
+            <OrganiserShell>
+              <h1>Your events</h1>
+            </OrganiserShell>
+          </SiteMain>
+        </FakeAuthProvider>
+      );
+    }
+    render(<Switchable />);
+    fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
+    expect(await screen.findByRole("region", { name: "Sign out" })).toBeInTheDocument();
+    act(() => setAuth({ ...a, userId: "user-b" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull());
   });
 
   it("the rail's Log out failing after another Log out has started: no page notice for it (only the latest attempt's)", async () => {

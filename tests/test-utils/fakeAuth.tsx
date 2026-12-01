@@ -25,6 +25,7 @@ export function fakeAuthValue(overrides: Partial<AuthContextValue> = {}): AuthCo
     verifyInvite: vi.fn().mockResolvedValue(undefined),
     setNewPassword: vi.fn().mockResolvedValue(undefined),
     finishPasswordReset: vi.fn().mockResolvedValue(undefined),
+    finishPasswordResetHere: vi.fn().mockResolvedValue(undefined),
     signOut: vi.fn().mockResolvedValue(undefined),
     signOutThisDevice: vi.fn().mockResolvedValue(undefined),
     refresh: vi.fn().mockResolvedValue(undefined),

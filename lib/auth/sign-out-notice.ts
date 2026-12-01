@@ -23,6 +23,8 @@ export interface SignOutNotice {
    */
   kind: "still-signed-in" | "already-ended";
   text: string;
+  /** The account whose sign-out it is (`"still-signed-in"` goes once another account, or none, is signed in here). */
+  account?: string;
   /** "Sign out of this device only" (with `"still-signed-in"`). */
   thisDeviceOnly?: () => void;
   /** What had focus when the person pressed the button: Dismiss puts focus back there, if it's still on the page. */
