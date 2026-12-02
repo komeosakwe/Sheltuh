@@ -38,7 +38,15 @@ This was checked against Apple's pages on 2 December 2026. Google's and Expo's h
 ### Expo (builds and submission)
 
 1. Make an Expo account at expo.dev. Ideally use an organisation owned by the business, not a personal login.
-2. **(engineer)** In `mobile/`, run `npx eas-cli login`, then `npx eas-cli init`.
+2. **(engineer)** In `mobile/`, run `npx eas-cli login`, then `npx eas-cli init` with the three public values from step 3 set in the same command. The app's config refuses to load without them, and `init` reads it before it makes the project:
+
+   ```sh
+   EXPO_PUBLIC_API_ORIGIN=https://sheltuh.com.au \
+   EXPO_PUBLIC_SUPABASE_URL=<the Supabase URL> \
+   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<the publishable key> \
+   npx eas-cli init
+   ```
+
    - This makes the EAS project and gives a **projectId**.
    - Our config is `app.config.ts`, so EAS will most likely print the id rather than write it. Add it as `extra: { eas: { projectId: "…" } }` and commit it. `eas.json` needs a clean commit before any build.
 3. **(engineer)** Add the three public values to the **production** EAS environment (plain-text visibility), exactly as `mobile/README.md` says:
@@ -116,7 +124,7 @@ Doors open soon? Scan tickets in seconds, watch the count climb, and keep the do
 >
 > PRIVATE BY DESIGN
 > • The camera reads the QR code on your phone. Nothing is recorded: only the ticket code is sent to check it.
-> • Codes kept for Offline door are encrypted on this phone, cut down after 24 hours, and wiped when you sign out.
+> • Codes kept for Offline door are encrypted on this phone, cut down 24 hours after they're checked with Sheltüh, and wiped when you sign out.
 > • No ads. No tracking.
 > • Works with VoiceOver and large text.
 >
@@ -149,7 +157,7 @@ The camera picture never leaves the phone: only the decoded ticket code is sent.
 | Usage Data → Other Usage Data | Which account checked each ticket in, and when |
 
 3. **Not collected:** name, phone, location, photos or videos, contacts, purchases, device ID, crash or performance data (the app has no crash or analytics tools), browsing and search history.
-4. The app's built-in privacy manifest lists the same types, so the two match.
+4. Check that the app's built-in privacy manifest (`PRIVACY_MANIFEST` in `mobile/app.config.ts`) lists the same four types. Other Usage Data is added by the store fixes PR (#129), so merge that before you build.
 
 ### Google Play Data safety *(form wording unverified)*
 
@@ -163,7 +171,7 @@ The camera picture never leaves the phone: only the decoded ticket code is sent.
 4. **Also collected, by Google's barcode reader (Android only).**
    - The Android app reads QR codes with Google's ML Kit, using the model built into the app.
    - Google's ML Kit data-disclosure page says ML Kit sends diagnostics to Google, even with the built-in model: device information, app package and version, performance and error metrics.
-   - So also declare **App info and performance → Diagnostics** and **Device or other IDs** as collected, for analytics or app functionality, encrypted in transit and not shared.
+   - So also declare **App info and performance → Diagnostics** and **Device or other IDs** as collected, for **analytics** (the purpose Google gives), encrypted in transit and not shared.
    - Check the current wording at developers.google.com/ml-kit/android-data-disclosure before filling in the form *(not read for this guide)*.
    - The camera picture itself still never leaves the phone.
 5. **Not collected:** photos and videos, location, contacts, financial info, messages.
@@ -201,7 +209,9 @@ Apple needs a working sign-in that "must not expire", with the back end on. Goog
    - Otherwise the reviewer sees "No doors open right now", and the app is rejected.
 3. **Claim 4 free test tickets** to an inbox you control. Free tickets are limited to 4 per email address per event, and `+` aliases count as the same address. If you want more, claim another 4 with a second, different address you control. Then set the capacity so the event shows sold out, so the public can't book it. Sold-out events still show in the app.
 4. **Share the tickets:** put the QR images on a private page and list the codes in the notes. Reviewers can type a code instead of scanning.
-5. **Before every submission,** undo any check-ins on the test tickets.
+5. **Before every submission:**
+   - Check the test event is still on in the app. If it has ended, or ends within 4 weeks, move its end date or make a new one, and update the event name, codes and date in the review notes below.
+   - Undo any check-ins on the test tickets.
 6. **During review:**
    - Don't change the test account's password.
    - Don't use "sign out everywhere" on the website. Both would sign every phone out.
@@ -320,6 +330,9 @@ Use a production or TestFlight build, not Expo Go or the "Sheltüh Dev" build, a
 - **Android permissions.** After the first build, check the final permission list in Play Console's App bundle explorer. Expect CAMERA, INTERNET, ACCESS_NETWORK_STATE, VIBRATE and maybe biometric ones from secure storage.
 - **Target API.** Google requires API 36 from 31 August 2026. Confirmed: the build targets 36.
 - **Version number.** Consider `1.0.0` for the first public release. The config says `0.1.0`.
+- **Account deletion is live.** Both come from separate PRs (#129 and #130), so check them on the live site and in the build you submit:
+  - `https://sheltuh.com.au/account/delete` loads, and a signed-in person can request deletion there.
+  - The app's About and legal screen has **Delete your account**, and it opens that page.
 
 ## Questions for counsel
 
