@@ -684,6 +684,58 @@ only cleared (the `orders_details_immutable` trigger). A paid guest's `buyer_ema
 form collected; a name given for an order whose email differs is cleared only
 by the order's own address.
 
+### Account deletion requests
+
+`20261206000000_account_deletion_requests.sql` adds
+`private.account_deletion_requests` and `private.request_account_deletion`
+(docs/architecture.md, "Account deletion requests"). It's additive. People
+ask from `/account/delete` (signed in); nothing is deleted automatically and
+no email is sent, so **check the queue at least weekly** (the page promises
+we'll email the account's address once it's done, not a time frame):
+
+```sql
+select r.id, r.requested_at, u.id as user_id, u.email,
+       exists (select 1 from public.organisers o where o.owner_user_id = u.id) as organiser
+from private.account_deletion_requests r join auth.users u on u.id = r.user_id
+where r.status = 'open' order by r.requested_at;
+```
+
+For each one:
+
+1. **An organiser** (`organiser` true): stop and talk to them first. The
+   account can't be deleted while it owns an organiser profile (the delete
+   below fails), and their events, orders and payouts are business records.
+   Take it to the owner.
+2. If they've also asked for their name and email to stop being shown to
+   organisers, run "Withdrawing someone's details" above with their address
+   (deleting the account doesn't touch orders, which are keyed by email).
+3. Mark the request done and delete the account **in one query** (paste
+   both statements and run them together, so either both happen or
+   neither):
+
+   ```sql
+   begin;
+   update private.account_deletion_requests set status = 'completed', resolved_at = now()
+   where user_id = '<user id>' and status = 'open';
+   delete from auth.users where id = '<user id>';
+   commit;
+   ```
+
+   Deleting the user from Authentication → Users instead fails while the
+   request is still open (an open request can't lose its account): mark it
+   completed first, in the same query. The row stays, without the user id,
+   as the record that it was done (`tests/server/account-deletion.test.ts`
+   runs these statements).
+4. Email the address you noted: the account is deleted, tickets already
+   emailed keep working, and what we keep (the page's list).
+
+If the person changes their mind before you act, close it without deleting:
+
+```sql
+update private.account_deletion_requests set status = 'withdrawn', resolved_at = now()
+where user_id = '<user id>' and status = 'open';
+```
+
 ### Buyer email changes
 
 `20261130000000_order_email_changes.sql` (docs/architecture.md, "Buyer

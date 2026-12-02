@@ -217,3 +217,41 @@ describe("/privacy — Usage analytics", () => {
     );
   });
 });
+
+// The store listings' privacy section (mobile/src, checked line by line in app/privacy/page.tsx's comment).
+describe("/privacy — The Sheltüh Door app", () => {
+  it("is linkable as #door-app and says what the app collects, keeps on the phone and doesn't do", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "The Sheltüh Door app" }).closest("section");
+    if (!section) throw new Error("Door app section not rendered");
+    expect(section).toHaveAttribute("id", "door-app");
+    expect(section).toHaveTextContent("through Supabase");
+    expect(section).toHaveTextContent("keeps you signed in on the phone, encrypted, until you sign out");
+    expect(section).toHaveTextContent("Used only to read ticket QR codes, on the phone. Nothing is recorded");
+    expect(section).toHaveTextContent("You can leave camera access off and type codes instead.");
+    expect(section).toHaveTextContent("your reasons when you undo a check-in, and which account checked each ticket in, and when");
+    expect(section).toHaveTextContent("A code that isn’t one of the organiser’s tickets is checked, then not kept.");
+    expect(section).toHaveTextContent("It’s deleted 25 months after the event ends.");
+    expect(section).toHaveTextContent("24 hours after Sheltüh has answered for a code, only its last 4 characters are kept.");
+    expect(section).toHaveTextContent("never leave that phone");
+    expect(section).toHaveTextContent("Signing out deletes all of it.");
+    expect(section).toHaveTextContent("the app asks only sheltuh.com.au");
+    expect(section).toHaveTextContent("No ads, analytics or tracking in the app.");
+    expect(section).toHaveTextContent("location, contacts, photos or microphone");
+    expect(section).toHaveTextContent("never your name or email");
+    expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
+    // What we collect points here.
+    const collect = screen.getByRole("heading", { name: "What we collect" }).closest("section");
+    if (!collect) throw new Error("What we collect not rendered");
+    expect(within(collect).getByRole("link", { name: "The Sheltüh Door app" })).toHaveAttribute("href", "#door-app");
+  });
+
+  it("Your choices links to the deletion page instead of asking for an email, and says how long an account is kept", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Your choices" }).closest("section");
+    if (!section) throw new Error("Your choices not rendered");
+    expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
+    expect(section).toHaveTextContent("Your account stays until you delete it.");
+    expect(section).not.toHaveTextContent("or to delete your account, by emailing");
+  });
+});

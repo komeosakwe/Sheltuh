@@ -140,6 +140,7 @@ describe("Data API lock-out", () => {
         where n.nspname = 'private' and c.relkind = 'r' order by 1`,
     );
     expect(tables).toEqual([
+      { table_name: "account_deletion_requests", rls: true },
       { table_name: "account_invites", rls: true },
       { table_name: "analytics_settings", rls: true },
       { table_name: "checkout_attempts", rls: true },
@@ -751,6 +752,14 @@ describe("Data API lock-out", () => {
       `select count(*)::int as n from pg_policy p join pg_class c on c.oid = p.polrelid
          join pg_namespace s on s.oid = c.relnamespace
         where s.nspname = 'private' and c.relname in ('payment_exceptions', 'early_charge_refunds', 'refund_status_marks')`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
+  it("the account deletion request function pins search_path and isn't client-executable; its table has no policies", async () => {
+    expect(await privateFunctions(["request_account_deletion"])).toEqual(locked(["request_account_deletion"]));
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid = 'private.account_deletion_requests'::regclass`,
     );
     expect(policies.n).toBe(0);
   });

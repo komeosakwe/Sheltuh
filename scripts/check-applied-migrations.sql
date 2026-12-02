@@ -320,6 +320,10 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%before_you_go_of%')
       and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%before_you_go_of%')),
     ('20261205000000', 'member_refunded_orders_index',
-      to_regclass('public.orders_refunded_email_idx') is not null)
+      to_regclass('public.orders_refunded_email_idx') is not null),
+    ('20261206000000', 'account_deletion_requests',
+      to_regclass('private.account_deletion_requests') is not null
+      and to_regclass('private.account_deletion_requests_open_key') is not null
+      and exists (select 1 from fn where proname = 'request_account_deletion'))
   ) as m(version, file, applied)
  order by version;
