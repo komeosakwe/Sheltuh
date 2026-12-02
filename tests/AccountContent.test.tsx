@@ -5,8 +5,11 @@ import AccountContent from "@/components/account/AccountContent";
 import { ApiError } from "@/lib/api/client";
 import type { ProfileRecord } from "@/lib/api/types";
 import { resetAccountStores } from "@/lib/auth/account-store";
-import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { SiteMain } from "@/components/SiteFrame";
+import { SessionAlreadyEndedError, SessionExpiredError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { dismissSignOutNotice } from "@/lib/auth/sign-out-notice";
 import { useProfile } from "@/lib/auth/useProfile";
+import { useEffect, useState } from "react";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -31,9 +34,13 @@ vi.mock("@/lib/api/organisers", () => ({
 const push = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
+  usePathname: () => "/account",
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  dismissSignOutNotice();
+});
 beforeEach(() => {
   push.mockReset();
   getMyProfile.mockReset();
@@ -256,8 +263,213 @@ describe("AccountContent", () => {
     // No scope: the default, global sign-out (every device), which is also what marks it as the
     // person's own, so no tab keeps a form on screen for it.
     expect(auth.signOut).toHaveBeenCalledWith();
-    expect(push).toHaveBeenCalledWith("/");
+    // Home once every session has ended.
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(screen.queryByRole("alert")).toBeNull();
     await screen.findByLabelText("Display name");
+  });
+
+  it("when signing out everywhere fails, says so and stays signed in, and Sign out tries again", async () => {
+    getMyProfile.mockResolvedValue(PROFILE);
+    let fail: (err: Error) => void = () => {};
+    const signOut = vi
+      .fn<AuthContextValue["signOut"]>()
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)))
+      .mockResolvedValueOnce(undefined);
+    renderAccount(fakeAuthValue({ email: "mia@example.com", signOut }));
+    await screen.findByLabelText("Display name");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    // Under way: it says so, and another press does nothing.
+    const busy = screen.getByRole("button", { name: "Signing out…" });
+    expect(busy).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(busy);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new SignOutEverywhereError(new Error("Failed to fetch"))));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.",
+    );
+    expect(push).not.toHaveBeenCalled();
+    // Still the signed-in page, with Sign out to try again, and the way to sign this browser out at least.
+    expect(screen.getByText("mia@example.com")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out of this device only" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(signOut).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("after a failure, Sign out of this device only signs this browser out (the person's own) and goes home", async () => {
+    getMyProfile.mockResolvedValue(PROFILE);
+    const auth = fakeAuthValue({
+      email: "mia@example.com",
+      signOut: vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch"))),
+    });
+    renderAccount(auth);
+    await screen.findByLabelText("Display name");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out of this device only" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(auth.signOutThisDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it("the failure is the account's that pressed Sign out: its device-only sign-out is for it, and it goes when another account signs in here", async () => {
+    getMyProfile.mockResolvedValue(PROFILE);
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    const a = fakeAuthValue({ userId: "user-a", email: "mia@example.com", signOut });
+    const { rerender } = render(
+      <FakeAuthProvider value={a}>
+        <AccountContent />
+      </FakeAuthProvider>,
+    );
+    await screen.findByLabelText("Display name");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out of this device only" }));
+    await waitFor(() => expect(a.signOutThisDevice).toHaveBeenCalledExactlyOnceWith("user-a"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    // Another tab signs in as B: A's failure (and its Sign out of this device only) goes.
+    rerender(
+      <FakeAuthProvider value={{ ...a, userId: "user-b", email: "b@example.com" }}>
+        <AccountContent />
+      </FakeAuthProvider>,
+    );
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Sign out of this device only" })).toBeNull();
+  });
+
+  it("anything unexpected going wrong: a plain failure message, still signed in", async () => {
+    getMyProfile.mockResolvedValue(PROFILE);
+    renderAccount(fakeAuthValue({ email: "mia@example.com", signOut: vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new Error("boom")) }));
+    await screen.findByLabelText("Display name");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t sign out. Try again.");
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("this browser was already signed out (SessionAlreadyEndedError): signed out, and the page's notice, in the flow at the top of main, says the rest weren't", async () => {
+    getMyProfile.mockResolvedValue(PROFILE);
+    function Harness() {
+      const [signedOut, setSignedOut] = useState(false);
+      const value = fakeAuthValue({
+        email: signedOut ? undefined : "mia@example.com",
+        status: signedOut ? "signed-out" : "signed-in",
+        signOut: async () => {
+          setSignedOut(true);
+          throw new SessionAlreadyEndedError();
+        },
+      });
+      // As the root layout has it: the notice is SiteMain's, above the page.
+      return (
+        <FakeAuthProvider value={value}>
+          <SiteMain>
+            <h1>Settings</h1>
+            <AccountContent />
+          </SiteMain>
+        </FakeAuthProvider>
+      );
+    }
+    render(<Harness />);
+    await screen.findByLabelText("Display name");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const notice = await screen.findByRole("region", { name: "Sign out" });
+    // In the page's flow: inside main, before the page's own heading (never fixed over it).
+    const main = screen.getByRole("main");
+    expect(main).toContainElement(notice);
+    expect(notice.compareDocumentPosition(screen.getByRole("heading", { name: "Settings" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(notice.className).not.toMatch(/\bfixed\b/);
+    // The alert is the words alone (not the buttons' names), and they take focus.
+    const message = within(notice).getByRole("alert");
+    expect(message.tagName).toBe("P");
+    expect(message).toHaveTextContent(
+      /^You were already signed out on this device, so we couldn’t sign out your other devices\. Sign in again, then sign out to end them\.$/,
+    );
+    await waitFor(() => expect(message).toHaveFocus());
+    expect(within(notice).getAllByRole("alert")).toHaveLength(1);
+    // Sign in, back to this page.
+    expect(within(notice).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=%2Faccount");
+    expect(screen.getByText("Sign in to manage your account")).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+
+    // Escape puts it away; the Sign out button that opened it is gone (signed out), so focus goes to the page's heading.
+    fireEvent.keyDown(message, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Settings" })).toHaveFocus();
+  });
+
+  describe("the page's 'already signed out' notice and signing in again", () => {
+    const control: { signInAgain?: () => void } = {};
+
+    /** Settings under the root layout's main; Sign out rejects with SessionAlreadyEndedError, signed out here or not. */
+    function Harness({ signedOutHere }: { signedOutHere: boolean }) {
+      const [status, setStatus] = useState<"signed-in" | "signed-out">("signed-in");
+      useEffect(() => {
+        control.signInAgain = () => setStatus("signed-in");
+      });
+      const value = fakeAuthValue({
+        email: status === "signed-in" ? "mia@example.com" : undefined,
+        status,
+        signOut: async () => {
+          if (signedOutHere) setStatus("signed-out");
+          throw new SessionAlreadyEndedError();
+        },
+      });
+      return (
+        <FakeAuthProvider value={value}>
+          <SiteMain>
+            <h1>Settings</h1>
+            <AccountContent />
+          </SiteMain>
+        </FakeAuthProvider>
+      );
+    }
+
+    it("goes once signed in again by any way in (not only its own Sign in link)", async () => {
+      getMyProfile.mockResolvedValue(PROFILE);
+      render(<Harness signedOutHere />);
+      await screen.findByLabelText("Display name");
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      expect(await screen.findByRole("region", { name: "Sign out" })).toBeInTheDocument();
+      expect(screen.getByText("Sign in to manage your account")).toBeInTheDocument();
+      // Signed in again elsewhere (say, the header's Sign in, or another tab).
+      act(() => control.signInAgain?.());
+      await screen.findByLabelText("Display name");
+      await waitFor(() => expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull());
+    });
+
+    it("stays while the account signed in here was already another one when it showed (no new sign-in since)", async () => {
+      getMyProfile.mockResolvedValue(PROFILE);
+      render(<Harness signedOutHere={false} />);
+      await screen.findByLabelText("Display name");
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const notice = await screen.findByRole("region", { name: "Sign out" });
+      await waitFor(() => expect(within(notice).getByRole("alert")).toHaveFocus());
+      expect(screen.getByRole("region", { name: "Sign out" })).toBe(notice);
+    });
+  });
+
+  it("only the latest attempt's failure shows: Sign out again elsewhere takes this one's words away", async () => {
+    getMyProfile.mockResolvedValue(PROFILE);
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    const auth = fakeAuthValue({ email: "mia@example.com", signOut });
+    render(
+      <FakeAuthProvider value={auth}>
+        <div data-testid="one">
+          <AccountContent />
+        </div>
+        <div data-testid="two">
+          <AccountContent />
+        </div>
+      </FakeAuthProvider>,
+    );
+    const [one, two] = [screen.getByTestId("one"), screen.getByTestId("two")];
+    await within(one).findByLabelText("Display name");
+    fireEvent.click(within(one).getByRole("button", { name: "Sign out" }));
+    expect(await within(one).findByRole("alert")).toBeInTheDocument();
+    fireEvent.click(within(two).getByRole("button", { name: "Sign out" }));
+    expect(await within(two).findByRole("alert")).toBeInTheDocument();
+    expect(within(one).queryByRole("alert")).toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
   it("says how the account signs in (Supabase's providers), as text, in a fixed order", async () => {

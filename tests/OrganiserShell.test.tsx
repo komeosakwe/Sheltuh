@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { useEffect } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { SiteMain } from "@/components/SiteFrame";
 import OrganiserShell from "@/components/dashboard/OrganiserShell";
-import type { AuthContextValue } from "@/lib/auth/AuthContext";
+import { dismissSignOutNotice } from "@/lib/auth/sign-out-notice";
+import { SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import type { OrganiserRecord } from "@/lib/api/types";
 import { isFullScreenOrganiserPath, ORGANISER_NAV, organiserCurrent, organiserSectionFor } from "@/lib/organiser-nav";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
@@ -48,17 +50,21 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  dismissSignOutNotice();
 });
 
 function renderShell(path = "/dashboard", auth: AuthContextValue = fakeAuthValue()) {
   pathname = path;
   render(
     <FakeAuthProvider value={auth}>
-      <OrganiserShell>
-        <div data-page="">
-          <h1>Your events</h1>
-        </div>
-      </OrganiserShell>
+      {/* The root layout's main, which holds the sign-out notice above the page. */}
+      <SiteMain>
+        <OrganiserShell>
+          <div data-page="">
+            <h1>Your events</h1>
+          </div>
+        </OrganiserShell>
+      </SiteMain>
     </FakeAuthProvider>,
   );
 }
@@ -194,7 +200,7 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(within(rail()).getAllByRole("link").filter((link) => link.querySelector(".bg-signal"))).toEqual([railLink]);
   });
 
-  it("the rail: each place an icon over its visible label, 56px, then Log out (labelled too)", () => {
+  it("the rail: each place an icon over its visible label, 56px, then Log out (labelled too)", async () => {
     const auth = fakeAuthValue();
     renderShell("/dashboard", auth);
     const aside = rail();
@@ -219,8 +225,144 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(links[0]).not.toHaveClass("hover:bg-surface-border");
     expect(links[1]).toHaveClass("hover:bg-surface-border", "focus-visible:bg-surface-border");
     fireEvent.click(within(aside).getByRole("button", { name: "Log out" }));
-    expect(auth.signOut).toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/");
+    expect(auth.signOut).toHaveBeenCalledWith();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
+  it("when signing out everywhere fails: the sidebar says so under Log out, the rail in the page's notice; still signed in", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    const auth = fakeAuthValue({ signOut });
+    renderShell("/dashboard", auth);
+    const words = "Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.";
+
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Log out" }));
+    expect(await within(sidebar()).findByRole("alert")).toHaveTextContent(words);
+    expect(push).not.toHaveBeenCalled();
+    expect(within(sidebar()).getByRole("button", { name: "Log out" })).toBeInTheDocument();
+    expect(within(sidebar()).getByRole("button", { name: "Sign out of this device only" })).toBeInTheDocument();
+
+    // The rail is too narrow for words: the page's sign-out notice says it, in the flow above the whole frame
+    // (so never under or behind the rail), and the sidebar's words go (only the latest attempt's show).
+    const railLogOut = within(rail()).getByRole("button", { name: "Log out" });
+    railLogOut.focus();
+    fireEvent.click(railLogOut);
+    const notice = await screen.findByRole("region", { name: "Sign out" });
+    expect(screen.getByRole("main")).toContainElement(notice);
+    expect(notice.compareDocumentPosition(rail()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(rail()).not.toContainElement(notice);
+    expect(notice.className).not.toMatch(/\bfixed\b/);
+    const message = within(notice).getByRole("alert");
+    expect(message.tagName).toBe("P");
+    expect(message).toHaveTextContent(words);
+    expect(within(notice).getAllByRole("alert")).toHaveLength(1);
+    await waitFor(() => expect(message).toHaveFocus());
+    expect(within(sidebar()).queryByRole("alert")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+    // Dismiss: focus back on the rail's Log out, which opened it.
+    await act(async () => fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" })));
+    expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull();
+    expect(railLogOut).toHaveFocus();
+    expect(signOut).toHaveBeenCalledTimes(2);
+
+    // Escape puts it away too, with focus back on Log out.
+    railLogOut.focus();
+    fireEvent.click(railLogOut);
+    const escaped = await screen.findByRole("region", { name: "Sign out" });
+    await waitFor(() => expect(within(escaped).getByRole("alert")).toHaveFocus());
+    fireEvent.keyDown(within(escaped).getByRole("alert"), { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull();
+    expect(railLogOut).toHaveFocus();
+
+    // Its "Sign out of this device only": the person's own sign-out of this browser, then home.
+    fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
+    const again = await screen.findByRole("region", { name: "Sign out" });
+    fireEvent.click(within(again).getByRole("button", { name: "Sign out of this device only" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(auth.signOutThisDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it("the rail's 'still signed in' notice is the account's: device-only is for it, and the notice goes when another account signs in", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    const a = fakeAuthValue({ userId: "user-a", signOut });
+    renderShell("/dashboard", a);
+    fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
+    const notice = await screen.findByRole("region", { name: "Sign out" });
+    fireEvent.click(within(notice).getByRole("button", { name: "Sign out of this device only" }));
+    await waitFor(() => expect(a.signOutThisDevice).toHaveBeenCalledExactlyOnceWith("user-a"));
+
+    cleanup();
+    let setAuth: (next: AuthContextValue) => void = () => {};
+    function Switchable() {
+      const [auth, set] = useState(a);
+      useEffect(() => {
+        setAuth = set;
+      }, []);
+      return (
+        <FakeAuthProvider value={auth}>
+          <SiteMain>
+            <OrganiserShell>
+              <h1>Your events</h1>
+            </OrganiserShell>
+          </SiteMain>
+        </FakeAuthProvider>
+      );
+    }
+    render(<Switchable />);
+    fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
+    expect(await screen.findByRole("region", { name: "Sign out" })).toBeInTheDocument();
+    act(() => setAuth({ ...a, userId: "user-b" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull());
+  });
+
+  it("the rail's Log out failing after another Log out has started: no page notice for it (only the latest attempt's)", async () => {
+    let failRail: (err: Error) => void = () => {};
+    const signOut = vi
+      .fn<AuthContextValue["signOut"]>()
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (failRail = reject)))
+      .mockImplementationOnce(() => new Promise<void>(() => {}));
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    fireEvent.click(within(rail()).getByRole("button", { name: "Log out" }));
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Log out" }));
+    expect(signOut).toHaveBeenCalledTimes(2);
+    await act(async () => failRail(new SignOutEverywhereError(new Error("Failed to fetch"))));
+    expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("the drawer's Log out failing: said under it, inside the drawer (the page behind is inert), not in the page's notice", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    // jsdom has no scrollIntoView: record what's brought into view.
+    const scrolled: { element: Element; options: unknown }[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: boolean | ScrollIntoViewOptions) {
+      scrolled.push({ element: this, options });
+    };
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    fireEvent.click(within(rail()).getByRole("button", { name: "Show organiser menu" }));
+    const drawer = screen.getByRole("dialog", { name: "Organiser menu" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Log out" }));
+    const message = await within(drawer).findByRole("alert");
+    expect(message).toHaveTextContent("Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.");
+    // At the drawer's foot, below the fold on a phone: brought into view, words and button.
+    expect(scrolled).toEqual([{ element: message.parentElement, options: { block: "nearest" } }]);
+    Element.prototype.scrollIntoView = original;
+    expect(within(drawer).getByRole("button", { name: "Sign out of this device only" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("the rail's Log out keeps its label (and size) while it works; a status says it's logging out", async () => {
+    let fail: (err: Error) => void = () => {};
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    const button = within(rail()).getByRole("button", { name: "Log out" });
+    fireEvent.click(button);
+    expect(button).toHaveAccessibleName("Log out");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(within(rail()).getByRole("status")).toHaveTextContent("Logging out…");
+    await act(async () => fail(new SignOutEverywhereError(new Error("Failed to fetch"))));
+    expect(button).not.toHaveAttribute("aria-disabled");
+    expect(within(rail()).getByRole("status")).toHaveTextContent("");
   });
 
   it("the page column is the skip link's target (past the sidebar), not when there's no frame", () => {

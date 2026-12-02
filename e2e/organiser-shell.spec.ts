@@ -294,3 +294,39 @@ test("320px: the rail and the page fit with no sideways scroll", async ({ page }
   const main = await page.locator("[data-organiser-main]").boundingBox();
   expect((main?.x ?? 0) + (main?.width ?? 0)).toBeLessThanOrEqual(320);
 });
+
+test("320px: the rail's Log out failing is said in the page's flow, above the frame, focused, with every action inside the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signedInOrganiser(page);
+  // Supabase Auth refuses to end every session (a 5xx).
+  await page.route("**/supabase-mock/**/logout*", (route) =>
+    route.fulfill({ status: 500, json: { code: "unexpected_failure", message: "Internal server error" } }),
+  );
+  await page.goto("/dashboard/events");
+  const rail = page.locator("[data-organiser-rail]");
+  const logOut = rail.getByRole("button", { name: "Log out" });
+  await expect(logOut).toBeVisible({ timeout: 30_000 });
+  await logOut.click();
+
+  const notice = page.getByRole("region", { name: "Sign out" });
+  const message = notice.getByRole("alert");
+  await expect(message).toHaveText("Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.");
+  await expect(message).toBeFocused();
+  // In the flow, above the frame: it ends before the rail starts, and covers nothing.
+  const [noticeBox, railBox] = await Promise.all([notice.boundingBox(), rail.boundingBox()]);
+  expect((noticeBox?.y ?? 0) + (noticeBox?.height ?? 0)).toBeLessThanOrEqual(railBox?.y ?? 0);
+  expect(await notice.evaluate((el) => getComputedStyle(el).position)).toBe("static");
+  // Both actions whole and inside the 320px screen.
+  for (const name of ["Sign out of this device only", "Dismiss"]) {
+    const box = await notice.getByRole("button", { name }).boundingBox();
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(320);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  await noSidewaysScroll(page);
+
+  // Escape puts it away, and focus goes back to the rail's Log out.
+  await page.keyboard.press("Escape");
+  await expect(notice).toBeHidden();
+  await expect(logOut).toBeFocused();
+});

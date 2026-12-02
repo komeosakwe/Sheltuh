@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import SignOutFailed from "@/components/auth/SignOutFailed";
 import CountBadge from "@/components/ui/CountBadge";
+import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import AccountAvatar from "./AccountAvatar";
 import { MY_TICKETS_HREF, type NavAccount } from "./useNavAccount";
 
@@ -86,12 +88,20 @@ export default function AccountMenu({ account, initial }: { account: NavAccount;
   const panelRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  // Signs out everywhere, then the menu closes and it's home. If that fails they're still signed in: the menu stays
+  // open, with why under Log out (focus stays on it, to try again), until it closes.
+  const signOut = useSignOutEverywhere(auth, () => {
+    close();
+    router.push("/");
+  });
+  const dismissSignOutError = signOut.dismiss;
 
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
     function handleToggle(event: ToggleEvent) {
       setOpen(event.newState === "open");
+      if (event.newState === "closed") dismissSignOutError();
     }
     // Tabbing out of the panel (anywhere but back to the avatar) closes it.
     function handleFocusOut(event: FocusEvent) {
@@ -108,7 +118,7 @@ export default function AccountMenu({ account, initial }: { account: NavAccount;
       panel.removeEventListener("toggle", handleToggle);
       panel.removeEventListener("focusout", handleFocusOut);
     };
-  }, []);
+  }, [dismissSignOutError]);
 
   function close() {
     panelRef.current?.hidePopover?.();
@@ -152,11 +162,6 @@ export default function AccountMenu({ account, initial }: { account: NavAccount;
     items()[0]?.focus();
   }
 
-  function handleSignOut() {
-    close();
-    auth.signOut();
-    router.push("/");
-  }
 
   // A link closes the menu (a link to the page already showing doesn't navigate).
   function row(href: string, label: string, extra?: ReactNode, isCurrent?: "page" | "location") {
@@ -254,9 +259,23 @@ export default function AccountMenu({ account, initial }: { account: NavAccount;
           {/* The board's Log out. Light: --signal-text (#d03e00), 4.8:1 on white and 4.59:1 on the cream
               hover row (owner, 19 Nov 2026: accessibility over the board's #ff4800 here). Dark: the board's
               --signal (#ff4800), 5.07:1 on the panel (navigation-search.md §5.16). */}
-          <button type="button" onClick={handleSignOut} className={`${rowClass} text-signal-text dark:text-signal`}>
-            Log out
+          <button
+            type="button"
+            onClick={signOut.signOut}
+            aria-disabled={signOut.pending || undefined}
+            className={`${rowClass} text-signal-text dark:text-signal`}
+          >
+            {signOut.pending ? "Logging out…" : "Log out"}
           </button>
+          {signOut.error && (
+            <SignOutFailed
+              error={signOut.error}
+              onThisDeviceOnly={() => void signOut.signOutThisDevice()}
+              className="pt-2"
+              errorClassName="px-4"
+              actionClassName={rowClass.replace("min-h-10", "min-h-11")}
+            />
+          )}
         </nav>
       </div>
     </>

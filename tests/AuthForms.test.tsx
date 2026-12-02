@@ -8,7 +8,7 @@ import InlineReauth from "@/components/auth/InlineReauth";
 import LoginForm from "@/components/auth/LoginForm";
 import SignupForm from "@/components/auth/SignupForm";
 import VerifyForm from "@/components/auth/VerifyForm";
-import type { AuthContextValue } from "@/lib/auth/AuthContext";
+import { SessionAlreadyEndedError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 /*
@@ -412,6 +412,89 @@ describe("ForgotPasswordForm", () => {
     const busy = await screen.findByRole("button", { name: "Sending…" });
     expect(busy).not.toBeDisabled();
     expect(busy).toHaveAttribute("aria-disabled", "true");
+  });
+
+  /** Through the request and confirm steps to Reset password, with the code and a new password typed. */
+  async function resetTo(press = true) {
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "mia@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send reset code" }));
+    fireEvent.change(await screen.findByLabelText("Reset code"), { target: { value: "123456" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Hunter22x" } });
+    if (press) fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
+  }
+
+  const STILL_SIGNED_IN = "We couldn’t sign you out everywhere. You’re still signed in on this device.";
+
+  it("a password changed but not signed out everywhere: the code and password leave the screen; Try signing out again finishes the reset only", async () => {
+    const finishPasswordReset = vi
+      .fn<AuthContextValue["finishPasswordReset"]>()
+      .mockRejectedValueOnce(new SignOutEverywhereError(new Error("Failed to fetch")))
+      .mockResolvedValueOnce(undefined);
+    const auth = renderWith(<ForgotPasswordForm next="/tickets" />, {
+      confirmForgotPassword: vi.fn<AuthContextValue["confirmForgotPassword"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch"))),
+      finishPasswordReset,
+    });
+    await resetTo();
+    // "Password changed." first (the reset worked), then what's left; focused, so it's read in full.
+    const outcome = await screen.findByRole("alert");
+    expect(outcome).toHaveTextContent(`Password changed.${STILL_SIGNED_IN}`);
+    expect(within(outcome).getByText("Password changed.")).not.toHaveClass("text-danger");
+    expect(within(outcome).getByText(STILL_SIGNED_IN)).not.toHaveClass("text-danger");
+    expect(within(outcome).getByText(STILL_SIGNED_IN)).toHaveClass("border-danger");
+    await waitFor(() => expect(outcome).toHaveFocus());
+    expect(push).not.toHaveBeenCalled();
+    // The used code and the new password are gone, from the screen and the form's state.
+    expect(screen.queryByLabelText("Reset code")).toBeNull();
+    expect(screen.queryByLabelText("New password")).toBeNull();
+    expect(document.body).not.toHaveTextContent("Hunter22x");
+    expect(document.querySelector("input")).toBeNull();
+    const tryAgain = screen.getByRole("button", { name: "Try signing out again" });
+    expect(tryAgain).toHaveAccessibleDescription(`Password changed. ${STILL_SIGNED_IN}`);
+    expect(screen.getByRole("button", { name: "Sign out of this device only" })).toBeInTheDocument();
+
+    // Still failing: said again (a new alert), still no sign in.
+    const first = screen.getByRole("alert");
+    fireEvent.click(tryAgain);
+    await waitFor(() => expect(finishPasswordReset).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("alert")).not.toBe(first));
+    expect(screen.getByRole("alert")).toHaveTextContent(STILL_SIGNED_IN);
+    expect(push).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try signing out again" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/login?next=%2Ftickets"));
+    expect(finishPasswordReset).toHaveBeenCalledTimes(2);
+    // Only the reset's sign-out, never Sign out (which would forget a kept accept link) or the used code again.
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(auth.confirmForgotPassword).toHaveBeenCalledTimes(1);
+  });
+
+  it("then Sign out of this device only: this browser only, if it's still the reset account's (finishPasswordResetHere), then sign in", async () => {
+    const auth = renderWith(<ForgotPasswordForm />, {
+      confirmForgotPassword: vi.fn<AuthContextValue["confirmForgotPassword"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch"))),
+    });
+    await resetTo();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out of this device only" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/login"));
+    expect(auth.finishPasswordResetHere).toHaveBeenCalledTimes(1);
+    // Not an unbound local sign-out, which would end another account's session signed in here since.
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(auth.finishPasswordReset).not.toHaveBeenCalled();
+  });
+
+  it("the reset code's session had already ended: says the other devices weren't signed out, with Sign in", async () => {
+    renderWith(<ForgotPasswordForm next="/tickets" />, {
+      confirmForgotPassword: vi.fn<AuthContextValue["confirmForgotPassword"]>().mockRejectedValue(new SessionAlreadyEndedError()),
+    });
+    await resetTo();
+    const outcome = await screen.findByRole("alert");
+    expect(outcome).toHaveTextContent(
+      "Password changed.You were already signed out on this device, so we couldn’t sign out your other devices. Sign in with your new password, then sign out to end them.",
+    );
+    await waitFor(() => expect(outcome).toHaveFocus());
+    const signIn = screen.getByRole("link", { name: "Sign in" });
+    expect(signIn).toHaveAttribute("href", "/login?next=%2Ftickets");
+    expect(signIn).toHaveAttribute("aria-describedby", outcome.id);
+    expect(document.querySelector("input")).toBeNull();
   });
 });
 

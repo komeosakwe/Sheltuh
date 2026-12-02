@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import SignOutNotice from "@/components/auth/SignOutNotice";
 import DemoBanner from "@/components/DemoBanner";
 import { isApiConfigured } from "@/lib/api/client";
 
@@ -16,7 +17,8 @@ export function HideOnSwipe({ children }: { children: ReactNode }) {
 }
 
 /**
- * The page's `<main id="main">` with the demo's sample-data strip, around every
+ * The page's `<main id="main">` with the demo's sample-data strip and the
+ * sign-out notice (components/auth/SignOutNotice.tsx), around every
  * page but the swipe feed, which is its own `<main>` (a page has one) and shows
  * the demo note in its own corner.
  */
@@ -26,6 +28,8 @@ export function SiteMain({ children }: { children: ReactNode }) {
     <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
       {/* The demo's one sample-data disclosure, at the top of every page. */}
       {!isApiConfigured && <DemoBanner />}
+      {/* A sign-out's outcome that outlives its button (lib/auth/sign-out-notice.ts), in the flow above the page. */}
+      <SignOutNotice />
       {children}
     </main>
   );

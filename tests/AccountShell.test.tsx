@@ -7,7 +7,7 @@ import Nav from "@/components/Nav";
 import { NavAccountProvider } from "@/components/nav/useNavAccount";
 import type { AccountNavItem } from "@/components/account/useAccountNav";
 import type { AccountSummary, ProfileRecord } from "@/lib/api/types";
-import type { AuthContextValue } from "@/lib/auth/AuthContext";
+import { SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import type { ProfileState } from "@/lib/auth/useProfile";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
@@ -244,8 +244,23 @@ describe("AccountShell", () => {
     ]);
     expect(within(sidebar).getByRole("link", { name: "Messages, 3 unread" })).toHaveAttribute("href", "/messages");
     fireEvent.click(within(sidebar).getByRole("button", { name: "Log out" }));
-    expect(auth.signOut).toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/");
+    expect(auth.signOut).toHaveBeenCalledWith();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
+  it("when signing out everywhere fails, the sidebar says so under Log out and stays signed in", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    const auth = fakeAuthValue({ email: "latte@email.com", signOut });
+    const { sidebar } = await renderShell(auth);
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Log out" }));
+    expect(await within(sidebar).findByRole("alert")).toHaveTextContent("Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.");
+    expect(push).not.toHaveBeenCalled();
+    expect(within(sidebar).getByText("Latte")).toBeInTheDocument();
+    expect(within(sidebar).getByRole("button", { name: "Log out" })).toBeInTheDocument();
+    // At least this browser: the person's own sign-out of it, then home.
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Sign out of this device only" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(auth.signOutThisDevice).toHaveBeenCalledTimes(1);
   });
 
   it("shares the header's account: the profile and organiser record load once for both", async () => {

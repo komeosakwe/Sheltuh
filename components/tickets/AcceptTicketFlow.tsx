@@ -376,7 +376,7 @@ function OfferView({
 
   function switchAccount() {
     // The token stays in this tab: back here after signing in as someone else.
-    auth.signOut("local");
+    void auth.signOut("local");
     router.push(SIGN_IN_HREF);
   }
 

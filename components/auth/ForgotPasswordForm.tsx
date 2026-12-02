@@ -2,17 +2,32 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import AuthField, { fieldsForAuthError, useFocusAfterRender, type AuthErrorField } from "@/components/auth/AuthField";
 import HumanCheckField from "@/components/auth/HumanCheckField";
 import PasswordField from "@/components/auth/PasswordField";
-import { Button } from "@/components/ui/Button";
-import { useAuth } from "@/lib/auth/AuthContext";
+import { Button, ButtonLink } from "@/components/ui/Button";
+import { SessionAlreadyEndedError, SignOutEverywhereError, useAuth } from "@/lib/auth/AuthContext";
 import { emailError, passwordError } from "@/lib/auth/password-rules";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { withNext } from "@/lib/safe-next-path";
 
 const FORM_ERROR_ID = "reset-error";
+
+/** After a changed password, said first: the reset worked. What's left follows it. */
+const PASSWORD_CHANGED = "Password changed.";
+/** The account's other sessions may still be signed in, and this one is. */
+const STILL_SIGNED_IN = "We couldn’t sign you out everywhere. You’re still signed in on this device.";
+/** The reset code's session had already ended (or another account's took its place), so nothing else was signed out. */
+const ALREADY_ENDED =
+  "You were already signed out on this device, so we couldn’t sign out your other devices. Sign in with your new password, then sign out to end them.";
+const OUTCOME_ID = "reset-outcome";
+
+/**
+ * After the password changed but signing out everywhere didn't (lib/auth/AuthContext.tsx): still signed in
+ * here (Try signing out again; `tries` re-announces the words each time it fails), or signed out here already.
+ */
+type AfterReset = { kind: "still-signed-in"; tries: number } | { kind: "already-ended" };
 
 type Field = "email" | "code" | "newPassword";
 
@@ -32,12 +47,22 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<Field[]>([]);
   const [loading, setLoading] = useState(false);
+  // The reset went through but signing out everywhere didn't: the form gives way to what's left to do.
+  const [afterReset, setAfterReset] = useState<AfterReset | null>(null);
+  const [finishing, setFinishing] = useState<"everywhere" | "here" | null>(null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const newPasswordRef = useRef<HTMLInputElement>(null);
   const focusAfterRender = useFocusAfterRender();
   // Only the request is guarded: confirming the code (verifyOtp) isn't.
   const humanCheck = useHumanCheck("reset-password");
+
+  // The form's button went with the form: focus goes to what happened (read in full, then Tab to what's left).
+  const afterResetKind = afterReset?.kind;
+  useEffect(() => {
+    if (afterResetKind) outcomeRef.current?.focus();
+  }, [afterResetKind]);
 
   if (!auth.configured) {
     return (
@@ -113,10 +138,89 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
       await auth.confirmForgotPassword(email.trim(), code.trim(), newPassword);
       router.push(withNext("/login", next));
     } catch (err) {
+      if (passwordChangedAnyway(err)) return;
       showServerError(err instanceof Error ? err.message : "Couldn't reset your password.", ["code"]);
     } finally {
       setLoading(false);
     }
+  }
+
+  /**
+   * Whether `err` is the sign-out after a changed password failing (then shown as such): the code is used up and
+   * the new password set, so neither stays on screen.
+   */
+  function passwordChangedAnyway(err: unknown): boolean {
+    const kind =
+      err instanceof SessionAlreadyEndedError ? "already-ended" : err instanceof SignOutEverywhereError ? "still-signed-in" : null;
+    if (!kind) return false;
+    setCode("");
+    setNewPassword("");
+    setAfterReset((prev) => (kind === "already-ended" ? { kind } : { kind, tries: prev?.kind === "still-signed-in" ? prev.tries + 1 : 0 }));
+    return true;
+  }
+
+  async function finishEverywhere() {
+    if (finishing) return;
+    setFinishing("everywhere");
+    try {
+      await auth.finishPasswordReset();
+      router.push(withNext("/login", next));
+    } catch (err) {
+      // Still signed in here: the words again (or signed out here after all).
+      if (!passwordChangedAnyway(err)) setAfterReset((prev) => (prev?.kind === "still-signed-in" ? { ...prev, tries: prev.tries + 1 } : prev));
+    } finally {
+      setFinishing(null);
+    }
+  }
+
+  async function finishHere() {
+    if (finishing) return;
+    setFinishing("here");
+    // This browser only, if it's still the reset account's (never rejects); not the person's own Sign out, so an
+    // accept link kept in this tab stays.
+    await auth.finishPasswordResetHere();
+    router.push(withNext("/login", next));
+  }
+
+  if (afterReset) {
+    // "Password changed." first, plainly: the reset worked. Then what's left, ruled in red, not all of it red.
+    // An alert (again, re-mounted, each time Try signing out again fails), and focused when it first shows.
+    const outcome = (
+      <div
+        key={afterReset.kind === "still-signed-in" ? afterReset.tries : "ended"}
+        ref={outcomeRef}
+        id={OUTCOME_ID}
+        role="alert"
+        tabIndex={-1}
+        className="flex flex-col gap-2 outline-offset-2"
+      >
+        <p className="body-m font-semibold text-foreground">{PASSWORD_CHANGED}</p>
+        <p className="border-l-2 border-danger pl-3 text-sm text-foreground">
+          {afterReset.kind === "still-signed-in" ? STILL_SIGNED_IN : ALREADY_ENDED}
+        </p>
+      </div>
+    );
+    if (afterReset.kind === "already-ended") {
+      return (
+        <div className="flex flex-col gap-4">
+          {outcome}
+          <ButtonLink href={withNext("/login", next)} aria-describedby={OUTCOME_ID} className="w-full">
+            Sign in
+          </ButtonLink>
+        </div>
+      );
+    }
+    return (
+      <div className="flex flex-col gap-4">
+        {outcome}
+        <Button busy={finishing !== null} onClick={finishEverywhere} aria-describedby={OUTCOME_ID} className="w-full">
+          {finishing === "everywhere" ? "Signing out…" : "Try signing out again"}
+        </Button>
+        <Button variant="outline" busy={finishing !== null} onClick={finishHere} className="w-full">
+          {finishing === "here" ? "Signing out…" : "Sign out of this device only"}
+        </Button>
+      </div>
+    );
   }
 
   const invalidBy = (field: Field) => (errorFields.includes(field) ? FORM_ERROR_ID : undefined);

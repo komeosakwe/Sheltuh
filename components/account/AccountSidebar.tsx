@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import DashSidebar from "@/components/dashboard/ui/DashSidebar";
 import MemberAvatar from "@/components/members/MemberAvatar";
 import type { AccountSummary } from "@/lib/api/types";
+import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import type { NavAccount } from "@/components/nav/useNavAccount";
 import type { AccountNavItem } from "./useAccountNav";
 
@@ -29,10 +30,8 @@ export default function AccountSidebar({
   const upcoming = summary ? `${summary.upcomingCount} upcoming` : null;
   const meta = [handle, upcoming].filter((part): part is string => part !== null).join(" · ");
 
-  function logOut() {
-    auth.signOut();
-    router.push("/");
-  }
+  // Signs out everywhere; if that fails they're still signed in, and it says so under Log out.
+  const logOut = useSignOutEverywhere(auth, () => router.push("/"));
 
   return (
     <DashSidebar
@@ -56,8 +55,10 @@ export default function AccountSidebar({
       meta={meta || null}
       // aria-current: "page" on a place's own page, "location" under it (an Accept page, under My tickets).
       items={items.map((item) => ({ ...item, current: item.current ? (item.currentKind ?? "page") : false }))}
-      onLogOut={signedIn ? logOut : undefined}
+      onLogOut={signedIn ? logOut.signOut : undefined}
       logOutTone="signal"
+      logOutPending={logOut.pending}
+      logOutFailure={logOut.error ? { error: logOut.error, thisDeviceOnly: () => void logOut.signOutThisDevice() } : null}
     />
   );
 }

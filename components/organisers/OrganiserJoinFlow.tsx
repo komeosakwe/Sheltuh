@@ -186,7 +186,7 @@ export default function OrganiserJoinFlow() {
   const headingRef = useFocusOnScreenChange(screen.id, screen.focusFirst ?? false);
 
   function signOutHere() {
-    auth.signOut("local");
+    void auth.signOut("local");
   }
 
   function decide(): Screen {

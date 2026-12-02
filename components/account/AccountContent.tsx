@@ -3,11 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import DemoNotice from "@/components/DemoNotice";
-import { Button, ButtonLink } from "@/components/ui/Button";
+import SignOutFailed from "@/components/auth/SignOutFailed";
+import { Button, ButtonLink, buttonClass } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/Section";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { signInMethodsLabel } from "@/lib/auth/oauth";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
+import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { useProfile } from "@/lib/auth/useProfile";
 import { withNext } from "@/lib/safe-next-path";
 import { LoadingState } from "@/components/ui/ProgressLoader";
@@ -36,10 +38,8 @@ export default function AccountContent() {
   const signInMethods = signInMethodsLabel(auth.providers);
   const [deleted, setDeleted] = useState(false);
 
-  function handleSignOut() {
-    auth.signOut();
-    router.push("/");
-  }
+  // Signs out everywhere; if that fails they're still signed in, and it says so under the button.
+  const signOut = useSignOutEverywhere(auth, () => router.push("/"));
 
   if (!auth.configured) return <DemoAccount />;
   if (auth.status === "loading") return <LoadingState text="Loading your account…" />;
@@ -116,9 +116,16 @@ export default function AccountContent() {
               </>
             )}
           </p>
-          <Button variant="outline" size="sm" onClick={handleSignOut} className="min-h-11 self-start">
-            Sign out
+          <Button variant="outline" size="sm" onClick={signOut.signOut} busy={signOut.pending} className="min-h-11 self-start">
+            {signOut.pending ? "Signing out…" : "Sign out"}
           </Button>
+          {signOut.error && (
+            <SignOutFailed
+              error={signOut.error}
+              onThisDeviceOnly={() => void signOut.signOutThisDevice()}
+              actionClassName={buttonClass("outline", "sm", "min-h-11 self-start")}
+            />
+          )}
         </section>
 
         {eventsRow && (

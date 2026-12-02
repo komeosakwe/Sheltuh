@@ -149,7 +149,7 @@ export default function InviteFlow() {
 
   function signOutHere() {
     // Only this browser: the other account stays signed in elsewhere.
-    auth.signOut("local");
+    void auth.signOut("local");
   }
 
   function accountCreated(result: InviteAccountCreated) {

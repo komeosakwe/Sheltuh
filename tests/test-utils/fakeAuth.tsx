@@ -24,7 +24,10 @@ export function fakeAuthValue(overrides: Partial<AuthContextValue> = {}): AuthCo
     completeOAuthSignIn: vi.fn().mockResolvedValue({ newAccount: false }),
     verifyInvite: vi.fn().mockResolvedValue(undefined),
     setNewPassword: vi.fn().mockResolvedValue(undefined),
-    signOut: vi.fn(),
+    finishPasswordReset: vi.fn().mockResolvedValue(undefined),
+    finishPasswordResetHere: vi.fn().mockResolvedValue(undefined),
+    signOut: vi.fn().mockResolvedValue(undefined),
+    signOutThisDevice: vi.fn().mockResolvedValue(undefined),
     refresh: vi.fn().mockResolvedValue(undefined),
     getAccessToken: vi.fn().mockResolvedValue("fake-access-token"),
     getAccessTokenFor: vi.fn(async (account: AccountRef) => {
