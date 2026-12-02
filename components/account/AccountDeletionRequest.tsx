@@ -89,11 +89,23 @@ export default function AccountDeletionRequest() {
   const patchFor = (forView: number) => (change: Partial<Ui>) =>
     setView((current) => (current.id === forView ? { ...current, ui: { ...current.ui, ...change } } : current));
   const patch = patchFor(viewId);
-  // The look-up shown at the latest render, for answers that arrive after a switch or a fresh look-up.
+  // The account and look-up shown at the latest render, for answers that arrive after a switch or a fresh look-up.
+  const currentAccount = useRef(account);
   const currentLookup = useRef(lookup);
   useEffect(() => {
+    currentAccount.current = account;
     currentLookup.current = lookup;
   });
+  /**
+   * An answer for an earlier view or look-up of `forAccount`. When that account is shown again, its state is the
+   * server's latest word (the change may have landed after the fresh look-up), so it's shown, quietly: no notice
+   * and no focus move from the earlier view.
+   */
+  const adoptFor = (forAccount: string, state: DeletionState) => {
+    if (currentAccount.current === forAccount) {
+      setSettled({ lookup: currentLookup.current, load: { status: "ready", state } });
+    }
+  };
   const deleteRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const receivedRef = useRef<HTMLHeadingElement>(null);
@@ -161,12 +173,16 @@ export default function AccountDeletionRequest() {
   async function withdraw() {
     if (ui.withdrawing) return;
     const asked = lookup;
+    const askedFor = account;
     const update = patchFor(viewId);
     update({ withdrawError: null, withdrawing: true });
     try {
       const state = await cancelMyAccountDeletion(getToken);
-      // Another view (or a fresh look-up) since: this answer isn't theirs. A replaced view's update is dropped.
-      if (currentLookup.current !== asked) return update({ withdrawing: false });
+      // Another view (or a fresh look-up) since: no notice or focus for it. A replaced view's update is dropped.
+      if (currentLookup.current !== asked) {
+        update({ withdrawing: false });
+        return adoptFor(askedFor, state);
+      }
       focusNext("withdrawn");
       update({ withdrawing: false, withdrawn: true });
       setSettled({ lookup: asked, load: { status: "ready", state } });
@@ -204,12 +220,16 @@ export default function AccountDeletionRequest() {
   async function send() {
     if (ui.sending) return;
     const asked = lookup;
+    const askedFor = account;
     const update = patchFor(viewId);
     update({ sendError: null, sending: true });
     try {
       const state = await requestMyAccountDeletion(getToken);
-      // Another view (or a fresh look-up) since: this answer isn't theirs. A replaced view's update is dropped.
-      if (currentLookup.current !== asked) return update({ sending: false });
+      // Another view (or a fresh look-up) since: no notice or focus for it. A replaced view's update is dropped.
+      if (currentLookup.current !== asked) {
+        update({ sending: false });
+        return adoptFor(askedFor, state);
+      }
       // No open request came back (it was closed in between): nothing to show as received, so the confirm step
       // stays, focus stays on its button, and an alert says to send it again.
       if (!state.requested) {

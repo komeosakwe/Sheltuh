@@ -304,7 +304,8 @@ describe("/account/delete — another account signs in (another tab)", () => {
     expect(within(box()).getByRole("button", { name: "Cancel my request" })).not.toHaveAttribute("aria-disabled");
   });
 
-  it("A's cancel answered after A, then B, then A again is dropped: A's fresh look-up stands", async () => {
+  it("A's cancel answered after A, then B, then A again: A sees it cancelled, without the earlier notice or focus", async () => {
+    // A's fresh look-up answers before A's earlier cancel lands, so it still shows the open request.
     getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
     const pending = deferred<{ requested: boolean }>();
     cancelMyAccountDeletion.mockReturnValue(pending.promise);
@@ -316,13 +317,33 @@ describe("/account/delete — another account signs in (another tab)", () => {
     await waitFor(() => expect(within(box()).getByRole("status")).toHaveTextContent("bo@example.com"));
     rerender(page(A()));
     await waitFor(() => expect(within(box()).getByRole("status")).toHaveTextContent("ann@example.com"));
-    const cancel = within(box()).getByRole("button", { name: "Cancel my request" });
-    expect(cancel).not.toHaveAttribute("aria-disabled");
+    expect(within(box()).getByRole("button", { name: "Cancel my request" })).not.toHaveAttribute("aria-disabled");
 
     pending.resolve({ requested: false });
-    await new Promise((r) => setTimeout(r, 0));
-    expect(within(box()).getByRole("heading", { name: "Request received" })).toBeInTheDocument();
+    const remove = await within(box()).findByRole("button", { name: "Delete my account" });
+    expect(within(box()).queryByRole("heading", { name: "Request received" })).toBeNull();
     expect(within(box()).queryByText("Your request is cancelled. Your account stays.")).toBeNull();
-    expect(within(box()).getByRole("button", { name: "Cancel my request" })).not.toHaveAttribute("aria-disabled");
+    expect(remove).not.toHaveFocus();
   });
+
+  it("A's request answered after A, then B, then A again: A sees it received, without the focus move", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: false });
+    const pending = deferred<{ requested: boolean; requestedAt?: string }>();
+    requestMyAccountDeletion.mockReturnValue(pending.promise);
+    const { rerender } = render(page(A()));
+    const box = () => section("Ask us to delete it");
+    fireEvent.click(await within(box()).findByRole("button", { name: "Delete my account" }));
+    fireEvent.click(within(box()).getByRole("button", { name: "Yes, delete my account" }));
+
+    rerender(page(B()));
+    await waitFor(() => expect(box()).toHaveTextContent("Signed in as bo@example.com."));
+    rerender(page(A()));
+    await waitFor(() => expect(box()).toHaveTextContent("Signed in as ann@example.com."));
+    expect(within(box()).queryByRole("group")).toBeNull();
+
+    pending.resolve({ requested: true, requestedAt: REQUESTED_AT });
+    const received = await within(box()).findByRole("heading", { name: "Request received" });
+    expect(received).not.toHaveFocus();
+  });
+
 });
