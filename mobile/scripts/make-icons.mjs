@@ -7,6 +7,7 @@
 // Playwright isn't one of the app's dependencies: it's resolved from the machine (NODE_PATH, or `npm i -g playwright`).
 import { Buffer } from "node:buffer";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -175,11 +176,19 @@ async function drawInPage({ spec, svg, uW, uH, font }) {
   return btoa(binary);
 }
 
+/** Playwright isn't an app dependency: found through NODE_PATH or the normal lookup, else npm's global folder. */
 function loadPlaywright() {
   try {
     return createRequire(import.meta.url)("playwright");
   } catch {
-    throw new Error("make-icons needs Playwright on this machine (NODE_PATH or `npm i -g playwright`); it isn't an app dependency.");
+    try {
+      const globalRoot = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
+      return createRequire(path.join(globalRoot, "noop.js"))("playwright");
+    } catch {
+      throw new Error(
+        "make-icons needs Playwright on this machine: `npm i -g playwright`, then `npx playwright install chromium` once. It isn't an app dependency.",
+      );
+    }
   }
 }
 
