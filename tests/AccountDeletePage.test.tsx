@@ -231,6 +231,26 @@ describe("/account/delete — another account signs in (another tab)", () => {
     expect(within(box()).getByRole("button", { name: "Delete my account" })).not.toHaveFocus();
   });
 
+  it("A, then B, then A again: A's old confirm step and 'request cancelled' don't come back", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
+    cancelMyAccountDeletion.mockResolvedValue({ requested: false });
+    const { rerender } = render(page(A()));
+    const box = () => section("Ask us to delete it");
+    fireEvent.click(await within(box()).findByRole("button", { name: "Cancel my request" }));
+    expect(await within(box()).findByText("Your request is cancelled. Your account stays.")).toBeInTheDocument();
+    fireEvent.click(within(box()).getByRole("button", { name: "Delete my account" }));
+    expect(within(box()).getByRole("group")).toBeInTheDocument();
+
+    getMyAccountDeletion.mockResolvedValue({ requested: false });
+    rerender(page(B()));
+    await waitFor(() => expect(box()).toHaveTextContent("Signed in as bo@example.com."));
+    rerender(page(A()));
+    await waitFor(() => expect(box()).toHaveTextContent("Signed in as ann@example.com."));
+    expect(await within(box()).findByRole("button", { name: "Delete my account" })).toBeInTheDocument();
+    expect(within(box()).queryByText("Your request is cancelled. Your account stays.")).toBeNull();
+    expect(within(box()).queryByRole("group")).toBeNull();
+  });
+
   it("A's request answered after B signed in is dropped: B isn't stuck or shown A's request", async () => {
     getMyAccountDeletion.mockResolvedValue({ requested: false });
     const pending = deferred<{ requested: boolean; requestedAt?: string }>();

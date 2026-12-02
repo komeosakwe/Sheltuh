@@ -80,6 +80,9 @@ export default function AccountDeletionRequest() {
   const [settled, setSettled] = useState<Settled | null>(null);
   const load: Load = settled?.lookup === lookup ? settled.load : { status: "loading" };
   const [uiState, setUiState] = useState<{ account: string; ui: Ui }>({ account, ui: IDLE });
+  // A new account shown starts clean, and the old one's state is dropped, not kept for when it comes back
+  // (A, then B, then A again sees no confirm step or "cancelled" from before).
+  if (uiState.account !== account) setUiState({ account, ui: IDLE });
   const ui = uiState.account === account ? uiState.ui : IDLE;
   /** Changes `forAccount`'s state only: a change for an account no longer shown is dropped. */
   const patchFor = (forAccount: string) => (change: Partial<Ui>) =>
