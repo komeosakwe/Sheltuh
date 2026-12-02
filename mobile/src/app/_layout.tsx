@@ -30,9 +30,9 @@ function Waiting() {
 }
 
 /**
- * Signed in: the door. Signed out: sign in and reset. Offline with a stored session: a retry. The
- * acknowledgements either way. Expo Router swaps the stacks when the state changes, so signing out (or a session
- * ending) lands on sign-in.
+ * Signed in: the door. Signed out: sign in and reset. Offline with a stored session: a retry. About and legal
+ * (/acknowledgements) either way. Expo Router swaps the stacks when the state changes, so signing out (or a
+ * session ending) lands on sign-in.
  */
 function Routes() {
   const { state } = useAuth();

@@ -72,7 +72,8 @@ git (`.gitignore` covers the usual download names): keep no credentials in the r
 
 ## Layout
 
-- `src/app/`: the screens (Expo Router): sign in, reset password, acknowledgements, `door/` (the picker) and
+- `src/app/`: the screens (Expo Router): sign in, reset password, About and legal (`acknowledgements.tsx`: the
+  site's privacy, terms, help and account deletion pages, and the fonts' licence), `door/` (the picker) and
   `door/[eventId]/` (the event's counters; the scanner is A2).
 - `src/auth/`: Supabase auth, the encrypted session storage (AES-GCM, its key in the keychain) and the provider.
 - `src/api/`: the app's own client for Sheltüh's API.
