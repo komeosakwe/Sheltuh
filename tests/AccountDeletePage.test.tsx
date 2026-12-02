@@ -303,4 +303,26 @@ describe("/account/delete — another account signs in (another tab)", () => {
     expect(within(box()).queryByText("Your request is cancelled. Your account stays.")).toBeNull();
     expect(within(box()).getByRole("button", { name: "Cancel my request" })).not.toHaveAttribute("aria-disabled");
   });
+
+  it("A's cancel answered after A, then B, then A again is dropped: A's fresh look-up stands", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
+    const pending = deferred<{ requested: boolean }>();
+    cancelMyAccountDeletion.mockReturnValue(pending.promise);
+    const { rerender } = render(page(A()));
+    const box = () => section("Ask us to delete it");
+    fireEvent.click(await within(box()).findByRole("button", { name: "Cancel my request" }));
+
+    rerender(page(B()));
+    await waitFor(() => expect(within(box()).getByRole("status")).toHaveTextContent("bo@example.com"));
+    rerender(page(A()));
+    await waitFor(() => expect(within(box()).getByRole("status")).toHaveTextContent("ann@example.com"));
+    const cancel = within(box()).getByRole("button", { name: "Cancel my request" });
+    expect(cancel).not.toHaveAttribute("aria-disabled");
+
+    pending.resolve({ requested: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(within(box()).getByRole("heading", { name: "Request received" })).toBeInTheDocument();
+    expect(within(box()).queryByText("Your request is cancelled. Your account stays.")).toBeNull();
+    expect(within(box()).getByRole("button", { name: "Cancel my request" })).not.toHaveAttribute("aria-disabled");
+  });
 });

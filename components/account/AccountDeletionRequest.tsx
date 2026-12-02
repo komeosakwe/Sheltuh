@@ -73,43 +73,35 @@ export default function AccountDeletionRequest() {
   // Only ever the account this page shows: a request is never sent with another account's token.
   const getToken = useAccountToken(auth);
   const [attempt, setAttempt] = useState(0);
-  // The account this page shows, and one key per account and attempt: an answer, a message or a focus move for an
-  // earlier one is never shown as this one's.
+  // The account this page shows. Every change of account starts a new view (A, then B, then A again is a third
+  // view), and the box's state starts clean with it: nothing confirming, said or in flight from before.
   const account = JSON.stringify([auth.userId ?? null, auth.email ?? null]);
-  const lookup = JSON.stringify([account, attempt]);
+  const [view, setView] = useState<{ account: string; id: number; ui: Ui }>({ account, id: 0, ui: IDLE });
+  if (view.account !== account) setView({ account, id: view.id + 1, ui: IDLE });
+  const viewId = view.account === account ? view.id : view.id + 1;
+  const ui = view.account === account ? view.ui : IDLE;
+  // One key per view and attempt: an answer, a message or a focus move for an earlier one is never shown as this
+  // one's, even when the same account is back.
+  const lookup = JSON.stringify([account, viewId, attempt]);
   const [settled, setSettled] = useState<Settled | null>(null);
   const load: Load = settled?.lookup === lookup ? settled.load : { status: "loading" };
-  const [uiState, setUiState] = useState<{ account: string; ui: Ui }>({ account, ui: IDLE });
-  // A new account shown starts clean, and the old one's state is dropped, not kept for when it comes back
-  // (A, then B, then A again sees no confirm step or "cancelled" from before).
-  if (uiState.account !== account) setUiState({ account, ui: IDLE });
-  const ui = uiState.account === account ? uiState.ui : IDLE;
-  /** Changes `forAccount`'s state only: a change for an account no longer shown is dropped. */
-  const patchFor = (forAccount: string) => (change: Partial<Ui>) =>
-    setUiState((current) =>
-      forAccount === currentAccount.current
-        ? { account: forAccount, ui: { ...(current.account === forAccount ? current.ui : IDLE), ...change } }
-        : current,
-    );
-  const patch = patchFor(account);
-  /** Ends `forAccount`'s request in flight even when it's no longer shown, so it isn't busy if it comes back. */
-  const releaseFor = (forAccount: string, flag: "sending" | "withdrawing") =>
-    setUiState((current) => (current.account === forAccount ? { account: forAccount, ui: { ...current.ui, [flag]: false } } : current));
-  // The account and look-up shown at the latest render, for answers that arrive after a switch.
-  const currentAccount = useRef(account);
+  /** Changes view `forView`'s state only: a change for a view since replaced is dropped. */
+  const patchFor = (forView: number) => (change: Partial<Ui>) =>
+    setView((current) => (current.id === forView ? { ...current, ui: { ...current.ui, ...change } } : current));
+  const patch = patchFor(viewId);
+  // The look-up shown at the latest render, for answers that arrive after a switch or a fresh look-up.
   const currentLookup = useRef(lookup);
   useEffect(() => {
-    currentAccount.current = account;
     currentLookup.current = lookup;
   });
   const deleteRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const receivedRef = useRef<HTMLHeadingElement>(null);
   const withdrawnRef = useRef<HTMLParagraphElement>(null);
-  // Applied after the swap has rendered, and only for the account it was asked for.
-  const pendingFocus = useRef<{ account: string; target: FocusTarget } | null>(null);
+  // Applied after the swap has rendered, and only for the view it was asked for.
+  const pendingFocus = useRef<{ view: number; target: FocusTarget } | null>(null);
   const focusNext = (target: FocusTarget) => {
-    pendingFocus.current = { account, target };
+    pendingFocus.current = { view: viewId, target };
   };
 
   useEffect(() => {
@@ -128,7 +120,7 @@ export default function AccountDeletionRequest() {
   useEffect(() => {
     const pending = pendingFocus.current;
     if (!pending) return;
-    if (pending.account !== account) {
+    if (pending.view !== viewId) {
       pendingFocus.current = null;
       return;
     }
@@ -169,17 +161,17 @@ export default function AccountDeletionRequest() {
   async function withdraw() {
     if (ui.withdrawing) return;
     const asked = lookup;
-    const update = patchFor(account);
+    const update = patchFor(viewId);
     update({ withdrawError: null, withdrawing: true });
     try {
       const state = await cancelMyAccountDeletion(getToken);
-      // Another account (or a fresh look-up) since: this answer isn't theirs.
-      if (currentLookup.current !== asked) return releaseFor(account, "withdrawing");
+      // Another view (or a fresh look-up) since: this answer isn't theirs. A replaced view's update is dropped.
+      if (currentLookup.current !== asked) return update({ withdrawing: false });
       focusNext("withdrawn");
       update({ withdrawing: false, withdrawn: true });
       setSettled({ lookup: asked, load: { status: "ready", state } });
     } catch (err) {
-      if (currentLookup.current !== asked) return releaseFor(account, "withdrawing");
+      if (currentLookup.current !== asked) return update({ withdrawing: false });
       update({ withdrawing: false, withdrawError: errorMessage(err, "Couldn’t cancel your request. Try again.") });
     }
   }
@@ -212,12 +204,12 @@ export default function AccountDeletionRequest() {
   async function send() {
     if (ui.sending) return;
     const asked = lookup;
-    const update = patchFor(account);
+    const update = patchFor(viewId);
     update({ sendError: null, sending: true });
     try {
       const state = await requestMyAccountDeletion(getToken);
-      // Another account (or a fresh look-up) since: this answer isn't theirs.
-      if (currentLookup.current !== asked) return releaseFor(account, "sending");
+      // Another view (or a fresh look-up) since: this answer isn't theirs. A replaced view's update is dropped.
+      if (currentLookup.current !== asked) return update({ sending: false });
       // No open request came back (it was closed in between): nothing to show as received, so the confirm step
       // stays, focus stays on its button, and an alert says to send it again.
       if (!state.requested) {
@@ -228,7 +220,7 @@ export default function AccountDeletionRequest() {
       update({ sending: false, confirming: false, withdrawn: false });
       setSettled({ lookup: asked, load: { status: "ready", state } });
     } catch (err) {
-      if (currentLookup.current !== asked) return releaseFor(account, "sending");
+      if (currentLookup.current !== asked) return update({ sending: false });
       update({ sending: false, sendError: errorMessage(err, "Couldn’t send your request. Try again.") });
     }
   }
