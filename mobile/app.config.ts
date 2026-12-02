@@ -108,8 +108,8 @@ const collected = (type: string) => ({
 /**
  * Apple's privacy manifest (PrivacyInfo.xcprivacy). No tracking. The required-reason APIs React Native and the
  * Expo modules use: file timestamps of the app's own files (C617.1), the app's own user defaults (CA92.1), time
- * since boot to measure elapsed time (35F9.1), and free disk space before writing files (E174.1, expo-file-system:
- * the app never shows it). Collected: the account's email and user id (sign-in), what organisers enter at the door
+ * since boot to measure elapsed time (35F9.1). Disk space isn't declared here: the app's own code never reads it, and
+ * expo-file-system declares its own use in its bundled PrivacyInfo.xcprivacy. Collected: the account's email and user id (sign-in), what organisers enter at the door
  * (ticket codes, undo reasons), and each check-in's acting account and time (other usage data).
  */
 export const PRIVACY_MANIFEST = {
@@ -119,7 +119,6 @@ export const PRIVACY_MANIFEST = {
     { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryFileTimestamp", NSPrivacyAccessedAPITypeReasons: ["C617.1"] },
     { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults", NSPrivacyAccessedAPITypeReasons: ["CA92.1"] },
     { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
-    { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryDiskSpace", NSPrivacyAccessedAPITypeReasons: ["E174.1"] },
   ],
   NSPrivacyCollectedDataTypes: [
     collected("NSPrivacyCollectedDataTypeEmailAddress"),
