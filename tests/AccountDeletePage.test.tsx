@@ -169,6 +169,24 @@ describe("/account/delete — asking", () => {
     expect(requestMyAccountDeletion).toHaveBeenCalledTimes(2);
   });
 
+  it("a request answered with no open request (closed in between) keeps the confirm, says so, and keeps focus", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: false });
+    requestMyAccountDeletion
+      .mockResolvedValueOnce({ requested: false })
+      .mockResolvedValueOnce({ requested: true, requestedAt: REQUESTED_AT });
+    renderPage();
+    const box = section("Ask us to delete it");
+    fireEvent.click(await within(box).findByRole("button", { name: "Delete my account" }));
+    const yes = within(box).getByRole("button", { name: "Yes, delete my account" });
+    yes.focus();
+    fireEvent.click(yes);
+    expect(await within(box).findByRole("alert")).toHaveTextContent("Your request wasn’t recorded. Try again.");
+    expect(within(box).queryByRole("heading", { name: "Request received" })).toBeNull();
+    expect(within(box).getByRole("button", { name: "Yes, delete my account" })).toHaveFocus();
+    fireEvent.click(within(box).getByRole("button", { name: "Yes, delete my account" }));
+    expect(await within(box).findByRole("heading", { name: "Request received" })).toBeInTheDocument();
+  });
+
   it("an expired session says so, with Sign in back to this page", async () => {
     getMyAccountDeletion.mockRejectedValue(new ApiError(401, "Sign in required."));
     renderPage();

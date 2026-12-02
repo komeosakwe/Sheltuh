@@ -218,6 +218,12 @@ export default function AccountDeletionRequest() {
       const state = await requestMyAccountDeletion(getToken);
       // Another account (or a fresh look-up) since: this answer isn't theirs.
       if (currentLookup.current !== asked) return releaseFor(account, "sending");
+      // No open request came back (it was closed in between): nothing to show as received, so the confirm step
+      // stays, focus stays on its button, and an alert says to send it again.
+      if (!state.requested) {
+        update({ sending: false, sendError: "Your request wasn’t recorded. Try again." });
+        return;
+      }
       focusNext("received");
       update({ sending: false, confirming: false, withdrawn: false });
       setSettled({ lookup: asked, load: { status: "ready", state } });
