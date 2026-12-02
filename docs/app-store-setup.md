@@ -160,9 +160,14 @@ The camera picture never leaves the phone: only the decoded ticket code is sent.
    - Personal info → **User IDs**: app functionality, account management.
    - App activity → **Other user-generated content** (ticket codes, undo reasons): app functionality.
    - App activity → **Other actions** (check-in records linked to your account): app functionality.
-4. **Not collected:** photos and videos, location, device or other IDs, app info and performance.
-   - **(engineer)** Before you submit, confirm what the Android camera's barcode reader sends to Google (see "Open checks" below), and add it here if it sends anything.
-5. **Can users ask for deletion?** Yes. Give `https://sheltuh.com.au/account/delete`.
+4. **Also collected, by Google's barcode reader (Android only).**
+   - The Android app reads QR codes with Google's ML Kit, using the model built into the app.
+   - Google's ML Kit data-disclosure page says ML Kit sends diagnostics to Google, even with the built-in model: device information, app package and version, performance and error metrics.
+   - So also declare **App info and performance → Diagnostics** and **Device or other IDs** as collected, for analytics or app functionality, encrypted in transit and not shared.
+   - Check the current wording at developers.google.com/ml-kit/android-data-disclosure before filling in the form *(not read for this guide)*.
+   - The camera picture itself still never leaves the phone.
+5. **Not collected:** photos and videos, location, contacts, financial info, messages.
+6. **Can users ask for deletion?** Yes. Give `https://sheltuh.com.au/account/delete`.
 
 The web privacy policy gets a matching "Sheltüh Door app" section, so the policy, the label and the Data safety form all say the same thing.
 
@@ -309,11 +314,11 @@ Use a production or TestFlight build, not Expo Go or the "Sheltüh Dev" build, a
 
 ## Open checks before the first submission
 
-- **Encryption export answer.** The app declares no non-exempt encryption (`usesNonExemptEncryption: false`), and its on-device encryption uses the phone's own crypto. Have counsel confirm.
+- **Encryption export answer.** The app declares no non-exempt encryption (`usesNonExemptEncryption: false`). Its on-device encryption uses the phone's own crypto (Apple CryptoKit on iOS, Android's built-in `javax.crypto`), with no bundled crypto library. Have counsel confirm.
 - **Privacy manifest.** After the first `eas build`, check App Store Connect for privacy-manifest warning emails, and add any category Apple names.
-- **Android barcode reader.** Confirm what the camera's barcode library sends to Google, and update the Data safety answers if needed.
+- **Android barcode reader.** Confirmed: ML Kit with the built-in model (`com.google.mlkit:barcode-scanning`). Its diagnostics are declared in part 4. Optional: expo-camera also includes Google's code-scanner and document-scanner modules, which the app doesn't use. An engineer can turn them off with gradle properties (for example `expo.camera.document-scanner-enabled=false`).
 - **Android permissions.** After the first build, check the final permission list in Play Console's App bundle explorer. Expect CAMERA, INTERNET, ACCESS_NETWORK_STATE, VIBRATE and maybe biometric ones from secure storage.
-- **Target API.** Google requires new apps and updates to target **Android 16 (API 36)** from 31 August 2026. Confirm the build does.
+- **Target API.** Google requires API 36 from 31 August 2026. Confirmed: the build targets 36.
 - **Version number.** Consider `1.0.0` for the first public release. The config says `0.1.0`.
 
 ## Questions for counsel
