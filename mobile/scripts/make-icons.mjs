@@ -197,7 +197,7 @@ async function main() {
   const { chromium, cli } = loadPlaywright();
   // The browser must match the Playwright found above, so install it through that same copy.
   const browser = await chromium.launch().catch((error) => {
-    throw new Error(`Couldn't start Chromium. Install it for this Playwright once: node ${cli} install chromium`, { cause: error });
+    throw new Error(`Couldn't start Chromium. Install it for this Playwright once: node ${JSON.stringify(cli)} install chromium`, { cause: error });
   });
   try {
     const page = await browser.newPage();
