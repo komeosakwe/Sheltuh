@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getMyAccountDeletion, requestMyAccountDeletion } from "@/lib/server/handlers/account-deletion";
+import { cancelMyAccountDeletion, getMyAccountDeletion, requestMyAccountDeletion } from "@/lib/server/handlers/account-deletion";
 import { TestApi } from "./helpers/api";
+import { approvedOrganiser } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 /**
@@ -26,6 +27,7 @@ beforeEach(async () => {
 
 const get = (token: string | undefined) => api.call(getMyAccountDeletion, { token });
 const post = (token: string | undefined) => api.call(requestMyAccountDeletion, { token, method: "POST" });
+const cancel = (token: string | undefined) => api.call(cancelMyAccountDeletion, { token, method: "POST" });
 
 interface RequestRow {
   user_id: string | null;
@@ -120,22 +122,107 @@ describe("account deletion requests", () => {
     expect((await rows(m.userId)).map((r) => r.status)).toEqual(["withdrawn", "open"]);
   });
 
-  it("support's procedure: completing the request and deleting the account in one transaction keeps a row with no user id", async () => {
+  it("support's call: complete_account_deletion takes the account from the request, completes it and deletes the user, returning the email", async () => {
     const m = await api.signUp();
+    const other = await api.signUp();
     await post(m.token);
-    // An open request can't lose its user: deleting the account first is refused.
-    await expect(api.db.query(`delete from auth.users where id = $1`, [m.userId])).rejects.toThrow();
-    // docs/supabase-setup.md, "Account deletion requests": these exact statements.
-    await api.db.query(
-      `update private.account_deletion_requests set status = 'completed', resolved_at = now()
-        where user_id = $1 and status = 'open'`,
+    await post(other.token);
+    const [{ id }] = await api.db.query<{ id: string }>(
+      `select id from private.account_deletion_requests where user_id = $1`,
       [m.userId],
     );
+    // docs/supabase-setup.md, "Account deletion requests": this exact call.
+    const [done] = await api.db.query<{ result: string; email: string | null }>(
+      `select * from private.complete_account_deletion($1)`,
+      [id],
+    );
+    expect(done).toEqual({ result: "deleted", email: m.email });
+    expect(await api.db.query(`select id from auth.users where id = $1`, [m.userId])).toEqual([]);
+    // The FK's set-null kept the row, completed, with no user; the open-has-user check held.
+    const [row] = await api.db.query<RequestRow>(
+      `select user_id, status, requested_at, resolved_at from private.account_deletion_requests where id = $1`,
+      [id],
+    );
+    expect(row).toMatchObject({ user_id: null, status: "completed" });
+    expect(row.resolved_at).not.toBeNull();
+    // Only that request's account: the other person's account and request are untouched.
+    expect(await api.db.query(`select id from auth.users where id = $1`, [other.userId])).toHaveLength(1);
+    expect((await rows(other.userId)).map((r) => r.status)).toEqual(["open"]);
+    // Again: no longer open.
+    const [again] = await api.db.query<{ result: string; email: string | null }>(
+      `select * from private.complete_account_deletion($1)`,
+      [id],
+    );
+    expect(again).toEqual({ result: "not_open", email: null });
+    const [missing] = await api.db.query<{ result: string }>(`select * from private.complete_account_deletion(-1)`);
+    expect(missing.result).toBe("not_found");
+  });
+
+  it("an organiser's owner is refused by name, with nothing changed", async () => {
+    const admin = await api.signUp({ admin: true });
+    const owner = await approvedOrganiser(api, admin);
+    await post(owner.token);
+    const [{ id }] = await api.db.query<{ id: string }>(
+      `select id from private.account_deletion_requests where user_id = $1`,
+      [owner.userId],
+    );
+    const [res] = await api.db.query<{ result: string; email: string | null }>(
+      `select * from private.complete_account_deletion($1)`,
+      [id],
+    );
+    expect(res.result).toBe("organiser_owner");
+    expect(res.email).toEqual(expect.stringContaining("@"));
+    expect((await rows(owner.userId)).map((r) => r.status)).toEqual(["open"]);
+    expect(await api.db.query(`select id from auth.users where id = $1`, [owner.userId])).toHaveLength(1);
+  });
+
+  it("an account deleted some other way (the dashboard) isn't blocked: its open request becomes completed", async () => {
+    const m = await api.signUp();
+    await post(m.token);
     await api.db.query(`delete from auth.users where id = $1`, [m.userId]);
     const all = await rows();
     expect(all).toHaveLength(1);
     expect(all[0]).toMatchObject({ user_id: null, status: "completed" });
     expect(all[0].resolved_at).not.toBeNull();
+    // A withdrawn request keeps its status when the account goes later.
+    const w = await api.signUp();
+    await post(w.token);
+    await cancel(w.token);
+    await api.db.query(`delete from auth.users where id = $1`, [w.userId]);
+    expect((await rows()).map((r) => r.status)).toEqual(["completed", "withdrawn"]);
+    // The invariant itself stays: an open request can't be made to lose its account by hand either way.
+    const o = await api.signUp();
+    await post(o.token);
+    await api.db.query(`update private.account_deletion_requests set user_id = null where user_id = $1`, [o.userId]);
+    expect((await rows()).map((r) => r.status)).toEqual(["completed", "withdrawn", "completed"]);
+    await expect(
+      api.db.query(`insert into private.account_deletion_requests (user_id, status) values (null, 'open')`),
+    ).rejects.toThrow();
+  });
+
+  it("Cancel my request: withdraws the caller's own open request only, idempotently; they can ask again", async () => {
+    expect((await cancel(undefined)).status).toBe(401);
+    const a = await api.signUp();
+    const b = await api.signUp();
+    await post(a.token);
+    await post(b.token);
+    const res = await cancel(a.token);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.body).toEqual({ requested: false });
+    expect((await get(a.token)).body).toEqual({ requested: false });
+    const [row] = await rows(a.userId);
+    expect(row.status).toBe("withdrawn");
+    expect(row.resolved_at).not.toBeNull();
+    // B's is untouched, and a second cancel changes nothing.
+    expect((await rows(b.userId)).map((r) => r.status)).toEqual(["open"]);
+    expect((await cancel(a.token)).body).toEqual({ requested: false });
+    expect(await rows(a.userId)).toHaveLength(1);
+    // Nothing open: support's call finds nothing to delete.
+    const [{ id }] = await api.db.query<{ id: string }>(`select id from private.account_deletion_requests where user_id = $1`, [a.userId]);
+    expect((await api.db.query<{ result: string }>(`select * from private.complete_account_deletion($1)`, [id]))[0].result).toBe("not_open");
+    expect((await post(a.token)).body.requested).toBe(true);
+    expect((await rows(a.userId)).map((r) => r.status)).toEqual(["withdrawn", "open"]);
   });
 
   it("the account deleted mid-call is a 401 and records nothing", async () => {
@@ -153,8 +240,10 @@ describe("account deletion requests", () => {
     );
     expect(grants).toEqual({ client: false, rls: true });
     const [fn] = await api.db.query<{ client: boolean }>(
-      `select bool_or(has_function_privilege(r, 'private.request_account_deletion(uuid)', 'execute')) as client
-         from unnest(array['anon', 'authenticated']) r`,
+      `select bool_or(has_function_privilege(r, f, 'execute')) as client
+         from unnest(array['anon', 'authenticated']) r,
+              unnest(array['private.request_account_deletion(uuid)', 'private.withdraw_account_deletion(uuid)',
+                           'private.complete_account_deletion(bigint)']) f`,
     );
     expect(fn.client).toBe(false);
   });

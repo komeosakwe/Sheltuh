@@ -80,3 +80,13 @@ export async function requestMyAccountDeletion(getToken: GetToken): Promise<Acco
   const token = await getToken();
   return apiFetch<AccountDeletionRequest>("/me/account-deletion", { method: "POST", token });
 }
+
+/**
+ * Cancels the caller's open request to delete their account (POST
+ * /api/me/account-deletion/cancel), before support has acted on it.
+ * Idempotent. ApiError 401.
+ */
+export async function cancelMyAccountDeletion(getToken: GetToken): Promise<AccountDeletionRequest> {
+  const token = await getToken();
+  return apiFetch<AccountDeletionRequest>("/me/account-deletion/cancel", { method: "POST", token });
+}

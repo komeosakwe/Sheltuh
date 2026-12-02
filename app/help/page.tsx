@@ -56,7 +56,9 @@ export default function HelpPage() {
           Sign in on each door phone yourself, and don&rsquo;t share your password. There are no separate door
           logins yet, so anyone using a phone signed in to your account is signed in as you. When the
           night&rsquo;s done, let any offline let-ins sync, then sign out. Lost a phone? Sign out on the website,
-          or reset your password: either signs out every phone.
+          or reset your password: either ends every phone&rsquo;s session. What the app saved on a phone stays
+          there, encrypted, until someone signs out in the app or another account signs in on it, or the app is
+          deleted.
         </p>
         <p>
           <DoorAppLinks />

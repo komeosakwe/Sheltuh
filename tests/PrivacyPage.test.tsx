@@ -232,11 +232,17 @@ describe("/privacy — The Sheltüh Door app", () => {
     expect(section).toHaveTextContent("your reasons when you undo a check-in, and which account checked each ticket in, and when");
     expect(section).toHaveTextContent("A code that isn’t one of the organiser’s tickets is checked, then not kept.");
     expect(section).toHaveTextContent("It’s deleted 25 months after the event ends.");
-    expect(section).toHaveTextContent("24 hours after Sheltüh has answered for a code, only its last 4 characters are kept.");
+    expect(section).toHaveTextContent(
+      "24 hours after Sheltüh has answered for a code (or the next time the app is opened after that), only its last 4 characters are kept.",
+    );
+    // A session ended elsewhere doesn't wipe the phone (mobile/src/door/sign-out.ts).
+    expect(section).toHaveTextContent("stays there, encrypted, until you sign out in the app, another account signs in on it, or you delete the app");
     expect(section).toHaveTextContent("never leave that phone");
-    expect(section).toHaveTextContent("Signing out deletes all of it.");
+    expect(section).toHaveTextContent("Signing out in the app deletes all of it.");
     expect(section).toHaveTextContent("the app asks only sheltuh.com.au");
-    expect(section).toHaveTextContent("No ads, analytics or tracking in the app.");
+    expect(section).toHaveTextContent("No ads, analytics or tracking of ours in the app.");
+    expect(section).toHaveTextContent("Google’s ML Kit barcode scanner");
+    expect(section).toHaveTextContent("sends Google diagnostic data");
     expect(section).toHaveTextContent("location, contacts, photos or microphone");
     expect(section).toHaveTextContent("never your name or email");
     expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");

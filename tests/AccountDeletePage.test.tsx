@@ -12,15 +12,18 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
 }));
 const getMyAccountDeletion = vi.fn();
 const requestMyAccountDeletion = vi.fn();
+const cancelMyAccountDeletion = vi.fn();
 vi.mock("@/lib/api/me", () => ({
   getMyAccountDeletion: (...args: unknown[]) => getMyAccountDeletion(...args),
   requestMyAccountDeletion: (...args: unknown[]) => requestMyAccountDeletion(...args),
+  cancelMyAccountDeletion: (...args: unknown[]) => cancelMyAccountDeletion(...args),
 }));
 
 afterEach(cleanup);
 beforeEach(() => {
   getMyAccountDeletion.mockReset();
   requestMyAccountDeletion.mockReset();
+  cancelMyAccountDeletion.mockReset();
 });
 
 const REQUESTED_AT = "2026-12-02T01:00:00.000Z";
@@ -49,6 +52,7 @@ describe("/account/delete — the page", () => {
     expect(within(steps).getAllByRole("listitem")).toHaveLength(4);
     expect(steps).toHaveTextContent("sign out of the app on each phone");
     expect(steps).toHaveTextContent("Choose Delete my account, then Yes, delete my account.");
+    expect(steps).toHaveTextContent("If we don’t hear otherwise within 7 days, we delete the account");
     expect(within(steps).getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute(
       "href",
       "mailto:support@sheltuh.com.au",
@@ -58,14 +62,21 @@ describe("/account/delete — the page", () => {
     expect(deleted).toHaveTextContent("Your sign-in: your email address, password");
     expect(deleted).toHaveTextContent("Your Who’s Going profile");
     expect(deleted).toHaveTextContent("Your sign-in to the Sheltüh Door app stops working on every phone.");
+    expect(deleted).toHaveTextContent("until another account signs in on it or you delete the app");
+    expect(deleted).toHaveTextContent("The usage analytics linked to your account’s random ID.");
 
     const kept = section("What’s kept, and for how long");
     expect(kept).toHaveTextContent("We keep them as financial records.");
     expect(kept).toHaveTextContent("for 12 months after the event ends");
     expect(kept).toHaveTextContent("until 25 months after the event ends, then it’s deleted");
-    expect(kept).toHaveTextContent("until 2 years after the report is resolved");
+    expect(kept).toHaveTextContent("It’s kept until the report is resolved, then for 2 years.");
     expect(kept).toHaveTextContent("Stripe handles card payments and keeps its own records of them");
     expect(kept).toHaveTextContent("Your organiser profile, your events, their orders and your payout records");
+    expect(kept).toHaveTextContent("the names and email addresses on that transfer are kept with the order");
+    expect(kept).toHaveTextContent("Offers that weren’t accepted are deleted 30 days after the event ends.");
+    expect(kept).toHaveTextContent("a profile’s display name, bio, Instagram username and photo");
+    expect(kept).toHaveTextContent("It’s held for 30 days, linked to no account");
+    expect(kept).toHaveTextContent("can include your email address and IP address");
     expect(within(kept).getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
     expect(within(kept).getByRole("link", { name: "What organisers see" })).toHaveAttribute("href", "/privacy#organiser-orders");
   });
@@ -114,14 +125,32 @@ describe("/account/delete — asking", () => {
     expect(within(box).queryByRole("button", { name: "Delete my account" })).toBeNull();
   });
 
-  it("on a revisit with an open request: Request received, and nothing to press", async () => {
+  it("on a revisit with an open request: Request received, the confirmation email and Cancel my request", async () => {
     getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
     renderPage();
     const box = section("Ask us to delete it");
     expect(await within(box).findByRole("heading", { name: "Request received" })).toBeInTheDocument();
-    expect(within(box).getByRole("status")).toHaveTextContent("You don’t need to ask again.");
-    expect(within(box).queryByRole("button")).toBeNull();
+    const status = within(box).getByRole("status");
+    expect(status).toHaveTextContent("You don’t need to ask again.");
+    expect(status).toHaveTextContent("we’ll email that address to check it was you");
+    expect(status).toHaveTextContent("within 7 days");
+    expect(status).toHaveTextContent("If you run events on Sheltüh, we’ll talk to you about them first.");
+    expect(within(box).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel my request"]);
     expect(requestMyAccountDeletion).not.toHaveBeenCalled();
+  });
+
+  it("Cancel my request withdraws it, says so (focused), and offers Delete my account again", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
+    cancelMyAccountDeletion.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce({ requested: false });
+    renderPage();
+    const box = section("Ask us to delete it");
+    fireEvent.click(await within(box).findByRole("button", { name: "Cancel my request" }));
+    expect(await within(box).findByRole("alert")).toHaveTextContent("Couldn’t cancel your request. Try again.");
+    fireEvent.click(within(box).getByRole("button", { name: "Cancel my request" }));
+    const done = await within(box).findByText("Your request is cancelled. Your account stays.");
+    await waitFor(() => expect(done).toHaveFocus());
+    expect(within(box).getByRole("button", { name: "Delete my account" })).toBeInTheDocument();
+    expect(cancelMyAccountDeletion).toHaveBeenCalledTimes(2);
   });
 
   it("a failed request keeps the confirm with an alert, and can be sent again", async () => {

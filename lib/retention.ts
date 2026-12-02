@@ -15,3 +15,16 @@ export const CHECK_IN_LOG_MONTHS = 25;
  * private.purge_social_data, last defined in supabase/migrations/20261201000100_member_usernames.sql.
  */
 export const RESOLVED_REPORT_YEARS = 2;
+
+/**
+ * A released username (the account's deletion included) is held, with no account, this many days before anyone
+ * can claim it: private.member_usernames_hold, supabase/migrations/20261201000100_member_usernames.sql.
+ */
+export const USERNAME_HOLD_DAYS = 30;
+
+/**
+ * Ticket transfer offers that were declined, cancelled or expired (the typed names and email of someone who never
+ * accepted) are deleted this many days after their event ends: private.purge_operational_data, last defined in
+ * supabase/migrations/20261203000000_ticket_transfers.sql. Accepted ones are kept, as orders are.
+ */
+export const UNACCEPTED_TRANSFER_DAYS = 30;

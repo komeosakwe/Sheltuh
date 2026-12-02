@@ -7,12 +7,18 @@ import { LoadingState } from "@/components/ui/ProgressLoader";
 import ActionErrorNotice from "@/components/whos-going/ActionErrorNotice";
 import { SESSION_EXPIRED_MESSAGE } from "@/components/whos-going/shared";
 import { ApiError } from "@/lib/api/client";
-import { getMyAccountDeletion, requestMyAccountDeletion } from "@/lib/api/me";
+import { cancelMyAccountDeletion, getMyAccountDeletion, requestMyAccountDeletion } from "@/lib/api/me";
 import type { AccountDeletionRequest as DeletionState } from "@/lib/api/types";
 import { AccountMismatchError, SessionExpiredError, useAuth } from "@/lib/auth/AuthContext";
 import { useAccountToken } from "@/lib/auth/useAccountToken";
 import { DELETE_ACCOUNT_PATH } from "@/lib/contact";
 import { withNext } from "@/lib/safe-next-path";
+
+/**
+ * How long support waits after its confirmation email before deleting, with no reply
+ * (docs/supabase-setup.md, "Account deletion requests"). Change both together.
+ */
+export const CONFIRM_DAYS = 7;
 
 const DATE = new Intl.DateTimeFormat("en-AU", {
   day: "numeric",
@@ -59,8 +65,13 @@ export default function AccountDeletionRequest() {
   const deleteRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const receivedRef = useRef<HTMLHeadingElement>(null);
+  const withdrawnRef = useRef<HTMLParagraphElement>(null);
+  // "Cancel my request": in flight, its failure, and done (said once, above Delete my account).
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [withdrawn, setWithdrawn] = useState(false);
   // Applied after the swap has rendered.
-  const pendingFocus = useRef<"delete" | "cancel" | "received" | null>(null);
+  const pendingFocus = useRef<"delete" | "cancel" | "received" | "withdrawn" | null>(null);
 
   useEffect(() => {
     if (!configured || status !== "signed-in") return;
@@ -78,7 +89,7 @@ export default function AccountDeletionRequest() {
   useEffect(() => {
     const target = pendingFocus.current;
     if (!target) return;
-    const element = { delete: deleteRef, cancel: cancelRef, received: receivedRef }[target].current;
+    const element = { delete: deleteRef, cancel: cancelRef, received: receivedRef, withdrawn: withdrawnRef }[target].current;
     if (!element) return;
     pendingFocus.current = null;
     element.focus();
@@ -111,18 +122,43 @@ export default function AccountDeletionRequest() {
     );
   }
 
+  async function withdraw() {
+    if (withdrawing) return;
+    setWithdrawError(null);
+    setWithdrawing(true);
+    try {
+      const state = await cancelMyAccountDeletion(getToken);
+      pendingFocus.current = "withdrawn";
+      setWithdrawn(true);
+      setSettled({ lookup, load: { status: "ready", state } });
+    } catch (err) {
+      setWithdrawError(errorMessage(err, "Couldn’t cancel your request. Try again."));
+    } finally {
+      setWithdrawing(false);
+    }
+  }
+
   if (load.state.requested) {
     const when = load.state.requestedAt ? DATE.format(new Date(load.state.requestedAt)) : null;
     return (
-      <div role="status" className="flex flex-col gap-3 border-l-2 border-foreground pl-4">
-        <h3 ref={receivedRef} tabIndex={-1} className="font-heading text-xl leading-6 outline-none">
-          Request received
-        </h3>
-        <p>
-          {when ? <>You asked on {when} for </> : <>You asked for </>}
-          the account <span className="break-words">{auth.email}</span> to be deleted. Our support team will delete
-          it and email that address when it&rsquo;s done. You don&rsquo;t need to ask again.
-        </p>
+      <div className="flex flex-col items-start gap-4">
+        <div role="status" className="flex flex-col gap-3 border-l-2 border-foreground pl-4">
+          <h3 ref={receivedRef} tabIndex={-1} className="font-heading text-xl leading-6 outline-none">
+            Request received
+          </h3>
+          <p>
+            {when ? <>You asked on {when} for </> : <>You asked for </>}
+            the account <span className="break-words">{auth.email}</span> to be deleted. You don&rsquo;t need to
+            ask again. Before we delete it, we&rsquo;ll email that address to check it was you. If we don&rsquo;t
+            hear otherwise within {CONFIRM_DAYS} days, we delete it and email you when it&rsquo;s done. If you run
+            events on Sheltüh, we&rsquo;ll talk to you about them first.
+          </p>
+        </div>
+        {/* busy, not disabled: after a failure focus is still here to retry. */}
+        <Button variant="outline" size="lg" busy={withdrawing} onClick={withdraw} className="w-full sm:w-auto">
+          {withdrawing ? "Cancelling…" : "Cancel my request"}
+        </Button>
+        {withdrawError && <ActionErrorNotice message={withdrawError} returnTo={DELETE_ACCOUNT_PATH} />}
       </div>
     );
   }
@@ -135,6 +171,7 @@ export default function AccountDeletionRequest() {
       const state = await requestMyAccountDeletion(getToken);
       pendingFocus.current = "received";
       setConfirming(false);
+      setWithdrawn(false);
       setSettled({ lookup, load: { status: "ready", state } });
     } catch (err) {
       setSendError(errorMessage(err, "Couldn’t send your request. Try again."));
@@ -145,6 +182,11 @@ export default function AccountDeletionRequest() {
 
   return (
     <div className="flex flex-col items-start gap-4">
+      {withdrawn && (
+        <p ref={withdrawnRef} tabIndex={-1} role="status" className="font-semibold outline-none">
+          Your request is cancelled. Your account stays.
+        </p>
+      )}
       <p>
         Signed in as <span className="break-words font-semibold">{auth.email}</span>.
       </p>

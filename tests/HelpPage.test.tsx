@@ -23,6 +23,7 @@ describe("/help — Sheltüh Door app", () => {
     expect(section).toHaveTextContent("Sheltüh Door is our phone app for checking tickets at your event’s door.");
     expect(section).toHaveTextContent("Sign in on each door phone yourself, and don’t share your password.");
     expect(section).toHaveTextContent("Coming soon to the App Store and Google Play.");
+    expect(section).toHaveTextContent("either ends every phone’s session. What the app saved on a phone stays there, encrypted");
     expect(within(section).queryByRole("link", { name: /App Store|Google Play/ })).toBeNull();
     expect(within(section).getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute(
       "href",

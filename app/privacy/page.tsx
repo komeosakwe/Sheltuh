@@ -236,7 +236,11 @@ export default function PrivacyPage() {
             and UndoCheckInInput; invalid codes not stored (ticket_check_ins_invalid_has_no_code); retention
             lib/retention.ts; on the phone src/door/offline/store.ts (24 hours after a row settles, prune) and
             src/door/cached-door-events.ts; keys this-device-only (mobile/README.md, "Accepted risks"); connection
-            checks src/door/net-reachability.ts (iOS pings our origin; Android asks the OS); no analytics SDK or
+            checks src/door/net-reachability.ts (iOS pings our origin; Android asks the OS); a session ended elsewhere
+            leaves the Offline door's data until an in-app sign-out or another account (src/door/sign-out.ts); the
+            4-character trim runs while the app is open (src/door/offline/offline-door.ts init and PRUNE_EVERY_MS);
+            Android's QR reading is expo-camera's bundled Google ML Kit model (com.google.mlkit:barcode-scanning),
+            which sends Google diagnostics; no analytics SDK of ours or
             location, contacts, photo or microphone module in mobile/package.json, RECORD_AUDIO blocked in
             app.config.ts. Keep it true to the app. */}
         <p>
@@ -247,7 +251,9 @@ export default function PrivacyPage() {
           <li>
             <strong>Sign-in.</strong> You sign in with your Sheltüh email address and password, through Supabase,
             which runs our sign-in. The app keeps you signed in on the phone, encrypted, until you sign out. Signing
-            out on the website, or resetting your password, signs the phone out too.
+            out on the website, resetting your password or deleting your account also ends the phone&rsquo;s
+            session, but what the app saved on the phone (below) stays there, encrypted, until you sign out in the
+            app, another account signs in on it, or you delete the app.
           </li>
           <li>
             <strong>Camera.</strong> Used only to read ticket QR codes, on the phone. Nothing is recorded: only the
@@ -263,17 +269,18 @@ export default function PrivacyPage() {
           <li>
             <strong>On the phone.</strong> With Offline door on, the app keeps the codes scanned at each event,
             encrypted, so it can spot a repeat and sync let-ins later. 24 hours after Sheltüh has answered for a
-            code, only its last 4 characters are kept. The list of your events is saved too, encrypted. The keys
+            code (or the next time the app is opened after that), only its last 4 characters are kept. The list of your events is saved too, encrypted. The keys
             stay in the phone&rsquo;s secure storage and never leave that phone, so a backup restored on another
-            phone can&rsquo;t read any of it. Signing out deletes all of it.
+            phone can&rsquo;t read any of it. Signing out in the app deletes all of it.
           </li>
           <li>
             <strong>Connection checks.</strong> To tell whether it&rsquo;s online, the app asks only
             sheltuh.com.au (on Android, it asks the phone).
           </li>
           <li>
-            <strong>No ads, analytics or tracking</strong> in the app. It doesn&rsquo;t use your location,
-            contacts, photos or microphone.
+            <strong>No ads, analytics or tracking</strong> of ours in the app. On Android, the app reads QR codes
+            with Google&rsquo;s ML Kit barcode scanner, which runs on the phone and sends Google diagnostic data
+            (device information, the app&rsquo;s version, and performance and error measurements). The app doesn&rsquo;t use your location, contacts, photos or microphone.
           </li>
           <li>
             <strong>If you hold a ticket.</strong> When your ticket is scanned, the check-in and its time are

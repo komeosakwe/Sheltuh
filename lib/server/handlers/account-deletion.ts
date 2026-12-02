@@ -53,3 +53,16 @@ export const requestMyAccountDeletion: Handler = async (req, _params, { db, veri
   // (a race of milliseconds): the request was received all the same.
   return okPrivate(toBody(row.requested_at ?? new Date()));
 };
+
+/**
+ * POST /api/me/account-deletion/cancel — "Cancel my request": the caller's
+ * open request becomes withdrawn (private.withdraw_account_deletion), before
+ * support has acted on it. Idempotent: with none open it's the same answer,
+ * `{requested: false}`. No body; only the token's user id is used. 401 signed
+ * out.
+ */
+export const cancelMyAccountDeletion: Handler = async (req, _params, { db, verifyAccessToken }) => {
+  const caller = await requireCaller(req, verifyAccessToken);
+  await db.query(`select private.withdraw_account_deletion($1)`, [caller.userId]);
+  return okPrivate(toBody(null));
+};

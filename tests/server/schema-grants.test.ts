@@ -756,8 +756,19 @@ describe("Data API lock-out", () => {
     expect(policies.n).toBe(0);
   });
 
-  it("the account deletion request function pins search_path and isn't client-executable; its table has no policies", async () => {
-    expect(await privateFunctions(["request_account_deletion"])).toEqual(locked(["request_account_deletion"]));
+  it("the account deletion functions pin search_path, aren't security definer or client-executable; the table has no policies", async () => {
+    const names = [
+      "request_account_deletion",
+      "withdraw_account_deletion",
+      "complete_account_deletion",
+      "account_deletion_requests_close_on_user_delete",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
     const [policies] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_policy p where p.polrelid = 'private.account_deletion_requests'::regclass`,
     );

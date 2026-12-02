@@ -35,6 +35,10 @@ async function signedIn(page: Page) {
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path === "/api/me/account-deletion/cancel" && request.method() === "POST") {
+      requestedAt = null;
+      return route.fulfill({ json: { requested: false } });
+    }
     if (path === "/api/me/account-deletion") {
       expect(request.headers().authorization).toBe("Bearer e2e.token.x");
       if (request.method() === "POST") {
@@ -76,7 +80,7 @@ for (const vp of [
       await noSidewaysScroll(page);
     });
 
-    test("signed in: confirm, then Request received, which stays on a reload", async ({ page }) => {
+    test("signed in: confirm, then Request received, which stays on a reload; Cancel my request withdraws it", async ({ page }) => {
       const posts = await signedIn(page);
       await page.goto("/account/delete");
       const del = page.getByRole("button", { name: "Delete my account" });
@@ -98,6 +102,13 @@ for (const vp of [
       await expect(page.getByRole("button", { name: "Delete my account" })).toHaveCount(0);
       expect(posts).toHaveLength(1);
       await noSidewaysScroll(page);
+
+      // Cancel my request: withdrawn, said, and Delete my account is back.
+      await page.getByRole("button", { name: "Cancel my request" }).click();
+      await expect(page.getByText("Your request is cancelled. Your account stays.")).toBeFocused();
+      await expect(page.getByRole("button", { name: "Delete my account" })).toBeVisible();
+      await page.reload();
+      await expect(page.getByRole("button", { name: "Delete my account" })).toBeVisible({ timeout: 60_000 });
     });
   });
 }
