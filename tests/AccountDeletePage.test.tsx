@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DeleteAccountPage from "@/app/account/delete/page";
 import { ApiError } from "@/lib/api/client";
-import type { AuthContextValue } from "@/lib/auth/AuthContext";
+import { AccountMismatchError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -185,5 +185,84 @@ describe("/account/delete — asking", () => {
     fireEvent.click(within(box).getByRole("button", { name: "Try again" }));
     expect(await within(box).findByRole("button", { name: "Delete my account" })).toBeInTheDocument();
     expect(getMyAccountDeletion).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("/account/delete — another account signs in (another tab)", () => {
+  const A = () => fakeAuthValue({ userId: "uA", email: "ann@example.com" });
+  const B = () => fakeAuthValue({ userId: "uB", email: "bo@example.com" });
+  const page = (auth: AuthContextValue) => (
+    <FakeAuthProvider value={auth}>
+      <DeleteAccountPage />
+    </FakeAuthProvider>
+  );
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  it("says the account changed (not that the session expired) when the token is another account's", async () => {
+    getMyAccountDeletion.mockRejectedValue(new AccountMismatchError());
+    renderPage();
+    expect(await within(section("Ask us to delete it")).findByRole("alert")).toHaveTextContent(
+      "You’re now signed in to a different account. Reload this page to continue.",
+    );
+  });
+
+  it("A's confirm step and 'request cancelled' aren't shown to B", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
+    cancelMyAccountDeletion.mockResolvedValue({ requested: false });
+    const { rerender } = render(page(A()));
+    const box = () => section("Ask us to delete it");
+    fireEvent.click(await within(box()).findByRole("button", { name: "Cancel my request" }));
+    expect(await within(box()).findByText("Your request is cancelled. Your account stays.")).toBeInTheDocument();
+    fireEvent.click(within(box()).getByRole("button", { name: "Delete my account" }));
+    expect(within(box()).getByRole("group")).toBeInTheDocument();
+
+    getMyAccountDeletion.mockResolvedValue({ requested: false });
+    rerender(page(B()));
+    await waitFor(() => expect(box()).toHaveTextContent("Signed in as bo@example.com."));
+    expect(within(box()).queryByText("Your request is cancelled. Your account stays.")).toBeNull();
+    expect(within(box()).queryByRole("group")).toBeNull();
+    expect(within(box()).getByRole("button", { name: "Delete my account" })).not.toHaveFocus();
+  });
+
+  it("A's request answered after B signed in is dropped: B isn't stuck or shown A's request", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: false });
+    const pending = deferred<{ requested: boolean; requestedAt?: string }>();
+    requestMyAccountDeletion.mockReturnValue(pending.promise);
+    const { rerender } = render(page(A()));
+    const box = () => section("Ask us to delete it");
+    fireEvent.click(await within(box()).findByRole("button", { name: "Delete my account" }));
+    fireEvent.click(within(box()).getByRole("button", { name: "Yes, delete my account" }));
+
+    rerender(page(B()));
+    await waitFor(() => expect(box()).toHaveTextContent("Signed in as bo@example.com."));
+    pending.resolve({ requested: true, requestedAt: REQUESTED_AT });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(within(box()).queryByRole("heading", { name: "Request received" })).toBeNull();
+    expect(within(box()).queryByText("Checking your account…")).toBeNull();
+    expect(within(box()).getByRole("button", { name: "Delete my account" })).toBeInTheDocument();
+  });
+
+  it("A's cancel answered after B signed in is dropped: B still sees their own open request", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
+    const pending = deferred<{ requested: boolean }>();
+    cancelMyAccountDeletion.mockReturnValue(pending.promise);
+    const { rerender } = render(page(A()));
+    const box = () => section("Ask us to delete it");
+    fireEvent.click(await within(box()).findByRole("button", { name: "Cancel my request" }));
+
+    rerender(page(B()));
+    await waitFor(() => expect(within(box()).getByRole("status")).toHaveTextContent("bo@example.com"));
+    pending.resolve({ requested: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(within(box()).getByRole("heading", { name: "Request received" })).toBeInTheDocument();
+    expect(within(box()).queryByText("Your request is cancelled. Your account stays.")).toBeNull();
+    expect(within(box()).getByRole("button", { name: "Cancel my request" })).not.toHaveAttribute("aria-disabled");
   });
 });

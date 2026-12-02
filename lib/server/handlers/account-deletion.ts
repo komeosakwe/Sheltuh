@@ -48,11 +48,18 @@ export const requestMyAccountDeletion: Handler = async (req, _params, { db, veri
     `select result, requested_at from private.request_account_deletion($1)`,
     [caller.userId],
   );
-  if (row.result === "user_unavailable") throw new HttpError(401, "Sign in required.");
-  // Only an 'exists' whose request support closed between the insert and the read comes back without a time
-  // (a race of milliseconds): the request was received all the same.
-  return okPrivate(toBody(row.requested_at ?? new Date()));
+  return okPrivate(requestOutcome(row));
 };
+
+/**
+ * private.request_account_deletion's answer as the response. Only an 'exists' whose request was closed (cancelled
+ * or carried out) between its insert attempt and its read comes back without a time: then no request is open, and
+ * the answer says so (`requested: false`) rather than make one up. 401 when the account was deleted mid-call.
+ */
+export function requestOutcome(row: { result: string; requested_at: Date | string | null }): AccountDeletionRequest {
+  if (row.result === "user_unavailable") throw new HttpError(401, "Sign in required.");
+  return toBody(row.requested_at);
+}
 
 /**
  * POST /api/me/account-deletion/cancel — "Cancel my request": the caller's

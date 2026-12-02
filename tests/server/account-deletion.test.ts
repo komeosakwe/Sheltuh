@@ -1,5 +1,11 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { cancelMyAccountDeletion, getMyAccountDeletion, requestMyAccountDeletion } from "@/lib/server/handlers/account-deletion";
+import { HttpError } from "@/lib/server/http";
+import {
+  cancelMyAccountDeletion,
+  getMyAccountDeletion,
+  requestMyAccountDeletion,
+  requestOutcome,
+} from "@/lib/server/handlers/account-deletion";
 import { TestApi } from "./helpers/api";
 import { approvedOrganiser } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
@@ -230,6 +236,51 @@ describe("account deletion requests", () => {
     await api.db.query(`delete from auth.users where id = $1`, [m.userId]);
     expect((await post(m.token)).status).toBe(401);
     expect(await rows()).toEqual([]);
+  });
+
+  it("never makes up a time: an 'exists' closed before its read (no requested_at) is no open request", () => {
+    expect(requestOutcome({ result: "exists", requested_at: null })).toEqual({ requested: false });
+    expect(requestOutcome({ result: "exists", requested_at: "2026-12-02T01:00:00.000Z" })).toEqual({
+      requested: true,
+      requestedAt: "2026-12-02T01:00:00.000Z",
+    });
+    expect(() => requestOutcome({ result: "user_unavailable", requested_at: null })).toThrow(HttpError);
+  });
+
+  it("the runbook's audit-log clean-up matches the account exactly: ann's entries, never joann's", async () => {
+    // A stand-in for Supabase's auth.audit_log_entries (not in the test stubs): payload is json, as GoTrue's.
+    await api.db.query(`create table auth.audit_log_entries (id uuid primary key default gen_random_uuid(), payload json)`);
+    try {
+      const ann = "11111111-1111-4111-8111-111111111111";
+      const joann = "22222222-2222-4222-8222-222222222222";
+      await api.db.query(
+        `insert into auth.audit_log_entries (payload) values
+           (json_build_object('action', 'login', 'actor_id', $1::text, 'actor_username', 'Ann@Example.com', 'traits', json_build_object('provider', 'email'))),
+           (json_build_object('action', 'user_modified', 'actor_id', '33333333-3333-4333-8333-333333333333', 'actor_username', 'admin@sheltuh.test',
+                              'traits', json_build_object('user_id', $1::text, 'user_email', 'ann@example.com'))),
+           (json_build_object('action', 'login', 'actor_id', $2::text, 'actor_username', 'joann@example.com', 'traits', json_build_object('provider', 'email'))),
+           (json_build_object('action', 'user_modified', 'actor_id', '33333333-3333-4333-8333-333333333333', 'actor_username', 'admin@sheltuh.test',
+                              'traits', json_build_object('user_id', $2::text, 'user_email', 'joann@example.com')))`,
+        [ann, joann],
+      );
+      // docs/supabase-setup.md, "Account deletion requests": the same predicate, with the placeholders filled in.
+      const where = `payload->>'actor_id' = $1
+          or payload->'traits'->>'user_id' = $1
+          or lower(payload->>'actor_username') = lower($2)
+          or lower(payload->'traits'->>'user_email') = lower($2)`;
+      const [{ count }] = await api.db.query<{ count: number }>(
+        `select count(*)::int as count from auth.audit_log_entries where ${where}`,
+        [ann, "ann@example.com"],
+      );
+      expect(count).toBe(2);
+      await api.db.query(`delete from auth.audit_log_entries where ${where}`, [ann, "ann@example.com"]);
+      const left = await api.db.query<{ who: string }>(
+        `select coalesce(payload->'traits'->>'user_email', payload->>'actor_username') as who from auth.audit_log_entries order by 1`,
+      );
+      expect(left.map((r) => r.who)).toEqual(["joann@example.com", "joann@example.com"]);
+    } finally {
+      await api.db.query(`drop table auth.audit_log_entries`);
+    }
   });
 
   it("the table and function are shut to the Data API", async () => {

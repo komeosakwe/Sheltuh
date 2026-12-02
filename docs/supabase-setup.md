@@ -752,10 +752,27 @@ For each one, by its `request_id` (never a pasted user id):
 
      ```sql
      select count(*) from auth.audit_log_entries
-     where payload::text like '%<user id>%' or payload::text ilike '%<email>%';
+     where payload->>'actor_id' = '<user id>'
+        or payload->'traits'->>'user_id' = '<user id>'
+        or lower(payload->>'actor_username') = lower('<email>')
+        or lower(payload->'traits'->>'user_email') = lower('<email>');
      delete from auth.audit_log_entries
-     where payload::text like '%<user id>%' or payload::text ilike '%<email>%';
+     where payload->>'actor_id' = '<user id>'
+        or payload->'traits'->>'user_id' = '<user id>'
+        or lower(payload->>'actor_username') = lower('<email>')
+        or lower(payload->'traits'->>'user_email') = lower('<email>');
      ```
+
+     Exact matches only, the same predicate in both: never a `like '%…%'`,
+     which would also catch `joann@…` for `ann@…`. The fields are an
+     assumption from GoTrue's audit entry shape (`payload` is JSON with
+     `actor_id`, `actor_username` (the email), `action`, `log_type` and
+     `traits`, where admin actions on a user put `user_id` and `user_email`):
+     check a few of the user's rows with the `select` (`select payload from
+     auth.audit_log_entries order by created_at desc limit 5;`) before the
+     delete, and adjust if this project's entries differ
+     (`tests/server/account-deletion.test.ts` runs these statements on a
+     stand-in table).
 
      If the project refuses the delete (permissions on the `auth` schema),
      ask Supabase support to purge them. Supabase's own platform logs keep

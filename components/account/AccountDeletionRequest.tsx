@@ -27,10 +27,13 @@ const DATE = new Intl.DateTimeFormat("en-AU", {
   timeZone: "Australia/Melbourne",
 });
 
+export const ACCOUNT_CHANGED_MESSAGE = "You’re now signed in to a different account. Reload this page to continue.";
+
 function errorMessage(err: unknown, fallback: string) {
+  // Before SessionExpiredError, which AccountMismatchError extends. Another account signed in (another tab) before
+  // this page caught up: nothing was sent for either.
+  if (err instanceof AccountMismatchError) return ACCOUNT_CHANGED_MESSAGE;
   if (err instanceof SessionExpiredError) return SESSION_EXPIRED_MESSAGE;
-  // Another account signed in (another tab) before this page caught up: nothing was sent for either.
-  if (err instanceof AccountMismatchError) return "You’re now signed in to a different account. Reload this page to continue.";
   if (err instanceof ApiError && err.status === 401) return SESSION_EXPIRED_MESSAGE;
   if (err instanceof ApiError && err.status >= 400 && err.status < 500) return err.message;
   return fallback;
@@ -40,6 +43,21 @@ type Load = { status: "loading" } | { status: "ready"; state: DeletionState } | 
 
 /** What a look-up settled to, filed under the look-up it answers (the account and the attempt). */
 type Settled = { lookup: string; load: Exclude<Load, { status: "loading" }> };
+
+/** The box's own state, for one account: another account starts from IDLE (nothing confirming, said or in flight). */
+interface Ui {
+  confirming: boolean;
+  sending: boolean;
+  sendError: string | null;
+  withdrawing: boolean;
+  withdrawError: string | null;
+  /** "Your request is cancelled", said once above Delete my account. */
+  withdrawn: boolean;
+}
+
+const IDLE: Ui = { confirming: false, sending: false, sendError: null, withdrawing: false, withdrawError: null, withdrawn: false };
+
+type FocusTarget = "delete" | "cancel" | "received" | "withdrawn";
 
 /**
  * /account/delete's request box (docs/architecture.md, "Account deletion
@@ -55,23 +73,41 @@ export default function AccountDeletionRequest() {
   // Only ever the account this page shows: a request is never sent with another account's token.
   const getToken = useAccountToken(auth);
   const [attempt, setAttempt] = useState(0);
-  // One key per account and attempt: an answer for an earlier one is never shown as this one's.
-  const lookup = JSON.stringify([auth.userId ?? null, auth.email ?? null, attempt]);
+  // The account this page shows, and one key per account and attempt: an answer, a message or a focus move for an
+  // earlier one is never shown as this one's.
+  const account = JSON.stringify([auth.userId ?? null, auth.email ?? null]);
+  const lookup = JSON.stringify([account, attempt]);
   const [settled, setSettled] = useState<Settled | null>(null);
   const load: Load = settled?.lookup === lookup ? settled.load : { status: "loading" };
-  const [confirming, setConfirming] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [uiState, setUiState] = useState<{ account: string; ui: Ui }>({ account, ui: IDLE });
+  const ui = uiState.account === account ? uiState.ui : IDLE;
+  /** Changes `forAccount`'s state only: a change for an account no longer shown is dropped. */
+  const patchFor = (forAccount: string) => (change: Partial<Ui>) =>
+    setUiState((current) =>
+      forAccount === currentAccount.current
+        ? { account: forAccount, ui: { ...(current.account === forAccount ? current.ui : IDLE), ...change } }
+        : current,
+    );
+  const patch = patchFor(account);
+  /** Ends `forAccount`'s request in flight even when it's no longer shown, so it isn't busy if it comes back. */
+  const releaseFor = (forAccount: string, flag: "sending" | "withdrawing") =>
+    setUiState((current) => (current.account === forAccount ? { account: forAccount, ui: { ...current.ui, [flag]: false } } : current));
+  // The account and look-up shown at the latest render, for answers that arrive after a switch.
+  const currentAccount = useRef(account);
+  const currentLookup = useRef(lookup);
+  useEffect(() => {
+    currentAccount.current = account;
+    currentLookup.current = lookup;
+  });
   const deleteRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const receivedRef = useRef<HTMLHeadingElement>(null);
   const withdrawnRef = useRef<HTMLParagraphElement>(null);
-  // "Cancel my request": in flight, its failure, and done (said once, above Delete my account).
-  const [withdrawing, setWithdrawing] = useState(false);
-  const [withdrawError, setWithdrawError] = useState<string | null>(null);
-  const [withdrawn, setWithdrawn] = useState(false);
-  // Applied after the swap has rendered.
-  const pendingFocus = useRef<"delete" | "cancel" | "received" | "withdrawn" | null>(null);
+  // Applied after the swap has rendered, and only for the account it was asked for.
+  const pendingFocus = useRef<{ account: string; target: FocusTarget } | null>(null);
+  const focusNext = (target: FocusTarget) => {
+    pendingFocus.current = { account, target };
+  };
 
   useEffect(() => {
     if (!configured || status !== "signed-in") return;
@@ -87,9 +123,14 @@ export default function AccountDeletionRequest() {
   }, [configured, status, getToken, lookup]);
 
   useEffect(() => {
-    const target = pendingFocus.current;
-    if (!target) return;
-    const element = { delete: deleteRef, cancel: cancelRef, received: receivedRef, withdrawn: withdrawnRef }[target].current;
+    const pending = pendingFocus.current;
+    if (!pending) return;
+    if (pending.account !== account) {
+      pendingFocus.current = null;
+      return;
+    }
+    const element = { delete: deleteRef, cancel: cancelRef, received: receivedRef, withdrawn: withdrawnRef }[pending.target]
+      .current;
     if (!element) return;
     pendingFocus.current = null;
     element.focus();
@@ -123,18 +164,20 @@ export default function AccountDeletionRequest() {
   }
 
   async function withdraw() {
-    if (withdrawing) return;
-    setWithdrawError(null);
-    setWithdrawing(true);
+    if (ui.withdrawing) return;
+    const asked = lookup;
+    const update = patchFor(account);
+    update({ withdrawError: null, withdrawing: true });
     try {
       const state = await cancelMyAccountDeletion(getToken);
-      pendingFocus.current = "withdrawn";
-      setWithdrawn(true);
-      setSettled({ lookup, load: { status: "ready", state } });
+      // Another account (or a fresh look-up) since: this answer isn't theirs.
+      if (currentLookup.current !== asked) return releaseFor(account, "withdrawing");
+      focusNext("withdrawn");
+      update({ withdrawing: false, withdrawn: true });
+      setSettled({ lookup: asked, load: { status: "ready", state } });
     } catch (err) {
-      setWithdrawError(errorMessage(err, "Couldn’t cancel your request. Try again."));
-    } finally {
-      setWithdrawing(false);
+      if (currentLookup.current !== asked) return releaseFor(account, "withdrawing");
+      update({ withdrawing: false, withdrawError: errorMessage(err, "Couldn’t cancel your request. Try again.") });
     }
   }
 
@@ -155,34 +198,35 @@ export default function AccountDeletionRequest() {
           </p>
         </div>
         {/* busy, not disabled: after a failure focus is still here to retry. */}
-        <Button variant="outline" size="lg" busy={withdrawing} onClick={withdraw} className="w-full sm:w-auto">
-          {withdrawing ? "Cancelling…" : "Cancel my request"}
+        <Button variant="outline" size="lg" busy={ui.withdrawing} onClick={withdraw} className="w-full sm:w-auto">
+          {ui.withdrawing ? "Cancelling…" : "Cancel my request"}
         </Button>
-        {withdrawError && <ActionErrorNotice message={withdrawError} returnTo={DELETE_ACCOUNT_PATH} />}
+        {ui.withdrawError && <ActionErrorNotice message={ui.withdrawError} returnTo={DELETE_ACCOUNT_PATH} />}
       </div>
     );
   }
 
   async function send() {
-    if (sending) return;
-    setSendError(null);
-    setSending(true);
+    if (ui.sending) return;
+    const asked = lookup;
+    const update = patchFor(account);
+    update({ sendError: null, sending: true });
     try {
       const state = await requestMyAccountDeletion(getToken);
-      pendingFocus.current = "received";
-      setConfirming(false);
-      setWithdrawn(false);
-      setSettled({ lookup, load: { status: "ready", state } });
+      // Another account (or a fresh look-up) since: this answer isn't theirs.
+      if (currentLookup.current !== asked) return releaseFor(account, "sending");
+      focusNext("received");
+      update({ sending: false, confirming: false, withdrawn: false });
+      setSettled({ lookup: asked, load: { status: "ready", state } });
     } catch (err) {
-      setSendError(errorMessage(err, "Couldn’t send your request. Try again."));
-    } finally {
-      setSending(false);
+      if (currentLookup.current !== asked) return releaseFor(account, "sending");
+      update({ sending: false, sendError: errorMessage(err, "Couldn’t send your request. Try again.") });
     }
   }
 
   return (
     <div className="flex flex-col items-start gap-4">
-      {withdrawn && (
+      {ui.withdrawn && (
         <p ref={withdrawnRef} tabIndex={-1} role="status" className="font-semibold outline-none">
           Your request is cancelled. Your account stays.
         </p>
@@ -190,25 +234,24 @@ export default function AccountDeletionRequest() {
       <p>
         Signed in as <span className="break-words font-semibold">{auth.email}</span>.
       </p>
-      {confirming ? (
+      {ui.confirming ? (
         <div role="group" aria-labelledby="delete-account-confirm" className="flex w-full flex-col gap-3">
           <p id="delete-account-confirm" className="font-semibold">
             Ask us to delete this account? Once it&rsquo;s deleted, it can&rsquo;t be brought back.
           </p>
           <div className="flex flex-col gap-3 sm:flex-row">
             {/* busy, not disabled: after a failure focus is still here to retry. */}
-            <Button variant="danger" size="lg" busy={sending} onClick={send} className="w-full sm:w-auto">
-              {sending ? "Sending…" : "Yes, delete my account"}
+            <Button variant="danger" size="lg" busy={ui.sending} onClick={send} className="w-full sm:w-auto">
+              {ui.sending ? "Sending…" : "Yes, delete my account"}
             </Button>
             <Button
               ref={cancelRef}
               variant="outline"
               size="lg"
-              busy={sending}
+              busy={ui.sending}
               onClick={() => {
-                setConfirming(false);
-                setSendError(null);
-                pendingFocus.current = "delete";
+                patch({ confirming: false, sendError: null });
+                focusNext("delete");
               }}
               className="w-full sm:w-auto"
             >
@@ -222,15 +265,15 @@ export default function AccountDeletionRequest() {
           variant="danger"
           size="lg"
           onClick={() => {
-            setConfirming(true);
-            pendingFocus.current = "cancel";
+            patch({ confirming: true });
+            focusNext("cancel");
           }}
           className="w-full sm:w-auto"
         >
           Delete my account
         </Button>
       )}
-      {sendError && <ActionErrorNotice message={sendError} returnTo={DELETE_ACCOUNT_PATH} />}
+      {ui.sendError && <ActionErrorNotice message={ui.sendError} returnTo={DELETE_ACCOUNT_PATH} />}
     </div>
   );
 }
