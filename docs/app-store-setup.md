@@ -194,7 +194,7 @@ Apple needs a working sign-in that "must not expire", with the back end on. Goog
 2. **Publish a free test event** called "App Review test event (not a real event)", with Sheltüh tickets.
    - The app only shows an event from **12 hours before it starts until it ends**. Make it start before you submit and end at least **4 weeks** later.
    - Otherwise the reviewer sees "No doors open right now", and the app is rejected.
-3. **Claim 6 or more free test tickets** to an inbox you control. Then set the capacity so the event shows sold out, so the public can't book it. Sold-out events still show in the app.
+3. **Claim 4 free test tickets** to an inbox you control. Free tickets are limited to 4 per email address per event, and `+` aliases count as the same address. If you want more, claim another 4 with a second, different address you control. Then set the capacity so the event shows sold out, so the public can't book it. Sold-out events still show in the app.
 4. **Share the tickets:** put the QR images on a private page and list the codes in the notes. Reviewers can type a code instead of scanning.
 5. **Before every submission,** undo any check-ins on the test tickets.
 6. **During review:**
