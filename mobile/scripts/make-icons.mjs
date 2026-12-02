@@ -178,23 +178,27 @@ async function drawInPage({ spec, svg, uW, uH, font }) {
 
 /** Playwright isn't an app dependency: found through NODE_PATH or the normal lookup, else npm's global folder. */
 function loadPlaywright() {
+  const load = (req) => ({ ...req("playwright"), cli: path.join(path.dirname(req.resolve("playwright/package.json")), "cli.js") });
   try {
-    return createRequire(import.meta.url)("playwright");
+    return load(createRequire(import.meta.url));
   } catch {
     try {
       const globalRoot = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
-      return createRequire(path.join(globalRoot, "noop.js"))("playwright");
+      return load(createRequire(path.join(globalRoot, "noop.js")));
     } catch {
       throw new Error(
-        "make-icons needs Playwright on this machine: `npm i -g playwright`, then `npx playwright install chromium` once. It isn't an app dependency.",
+        "make-icons needs Playwright on this machine: `npm i -g playwright`, then run the script: if Chromium is missing, it prints the install command for that same Playwright. It isn't an app dependency.",
       );
     }
   }
 }
 
 async function main() {
-  const { chromium } = loadPlaywright();
-  const browser = await chromium.launch();
+  const { chromium, cli } = loadPlaywright();
+  // The browser must match the Playwright found above, so install it through that same copy.
+  const browser = await chromium.launch().catch((error) => {
+    throw new Error(`Couldn't start Chromium. Install it for this Playwright once: node ${cli} install chromium`, { cause: error });
+  });
   try {
     const page = await browser.newPage();
     await page.setContent("<!doctype html><html><body></body></html>");

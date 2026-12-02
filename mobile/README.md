@@ -69,8 +69,9 @@ They're generated, never hand-edited: `node scripts/make-icons.mjs` redraws them
 and signal orange only; never stretched, rotated or recoloured otherwise; and at least the width of the two dots
 of clear space around the mark. Expo Go shows its own icon and splash: these appear only in EAS builds.
 
-The script needs Playwright on the machine, not in the app's packages. Once: `npm i -g playwright`, then
-`npx playwright install chromium` (the browser it draws with). It finds a global install by itself.
+The script needs Playwright on the machine, not in the app's packages: `npm i -g playwright` (it finds a global
+install by itself, or one on `NODE_PATH`). The first run without its browser stops and prints the exact
+`node …/playwright/cli.js install chromium` command for the same Playwright it loaded, so the versions always match.
 
 ## Try the door with real tickets
 
