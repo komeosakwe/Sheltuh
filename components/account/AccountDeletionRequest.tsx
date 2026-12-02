@@ -97,14 +97,13 @@ export default function AccountDeletionRequest() {
     currentLookup.current = lookup;
   });
   /**
-   * An answer for an earlier view or look-up of `forAccount`. When that account is shown again, its state is the
-   * server's latest word (the change may have landed after the fresh look-up), so it's shown, quietly: no notice
-   * and no focus move from the earlier view.
+   * A send or cancel for an earlier view or look-up of `forAccount` has finished. When that account is shown, its
+   * change may have landed after the look-up on screen, so look again: a look-up started now reads after it, and
+   * any older look-up is ignored (its key is stale). The answer itself isn't shown, as a newer action may have
+   * landed since, and neither is its notice or focus move.
    */
-  const adoptFor = (forAccount: string, state: DeletionState) => {
-    if (currentAccount.current === forAccount) {
-      setSettled({ lookup: currentLookup.current, load: { status: "ready", state } });
-    }
+  const refreshFor = (forAccount: string) => {
+    if (currentAccount.current === forAccount) setAttempt((n) => n + 1);
   };
   const deleteRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -120,7 +119,11 @@ export default function AccountDeletionRequest() {
     if (!configured || status !== "signed-in") return;
     const controller = new AbortController();
     getMyAccountDeletion(getToken, controller.signal).then(
-      (state) => setSettled({ lookup, load: { status: "ready", state } }),
+      (state) => {
+        // A superseded look-up (another account, or a fresh look) can still answer: it isn't this one's.
+        if (controller.signal.aborted) return;
+        setSettled({ lookup, load: { status: "ready", state } });
+      },
       (err: unknown) => {
         if (controller.signal.aborted) return;
         setSettled({ lookup, load: { status: "error", message: errorMessage(err, "Couldn’t check your account. Try again.") } });
@@ -181,13 +184,16 @@ export default function AccountDeletionRequest() {
       // Another view (or a fresh look-up) since: no notice or focus for it. A replaced view's update is dropped.
       if (currentLookup.current !== asked) {
         update({ withdrawing: false });
-        return adoptFor(askedFor, state);
+        return refreshFor(askedFor);
       }
       focusNext("withdrawn");
       update({ withdrawing: false, withdrawn: true });
       setSettled({ lookup: asked, load: { status: "ready", state } });
     } catch (err) {
-      if (currentLookup.current !== asked) return update({ withdrawing: false });
+      if (currentLookup.current !== asked) {
+        update({ withdrawing: false });
+        return refreshFor(askedFor);
+      }
       update({ withdrawing: false, withdrawError: errorMessage(err, "Couldn’t cancel your request. Try again.") });
     }
   }
@@ -228,7 +234,7 @@ export default function AccountDeletionRequest() {
       // Another view (or a fresh look-up) since: no notice or focus for it. A replaced view's update is dropped.
       if (currentLookup.current !== asked) {
         update({ sending: false });
-        return adoptFor(askedFor, state);
+        return refreshFor(askedFor);
       }
       // No open request came back (it was closed in between): nothing to show as received, so the confirm step
       // stays, focus stays on its button, and an alert says to send it again.
@@ -240,7 +246,10 @@ export default function AccountDeletionRequest() {
       update({ sending: false, confirming: false, withdrawn: false });
       setSettled({ lookup: asked, load: { status: "ready", state } });
     } catch (err) {
-      if (currentLookup.current !== asked) return update({ sending: false });
+      if (currentLookup.current !== asked) {
+        update({ sending: false });
+        return refreshFor(askedFor);
+      }
       update({ sending: false, sendError: errorMessage(err, "Couldn’t send your request. Try again.") });
     }
   }

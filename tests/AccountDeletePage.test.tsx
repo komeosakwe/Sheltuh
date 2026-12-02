@@ -304,7 +304,7 @@ describe("/account/delete — another account signs in (another tab)", () => {
     expect(within(box()).getByRole("button", { name: "Cancel my request" })).not.toHaveAttribute("aria-disabled");
   });
 
-  it("A's cancel answered after A, then B, then A again: A sees it cancelled, without the earlier notice or focus", async () => {
+  it("A's cancel answered after A, then B, then A again: A looks again and sees it cancelled, without the notice or focus", async () => {
     // A's fresh look-up answers before A's earlier cancel lands, so it still shows the open request.
     getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
     const pending = deferred<{ requested: boolean }>();
@@ -319,14 +319,16 @@ describe("/account/delete — another account signs in (another tab)", () => {
     await waitFor(() => expect(within(box()).getByRole("status")).toHaveTextContent("ann@example.com"));
     expect(within(box()).getByRole("button", { name: "Cancel my request" })).not.toHaveAttribute("aria-disabled");
 
+    getMyAccountDeletion.mockResolvedValue({ requested: false });
+    const looks = getMyAccountDeletion.mock.calls.length;
     pending.resolve({ requested: false });
     const remove = await within(box()).findByRole("button", { name: "Delete my account" });
-    expect(within(box()).queryByRole("heading", { name: "Request received" })).toBeNull();
+    expect(getMyAccountDeletion.mock.calls.length).toBe(looks + 1);
     expect(within(box()).queryByText("Your request is cancelled. Your account stays.")).toBeNull();
     expect(remove).not.toHaveFocus();
   });
 
-  it("A's request answered after A, then B, then A again: A sees it received, without the focus move", async () => {
+  it("A's request answered after A, then B, then A again: A looks again and sees it received, without the focus move", async () => {
     getMyAccountDeletion.mockResolvedValue({ requested: false });
     const pending = deferred<{ requested: boolean; requestedAt?: string }>();
     requestMyAccountDeletion.mockReturnValue(pending.promise);
@@ -341,9 +343,60 @@ describe("/account/delete — another account signs in (another tab)", () => {
     await waitFor(() => expect(box()).toHaveTextContent("Signed in as ann@example.com."));
     expect(within(box()).queryByRole("group")).toBeNull();
 
+    getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
     pending.resolve({ requested: true, requestedAt: REQUESTED_AT });
     const received = await within(box()).findByRole("heading", { name: "Request received" });
     expect(received).not.toHaveFocus();
   });
 
+  it("A's old cancel answering after A asks again doesn't hide the new request", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
+    const oldCancel = deferred<{ requested: boolean }>();
+    cancelMyAccountDeletion.mockReturnValue(oldCancel.promise);
+    const { rerender } = render(page(A()));
+    const box = () => section("Ask us to delete it");
+    fireEvent.click(await within(box()).findByRole("button", { name: "Cancel my request" }));
+
+    // The cancel lands on the server, but its answer is slow. A, then B, then A again asks again.
+    getMyAccountDeletion.mockResolvedValue({ requested: false });
+    rerender(page(B()));
+    await waitFor(() => expect(box()).toHaveTextContent("Signed in as bo@example.com."));
+    rerender(page(A()));
+    fireEvent.click(await within(box()).findByRole("button", { name: "Delete my account" }));
+    requestMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
+    fireEvent.click(within(box()).getByRole("button", { name: "Yes, delete my account" }));
+    expect(await within(box()).findByRole("heading", { name: "Request received" })).toBeInTheDocument();
+
+    // The old cancel's answer: the page looks again rather than showing it, and the new request stands.
+    getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
+    oldCancel.resolve({ requested: false });
+    await waitFor(() => expect(within(box()).getByRole("heading", { name: "Request received" })).toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(within(box()).getByRole("heading", { name: "Request received" })).toBeInTheDocument();
+    expect(within(box()).queryByRole("button", { name: "Delete my account" })).toBeNull();
+  });
+
+  it("a look-up that read before A's old cancel landed and answers after it is ignored", async () => {
+    getMyAccountDeletion.mockResolvedValue({ requested: true, requestedAt: REQUESTED_AT });
+    const oldCancel = deferred<{ requested: boolean }>();
+    cancelMyAccountDeletion.mockReturnValue(oldCancel.promise);
+    const { rerender } = render(page(A()));
+    const box = () => section("Ask us to delete it");
+    fireEvent.click(await within(box()).findByRole("button", { name: "Cancel my request" }));
+
+    rerender(page(B()));
+    await waitFor(() => expect(box()).toHaveTextContent("bo@example.com"));
+    // A's fresh look-up reads before the cancel lands, and answers late.
+    const staleLook = deferred<{ requested: boolean; requestedAt?: string }>();
+    getMyAccountDeletion.mockReturnValueOnce(staleLook.promise).mockResolvedValue({ requested: false });
+    rerender(page(A()));
+    expect(await within(box()).findByRole("progressbar", { name: "Checking your account" })).toBeInTheDocument();
+
+    oldCancel.resolve({ requested: false });
+    expect(await within(box()).findByRole("button", { name: "Delete my account" })).toBeInTheDocument();
+    staleLook.resolve({ requested: true, requestedAt: REQUESTED_AT });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(within(box()).queryByRole("heading", { name: "Request received" })).toBeNull();
+    expect(within(box()).getByRole("button", { name: "Delete my account" })).toBeInTheDocument();
+  });
 });
