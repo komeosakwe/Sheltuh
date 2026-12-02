@@ -147,6 +147,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android: {
       package: id,
       allowBackup: false,
+      // Expo's default, said here so it stays: the keyboard is reported to the app (edge to edge, the window no
+      // longer shrinks for it), and each screen moves its focused field clear of it (src/ui/Screen.tsx). Never "pan",
+      // which slides the whole screen, header and camera included, up under the status bar.
+      softwareKeyboardLayoutMode: "resize",
       // Never the microphone; the session lives in the app's own sandbox, so no shared storage either; never
       // drawing over other apps (React Native's debug manifest asks for it); and not the Wi-Fi details (NetInfo
       // asks for them, for the network's name, which the app never reads; it checks the permission first).

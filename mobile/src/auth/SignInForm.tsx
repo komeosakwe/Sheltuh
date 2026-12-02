@@ -89,6 +89,7 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
         textContentType="username"
         returnKeyType="next"
         onSubmitEditing={() => passwordRef.current?.focus()}
+        // Next goes straight to the password, keeping the keyboard up.
         submitBehavior="submit"
         error={fieldErrors.email}
         formError={inForm("email")}
@@ -103,6 +104,8 @@ export function SignInForm({ onForgotPassword, notice }: Props) {
         autoComplete="current-password"
         textContentType="password"
         returnKeyType="go"
+        // Go puts the keyboard away and signs in, so the answer (or an error) isn't under it.
+        submitBehavior="blurAndSubmit"
         onSubmitEditing={() => void submit()}
         error={fieldErrors.password}
         formError={inForm("password")}

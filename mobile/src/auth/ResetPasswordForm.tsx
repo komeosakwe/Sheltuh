@@ -149,6 +149,7 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
           keyboardType="email-address"
           textContentType="username"
           returnKeyType="send"
+          submitBehavior="blurAndSubmit"
           onSubmitEditing={() => void requestCode()}
           error={fieldErrors.email}
           formError={inForm("email")}
@@ -188,6 +189,7 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
         autoComplete="new-password"
         textContentType="newPassword"
         returnKeyType="go"
+        submitBehavior="blurAndSubmit"
         onSubmitEditing={() => void confirm()}
         help={RULES_HELP}
         error={fieldErrors.newPassword}
