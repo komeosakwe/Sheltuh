@@ -95,6 +95,28 @@ export function assertReleaseEnv(env: Env): void {
   }
 }
 
+/** The brand's colours the icon and splash use (docs/design/brand-guidelines.md). */
+const BLACK = "#000000";
+const CREAM = "#FFFAE7";
+
+/**
+ * The icon and splash (scripts/make-icons.mjs draws them from public/brand/sheltuh-u.svg). The store app: a
+ * signal-orange Ü on black. "Sheltüh Dev": a black Ü on cream with a DEV band, so it's never taken for the store app.
+ */
+export function brandAssets(development: boolean) {
+  const dev = development ? "-dev" : "";
+  const background = development ? CREAM : BLACK;
+  return {
+    icon: `./assets/images/icon${dev}.png`,
+    adaptiveIcon: {
+      foregroundImage: `./assets/images/adaptive-icon${dev}.png`,
+      monochromeImage: `./assets/images/adaptive-icon-monochrome${dev}.png`,
+      backgroundColor: background,
+    },
+    splash: { image: `./assets/images/splash${dev}.png`, imageWidth: 144, resizeMode: "contain" as const, backgroundColor: background },
+  };
+}
+
 export const CAMERA_PERMISSION = "Sheltüh uses the camera to scan ticket QR codes at your event’s door.";
 
 /** Data the app collects: linked to the account, for the app's own function only, never tracking. */
@@ -130,6 +152,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   assertReleaseEnv(process.env);
   const development = isDevelopmentBuild(process.env);
   const id = development ? DEV_APP_ID : APP_ID;
+  const brand = brandAssets(development);
   return {
     ...config,
     name: development ? "Sheltüh Dev" : "Sheltüh",
@@ -137,6 +160,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     scheme: id,
     version: "0.1.0",
     orientation: "portrait",
+    icon: brand.icon,
     userInterfaceStyle: "automatic",
     ios: {
       bundleIdentifier: id,
@@ -146,6 +170,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: id,
+      adaptiveIcon: brand.adaptiveIcon,
       allowBackup: false,
       // Never the microphone; the session lives in the app's own sandbox, so no shared storage either; never
       // drawing over other apps (React Native's debug manifest asks for it); and not the Wi-Fi details (NetInfo
@@ -168,6 +193,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ["expo-secure-store", { faceIDPermission: false, configureAndroidBackup: false }],
       // No extra exp+sheltuh:// scheme: a development build opens projects only through its own scheme.
       ["expo-dev-client", { addGeneratedScheme: false }],
+      // The launch screen, the same in light and dark mode (the store app's is black anyway).
+      ["expo-splash-screen", brand.splash],
     ],
     experiments: { typedRoutes: true },
   };
