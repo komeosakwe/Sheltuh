@@ -355,7 +355,8 @@ describe("FeaturedCarousel", () => {
     // The words and the blur behind them (below) are the scrim's only children, sharing its one grid cell.
     const blur = slide.querySelector("[data-slide-blur]") as HTMLElement;
     expect(Array.from(scrim.children)).toEqual([blur, content]);
-    expect(scrim).toHaveClass("grid");
+    // One column no wider than the slide (minmax(0, 1fr)), so a long word wraps instead of widening the cell.
+    expect(scrim).toHaveClass("grid", "grid-cols-1");
     expect(content).toHaveClass("col-start-1", "row-start-1");
     const shade = slide.querySelector("[data-slide-shade]") as HTMLElement;
     expect(shade).toHaveAttribute("aria-hidden", "true");

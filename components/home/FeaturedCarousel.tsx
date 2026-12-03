@@ -325,10 +325,11 @@ export default function FeaturedCarousel({
                   grows with the words (a long title, 200% text); its 6rem top padding is the fade, so the
                   words start where it reaches 60% ink. Like the words, not positioned, so the title's
                   stretched link covers the whole slide. */}
-              <div data-slide-scrim="" className="banner-scrim grid rounded-b-card pt-24">
+              <div data-slide-scrim="" className="banner-scrim grid grid-cols-1 rounded-b-card pt-24">
                 {/* The photo blurred behind the words, so a poster's own lettering can't show through the
                     scrim as a dark outline round the title. It shares the words' grid cell, so it grows with
-                    them and stays unpositioned like them (the title's stretched link needs that). A grid item
+                    them and stays unpositioned like them (the title's stretched link needs that). grid-cols-1
+                    (minmax(0, 1fr)) holds the cell to the slide's width, so a long word still wraps. A grid item
                     takes z-index unpositioned: -z-10 puts it over the photo but under the scrim's shade and
                     the words. -mt-24 reaches up through the scrim's padding, where it fades in as the scrim
                     does. */}
