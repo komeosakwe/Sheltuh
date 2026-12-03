@@ -164,11 +164,11 @@ describe("layout rules (the 1120 layout)", () => {
     expect(e.html).toContain("font-family:Arial,sans-serif!important"); // Outlook pinned
   });
 
-  it.each(Object.entries(all))("%s: one h1 (the hero), 24/32 at 600; body 16/24", (_name, build) => {
+  it.each(Object.entries(all))("%s: one h1 (the hero), Bold 24/29 (-0.18px); body 16/21 (-0.12px)", (_name, build) => {
     const { html } = build("Sam");
     expect(html.match(/<h1 /g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 style="[^"]*font-size:24px;line-height:32px;font-weight:600/);
-    expect(html).toContain("font-size:16px;line-height:24px;font-weight:400");
+    expect(html).toMatch(/<h1 class="khh" style="[^"]*font-size:24px;line-height:29px;font-weight:700;color:#ffffff;letter-spacing:-0\.18px/);
+    expect(html).toContain("font-size:16px;line-height:21px;font-weight:400;color:#000000;letter-spacing:-0.12px");
   });
 
   it.each(Object.entries(all))("%s: wordmark inline at the top and in the footer, no footer banner, privacy link", (_name, build) => {

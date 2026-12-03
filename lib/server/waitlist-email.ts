@@ -109,7 +109,7 @@ export function buildWaitlistConfirmationEmail(
       kitHeader(),
       kitIntro("", headline),
       emailEventDetails(event, siteUrl),
-      kitButtons([{ label: "Confirm and join", href: link, kind: "primary" }]),
+      kitButtons(siteUrl, [{ label: "Confirm and join", href: link, kind: "primary" }]),
       kitStack(
         [
           kitText(
@@ -171,7 +171,7 @@ export function buildWaitlistAvailableEmail(
       kitHeader(),
       kitIntro("", headline),
       emailEventDetails(event, siteUrl),
-      kitButtons([{ label: "Buy tickets", href: eventLink, kind: "primary" }]),
+      kitButtons(siteUrl, [{ label: "Buy tickets", href: eventLink, kind: "primary" }]),
       kitText(
         "Some tickets have just been released. They&rsquo;re first come, first served: being on the waitlist doesn&rsquo;t hold one for you, and they may be gone by the time you look.",
       ),

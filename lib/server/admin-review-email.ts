@@ -3,6 +3,7 @@ import { subjectLine, type EmailMessage } from "./email";
 import { isPlainEmailAddress } from "./email-address";
 import {
   KIT,
+  kitArrowImage,
   kitBody,
   kitButtons,
   kitFooter,
@@ -36,8 +37,8 @@ import { formatTicketDate, formatTicketTime, type EventZone } from "./ticket-ema
  * shell (no admin email was drawn; the closest frames are A3 to A5): the
  * warm grey page, the wordmark, the black hero, the organiser's own text in
  * an outlined box under "As submitted by the organiser:", the orange button,
- * "Need help?" and the shared footer. The only images are the inline (cid)
- * wordmark: nothing remote, no tracking.
+ * "Need help?" and the shared footer. The only images are inline (cid): the
+ * wordmark and the button's arrow. Nothing remote, no tracking.
  *
  * The subjects and preheaders are fixed: an applicant's or organiser's own
  * text (an event title, an organiser name) never goes in them, so it can't
@@ -161,7 +162,7 @@ function renderAdminEmail(e: AdminEmail): { text: string; html: string } {
       kitHero(e.hero),
       e.lead ? kitBody("", [e.lead]) : "",
       kitNotice(SUBMITTED_LABEL, lines),
-      kitButtons([{ label: e.button.label, href: e.button.href, kind: "primary" }], { hug: true }),
+      kitButtons(e.siteUrl, [{ label: e.button.label, href: e.button.href, kind: "primary" }], { hug: true, inlineArrow: true }),
       kitHelp("organiser"),
       kitFooter(footer),
     ]),
@@ -212,7 +213,7 @@ export function buildEventReviewEmail(input: {
   });
 
   const subject = resubmitted ? "Event resubmitted for review" : "Event submitted for review";
-  return { to, subject, text, html, inlineImages: [ticketWordmarkImage()] };
+  return { to, subject, text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
 }
 
 const PUBLISHED_PREHEADER = "It's live now. Open the list to check it, or unpublish it.";
@@ -257,7 +258,7 @@ export function buildEventPublishedEmail(input: {
     siteUrl,
   });
 
-  return { to, subject: "Event published by an organiser", text, html, inlineImages: [ticketWordmarkImage()] };
+  return { to, subject: "Event published by an organiser", text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
 }
 
 /** "Organiser application to review", to one admin (a new application or a resubmitted one). */
@@ -276,7 +277,7 @@ export function buildOrganiserReviewEmail(input: { to: string; organiserName: st
     siteUrl,
   });
 
-  return { to, subject: "Organiser application to review", text, html, inlineImages: [ticketWordmarkImage()] };
+  return { to, subject: "Organiser application to review", text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
 }
 
 const JOINED_PREHEADER = "They're approved now. Open the list to check their profile.";
@@ -304,5 +305,5 @@ export function buildOrganiserJoinedEmail(input: { to: string; organiserName: st
     siteUrl,
   });
 
-  return { to, subject: "Organiser joined with a link", text, html, inlineImages: [ticketWordmarkImage()] };
+  return { to, subject: "Organiser joined with a link", text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
 }

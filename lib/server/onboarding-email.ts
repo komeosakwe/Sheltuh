@@ -1,6 +1,7 @@
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { describeBookingFee, describeBookingFeeShort } from "@/lib/fees";
+import { DELAYED_PAYOUTS_COPY } from "@/lib/payouts-copy";
 import { WHOS_GOING_SUMMARY } from "@/lib/whos-going-copy";
 import { subjectLine, type EmailMessage } from "./email";
 import {
@@ -28,9 +29,9 @@ import { ticketAssetUrl, ticketWordmarkImage } from "./email-ticket-layout";
 /**
  * The welcome and onboarding emails, on the shared layout
  * (lib/server/email-kit.ts) as Latte's 1120 organiser frames draw them: the
- * black hero, the greeting and body, the orange call to action, numbered
- * steps on cream cards with orange chips, the sign-off, "Need help?" and the
- * footer. They are sent once and carry no marketing, so there's no
+ * black hero (with the photo on top in A1, A2 and B1), the greeting and body,
+ * the orange call to action, numbered steps on cream cards with orange chips,
+ * the sign-off, "Need help?" and the footer. They are sent once and carry no marketing, so there's no
  * unsubscribe link; each says why the reader got it.
  *
  * Flow A (self sign-up): A1 application received (the pending organiser's
@@ -47,8 +48,18 @@ export type OrganiserWelcomeStatus = "approved" | "pending";
 
 const DASHBOARD_BUTTON = "Open organiser dashboard";
 const SIGN_OFF: [string, string] = ["Here’s to bringing people together,", "The Sheltüh team"];
-/** B1's hero photo (504 x 252, its corners composited on black), hosted on the site's origin like the ticket email's assets. */
+/**
+ * The organiser hero photo A1, A2 and B1 share (the frames' one image), hosted
+ * on the site's origin like the ticket email's assets: shown 504 x 252, the
+ * file 1008 x 504 (sharp at 2x), its corners composited on black. Cropped from
+ * public/events/street-market.jpg (provenance in public/events/README.md).
+ */
 export const ORGANISER_MEETING_HERO_PATH = "/email/organiser/meeting-hero.jpg";
+
+/** The hero photo for `siteUrl`. Decorative: the heading carries the meaning. */
+function heroPhoto(siteUrl: string): { src: string; alt: string } {
+  return { src: ticketAssetUrl(siteUrl, ORGANISER_MEETING_HERO_PATH), alt: "" };
+}
 /** Latte's placeholder "[2 business days]", filled with its suggested value (logged for the owner). */
 export const ORGANISER_REVIEW_TIME = "2 business days";
 
@@ -73,7 +84,7 @@ interface Layout {
   tone: EmailTone;
   title: string;
   preheader: string;
-  /** `photo`: B1's (the other organiser emails have none). */
+  /** `photo`: A1, A2 and B1 (the other emails have none). */
   hero: { eyebrow: string; line1: string; line2: string; photo?: { src: string; alt: string } };
   greeting: string;
   paragraphs: string[];
@@ -90,7 +101,7 @@ interface Layout {
 }
 
 function render(l: Layout): string {
-  const button = kitButtons([{ label: l.button.label, href: l.button.href, kind: "primary" }], { hug: true });
+  const button = kitButtons(l.siteUrl, [{ label: l.button.label, href: l.button.href, kind: "primary" }], { hug: true });
   return kitPage({
     title: l.title,
     preheader: l.preheader,
@@ -193,7 +204,7 @@ export function buildOrganiserWelcomeEmail(input: {
       tone: "organiser",
       title: "We’ve got your application",
       preheader: `A person on our team will review it within ${ORGANISER_REVIEW_TIME}.`,
-      hero: { eyebrow: "Application received", line1: "Thanks for applying.", line2: "We’ll be in touch soon." },
+      hero: { eyebrow: "Application received", line1: "Thanks for applying.", line2: "We’ll be in touch soon.", photo: heroPhoto(siteUrl) },
       greeting: greeting(input.firstName),
       paragraphs: [
         "Thanks for applying to organise on Sheltüh. A person on our team reviews every organiser, so your events sit alongside work people can trust.",
@@ -220,7 +231,12 @@ export function buildOrganiserWelcomeEmail(input: {
     tone: "organiser",
     title: "You’re in. Let’s get your first event live",
     preheader: "Three steps to your first event on Sheltüh.",
-    hero: { eyebrow: "You’re approved", line1: "You make the space.", line2: "Bring your people together." },
+    hero: {
+      eyebrow: "You’re approved",
+      line1: "You make the space.",
+      line2: "Bring your people together.",
+      photo: heroPhoto(siteUrl),
+    },
     greeting: greeting(input.firstName),
     paragraphs: [
       "Good news: your organiser profile is approved.",
@@ -360,7 +376,9 @@ export interface AfterEventStats {
 /**
  * A5 "After your event", for the morning after each event ends. Built and
  * previewed, not sent: its trigger needs a new outbox kind (a migration). The
- * payout line leaves out the timing Latte marked "to be confirmed".
+ * payout step fills Latte's "[payout timing to be confirmed]" with the
+ * dashboard's own words (DELAYED_PAYOUTS_COPY: the owner has confirmed delayed
+ * payouts will be on).
  */
 export function buildOrganiserAfterEventEmail(input: {
   to: string;
@@ -393,7 +411,7 @@ export function buildOrganiserAfterEventEmail(input: {
         steps: [
           {
             title: "Your payout",
-            description: "Ticket revenue, minus fees, is paid to your account.",
+            description: `Ticket revenue, minus fees, is paid to your account. ${DELAYED_PAYOUTS_COPY}`,
             link: { label: "Payout details", href: link(siteUrl, "/dashboard/payouts") },
           },
           {
@@ -441,8 +459,7 @@ export function buildOrganiserMeetingEmail(input: {
       eyebrow: "Great to meet you",
       line1: `Let’s bring ${eventName} to Sheltüh.`,
       line2: "Here’s how to get started.",
-      // Decorative: the heading carries the meaning.
-      photo: { src: ticketAssetUrl(siteUrl, ORGANISER_MEETING_HERO_PATH), alt: "" },
+      photo: heroPhoto(siteUrl),
     },
     greeting: greeting(first),
     paragraphs: [

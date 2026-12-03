@@ -130,7 +130,7 @@ export function buildEventReminderEmail(input: {
         imageUrl: eventImageEmailUrl(siteUrl, event.imageUrl),
       }),
       kitDetails(siteUrl, rows),
-      kitButtons([{ label: "Open your ticket", href: ticketsLink, kind: "primary" }]),
+      kitButtons(siteUrl, [{ label: "Open your ticket", href: ticketsLink, kind: "primary" }]),
       kitHelp("customer"),
       kitFooter(footer),
     ]),
