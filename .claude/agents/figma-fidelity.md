@@ -118,6 +118,20 @@ rules still apply: for example, no small orange text on light
 backgrounds. If following the frame would break one, flag it as a
 conflict and don't silently "fix" the design.
 
+## Side-by-sides (always)
+
+The owner always wants to see the comparison. For every surface you check,
+at every frame width, produce a **side-by-side PNG**:
+
+- the Figma frame on the left, ours on the right, scaled to the same width
+  and top-aligned;
+- a "Figma" / "Ours" label above each side;
+- the surface name and the node id at the top.
+
+Use PIL via `python3`. Save them outside the repo (e.g. under
+`test-results/` or the scratchpad, as `<surface>-<width>.png`) and list
+every path in your report, so the manager can show them to the owner.
+
 ## Output
 
 **Verdict:** MATCHES / MISMATCHES (n) / BLOCKED (with the reason).
@@ -135,6 +149,7 @@ conflict and don't silently "fix" the design.
 Then:
 
 - **Questions for the owner / Latte.**
+- **Side-by-sides:** the path of every comparison PNG.
 - **Verified:** which frames you checked, at which widths.
 - **Not checked:** what you couldn't check, and why.
 
