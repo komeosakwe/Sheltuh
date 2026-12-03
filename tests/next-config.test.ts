@@ -287,7 +287,7 @@ describe("usage analytics' first-party proxy (/ingest)", () => {
   it("is absent without NEXT_PUBLIC_POSTHOG_KEY: no redirect rule, no headers, the trailing-slash redirect left alone", async () => {
     const off = await loadWith("");
     expect(off.skipTrailingSlashRedirect).toBeUndefined();
-    expect(await off.redirects?.()).toEqual([]);
+    expect(await off.redirects?.()).toEqual([{ source: "/organisers", destination: "/organisers/apply", permanent: true }]);
     expect((await off.headers?.())?.some((rule) => rule.source.startsWith("/ingest"))).toBe(false);
   });
 
@@ -295,7 +295,7 @@ describe("usage analytics' first-party proxy (/ingest)", () => {
     const on = await loadWith("phc_abc123", "https://eu.i.posthog.com");
     expect(on.skipTrailingSlashRedirect).toBe(true);
     const rules = (await on.redirects?.()) ?? [];
-    expect(rules).toEqual([{ source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }]);
+    expect(rules).toEqual([{ source: "/organisers", destination: "/organisers/apply", permanent: true }, { source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }]);
   });
 
   it("with a key, hardens the responses it relays", async () => {
