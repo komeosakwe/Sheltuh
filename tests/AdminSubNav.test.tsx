@@ -80,6 +80,8 @@ describe("AdminSubNav", () => {
     expect(adminSectionFor("/admin/event-messages")).toBe("/admin/emails");
     // So is the ticket transfers' log (from "Find an order").
     expect(adminSectionFor("/admin/ticket-transfers")).toBe("/admin/emails");
+    // And sending an email by hand.
+    expect(adminSectionFor("/admin/emails/send")).toBe("/admin/emails");
   });
 
   it("each area's page is titled with its sub-nav label", async () => {

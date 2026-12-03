@@ -32,6 +32,8 @@ const NEW_EVENT_HREF = "/admin/events/new";
 export const EVENT_MESSAGES_HREF = "/admin/event-messages";
 /** Tickets sent on ("Send ticket to a friend"): reached from Emails' "Find an order" and the hub, so Emails is its section. */
 export const TICKET_TRANSFERS_HREF = "/admin/ticket-transfers";
+/** An organiser email sent by hand: under Emails (its path is inside /admin/emails, so Emails is its section). */
+export const SEND_EMAIL_HREF = "/admin/emails/send";
 
 /** The link for this page: the hub only on /admin itself; a section for its own pages too (an event's edit page is Events). */
 export function adminSectionFor(pathname: string): string | null {
