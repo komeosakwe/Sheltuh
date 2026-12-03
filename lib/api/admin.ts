@@ -6,6 +6,10 @@ import type {
   AdminCreateOrganiserInput,
   AdminChangeOrderEmailInput,
   AdminEmailJob,
+  AdminEmailPreview,
+  AdminEmailSendResult,
+  AdminEmailTemplate,
+  AdminEmailTemplateInput,
   AdminOrderEmailChangeResult,
   AdminInviteRecord,
   AdminInviteSendResult,
@@ -639,4 +643,22 @@ export async function adminCancelOrganiserLink(linkId: string, getToken: GetToke
     method: "POST",
     token,
   });
+}
+
+/** The emails an admin can send by hand (/admin/emails/send), with their fields. */
+export async function adminListEmailTemplates(getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<{ items: AdminEmailTemplate[] }>("/admin/email-templates", { token });
+}
+
+/** The email as it would be sent; nothing is sent. ApiError 400 with fieldErrors (`templateId`, `to`, `fields.<name>`). */
+export async function adminPreviewEmailTemplate(input: AdminEmailTemplateInput, getToken: GetToken, signal?: AbortSignal) {
+  const token = await getToken();
+  return apiFetch<AdminEmailPreview>("/admin/email-templates/preview", { method: "POST", body: input, token, signal });
+}
+
+/** Sends it once, now. ApiError 400 fieldErrors, 429 over the hourly allowance, 503 not sent (no email set up, or refused). */
+export async function adminSendEmailTemplate(input: AdminEmailTemplateInput, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<AdminEmailSendResult>("/admin/email-templates/send", { method: "POST", body: input, token });
 }

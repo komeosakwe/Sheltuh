@@ -3595,3 +3595,47 @@ export interface OrganiserLinkJoinResult {
   organiserId: string;
   displayName: string;
 }
+
+/** The emails an admin can send by hand from /admin/emails/send (lib/server/admin-email-templates.ts). */
+export type AdminEmailTemplateId = "organiser-meeting" | "organiser-next-steps" | "organiser-beyond-tickets";
+
+/** One plain-text field of a hand-sent email. fieldErrors key it as `fields.<name>`. */
+export interface AdminEmailTemplateField {
+  name: string;
+  label: string;
+  required: boolean;
+  maxLength: number;
+}
+
+/** GET /api/admin/email-templates: one template's metadata (what the form shows). */
+export interface AdminEmailTemplate {
+  id: AdminEmailTemplateId;
+  label: string;
+  description: string;
+  fields: AdminEmailTemplateField[];
+}
+
+/**
+ * POST /api/admin/email-templates/preview and …/send. `to`: one plain
+ * address. `fields`: the template's fields by name, plain text (trimmed;
+ * control characters refused). fieldErrors: `templateId`, `to`, `fields.<name>`.
+ */
+export interface AdminEmailTemplateInput {
+  templateId: string;
+  to: string;
+  fields: Record<string, string>;
+}
+
+/** POST /api/admin/email-templates/preview: the email as it would be sent (inline images as data URLs). */
+export interface AdminEmailPreview {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+/** POST /api/admin/email-templates/send: sent once, now. */
+export interface AdminEmailSendResult {
+  sent: true;
+  to: string;
+  subject: string;
+}
