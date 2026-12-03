@@ -851,6 +851,15 @@ h4 {
     transparent 100%
   );
 }
+/* banner-scrim-blur: the photo blurred behind the banner's words (FeaturedCarousel [data-slide-blur]), so
+   a poster's own lettering under the title blurs into tone instead of reading as a dark outline round
+   it. Masked to fade in over the scrim's fade (--banner-scrim-fade), fully blurred where the words start. */
+@utility banner-scrim-blur {
+  -webkit-backdrop-filter: blur(1.25rem);
+  backdrop-filter: blur(1.25rem);
+  -webkit-mask-image: linear-gradient(to top, #000 calc(100% - var(--banner-scrim-fade, 6rem)), transparent 100%);
+  mask-image: linear-gradient(to top, #000 calc(100% - var(--banner-scrim-fade, 6rem)), transparent 100%);
+}
 @utility banner-scrim-scaled {
   --banner-scrim-fade: 30%;
 }
