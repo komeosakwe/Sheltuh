@@ -12,6 +12,7 @@ import {
 } from "@/lib/server/admin-review-email";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { mailOptions } from "@/lib/server/email";
+import { KIT_ARROW_CID } from "@/lib/server/email-kit";
 import { WORDMARK_CID } from "@/lib/server/email-layout";
 import { drainEmailOutbox } from "@/lib/server/email-outbox";
 import {
@@ -139,9 +140,11 @@ describe("an event submitted for review", () => {
       expect(part).not.toContain("Four bands"); // the description
       expect(part).not.toContain("71 Johnston St"); // the venue address
     }
-    // No tracking pixel, no remote image: the only image is the inline (cid) wordmark, in the header and the footer.
+    // No tracking pixel, no remote image: the only images are inline (cid): the wordmark, in the header and the
+    // footer, and the button's arrow.
     expect([...message.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1])).toEqual([
       `cid:${WORDMARK_CID}`,
+      `cid:${KIT_ARROW_CID}`,
       `cid:${WORDMARK_CID}`,
     ]);
     // No address in the text but the shared "Need help?" line's support address (not even the recipient's).

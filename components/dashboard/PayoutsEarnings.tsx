@@ -9,11 +9,9 @@ import { getMyPayouts } from "@/lib/api/organisers";
 import type { OrganiserPayoutEvent, OrganiserPayouts } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { formatAud, formatDayWithYear } from "@/lib/format";
+import { DELAYED_PAYOUTS_COPY } from "@/lib/payouts-copy";
 
 const PAGE_SIZE = 20;
-
-export const DELAYED_PAYOUTS_COPY =
-  "We send your share about 2 days after your event ends. Stripe then pays your bank, usually in 1–3 business days.";
 
 type LoadState =
   | { status: "loading" }
