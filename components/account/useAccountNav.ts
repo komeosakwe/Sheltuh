@@ -63,6 +63,9 @@ function useAccountSummary(account: NavAccount): AccountSummary | null {
   return result && result.key === key ? result.summary : null;
 }
 
+/** An order's ticket page (My ticket): under My tickets, though not under its path. */
+const ORDER_TICKET_PATH = "/checkout/success";
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -96,9 +99,10 @@ export function useAccountNav(pathname: string): AccountNav {
       href: MY_TICKETS_HREF,
       count: upcoming,
       countText: upcoming ? `, ${plural(upcoming, "upcoming event", "upcoming events")}` : undefined,
-      // The list is its page. A sent ticket's Accept page and a received ticket are tickets too (Latte's Accept
-      // ticket frames); the link doesn't go there, so it's their location, not their page.
-      current: at(MY_TICKETS_HREF),
+      // The list is its page. A sent ticket's Accept page, a received ticket and an order's ticket page
+      // (/checkout/success, the "My ticket" frames) are tickets too (Latte's 1201 frames); the link doesn't go
+      // there, so it's their location, not their page.
+      current: at(MY_TICKETS_HREF) || pathname === ORDER_TICKET_PATH,
       currentKind: pathname === MY_TICKETS_HREF ? "page" : "location",
     },
     {

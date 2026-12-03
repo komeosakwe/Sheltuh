@@ -27,6 +27,8 @@
   --signal-foreground: #000000; /* 6.18:1, the only small-text pairing on orange */
   --ink: #000000; /* constants, never re-scoped (e.g. .btn-signal:hover) */
   --paper: #ffffff; /* (e.g. the SaveButton's ring gap) */
+  --ticket-paper: #fffae7; /* the ticket's cream paper (Latte's "UI / Ticket · 1201"), in every theme: a ticket is an object, not a surface */
+  --sidebar: #000000; /* the account sidebar ("User / Sidebar · 1201"): black in Light, warm near-black in Dark (below) */
   --avatar-placeholder: #fffae7; /* the account's cream circle when it has no photo, in the avatar menu and the drawer, in every theme (the "Navigation" board) */
   --danger: #b3261e;
   --danger-foreground: #ffffff;
@@ -147,6 +149,7 @@
     --google-stroke: #8e918f;
     --google-text: #e3e3e3;
     --menu: #1c1b17; /* white on it 17.2:1, the muted grey 6.8:1 */
+    --sidebar: #1c1b17; /* the account sidebar in Dark ("05 Dark mode", 1201): white on it 17.2:1 */
     --menu-hover: #2e2b26; /* white on it 14.1:1 */
   }
 }
@@ -277,6 +280,22 @@
   }
 }
 
+/* The account sidebar ("User / Sidebar · 1201") is an ink surface in its own black: #000 in Light, the warm near-black
+   in Dark. The ink scope paints --background, so its fill is set here (AccountSidebar). */
+[data-surface="ink"][data-account-sidebar] {
+  --background: var(--sidebar);
+}
+
+/* A ticket's notches and teeth are cut out of its paper: drawn in the colour of whatever it sits on. Read here, on the
+   ticket itself, before its paper pins the Light tokens (FullTicket). */
+[data-ticket] {
+  --ticket-cut: var(--background);
+}
+/* The ticket's paper pins the Light tokens (data-surface="paper") but is cream, not white. */
+[data-surface="paper"][data-ticket-paper] {
+  --background: var(--ticket-paper);
+}
+
 /* Door check-in: an ink surface for dark venues. Every shared component re-skins through these.
    The background must equal DOOR_THEME_COLOR (lib/pwa/theme.ts). --card keeps fields on the
    door's own ink (they were transparent before fields became white cards). */
@@ -393,6 +412,8 @@
   --color-ink: var(--ink);
   --color-paper: var(--paper);
   --color-avatar-placeholder: var(--avatar-placeholder);
+  --color-ticket-paper: var(--ticket-paper);
+  --color-ticket-cut: var(--ticket-cut);
   --color-panel: var(--panel);
   --color-tint: var(--tint);
   --color-signal-ink: var(--signal-ink);
@@ -738,6 +759,42 @@ h4 {
   font-size: 2.5rem;
   line-height: 3rem;
 }
+/* The ticket pages' title (Latte's 1201 ticket pages, "Heading/H1"): Instrument Sans Bold with -6% tracking, 28/34 on
+   phones and 40/48 from 768. */
+@utility heading-ticket {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  @media (width >= 48rem) {
+    font-size: 2.5rem;
+    line-height: 3rem;
+  }
+}
+/* The ticket's closing title (Latte's "UI / Ticket · 1201"): Bootzy 52 / 1.05 in Signal Orange (as every 1201 page frame
+   draws it, on tickets 343 to 558 wide), in the event's own case (not uppercase, unlike the other display styles).
+   FullTicket sets --title-scale (smaller for long titles) and --title-word (its longest word's length), and the box
+   it sits in is an inline-size container, so the longest word always fits the ticket's width. */
+@utility ticket-title {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  line-height: 1.05;
+  font-size: min(calc(3.25rem * var(--title-scale, 1)), calc(100cqi / (var(--title-word, 8) * 0.62)));
+  overflow-wrap: anywhere;
+}
+
+/* The ticket's bottom edge (Latte's "UI / Ticket · 1201"): 16 x 8 notches every 32px, centred, cut out of the paper in
+   the colour of what it sits on (--ticket-cut, FullTicket). */
+@utility ticket-teeth {
+  background-image: linear-gradient(to right, transparent 0.5rem, var(--ticket-cut) 0.5rem 1.5rem, transparent 1.5rem);
+  background-size: 2rem 0.5rem;
+  background-repeat: repeat-x;
+  background-position: center bottom;
+}
+
 /* Mono/M and Mono/S keep the Type board's names, but no longer its face (owner decision,
    13 Nov 2026): Instrument Sans 400 as written, in sentence case and normal tracking, with
    tabular figures so dates, times and counts still line up. Machine codes use font-mono. */
