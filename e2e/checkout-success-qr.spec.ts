@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The ticket page, /checkout/success (Latte's 1120 My ticket frames around
- * the orange-outline ticket; QR rules in docs/design/check-in.md §5.B), in a
+ * The ticket page, /checkout/success (Latte's 1201 My ticket frames and
+ * "UI / Ticket · 1201"; QR rules in docs/design/check-in.md §5.B), in a
  * real Chromium on `next dev`, with /api intercepted: the order lookup
  * returns a paid order with two real-format codes (and, separately, an
  * old-style code, a checked-in ticket and a refunded order). Proves the page
@@ -41,12 +41,13 @@ async function stubApi(page: Page, order: unknown) {
   });
 }
 
-// The page ticket's QR: 165 (5px modules) on phones, 198 (6px) from 768. `ticket`: the ticket's own width.
+// The 1201 ticket's QR: the plain symbol (no quiet zone of its own: the paper is), 150 (6px modules) at every
+// width. `ticket`: the ticket's own width.
 const VIEWPORTS = [
-  { name: "320px phone", width: 320, height: 568, plate: 165, ticket: 288 },
-  { name: "390px phone", width: 390, height: 844, plate: 165, ticket: 358 },
-  { name: "768px tablet", width: 768, height: 1024, plate: 198, ticket: 296 },
-  { name: "1440px desktop", width: 1440, height: 900, plate: 198, ticket: 360 },
+  { name: "320px phone", width: 320, height: 568, plate: 150, ticket: 288 },
+  { name: "390px phone", width: 390, height: 844, plate: 150, ticket: 358 },
+  { name: "768px tablet", width: 768, height: 1024, plate: 150, ticket: 296 },
+  { name: "1440px desktop", width: 1440, height: 900, plate: 150, ticket: 360 },
 ];
 
 for (const vp of VIEWPORTS) {
@@ -72,19 +73,14 @@ for (const vp of VIEWPORTS) {
       await qr.scrollIntoViewIfNeeded();
       await expect(qr).toBeVisible();
       await expect(page.getByText(ticketCode, { exact: true })).toBeVisible();
-      await expect(page.getByText(`Show this at the door · ticket ${i + 1} of 2`)).toBeVisible();
       const stub = page.getByRole("listitem").filter({ hasText: ticketCode });
       const ticket = stub.getByRole("article");
+      await expect(ticket.getByText(`General admission · ${i + 1} of 2`, { exact: true })).toBeVisible();
       await expect(ticket.getByText("Neon Static", { exact: true })).toBeVisible();
-      await expect(ticket.getByText("Sat 6 Mar", { exact: true })).toBeVisible();
-      await expect(ticket.getByText("8–11:30 pm", { exact: true })).toBeVisible();
-      await expect(ticket.getByText("General admission", { exact: true })).toBeVisible();
-      // The compact phone ticket leaves the venue line out (it's under the page's title); from 768 it's on the ticket.
-      if (vp.width >= 768) await expect(ticket.getByText("The Tote · Collingwood", { exact: true })).toBeVisible();
-      else await expect(ticket.getByText("The Tote · Collingwood", { exact: true })).toBeHidden();
-      // The orange-outline ticket: a Signal Orange frame round a white inside, in its column's width.
-      expect(await ticket.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 72, 0)");
-      expect(await ticket.locator("> div").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
+      await expect(ticket.getByText("Sat 6 Mar · 8–11:30 pm", { exact: true })).toBeVisible();
+      await expect(ticket.getByText(/^The Tote, Collingwood/)).toBeVisible();
+      // The 1201 ticket: cream paper (in both themes), in its column's width.
+      expect(await ticket.locator("[data-ticket-paper]").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 250, 231)");
       expect((await ticket.boundingBox())?.width).toBeCloseTo(vp.ticket, 0);
 
       const box = await qr.boundingBox();
@@ -92,21 +88,13 @@ for (const vp of VIEWPORTS) {
       expect(box?.height).toBeCloseTo(vp.plate, 0);
       // Black modules on a white plate, whatever the page colours.
       expect(await qr.locator("rect").getAttribute("fill")).toBe("#ffffff");
-      // The modules and the centre ü (docs/design/ticket-email.md §6), both black.
+      // The modules, black; no centre ü on the 1201 ticket (the frame's plain QR).
       const modules = qr.locator('path[data-qr="modules"]');
       expect(await modules.getAttribute("fill")).toBe("#000000");
       expect(await modules.evaluate((el) => getComputedStyle(el).fill)).toBe("rgb(0, 0, 0)");
-      const mark = qr.locator('svg[data-qr="mark"] path');
-      await expect(mark).toHaveCount(1);
-      expect(await mark.evaluate((el) => getComputedStyle(el).fill)).toBe("rgb(0, 0, 0)");
+      await expect(qr.locator('svg[data-qr="mark"]')).toHaveCount(0);
       expect(await qr.locator("rect").evaluate((el) => getComputedStyle(el).fill)).toBe("rgb(255, 255, 255)");
     }
-    const hint = page.getByText("Turn your brightness up. If the QR code won’t scan, door staff can type in the backup code.");
-    await expect(hint).toHaveCount(2);
-    // The shown ticket's (the second, now).
-    if (vp.width >= 768) await expect(hint.last()).toBeVisible();
-    else await expect(hint.last()).toBeHidden();
-    await expect(page.getByText("Each code works once. Don’t share it.")).toBeVisible();
     await expect(page.getByText("Sat 6 Mar · 8:00 – 11:30 pm AEDT")).toBeVisible();
 
     // The layout: the ticket beside the details from 768, above them on phones. "Show ticket" is for phones.
@@ -135,7 +123,7 @@ test("on a phone, Show ticket opens the ticket full screen for scanning; Next mo
   await expect(dialog.getByText("Ticket 1 of 2", { exact: true })).toBeVisible();
   const qr = dialog.getByRole("img", { name: "QR code for ticket 7KQM-2HXD" });
   await expect(qr).toBeVisible();
-  expect((await qr.boundingBox())?.width).toBeCloseTo(264, 0);
+  expect((await qr.boundingBox())?.width).toBeCloseTo(250, 0);
   // Focus is inside the dialog, and the page behind can't be reached.
   expect(await page.evaluate(() => document.activeElement?.closest("dialog") !== null)).toBe(true);
   await dialog.getByRole("button", { name: "Next ticket" }).click();
@@ -200,13 +188,12 @@ test("a checked-in ticket says when, and keeps its QR", async ({ page }) => {
   await expect(first.getByText(/^(Sat 6 Mar( 2027)?, )?8:42 pm · Enjoy the night$/)).toBeVisible();
   await expect(first.getByRole("img", { name: "QR code for ticket 7KQM-2HXD" })).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "A2B3-C4D5" }).getByText("Checked in")).toHaveCount(0);
-  await expect(page.getByText(/^Turn your brightness up\./)).toHaveCount(1);
   // Codes are the one place mono stays (owner decision, 13 Nov 2026): the backup code and the order
   // reference in IBM Plex Mono, so 0/O and 1/l read apart; the label above the code is Instrument Sans.
   const mono = (el: Element) => getComputedStyle(el).fontFamily;
   expect(await first.getByText("7KQM-2HXD", { exact: true }).evaluate(mono)).toMatch(/^"IBM Plex Mono", /);
   expect(await first.getByText(/Enjoy the night$/).evaluate(mono)).toMatch(/^"Instrument Sans", /);
-  expect(await page.getByText("Order #7C1F2E0A Confirmed", { exact: true }).evaluate(mono)).toMatch(/^"IBM Plex Mono", /);
+  expect(await page.getByText("Order #7C1F2E0A · Confirmed", { exact: true }).evaluate(mono)).toMatch(/^"IBM Plex Mono", /);
 });
 
 test("a code that isn't a real one shows as text only, with no QR", async ({ page }) => {
@@ -225,38 +212,33 @@ test("a refunded order shows the refund message and no QR or code", async ({ pag
   await expect(page.getByText("The Tote, Collingwood")).toHaveCount(0);
 });
 
-// The wallet badges at the same width (owner, 22 Nov 2026; docs/wallet-setup.md, "Official badges"): both 160px
-// wide at their own proportions, Google's 44px tall and Apple's about 51. In a row they're centred on each other;
-// where they wrap (a 320px phone), stacked with their edges lined up. No sideways scrolling either way.
+// The wallet badges (Latte's 1201 frames; docs/wallet-setup.md, "Official badges"): side by side under the ticket,
+// each centred in half the row and 48px tall at its own proportions (Apple's about 152 wide, Google's 174). Where a
+// half is narrower than that (a 320px phone), a badge scales down inside its 48px box, never stretched or cropped.
+// No sideways scrolling.
 for (const vp of [
-  { name: "320px phone (stacked)", width: 320, height: 568, row: false },
-  { name: "390px phone (in a row)", width: 390, height: 844, row: true },
-  { name: "desktop (in a row)", width: 1440, height: 900, row: true },
+  { name: "320px phone", width: 320, height: 568, apple: 140, google: 140 },
+  { name: "390px phone", width: 390, height: 844, apple: 151.8, google: 173.7 },
+  { name: "desktop", width: 1440, height: 900, apple: 151.8, google: 173.7 },
 ]) {
-  test(`at ${vp.name}, the Apple and Google Wallet badges are the same width`, async ({ page }) => {
+  test(`at ${vp.name}, the Apple and Google Wallet badges sit side by side, 48px tall`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await stubApi(page, { ...ORDER, tickets: [ORDER.tickets[0]], wallet: { apple: true, google: true } });
     await page.goto("/checkout/success?session_id=ord_e2e");
     const apple = page.getByRole("link", { name: "Add to Apple Wallet" }).getByRole("img");
     const google = page.getByRole("link", { name: "Add to Google Wallet" }).getByRole("img");
     await apple.scrollIntoViewIfNeeded();
-    // Wait for each SVG to load, so its height is the artwork's and not the attributes' placeholder.
     for (const img of [apple, google]) await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
     const a = await apple.boundingBox();
     const g = await google.boundingBox();
     if (!a || !g) throw new Error("a wallet badge isn't laid out");
-    expect(a.width).toBeCloseTo(160, 1);
-    expect(g.width).toBeCloseTo(160, 1);
-    expect(g.height).toBeGreaterThanOrEqual(44);
-    expect(g.height).toBeCloseTo((160 * 55) / 199, 1);
-    expect(a.height).toBeCloseTo((160 * 35.016) / 110.739, 1);
-    if (vp.row) {
-      expect(g.x).toBeGreaterThan(a.x + a.width);
-      expect(g.y + g.height / 2).toBeCloseTo(a.y + a.height / 2, 0);
-    } else {
-      expect(g.x).toBeCloseTo(a.x, 1);
-      expect(g.y).toBeGreaterThan(a.y + a.height);
-    }
+    expect(a.height).toBeCloseTo(48, 1);
+    expect(g.height).toBeCloseTo(48, 1);
+    expect(a.width).toBeCloseTo(vp.apple, 0);
+    expect(g.width).toBeCloseTo(vp.google, 0);
+    expect(await apple.evaluate((el) => getComputedStyle(el).objectFit)).toBe("contain");
+    expect(g.x).toBeGreaterThan(a.x + a.width);
+    expect(g.y).toBeCloseTo(a.y, 1);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });

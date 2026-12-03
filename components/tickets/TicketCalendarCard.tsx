@@ -46,7 +46,7 @@ export function useTicketCalendar({ slug, id, title, description, venueName, ven
   }, [slug, id, title, description, venueName, venueAddress, startsAt, endsAt, origin]);
 }
 
-export const ticketCardClass = "flex flex-col gap-4 rounded-control border border-surface-border bg-card p-6";
+export const ticketCardClass = "flex flex-col gap-4 rounded-control border border-surface-border bg-background p-6";
 export const ticketCardTitleClass = "text-xl leading-7 font-semibold text-foreground";
 const calendarButtonClass = buttonClass("outline", "sm", "min-w-0 flex-1 px-2");
 

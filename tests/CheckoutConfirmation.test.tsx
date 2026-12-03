@@ -120,15 +120,11 @@ const WITH_DETAILS: CustomerOrder = {
 };
 
 describe("CheckoutConfirmation", () => {
-  it("links back to the event and to its Who's Going panel", async () => {
+  it("links back to the event from the Ticket details card", async () => {
     getOrderBySession.mockResolvedValue(ORDER);
     render(<CheckoutConfirmation />);
-    expect(await screen.findByRole("link", { name: "Add yourself to Who’s Going" })).toHaveAttribute(
-      "href",
-      "/events/neon-static#whos-going",
-    );
-    expect(screen.getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/neon-static");
-    expect(screen.getByRole("link", { name: "Back to Sheltüh" })).toHaveAttribute("href", "/");
+    const details = (await screen.findByRole("heading", { level: 2, name: "Ticket details" })).closest("section") as HTMLElement;
+    expect(within(details).getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/neon-static");
     // This browser has no order access token for it: none is sent.
     expect(getOrderBySession).toHaveBeenCalledWith("cs_test_1", undefined);
   });
@@ -139,7 +135,7 @@ describe("CheckoutConfirmation", () => {
     expect(await screen.findByText("Tickets sent to m***@example.com.")).toBeInTheDocument();
     // A machine code: the reference stays in mono (owner decision, 13 Nov 2026) in the order line, with the order's
     // status in words; it's also the Ticket details' ORDER row.
-    expect(screen.getByText("Order #7C1F2E0A Confirmed")).toHaveClass("font-mono");
+    expect(screen.getByText("Order #7C1F2E0A · Confirmed")).toHaveClass("font-mono");
     expect(screen.getByText("Order", { selector: "dt" }).nextElementSibling).toHaveTextContent(/^#7C1F2E0A$/);
     expect(screen.getByText("ABC123")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/mia@/);
@@ -151,10 +147,10 @@ describe("CheckoutConfirmation", () => {
     const totalTerm = await screen.findByText("Total paid");
     const totalValue = totalTerm.nextElementSibling;
     expect(totalValue).toHaveTextContent(/^A\$32\.30 incl\. fees$/);
-    expect(totalValue).toHaveClass("label-button", "tabular-nums");
+    expect(totalValue?.firstElementChild).toHaveClass("label-button", "tabular-nums");
     expect(totalTerm.parentElement).toHaveClass("justify-between", "border-t", "border-surface-border");
     const card = totalTerm.closest("section");
-    expect(card).toHaveClass("rounded-control", "border", "border-surface-border", "bg-card", "p-6");
+    expect(card).toHaveClass("rounded-control", "border", "border-surface-border", "bg-background", "p-6");
     expect(within(card as HTMLElement).getByRole("heading", { level: 2, name: "Ticket details" })).toBeInTheDocument();
     expect(within(card as HTMLElement).getByText("Ticket", { selector: "dt" }).nextElementSibling).toHaveTextContent("General admission · 1 of 1");
     // The receipt is closed until asked for.
@@ -175,15 +171,14 @@ describe("CheckoutConfirmation", () => {
     expect(screen.queryByRole("button", { name: "Manage order" })).toBeNull();
   });
 
-  it("without an event slug (an older API), only links home", async () => {
+  it("without an event slug (an older API), no link to the event", async () => {
     getOrderBySession.mockResolvedValue({ ...ORDER, eventSlug: undefined });
     render(<CheckoutConfirmation />);
-    expect(await screen.findByRole("link", { name: "Back to Sheltüh" })).toHaveAttribute("href", "/");
+    expect(await screen.findByRole("heading", { level: 2, name: "Ticket details" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View event page" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Add yourself to Who’s Going" })).toBeNull();
   });
 
-  it("shows a QR and the text code for each ticket, numbered as in the email, with the door advice", async () => {
+  it("shows a QR and the text code for each ticket, numbered as in the email", async () => {
     getOrderBySession.mockResolvedValue({
       ...ORDER,
       tickets: [
@@ -196,12 +191,9 @@ describe("CheckoutConfirmation", () => {
     expect(screen.getByRole("img", { name: "QR code for ticket A2B3-C4D5" })).toBeInTheDocument();
     expect(screen.getByText("7KQM-2HXD")).toBeInTheDocument();
     expect(screen.getByText("A2B3-C4D5")).toBeInTheDocument();
-    expect(screen.getByText("Show this at the door · ticket 1 of 2")).toBeInTheDocument();
-    expect(screen.getByText("Show this at the door · ticket 2 of 2")).toBeInTheDocument();
-    expect(screen.getAllByText("Turn your brightness up. If the QR code won’t scan, door staff can type in the backup code.")).toHaveLength(2);
-    expect(screen.getByText("Screenshot your codes in case signal drops at the venue.")).toBeInTheDocument();
-    expect(screen.getByText("Each code works once. Don’t share it.")).toBeInTheDocument();
-    expect(screen.queryByText("Show this page or your ticket email at the door.")).toBeNull();
+    expect(screen.getByText("General admission · 1 of 2")).toBeInTheDocument();
+    expect(screen.getByText("General admission · 2 of 2")).toBeInTheDocument();
+    expect(screen.getAllByText("Backup code")).toHaveLength(2);
   });
 
   it("shows a code that isn't a real one as text only, with no QR", async () => {
@@ -243,17 +235,14 @@ describe("CheckoutConfirmation", () => {
     for (const [i, ticket] of tickets.entries()) {
       const text = ticket.textContent ?? "";
       expect(text).toContain("Neon Static");
-      expect(text).toContain("DateSat 6 Mar");
-      expect(text).toContain("Time8–11:30 pm");
-      expect(text).toContain("The Tote · Collingwood");
+      expect(text).toContain("Sat 6 Mar · 8–11:30 pm");
+      expect(text).toContain("The Tote, Collingwood");
       expect(text).toContain("Backup code");
       expect(text).toContain(WITH_DETAILS.tickets[i].ticketCode);
     }
-    expect(tickets[0].textContent).toContain("TicketGeneral admission");
-    expect(tickets[0].textContent).toContain("ticket 1 of 2");
+    expect(tickets[0].textContent).toContain("General admission · 1 of 2");
     expect(tickets[0].textContent).toMatch(/Checked in(Sat 6 Mar( 2027)?, )?8:42 pm · Enjoy the night/);
-    expect(tickets[1].textContent).toContain("TicketVIP");
-    expect(tickets[1].textContent).toContain("ticket 2 of 2");
+    expect(tickets[1].textContent).toContain("VIP · 2 of 2");
     expect(tickets[1].textContent).not.toContain("Checked in");
     // The page's own date line, as the frames write it, and the venue.
     expect(screen.getByText("Sat 6 Mar · 8:00 – 11:30 pm AEDT")).toBeInTheDocument();
@@ -277,7 +266,7 @@ describe("CheckoutConfirmation", () => {
     expect(await screen.findByRole("img", { name: "QR code for ticket 7KQM-2HXD" })).toBeInTheDocument();
     const tickets = screen.getAllByRole("listitem");
     // 8:00 pm – 11:30 pm AEDT is 5:00 pm – 8:30 pm AWST; checked in 8:42 pm AEDT is 5:42 pm AWST.
-    for (const ticket of tickets) expect(ticket.textContent).toContain("DateSat 6 MarTime5–8:30 pm");
+    for (const ticket of tickets) expect(ticket.textContent).toContain("Sat 6 Mar · 5–8:30 pm");
     expect(screen.getByText("Sat 6 Mar · 5:00 – 8:30 pm Perth time (AWST)")).toBeInTheDocument();
     expect(tickets[0].textContent).toMatch(/Checked in(Sat 6 Mar( 2027)?, )?5:42 pm/);
     expect(screen.getByText("Refunds available until Sat 27 Feb, 5:00 pm (7 days before the event).")).toBeInTheDocument();
@@ -290,9 +279,9 @@ describe("CheckoutConfirmation", () => {
     });
     render(<CheckoutConfirmation />);
     expect(await screen.findByText("7KQM-2HXD")).toBeInTheDocument();
-    expect(screen.getByText("Show this at the door · ticket 1 of 1")).toBeInTheDocument();
+    expect(screen.getByRole("article")).toHaveTextContent("General admission");
     expect(screen.queryByText(/Checked in/)).toBeNull();
-    expect(screen.getByRole("listitem").textContent).not.toMatch(/Collingwood|8:00 pm|Date|Time/);
+    expect(screen.getByRole("listitem").textContent).not.toMatch(/Collingwood|8:00 pm|Sat /);
     expect(screen.queryByRole("heading", { name: "Getting there" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Add to calendar" })).toBeNull();
   });
@@ -327,16 +316,15 @@ describe("CheckoutConfirmation", () => {
       expect(link).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
     }
     // The event's page is gone: no links to it.
-    expect(screen.queryByRole("link", { name: "Back to the event" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Add yourself to Who’s Going" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Back to Sheltüh" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("link", { name: /View event page/ })).toBeNull();
   });
 
   it("a listed event (eventListed true) shows its details and no support line", async () => {
     getOrderBySession.mockResolvedValue({ ...WITH_DETAILS, eventListed: true });
     render(<CheckoutConfirmation />);
-    // On each ticket and in the page's title group.
-    expect(await screen.findAllByText("The Tote · Collingwood")).toHaveLength(3);
+    // In the page's title group, and written out on each ticket.
+    expect(await screen.findAllByText("The Tote · Collingwood")).toHaveLength(1);
+    expect(screen.getAllByText(/^The Tote, Collingwood/)).toHaveLength(2);
     expect(screen.queryByText(/no longer listed/)).toBeNull();
     expect(screen.getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/neon-static");
   });
@@ -409,7 +397,7 @@ describe("CheckoutConfirmation", () => {
       expect(shown()).toEqual([["Add to Google Wallet: ticket 1 of 2", "/api/orders/by-session/cs_test_1/wallet/google?ticket=1"]]);
       fireEvent.click(screen.getByRole("button", { name: "Next ticket" }));
       expect(shown()).toEqual([["Add to Google Wallet: ticket 2 of 2", "/api/orders/by-session/cs_test_1/wallet/google?ticket=2"]]);
-      expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("TicketVIP");
+      expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("VIP · 2 of 2");
       // Apple's device note is only for Apple's badge.
       expect(screen.queryByText(/Apple Wallet, open this page/)).toBeNull();
       cleanup();
@@ -869,10 +857,8 @@ describe("CheckoutConfirmation: group tickets", () => {
     expect(await screen.findByRole("region", { name: "Your tickets (4)" })).toBeInTheDocument();
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(4);
-    expect(items[0]).toHaveTextContent("TicketGroup of 4 (1 of 4)");
-    expect(items[0]).toHaveTextContent("Show this at the door · ticket 1 of 4");
-    expect(items[3]).toHaveTextContent("TicketGroup of 4 (4 of 4)");
-    expect(items[3]).toHaveTextContent("Show this at the door · ticket 4 of 4");
+    expect(items[0]).toHaveTextContent("Group of 4 (1 of 4) · 1 of 4");
+    expect(items[3]).toHaveTextContent("Group of 4 (4 of 4) · 4 of 4");
     // Group tickets aren't "4 × Group of 4": the details say how many tickets the order holds.
     const details = screen.getByRole("heading", { level: 2, name: "Ticket details" }).closest("section") as HTMLElement;
     expect(within(details).getByText("Ticket", { selector: "dt" }).nextElementSibling).toHaveTextContent(/^4 tickets$/);
@@ -1382,12 +1368,21 @@ describe("CheckoutConfirmation: sending a ticket to a friend (ticket transfers)"
     sessionParam = ORD;
   });
 
-  it("an offer in progress: the QR still shows, with 'Waiting for Sam to accept' and Cancel", async () => {
+  it("an offer in progress (Latte's Waiting frame): the banner, the QR paused on the page, Cancel send and until when", async () => {
     getOrderBySession.mockResolvedValue(OFFERED(true, "Sam Lee"));
-    render(<CheckoutConfirmation />);
-    const strip = (await screen.findByText("Waiting for Sam to accept")).closest("[data-ticket-status]") as HTMLElement;
-    expect(within(strip).getByRole("button", { name: "Cancel sending this ticket" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /7KQM-2HXD/ })).toBeInTheDocument();
+    const { container } = render(<CheckoutConfirmation />);
+    const banner = (await screen.findByText("Waiting for Sam to accept")).closest("[data-ticket-banner]") as HTMLElement;
+    expect(banner).toHaveTextContent(/Back to you \d{1,2} [A-Z][a-z]{2}, \d{1,2}:\d{2} [ap]m if it isn’t accepted/);
+    expect(screen.getByText("QR paused")).toBeInTheDocument();
+    // The door still takes it until it's accepted (nothing changes there), but the page doesn't show it while it's on offer.
+    expect(screen.queryByRole("img", { name: /7KQM-2HXD/ })).toBeNull();
+    expect(container.innerHTML).not.toContain("7KQM-2HXD");
+    const controls = container.querySelector("[data-ticket-status]") as HTMLElement;
+    expect(within(controls).getByRole("button", { name: "Cancel send" })).toBeInTheDocument();
+    expect(controls).toHaveTextContent(/Sam has until \d{1,2} [A-Z][a-z]{2}, \d{1,2}:\d{2} [ap]m to accept\. We’ll email you either way\./);
+    expect(screen.getByText("Order #7C1F2E0A · Waiting for Sam")).toBeInTheDocument();
+    // No Show ticket for it, and no wallet badges.
+    expect(screen.queryByRole("button", { name: /^Show ticket/ })).toBeNull();
     // Cancelling is on the strip, not Manage order's Send (it's on offer already).
     fireEvent.click(screen.getByRole("button", { name: "Manage order" }));
     expect(within(screen.getByRole("dialog", { name: "Manage order" })).queryByRole("button", { name: /Send ticket to a friend/ })).toBeNull();
@@ -1396,8 +1391,10 @@ describe("CheckoutConfirmation: sending a ticket to a friend (ticket transfers)"
   it("an offer this visitor can't take back (no control): who it went to isn't shown, and there's no Cancel", async () => {
     getOrderBySession.mockResolvedValue(OFFERED(false));
     render(<CheckoutConfirmation />);
-    const strip = (await screen.findByText("Waiting for them to accept")).closest("[data-ticket-status]") as HTMLElement;
-    expect(within(strip).queryByRole("button")).toBeNull();
+    expect(await screen.findByText("Waiting for them to accept")).toBeInTheDocument();
+    const controls = document.querySelector("[data-ticket-status]") as HTMLElement;
+    expect(within(controls).queryByRole("button")).toBeNull();
+    expect(controls).toHaveTextContent(/^They have until/);
   });
 
   it("Cancel takes the offer back: the order as the server has it now, and a toast", async () => {
@@ -1405,7 +1402,7 @@ describe("CheckoutConfirmation: sending a ticket to a friend (ticket transfers)"
     getOrderBySession.mockResolvedValue(OFFERED(true, "Sam Lee"));
     cancelTicketTransfer.mockResolvedValue({ order: SENDABLE });
     render(<CheckoutConfirmation />);
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel sending this ticket" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
     expect(cancelTicketTransfer).toHaveBeenCalledWith(ORD, TID, TOKEN, undefined);
     const toast = (await screen.findByText("Cancelled. Your QR code still works.")).closest("[data-toast]");
     expect(toast).toHaveAttribute("role", "status");
@@ -1416,22 +1413,24 @@ describe("CheckoutConfirmation: sending a ticket to a friend (ticket transfers)"
     getOrderBySession.mockResolvedValueOnce(OFFERED(true, "Sam Lee")).mockResolvedValue(SENT);
     cancelTicketTransfer.mockRejectedValue(new ApiError(409, "This offer can't be cancelled now: it was accepted, declined or has expired.", undefined, { code: "transfer_not_pending" }));
     render(<CheckoutConfirmation />);
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel sending this ticket" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
     await waitFor(() => expect(getOrderBySession).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText("This QR code no longer works")).toBeInTheDocument();
+    expect(await screen.findByText("Now Sam’s ticket")).toBeInTheDocument();
   });
 
-  it("a ticket sent and accepted: Latte's Transferred card, with no QR, code or wallet badges, numbered as the email", async () => {
+  it("a ticket sent and accepted (Latte's Sent frame): the banner, a washed-out ticket with no QR, code or wallet badges", async () => {
     getOrderBySession.mockResolvedValue(SENT);
     const { container } = render(<CheckoutConfirmation />);
     const tickets = await screen.findByRole("region", { name: "Your tickets" });
     fireEvent.click(within(tickets).getByRole("button", { name: "Next ticket" }));
     expect(tickets).toHaveTextContent("Ticket 2 of 2");
-    const card = container.querySelector('[data-state="transferred"]') as HTMLElement;
-    expect(card).toHaveTextContent("Sent to Sam Lee · accepted 1 Mar");
-    expect(card).toHaveTextContent("2 of 2");
-    expect(card).toHaveTextContent("This QR code no longer works");
+    const card = container.querySelector('[data-ticket="sent"]') as HTMLElement;
+    expect(within(card).getByText("Sent to Sam")).toBeInTheDocument();
+    expect(card).toHaveTextContent("Sam Lee accepted on 1 Mar. This ticket is now theirs.");
+    expect(card).toHaveTextContent("Now Sam’s ticket");
     expect(within(card).queryByRole("img")).toBeNull();
+    expect(screen.getByText(/^Accepted 1 Mar, \d{1,2}:\d{2} [ap]m\. You can still view your order and receipt\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Order #7C1F2E0A · Sent to Sam Lee")).toBeInTheDocument();
     expect(screen.getByText("Accepted with j***@outlook.com, not the address you sent it to.")).toBeInTheDocument();
     // The sent ticket's code (A2B3-C4D5) is nowhere on the page; its wallet passes aren't offered.
     expect(container.innerHTML).not.toContain("A2B3-C4D5");
@@ -1460,7 +1459,7 @@ describe("CheckoutConfirmation: sending a ticket to a friend (ticket transfers)"
     expect(await screen.findByText("Waiting for Sam to accept")).toBeInTheDocument();
     expect(screen.getByText("Sent to Sam. We’ll email you when they accept.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Send this ticket" })).toBeNull();
-    expect(screen.getByText("Each code works once. To give a ticket away, send it from Manage order.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel send" })).toBeInTheDocument();
   });
 
   it("not this visitor's to send (sign_in): Manage order's row says whose email to sign in with, and goes there", async () => {
@@ -1619,7 +1618,7 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
     getOrderBySession.mockResolvedValue(OFFERED);
     cancelTicketTransfer.mockResolvedValue({ order: BASE });
     render(<CheckoutConfirmation />);
-    const cancel = await screen.findByRole("button", { name: "Cancel sending this ticket" });
+    const cancel = await screen.findByRole("button", { name: "Cancel send" });
     cancel.focus();
     fireEvent.click(cancel);
     await screen.findByText("Cancelled. Your QR code still works.");
@@ -1630,7 +1629,7 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
     getOrderBySession.mockResolvedValue(OFFERED);
     cancelTicketTransfer.mockRejectedValue(new ApiError(500, "boom"));
     render(<CheckoutConfirmation />);
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel sending this ticket" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t cancel it. Try again.");
     expect(screen.getByText("Waiting for Sam to accept")).toBeInTheDocument();
     expect(getOrderBySession).toHaveBeenCalledTimes(1);
@@ -1646,7 +1645,7 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
     getOrderBySession.mockResolvedValue(off(OFFERED));
     cancelTicketTransfer.mockResolvedValue({ order: off(BASE) });
     render(<CheckoutConfirmation />);
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel sending this ticket" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
     const toast = (await screen.findByText("Cancelled. Your QR code still works.")).closest("[data-toast]");
     expect(toast).toHaveAttribute("role", "status");
   });
@@ -1661,9 +1660,9 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
       .mockRejectedValueOnce(new ApiError(409, "Can't now.", undefined, { code: "transfer_not_pending" }))
       .mockResolvedValueOnce({ order: BASE });
     render(<CheckoutConfirmation />);
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel sending this ticket" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
     await waitFor(() => expect(getOrderBySession).toHaveBeenCalledTimes(2));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel sending this ticket" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
     await screen.findByText("Cancelled. Your QR code still works.");
     await act(async () => finishReload(OFFERED));
     expect(screen.queryByText("Waiting for Sam to accept")).toBeNull();
@@ -1700,7 +1699,7 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
       getOrderBySession.mockResolvedValueOnce(OFFERED).mockResolvedValueOnce(UNCONTROLLED);
       const switchTo = renderWith(signedIn("u-mia"));
       expect(await screen.findByText("Waiting for Sam to accept")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Cancel sending this ticket" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Cancel send" })).toBeInTheDocument();
       expect(getOrderBySession).toHaveBeenCalledTimes(1);
 
       switchTo(signedOut);
@@ -1709,7 +1708,7 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
       // Read with the access there is now: no account token.
       expect(getOrderBySession).toHaveBeenLastCalledWith(ORD, undefined);
       expect(screen.queryByText(/Sam/)).toBeNull();
-      expect(screen.queryByRole("button", { name: "Cancel sending this ticket" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Cancel send" })).toBeNull();
     });
 
     it("an answer on its way for the previous account isn't shown once the account changed", async () => {
@@ -1722,7 +1721,7 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
         .mockResolvedValue(UNCONTROLLED);
       cancelTicketTransfer.mockRejectedValueOnce(new ApiError(409, "Can't now.", undefined, { code: "transfer_not_pending" }));
       const switchTo = renderWith(signedIn("u-mia"));
-      fireEvent.click(await screen.findByRole("button", { name: "Cancel sending this ticket" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
       await waitFor(() => expect(getOrderBySession).toHaveBeenCalledTimes(2));
 
       // Another account in another tab: read again for it.
@@ -1733,7 +1732,7 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
       // The previous account's answer lands last: it doesn't put the name or Cancel back.
       await act(async () => finishOld(OFFERED));
       expect(screen.queryByText("Waiting for Sam to accept")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Cancel sending this ticket" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Cancel send" })).toBeNull();
     });
 
     it("signed out while a cancel is on its way: the cancel's answer is stale, so the order is read again and the offer goes", async () => {
@@ -1747,7 +1746,7 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
         .mockResolvedValueOnce(BASE);
       cancelTicketTransfer.mockImplementationOnce(() => new Promise((resolve) => (finishCancel = resolve)));
       const switchTo = renderWith(signedIn("u-mia"));
-      fireEvent.click(await screen.findByRole("button", { name: "Cancel sending this ticket" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
       await waitFor(() => expect(cancelTicketTransfer).toHaveBeenCalledTimes(1));
 
       switchTo(signedOut);
@@ -1759,7 +1758,7 @@ describe("CheckoutConfirmation: ticket transfers, signed in and the edges", () =
       await waitFor(() => expect(getOrderBySession).toHaveBeenCalledTimes(3));
       expect(getOrderBySession).toHaveBeenLastCalledWith(ORD, undefined);
       await waitFor(() => expect(screen.queryByText("Waiting for Sam to accept")).toBeNull());
-      expect(screen.queryByRole("button", { name: "Cancel sending this ticket" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Cancel send" })).toBeNull();
       // It did happen: the toast says so.
       expect(screen.getByText("Cancelled. Your QR code still works.")).toBeInTheDocument();
     });

@@ -30,9 +30,9 @@ afterEach(() => {
 
 const signedOut: Partial<AuthContextValue> = { status: "signed-out", email: undefined, accessToken: undefined };
 
-async function renderLogin({ flag = "google,apple", auth = {} }: { flag?: string; auth?: Partial<AuthContextValue> } = {}) {
+async function renderLogin({ flag = "google,apple", auth = {}, next }: { flag?: string; auth?: Partial<AuthContextValue>; next?: string } = {}) {
   vi.stubEnv("NEXT_PUBLIC_AUTH_PROVIDERS", flag);
-  const element = await LoginPage({ searchParams: Promise.resolve({}) } as PageProps<"/login">);
+  const element = await LoginPage({ searchParams: Promise.resolve(next ? { next } : {}) } as PageProps<"/login">);
   return render(<FakeAuthProvider value={fakeAuthValue({ ...signedOut, ...auth })}>{element}</FakeAuthProvider>);
 }
 
@@ -40,6 +40,29 @@ const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b)
 
 /** The backdrop photo's path (next/image wraps it in /_next/image?url=…). */
 const photoSrc = (container: HTMLElement) => decodeURIComponent(container.querySelector("img")?.getAttribute("src") ?? "");
+
+describe("/login on the way to accept a ticket (Latte's 1201 \"2 Sign in (from Accept)\")", () => {
+  it("says so (Accept your ticket, Sign in to accept), over two photos, and keeps every way in: email and password, Apple, Google", async () => {
+    const { container } = await renderLogin({ next: "/tickets/accept" });
+    expect(screen.getByRole("heading", { level: 1, name: "Sign in to accept" })).toBeInTheDocument();
+    expect(screen.getByText("Accept your ticket")).toBeInTheDocument();
+    expect(screen.getByText("Sign in or create an account, then accept the ticket to get your own QR code.")).toBeInTheDocument();
+    const backdrop = container.querySelector("[data-auth-backdrop='pair']") as HTMLElement;
+    expect(backdrop.querySelectorAll("img")).toHaveLength(2);
+    // On phones, the first photo as a strip (the frame's); the pair from 1024.
+    expect(backdrop).toHaveClass("grid-cols-1", "lg:grid-cols-2");
+    expect(backdrop.children[1]).toHaveClass("max-lg:hidden");
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Apple/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Google/ })).toBeInTheDocument();
+  });
+
+  it("any other next: the usual page", async () => {
+    await renderLogin({ next: "/tickets" });
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome to Sheltüh" })).toBeInTheDocument();
+    expect(screen.queryByText("Accept your ticket")).toBeNull();
+  });
+});
 
 describe("/login (the sign-in mock)", () => {
   it("the mock's copy: the wordmark, Account, Welcome to Sheltüh and its line", async () => {

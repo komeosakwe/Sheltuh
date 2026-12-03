@@ -71,15 +71,18 @@ describe("ReceivedTicket", () => {
     renderPage();
     expect(await screen.findByRole("heading", { level: 1, name: "Here & Now" })).toBeInTheDocument();
     expect(getReceivedTicket).toHaveBeenCalledWith(ID, expect.any(Function));
-    expect(screen.getByText("From Alex Chen")).toBeInTheDocument();
+    expect(screen.getByText(/^From Alex Chen · Accepted \d{1,2} [A-Z][a-z]{2}$/)).toHaveClass("font-mono", "text-signal-text");
     expect(screen.getByText("Sat 13 Nov · 5:00 – 9:00 pm AEDT")).toBeInTheDocument();
     const ticket = screen.getByRole("region", { name: "Your ticket" });
     expect(within(ticket).getByRole("img", { name: /K9QD-4XRT/ })).toBeInTheDocument();
     expect(within(ticket).getByText("K9QD-4XRT")).toBeInTheDocument();
-    expect(within(ticket).getByText("Sam Lee")).toBeInTheDocument();
-    // The order's size is the buyer's business: no "ticket n of N".
-    expect(within(ticket).getByText("Show this at the door")).toBeInTheDocument();
-    expect(screen.getByText("#0B5C2F8E")).toBeInTheDocument();
+    // The holder; the order's size is the buyer's business: no "n of N" on the ticket.
+    expect(within(ticket).getByText(`Sam Lee · ${RECEIVED.ticket!.ticketTypeName}`)).toBeInTheDocument();
+    // Ticket details: the transfer's reference, never the order's, its amounts or receipt (the buyer's).
+    const details = screen.getByRole("region", { name: "Ticket details" });
+    expect(within(details).getByText("#0B5C2F8E")).toHaveClass("font-mono");
+    expect(within(details).queryByText(/^(Total paid|Order)$/i)).toBeNull();
+    expect(within(details).getByText("Alex paid for this ticket, so the order and receipt stay with Alex.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /View event page/ })).toHaveAttribute("href", "/events/here-and-now");
     expect(screen.getByRole("button", { name: /Show ticket/ })).toBeInTheDocument();
     // Back to the list it's on.

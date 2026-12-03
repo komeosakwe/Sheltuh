@@ -20,10 +20,10 @@
  *   one-line button would have type about 40% bigger beside it, and doesn't
  *   fit half a phone-width row.
  *
- * On the site both are 160px wide (components/tickets/WalletButtons.tsx):
- * Google's at 44px tall (199 x 55 scaled: 159.2), the wider of the pair at
- * that height, so it keeps a 44px touch target; Apple's is then about 51px
- * tall (110.739 x 35.016 scaled: 50.6).
+ * On the site both are 48px tall (components/tickets/WalletButtons.tsx, Latte's
+ * 1201 frames), each centred in half the row: Apple's then about 152px wide
+ * (110.739 x 35.016 scaled), Google's about 174 (199 x 55 scaled); each is
+ * scaled down only as far as its half of a narrow phone column needs.
  *
  * `width` and `height` are each artboard's own size (its SVG width and
  * height), which fixes its proportions.

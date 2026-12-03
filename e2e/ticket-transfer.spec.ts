@@ -5,8 +5,8 @@ import type { CustomerOrder, ReceivedTicket, TicketOffer } from "@/lib/api/types
  * Sending a ticket to a friend in a real browser (docs/architecture.md,
  * "Ticket transfers"), live mode with /api/* answered here: the buyer sends
  * from the ticket page (Manage order's dialog from 768, the full-screen
- * ticket's sheet on a phone), sees the toast and the "Waiting for Sam to
- * accept" strip, and cancels; the friend opens the accept link signed out,
+ * ticket's sheet on a phone), sees the toast and the ticket waiting on Sam
+ * (Latte's Waiting frame), and cancels; the friend opens the accept link signed out,
  * goes to sign in and back (the token waits in the tab), accepts and lands
  * on their own ticket; the email's Decline asks first; the accept page's
  * headers keep the link out of Referers and search. No sideways scrolling.
@@ -146,7 +146,7 @@ async function fillSend(page: Page) {
   await expect(dialog).toBeHidden();
 }
 
-test("desktop: Manage order → Send ticket → toast → waiting strip → Cancel", async ({ page }) => {
+test("desktop: Manage order → Send ticket → toast → the waiting ticket → Cancel send", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const { writes } = await stubApi(page);
   await page.goto(`/checkout/success?session_id=${ORD}`);
@@ -169,18 +169,23 @@ test("desktop: Manage order → Send ticket → toast → waiting strip → Canc
   expect(writes.find((w) => w.path.endsWith("/ticket-transfers"))?.body).toEqual({ ticket: 1, name: "Sam Lee", email: "sam@email.com", senderName: "Alex Chen" });
   await expect(page.getByRole("status").filter({ hasText: "Sent to Sam. We’ll email you when they accept." })).toBeVisible();
   await expect(page.getByText("Waiting for Sam to accept")).toBeVisible();
-  // The QR still works while it waits.
-  await expect(page.getByRole("img", { name: /BPT7-7P6W/ })).toBeVisible();
+  // Latte's Waiting frame: the QR is paused on the page while it waits (the door's rules don't change), and the
+  // ticket takes the frame's 412 column.
+  await expect(page.getByText("QR paused")).toBeVisible();
+  await expect(page.getByRole("img", { name: /BPT7-7P6W/ })).toHaveCount(0);
+  expect((await page.getByRole("article").boundingBox())?.width).toBeCloseTo(412, 0);
+  await expect(page.getByText(/^Sam has until .+ to accept\. We’ll email you either way\.$/)).toBeVisible();
 
-  const cancel = page.getByRole("button", { name: "Cancel sending this ticket" });
+  const cancel = page.getByRole("button", { name: "Cancel send" });
   expect((await cancel.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await cancel.click();
   await expect(page.getByText("Cancelled. Your QR code still works.")).toBeVisible();
   await expect(page.getByText("Waiting for Sam to accept")).toBeHidden();
+  await expect(page.getByRole("img", { name: /BPT7-7P6W/ })).toBeVisible();
   expect(writes.some((w) => w.path.endsWith("/cancel"))).toBe(true);
 });
 
-test("390 phone: the full-screen ticket's Send opens the bottom sheet; the toast shows over the ticket", async ({ page }) => {
+test("390 phone: the full-screen ticket's Send opens the bottom sheet; sent, the ticket waits on the page with the toast", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await stubApi(page);
   await page.goto(`/checkout/success?session_id=${ORD}`);
@@ -196,22 +201,14 @@ test("390 phone: the full-screen ticket's Send opens the bottom sheet; the toast
   await expect(sheet.getByRole("button", { name: "Cancel" })).toBeVisible();
   await noSidewaysScroll(page);
   await fillSend(page);
-  // The full-screen ticket stays up; the toast is inside it (the page behind is inert), wholly on screen and
-  // below the top bar, so ✕ and the ticket count stay clear (its words may wrap: that's allowed).
-  const words = screenDialog.getByText("Sent to Sam. We’ll email you when they accept.");
-  await expect(words).toBeVisible();
-  const box = await screenDialog.locator("[data-toast] > div").boundingBox();
-  const close = await screenDialog.getByRole("button", { name: "Close ticket" }).boundingBox();
-  if (!box || !close) throw new Error("the toast and ✕ should both be laid out");
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
-  expect(box.y).toBeGreaterThanOrEqual(close.y + close.height);
-  expect(box.y + box.height).toBeLessThanOrEqual(844);
-  // Send has gone (the ticket's on offer now): focus is on ✕, not lost to the inert page.
-  await expect(screenDialog.getByRole("button", { name: "Send", exact: true })).toBeHidden();
-  await expect(screenDialog.getByRole("button", { name: "Close ticket" })).toBeFocused();
-  // ✕ still takes a press with the toast up.
-  await screenDialog.getByRole("button", { name: "Close ticket" }).click({ trial: true });
+  // Its only ticket is on offer now, and its QR paused: the full-screen ticket (for the door) closes, and the page
+  // shows the ticket waiting on Sam, with the toast. Focus comes to the tickets, not lost to the page.
+  await expect(screenDialog).toBeHidden();
+  await expect(page.getByRole("status").filter({ hasText: "Sent to Sam. We’ll email you when they accept." })).toBeVisible();
+  await expect(page.getByText("Waiting for Sam to accept")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your tickets" })).toBeFocused();
+  await expect(page.getByRole("button", { name: /Show ticket/ })).toHaveCount(0);
+  await noSidewaysScroll(page);
 });
 
 test("320 phone: the send sheet fits with no sideways scrolling", async ({ page }) => {
@@ -231,8 +228,10 @@ test("accept: signed out → Sign in → back (the token kept in the tab) → Ac
   await expect(page.getByRole("heading", { level: 1, name: "Alex sent you a ticket" })).toBeVisible();
   // The token is out of the address bar, and never in a query string.
   expect(new URL(page.url()).hash).toBe("");
-  await expect(page.getByText("Sign in or create an account, then accept to get your own QR code.")).toBeVisible();
-  await expect(page.getByRole("article").getByText("Accept the ticket to get your QR code")).toBeVisible();
+  await expect(page.getByText("New to Sheltüh? You can create an account on the next step.")).toBeVisible();
+  await expect(page.getByRole("article").getByText("Accept to get your QR")).toBeVisible();
+  // Signed out, the panel has no account sidebar or tabs.
+  await expect(page.locator("[data-account-tabs]")).toHaveCount(0);
   await noSidewaysScroll(page);
 
   await page.getByRole("link", { name: "Sign in to accept" }).click();

@@ -1,85 +1,98 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import BrandSvg from "@/components/brand/BrandSvg";
+import { DOTS_MARK } from "@/components/brand/marks";
 import SeatLine from "@/components/seating/SeatLine";
-import TicketQr, { PLATE_SIZES } from "@/components/tickets/TicketQr";
+import TicketQr, { PLAIN_SIZES } from "@/components/tickets/TicketQr";
 import type { TicketGroup, TicketSeat } from "@/lib/api/types";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { eventZone, formatMessageTime } from "@/lib/format";
+import { firstName } from "@/lib/person-name";
 import { TICKET_CODE_PATTERN } from "@/lib/ticket-code";
 import { ticketNameWithGroup } from "@/lib/ticket-groups";
 
 /**
- * Where the ticket is shown, which sets its sizes (Latte's 1120 frames):
- * - `page`: the My ticket page. Compact on phones (the full content width,
- *   358 on a 390 screen: image 96 tall, a 168 QR area, no venue line and no
- *   brightness hint, handoff 2.3); from 768 the image is 128 tall and the QR
- *   198, in the 296 (tablet) or 360 (desktop) column its page gives it.
- * - `screen`: the full-screen ticket on phones, large for scanning (image 84
- *   tall, the QR at 231 / 264).
+ * Where the ticket is shown, which sets its QR's size:
+ * - `page`: the ticket pages (Latte's 1201 frames: 360 to 558 wide in the desktop column, the full width on phones),
+ *   the QR at 150 (the frame's 160, on whole-pixel modules).
+ * - `screen`: the full-screen ticket on phones, large for scanning (the QR at 225 / 250, a short photo strip).
  */
 export type FullTicketSize = "page" | "screen";
+
+/**
+ * Which ticket this is (Latte's "UI / Ticket · 1201" sheet): `active`, one its holder can use (the QR and backup
+ * code); `locked`, one on offer to the viewer that they haven't accepted; `waiting`, one its holder has sent and is
+ * waiting on; `sent`, one its holder sent and that was accepted (theirs no more).
+ */
+export type FullTicketState = "active" | "locked" | "waiting" | "sent";
 
 interface FullTicketBase {
   size?: FullTicketSize;
   eventTitle: string;
-  /** The event's image, filling its box (an `<EventArt>` or an `<img>`). Left out, the ticket has no image row. */
+  /** The event's image, filling its square box (an `<EventArt>` or an `<img>`). Left out, the ticket has no image. */
   image?: ReactNode;
-  /** "Interconnect Studio · Coburg North" (printed in capitals, as the email ticket). Hidden on the compact phone ticket. */
-  venueLine?: string;
   /** DATE and TIME, already formatted in the event's zone: "Sat 14 Nov", "5–9 pm" (lib/ticket-times.ts). */
   date?: string;
   time?: string;
-  /** The ticket holder's name, when there is one: its own HOLDER line. */
+  /** Where: the venue and its full address ("Interconnect Studio, 16 Catherine St, Coburg North VIC"). */
+  address?: string;
+  /** The ticket holder's name, when there is one. */
   holderName?: string;
   typeName: string;
   /** A group ticket's person: "Group of 4 (2 of 4)". */
   group?: TicketGroup;
   /** Its seat, for a reserved-seating event. */
   seat?: TicketSeat;
-  /** The event is no longer listed: say so, with the support address, instead of its image, venue, date and time. */
+  /** The event is no longer listed: say so, with the support address, instead of its image, date and address. */
   eventUnlisted?: boolean;
   /** When the ticket was checked in at the door (ISO), or null / unset if it hasn't been. */
   checkedInAt?: string | null;
   /** The event's zone, for the check-in time (the door's clock); absent means Melbourne. */
   timeZone?: string;
   /**
-   * The title's heading level where the ticket sits, or null for no heading: the My ticket page, where the
-   * tickets come before the page's h1, which names the same event. (Still an h2 underneath, with `role="none"`,
-   * so it keeps the headings' type exactly; only the heading semantics go.)
+   * The title's heading level where the ticket sits, or null for no heading: the ticket pages, where the ticket
+   * comes before the page's h1, which names the same event.
    */
   headingLevel?: 2 | 3 | null;
   className?: string;
 }
 
 /** A ticket its holder can use: the QR and backup code. */
-interface LiveTicketProps extends FullTicketBase {
-  locked?: false;
-  /** The ticket's code: the QR carries it, and it's printed under the QR as the backup code. */
+interface ActiveTicketProps extends FullTicketBase {
+  state?: "active";
+  /** The ticket's code: the QR carries it, and it's printed beside the holder as the backup code. */
   code: string;
-  /**
-   * Its place in the order, numbered as in the ticket email: "ticket 1 of 2". Left out (a ticket someone was
-   * sent: the order's size is the buyer's business), the line is "Show this at the door" alone.
-   */
+  /** Its place in the order ("1 of 2"), shown after the ticket type when the order has more than one. */
   ticketNumber?: number;
   ticketCount?: number;
 }
 
-/**
- * A ticket on offer that hasn't been accepted (the Accept page; the offer email's locked QR): a faint
- * placeholder where the QR goes, which encodes nothing, and "Accept the ticket to get your QR code". No code
- * of any kind is given to it, so none can be shown.
- */
+/** A ticket on offer that the viewer hasn't accepted (the Accept page): a placeholder where the QR goes. No code is given to it. */
 interface LockedTicketProps extends FullTicketBase {
-  locked: true;
-  code?: never;
-  ticketNumber?: never;
-  ticketCount?: never;
+  state: "locked";
 }
 
-export type FullTicketProps = LiveTicketProps | LockedTicketProps;
+/** A ticket its holder has sent and is waiting on: the black banner, and its QR paused (not shown). */
+interface WaitingTicketProps extends FullTicketBase {
+  state: "waiting";
+  /** Who it was sent to (the name the sender typed), or "" when this visitor isn't told: "Waiting for them to accept". */
+  toName: string;
+  /** The banner's second line: "Back to you Sat 21 Nov". */
+  detail?: string;
+}
+
+/** A ticket its holder sent and that was accepted: the banner says so, the photo is washed out, there's no QR. */
+interface SentTicketProps extends FullTicketBase {
+  state: "sent";
+  toName: string;
+  /** The banner's second line: "Sam accepted on 3 Dec. This ticket is now theirs." */
+  detail?: string;
+}
+
+export type FullTicketProps = ActiveTicketProps | LockedTicketProps | WaitingTicketProps | SentTicketProps;
 
 /**
  * A QR-like pattern that encodes nothing (three finder squares and a fixed scatter of modules), for a ticket
- * that isn't the viewer's yet. Drawn faint, so it reads as "a QR goes here", never as one to scan.
+ * that isn't the viewer's to use. Drawn faint, so it reads as "a QR goes here", never as one to scan.
  */
 const LOCKED_SIDE = 25;
 /** Inside a finder square or the blank row and column round it. */
@@ -95,7 +108,18 @@ const LOCKED_MODULES: readonly (readonly [number, number])[] = Array.from({ leng
   ([x, y]) => !inFinder(x, y) && (scatter(y * LOCKED_SIDE + x) & 1) === 1,
 );
 
-function LockedQr({ size }: { size: FullTicketSize }) {
+/** A padlock, drawn in currentColor (the lock tile's). */
+function LockGlyph() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 fill-none stroke-current" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+  );
+}
+
+/** The placeholder where the QR goes (faint), with the white lock tile over it unless `lock` is false (a sent ticket). */
+function QrPlaceholder({ size, lock }: { size: FullTicketSize; lock: boolean }) {
   const finder = (x: number, y: number) => (
     <g key={`${x},${y}`}>
       <path d={`M${x} ${y}h7v7h-7z M${x + 1} ${y + 1}v5h5v-5z`} fillRule="evenodd" />
@@ -103,8 +127,8 @@ function LockedQr({ size }: { size: FullTicketSize }) {
     </g>
   );
   return (
-    <div className={`${PLATE_SIZES[size]} shrink-0 opacity-15`}>
-      <svg aria-hidden="true" data-qr-locked="" viewBox="-4 -4 33 33" shapeRendering="crispEdges" className="block size-full fill-ink">
+    <div className={`relative ${PLAIN_SIZES[size]} shrink-0`}>
+      <svg aria-hidden="true" data-qr-locked="" viewBox="0 0 25 25" shapeRendering="crispEdges" className="block size-full fill-ink opacity-15">
         {finder(0, 0)}
         {finder(18, 0)}
         {finder(0, 18)}
@@ -112,64 +136,91 @@ function LockedQr({ size }: { size: FullTicketSize }) {
           <rect key={`${x},${y}`} x={x} y={y} width={1} height={1} />
         ))}
       </svg>
-    </div>
-  );
-}
-
-const labelClass = "font-mono text-xs leading-4 tracking-wider text-muted uppercase";
-
-/** The corner stripes of the email ticket (public/email/ticket/stripes-72.png, redrawn as a vector: four 45° bars). */
-function Stripes() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 72 14" className="h-3.5 w-18 shrink-0 fill-signal">
-      {[0, 18, 36, 54].map((x) => (
-        <polygon key={x} points={`${x + 8},0 ${x + 17.5},0 ${x + 3.5},14 ${x - 6},14`} />
-      ))}
-    </svg>
-  );
-}
-
-function StubCell({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
-  return (
-    <div className={`flex min-w-0 flex-col gap-1 ${className}`.trim()}>
-      <dt className={labelClass}>{label}</dt>
-      <dd className="text-sm leading-5 font-medium break-words text-ink md:text-base md:leading-6">{children}</dd>
+      {lock && (
+        <span data-qr-lock="" className="absolute inset-0 m-auto flex size-10 items-center justify-center rounded-control border border-ink bg-paper text-ink">
+          <LockGlyph />
+        </span>
+      )}
     </div>
   );
 }
 
 /**
- * One full ticket: the site's version of the email ticket (`ticketCard` in
- * lib/server/ticket-email.ts), which the owner keeps as the one ticket design
- * wherever a full ticket appears (owner rule, 21 Nov 2026; Latte's frames set
- * the sizes and everything around it). A 12px Signal Orange frame, a white
- * inside with the corner stripes and "ADMIT ONE · SHELTÜH", the event's
- * image, the title and venue line, a dashed perforation with a notch each
- * side, DATE / TIME / TICKET (then HOLDER and SEAT), the QR on white with the
- * centre ü, the backup code and "Show this at the door · ticket n of N".
+ * The perforation: a row of 4px square dots across the content, with a 14 x 28 V-notch cut out of each edge of the
+ * paper (in the colour behind the ticket).
+ */
+function Perforation() {
+  return (
+    <div aria-hidden="true" data-ticket-perforation="" className="relative -mx-4 h-1 @md:-mx-6">
+      <svg viewBox="0 0 14 28" className="absolute -top-3 left-0 h-7 w-3.5 fill-ticket-cut">
+        <polygon points="0,0 14,14 0,28" />
+      </svg>
+      <svg viewBox="0 0 14 28" className="absolute -top-3 right-0 h-7 w-3.5 fill-ticket-cut">
+        <polygon points="14,0 0,14 14,28" />
+      </svg>
+      <div className="absolute inset-x-4 top-0 h-1 @md:inset-x-6">
+        <svg className="block size-full stroke-ink">
+          <line x1="0" y1="2" x2="100%" y2="2" strokeWidth={4} strokeDasharray="4 6" />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The closing title's size: Bootzy 52 for a short title (the 1201 page frames'), a step down as it gets longer, and
+ * never wider than the ticket for its longest word (the `ticket-title` utility, app/globals.css).
+ */
+function titleFit(title: string): CSSProperties {
+  const longestWord = title.split(/\s+/).reduce((n, word) => Math.max(n, word.length), 0);
+  const scale = title.length <= 14 ? 1 : title.length <= 28 ? 0.78 : title.length <= 48 ? 0.61 : 0.5;
+  return { "--title-scale": String(scale), "--title-word": String(Math.max(longestWord, 4)) } as CSSProperties;
+}
+
+const monoLine = "font-mono text-xs leading-4";
+
+/** The black banner a sent ticket carries inside its top: what happened, in orange, and the detail in white Mono. */
+function Banner({ title, detail }: { title: string; detail?: string }) {
+  return (
+    <div data-ticket-banner="" className="flex flex-col gap-1 rounded-control bg-ink px-4 py-3">
+      {/* Orange on the banner's black (6.2:1), as on the header's: not on the cream. */}
+      <p className="body-s break-words text-signal">{title}</p>
+      {detail && <p className={`${monoLine} break-words text-paper`}>{detail}</p>}
+    </div>
+  );
+}
+
+/**
+ * One full ticket, as Latte's "UI / Ticket · 1201" draws it: cream paper (radius 16 at the top, 8 at the toothed
+ * foot; 16 in on phones, 24 from 448px wide) with the orange two-dot mark at its top edge, right over the event's
+ * square photo; the date and time and the full address (IBM Plex Mono 14); a dotted perforation with a V-notch cut
+ * into each side; the QR (no centre ü, no white border: the paper is its quiet zone); one centred Mono 12 line with
+ * the holder and ticket type and, in orange, the backup code; a dashed rule; the event's title in Bootzy, orange,
+ * centred; "Find your place, find your people." on the right; and a row of 16 x 8 teeth cut out of the foot. The
+ * notches and teeth are cut-outs: drawn in the colour of whatever the ticket sits on (`--ticket-cut`,
+ * app/globals.css), white or black.
  *
- * It's the same in both themes (a ticket is an object, not a surface:
- * `data-surface="paper"` pins the Light tokens), and the QR is always black on
- * white (TicketQr).
+ * The paper is the same in both themes (a ticket is an object, not a surface: `data-surface="paper"` pins the
+ * Light tokens), and the QR is always black on white (TicketQr).
  *
- * A checked-in ticket says so in words on an orange stamp over the QR, with
- * the time on the door's clock; the QR is dimmed behind it (Latte's
- * full-screen Checked in frame). Two differences from that frame, both for
- * WCAG AA contrast: the stamp's text is black, not white (white on Signal
- * Orange is 3.4:1), and the backup code stays at full strength (the frame
- * dims it to 30%, which is 2.1:1; it's still the text the door can type).
+ * States: `waiting` and `sent` put a black banner inside the top, above the mark ("Waiting for Sam to accept",
+ * "Sent to Sam"), and show a faint placeholder for the QR (with a lock while waiting; without one once sent, over a
+ * washed-out photo); `locked` (the Accept page) shows the placeholder with its lock. None of them has a code.
  *
- * A code that isn't a real ticket code gets no QR (TicketQr renders nothing):
- * the code alone, as the "Entry code".
+ * A checked-in ticket says so in words on an orange stamp over the QR, with the time on the door's clock; the QR
+ * is dimmed behind it. A code that isn't a real ticket code gets no QR: the code alone, as the "Entry code".
+ *
+ * The frame's line under the title ("Be here. Be now. Phones stay in the pouch.") is the event's own words, which
+ * events don't have a field for yet, so it's left out; so is its "Last entry" time, for the same reason.
  */
 export default function FullTicket(props: FullTicketProps) {
   const {
     size = "page",
     eventTitle,
     image,
-    venueLine,
     date,
     time,
+    address,
     holderName,
     typeName,
     group,
@@ -180,116 +231,102 @@ export default function FullTicket(props: FullTicketProps) {
     headingLevel = 2,
     className = "",
   } = props;
-  const locked = props.locked === true;
-  const code = props.locked ? "" : props.code;
-  const numbered = !props.locked && props.ticketNumber !== undefined && props.ticketCount !== undefined;
-  const hasQr = !locked && TICKET_CODE_PATTERN.test(code);
-  const page = size === "page";
+  const state: FullTicketState = props.state ?? "active";
+  const code = props.state === undefined || props.state === "active" ? props.code : "";
+  const numbered =
+    (props.state === undefined || props.state === "active") && props.ticketNumber !== undefined && props.ticketCount !== undefined && props.ticketCount > 1
+      ? `${props.ticketNumber} of ${props.ticketCount}`
+      : null;
+  const active = state === "active";
+  const hasQr = active && TICKET_CODE_PATTERN.test(code);
+  const checkedIn = active && Boolean(checkedInAt);
   const Heading = `h${headingLevel ?? 2}` as const;
-  const side = page ? "px-4 lg:px-6" : "px-4";
   const showEvent = !eventUnlisted;
-  const checkedIn = Boolean(checkedInAt);
+  const when = [date, time].filter(Boolean).join(" · ");
+  const to = props.state === "waiting" || props.state === "sent" ? firstName(props.toName) : "";
+  const who = [holderName, ticketNameWithGroup(typeName, group), numbered].filter(Boolean).join(" · ");
+  const banner = props.state === "waiting" || props.state === "sent";
+
   return (
-    <article
-      data-ticket-size={size}
-      className={`w-full rounded-card bg-signal p-3 print:break-inside-avoid ${className}`.trim()}
-    >
-      {/* The Light tokens, pinned (data-surface="paper" also paints its own white, so it's on the inside, not the frame). */}
-      <div data-surface="paper" className="relative flex flex-col overflow-hidden rounded-control bg-paper pt-4 pb-5 text-ink">
-        <div className={`flex items-center justify-between gap-3 ${side}`}>
-          <Stripes />
-          <p className="font-mono text-xs leading-4 font-medium tracking-wider whitespace-nowrap">ADMIT ONE · SHELTÜH</p>
-        </div>
-        {showEvent && image && (
-          <div className={`mt-4 ${side}`}>
-            <div className={`overflow-hidden rounded bg-surface *:size-full ${page ? "h-24 md:h-32" : "h-21"}`}>{image}</div>
-          </div>
-        )}
-        <Heading role={headingLevel === null ? "none" : undefined} className={`${page ? "mt-6" : "mt-4"} text-center text-2xl leading-8 font-bold break-words ${side}`}>{eventTitle}</Heading>
-        {showEvent && venueLine && (
-          <p
-            className={`mt-2 text-center font-mono text-xs leading-4 font-medium tracking-widest break-words text-signal-text uppercase ${side} ${page ? "max-md:hidden" : ""}`.trim()}
-          >
-            {venueLine}
-          </p>
-        )}
-        {eventUnlisted && (
-          <p className={`mt-2 text-center text-sm leading-5 break-words ${side}`}>
-            This event is no longer listed. Contact{" "}
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold underline underline-offset-2">
-              {SUPPORT_EMAIL}
-            </a>{" "}
-            if you have questions.
-          </p>
-        )}
-        {/* The perforation: a notch of the frame's orange each side (a disc centred on the edge, clipped to a half). */}
-        <div aria-hidden="true" className={`relative flex h-6 items-center px-6 ${page ? "mt-6" : "mt-4"}`}>
-          <span className="absolute top-0 -left-3 size-6 rounded-full bg-signal" />
-          <span className="absolute top-0 -right-3 size-6 rounded-full bg-signal" />
-          <span className="w-full border-t border-dashed border-ink" />
-        </div>
-        {/* One level of groups (dl > div > dt + dd): DATE, TIME and TICKET share a row; HOLDER and SEAT take their own. */}
-        <dl className={`flex flex-wrap gap-4 ${page ? "mt-5" : "mt-4"} ${side}`}>
-          {showEvent && date && <StubCell label="Date" className="shrink-0">{date}</StubCell>}
-          {showEvent && time && <StubCell label="Time" className="shrink-0">{time}</StubCell>}
-          <StubCell label="Ticket" className="flex-1">
-            {ticketNameWithGroup(typeName, group)}
-          </StubCell>
-          {holderName && <StubCell label="Holder" className="basis-full">{holderName}</StubCell>}
-          {seat && (
-            <StubCell label="Seat" className="basis-full">
-              <SeatLine seat={seat} />
-            </StubCell>
-          )}
-        </dl>
-        <div className="relative mt-3 flex flex-col items-center">
-          {locked ? (
-            <>
-              <div className={page ? "max-md:pt-px max-md:pb-0.5" : undefined}>
-                <LockedQr size={size} />
-              </div>
-              <p className="mt-2 px-4 text-center text-sm leading-5 font-semibold">Accept the ticket to get your QR code</p>
-            </>
-          ) : hasQr ? (
-            <>
-              {/*
-                The white around the QR is its quiet zone (it's in the plate), so nothing sits closer than that.
-                The box is the plate's own width; on the compact phone ticket it keeps the 168-tall QR area with
-                1px above and 2px below, so the 165 plate's top lands on a whole pixel (centred, it sat 1.5px down).
-              */}
-              <div className={`${page ? "max-md:pt-px max-md:pb-0.5" : ""} ${checkedIn ? "opacity-15" : ""}`.trim() || undefined}>
-                <TicketQr code={code} size={size} />
-              </div>
-              <p className="sr-only">Backup code</p>
-            </>
-          ) : (
-            <p className={`mt-4 ${labelClass}`}>Entry code</p>
-          )}
-          {!locked && (
-            <p className="max-w-full px-4 text-center font-mono text-lg leading-6 font-semibold tracking-widest break-all select-all">{code}</p>
-          )}
-          {!locked && checkedInAt && (
+    <article data-ticket={state} data-ticket-size={size} className={`@container w-full print:break-inside-avoid ${className}`.trim()}>
+      <div
+        data-surface="paper"
+        data-ticket-paper=""
+        className={`relative flex flex-col rounded-t-card rounded-b-control px-4 pb-10 text-ink @md:px-6 ${banner ? "pt-6" : ""}`.trim()}
+      >
+        {props.state === "waiting" && <Banner title={`Waiting for ${to || "them"} to accept`} detail={props.detail} />}
+        {props.state === "sent" && <Banner title={to ? `Sent to ${to}` : "Sent"} detail={props.detail} />}
+        {/* The ü's dots: the orange two-dot mark, centred at the paper's top edge (under the banner, if there is one). */}
+        <BrandSvg mark={DOTS_MARK} data-ticket-mark="" className={`mx-auto h-6 w-20 shrink-0 text-signal ${banner ? "mt-2" : ""}`.trim()} />
+        <div className="flex flex-col gap-4">
+          {showEvent && image && (
             <div
-              data-ticket-stamp=""
-              className={`flex w-fit flex-col items-center rounded-control bg-signal px-6 py-4 text-center text-ink ${hasQr ? "absolute inset-x-4 top-1/2 mx-auto -translate-y-1/2" : "mx-4 mt-3"}`}
+              data-ticket-photo=""
+              className={`overflow-hidden rounded-card bg-surface *:size-full ${size === "screen" ? "h-21" : "aspect-square"} ${state === "sent" ? "opacity-50" : ""}`.trim()}
             >
-              <p className="text-xl leading-7 font-semibold">
-                <span aria-hidden="true">✓ </span>Checked in
-              </p>
-              <p className="text-sm leading-5 font-semibold">{formatMessageTime(checkedInAt, new Date(), eventZone(timeZone))} · Enjoy the night</p>
+              {image}
             </div>
           )}
+          {showEvent && (when || address) && (
+            <div className="flex flex-col gap-1.5 font-mono text-sm leading-5 break-words">
+              {when && <p>{when}</p>}
+              {address && <p>{address}</p>}
+            </div>
+          )}
+          {eventUnlisted && (
+            <p className="mt-4 text-sm leading-5 break-words">
+              This event is no longer listed. Contact{" "}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold underline underline-offset-2">
+                {SUPPORT_EMAIL}
+              </a>{" "}
+              if you have questions.
+            </p>
+          )}
+          <Perforation />
+          <div className="relative flex flex-col items-center gap-2">
+            {hasQr ? (
+              <div className={checkedIn ? "opacity-15" : undefined}>
+                <TicketQr code={code} size={size} mark={false} />
+              </div>
+            ) : active ? null : (
+              <QrPlaceholder size={size} lock={state !== "sent"} />
+            )}
+            {checkedIn && checkedInAt && (
+              <div
+                data-ticket-stamp=""
+                className={`flex w-fit flex-col items-center rounded-control bg-signal px-6 py-4 text-center text-ink ${hasQr ? "absolute inset-x-0 top-1/2 mx-auto -translate-y-1/2" : ""}`.trim()}
+              >
+                <p className="text-xl leading-7 font-semibold">
+                  <span aria-hidden="true">✓ </span>Checked in
+                </p>
+                <p className="text-sm leading-5 font-semibold">{formatMessageTime(checkedInAt, new Date(), eventZone(timeZone))} · Enjoy the night</p>
+              </div>
+            )}
+            <div className={`flex flex-wrap justify-center gap-x-4 text-center ${monoLine}`}>
+              {who && <p className="min-w-0 break-words">{who}</p>}
+              {active && (
+                <p>
+                  <span className="text-signal-text">{hasQr ? "Backup code" : "Entry code"}</span> <span className="break-all select-all">{code}</span>
+                </p>
+              )}
+              {state === "locked" && <p>Accept to get your QR</p>}
+              {state === "waiting" && <p>QR paused</p>}
+              {state === "sent" && <p>{to ? `Now ${to}’s ticket` : "Now theirs"}</p>}
+            </div>
+            {seat && (
+              <p className={`text-center ${monoLine}`}>
+                <SeatLine seat={seat} />
+              </p>
+            )}
+          </div>
+          <div className="@container flex flex-col gap-4 border-t border-dashed border-ink pt-6">
+            <Heading role={headingLevel === null ? "none" : undefined} className="ticket-title text-center text-signal" style={titleFit(eventTitle)}>
+              {eventTitle}
+            </Heading>
+            <p className={`${monoLine} text-right text-signal-text`}>Find your place, find your people.</p>
+          </div>
         </div>
-        {!locked && (
-          <p className={`mt-2 text-center text-sm leading-5 text-muted ${side}`}>
-            Show this at the door{numbered && ` · ticket ${props.ticketNumber} of ${props.ticketCount}`}
-          </p>
-        )}
-        {page && hasQr && !checkedIn && (
-          <p className={`mt-3 text-center text-sm leading-5 text-muted max-md:hidden print:hidden ${side}`}>
-            Turn your brightness up. If the QR code won’t scan, door staff can type in the backup code.
-          </p>
-        )}
+        <div aria-hidden="true" className="ticket-teeth absolute inset-x-0 bottom-0 h-2" />
       </div>
     </article>
   );
