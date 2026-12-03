@@ -325,11 +325,22 @@ export default function FeaturedCarousel({
                   grows with the words (a long title, 200% text); its 6rem top padding is the fade, so the
                   words start where it reaches 60% ink. Like the words, not positioned, so the title's
                   stretched link covers the whole slide. */}
-              <div data-slide-scrim="" className="banner-scrim rounded-b-card pt-24">
+              <div data-slide-scrim="" className="banner-scrim grid rounded-b-card pt-24">
+                {/* The photo blurred behind the words, so a poster's own lettering can't show through the
+                    scrim as a dark outline round the title. It shares the words' grid cell, so it grows with
+                    them and stays unpositioned like them (the title's stretched link needs that). A grid item
+                    takes z-index unpositioned: -z-10 puts it over the photo but under the scrim's shade and
+                    the words. -mt-24 reaches up through the scrim's padding, where it fades in as the scrim
+                    does. */}
+                <div
+                  aria-hidden="true"
+                  data-slide-blur=""
+                  className="banner-scrim-blur col-start-1 row-start-1 -z-10 -mt-24 rounded-b-card"
+                />
                 {/* Below 640px the bottom padding clears the controls (24 + 48 + 16), which would overlap the
                     ticket action; from 640px the slide is wide enough for the action to sit beside them,
                     bottoms aligned. No top padding: the scrim's is above. */}
-                <div data-slide-content="" className="flex flex-col px-6 pb-22 sm:pb-6 md:max-w-md md:px-8 md:pb-8 lg:max-w-xl lg:px-12 lg:pb-12 xl:max-w-2xl">
+                <div data-slide-content="" className="col-start-1 row-start-1 flex flex-col px-6 pb-22 sm:pb-6 md:max-w-md md:px-8 md:pb-8 lg:max-w-xl lg:px-12 lg:pb-12 xl:max-w-2xl">
                   <p className="mono-s text-foreground">{categoryLabel(event)}</p>
                   {/* The clamp is on the link, not the h3: its overflow would clip the link's focus ring. The
                       link stays unpositioned, so its ::after still stretches over the slide (unclipped: the

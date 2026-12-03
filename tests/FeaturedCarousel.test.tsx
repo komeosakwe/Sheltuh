@@ -321,6 +321,20 @@ describe("FeaturedCarousel", () => {
     expect(slide.querySelector(".absolute.inset-0.overflow-hidden img, .absolute.inset-0.overflow-hidden svg")).not.toBeNull();
   });
 
+  // A poster's own lettering under the title read as a dark outline round it through the scrim: the photo is
+  // blurred behind the words. The blur shares the words' grid cell, unpositioned (the title's stretched link needs
+  // that), under them (-z-10), reaching up through the scrim's 6rem fade (-mt-24).
+  it("blurs the photo behind the words, in their grid cell, under them and unpositioned", () => {
+    renderCarousel();
+    for (const slide of slides()) {
+      const blur = slide.querySelector("[data-slide-blur]") as HTMLElement;
+      expect(blur).toHaveAttribute("aria-hidden", "true");
+      expect(blur).toHaveClass("banner-scrim-blur", "col-start-1", "row-start-1", "-z-10", "-mt-24");
+      expect(blur.className).not.toMatch(/(?:^|\s)(?:absolute|relative|fixed|sticky)(?:\s|$)/);
+      expect(blur.parentElement).toHaveAttribute("data-slide-scrim");
+    }
+  });
+
   // Round 2 §1.1: no box. The ink scope on the slide (black under the photo), a soft shade over it, and the words straight on
   // a scrim that fades in around them (Round 2 Part 2: the photo above the words lighter; every line on 60% ink or more).
   it("has no text box: the slide is the ink scope, a soft shade, then a full-width scrim around the words with 24/32/48px padding and stepped widths", () => {
@@ -338,7 +352,11 @@ describe("FeaturedCarousel", () => {
     expect(scrim).toHaveClass("banner-scrim", "rounded-b-card", "pt-24");
     // Full width: no max width of its own (the words' box has that).
     expect(scrim.className).not.toMatch(/max-w-/);
-    expect(scrim.firstElementChild).toBe(content);
+    // The words and the blur behind them (below) are the scrim's only children, sharing its one grid cell.
+    const blur = slide.querySelector("[data-slide-blur]") as HTMLElement;
+    expect(Array.from(scrim.children)).toEqual([blur, content]);
+    expect(scrim).toHaveClass("grid");
+    expect(content).toHaveClass("col-start-1", "row-start-1");
     const shade = slide.querySelector("[data-slide-shade]") as HTMLElement;
     expect(shade).toHaveAttribute("aria-hidden", "true");
     // Light: clear for the top 35%, at most 30% ink at the bottom.
