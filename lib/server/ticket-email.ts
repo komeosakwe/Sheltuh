@@ -1149,7 +1149,7 @@ export function buildTicketEmail(
       otherRows(rows),
       // As the frames place them: under the card, or under the other tickets' rows. The first ticket's only.
       firstTicket ? walletButtons(siteUrl, walletLinks(firstIndex), firstIndex, total, true) : "",
-      kitButtons([
+      kitButtons(siteUrl, [
         { label: viewLabel, href: link, kind: "primary" },
         { label: "Manage order", href: link, kind: "secondary" },
       ]),

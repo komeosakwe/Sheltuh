@@ -114,8 +114,10 @@ export const nextConfig: NextConfig = {
   // redirect is off and redirects() below puts it back for every other path.
   ...(analytics ? { skipTrailingSlashRedirect: true } : {}),
   async redirects() {
-    if (!analytics) return [];
-    return [{ source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }];
+    // Emails tell organisers to go to sheltuh.com.au/organisers; the page is /organisers/apply.
+    const organisers = { source: "/organisers", destination: "/organisers/apply", permanent: true };
+    if (!analytics) return [organisers];
+    return [organisers, { source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }];
   },
 
   async headers() {
@@ -256,6 +258,16 @@ export const nextConfig: NextConfig = {
       {
         source: "/vendor/zxing-wasm/:path*",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      // The emails' self-hosted fonts (public/fonts/…, OFL; ticketFontFace in
+      // lib/server/email-ticket-layout.ts) are fetched by @font-face, which is
+      // always a CORS request. A webmail page, or the admin's email preview (a
+      // sandboxed srcdoc iframe, so an opaque "null" origin), is another origin:
+      // without this header the fetch fails and the text falls back to Arial.
+      // Public files read without credentials, so any origin may read them.
+      {
+        source: "/fonts/:path*",
+        headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
       },
     ];
   },

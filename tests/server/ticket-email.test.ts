@@ -6,7 +6,7 @@ import { googleCalendarUrl, outlookCalendarUrl } from "@/lib/calendar";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
 import { SUPPORT_REFUND_NOTE } from "@/lib/support";
 import { mailOptions } from "@/lib/server/email";
-import { KIT } from "@/lib/server/email-kit";
+import { KIT, KIT_ARROW_PATH } from "@/lib/server/email-kit";
 import { TICKET_EMAIL_ASSETS, TICKET_EMAIL_COLOURS, TICKET_EMAIL_FONTS, TICKET_EMAIL_WALLET_BADGES } from "@/lib/server/email-ticket-layout";
 import { TICKET_EMAIL_WORDMARK } from "@/lib/server/email-ticket-wordmark";
 import { ticketQrPng } from "@/lib/server/qr-image";
@@ -115,7 +115,7 @@ const visibleText = (html: string) =>
     .replace(/&nbsp;/g, " ")
     .replace(/&rsquo;/g, "’")
     .replace(/&Uuml;/g, "Ü")
-    .replace(/&rarr;/g, "→")
+    .replace(/&uuml;/g, "ü")
     .replace(/&#8599;/g, "↗")
     .replace(/\s+/g, " ");
 const esc = (s: string) => s.replaceAll("&", "&#38;");
@@ -141,7 +141,7 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       "Show this at the door · ticket 1 of 1",
       // The wallet badges' words are their images' alt text (the "official badges" test below), then Apple's note.
       "To add your ticket to Apple Wallet, open this email on your iPhone or Mac.",
-      "View your ticket →",
+      "View your ticket",
       "Manage order",
       "Saturday 14 November 2026",
       "5:00 – 9:00 pm AEDT",
@@ -175,7 +175,7 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       "Share page",
       "Need a hand? support@sheltuh.com.au",
       "Find your place, find your people.",
-      "SHELTÜH · MELBOURNE",
+      "Sheltüh · Melbourne",
       "Privacy policy · Terms · Help centre",
       "You’re getting this email because you bought a ticket on Sheltüh.",
     ];
@@ -360,7 +360,7 @@ describe("the ticket card", () => {
       expect(email.text).not.toContain(code);
     }
     expect(email.html).toContain(">Hi, you’re in. Here are your 4 tickets.</h1>");
-    expect(email.html).toContain(">View your tickets&nbsp;&nbsp;");
+    expect(email.html).toContain(">View your tickets<img ");
     expect(qrImages(email).map((q) => q.cid)).toEqual(["ticket-qr-1@sheltuh.com.au"]);
     expect(email.text).toContain(
       [
@@ -660,7 +660,7 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
 });
 
 describe("the buttons", () => {
-  it("View your ticket(s) → (orange, black label, Latte's 56px email CTA) and Manage order (1.5px outline): both the order's existing ticket page, Outlook-safe", () => {
+  it("View your ticket(s) with the arrow (orange, black label, Latte's 56px email CTA) and Manage order (1.5px outline): both the order's existing ticket page, Outlook-safe", () => {
     for (const [tickets, label] of [
       [[order.tickets[0]], "View your ticket"],
       [order.tickets, "View your tickets"],
@@ -670,8 +670,9 @@ describe("the buttons", () => {
       expect(page).toBe(`${SITE}/checkout/success?session_id=ord_abc`);
       const href = page.replace(/[.?]/g, "\\$&");
       expect(html).toMatch(
-        new RegExp(`<td align="center" bgcolor="#ff4800" style="background-color:#ff4800;border-radius:8px;mso-padding-alt:16px 24px"><a class="kbp" href="${href}" style="display:block;padding:16px 24px;font-family:[^"]*;font-size:18px;line-height:24px;font-weight:500;color:#000000[^"]*">${label}&nbsp;&nbsp;<span[^>]*>&rarr;</span></a>`),
+        new RegExp(`<td align="center" bgcolor="#ff4800" style="background-color:#ff4800;border-radius:8px;mso-padding-alt:16px 24px"><a class="kbp" href="${href}" style="display:block;padding:16px 24px;font-family:[^"]*;font-size:18px;line-height:24px;font-weight:500;color:#000000;letter-spacing:-0\\.135px;[^"]*">${label}<img src="${SITE}${KIT_ARROW_PATH}" width="20" height="20" alt="" [^>]*></a>`),
       );
+      expect(html).not.toContain("&rarr;");
       // Its table keeps separate borders: in the collapsed model the stroke ignores the radius (square corners).
       expect(html).toMatch(
         new RegExp(`<table [^>]*style="border-collapse:separate"><tr><td align="center" bgcolor="#ffffff" style="background-color:#ffffff;border:1\\.5px solid #000000;border-radius:8px;mso-padding-alt:14px 24px"><a class="kbs" href="${href}" style="display:block;padding:14\\.5px 24px;[^"]*">Manage order</a>`),
@@ -685,13 +686,15 @@ describe("the buttons", () => {
 });
 
 describe("the buttons on a phone (Latte's 375 frame: side by side, each label on one line)", () => {
-  it("both labels never wrap, the arrow takes the label's size, and the phone values fit two 48px halves of 343px", () => {
+  it("both labels never wrap, the arrow stays 20px, 8px after the label, and the phone values fit two 48px halves of 343px", () => {
     const { html } = buildTicketEmail(order, event, SITE);
     const primary = html.match(/<a class="kbp" [^>]*>([\s\S]*?)<\/a>/)!;
     const secondary = html.match(/<a class="kbs" [^>]*>/)![0];
     for (const tag of [primary[0], secondary]) expect(tag).toContain("white-space:nowrap");
-    // No size of its own: it inherits the label's (18px, 16px on a phone).
-    expect(primary[1]).toBe('View your tickets&nbsp;&nbsp;<span style="font-family:Arial,Helvetica,sans-serif;font-weight:700;line-height:1">&rarr;</span>');
+    // A 20px black arrow image (hosted, decorative), 8px after the label, at every width (the label is 16px on a phone).
+    expect(primary[1]).toBe(
+      `View your tickets<img src="${SITE}${KIT_ARROW_PATH}" width="20" height="20" alt="" style="display:inline-block;border:0;width:20px;height:20px;margin:0 0 0 8px;vertical-align:-4px">`,
+    );
     const phone = html.match(/@media only screen and \(max-width:620px\)\{([\s\S]*?)\n\}/)![1];
     expect(phone).toContain(".kbp{padding:12px!important;font-size:16px!important;line-height:24px!important}");
     // 1.5px border + 10.5px + 24px line + 10.5px + 1.5px = 48px, as the orange one's 12 + 24 + 12.
@@ -918,17 +921,21 @@ describe("Going with friends?", () => {
 });
 
 describe("the footer", () => {
-  it("centred: the small wordmark, the tagline, SHELTÜH · MELBOURNE, Privacy policy · Terms · Help centre and why you got this; no legal line", () => {
+  it("centred: the small wordmark, the tagline, Sheltüh · Melbourne, Privacy policy · Terms · Help centre and why you got this; no legal line", () => {
     const { html, text } = buildTicketEmail(order, event, SITE);
     const footer = html.slice(html.lastIndexOf(`<img src="cid:${WORDMARK_CID}"`));
     expect(footer).toContain(">Find your place, find your people.</p>");
-    expect(footer).toContain(">SHELT&Uuml;H &middot; MELBOURNE</p>");
+    // IBM Plex Mono Regular 12/16, mixed case, untracked; the links ununderlined, two nbsp either side of each dot.
+    expect(footer).toContain(
+      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:#5c5c5c;overflow-wrap:break-word;word-wrap:break-word;text-align:center;padding-top:8px">Shelt&uuml;h &middot; Melbourne</p>`,
+    );
+    expect(footer).toContain("</a>&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a ");
     for (const [href, label] of [
       ["/privacy", "Privacy policy"],
       ["/terms", "Terms"],
       ["/help", "Help centre"],
     ]) {
-      expect(footer).toContain(`<a href="${SITE}${href}" style="color:#5c5c5c;text-decoration:underline;text-underline-offset:2px">${label}</a>`);
+      expect(footer).toContain(`<a href="${SITE}${href}" style="color:#5c5c5c;text-decoration:none">${label}</a>`);
     }
     expect(footer).toContain(">You’re getting this email because you bought a ticket on Sheltüh.</p>");
     expect(html).not.toMatch(/ABN|Pty Ltd|sheltuh-email-footer/);

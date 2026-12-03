@@ -459,7 +459,7 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
 
   it("the recipient's ticket: eyebrow, heading, ticket, then its own button; the footer names the sender, escaped", () => {
     const message = ticketEmail("Alex <b>Chen</b>");
-    const order = ["From Alex &#60;b&#62;Chen&#60;/b&#62;", ">Your ticket to HERE &#38; NOW.</h1>", "BPT7-7P6W", ">View your ticket&nbsp;", ">Saturday 14 November 2026<"];
+    const order = ["From Alex &#60;b&#62;Chen&#60;/b&#62;", ">Your ticket to HERE &#38; NOW.</h1>", "BPT7-7P6W", ">View your ticket<img ", ">Saturday 14 November 2026<"];
     const at = order.map((s) => message.html.indexOf(s));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

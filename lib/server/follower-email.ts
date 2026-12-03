@@ -81,7 +81,7 @@ export function buildFollowerNewEventsEmail(input: {
         events.map((event) => emailEventDetails(event, siteUrl, publicEventUrl(event.slug, siteUrl))),
         24,
       ),
-      kitButtons([{ label: total === 1 ? "See the event" : "See the first event", href: firstLink, kind: "primary" }]),
+      kitButtons(siteUrl, [{ label: total === 1 ? "See the event" : "See the first event", href: firstLink, kind: "primary" }]),
       more > 0 ? kitText(`And ${more} more on ${kitLink(organiserLink, `${escapeHtml(organiserName)}&rsquo;s page`)}.`) : "",
       kitHelp("customer"),
       kitFooter(footer),

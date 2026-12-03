@@ -445,7 +445,7 @@ describe("the reminder email", () => {
     // The shared 1120 layout: the wordmark is the one inline image (the icons are hosted).
     expect((message.inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
     expect(message.html).toMatch(/>(Today|Tomorrow) · [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}<\/p>/);
-    expect(message.html).toContain(">Open your ticket&nbsp;&nbsp;");
+    expect(message.html).toContain(">Open your ticket<img ");
   });
 
   it("is skipped, not retried, when the order was refunded since it was queued", async () => {

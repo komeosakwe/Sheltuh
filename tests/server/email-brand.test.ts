@@ -8,7 +8,7 @@ import { buildEventReminderEmail } from "@/lib/server/event-reminder-email";
 import { EMAIL_COLOURS, emailFooterImageUrl, escapeHtml, INK, SIGNAL, WORDMARK_CID, wordmarkImage } from "@/lib/server/email-layout";
 import { MODERN_COLOURS, ICON_PATHS } from "@/lib/server/email-modern-layout";
 import { EMAIL_WORDMARK } from "@/lib/server/email-wordmark";
-import { KIT } from "@/lib/server/email-kit";
+import { KIT, KIT_ARROW_CID, KIT_ARROW_PATH, KIT_ARROW_PNG_BASE64 } from "@/lib/server/email-kit";
 import { TICKET_EMAIL_COLOURS } from "@/lib/server/email-ticket-layout";
 import { buildFollowerNewEventsEmail } from "@/lib/server/follower-email";
 import { DETAILS_NOTICE } from "@/lib/buyer-details";
@@ -260,8 +260,15 @@ describe("every transactional email uses the shared brand layout", () => {
     expect(html.match(/<h1 /g)).toHaveLength(1);
     expect(html).toContain('href="mailto:support@sheltuh.com.au"');
     expect(html.split(`<img src="cid:${WORDMARK_CID}"`)).toHaveLength(3);
-    expect(html).toContain(">SHELT&Uuml;H &middot; MELBOURNE</p>");
-    for (const page of ["/privacy", "/terms", "/help"]) expect(html).toContain(`href="${site}${page}"`);
+    // The footer (the final frames, the same in both tones): IBM Plex Mono Regular 12/16, mixed case, untracked;
+    // the links ununderlined, two non-breaking spaces either side of each dot.
+    expect(html).toContain(
+      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:${KIT.muted};overflow-wrap:break-word;word-wrap:break-word;text-align:center;padding-top:8px">Shelt&uuml;h &middot; Melbourne</p>`,
+    );
+    expect(html).not.toContain("MELBOURNE");
+    expect(html).toContain(
+      `<a href="${site}/privacy" style="color:${KIT.muted};text-decoration:none">Privacy policy</a>&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a href="${site}/terms" style="color:${KIT.muted};text-decoration:none">Terms</a>&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a href="${site}/help" style="color:${KIT.muted};text-decoration:none">Help centre</a></p>`,
+    );
     // The frames' company line waits for the owner's company details.
     expect(html).not.toMatch(/Pty Ltd|\bABN\s/);
     expect(html).not.toContain(emailFooterImageUrl(site)!);
@@ -277,10 +284,14 @@ describe("every transactional email uses the shared brand layout", () => {
     expect(html).toMatch(new RegExp(`color:${TICKET_EMAIL_COLOURS.signalText};letter-spacing:0\\.12em`));
   });
 
-  it.each(ADMIN_EMAILS)("%s: no remote image and no tracking: the inline wordmark (header and footer) is its only image", (name) => {
+  it.each(ADMIN_EMAILS)("%s: no remote image and no tracking: the inline wordmark (header and footer) and the button's arrow are its only images", (name) => {
     const email = emails[name]();
-    expect([...email.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1])).toEqual([`cid:${WORDMARK_CID}`, `cid:${WORDMARK_CID}`]);
-    expect((email.inlineImages ?? []).map((i) => i.cid)).toEqual([WORDMARK_CID]);
+    // The ops alerts have no button, so no arrow.
+    const button = !name.startsWith("ops") && name !== "checkoutSurge";
+    expect([...email.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1])).toEqual(
+      button ? [`cid:${WORDMARK_CID}`, `cid:${KIT_ARROW_CID}`, `cid:${WORDMARK_CID}`] : [`cid:${WORDMARK_CID}`, `cid:${WORDMARK_CID}`],
+    );
+    expect((email.inlineImages ?? []).map((i) => i.cid)).toEqual(button ? [WORDMARK_CID, KIT_ARROW_CID] : [WORDMARK_CID]);
     expect(email.html).not.toContain(`${site}/email/`); // no hosted icons
   });
 
@@ -420,6 +431,12 @@ describe("the modern look's assets and colours", () => {
     for (const file of Object.values(ICON_PATHS)) expect(pngSize(file)).toEqual([40, 40]); // shown at 20 x 20
   });
 
+  it("the primary button's arrow: a 40 x 40 PNG (shown at 20 x 20), the inline copy the same bytes as the hosted one", () => {
+    expect(pngSize(KIT_ARROW_PATH)).toEqual([40, 40]);
+    const hosted = readFileSync(path.join(process.cwd(), "public", KIT_ARROW_PATH));
+    expect(Buffer.from(KIT_ARROW_PNG_BASE64, "base64").equals(hosted)).toBe(true);
+  });
+
   it("the button's ink on the orange, and the muted text on the ivory and on the tint, pass AA", () => {
     const { ink, accent, muted, bg, tint } = MODERN_COLOURS;
     expect(contrast(ink, accent)).toBeGreaterThanOrEqual(4.5);
@@ -477,7 +494,7 @@ describe("the event reminder (Latte's 1120 Reminder frame)", () => {
       "Add to calendar: ",
       ">12 Hosier Lane, Melbourne VIC 3000</p>",
       "Get directions&nbsp;&#8599;",
-      ">Open your ticket&nbsp;&nbsp;",
+      ">Open your ticket<img ",
       "Need a hand? ",
       ">You’re getting this email because you have tickets for this event.",
     ];
@@ -597,7 +614,7 @@ describe("the admin and ops emails (no Latte frame: the organiser shell, A3 to A
       `Organiser: <span style="color:${KIT.black}">Cellar Door Sound</span>`,
       "Starts <span",
       `<a href="${site}/admin/events?status=pending_review"`,
-      ">Open the review queue&nbsp;&nbsp;",
+      `>Open the review queue<img src="cid:${KIT_ARROW_CID}"`,
       "Need help? ",
       `>${reason}</p>`,
     ]);
@@ -613,7 +630,7 @@ describe("the admin and ops emails (no Latte frame: the organiser shell, A3 to A
       `Organiser: <span style="color:${KIT.black}">Cellar Door &#60;Sound&#62;</span>`,
       `Tickets: <span style="color:${KIT.black}">sold on tickets.example.com</span>`,
       `<a href="${site}/admin/events?status=published&#38;view=recent"`,
-      ">Open recently published events&nbsp;&nbsp;",
+      `>Open recently published events<img src="cid:${KIT_ARROW_CID}"`,
     ]);
     inOrder(emails.organiserJoined().html, [
       `>An organiser joined<br><span style="color:${KIT.orange}">with a link</span></h1>`,
@@ -656,7 +673,7 @@ describe("the admin and ops emails (no Latte frame: the organiser shell, A3 to A
       ">URGENT: a payment didn&#39;t match its order. Check it, and its automatic refund, in Stripe.&nbsp;", // the preheader
       ">Urgent payment exception</p>",
       `>Payment amount mismatch<br><span style="color:${KIT.orange}">Order #7C1F2E0A</span></h1>`,
-      "font-weight:600;color:#000000;overflow-wrap:break-word;word-wrap:break-word\">URGENT: a payment didn&#39;t match its order.",
+      "font-weight:500;color:#000000;letter-spacing:-0.12px;overflow-wrap:break-word;word-wrap:break-word\">URGENT: a payment didn&#39;t match its order.",
       ">Details</p>",
       `<span style="color:${KIT.black}">Order: #7C1F2E0A</span>`,
       `<span style="color:${KIT.black}">Order total: A$149.60</span>`,

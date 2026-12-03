@@ -1,13 +1,16 @@
 /**
  * Draws the small line icons the event reminder shows beside its details
- * (calendar, clock, map pin) and in its buttons (ticket, navigation arrow) as transparent PNGs, with no browser and
- * no new dependency.
+ * (calendar, clock, map pin) and in its buttons (ticket, navigation arrow),
+ * and the shared primary button's right arrow (arrow-right-black: kitButtons
+ * in lib/server/email-kit.ts, `KIT_ARROW_PATH`), as transparent PNGs, with no
+ * browser and no new dependency.
  *
  *   node --import tsx scripts/render-email-icons.ts
  *
  * Each icon is 40 x 40 px (shown at 20 x 20, sharp at 2x), drawn in the
  * emails' ink (#171411) on a transparent ground, with an antialiased 1.5-unit
- * stroke and round caps (a 24-unit grid, scaled by 40/24). Email clients
+ * stroke and round caps (a 24-unit grid, scaled by 40/24); the button arrow
+ * in black with a 2.4-unit stroke (2px at its 20px size, as the frames draw it). Email clients
  * don't show SVG, so these are PNGs hosted at `/email/icons/*.png`, which the
  * app serves from `public/` (lib/server/email-modern-layout.ts, `ICON_PATHS`).
  *
@@ -24,10 +27,16 @@ const SIZE = 40;
 const GRID = 24;
 const STROKE = 1.5;
 const INK_RGB = [0x17, 0x14, 0x11] as const;
+const BLACK_RGB = [0x00, 0x00, 0x00] as const;
 const SAMPLES = 6; // SAMPLES x SAMPLES points per pixel
 
 type Point = [number, number];
 type Path = Point[];
+interface Icon {
+  paths: Path[];
+  ink?: readonly [number, number, number];
+  stroke?: number;
+}
 
 const arc = (cx: number, cy: number, r: number, from: number, to: number, steps = 32): Path =>
   Array.from({ length: steps + 1 }, (_, i) => {
@@ -86,7 +95,7 @@ const TICKET: Path[] = [
   [[14, 17], [14, 19]],
 ];
 
-const ICONS: Record<string, Path[]> = {
+const ICONS: Record<string, Path[] | Icon> = {
   // Tilted, as the app's ticket mark is, and shrunk to stay inside the grid.
   ticket: turn(TICKET, -35, 0.86),
   // A navigation arrow pointing up and left.
@@ -106,6 +115,15 @@ const ICONS: Record<string, Path[]> = {
     ],
     arc(12, 10, 3, 0, 2 * Math.PI, 32),
   ],
+  // The primary email button's arrow: a shaft and a chevron, pointing right.
+  "arrow-right-black": {
+    paths: [
+      [[4.2, 12], [19.8, 12]],
+      [[12.6, 4.8], [19.8, 12], [12.6, 19.2]],
+    ],
+    ink: BLACK_RGB,
+    stroke: 2.4,
+  },
 };
 
 function distanceToSegment(px: number, py: number, a: Point, b: Point): number {
@@ -116,7 +134,7 @@ function distanceToSegment(px: number, py: number, a: Point, b: Point): number {
   return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
 }
 
-function rasterise(paths: Path[]): Buffer {
+function rasterise({ paths, ink = INK_RGB, stroke = STROKE }: Icon): Buffer {
   const scale = GRID / SIZE;
   const rows: number[] = [];
   for (let y = 0; y < SIZE; y++) {
@@ -129,13 +147,13 @@ function rasterise(paths: Path[]): Buffer {
           const gy = (y + (sy + 0.5) / SAMPLES) * scale;
           let hit = false;
           for (const p of paths) {
-            for (let i = 0; i + 1 < p.length && !hit; i++) hit = distanceToSegment(gx, gy, p[i], p[i + 1]) <= STROKE / 2;
+            for (let i = 0; i + 1 < p.length && !hit; i++) hit = distanceToSegment(gx, gy, p[i], p[i + 1]) <= stroke / 2;
             if (hit) break;
           }
           if (hit) covered++;
         }
       }
-      rows.push(...INK_RGB, Math.round((covered / (SAMPLES * SAMPLES)) * 255));
+      rows.push(...ink, Math.round((covered / (SAMPLES * SAMPLES)) * 255));
     }
   }
   return Buffer.from(rows);
@@ -166,8 +184,8 @@ function encodeRgba(raw: Buffer): Buffer {
 
 const outDir = path.join(__dirname, "..", "public", "email", "icons");
 mkdirSync(outDir, { recursive: true });
-for (const [name, paths] of Object.entries(ICONS)) {
+for (const [name, icon] of Object.entries(ICONS)) {
   const file = path.join(outDir, `${name}.png`);
-  writeFileSync(file, encodeRgba(rasterise(paths)));
+  writeFileSync(file, encodeRgba(rasterise(Array.isArray(icon) ? { paths: icon } : icon)));
   console.log(`wrote ${path.relative(process.cwd(), file)}`);
 }
