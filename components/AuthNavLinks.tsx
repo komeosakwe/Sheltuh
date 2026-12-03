@@ -32,20 +32,14 @@ const headerButtonClass = "umlaut nav-button";
  */
 const menuRowClass = "block min-h-16 pt-3 label-nav";
 
-/** "S" for sam@…: the avatar's initial, from the account's email (no extra request). */
-function initialFor(email: string | undefined): string {
-  const first = email?.trim().charAt(0) ?? "";
-  return /\p{L}|\p{N}/u.test(first) ? first.toLocaleUpperCase("en-AU") : "";
-}
-
 const NOT_CONFIGURED = "Accounts aren't configured in this environment yet";
 
 /**
  * The right of the desktop header (the rules' Navigation board; navigation-search.md §5.1).
  * Signed out (and in the demo, where accounts aren't configured): Sign in, then the For
  * organisers nav button. Signed in: the For organisers nav button, Admin with what's waiting
- * (admins only), the Messages chip with its unread count, and the avatar, which opens the
- * avatar menu (components/nav/AccountMenu.tsx; never in the demo). For organisers, here and in the
+ * (admins only), the outlined Messages button with its unread count, and the round avatar (the
+ * member's photo), which opens the avatar menu (components/nav/AccountMenu.tsx; never in the demo). For organisers, here and in the
  * drawer, goes straight to /dashboard for an approved organiser (NavAccount's organisersHref), and is then
  * never marked current (organisersCurrent: the avatar marks the dashboard).
  */
@@ -86,12 +80,12 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
           <CountBadge count={adminWaiting} srText={`, ${adminWaiting} waiting`} dataAttribute="data-admin-badge" />
         </Link>
       )}
-      {/* The Messages chip: 37px, 14px, filled black like the avatar, the count in an orange pill. */}
-      <Link href="/messages" aria-current={current("/messages")} className="umlaut nav-chip">
+      {/* Messages: outlined in grey (Latte's 1201 frames), 40px like For organisers, the count in an orange pill. */}
+      <Link href="/messages" aria-current={current("/messages")} className="umlaut nav-outline">
         Messages
         <UnreadBadge count={unreadCount} tone="signal" shape="pill" />
       </Link>
-      <AccountMenu account={account} initial={initialFor(auth.email)} />
+      <AccountMenu account={account} />
     </>
   );
 }

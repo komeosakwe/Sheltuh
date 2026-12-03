@@ -285,7 +285,10 @@ describe("Nav — desktop row", () => {
     expect(rowLinks).toEqual([...PLACES, ["For organisers", "/organisers/apply"], ["Admin", "/admin"], ["Messages", "/messages"]]);
     // navigation-search.md §5.1: For organisers is the outlined nav button signed in too.
     expect(within(desktopNav).getByRole("link", { name: "For organisers" })).toHaveClass("umlaut", "nav-button");
-    expect(within(desktopNav).getByRole("link", { name: "Messages" })).toHaveClass("umlaut", "nav-chip");
+    // Latte's 1201 frames: Messages is outlined (nav-outline: no fill, a grey stroke), not the old filled chip.
+    const messages = within(desktopNav).getByRole("link", { name: "Messages" });
+    expect(messages).toHaveClass("umlaut", "nav-outline");
+    expect(messages).not.toHaveClass("nav-chip");
     const avatar = within(desktopNav).getByRole("button", { name: "Account" });
     expect(avatar).toHaveAttribute("popovertarget", "account-menu");
     expect(avatar).toHaveAttribute("aria-controls", "account-menu");
@@ -318,17 +321,20 @@ describe("Nav — desktop row", () => {
     expect(within(desktopNav).getByRole("link", { name: "Discover" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("the avatar is a solid square with the account's initial and a caret, hidden from screen readers: the button is named Account", () => {
+  it("the avatar is the round 40px avatar (the cream circle until there's a photo), with no initial or caret: the button is named Account", () => {
     renderNav(fakeAuthValue({ email: "latte@example.com" }));
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     const avatar = within(desktopNav).getByRole("button", { name: "Account" });
     expect(avatar).toHaveAttribute("type", "button");
-    expect(avatar).toHaveTextContent(/^L$/);
-    expect(avatar.querySelector("span[aria-hidden='true']")).toHaveTextContent("L");
-    // The board's small caret, 6 × 4.
-    expect(avatar.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(1);
-    expect(avatar.querySelector("svg")).toHaveClass("h-1", "w-1.5");
-    expect(avatar).toHaveClass("umlaut", "nav-avatar");
+    expect(avatar).toHaveClass("umlaut", "nav-avatar", "rounded-full");
+    // Latte's 1201 frames: the member's photo in a circle, no initial and no caret. The profile isn't loaded in this
+    // test (no API), so it's the board's cream placeholder circle, decorative.
+    expect(avatar).toHaveTextContent(/^$/);
+    expect(avatar.querySelector("svg")).toBeNull();
+    const circle = avatar.querySelector("[data-avatar-placeholder]");
+    expect(circle).toHaveAttribute("aria-hidden", "true");
+    expect(circle).toHaveClass("size-10", "rounded-full", "bg-avatar-placeholder");
+    expect(avatar.children).toHaveLength(1);
   });
 
   it("keeps the avatar's dots on a page from its menu (Settings on /account), and marks For organisers on the apply page", () => {

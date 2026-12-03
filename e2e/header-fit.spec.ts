@@ -5,7 +5,8 @@ import type { AdminSummary } from "@/lib/api/types";
  * The desktop header (Latte's final 1203 homepage frames, "Header · 64"; black in both themes, an ink section like the
  * footer, the owner's call of 22 Nov 2026) is one 64px row at every desktop width, in Light and Dark (its rule drawn
  * inside it), whoever is signed in: signed out, Sign in and the For organisers button; signed in, For organisers, the
- * Messages chip with its count and the avatar (plus Admin and its badge for admins), with the header search between
+ * outlined Messages button with its count and the round avatar (Latte's 1201 frames; plus Admin and its badge for
+ * admins), with the header search between
  * the places and the account area (the compact white bar from 1280px, a 40px button at 1024–1279px) and no sideways
  * scroll. Live mode, with a stored test session (the Supabase URL is a local placeholder) and every /api/* request
  * answered here.
@@ -134,7 +135,7 @@ for (const width of [1024, 1280, 1440, 1920]) {
           const result = await measure(signedInPage, who);
           expect(result.height, `${who}: ${JSON.stringify(result)}`).toBe(signedOut.height);
           expect(result.overflow, who).toBeLessThanOrEqual(0);
-          // One row: every control inside the bar, 32px or taller (the Messages chip is 37, the rest 40 or more), and none past the right edge.
+          // One row: every control inside the bar, 32px or taller (Messages and For organisers are 40), and none past the right edge.
           for (const control of result.controls) {
             expect(control.top, `${who}: ${JSON.stringify(control)}`).toBeGreaterThanOrEqual(0);
             expect(control.bottom, `${who}: ${JSON.stringify(control)}`).toBeLessThanOrEqual(64);
@@ -144,18 +145,26 @@ for (const width of [1024, 1280, 1440, 1920]) {
           await expectHeaderSearch(signedInPage, width);
           // No heart on the desktop row: Saved is on /account (and in the phone menu).
           await expect(signedInPage.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Saved" })).toHaveCount(0);
-          // The avatar: a solid 40px-tall block with the initial and a caret (the button that opens the avatar menu),
-          // in the text colour: white with a black initial on the black header, in both themes (owner, 22 Nov 2026).
+          // The avatar (Latte's 1201 frames): a 40px circle with the member's photo (here none: the cream placeholder
+          // circle), no initial, no caret and no fill of its own, in both themes.
           const avatar = signedInPage.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Account" });
           await expect(avatar).toBeVisible();
           const avatarBox = await avatar.boundingBox();
-          expect(Math.round(avatarBox?.height ?? 0)).toBe(40);
-          expect(Math.round(avatarBox?.width ?? 0)).toBeGreaterThanOrEqual(40);
+          expect([Math.round(avatarBox?.width ?? 0), Math.round(avatarBox?.height ?? 0)]).toEqual([40, 40]);
           expect(avatarBox && avatarBox.y >= 0 && avatarBox.y + avatarBox.height <= 64, who).toBe(true);
           expect(Math.round((avatarBox?.x ?? 0) + (avatarBox?.width ?? 0)), who).toBeLessThanOrEqual(width);
-          expect(await avatar.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])).toEqual(
-            ["rgb(255, 255, 255)", "rgb(0, 0, 0)"],
-          );
+          // Round (a radius of at least half its 40px), transparent, and holding only the decorative circle.
+          expect(
+            await avatar.evaluate((el) => [getComputedStyle(el).backgroundColor, parseFloat(getComputedStyle(el).borderTopLeftRadius) >= 20, el.textContent, el.querySelectorAll("svg").length]),
+            who,
+          ).toEqual(["rgba(0, 0, 0, 0)", true, "", 0]);
+          expect(
+            await avatar.locator("[data-avatar-placeholder]").evaluate((el) => {
+              const style = getComputedStyle(el);
+              return [style.backgroundColor, parseFloat(style.borderTopLeftRadius) >= 20, Math.round(el.getBoundingClientRect().width)];
+            }),
+            who,
+          ).toEqual(["rgb(255, 250, 231)", true, 40]);
           await signedInPage.close();
         }
       });
@@ -238,34 +247,45 @@ test.describe("desktop header at 1440px, signed in", () => {
         await organisers.evaluate((el) => [getComputedStyle(el).borderTopColor, getComputedStyle(el).color, getComputedStyle(el).backgroundColor]),
         theme,
       ).toEqual(["rgb(255, 255, 255)", "rgb(255, 255, 255)", "rgba(0, 0, 0, 0)"]);
-      // The Messages chip: 37px, 14px regular, filled in the text colour like the avatar beside it.
+      // Messages (Latte's 1201 frames): outlined, not filled. 40px and a 16px Medium label like For organisers, 24px sides
+      // inside the 1.5px stroke in text/secondary grey (#a3a3a3), radius 8, a white label, in both themes.
       const chip = primary.getByRole("link", { name: READY.member });
       expect(
         await chip.evaluate((el) => {
-          const avatar = getComputedStyle(document.querySelector(".nav-avatar") as Element);
           const style = getComputedStyle(el);
           return [
             Math.round(el.getBoundingClientRect().height),
             style.fontSize,
             style.fontWeight,
-            style.backgroundColor === avatar.backgroundColor,
-            style.color === avatar.color,
+            style.paddingLeft,
+            style.paddingRight,
+            style.borderTopStyle,
+            style.borderTopColor,
+            style.borderTopLeftRadius,
+            style.backgroundColor,
+            style.color,
           ];
         }),
         theme,
-      ).toEqual([37, "14px", "400", true, true]);
-      // ...which is white with black text on the black bar, in both themes.
-      expect(await chip.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]), theme).toEqual([
-        "rgb(255, 255, 255)",
-        "rgb(0, 0, 0)",
-      ]);
-      // The chip's own badge (the avatar menu's Messages row has one too, in its closed popover): the board's 16px pill,
-      // 24 wide for one digit and 30 for "12" (as the board's "12" on Saved).
+      ).toEqual([40, "16px", "500", "24px", "24px", "solid", "rgb(163, 163, 163)", "8px", "rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"]);
+      // The same height and label as For organisers beside it, on the same line.
+      const [chipBox, organisersBox] = await Promise.all([chip.boundingBox(), organisers.boundingBox()]);
+      expect([Math.round(chipBox?.height ?? 0), Math.round(chipBox?.y ?? 0)], theme).toEqual([Math.round(organisersBox?.height ?? 0), Math.round(organisersBox?.y ?? 0)]);
+      // Its own count (the avatar menu's Messages row has one too, in its closed popover): the frames' orange pill, 16px
+      // tall, radius 8, 8px sides, the number in black 12px Medium, centred on the label (no nudge).
       const badge = chip.locator("[data-unread-badge]");
       expect(
-        await badge.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color, Math.round(el.getBoundingClientRect().width), Math.round(el.getBoundingClientRect().height)]),
+        await badge.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [style.backgroundColor, style.color, style.fontSize, style.fontWeight, style.paddingLeft, style.borderTopLeftRadius, Math.round(el.getBoundingClientRect().height)];
+        }),
         theme,
-      ).toEqual(["rgb(255, 72, 0)", "rgb(0, 0, 0)", 30, 16]);
+      ).toEqual(["rgb(255, 72, 0)", "rgb(0, 0, 0)", "12px", "500", "8px", "8px", 16]);
+      const [badgeBox, labelBox] = await Promise.all([badge.boundingBox(), chip.boundingBox()]);
+      expect(
+        Math.abs((badgeBox?.y ?? 0) + (badgeBox?.height ?? 0) / 2 - ((labelBox?.y ?? 0) + (labelBox?.height ?? 0) / 2)),
+        theme,
+      ).toBeLessThanOrEqual(1);
       // The avatar: 40px tall, its right edge 64px from the screen's (the row's padding).
       const avatarBox = await primary.getByRole("button", { name: "Account" }).boundingBox();
       expect([Math.round(avatarBox?.height ?? 0), Math.round(1440 - (avatarBox?.x ?? 0) - (avatarBox?.width ?? 0))]).toEqual([40, 64]);

@@ -54,7 +54,7 @@ function MenuCount({ count, srText }: { count: number | null; srText: string }) 
 
 /**
  * The header's avatar and its menu (navigation-search.md §5.2 and §5.16; the "Avatar menu" board),
- * from `lg`. The avatar (the 40px block with the initial and a caret) is a disclosure button: it
+ * from `lg`. The avatar (the member's photo in a 40px circle, Latte's 1201 frames) is a disclosure button: it
  * toggles a native `popover="auto"` panel holding `nav "Account"`: who's signed in, then Profile,
  * My tickets, Saved (its count), Messages (the unread badge), Your events (organisers), Admin
  * (admins), Settings and Log out.
@@ -68,7 +68,7 @@ function MenuCount({ count, srText }: { count: number | null; srText: string }) 
  * (an ink section), so `data-surface="page"` puts it back on the page's theme: white with a 1px
  * hairline in Light (no shadow, as drawn), #1c1b17 with a 1px white stroke in Dark.
  */
-export default function AccountMenu({ account, initial }: { account: NavAccount; initial: string }) {
+export default function AccountMenu({ account }: { account: NavAccount }) {
   const {
     auth,
     current,
@@ -191,28 +191,11 @@ export default function AccountMenu({ account, initial }: { account: NavAccount;
         data-header-avatar=""
         data-current={avatarCurrent ? "" : undefined}
         onKeyDown={handleButtonKeyDown}
-        className="umlaut nav-avatar"
+        className="umlaut nav-avatar rounded-full"
       >
-        {initial ? (
-          <span aria-hidden="true">{initial}</span>
-        ) : (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            className="size-5"
-          >
-            <circle cx="12" cy="8" r="4" />
-            <path d="M4 21a8 8 0 0 1 16 0" />
-          </svg>
-        )}
-        {/* The board's small caret: 6 × 4, 4px after the initial. */}
-        <svg aria-hidden="true" viewBox="0 0 6 4" fill="currentColor" className="h-1 w-1.5">
-          <path d="M0 0h6L3 4z" />
-        </svg>
+        {/* The member's photo in the 40px circle, as Latte's 1201 frames draw it (no initial, no caret): it loads once
+            the header row is on screen, without opening the menu; the cream circle while it loads or with none. */}
+        <AccountAvatar account={account} size="nav" />
       </button>
       {/* No display class on the root: it would override the closed popover's display:none. */}
       <div
