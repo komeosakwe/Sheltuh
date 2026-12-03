@@ -129,7 +129,7 @@ describe("app.config.ts", () => {
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults", NSPrivacyAccessedAPITypeReasons: ["CA92.1"] },
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
       ],
-      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent"].map((type) => ({
+      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent", "OtherUsageData"].map((type) => ({
         NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
         NSPrivacyCollectedDataTypeLinked: true,
         NSPrivacyCollectedDataTypeTracking: false,
