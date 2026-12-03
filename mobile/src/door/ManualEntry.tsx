@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from "react";
-import { AccessibilityInfo, StyleSheet, View, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, Keyboard, StyleSheet, View, type TextInputInstance } from "react-native";
 import { normaliseTypedCode } from "~/shared";
 import { space } from "~/theme/tokens";
 import { Button } from "~/ui/Button";
@@ -13,6 +13,10 @@ export const NOT_A_CODE = "That’s not a ticket code. Codes have 8 letters and 
  * failing. lib/check-in/manual-code.ts makes it canonical; anything else isn't sent. The field clears after a
  * server answer and keeps the code otherwise, so checking it again retries the same scan. No placeholder: the
  * hint shows the format, and a code-shaped placeholder can pass for a code already typed.
+ *
+ * Return (or Enter on a keyboard) checks the code. A code that's sent puts the on-screen keyboard away, so the
+ * result over the camera can be seen and the camera is ready for the next ticket; one that isn't a code keeps the
+ * keyboard up to fix it.
  */
 export function ManualEntry({
   busy,
@@ -43,6 +47,7 @@ export function ManualEntry({
       return;
     }
     setError(null);
+    if (Keyboard.isVisible()) Keyboard.dismiss();
     const submitted = value;
     const outcome = await onSubmit(code);
     // Cleared only if it's still what was sent: a code typed meanwhile stays for its own Check.
@@ -66,8 +71,10 @@ export function ManualEntry({
           autoCorrect={false}
           autoComplete="off"
           spellCheck={false}
+          // A code with its QR prefix and spaces ("SH1: 7KQM - 2HXD") fits; a paste of anything longer doesn't.
           maxLength={20}
           returnKeyType="go"
+          // Return keeps the keyboard until the code is checked: a code that isn't one stays up to be fixed.
           submitBehavior="submit"
           onSubmitEditing={() => void submit()}
         />

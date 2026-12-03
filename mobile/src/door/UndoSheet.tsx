@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AccessibilityInfo, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { eventZone, undoAbout, type UndoTarget } from "~/shared";
 import { usePalette } from "~/theme/palette";
@@ -7,6 +7,7 @@ import { radius, space } from "~/theme/tokens";
 import { announceQueued } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
+import { KEYBOARD_DISMISS_MODE } from "~/ui/Screen";
 import { TextField } from "~/ui/TextField";
 import { MAX_UNDO_REASON_LENGTH, MIN_UNDO_REASON_LENGTH, reasonError, type UndoOutcome } from "./undo-reason";
 
@@ -43,13 +44,15 @@ export function UndoSheet({
   };
   return (
     <Modal visible={target !== null} transparent animationType="none" onRequestClose={close} statusBarTranslucent>
-      <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      {/* The sheet rises with the keyboard on both platforms: Android's modal window is edge to edge too, so it no
+          longer shrinks for the keyboard by itself. */}
+      <KeyboardAvoidingView style={styles.scrim} behavior="padding">
         <Pressable style={styles.dismiss} accessibilityRole="button" accessibilityLabel="Keep it" disabled={busy} onPress={close} />
         <View
           style={[styles.sheet, { backgroundColor: palette.background, borderTopColor: palette.foreground, paddingBottom: insets.bottom + space(2) }]}
           accessibilityViewIsModal
         >
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={KEYBOARD_DISMISS_MODE} contentContainerStyle={styles.content}>
             {target ? (
               <UndoForm
                 key={target.checkInId}
@@ -133,6 +136,8 @@ function UndoForm({
         maxLength={MAX_UNDO_REASON_LENGTH * 2}
         autoComplete="off"
         returnKeyType="done"
+        // Done puts the keyboard away, so the answer (or the reason's error) shows, then sends.
+        submitBehavior="blurAndSubmit"
         onSubmitEditing={() => void submit()}
       />
       <View style={styles.suggestions}>

@@ -1,20 +1,65 @@
-import type { ReactElement, ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type RefreshControlProps } from "react-native";
+import type { ReactElement, ReactNode, Ref } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type RefreshControlProps,
+  type ScrollViewInstance,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 
-/** A screen's scrolling content under its header, 16pt margins, clear of the home indicator and the keyboard. */
-export function Screen({ children, refreshControl }: { children: ReactNode; refreshControl?: ReactElement<RefreshControlProps> }) {
+/** Where the column starts in the scrolling content: a child's layout `y` plus this is its scroll offset. */
+export const SCREEN_CONTENT_TOP = space(3);
+
+/**
+ * How a screen keeps the focused field clear of the keyboard. iOS: the scroll view's own keyboard insets, which also
+ * scroll the field's caret into view (a padding KeyboardAvoidingView only shrinks the view, and leaves a field low
+ * on the screen under the keyboard). Android: the app is edge to edge (Expo always, Android 15 and later anyway),
+ * so the window no longer shrinks for the keyboard: the view is padded up by the keyboard's height instead, and
+ * Android's scroll view keeps the focused field in sight as it shrinks.
+ */
+export const keyboardBehaviorFor = (os: string) => (os === "android" ? "padding" : undefined);
+
+/** A drag puts the keyboard away: on iOS it follows the finger down, on Android it closes as the drag starts. */
+export const keyboardDismissModeFor = (os: string) => (os === "ios" ? "interactive" : "on-drag");
+
+export const KEYBOARD_BEHAVIOR = keyboardBehaviorFor(Platform.OS);
+export const KEYBOARD_DISMISS_MODE = keyboardDismissModeFor(Platform.OS);
+
+interface Props {
+  children: ReactNode;
+  refreshControl?: ReactElement<RefreshControlProps>;
+  /** The scroll view, for a screen that scrolls something back into view (the door, after a typed code). */
+  scrollRef?: Ref<ScrollViewInstance>;
+  /** The scroll position as it changes (every 50ms at most). */
+  onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+}
+
+/**
+ * A screen's scrolling content under its header, 16pt margins, clear of the home indicator and the keyboard. A tap
+ * outside a field (not on a button) or a drag puts the keyboard away; a button works on the first tap.
+ */
+export function Screen({ children, refreshControl, scrollRef, onScroll }: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   return (
-    <KeyboardAvoidingView style={[styles.fill, { backgroundColor: palette.background }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={[styles.fill, { backgroundColor: palette.background }]} behavior={KEYBOARD_BEHAVIOR}>
       <ScrollView
+        ref={scrollRef}
         style={styles.fill}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space(6) }]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={KEYBOARD_DISMISS_MODE}
+        automaticallyAdjustKeyboardInsets
         refreshControl={refreshControl}
+        onScroll={onScroll}
+        scrollEventThrottle={onScroll ? 50 : undefined}
       >
         <View style={styles.column}>{children}</View>
       </ScrollView>
@@ -24,6 +69,6 @@ export function Screen({ children, refreshControl }: { children: ReactNode; refr
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  content: { paddingHorizontal: space(2), paddingTop: space(3) },
+  content: { paddingHorizontal: space(2), paddingTop: SCREEN_CONTENT_TOP },
   column: { width: "100%", maxWidth: 560, alignSelf: "center", rowGap: space(2) },
 });
