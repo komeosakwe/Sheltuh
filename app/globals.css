@@ -822,10 +822,9 @@ h4 {
    The home's banner (Latte's final 1203 frames, "A · Slogan on banner · full bleed", 953:7388 at 1440 to 953:7600 at
    390, and the dev notes 953:7882), as get_design_context reports each style:
    - banner-slogan, "Find yoür next thing." in capitals: Mobile/H1 (Instrument Sans Bold 32/1.2) below 768px,
-     Mobile/Display L (Instrument Sans Bold 48/1.05) to 1023px, both with the frames' -6% tracking; Display/M (Bootzy
-     56/1.05) to 1279px and Display/L (Bootzy 72/1.05) from 1280px with Bootzy's own tracking (--display-tracking, 0):
-     the frames' -6% runs our Bootzy's letters into each other (FIND reads FND), and at 0 the lines come out at the
-     frames' width (Figma draws the Ü as a separate image, so its -6% isn't Bootzy's).
+     Mobile/Display L (Instrument Sans Bold 48/1.05) to 1023px, 56/1.05 to 1279px and 72/1.05 from 1280px, all
+     Instrument Sans Bold with the frames' -6% tracking. The frames name Display/M and Display/L, but their render is
+     Instrument Sans (FIND keeps its I); our Bootzy reads "FND" at these sizes, so it isn't used here.
    - banner-lede, the line under it: Body/M (16/1.3) to 1023px, Body/L (18/1.3) from 1024px, -0.75% tracking.
    - banner-title, an event's title as entered: Mobile/H3 (Instrument Sans Bold 20/1.2) below 768px, Heading/H3
      (24/1.2) to 1279px and Heading/H2 (32/1.2) from 1280px, -0.75% tracking.
@@ -843,10 +842,6 @@ h4 {
     line-height: 1.05;
   }
   @media (width >= 64rem) {
-    font-family: var(--face-display);
-    font-weight: var(--display-weight);
-    letter-spacing: var(--display-tracking);
-    font-synthesis-weight: none;
     font-size: 3.5rem;
   }
   @media (width >= 80rem) {

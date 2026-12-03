@@ -482,14 +482,16 @@ describe("the type scale (the rules' Type board)", () => {
   });
 
   // Latte's 1203 homepage frames: the banner's slogan, its lede, an event's title and its category and facts.
-  it("sets the banner's slogan as the frames: Mobile/H1, Mobile/Display L, then Bootzy Display/M and Display/L, in capitals", () => {
+  it("sets the banner's slogan as the frames render it: Instrument Sans Bold, -6%, 32 / 48 / 56 / 72, in capitals", () => {
     const body = utility("banner-slogan");
     expect(body).toMatch(
       /font-family: var\(--face-sans\);\s*font-weight: 700;\s*letter-spacing: -0\.06em;\s*text-transform: uppercase;\s*font-size: 2rem;\s*line-height: 1\.2;\s*@media \(width >= 48rem\) \{\s*font-size: 3rem;\s*line-height: 1\.05;/,
     );
     expect(body).toMatch(
-      /@media \(width >= 64rem\) \{\s*font-family: var\(--face-display\);\s*font-weight: var\(--display-weight\);\s*letter-spacing: var\(--display-tracking\);\s*font-synthesis-weight: none;\s*font-size: 3\.5rem;\s*\}\s*@media \(width >= 80rem\) \{\s*font-size: 4\.5rem;/,
+      /@media \(width >= 64rem\) \{\s*font-size: 3\.5rem;\s*\}\s*@media \(width >= 80rem\) \{\s*font-size: 4\.5rem;/,
     );
+    // Not Bootzy at any width: the frames' render keeps FIND's I, which our Bootzy drops at these sizes.
+    expect(body).not.toContain("--face-display");
   });
 
   it.each([

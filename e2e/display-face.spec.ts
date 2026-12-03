@@ -22,7 +22,7 @@ const fontFamily = (page: Page, selector: string) =>
 /** next/font names a local face after its export, with a hash in production. */
 const BOOTZY = /^"?bootzy\b/i;
 
-test("the home h1 is Bootzy, read plainly; body, headings and eyebrows are Instrument Sans; Plex Mono only in the footer's labels and the banner's meta lines", async ({ page }) => {
+test("the home h1 is Instrument Sans Bold (the 1203 frames' render), read plainly; body, headings and eyebrows are Instrument Sans; Plex Mono only in the footer's labels and the banner's meta lines", async ({ page }) => {
   await page.goto("/");
   const h1 = page.getByRole("heading", { level: 1 });
   await expect(h1).toBeVisible();
@@ -34,13 +34,9 @@ test("the home h1 is Bootzy, read plainly; body, headings and eyebrows are Instr
   await expect(shown).toHaveText("Find yoür next thing.");
   expect(await shown.evaluate((el) => getComputedStyle(el).textTransform)).toBe("uppercase");
 
-  const display = await fontFamily(page, "main h1");
-  expect(display).toMatch(BOOTZY);
-  // Bootzy then Instrument Sans: no size-adjusted Arial between them (adjustFontFallback: false).
-  expect(display).toMatch(/^"?bootzy[^,]*"?, "Instrument Sans", /i);
-  expect(display).not.toMatch(/bootzy Fallback/i);
-  expect(await h1.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
-  expect(await h1.evaluate((el) => getComputedStyle(el).fontSynthesisWeight)).toBe("none");
+  // Latte's 1203 frames render the slogan in Instrument Sans Bold (FIND keeps its I); not Bootzy.
+  expect(await fontFamily(page, "main h1")).toMatch(/^"Instrument Sans", /);
+  expect(await h1.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("700");
 
   expect(await fontFamily(page, "body")).toMatch(/^"Instrument Sans", /);
   expect(await fontFamily(page, "main h2")).toMatch(/^"Instrument Sans", /);
