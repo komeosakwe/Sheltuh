@@ -43,7 +43,8 @@ export default function SendEmailForm() {
   const [previewState, setPreviewState] = useState<"idle" | "loading" | "error">("idle");
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("edit");
-  const [confirming, setConfirming] = useState<{ subject: string; to: string } | null>(null);
+  /** The email being confirmed: what the question names is exactly what Send sends (`body`), even if the form changed. */
+  const [confirming, setConfirming] = useState<{ subject: string; to: string; body: AdminEmailTemplateInput } | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -200,7 +201,7 @@ export default function SendEmailForm() {
       const body = input();
       const result = await adminPreviewEmailTemplate(body, getToken);
       setPreview(result);
-      setConfirming({ subject: result.subject, to: body.to });
+      setConfirming({ subject: result.subject, to: body.to, body });
       setStep("confirm");
     } catch (err) {
       handleFailure(err, "The email couldn’t be checked");
@@ -210,11 +211,11 @@ export default function SendEmailForm() {
   }
 
   async function handleSend() {
-    if (busy) return;
+    if (busy || !confirming) return;
     setExpired(false);
     setBusy(true);
     try {
-      const result = await adminSendEmailTemplate(input(), getToken);
+      const result = await adminSendEmailTemplate(confirming.body, getToken);
       setSentTo(result.to);
       setConfirming(null);
       setStep("sent");
@@ -270,7 +271,8 @@ export default function SendEmailForm() {
     );
   }
 
-  const locked = step === "confirm";
+  // Locked while the review is being checked too, so what's asked about is what was typed.
+  const locked = step === "confirm" || busy;
   const listed = Object.entries(errors);
   const labelFor = (key: string) =>
     key === "to" ? "To" : key === "templateId" ? "Email" : template?.fields.find((f) => `fields.${f.name}` === key)?.label;

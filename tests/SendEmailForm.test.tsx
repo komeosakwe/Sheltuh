@@ -119,6 +119,28 @@ describe("SendEmailForm", () => {
     expect(within(again).getByLabelText("Your name")).toHaveValue("Alex");
   });
 
+  it("locks the form while the review is checked, and sends exactly what was reviewed", async () => {
+    const form = await renderForm();
+    fill(form);
+    await screen.findByTestId("send-email-subject");
+    // A slow review: nothing can change under the question while it's checked.
+    let finish: (value: { subject: string; html: string; text: string }) => void = () => {};
+    adminPreviewEmailTemplate.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    fireEvent.click(within(form).getByRole("button", { name: "Review and send" }));
+    await waitFor(() => expect(within(form).getByLabelText("To")).toBeDisabled());
+    expect(within(form).getByLabelText("Their first name")).toBeDisabled();
+    finish({ subject: SUBJECT, html: "<p>Hi Sam</p>", text: "Hi Sam" });
+    await screen.findByText(`Send ‘${SUBJECT}’ to sam@example.com?`);
+
+    adminSendEmailTemplate.mockResolvedValue({ sent: true, to: "sam@example.com", subject: SUBJECT });
+    fireEvent.click(within(form).getByRole("button", { name: "Send" }));
+    await screen.findByText("Sent to sam@example.com.");
+    expect(adminSendEmailTemplate).toHaveBeenCalledWith(
+      { templateId: "organiser-meeting", to: "sam@example.com", fields: { firstName: "Sam", eventName: "Static Collective", teamMemberName: "Alex" } },
+      expect.any(Function),
+    );
+  });
+
   it("Cancel goes back to editing without sending", async () => {
     const form = await renderForm();
     fill(form);
