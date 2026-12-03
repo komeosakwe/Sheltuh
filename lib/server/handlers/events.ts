@@ -9,7 +9,7 @@ import {
 } from "../db";
 import { REFUND_POLICY_TIGHTENED_CODE } from "@/lib/refund-policy";
 import { sendReviewEmailsSoon } from "../email-outbox";
-import { parseEventInput, storedAdmitsOf, storedPlaceOf, type EventInput, type LocationInput } from "../event-input";
+import { parseEventInput, storedOptionsOf, type EventInput, type LocationInput } from "../event-input";
 import { created, HttpError, ok, okPrivate, readJson } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import {
@@ -259,7 +259,7 @@ export const updateEventDraft: Handler<{ eventId: string }> = async (req, { even
   const organiser = await requireApprovedOrganiser(db, caller);
   const current = await requireOwnEvent(db, organiser.organiserId, eventId);
   const body = withStoredTicketing(await readJson(req), current);
-  const input = withSeatedCapacity(parseEventInput(body, { storedPlace: storedPlaceOf(current), storedAdmits: storedAdmitsOf(current) }), current);
+  const input = withSeatedCapacity(parseEventInput(body, storedOptionsOf(current)), current);
   // Not for an event the edit can't change (private.edit_event_draft answers not_editable).
   if (current.status === "draft" || current.status === "rejected") {
     refuseStaleVenueLocation(input, current);

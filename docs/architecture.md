@@ -1274,6 +1274,75 @@ in `lib/server/event-input.ts`.
   are built from (`findEventById`, `EVENT_SELECT`). No organiser-private
   data travels with them.
 
+## Event descriptions
+
+An event's description is text an organiser (or an admin) writes for the
+public to read, so it's cleaned like an organiser's bio or a message
+(`parseDescription` in `lib/server/event-input.ts`, over `parseMessageText`
+in `lib/server/message-input.ts`), on the organiser's `POST /events` and
+`PATCH /events/{id}` and the admin's `POST /admin/events` and
+`PATCH /admin/events/{id}` (all through `parseEventInput`). Before Dec 2026 it
+was only trimmed and length-checked, so a right-to-left override (U+202E) or
+zero-width characters could reorder or hide text, to spoof a price or dodge
+moderation.
+
+- **Refused (400 `fieldErrors.description`)**, checked on the raw text before
+  any cleaning: control characters other than line breaks and tab (NUL
+  included), every invisible format character (`\p{Cf}`: zero-width spaces,
+  bidi overrides, isolates and marks, soft hyphens, BOM, ...), except the
+  zero-width (non-)joiners that emoji and several scripts need and emoji flag
+  tag sequences; and the line and paragraph separators (U+2028/U+2029):
+  "Descriptions can't contain control, invisible or text-direction
+  characters." Also refused: unpaired surrogates ("Descriptions can't contain
+  incomplete characters. Try retyping it.", before Dec 2026 a 500 from the
+  database), nothing visible ("This can't be blank."), accents or other marks
+  stacked on one character (a run of more than 30 is refused before NFC runs),
+  and more than 4000 characters.
+- **Cleaned**: NFC, CRLF and CR to LF, trailing spaces and tabs stripped from
+  each line, at most one blank line in a row, trimmed. The response and the
+  stored row carry the cleaned text.
+- **The 4000 limit** is the `events.description` check constraint's: code
+  points (`char_length`) of the cleaned text, so 4000 emoji fit (8000 UTF-16
+  units), and trailing whitespace that cleaning removes doesn't count. Raw
+  input over 16,000 UTF-16 units is refused before any cleaning runs.
+- **Links stay allowed** (line-ups, artists' pages), as they always were for
+  descriptions and are for bios. Formatting markers (`**bold**`, `*italic*`,
+  `__underline__`) are plain ASCII and pass through unchanged.
+- **Descriptions saved before these rules** are left as they are (no
+  migration). On an edit, a description sent back unchanged (equal to the
+  stored one once trimmed and with CRLF read as LF, as the editor's textarea
+  sends it) is kept as stored, even if
+  it wouldn't pass today, so the event's other fields stay editable; any
+  change to it is checked in full (`ParseEventOptions.storedDescription`,
+  `storedOptionsOf`). The database doesn't enforce the rules (only the length
+  check), so SQL writes bypass them. Accepted race: the organiser's edit has
+  no `expectedUpdatedAt`, so if an admin cleans a legacy description between
+  the organiser's read and write, the organiser's save of the old text puts
+  it back (last write wins, as for every other field there; the admin's edit
+  is safe, a stale one is a 409).
+- **Editor**: `components/dashboard/EventEditor.tsx` shows
+  `fieldErrors.description` under the description, marks it invalid and
+  focuses it on its step (`tests/EventEditorDescription.test.tsx`).
+  Tests: `tests/server/event-description.test.ts`.
+
+Read-only audit of stored descriptions the API would now refuse, for the
+owner to run in the Supabase SQL editor (it changes nothing; PostgreSQL has no
+`\p{Cf}`, so the ranges are listed: C0/C1 controls but tab, LF and CR; the
+common format characters; U+2028/U+2029):
+
+```sql
+select id, slug, status, updated_at
+from public.events
+where description ~ '[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\u2028\u2029]'
+order by updated_at desc;
+```
+
+(It doesn't catch tag characters U+E0000–U+E007F outside flag emoji, the rare
+`\p{Cf}` characters not listed (U+0890, U+0891, U+08E2 and some astral ones),
+or stacked combining marks. A row it lists can be fixed by retyping the
+description: by its organiser while the event is a draft or rejected, by an
+admin at any status.)
+
 ## Support Sheltüh
 
 An optional amount a buyer adds to a paid checkout, which goes entirely to
@@ -2512,9 +2581,11 @@ Direct messages between members who met on a Who's Going list
   blank lines, and rejects control characters, line/paragraph separators and
   every invisible format character (`\p{Cf}`: zero-width spaces, bidi
   controls and marks, soft hyphens, BOM, ...) except the zero-width joiner and
-  non-joiner, and the tag characters of emoji flag sequences. Input over
-  4000 UTF-16 units is refused before any cleaning runs, every cleaning step
-  is linear, and request bodies over 256 KB are refused (413) before parsing.
+  non-joiner, and the tag characters of emoji flag sequences; also unpaired
+  surrogates (which the database's jsonb would refuse: a 400, not a 500) and
+  runs of more than 30 combining marks (refused before NFC, whose reordering
+  of such a run is quadratic). Input over 4000 UTF-16 units is refused before
+  any cleaning runs, every cleaning step is linear, and request bodies over 256 KB are refused (413) before parsing.
   First messages can't contain links; they're looked for on a folded copy
   (NFKC, invisible characters removed, other full stops as ".") and catch the
   usual disguises (`example . com`, `example dot com`, `example[.]com`,
@@ -6126,7 +6197,7 @@ without one. The UI keeps showing the API's words, which already say when
 | `POST /organisers/apply` · `GET /organisers/me` · `PATCH /organisers/me` | signed in. GET: `private, no-store`; the record carries `eventReviewRequired` (an admin's review switch: "Publishing events"). PATCH: a rejected application is resubmitted in full (back to pending); an approved organiser edits their profile (see "Organiser profiles"); pending is a 409 |
 | `GET /organisers/{organiserId}/profile` | public (approved organisers only; anything else, or a non-uuid id, is a 404). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` ("CDN windows") |
 | `POST /organisers/me/connect/onboard` · `…/connect/refresh` | organiser |
-| `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before. Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`) |
+| `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). 400 `fieldErrors.description` for control, invisible or text-direction characters, nothing visible, stacked marks or over 4000 characters (cleaned otherwise; an unchanged stored description is kept on PATCH; see "Event descriptions"). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before. Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`) |
 | `POST /events/{id}/publish` | organiser (own events; see "Publishing events"). No body. 200 `PublishEventResponse` (`EventRecord`, `private, no-store`): `status` `published` (live now) or `pending_review` (sent to review, with `reviewReason`: `review_required`, `removed_before`, `seated`, `unknown_ticket_site`, `first_paid_event` or `daily_limit`); an event already published is a 200 too, unchanged. 403 not an approved organiser; 404 not theirs; 409 with `code`: `payouts_required`, `location_required` (`fieldErrors.location`), `event_ended`, `in_review` (already waiting), `event_changed` (its ticket link changed meanwhile: reload and retry). Emails after the response (`maxDuration` 60) |
 | `POST /events/{eventId}/ticket-types/{ticketTypeId}/release` `{quantityAvailable}` | organiser (own event; see "Releasing more tickets"). 200 `{eventId, ticketTypeId, quantityAvailable, quantitySold}` (`private, no-store`). 400 `fieldErrors.quantityAvailable` (not a whole number, not above the current total, over 100,000); 403 not an approved organiser; 404 not theirs or no such ticket type; 409 not published, ended, external or a seated tier; 429 over 30 releases an hour. The waitlist's emails are sent after the response (`maxDuration` 60) |
 | `PUT /events/{eventId}/ticket-types/{ticketTypeId}/lock` `{opensAfterPrevious}` | organiser (own event; see "Sequential ticket releases"). 200 `{eventId, ticketTypeId, opensAfterPrevious, opensAfter?}` (`private, no-store`; `opensAfter {ticketTypeId, name}` only while the tier is waiting). 400 `fieldErrors.opensAfterPrevious` (not a boolean, or the first ticket); 403 not an approved organiser; 404 not theirs or no such ticket type; 409 not published, ended, external or a seated tier; 429 over 30 changes an hour. Asking for the current value is a 200 and changes nothing |

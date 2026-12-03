@@ -8,7 +8,7 @@
 import { requireAdmin } from "../auth";
 import { PG_CHECK_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import { sendFollowerEmailsSoon, sendPublishEmailsSoon } from "../email-outbox";
-import { parseEventInput, storedAdmitsOf, storedPlaceOf, type EventInput, type ParseEventOptions } from "../event-input";
+import { parseEventInput, storedOptionsOf, type EventInput, type ParseEventOptions } from "../event-input";
 import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { socialInsertParts } from "../organiser-input";
@@ -297,7 +297,7 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
         reason: parseOptionalReason(body.reason, errors),
       };
     },
-    current ? { storedPlace: storedPlaceOf(current), storedAdmits: storedAdmitsOf(current) } : {},
+    current ? storedOptionsOf(current) : {},
   );
 
   // No event, nothing to check: the write answers not_found.

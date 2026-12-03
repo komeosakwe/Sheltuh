@@ -23,6 +23,7 @@ import {
   type AustralianTimeZone,
   type StateCode,
 } from "@/lib/time-zones";
+import { parseMessageText } from "./message-input";
 import { PLACE_ID_PATTERN } from "./places";
 import { tooManyMarks } from "./profile-input";
 import { parseTicketing, type Ticketing } from "./ticketing-input";
@@ -217,6 +218,16 @@ export function storedAdmitsOf(event: { ticketTypes: { id: string; admits?: numb
   return new Map(event.ticketTypes.flatMap((t) => (typeof t.admits === "number" ? [[t.id, t.admits] as const] : [])));
 }
 
+/** ParseEventOptions for an edit of `event`: its stored place, ticket types' `admits` and description. */
+export function storedOptionsOf(event: {
+  state?: StateCode;
+  timeZone?: AustralianTimeZone;
+  ticketTypes: { id: string; admits?: number }[];
+  description: string;
+}): ParseEventOptions {
+  return { storedPlace: storedPlaceOf(event), storedAdmits: storedAdmitsOf(event), storedDescription: event.description };
+}
+
 /** The state, as `state` is sent: one of STATE_CODES exactly. */
 function isStateCode(value: unknown): value is StateCode {
   return typeof value === "string" && (STATE_CODES as readonly string[]).includes(value);
@@ -389,6 +400,39 @@ export interface ParseEventOptions {
   storedPlace?: EventPlace;
   /** The event's ticket types' stored `admits`, on edit (requireTicketTypes: group tickets switched off still keep their own). */
   storedAdmits?: ReadonlyMap<string, number>;
+  /** The event's stored description, on edit (parseDescription: sent back unchanged, it's kept as it is). */
+  storedDescription?: string;
+}
+
+/** Mirrors the events.description check constraint (char_length, so code points). */
+export const MAX_EVENT_DESCRIPTION_LENGTH = 4000;
+
+/**
+ * The description, cleaned like any other text people write for others to
+ * read (parseMessageText): NFC, LF line breaks, no control, invisible
+ * (zero-width) or text-direction characters, no stacked marks, at most
+ * MAX_EVENT_DESCRIPTION_LENGTH code points after cleaning. Links stay
+ * allowed (line-ups, artists' pages), and so do formatting markers such as
+ * **bold**, which are plain ASCII.
+ *
+ * `stored` is the description already saved, on edit: sent back unchanged
+ * (after trimming, as it was trimmed when saved, and with its line breaks
+ * as a textarea gives them, CRLF read as LF) it's kept exactly as it is,
+ * even if it predates these rules, so an event saved before them can still
+ * have its other fields edited. Any change to it is checked in full.
+ */
+/** Whether `a` and `b` are the same text once CRLF and CR line breaks are read as LF (a textarea's value is always LF). */
+function sameLines(a: string, b: string): boolean {
+  return a === b || a.replace(/\r\n?/g, "\n") === b.replace(/\r\n?/g, "\n");
+}
+
+export function parseDescription(value: unknown, errors: Record<string, string>, stored?: string): string {
+  if (stored !== undefined && typeof value === "string" && sameLines(value.trim(), stored)) return stored;
+  return parseMessageText(value, "description", errors, {
+    allowLinks: true,
+    label: "Descriptions",
+    maxLength: MAX_EVENT_DESCRIPTION_LENGTH,
+  });
 }
 
 /**
@@ -401,7 +445,7 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
   const errors: Record<string, string> = {};
 
   const title = requireString(body.title, "title", errors, 150);
-  const description = requireString(body.description, "description", errors, 4000);
+  const description = parseDescription(body.description, errors, options.storedDescription);
   const category = requireCategory(body.category, "category", errors);
   const venueName = requireString(body.venueName, "venueName", errors, 150);
   const venueAddress = requireString(body.venueAddress, "venueAddress", errors, 250);
