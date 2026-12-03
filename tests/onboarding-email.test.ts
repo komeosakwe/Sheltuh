@@ -139,12 +139,14 @@ describe("links and plain text", () => {
 });
 
 describe("layout rules (the 1120 layout)", () => {
-  it.each(Object.entries(all))("%s: one orange call to action with a black label; orange otherwise only in the hero's eyebrow and second line", (_name, build) => {
+  it.each(Object.entries(all))("%s: one orange call to action with a black label; orange chips behind the step numbers; orange text only in the hero's eyebrow and second line", (_name, build) => {
     const { html } = build("Sam");
     expect(html.match(/<td align="center" bgcolor="#ff4800"/g)).toHaveLength(1);
     expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a href="[^"]*" style="[^"]*color:#000000/);
+    // The step chips: orange, the number black (the final Figma frames).
+    expect(html).toMatch(/bgcolor="#ff4800" style="width:48px;height:48px;border-radius:8px;background-color:#ff4800;[^"]*color:#000000">01<\/td>/);
     expect(html.match(/(?<![-\w])color:\s*#ff4800/g)).toHaveLength(2);
-    // White text only inside the black hero and the black step badges.
+    // White text only inside the black hero.
     const allowed = new Set<string>(Object.values(KIT));
     for (const m of html.matchAll(/(?:bgcolor="|color:\s*|solid\s+)(#[0-9a-f]{3,8}\b)/gi)) expect(allowed).toContain(m[1].toLowerCase());
   });

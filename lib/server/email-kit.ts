@@ -10,7 +10,7 @@ import { MONO, SANS, TICKET_EMAIL_ASSETS, ticketAssetUrl, ticketFontFace, wordma
  * detail rows with a round grey icon tile, the 56px orange call to action
  * with an arrow (48px on a phone) beside a white outlined one, "Need a
  * hand?" and the shared footer; plus the organiser pieces (black hero panel,
- * cream step cards with black number badges, stat tiles, sign-off) and the
+ * cream step cards with orange number chips, stat tiles, sign-off) and the
  * compact Ticket card the reminder uses. The full ticket with its QR stays
  * the ticket email's own orange-outline card (ticketCard in ./ticket-email).
  *
@@ -424,17 +424,27 @@ export function kitTicketCard(card: KitTicketCardInput): string {
 
 /**
  * The organiser hero: a black panel, radius 16, an orange mono eyebrow and a
- * two-line heading (white, then orange). With `photo` (an https URL, 2:1),
- * the photo sits on top; without, the panel is 40 / 24 padded.
+ * two-line heading (white, then orange). Without `photo` (A1 to A5 and the
+ * other emails), the panel is 40 / 24 padded, the heading SemiBold 24/32, 12px
+ * under the eyebrow. With `photo` (B1's final frame), the 2:1 photo sits on
+ * top, 16px in from the panel's top and sides; 24px under it the text, 8px
+ * further in (24 from the panel's sides), 32 above the panel's bottom; the
+ * heading Bold 24/1.2, 16px under the eyebrow.
+ *
+ * `photo.src` is a hosted asset's absolute URL off the site's origin
+ * (ticketAssetUrl, as the detail rows' icons), so a local http dev server
+ * shows it too; anything that isn't http(s) is left out. It fills its cell:
+ * 504 wide in the 600 column (less its 32px padding and the panel's 16; the
+ * `width` Outlook uses), the panel's width less 32 on a phone, height auto.
  */
 export function kitHero(input: { eyebrow: string; line1: string; line2: string; photo?: { src: string; alt: string } }): string {
+  const photo =
+    input.photo && /^https?:\/\//i.test(input.photo.src)
+      ? `<tr><td style="padding:16px 16px 0 16px"><img src="${escapeHtml(input.photo.src)}" width="504" alt="${escapeHtml(input.photo.alt)}" style="display:block;border:0;width:100%;max-width:100%;height:auto;border-radius:16px"></td></tr>`
+      : "";
   const text =
     kitP(escapeHtml(input.eyebrow), kitType("mono", 12, 16, 400, KIT.orange)) +
-    `<h1 style="margin:0;padding-top:12px;${kitType("sans", 24, 32, 600, KIT.white, WRAP)}">${escapeHtml(input.line1)}<br><span style="color:${KIT.orange}">${escapeHtml(input.line2)}</span></h1>`;
-  const photo =
-    input.photo && /^https:\/\//i.test(input.photo.src)
-      ? `<tr><td style="padding:16px 16px 0 16px"><img src="${escapeHtml(input.photo.src)}" width="504" alt="${escapeHtml(input.photo.alt)}" style="display:block;border:0;width:100%;max-width:504px;height:auto;border-radius:16px"></td></tr>`
-      : "";
+    `<h1 style="margin:0;padding-top:${photo ? 16 : 12}px;${photo ? kitType("sans", 24, 29, 700, KIT.white, WRAP) : kitType("sans", 24, 32, 600, KIT.white, WRAP)}">${escapeHtml(input.line1)}<br><span style="color:${KIT.orange}">${escapeHtml(input.line2)}</span></h1>`;
   return (
     `<table ${FULL} bgcolor="${KIT.black}" style="background-color:${KIT.black};border-radius:16px;border-collapse:separate">` +
     photo +
@@ -462,29 +472,39 @@ export interface KitStep {
 
 const stepNumber = (i: number) => String(i + 1).padStart(2, "0");
 
-/** Numbered steps: a mono eyebrow, an optional heading, then cream cards each with a black 48px number badge. */
+/**
+ * Numbered steps, as the final organiser frames draw them (B1, A1 to A5): a
+ * mono 12 muted eyebrow, an optional Bold 20/1.2 heading, then cream cards
+ * (radius 16, padding 24), all 16px apart. Each card: a 48px orange chip
+ * (radius 8) with its number in IBM Plex Mono Regular 14/1.3, black; 16px
+ * across, the title (Medium 16/1.3, black), 8px under it the description
+ * (Regular 14/1.3, muted) and an optional link (underlined, 14px muted, as
+ * before). The 1.3 and 1.2 line heights are rounded to whole pixels (21,
+ * 18, 24), which Outlook renders as the browsers do. The member welcome
+ * shares these cards.
+ */
 export function kitSteps(input: { eyebrow?: string; heading?: string; steps: ReadonlyArray<KitStep> }): string {
   const card = (s: KitStep, i: number) =>
     `<table ${FULL} bgcolor="${KIT.cream}" style="background-color:${KIT.cream};border-radius:16px;border-collapse:separate"><tr><td style="padding:24px"><table ${FULL}><tr>` +
-    `<td width="48" valign="top" style="width:48px"><table ${TABLE}><tr><td width="48" height="48" align="center" valign="middle" bgcolor="${KIT.black}" style="width:48px;height:48px;border-radius:8px;background-color:${KIT.black};${kitType("mono", 14, 20, 500, KIT.white)}">${stepNumber(i)}</td></tr></table></td>` +
+    `<td width="48" valign="top" style="width:48px"><table ${TABLE}><tr><td width="48" height="48" align="center" valign="middle" bgcolor="${KIT.orange}" style="width:48px;height:48px;border-radius:8px;background-color:${KIT.orange};${kitType("mono", 14, 18, 400, KIT.black)}">${stepNumber(i)}</td></tr></table></td>` +
     `<td width="16" style="width:16px;font-size:0;line-height:0">&nbsp;</td>` +
     `<td valign="top">` +
     kitStack(
       [
-        kitP(escapeHtml(s.title), kitType("sans", 16, 24, 600, KIT.black, WRAP)),
-        kitP(escapeHtml(s.description), kitType("sans", 14, 20, 400, KIT.muted, WRAP)),
+        kitP(escapeHtml(s.title), kitType("sans", 16, 21, 500, KIT.black, WRAP)),
+        kitP(escapeHtml(s.description), kitType("sans", 14, 18, 400, KIT.muted, WRAP)),
         s.link ? kitP(kitLink(s.link.href, escapeHtml(s.link.label), KIT.muted), kitType("sans", 14, 20, 600, KIT.muted)) : "",
       ],
-      4,
+      8,
     ) +
     `</td></tr></table></td></tr></table>`;
   return kitStack(
     [
       input.eyebrow ? kitP(escapeHtml(input.eyebrow), kitType("mono", 12, 16, 400, KIT.muted)) : "",
-      input.heading ? kitP(escapeHtml(input.heading), kitType("sans", 20, 28, 600, KIT.black, WRAP)) : "",
+      input.heading ? kitP(escapeHtml(input.heading), kitType("sans", 20, 24, 700, KIT.black, WRAP)) : "",
       ...input.steps.map(card),
     ],
-    12,
+    16,
   );
 }
 

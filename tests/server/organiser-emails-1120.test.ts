@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeBookingFee, describeBookingFeeShort } from "@/lib/fees";
 import { KIT } from "@/lib/server/email-kit";
@@ -8,13 +10,14 @@ import {
   buildOrganiserMeetingEmail,
   buildOrganiserNextStepsEmail,
   buildOrganiserWelcomeEmail,
+  ORGANISER_MEETING_HERO_PATH,
 } from "@/lib/server/onboarding-email";
 
 /*
  * The organiser emails as Latte's "1120 final- organiser email" page draws
  * them (A1 to A5, B1), and the member welcome on the same pieces: subjects and
- * preview text from the page's triggers table, the black hero, the black
- * step badges, the orange call to action and the shared footer.
+ * preview text from the page's triggers table, the black hero, the orange
+ * step chips, the orange call to action and the shared footer.
  */
 
 const SITE = "https://sheltuh.test";
@@ -90,16 +93,33 @@ describe("the organiser look", () => {
     ["A4", a4],
     ["A5", () => a5()],
     ["B1", b1],
-  ] as const)("%s: warm grey page, the black hero (white then orange line), black step badges, the wordmark inline, Need help?, no company line", (_name, build) => {
+  ] as const)("%s: warm grey page, the black hero (white then orange line), orange step chips, the wordmark inline, Need help?, no company line", (_name, build) => {
     const { html, inlineImages } = build();
     expect(html).toContain(`<body bgcolor="${KIT.surface}"`);
     expect(html).toContain(`bgcolor="${KIT.black}" style="background-color:${KIT.black};border-radius:16px`);
     expect(html).toMatch(/<h1 style="[^"]*color:#ffffff[^"]*">[^<]+<br><span style="color:#ff4800">[^<]+<\/span><\/h1>/);
-    // Step badges: black, white IBM Plex Mono number (handoff 4.3: were orange).
-    const badges = [...html.matchAll(/bgcolor="#000000" style="width:48px;height:48px;border-radius:8px;background-color:#000000;[^"]*color:#ffffff">(\d\d)<\/td>/g)];
-    expect(badges.length).toBeGreaterThanOrEqual(3);
-    expect(badges[0][1]).toBe("01");
-    expect(html).not.toMatch(/bgcolor="#ff4800" style="width:48px/);
+    // Step chips, as the final Figma frames draw them (handoff 4.3's black badges are gone): orange, radius 8,
+    // the number in IBM Plex Mono Regular 14/1.3, black.
+    const chips = [
+      ...html.matchAll(
+        /bgcolor="#ff4800" style="width:48px;height:48px;border-radius:8px;background-color:#ff4800;font-family:'IBM Plex Mono','Courier New',monospace;font-size:14px;line-height:18px;font-weight:400;color:#000000">(\d\d)<\/td>/g,
+      ),
+    ];
+    expect(chips.length).toBeGreaterThanOrEqual(3);
+    expect(chips[0][1]).toBe("01");
+    expect(html).not.toMatch(/bgcolor="#000000" style="width:48px/);
+    // Each card: the title Medium 16/1.3 black, 8px under it the description Regular 14/1.3 muted (#5c5c5c).
+    const sans = "font-family:'Instrument Sans',Arial,Helvetica,sans-serif";
+    const cards = html.split(`style="width:48px;height:48px;`).slice(1);
+    expect(cards.length).toBe(chips.length);
+    for (const card of cards) {
+      expect(card).toContain(
+        `<td style="padding:0 0 8px 0"><p style="margin:0;${sans};font-size:16px;line-height:21px;font-weight:500;color:${KIT.black};`,
+      );
+      expect(card).toMatch(
+        new RegExp(`</p></td></tr><tr><td style="padding:0 0 (0|8)px 0"><p style="margin:0;${sans};font-size:14px;line-height:18px;font-weight:400;color:${KIT.muted};`),
+      );
+    }
     expect(html.split(WORDMARK)).toHaveLength(3);
     expect((inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
     expect(visible(html)).toContain("Need help? support@sheltuh.com.au");
@@ -180,6 +200,21 @@ describe("A3 before your first event", () => {
     expect(describeBookingFee()).toBe("6% of ticket face value + A$0.50 per paid ticket");
     expect(text).toContain(`   Set up payouts: ${SITE}/dashboard/payouts`);
   });
+
+  it("keeps the hero without a photo (only B1's has one), 40 / 24 padded, its heading SemiBold 24/32", () => {
+    const { html } = a3();
+    expect(html).not.toContain(ORGANISER_MEETING_HERO_PATH);
+    // The two wordmarks are its only images.
+    expect(html.match(/<img /g)).toHaveLength(2);
+    expect(html).toMatch(/<tr><td style="padding:40px 24px"><p style="[^"]*font-size:12px;[^"]*color:#ff4800">Before your first event<\/p><h1 style="margin:0;padding-top:12px;[^"]*font-size:24px;line-height:32px;font-weight:600;color:#ffffff/);
+  });
+
+  it("the step cards' links stay underlined, 14px muted, under the description", () => {
+    const { html } = a3();
+    expect(html).toContain(
+      `font-size:14px;line-height:20px;font-weight:600;color:${KIT.muted}"><a href="${SITE}/terms" style="color:${KIT.muted};text-decoration:underline;text-underline-offset:2px">Terms</a></p>`,
+    );
+  });
 });
 
 describe("A4 beyond tickets (built, not sent yet)", () => {
@@ -246,6 +281,47 @@ describe("B1 after a meeting (a template for the team; not sent automatically)",
     expect(describeBookingFeeShort()).toBe("6% + A$0.50");
     expect(html).toContain(`href="${SITE}/organisers/apply"`);
     expect(text).toContain(`Apply as an organiser: ${SITE}/organisers/apply`);
+  });
+
+  it("step 01 sends people to /organisers to select Apply (the final frame's copy), in the HTML and the text", () => {
+    const { html, text } = b1();
+    const line = "Go to sheltuh.test/organisers and select Apply. Sign in with Google, Apple or your email.";
+    expect(visible(html)).toContain(`01 On a computer ${line}`);
+    expect(text).toContain(`01 On a computer\n   ${line}`);
+    expect(`${html}${text}`).not.toContain("sheltuh.test/organisers/apply.");
+  });
+
+  it("the hero: the 2:1 photo on top (absolute https URL, 504 wide, decorative), then the eyebrow and the Bold 24/1.2 heading", () => {
+    const { html, inlineImages } = b1();
+    expect(html).toContain(
+      `<tr><td style="padding:16px 16px 0 16px"><img src="${SITE}${ORGANISER_MEETING_HERO_PATH}" width="504" alt="" style="display:block;border:0;width:100%;max-width:100%;height:auto;border-radius:16px"></td></tr>` +
+        `<tr><td style="padding:24px 24px 32px 24px"><p style="margin:0;font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:#ff4800">Great to meet you</p>` +
+        `<h1 style="margin:0;padding-top:16px;font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:24px;line-height:29px;font-weight:700;color:#ffffff;`,
+    );
+    expect(ORGANISER_MEETING_HERO_PATH).toBe("/email/organiser/meeting-hero.jpg");
+    // Hosted, not attached: the attachments are still only the wordmark.
+    expect((inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
+    // A local http dev server's preview shows it too, off its own origin, as the other hosted images.
+    const dev = buildOrganiserMeetingEmail({ to: "sam@example.com", firstName: "Sam", eventName: "X", teamMemberName: "Kome", siteUrl: "http://localhost:3000" });
+    expect(dev.html).toContain(`<img src="http://localhost:3000${ORGANISER_MEETING_HERO_PATH}" width="504" alt=""`);
+  });
+
+  it("the photo ships in public/ as a 504 x 252 JPEG", () => {
+    const file = readFileSync(path.join(process.cwd(), "public", ORGANISER_MEETING_HERO_PATH));
+    expect([file[0], file[1]]).toEqual([0xff, 0xd8]);
+    // The baseline frame (SOF0) holds height then width.
+    const sof = file.indexOf(Buffer.from([0xff, 0xc0]));
+    expect(sof).toBeGreaterThan(0);
+    expect([file.readUInt16BE(sof + 5), file.readUInt16BE(sof + 7)]).toEqual([252, 504]);
+  });
+
+  it("the step lists: a mono 12 muted eyebrow, the Bold 20/1.2 heading, then the cards, 16px apart", () => {
+    const { html } = b1();
+    expect(html).toContain(
+      `<tr><td style="padding:0 0 16px 0"><p style="margin:0;font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:${KIT.muted}">What you get</p></td></tr>` +
+        `<tr><td style="padding:0 0 16px 0"><p style="margin:0;font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:20px;line-height:24px;font-weight:700;color:${KIT.black};overflow-wrap:break-word;word-wrap:break-word">Everything we talked about.</p></td></tr>` +
+        `<tr><td style="padding:0 0 16px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${KIT.cream}"`,
+    );
   });
 });
 

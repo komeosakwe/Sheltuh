@@ -72,6 +72,15 @@ describe("next.config headers", () => {
     ]);
   });
 
+  it("lets any origin read the emails' self-hosted fonts (@font-face is CORS; the admin preview's sandboxed iframe is an opaque origin)", async () => {
+    expect(await headersFor("/fonts/:path*")).toEqual({ "access-control-allow-origin": "*" });
+    // Only the font files send a CORS header.
+    const rules = (await nextConfig.headers?.()) ?? [];
+    expect(rules.filter((r) => r.headers.some((h) => h.key.toLowerCase().startsWith("access-control-"))).map((r) => r.source)).toEqual([
+      "/fonts/:path*",
+    ]);
+  });
+
   it("adds headers to no other path (deliberately: each rule above has a reason)", async () => {
     const rules = await nextConfig.headers?.();
     expect(rules?.map((r) => r.source)).toEqual([
@@ -88,6 +97,7 @@ describe("next.config headers", () => {
       "/auth/:path*",
       "/search",
       "/vendor/zxing-wasm/:path*",
+      "/fonts/:path*",
     ]);
   });
 });

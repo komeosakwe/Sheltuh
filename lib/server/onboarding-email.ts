@@ -23,13 +23,13 @@ import {
   kitStepsText,
 } from "./email-kit";
 import { escapeHtml } from "./email-layout";
-import { ticketWordmarkImage } from "./email-ticket-layout";
+import { ticketAssetUrl, ticketWordmarkImage } from "./email-ticket-layout";
 
 /**
  * The welcome and onboarding emails, on the shared layout
  * (lib/server/email-kit.ts) as Latte's 1120 organiser frames draw them: the
  * black hero, the greeting and body, the orange call to action, numbered
- * steps on cream cards with black badges, the sign-off, "Need help?" and the
+ * steps on cream cards with orange chips, the sign-off, "Need help?" and the
  * footer. They are sent once and carry no marketing, so there's no
  * unsubscribe link; each says why the reader got it.
  *
@@ -47,6 +47,8 @@ export type OrganiserWelcomeStatus = "approved" | "pending";
 
 const DASHBOARD_BUTTON = "Open organiser dashboard";
 const SIGN_OFF: [string, string] = ["Here’s to bringing people together,", "The Sheltüh team"];
+/** B1's hero photo (504 x 252, its corners composited on black), hosted on the site's origin like the ticket email's assets. */
+export const ORGANISER_MEETING_HERO_PATH = "/email/organiser/meeting-hero.jpg";
 /** Latte's placeholder "[2 business days]", filled with its suggested value (logged for the owner). */
 export const ORGANISER_REVIEW_TIME = "2 business days";
 
@@ -71,7 +73,8 @@ interface Layout {
   tone: EmailTone;
   title: string;
   preheader: string;
-  hero: { eyebrow: string; line1: string; line2: string };
+  /** `photo`: B1's (the other organiser emails have none). */
+  hero: { eyebrow: string; line1: string; line2: string; photo?: { src: string; alt: string } };
   greeting: string;
   paragraphs: string[];
   /** A5's stat tiles, under the body. */
@@ -434,7 +437,13 @@ export function buildOrganiserMeetingEmail(input: {
     tone: "organiser",
     title: `Great to meet you, ${first}`,
     preheader: "How to sign up on any device, and what you get with Sheltüh.",
-    hero: { eyebrow: "Great to meet you", line1: `Let’s bring ${eventName} to Sheltüh.`, line2: "Here’s how to get started." },
+    hero: {
+      eyebrow: "Great to meet you",
+      line1: `Let’s bring ${eventName} to Sheltüh.`,
+      line2: "Here’s how to get started.",
+      // Decorative: the heading carries the meaning.
+      photo: { src: ticketAssetUrl(siteUrl, ORGANISER_MEETING_HERO_PATH), alt: "" },
+    },
     greeting: greeting(first),
     paragraphs: [
       `Great chatting with you and learning more about what you’re building with ${eventName}.`,
@@ -466,7 +475,7 @@ export function buildOrganiserMeetingEmail(input: {
         eyebrow: "How to sign up",
         heading: "Set up on any device in about five minutes.",
         steps: [
-          { title: "On a computer", description: `Go to ${host}/organisers/apply. Sign in with Google, Apple or your email.` },
+          { title: "On a computer", description: `Go to ${host}/organisers and select Apply. Sign in with Google, Apple or your email.` },
           {
             title: "On your phone",
             description: `Open ${host} in your browser, tap the menu, then For organisers → Apply. Same steps, same account.`,

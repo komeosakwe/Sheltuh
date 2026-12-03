@@ -4,6 +4,11 @@
 > Instrument Sans and IBM Plex Mono (lib/server/email-kit.ts, self-hosted like
 > the ticket email). Nunito is now only in the admin review emails
 > (`lib/server/email-layout.ts`).
+>
+> `/fonts/*` is served with `Access-Control-Allow-Origin: *` (`next.config.ts`
+> headers). `@font-face` fetches are CORS requests, so without it a webmail page
+> on another origin, or the admin's email preview (a sandboxed `srcdoc` iframe,
+> an opaque origin), can't load the fonts and shows Arial instead.
 
 The welcome emails (and the shared layout, `lib/server/email-layout.ts`) set
 type in `'Nunito Sans','Nunito','Avenir Next','Segoe UI',Arial,sans-serif`.
