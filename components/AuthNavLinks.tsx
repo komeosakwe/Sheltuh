@@ -16,11 +16,12 @@ export const navLinkClass =
   "umlaut relative px-2 py-2 text-[0.8125rem] leading-4 font-semibold uppercase tracking-[0.01em] text-foreground";
 
 /**
- * A nav item in the site header (the "Navigation" board): Label/Nav 18/24 in
- * sentence case, 40px tall, the 20×6 orange dots above it on hover and on the current page,
- * which is also underlined 13.5px under the label (globals.css `umlaut-nav`).
+ * A nav item in the site header (the "Header · 64" row of Latte's 1203 homepage frames): Instrument Sans
+ * Medium 16 in sentence case (`label-header`), 40px tall, the two 4px orange squares at its top on hover and
+ * on the current page (globals.css `umlaut-nav`; no underline). Sign in and Admin centre their label in the
+ * 40px; the places (components/Nav.tsx) sit theirs 4px under the dots, as the frames draw them.
  */
-export const headerNavClass = "umlaut umlaut-nav flex min-h-10 items-center py-2 label-nav text-foreground";
+export const headerNavClass = "umlaut umlaut-nav flex min-h-10 items-center label-header text-foreground";
 
 /** The header's outlined nav button ("For organisers"): globals.css `nav-button`. */
 const headerButtonClass = "umlaut nav-button";
@@ -60,12 +61,12 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
     return (
       <>
         {auth.configured && auth.status === "loading" ? (
-          <span className="label-nav text-muted">…</span>
+          <span className="label-header text-muted">…</span>
         ) : (
           <Link
             href="/login"
             aria-current={current("/login")}
-            className={headerNavClass}
+            className={`${headerNavClass} py-2`}
             title={auth.configured ? undefined : NOT_CONFIGURED}
           >
             Sign in
@@ -80,7 +81,7 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
     <>
       {organisers}
       {auth.isAdmin && (
-        <Link href="/admin" aria-current={current("/admin")} className={headerNavClass}>
+        <Link href="/admin" aria-current={current("/admin")} className={`${headerNavClass} py-2`}>
           Admin
           <CountBadge count={adminWaiting} srText={`, ${adminWaiting} waiting`} dataAttribute="data-admin-badge" />
         </Link>

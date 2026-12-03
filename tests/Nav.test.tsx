@@ -44,11 +44,19 @@ function linkHrefs(container: HTMLElement) {
     .map((link) => [link.getAttribute("aria-label") ?? link.textContent, link.getAttribute("href")]);
 }
 
-/** The phone and tablet bar (logo, search icon, Menu). */
-function compactBar(container: HTMLElement) {
-  const bar = container.querySelector<HTMLElement>("[data-compact-header]");
-  if (!bar) throw new Error("compact bar not rendered");
+/** The header's one row (logo, the Primary nav with the places, search and account area, then Menu below lg). */
+function headerRow(container: HTMLElement) {
+  const bar = container.querySelector<HTMLElement>("[data-header-row]");
+  if (!bar) throw new Error("header row not rendered");
   return bar;
+}
+
+/** A container's links, leaving out the header search's own (its closed location panel's Privacy link). */
+function rowLinkHrefs(container: HTMLElement) {
+  return within(container)
+    .getAllByRole("link", { hidden: true })
+    .filter((link) => !link.closest("[role='search']"))
+    .map((link) => [link.getAttribute("aria-label") ?? link.textContent, link.getAttribute("href")]);
 }
 
 const PLACES = [
@@ -58,13 +66,17 @@ const PLACES = [
 ];
 
 describe("Nav — phone menu", () => {
-  it("is a popover invoked by the Menu button, next to a Search link (off the home)", () => {
-    pathname = "/events";
-    const { menu, container } = renderNav(fakeAuthValue({ status: "signed-out", configured: true }));
-    expect(menu).toHaveAttribute("popover", "auto");
-    const button = screen.getByRole("button", { name: "Menu" });
-    expect(button).toHaveAttribute("popovertarget", "site-menu");
-    expect(within(compactBar(container)).getByRole("link", { name: "Search" })).toHaveAttribute("href", "/search");
+  it("is a popover invoked by the Menu button, next to the search button (the home included)", () => {
+    for (const path of ["/", "/events"]) {
+      pathname = path;
+      const { menu, container } = renderNav(fakeAuthValue({ status: "signed-out", configured: true }));
+      expect(menu).toHaveAttribute("popover", "auto");
+      const button = screen.getByRole("button", { name: "Menu" });
+      expect(button).toHaveAttribute("popovertarget", "site-menu");
+      const search = within(headerRow(container)).getByRole("button", { name: "Search events" });
+      expect(search.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      cleanup();
+    }
   });
 
   it("offers the three places, then Sign in (orange) and For organisers (outlined) as 56px buttons, when signed out", () => {
@@ -290,15 +302,19 @@ describe("Nav — desktop row", () => {
     renderNav(fakeAuthValue({ status: "signed-out" }));
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     expect(desktopNav.closest("#site-menu")).toBeNull();
-    expect(linkHrefs(desktopNav)).toEqual([...PLACES, ["Sign in", "/login"], ["For organisers", "/organisers/apply"]]);
-    expect(within(desktopNav).getByRole("link", { name: "Sign in" })).toHaveClass("umlaut", "label-nav");
+    expect(rowLinkHrefs(desktopNav)).toEqual([...PLACES, ["Sign in", "/login"], ["For organisers", "/organisers/apply"]]);
+    // The 1203 frames: Label 16 Medium with the 12 × 4 dots (umlaut-nav), as the places.
+    expect(within(desktopNav).getByRole("link", { name: "Sign in" })).toHaveClass("umlaut", "umlaut-nav", "label-header");
     expect(within(desktopNav).getByRole("link", { name: "For organisers" })).toHaveClass("umlaut", "nav-button");
   });
 
-  it("sets the three places as nav items: Label/Nav with the umlaut, Discover current on the home", () => {
+  it("sets the three places as nav items: Label 16 Medium with the umlaut, Discover current on the home", () => {
     renderNav(fakeAuthValue({ status: "signed-out" }));
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
-    for (const [name] of PLACES) expect(within(desktopNav).getByRole("link", { name })).toHaveClass("umlaut", "label-nav", "min-h-10");
+    for (const [name] of PLACES) {
+      expect(within(desktopNav).getByRole("link", { name })).toHaveClass("umlaut", "umlaut-nav", "label-header", "min-h-10");
+      expect(within(desktopNav).getByRole("link", { name })).not.toHaveClass("label-nav");
+    }
     expect(within(desktopNav).getByRole("link", { name: "Discover" })).toHaveAttribute("aria-current", "page");
   });
 
@@ -340,51 +356,59 @@ describe("Nav — what left the header", () => {
     pathname = "/events";
     for (const auth of [fakeAuthValue({ status: "signed-out" }), fakeAuthValue(), fakeAuthValue({ configured: false, status: "signed-out" })]) {
       const { container } = renderNav(auth);
-      const controls = Array.from(compactBar(container).querySelectorAll("a[href], button")).map(
-        (el) => el.getAttribute("aria-label") ?? el.textContent,
-      );
-      expect(controls).toEqual(["Sheltüh home", "Search", "Menu"]);
-      const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
-      expect(within(desktopNav).queryByRole("link", { name: "Saved" })).toBeNull();
+      expect(within(headerRow(container)).queryByRole("link", { name: /^Saved/ })).toBeNull();
       expect(screen.queryByRole("link", { name: /Create profile/, hidden: true })).toBeNull();
       cleanup();
     }
   });
+});
 
-  it("has no search field anywhere in the header, and no search icon on the desktop row", () => {
-    for (const path of ["/events", "/map", "/events/neon-static"]) {
+// The 1203 frames' "Header search": in the header on every page but those with a search of their own.
+describe("Nav — the header search", () => {
+  it("is the compact search (SearchBar inHeader) inside the Primary nav, between the places and the account area, on the home too", () => {
+    for (const path of ["/", "/events", "/events/neon-static", "/community"]) {
       pathname = path;
-      const { container } = renderNav(fakeAuthValue());
-      expect(screen.queryByRole("search")).toBeNull();
-      // Only the phone bar's icon link.
-      const icons = screen.getAllByRole("link", { name: "Search" });
-      expect(icons).toHaveLength(1);
-      expect(compactBar(container).contains(icons[0])).toBe(true);
+      const { container } = renderNav(fakeAuthValue({ status: "signed-out" }));
+      const search = screen.getByRole("search", { name: "Search events" });
+      expect(search).toHaveAttribute("data-header-search");
+      expect(search).toHaveAttribute("action", "/search");
+      const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
+      expect(desktopNav.contains(search)).toBe(true);
+      const places = desktopNav.querySelector("[data-header-places]") as HTMLElement;
+      const account = desktopNav.querySelector("[data-header-account]") as HTMLElement;
+      expect(places.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(search.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // At most 560px from 1280px, centred in the room left; at the right edge below it.
+      expect(search).toHaveClass("xl:max-w-140");
+      expect(search.parentElement).toHaveClass("flex-1", "justify-end", "xl:justify-center");
+      // One search per page: the bar and its button share a form.
+      expect(within(headerRow(container)).getAllByRole("search")).toHaveLength(1);
       cleanup();
     }
   });
 
-  // Refinement (22 Oct 2026): the home's hero has the page's one search, so the phone bar leaves its icon out there.
-  it("has no search icon on the home; on /search it's marked as the current page", () => {
-    const { container } = renderNav(fakeAuthValue());
-    expect(screen.queryByRole("link", { name: "Search" })).toBeNull();
-    expect(container.querySelector("a[href='/search']")).toBeNull();
-    cleanup();
-    pathname = "/search";
-    renderNav(fakeAuthValue());
-    expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("aria-current", "page");
+  it("leaves the header on /search and Nearby, which have their own", () => {
+    for (const path of ["/search", "/map", "/map/list"]) {
+      pathname = path;
+      renderNav(fakeAuthValue({ status: "signed-out" }));
+      expect(screen.queryByRole("search")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Search events" })).toBeNull();
+      expect(document.querySelector("header a[href='/search']")).toBeNull();
+      cleanup();
+    }
   });
 });
 
 describe("Nav — header", () => {
-  it("is black at every width in both themes (an ink section, as the footer), 64px / 100px as the boards, with its Dark-only 1px rule drawn inside it", () => {
+  it("is black at every width in both themes (an ink section, as the footer), one 64px row, with its Dark-only 1px rule drawn inside it (not on the home)", () => {
+    pathname = "/events";
     const { container, menu } = renderNav(fakeAuthValue({ status: "signed-out" }));
     const header = container.querySelector("header");
     // The owner's call (22 Nov 2026, replacing Q1's theme-following desktop row): the whole header is ink, like the
     // footer, so the desktop row and the phone bar are black in Light and Dark; the drawer is ink in its own right.
     expect(header).toHaveAttribute("data-surface", "ink");
     expect(header?.className).not.toMatch(/\bbg-(?:header|background|card)\b/);
-    expect(compactBar(container).closest("[data-surface]")).toBe(header);
+    expect(headerRow(container).closest("[data-surface]")).toBe(header);
     expect(menu).toHaveAttribute("data-surface", "ink");
     const [primary] = screen.getAllByRole("navigation", { name: "Primary" });
     expect(primary.closest("[data-surface]")).toBe(header);
@@ -393,75 +417,45 @@ describe("Nav — header", () => {
     expect(header).toHaveClass("after:absolute", "after:bottom-0", "after:h-px", "after:hidden", "after:bg-surface-border", "dark:after:block");
     expect(header?.className).not.toMatch(/\blg:(?:dark:)?after:/);
     expect(header?.className).not.toMatch(/(?:^|\s)(?:dark:)?border-b\b/);
-    expect(compactBar(container)).toHaveClass("h-16");
+    // The 1203 frames: 64px tall at every width, 64px in from 1280px, 32px at 768–1279px, 16px on phones.
+    const row = headerRow(container);
+    expect(row).toHaveClass("h-16", "pl-4", "md:pl-8", "lg:px-8", "xl:px-16");
+    expect(row.className).not.toMatch(/h-25|h-23/);
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
-    expect(desktopNav.parentElement).toHaveClass("h-25", "gap-8", "xl:pl-16", "xl:pr-16.5");
-    expect(desktopNav).toHaveClass("gap-8");
-    expect(desktopNav.parentElement?.querySelector("svg")).toHaveClass("h-5", "-translate-y-0.5");
+    expect(desktopNav.parentElement).toBe(row);
+    // The wordmark: 22px tall and white from 1024px.
+    expect(row.querySelector("svg")).toHaveClass("lg:h-5.5", "lg:text-foreground");
+    expect(document.querySelectorAll("header [data-header-row]")).toHaveLength(1);
+    cleanup();
+    // On the home, header, gaps and page are one black area in Dark: no rule.
+    pathname = "/";
+    expect(renderNav(fakeAuthValue({ status: "signed-out" })).container.querySelector("header")).not.toHaveClass("dark:after:block");
   });
 
-  // Round 2 §1.2: from 1280px the row tightens by 8px (100 to 92) once the page has scrolled; --header-h stays 100px.
-  it("marks the header scrolled once its top-of-document sentinel leaves the viewport; only the XL row shrinks, eased for motion-safe only", () => {
-    let report: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
-    const observe = vi.fn();
-    const disconnect = vi.fn();
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
-          report = callback;
-        }
-        observe = observe;
-        disconnect = disconnect;
-        unobserve() {}
-        takeRecords() {
-          return [];
-        }
-      },
-    );
-    try {
-      const { container, unmount } = renderNav(fakeAuthValue({ status: "signed-out" }));
-      const header = container.querySelector("header") as HTMLElement;
-      const sentinel = container.querySelector("[data-header-sentinel]") as HTMLElement;
-      // Outside the sticky header (so it scrolls away), absolutely placed (so it takes no room), hidden from assistive tech.
-      expect(header.contains(sentinel)).toBe(false);
-      expect(sentinel).toHaveAttribute("aria-hidden", "true");
-      expect(sentinel).toHaveClass("absolute", "top-0", "pointer-events-none");
-      expect(observe).toHaveBeenCalledWith(sentinel);
-      expect(header).toHaveClass("group/header");
-      expect(header).not.toHaveAttribute("data-scrolled");
-      const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
-      const row = desktopNav.parentElement as HTMLElement;
-      expect(row).toHaveClass("h-25", "xl:group-data-scrolled/header:h-23", "motion-safe:transition-[height]", "motion-safe:duration-200");
-      expect(row.className).not.toMatch(/(?:^|\s)(?:lg:)?group-data-scrolled/);
-      // The header's place in the flow stays 100px (the row's lost 8px become a bottom margin), easing together,
-      // so nothing below it moves and scroll anchoring never shifts the page.
-      expect(header).toHaveClass("xl:data-scrolled:mb-2", "motion-safe:transition-[margin]", "motion-safe:duration-200", "motion-safe:ease-out");
-      act(() => report?.([{ isIntersecting: false }]));
-      expect(header).toHaveAttribute("data-scrolled", "");
-      act(() => report?.([{ isIntersecting: true }]));
-      expect(header).not.toHaveAttribute("data-scrolled");
-      // The compact bar never changes.
-      expect(compactBar(container).className).not.toMatch(/scrolled/);
-      unmount();
-      expect(disconnect).toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  // The 1203 frames draw one 64px header: it no longer tightens once the page has scrolled.
+  it("has no scrolled state: no sentinel, no data-scrolled, and --header-h's 64px at every width", () => {
+    const { container } = renderNav(fakeAuthValue({ status: "signed-out" }));
+    expect(container.querySelector("[data-header-sentinel]")).toBeNull();
+    expect(container.querySelector("header")).not.toHaveAttribute("data-scrolled");
+    expect(container.innerHTML).not.toMatch(/group-data-scrolled|data-scrolled:/);
   });
 
   it("gives the phone bar's controls 40 × 48px targets and the orange wordmark, 19px tall (the Header / Mobile board)", () => {
     pathname = "/events";
     const { container } = renderNav(fakeAuthValue({ status: "signed-out" }));
-    const bar = compactBar(container);
+    const bar = headerRow(container);
     const logo = within(bar).getByRole("link", { name: "Sheltüh home" });
     expect(logo).toHaveClass("h-12");
-    expect(logo.querySelector("svg")).toHaveClass("h-4.75", "-translate-y-0.5", "text-signal");
-    const controls = bar.querySelectorAll("button, a[href]:not([aria-label='Sheltüh home'])");
-    expect(controls).toHaveLength(2);
-    for (const control of controls) expect(control).toHaveClass("h-12", "w-10");
-    // The icons centred 68px and 28px in from the right, as drawn: the pair hangs 8px into the 16px margin.
-    expect(controls[0]?.parentElement).toHaveClass("-mr-2");
+    expect(logo.querySelector("svg")).toHaveClass("h-4.75", "text-signal");
+    // Below 1024px the row shows the logo, the search icon and Menu (the places and account area are lg:flex).
+    const search = within(bar).getByRole("button", { name: "Search events" });
+    const menu = screen.getByRole("button", { name: "Menu" });
+    for (const control of [search, menu]) expect(control).toHaveClass("h-12", "w-10");
+    expect(search).toHaveClass("xl:hidden");
+    expect(menu).toHaveClass("lg:hidden");
+    for (const hidden of [bar.querySelector("[data-header-places]"), bar.querySelector("[data-header-account]")]) expect(hidden).toHaveClass("hidden", "lg:flex");
+    // The pair hangs 8px into the 16px margin, as drawn.
+    expect(bar).toHaveClass("pr-2");
   });
 
   it("stays put (not sticky) on phones in a conversation, so the keyboard leaves room for the messages", () => {

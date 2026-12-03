@@ -63,9 +63,8 @@ function MenuCount({ count, srText }: { count: number | null; srText: string }) 
  * Up / Down, Home and End move between its rows too, Escape closes it and puts focus back on
  * the avatar, and tabbing out of it closes it. An outside click closes it (light dismiss).
  *
- * The panel (280px, radius 16, as drawn) sits 8px under the 100px header, its right edge on the
- * avatar's (the row's right padding: 32px, 66px from 1280px), and follows the row to 92px once the page
- * has scrolled at XL: all CSS, so it's right before hydration too. It sits in the black header's DOM
+ * The panel (280px, radius 16, as drawn) sits 8px under the 64px header, its right edge on the
+ * avatar's (the row's right padding: 32px, 64px from 1280px): all CSS, so it's right before hydration too. It sits in the black header's DOM
  * (an ink section), so `data-surface="page"` puts it back on the page's theme: white with a 1px
  * hairline in Light (no shadow, as drawn), #1c1b17 with a 1px white stroke in Dark.
  */
@@ -223,7 +222,7 @@ export default function AccountMenu({ account, initial }: { account: NavAccount;
         data-surface="page"
         data-account-menu=""
         onKeyDown={handlePanelKeyDown}
-        className="popover-fade top-27 right-8 bottom-auto left-auto m-0 max-h-[calc(100dvh-7rem)] w-70 overflow-y-auto rounded-card border border-surface-border bg-menu p-2 text-foreground dark:border-foreground xl:right-16.5 xl:group-data-scrolled/header:top-25"
+        className="popover-fade top-18 right-8 bottom-auto left-auto m-0 max-h-[calc(100dvh-5rem)] w-70 overflow-y-auto rounded-card border border-surface-border bg-menu p-2 text-foreground dark:border-foreground xl:right-16"
       >
         <nav aria-label="Account">
           {/* Who's signed in: not a link (Profile is the first row). */}

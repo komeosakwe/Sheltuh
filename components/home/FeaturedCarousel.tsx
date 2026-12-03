@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import EventArt from "@/components/EventArt";
 import { useClipViewer } from "@/components/events/ClipViewer";
 import { ButtonLink } from "@/components/ui/Button";
@@ -11,26 +11,32 @@ import { FEATURED_MAX } from "@/lib/home-sections";
 import { BANNER_COVER_PHOTO_SIZES, BANNER_PHOTO_SIZES } from "@/lib/responsive-image";
 import { useVisibleInterval } from "@/lib/use-visible-interval";
 import type { SheltuhEvent } from "@/lib/types";
+import BannerSlogan from "./BannerSlogan";
+import { HOME_ORGANISERS_SLIDE } from "./home-content";
 import { ArrowRightIcon, PauseIcon, PlayIcon } from "./icons";
 
 /** How long each slide shows before the next, while it plays (WCAG 2.2.2: over 5s, so it has a Pause). */
 export const CAROUSEL_INTERVAL_MS = 6000;
-/** At most this many slides (lib/home-sections.ts picks no more for it). */
-export const CAROUSEL_MAX = FEATURED_MAX;
+/**
+ * At most this many event slides (the 1203 dev notes: slides 1–3 are featured events, then For organisers). Fewer than
+ * lib/home-sections.ts picks (FEATURED_MAX), which also feeds the swipe feed: that keeps its five.
+ */
+export const CAROUSEL_MAX = Math.min(3, FEATURED_MAX);
 /** A scroll that has had no event for this long has ended (engines without `scrollend`). */
 const SCROLL_REST_MS = 150;
 /** The carousel's own scroll has arrived within this much of its target (FeaturedCarousel ownScrollRef)… */
 const OWN_SCROLL_SLACK_PX = 8;
 /** …or once it has been going this long, so a glide that stops short can't keep a swipe from counting. */
 const OWN_SCROLL_MAX_MS = 1000;
+/** The For organisers slide's key (event ids are UUIDs or sample slugs, never this). */
+const ORGANISERS_KEY = "for-organisers";
 
 /**
- * Pause/Play over the photo: white with a black edge in both themes, 48px below 768px and 40px from it.
- * The cream hover (and its focus twin) is Light's; in Dark --hover is near-black, which would hide the
- * black icon, so the button stays white there and the white focus ring carries the state.
+ * The banner's padding (the 1203 frames): 48 top and bottom, 64 at the sides from 1280px; 40 / 32 at 1024px; 32 at
+ * 768px; 24 top, 56 bottom (room for the dots) and 16 at the sides below 768px. The slogan over the slides
+ * (components/home/HomeBanner.tsx) takes the same top and sides.
  */
-const ROTATION =
-  "flex size-12 shrink-0 items-center justify-center rounded-control border-control border-ink bg-paper text-ink hover:bg-hover focus-visible:bg-hover dark:hover:bg-paper dark:focus-visible:bg-paper md:size-10 motion-safe:transition-colors motion-safe:duration-200";
+export const BANNER_PADDING = "px-4 pt-6 pb-14 md:p-8 lg:px-8 lg:py-10 xl:px-16 xl:py-12";
 
 /**
  * Where the photo's subject sits when the event has no `imageFocus` (Round 2 §1.1): the middle on
@@ -38,27 +44,33 @@ const ROTATION =
  */
 const FOCUS_DEFAULTS = "object-[50%_50%] sm:object-[50%_40%] lg:object-[50%_35%]";
 
-/** The whole photo (bannerFit "whole"): at the top of a phone's tall 4:5 slide, clear of the words below it; centred from 640px. */
+/** The whole photo (bannerFit "whole"): at the top of a phone's tall slide, clear of the words below it; centred from 640px. */
 export const WHOLE_PHOTO_POSITION = "max-sm:object-top";
 
+/** The ticket action and Get started: Buy tickets M (48, 16 Medium, an 18px arrow) below 1440px, L (56, 18, 20) from it. */
+const CTA = "shrink-0 font-medium min-[90rem]:min-h-14 min-[90rem]:text-lg";
+const CTA_ARROW = "size-4.5 shrink-0 min-[90rem]:size-5";
+
+type Slide =
+  | { kind: "event"; key: string; name: string; event: SheltuhEvent }
+  | { kind: "organisers"; key: string; name: string };
+
 /**
- * The home's featured banner (the proposal's full-width banner, redesign PR 3; Round 2 §1.1): one
- * event at a time, its photo full bleed (4:5 below 640px, 2:1 to 1023px, 5:2 from 1024px; or, when the
- * event's banner fit is "whole", the whole photo centred on its blurred backdrop), with no
- * box: a soft shade from 35% of the way down, and a black scrim around the words (banner-scrim: clear
- * at its top, 60% ink 6rem down, where the words start, 80% at the bottom), so every line of them is
- * on at least 60% ink whatever the photo, the title's length or the text size, and the photo above
- * them stays light (Round 2: §1.1's one gradient, clear to 35%, failed WCAG 1.4.3 on bright photos;
- * the owner's "60% opacity" note). The words: the category (no "Featured"
- * until promoted listings exist, owner decision), the title in title-banner (Bootzy, as entered),
- * "date · venue" and the event's own ticket action (Buy tickets, Free tickets, Choose seats or Join
- * waitlist, as its card would say; none when there's nothing to buy yet), M below 1440px and L from
- * it. The events are the page's Popular right now (real trending), else Coming up: `title` names it
- * for screen readers.
+ * The home's featured banner (Latte's final 1203 frames, "A · Slogan on banner · full bleed", and their dev notes
+ * 953:7882): full bleed, a fixed height (components/home/HomeBanner.tsx), one slide at a time. Slides 1–3 are featured
+ * events (the page's Popular right now from real trending data, else Coming up: `title` names it for screen readers),
+ * the last is For organisers. Each slide is its photo, cropped to cover (or, when the event's banner fit is "whole",
+ * the whole photo on its blurred backdrop), under the frames' two black gradients over the whole slide (banner-shade;
+ * no blur, no scrim box), with the slogan's space kept free at its top (BannerSlogan's spacer: the real slogan sits
+ * over the slides, the same on each) and its words at the bottom, in one row: on the left the category (orange), the
+ * title (banner-title, as entered) and "date · venue" (banner-meta), 8px apart; on the right the event's own ticket
+ * action (Buy tickets, Free tickets, Choose seats or Join waitlist, as its card would say; none when there's nothing
+ * to buy yet), bottom-aligned with the date line. Below 768px the words take the width beside it.
  *
  * The whole slide opens the event: the title's link is stretched over it (`::after`), and the ticket
  * action is a sibling raised above it (z-10), never nested in the link. Hovering the slide underlines
- * the title; keyboard focus on it does too, with the global ring (white in ink).
+ * the title; keyboard focus on it does too, with the global ring (white in ink). The For organisers slide's one link
+ * is Get started, stretched over it the same way.
  *
  * It advances by itself every CAROUSEL_INTERVAL_MS, looping, only while motion is welcome
  * (never under reduced motion, where the Pause button isn't shown either), the tab is visible,
@@ -66,15 +78,15 @@ export const WHOLE_PHOTO_POSITION = "max-sm:object-top";
  * page's clip viewer open. Pause/Play stops and restarts it; a dot per slide moves to it and stops
  * it (the visitor has taken over). A swipe moves it too (native scroll snapping) and stops it.
  * Moving never takes focus anywhere. The WAI carousel pattern: a region with
- * `aria-roledescription="carousel"`, each slide a labelled group ("2 of 5"), the slides' live
+ * `aria-roledescription="carousel"`, each slide a labelled group ("2 of 4"), the slides' live
  * region off while it plays (so it isn't announced every few seconds) and polite otherwise.
  * Slides out of view are inert: out of the tab order and hidden from assistive tech.
  *
- * The controls (Pause/Play, then the dots on a white pill) sit over the photo's bottom-right at every
- * width, white in both themes so they stand out on any photo, before the slides in the DOM (tab order:
- * Pause, the dots, the title, the ticket action). Below 640px the words leave room under them; from 640px
- * the ticket action's bottom lines up with theirs. A touch
- * on it, or a swipe or any scroll the carousel didn't make, stops it; new slides start again from the first.
+ * The controls, bare on the photo as the frames draw them: the dots at the bottom centre, 24px from the bottom edge
+ * (the current one a 28 × 8px orange bar, the rest 8px white squares, radius 8), each in a 24px target (WCAG 2.5.8, so
+ * they sit 16px apart rather than the frames' 8); Pause/Play (WCAG 2.2.2), a small white icon in its own 24px target
+ * just left of the dots. Before the slides in the DOM (tab order: Pause, the dots, the title, the ticket action). A
+ * touch on it, or a swipe or any scroll the carousel didn't make, stops it; new slides start again from the first.
  */
 export default function FeaturedCarousel({
   id,
@@ -85,13 +97,17 @@ export default function FeaturedCarousel({
 }: {
   /** The section's heading id. */
   id: string;
-  /** The section's name ("Popular right now" or "Coming up"), a visually hidden h2. */
+  /** The section's name ("Popular right now", "Coming up", or with no events "For organisers"), a visually hidden h2. */
   title: string;
+  /** The featured events (the first CAROUSEL_MAX are shown); none leaves the For organisers slide alone. */
   events: SheltuhEvent[];
   now: Date;
   className?: string;
 }) {
-  const slides = events.slice(0, CAROUSEL_MAX);
+  const slides: Slide[] = [
+    ...events.slice(0, CAROUSEL_MAX).map((event): Slide => ({ kind: "event", key: event.id, name: event.title, event })),
+    { kind: "organisers", key: ORGANISERS_KEY, name: HOME_ORGANISERS_SLIDE.title },
+  ];
   const count = slides.length;
   const trackId = `${id}-slides`;
   const trackRef = useRef<HTMLDivElement>(null);
@@ -110,7 +126,7 @@ export default function FeaturedCarousel({
    */
   const ownScrollRef = useRef<{ left: number; since: number } | null>(null);
   // New slides (the saved suburb changed the order, or a reload): start again from the first.
-  const idsKey = slides.map((event) => event.id).join("|");
+  const idsKey = slides.map((slide) => slide.key).join("|");
   const [shownIds, setShownIds] = useState(idsKey);
   if (shownIds !== idsKey) {
     setShownIds(idsKey);
@@ -204,8 +220,6 @@ export default function FeaturedCarousel({
     if (event.pointerType === "touch" || event.pointerType === "pen") setPlaying(false);
   }
 
-  if (count === 0) return null;
-
   return (
     <section
       aria-labelledby={id}
@@ -215,7 +229,7 @@ export default function FeaturedCarousel({
       // Try again's focus lands here (it's the first section): the whole carousel is outlined.
       data-home-focus=""
       tabIndex={-1}
-      className={`relative flex flex-col ${className}`.trim()}
+      className={`relative flex min-w-0 flex-col ${className}`.trim()}
       onFocus={handleFocus}
       onPointerDown={handlePointerDown}
       onBlur={handleBlur}
@@ -225,13 +239,12 @@ export default function FeaturedCarousel({
       <h2 id={id} tabIndex={-1} className="sr-only">
         {title}
       </h2>
-      {/* Before the slides in the DOM (the WAI carousel pattern: the controls come first, Pause/Play
-          first of them), drawn over the photo's bottom-right at every width. Focus rings are white over
-          the dark gradient (--foreground re-pointed at paper); on the white pill they're black. */}
+      {/* Before the slides in the DOM (the WAI carousel pattern: the controls come first, Pause/Play first of them).
+          White in both themes, with white focus rings (--foreground re-pointed at paper). */}
       {count > 1 && (
         <div
           data-carousel-controls=""
-          className="absolute right-6 bottom-6 z-10 flex items-center gap-2 [--foreground:var(--paper)] md:right-8 md:bottom-8 lg:right-12 lg:bottom-12"
+          className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center [--foreground:var(--paper)]"
         >
           {motionOk && (
             <button
@@ -240,31 +253,28 @@ export default function FeaturedCarousel({
               aria-label={playing ? "Pause carousel" : "Play carousel"}
               aria-controls={trackId}
               onClick={() => setPlaying((p) => !p)}
-              className={ROTATION}
+              className="absolute top-0 right-full mr-1 flex size-6 items-center justify-center rounded-control text-paper"
             >
-              {playing ? <PauseIcon /> : <PlayIcon />}
+              {playing ? <PauseIcon className="size-3.5" /> : <PlayIcon className="size-3.5" />}
             </button>
           )}
-          {/* The dots on a white pill, so they read on any photo. 24px targets. */}
-          <ul className="flex h-10 items-center rounded-control bg-paper px-2 [--foreground:var(--ink)]" aria-label="Slides">
-            {slides.map((event, i) => (
-              <li key={event.id} className="flex">
+          <ul className="flex items-center" aria-label="Slides">
+            {slides.map((slide, i) => (
+              <li key={slide.key} className="flex">
                 <button
                   type="button"
-                  aria-label={`Slide ${i + 1}: ${event.title}`}
+                  aria-label={`Slide ${i + 1}: ${slide.name}`}
                   aria-current={i === index ? "true" : undefined}
                   aria-controls={trackId}
                   onClick={() => {
                     setPlaying(false);
                     goTo(i);
                   }}
-                  className="group/dot flex size-6 items-center justify-center"
+                  className="flex h-6 items-center justify-center rounded-control px-2"
                 >
                   <span
                     aria-hidden="true"
-                    className={`block h-2 rounded-xs motion-safe:transition-all motion-safe:duration-200 ${
-                      i === index ? "w-6 bg-signal" : "w-2 bg-ink/60 group-hover/dot:bg-ink group-focus-visible/dot:bg-ink"
-                    }`}
+                    className={`block h-2 rounded-dot motion-safe:transition-all motion-safe:duration-200 ${i === index ? "w-7 bg-signal" : "w-2 bg-paper"}`}
                   />
                 </button>
               </li>
@@ -276,108 +286,140 @@ export default function FeaturedCarousel({
         ref={trackRef}
         id={trackId}
         aria-live={advancing ? "off" : "polite"}
-        className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-card"
+        className="no-scrollbar flex flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain"
       >
-        {slides.map((event, i) => {
-          const cta = cardCta(event, now);
-          const href = `/events/${event.slug}`;
-          return (
-            <div
-              key={event.id}
-              role="group"
-              aria-roledescription="slide"
-              aria-label={`${i + 1} of ${count}`}
-              data-slide=""
-              data-current={i === index ? "" : undefined}
-              inert={i !== index}
-              // The ink scope paints black under the photo (its loading backdrop too) and turns the words white.
-              data-surface="ink"
-              // 4:5 below 640px, 2:1 to 1023px, 5:2 from 1024px. The words are in the flow, so a slide whose
-              // words need more room (a long title at 320px, or 200% text) grows rather than cutting them off.
-              className="group/slide relative isolate flex aspect-[4/5] w-full shrink-0 snap-start flex-col justify-end sm:aspect-[2/1] lg:aspect-[5/2]"
-            >
-              <div className="absolute inset-0 -z-10 overflow-hidden rounded-card">
-                {/* "Show the whole photo" (bannerFit "whole"): the photo contained on its blurred backdrop, so
-                    no focal defaults, and at the top on a phone's 4:5 slide (not centred under the words);
-                    otherwise cropped to fill, a portrait poster aside. */}
-                <EventArt
-                  poster={event.poster}
-                  imageUrl={event.imageUrl}
-                  imageFocus={event.imageFocus}
-                  imgClassName={event.bannerFit === "whole" ? WHOLE_PHOTO_POSITION : event.imageFocus ? undefined : FOCUS_DEFAULTS}
-                  title={event.title}
-                  fit={event.bannerFit === "whole" ? "contain" : "poster"}
-                  priority={i === 0}
-                  sizes={event.bannerFit === "whole" ? BANNER_PHOTO_SIZES : BANNER_COVER_PHOTO_SIZES}
-                  className="size-full"
-                />
-              </div>
-              {/* A soft base shade only: clear for the top 35%, 30% ink at the bottom. The words' contrast is the
-                  scrim's (below), so the photo above them stays light. */}
-              <div
-                aria-hidden="true"
-                data-slide-shade=""
-                className="absolute inset-0 -z-10 rounded-card bg-linear-to-b from-transparent from-35% to-ink/30"
-              />
-              {/* The scrim around the words (WCAG 1.4.3: 4.5:1 for the category and facts, 3:1 for the title,
-                  checked by e2e/banner-contrast.demo.spec.ts against the brightest pixel behind each line on
-                  every demo slide, one- and two-line titles, 320 to 1440px). Full width, in the flow, so it
-                  grows with the words (a long title, 200% text); its 6rem top padding is the fade, so the
-                  words start where it reaches 60% ink. Like the words, not positioned, so the title's
-                  stretched link covers the whole slide. */}
-              <div data-slide-scrim="" className="banner-scrim grid grid-cols-1 rounded-b-card pt-24">
-                {/* The photo blurred behind the words, so a poster's own lettering can't show through the
-                    scrim as a dark outline round the title. It shares the words' grid cell, so it grows with
-                    them and stays unpositioned like them (the title's stretched link needs that). grid-cols-1
-                    (minmax(0, 1fr)) holds the cell to the slide's width, so a long word still wraps. A grid item
-                    takes z-index unpositioned: -z-10 puts it over the photo but under the scrim's shade and
-                    the words. -mt-24 reaches up through the scrim's padding, where it fades in as the scrim
-                    does. */}
-                <div
-                  aria-hidden="true"
-                  data-slide-blur=""
-                  className="banner-scrim-blur col-start-1 row-start-1 -z-10 -mt-24 rounded-b-card"
-                />
-                {/* Below 640px the bottom padding clears the controls (24 + 48 + 16), which would overlap the
-                    ticket action; from 640px the slide is wide enough for the action to sit beside them,
-                    bottoms aligned. No top padding: the scrim's is above. */}
-                <div data-slide-content="" className="col-start-1 row-start-1 flex flex-col px-6 pb-22 sm:pb-6 md:max-w-md md:px-8 md:pb-8 lg:max-w-xl lg:px-12 lg:pb-12 xl:max-w-2xl">
-                  <p className="mono-s text-foreground">{categoryLabel(event)}</p>
-                  {/* The clamp is on the link, not the h3: its overflow would clip the link's focus ring. The
-                      link stays unpositioned, so its ::after still stretches over the slide (unclipped: the
-                      slide, not the link, is its containing block); w-fit, so the ring hugs the words. */}
-                  <h3 className="title-banner mt-2">
-                    <Link
-                      href={href}
-                      data-banner-link=""
-                      className="line-clamp-2 w-fit break-words underline decoration-transparent underline-offset-4 group-hover/slide:decoration-current focus-visible:decoration-current after:absolute after:inset-0 after:z-0 after:rounded-card after:content-[''] motion-safe:transition-colors motion-safe:duration-200"
-                    >
-                      {event.title}
-                    </Link>
-                  </h3>
-                  <p data-slide-facts="" className="body-m mt-3 font-normal tabular-nums">
-                    {slideFacts(event, now)}
-                  </p>
-                  {cta && (
-                    // A sibling of the title's link, raised above its stretch. Named with the event (each slide
-                    // has one), its visible words first (WCAG 2.5.3). M (48) below 1440px, L (56) from it.
-                    <ButtonLink
-                      href={cta.href}
-                      variant={cta.tone === "signal" ? "signal" : "outline"}
-                      size="md"
-                      aria-label={`${cta.label}: ${event.title}`}
-                      className="relative z-10 mt-4 self-start min-[90rem]:min-h-14 min-[90rem]:px-8"
-                    >
-                      {cta.label}
-                      <ArrowRightIcon className="size-4 shrink-0" />
-                    </ButtonLink>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        {slides.map((slide, i) => (
+          <div
+            key={slide.key}
+            role="group"
+            aria-roledescription="slide"
+            aria-label={`${i + 1} of ${count}`}
+            data-slide=""
+            data-current={i === index ? "" : undefined}
+            inert={i !== index}
+            // The ink scope paints black under the photo (its loading backdrop too) and turns the words white.
+            data-surface="ink"
+            // As tall as the banner, or taller when its words need more room (a long title at 320px, 200% text).
+            className={`group/slide relative isolate flex w-full shrink-0 snap-start flex-col ${BANNER_PADDING}`}
+          >
+            {slide.kind === "event" ? <EventSlide event={slide.event} now={now} priority={i === 0} /> : <OrganisersSlide priority={i === 0} />}
+          </div>
+        ))}
       </div>
     </section>
+  );
+}
+
+/** The photo and the frames' gradients over the whole slide (banner-shade), under its words. */
+function SlideArt({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <div data-slide-art="" className="absolute inset-0 -z-10 overflow-hidden">
+        {children}
+      </div>
+      <div aria-hidden="true" data-slide-shade="" className="banner-shade absolute inset-0 -z-10" />
+      {/* The slogan's room: the real one sits over the slides (HomeBanner). */}
+      <BannerSlogan spacer />
+    </>
+  );
+}
+
+/** A featured event's slide: its photo, then its words and ticket action along the bottom. */
+function EventSlide({ event, now, priority }: { event: SheltuhEvent; now: Date; priority: boolean }) {
+  const cta = cardCta(event, now);
+  return (
+    <>
+      <SlideArt>
+        {/* "Show the whole photo" (bannerFit "whole"): the photo contained on its blurred backdrop, so no focal
+            defaults, and at the top on a phone's tall slide (not centred under the words); otherwise cropped to
+            fill, a portrait poster aside. */}
+        <EventArt
+          poster={event.poster}
+          imageUrl={event.imageUrl}
+          imageFocus={event.imageFocus}
+          imgClassName={event.bannerFit === "whole" ? WHOLE_PHOTO_POSITION : event.imageFocus ? undefined : FOCUS_DEFAULTS}
+          title={event.title}
+          fit={event.bannerFit === "whole" ? "contain" : "poster"}
+          priority={priority}
+          sizes={event.bannerFit === "whole" ? BANNER_PHOTO_SIZES : BANNER_COVER_PHOTO_SIZES}
+          className="size-full"
+        />
+      </SlideArt>
+      {/* Not positioned (nor is anything between it and the slide), so the title's stretched link covers the slide. */}
+      <div data-slide-content="" className="mt-auto flex items-end justify-between gap-4 pt-6 md:gap-8">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <p data-slide-category="" className="banner-meta text-signal">
+            {categoryLabel(event)}
+          </p>
+          {/* The clamp is on the link, not the h3: its overflow would clip the link's focus ring. The link stays
+              unpositioned, so its ::after still stretches over the slide; w-fit, so the ring hugs the words. */}
+          <h3 className="banner-title">
+            <Link
+              href={`/events/${event.slug}`}
+              data-banner-link=""
+              className="line-clamp-2 w-fit break-words underline decoration-transparent underline-offset-4 group-hover/slide:decoration-current focus-visible:decoration-current after:absolute after:inset-0 after:z-0 after:content-[''] motion-safe:transition-colors motion-safe:duration-200"
+            >
+              {event.title}
+            </Link>
+          </h3>
+          <p data-slide-facts="" className="banner-meta text-foreground">
+            {slideFacts(event, now)}
+          </p>
+        </div>
+        {cta && (
+          // A sibling of the title's link, raised above its stretch. Named with the event (each slide has one), its
+          // visible words first (WCAG 2.5.3).
+          <ButtonLink
+            href={cta.href}
+            variant={cta.tone === "signal" ? "signal" : "outline"}
+            size="md"
+            aria-label={`${cta.label}: ${event.title}`}
+            className={`relative z-10 ${CTA}`}
+          >
+            {cta.label}
+            <ArrowRightIcon className={CTA_ARROW} />
+          </ButtonLink>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * The For organisers slide (the 1203 dev notes, 953:7901): the tag, the title, one line, and Get started to the For
+ * organisers page, laid out as an event's slide. Get started is its one link, stretched over the slide (unpositioned,
+ * so its ::after reaches it), as an event's title is. Its photo loads first when it's the only slide (nothing featured).
+ */
+function OrganisersSlide({ priority }: { priority: boolean }) {
+  const { tag, title, line, cta, art } = HOME_ORGANISERS_SLIDE;
+  return (
+    <>
+      <SlideArt>
+        <EventArt
+          poster={art.poster}
+          imageUrl={art.imageUrl}
+          imgClassName={FOCUS_DEFAULTS}
+          title=""
+          priority={priority}
+          sizes={BANNER_COVER_PHOTO_SIZES}
+          className="size-full"
+        />
+      </SlideArt>
+      <div data-slide-content="" className="mt-auto flex items-end justify-between gap-4 pt-6 md:gap-8">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <p data-slide-category="" className="banner-meta text-signal">
+            {tag}
+          </p>
+          <h3 className="banner-title break-words">{title}</h3>
+          <p data-slide-facts="" className="banner-meta text-foreground">
+            {line}
+          </p>
+        </div>
+        <ButtonLink href={cta.href} variant="signal" size="md" data-organisers-cta="" className={`${CTA} after:absolute after:inset-0 after:content-['']`}>
+          {cta.label}
+          <ArrowRightIcon className={CTA_ARROW} />
+        </ButtonLink>
+      </div>
+    </>
   );
 }

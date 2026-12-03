@@ -4,8 +4,9 @@ import { weekendWindow } from "@/lib/home-sections";
 import { sampleEvents } from "@/lib/sample-events";
 
 /**
- * The home page in a real browser (the proposal, redesign PR 3: the hero, the featured carousel,
- * the category chips, This weekend, All events, Find your people and the organiser banner). The
+ * The home page in a real browser (the proposal, redesign PR 3, with Latte's final 1203 first screen: the full-bleed
+ * banner with the slogan over the featured carousel, the category chips, This weekend, All events, Find your people and
+ * the organiser banner). The
  * e2e server runs in live mode with every /api/*
  * request intercepted here, so the events are the demo sample events served
  * as the live list API would, re-timed relative to the real clock (so the
@@ -150,7 +151,8 @@ for (const vp of VIEWPORTS) {
 
       // The carousel picks the soonest without emptying This weekend (an event can be in both); neither
       // repeats an event within itself, and All events lists each one once.
-      const slides = await carousel.locator("[data-slide] h3").allTextContents();
+      // The event slides (the For organisers slide, always last, has no event).
+      const slides = await carousel.locator("[data-slide] h3 [data-banner-link]").allTextContents();
       const weekend = await titlesIn(page, "This weekend");
       expect(slides.length).toBeGreaterThan(0);
       expect(weekend.length).toBeGreaterThan(0);
@@ -195,19 +197,24 @@ test.describe("home with few events", () => {
       await page.setViewportSize(vp);
       await openWith(page, 1);
       const carousel = page.getByRole("region", { name: "Coming up", exact: true });
-      await expect(carousel.locator("[data-slide]")).toHaveCount(1);
-      // One slide: no controls.
-      await expect(carousel.getByRole("button")).toHaveCount(0);
+      // Its slide, then For organisers, with their two dots.
+      await expect(carousel.locator("[data-slide]")).toHaveCount(2);
+      await expect(carousel.locator("[data-slide]").last()).toContainText("Your event. The right crowd.");
+      await expect(carousel.getByRole("list", { name: "Slides" }).getByRole("button")).toHaveCount(2);
       await expect(page.getByRole("list", { name: "All events", exact: true }).locator("[data-event-card]")).toHaveCount(1);
       await expect(page.getByRole("heading", { name: "This weekend" })).toHaveCount(0);
       await expect(page.getByText(/Nothing this weekend/)).toHaveCount(0);
     });
   }
 
-  test("no events: says so with a link to all events, and no chips", async ({ page }) => {
+  test("no events: the banner is For organisers alone; says so with a link to all events, and no chips", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await openWith(page, 0);
     await expect(page.getByText("No events yet.")).toBeVisible();
+    const carousel = page.locator("[data-featured-carousel]");
+    await expect(carousel.locator("[data-slide]")).toHaveCount(1);
+    await expect(carousel.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/organisers/apply");
+    await expect(carousel.getByRole("button")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "All events" }).first()).toHaveAttribute("href", "/events");
     await expect(page.getByRole("group", { name: "Browse by category" })).toHaveCount(0);
   });
@@ -226,17 +233,17 @@ test.describe("the featured carousel at 1280px", () => {
     const slide = carousel.locator("[data-slide][data-current]");
     await expect(slide).toHaveAttribute("aria-label", /^1 of \d$/);
     await expect(carousel).not.toContainText(/Featured/i);
-    await expect(slide.locator("p.mono-s").first()).toHaveText(/^(Live music|Art|Workshop|Pop-up|Theatre)$/);
+    await expect(slide.locator("[data-slide-category]")).toHaveText(/^(Live music|Art|Workshop|Pop-up|Theatre)$/);
     const facts = slide.locator("[data-slide-facts]");
     await expect(facts).toHaveText(/^(\w{3} \d{1,2} \w{3}|Now on · until .+) · .+$/);
     await expect(facts).not.toHaveText(/A\$|\d(?:am|pm)\b/);
     await expect(slide.locator("[data-banner-link]")).toHaveAttribute("href", /^\/events\/[^/#]+$/);
     await expect(carousel.getByRole("link", { name: /^Details: / })).toHaveCount(0);
     await expect(carousel.getByRole("button", { name: /Previous slide|Next slide/ })).toHaveCount(0);
-    // Mixed case, never upper-cased by CSS (Round 2 §1.7); 40px from 1280px.
+    // Mixed case, never upper-cased by CSS (Round 2 §1.7); H2, 32px, from 1280px.
     const title = slide.locator("h3");
     expect(await title.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
-    expect(await title.evaluate((el) => getComputedStyle(el).fontSize)).toBe("40px");
+    expect(await title.evaluate((el) => getComputedStyle(el).fontSize)).toBe("32px");
     // Only the current slide is reachable: the others are inert.
     await expect(carousel.locator("[data-slide]:not([data-current])[inert]")).toHaveCount((await carousel.locator("[data-slide]").count()) - 1);
     // No interactive element inside another (axe's nested-interactive).
@@ -337,28 +344,41 @@ test.describe("the featured carousel at 1280px", () => {
     await carousel.getByRole("button", { name: /^Slide 1: / }).click();
     await expect.poll(() => current(page)).toBe(0);
     await expect(carousel.getByRole("button", { name: /^Slide 1: / })).toHaveAttribute("aria-current", "true");
-    // A 40px Pause/Play from md, over the photo's bottom-right (48px in from 1024px), with a visible ring.
+    // The 1203 frames: the dots at the bottom centre, 24px up from the banner's edge, bare on the photo (no pill); a
+    // small Pause/Play in its own 24px target just left of them, with a visible ring.
     const play = carousel.getByRole("button", { name: "Play carousel" });
-    const [playBox, slideBox, pillBox] = await Promise.all([
+    const [playBox, slideBox, dotsBox] = await Promise.all([
       play.boundingBox(),
       page.locator("#home-featured-slides").boundingBox(),
       carousel.getByRole("list", { name: "Slides" }).boundingBox(),
     ]);
-    if (!playBox || !slideBox || !pillBox) throw new Error("not laid out");
-    expect(playBox.height).toBe(40);
-    expect(Math.round(slideBox.y + slideBox.height - (pillBox.y + pillBox.height))).toBe(48);
-    expect(Math.round(slideBox.x + slideBox.width - (pillBox.x + pillBox.width))).toBe(48);
-    expect(playBox.x + playBox.width).toBeLessThanOrEqual(pillBox.x);
+    if (!playBox || !slideBox || !dotsBox) throw new Error("not laid out");
+    expect([Math.round(playBox.width), Math.round(playBox.height)]).toEqual([24, 24]);
+    expect(Math.round(slideBox.y + slideBox.height - (dotsBox.y + dotsBox.height))).toBe(24);
+    expect(Math.abs(dotsBox.x + dotsBox.width / 2 - (slideBox.x + slideBox.width / 2))).toBeLessThanOrEqual(1);
+    expect(playBox.x + playBox.width).toBeLessThanOrEqual(dotsBox.x);
+    expect(await carousel.getByRole("list", { name: "Slides" }).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+    // The current dot a 28 × 8 orange bar, the others 8px white squares (polled: the marks ease between the two).
+    const marks = carousel.locator("[data-carousel-controls] li span");
+    const readMarks = () =>
+      marks.evaluateAll((els) =>
+        els.map((el) => [Math.round(el.getBoundingClientRect().width), Math.round(el.getBoundingClientRect().height), getComputedStyle(el).backgroundColor]),
+      );
+    const count = await marks.count();
+    expect(count).toBeGreaterThan(1);
+    await expect
+      .poll(readMarks)
+      .toEqual([[28, 8, "rgb(255, 72, 0)"], ...Array.from({ length: count - 1 }, () => [8, 8, "rgb(255, 255, 255)"])]);
     await play.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     expect(await play.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe("none");
-    // A dot's ring is black on the white pill.
+    // A dot's ring is white on the photo, in both themes.
     const dot = carousel.getByRole("button", { name: /^Slide 2: / });
     await dot.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
-    await expect.poll(() => dot.evaluate((el) => getComputedStyle(el).outlineColor)).toBe("rgb(0, 0, 0)");
+    await expect.poll(() => dot.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineColor])).toEqual(["solid", "rgb(255, 255, 255)"]);
   });
 
   test("under reduced motion it never moves by itself and has no Pause", async ({ page }) => {
@@ -373,25 +393,46 @@ test.describe("the featured carousel at 1280px", () => {
   });
 });
 
-// Round 2 §1.1: 5:2 from 1024px (1312×525 at 1440, 1136×454 at 1200), the title 40px from 1280px and 32px below it.
-for (const { width, w, h, title } of [
-  { width: 1440, w: 1312, h: 525, title: "40px" },
-  { width: 1200, w: 1136, h: 454, title: "32px" },
-  { width: 1024, w: 960, h: 384, title: "32px" },
+// The 1203 frames: the banner full bleed, 16px under the 64px header, 600 / 520 / 480 / 480 / 560px tall at 1440 /
+// 1280 / 1024 / 768 / 390; the title H2 (32px) from 1280px, H3 (24px) at 768–1279px and Mobile/H3 (20px) below.
+for (const { width, height, title } of [
+  { width: 1440, height: 600, title: "32px" },
+  { width: 1280, height: 520, title: "32px" },
+  { width: 1024, height: 480, title: "24px" },
+  { width: 768, height: 480, title: "24px" },
+  { width: 390, height: 560, title: "20px" },
 ]) {
-  test.describe(`the featured carousel at ${width}px`, () => {
-    test.use({ viewport: { width, height: 900 } });
+  test.describe(`the featured banner at ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
 
-    test(`is ${w}×${h}, with no text box and the title at ${title}`, async ({ page }) => {
+    test(`is full bleed, ${width}×${height}, 16px under the header, with no text box, blur or scrim, and the title at ${title}`, async ({ page }) => {
       await openHome(page, { trending: true });
+      const banner = page.locator("[data-home-banner]");
       const slide = page.locator("[data-featured-carousel] [data-slide][data-current]");
-      const box = await slide.boundingBox();
-      if (!box) throw new Error("slide not laid out");
-      expect(Math.round(box.width)).toBe(w);
-      expect(Math.abs(box.height - h)).toBeLessThanOrEqual(1);
-      await expect(slide.locator("[data-slide-panel]")).toHaveCount(0);
+      const [bannerBox, slideBox, headerBox] = await Promise.all([banner.boundingBox(), slide.boundingBox(), page.locator("header").boundingBox()]);
+      if (!bannerBox || !slideBox || !headerBox) throw new Error("banner not laid out");
+      expect([Math.round(bannerBox.x), Math.round(bannerBox.width), Math.round(bannerBox.height)]).toEqual([0, width, height]);
+      expect(Math.round(bannerBox.y - (headerBox.y + headerBox.height))).toBe(16);
+      expect([Math.round(slideBox.width), Math.round(slideBox.height)]).toEqual([width, height]);
+      expect(await banner.evaluate((el) => getComputedStyle(el).borderRadius)).toBe("0px");
+      await expect(slide.locator("[data-slide-panel], [data-slide-scrim], [data-slide-blur]")).toHaveCount(0);
       expect(await slide.locator("[data-slide-content]").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+      // Nothing in the banner is blurred.
+      expect(
+        await banner.evaluate((el) =>
+          Array.from(el.querySelectorAll("*")).filter((node) => {
+            const style = getComputedStyle(node);
+            return /blur/.test(style.filter) || /blur/.test(style.backdropFilter);
+          }).length,
+        ),
+      ).toBe(0);
       expect(await slide.locator("h3").evaluate((el) => getComputedStyle(el).fontSize)).toBe(title);
+      // The slogan over it: the page's one h1, in the banner, above the slide's words.
+      const h1 = banner.getByRole("heading", { level: 1 });
+      await expect(h1).toHaveAccessibleName("Find your next thing.");
+      const [h1Box, wordsBox] = await Promise.all([h1.boundingBox(), slide.locator("[data-slide-content]").boundingBox()]);
+      if (!h1Box || !wordsBox) throw new Error("words not laid out");
+      expect(h1Box.y + h1Box.height).toBeLessThanOrEqual(wordsBox.y);
       expect(await noSidewaysScroll(page)).toBeLessThanOrEqual(0);
     });
   });
@@ -464,10 +505,11 @@ for (const { width, height } of [
       expect(banner.position).toBe(width < 640 ? "50% 0%" : "50% 50%");
       expect(banner.className).not.toMatch(/object-\[/);
       await expect(slide.locator("[data-art-backdrop]")).toHaveCount(1);
-      // The words keep their scrim (its gradient, not just the box that carries it), and nothing scrolls sideways.
-      const scrim = slide.locator("[data-slide-scrim]");
-      await expect(scrim).toBeVisible();
-      expect(await scrim.evaluate((el) => getComputedStyle(el).backgroundImage)).toMatch(/linear-gradient\(/);
+      // The words keep the frames' gradients over the slide (the shade, not just the box that carries it), and nothing
+      // scrolls sideways.
+      const shade = slide.locator("[data-slide-shade]");
+      await expect(shade).toBeVisible();
+      expect(await shade.evaluate((el) => getComputedStyle(el).backgroundImage)).toMatch(/linear-gradient\(/);
       await page.screenshot({ path: test.info().outputPath(`whole-banner-${width}.png`) });
 
       const card = page.locator("[data-event-card]:has(a[href='/events/neon-static'])").first();
@@ -525,23 +567,25 @@ test.describe("This weekend with a saved suburb", () => {
   });
 });
 
-// Round 2 §1.1: 4:5 below 640px; the words grow the slide rather than being cut off, and Buy tickets stays clear of the controls.
+// The 1203 frames: 560px tall on phones; the words grow the slide rather than being cut off, start below the slogan, and Buy
+// tickets stays clear of the controls.
 for (const width of [320, 390]) {
   test.describe(`the featured carousel at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 } });
 
-    test("the slide is at least 4:5, its words (category to the ticket action) wholly inside it and clear of the dots and Pause", async ({ page }) => {
+    test("the slide is at least 560px tall, its words (category to the ticket action) wholly inside it, below the slogan and clear of the dots and Pause", async ({ page }) => {
       await openHome(page, { trending: true });
       const slide = page.locator("[data-featured-carousel] [data-slide][data-current]");
-      const [box, eyebrow, action, controls] = await Promise.all([
+      const [box, eyebrow, action, controls, slogan] = await Promise.all([
         slide.boundingBox(),
         slide.locator("[data-slide-content] p").first().boundingBox(),
         slide.locator("[data-slide-content] .btn").first().boundingBox(),
         page.locator("[data-featured-carousel] [data-carousel-controls]").boundingBox(),
+        page.locator("[data-banner-slogan]").boundingBox(),
       ]);
-      if (!box || !eyebrow || !action || !controls) throw new Error("slide not laid out");
-      expect(box.height).toBeGreaterThanOrEqual(box.width * 1.25 - 1);
-      expect(eyebrow.y).toBeGreaterThanOrEqual(box.y);
+      if (!box || !eyebrow || !action || !controls || !slogan) throw new Error("slide not laid out");
+      expect(box.height).toBeGreaterThanOrEqual(559);
+      expect(eyebrow.y).toBeGreaterThanOrEqual(slogan.y + slogan.height);
       expect(action.y + action.height).toBeLessThanOrEqual(box.y + box.height);
       expect(action.y + action.height).toBeLessThanOrEqual(controls.y);
       expect(controls.y + controls.height).toBeLessThanOrEqual(box.y + box.height);
@@ -556,7 +600,7 @@ test.describe("the category chips and All events", () => {
   test("a category chip filters the listings in the page (no navigation), and the Category filter agrees", async ({ page }) => {
     await openHome(page);
     const chips = page.getByRole("group", { name: "Browse by category" });
-    await expect(chips.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(chips.getByRole("button", { name: "All events", exact: true })).toHaveAttribute("aria-pressed", "true");
     const art = chips.getByRole("button", { name: "Art" });
     await expect(async () => {
       if ((await art.getAttribute("aria-pressed")) !== "true") await art.click();
@@ -668,16 +712,20 @@ for (const width of [390, 768, 1280]) {
   test.describe(`home order at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 } });
 
-    test("hero, carousel, chips, This weekend, All events, Find your people, Bring your event to life, footer", async ({ page }) => {
+    test("the header search, the banner (the slogan over the carousel), chips, This weekend, All events, Find your people, Bring your event to life, footer", async ({ page }) => {
       await openHome(page, { trending: true });
       await expect(page.getByRole("region", { name: "Popular right now" })).toBeVisible();
       const headings = (await page.locator("main h2").allTextContents()).map((h) => h.trim());
       expect(headings).toEqual(["Popular right now", "This weekend", "All events", "Find your people.", "Bring your event to life"]);
+      // The h1 is the banner's, over the carousel, and comes before it in the DOM (the page's first heading).
+      const banner = page.locator("[data-home-banner]");
+      const h1 = banner.getByRole("heading", { level: 1 });
+      await expect(h1).toHaveCount(1);
+      expect(await h1.evaluate((el) => !!(el.compareDocumentPosition(document.querySelector("[data-featured-carousel]") as Node) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
       const ys = await Promise.all(
         [
-          page.getByRole("heading", { level: 1 }),
-          page.getByRole("search", { name: "Search events" }),
-          page.getByRole("region", { name: "Popular right now" }),
+          page.locator("header").getByRole("search", { name: "Search events" }),
+          banner,
           page.getByRole("group", { name: "Browse by category" }),
           page.getByRole("region", { name: "This weekend" }),
           page.getByRole("region", { name: "All events" }),
@@ -901,8 +949,9 @@ test.describe("/events", () => {
   });
 });
 
-// Owner (23 Oct 2026): "keep this as well and the motion in the picture": the hero's turning badge.
-test.describe("the hero badge at 1280px", () => {
+// Owner (23 Oct 2026): "keep this as well and the motion in the picture": the turning badge, now on the banner beside
+// the slogan (the 1203 frames: one turn every 6s).
+test.describe("the banner badge at 1280px", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   test("sits before the h1, turns slowly and can be paused from the keyboard", async ({ page }) => {
@@ -916,7 +965,7 @@ test.describe("the hero badge at 1280px", () => {
       const style = getComputedStyle(svg);
       return { name: style.animationName, duration: style.animationDuration, count: style.animationIterationCount, state: style.animationPlayState };
     });
-    expect(spin).toEqual({ name: "spin", duration: "30s", count: "infinite", state: "running" });
+    expect(spin).toEqual({ name: "spin", duration: "6s", count: "infinite", state: "running" });
     await badge.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("button", { name: "Play the badge animation" })).toBeFocused();
@@ -930,9 +979,10 @@ test.describe("the hero badge at 1280px", () => {
     expect(await page.locator("[data-hero-badge-art]").evaluate((svg) => getComputedStyle(svg).animationName)).toBe("none");
   });
 
-  test("is hidden below 1024px", async ({ page }) => {
-    await page.setViewportSize({ width: 1023, height: 800 });
+  test("shows at every width: 64px on phones", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
     await openHome(page);
-    await expect(page.locator("[data-hero-badge]")).toBeHidden();
+    const box = await page.locator("[data-hero-badge]").boundingBox();
+    expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([64, 64]);
   });
 });

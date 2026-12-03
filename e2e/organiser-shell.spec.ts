@@ -95,9 +95,9 @@ test.describe("desktop 1440", () => {
     await expect(sidebar).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("[data-organiser-rail]")).toBeHidden();
 
-    // Latte's geometry: the panel 32px under the 100px header, 64px in; the sidebar 264px wide.
+    // Latte's geometry: the panel 32px under the 64px header (the 1203 frames' "Header · 64"), 64px in; the sidebar 264px wide.
     const box = await sidebar.boundingBox();
-    expect(box).toMatchObject({ x: 64, y: 132, width: 264 });
+    expect(box).toMatchObject({ x: 64, y: 96, width: 264 });
     await expect(sidebar.getByText("Here & Now Collective")).toBeVisible();
     await expect(sidebar.getByText("Organiser", { exact: true })).toBeVisible();
 

@@ -6,7 +6,8 @@ import { expect, test, type Page } from "@playwright/test";
  * headings and buttons in Instrument Sans, and the facts and eyebrows too,
  * as written (owner decision, 13 Nov 2026): IBM Plex Mono is for machine
  * codes (a ticket's code) and, as Latte's 1120 frames draw them, the
- * footer's labels (Mono/S, sentence case). The
+ * footer's labels (Mono/S, sentence case), and, as the 1203 frames draw
+ * them, the home banner's category and date · venue lines. The
  * dotted body face is gone, and the brand's Ü is a real letter shown only in
  * display headlines and read as plain words. /api is intercepted.
  */
@@ -21,7 +22,7 @@ const fontFamily = (page: Page, selector: string) =>
 /** next/font names a local face after its export, with a hash in production. */
 const BOOTZY = /^"?bootzy\b/i;
 
-test("the home h1 is Bootzy, read plainly; body, headings and eyebrows are Instrument Sans; Plex Mono only in the footer's labels", async ({ page }) => {
+test("the home h1 is Bootzy, read plainly; body, headings and eyebrows are Instrument Sans; Plex Mono only in the footer's labels and the banner's meta lines", async ({ page }) => {
   await page.goto("/");
   const h1 = page.getByRole("heading", { level: 1 });
   await expect(h1).toBeVisible();
@@ -58,13 +59,22 @@ test("the home h1 is Bootzy, read plainly; body, headings and eyebrows are Instr
   expect(faces.some((face) => /bootzy/i.test(face.family) && face.status === "loaded")).toBe(true);
   expect(faces.some((face) => /instrumentDots/i.test(face.family))).toBe(false);
   expect(await page.locator("[data-dotted-letter], .font-dots").count()).toBe(0);
-  // Plex Mono is declared but not preloaded; on the home it draws only the footer's labels (Latte 1120: Mono/S, as
-  // written, never in capitals), and nothing in main.
+  // Plex Mono is declared but not preloaded; on the home it draws the footer's labels (Latte 1120: Mono/S, as
+  // written, never in capitals) and, in main, only the banner's category and date · venue lines (Latte's 1203 frames:
+  // banner-meta, as written).
   const label = page.locator("footer").getByText("Fan support", { exact: true });
   expect(await label.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"IBM Plex Mono", /);
   expect(await label.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
-  const monoInMain = await page.locator("main *").evaluateAll((els) => els.filter((el) => /plex mono/i.test(getComputedStyle(el).fontFamily.split(",")[0])).length);
-  expect(monoInMain).toBe(0);
+  const monoInMain = await page.locator("main *").evaluateAll((els) =>
+    els
+      .filter((el) => /plex mono/i.test(getComputedStyle(el).fontFamily.split(",")[0]))
+      .filter((el) => !el.closest("[data-slide-category], [data-slide-facts]"))
+      .map((el) => el.tagName),
+  );
+  expect(monoInMain).toEqual([]);
+  for (const line of await page.locator("main [data-slide-category], main [data-slide-facts]").all()) {
+    expect(await line.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
+  }
 });
 
 /** The card's event: fixed instants, so its meta line is known (Sat 16 Jan, 5pm in Melbourne). */
