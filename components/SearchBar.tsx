@@ -312,6 +312,7 @@ export default function SearchBar({
             activeKey={active?.key ?? null}
             onActivate={setActiveKey}
             onPick={pick}
+            floatFrom={inHeader ? "xl" : "lg"}
           />
         </div>
       </div>
