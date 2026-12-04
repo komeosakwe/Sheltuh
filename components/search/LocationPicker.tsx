@@ -39,9 +39,10 @@ const PANEL_WIDTH = 360;
  * Below these widths the menu is a bottom sheet. Standalone (Nearby): the rules' `md` (768px). In the
  * search bar: `lg` (1024px), where the bar itself is the search sheet (components/SearchBar.tsx), so
  * Where's list is a bottom sheet inside it at every width the sheet is used, not a 360px menu
- * hanging under the sheet's Search button.
+ * hanging under the sheet's Search button. In the header's search (`inHeader`), the bar is inline only from `xl`
+ * (1280px), so the same holds below that.
  */
-const SHEET_BELOW = { standalone: 768, bar: 1024 } as const;
+const SHEET_BELOW = { standalone: 768, bar: 1024, header: 1280 } as const;
 
 /**
  * The menu as a bottom sheet (the rules' Overlays board): full width, radius 16 at the top, a drag
@@ -51,9 +52,29 @@ const PANEL_SHEET = {
   standalone:
     "max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:m-0 max-md:max-h-4/5 max-md:w-full max-md:max-w-none max-md:rounded-b-none max-md:rounded-t-sheet max-md:border-x-0 max-md:border-b-0 max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] max-md:backdrop:bg-ink/40",
   bar: "max-lg:inset-x-0 max-lg:top-auto max-lg:bottom-0 max-lg:m-0 max-lg:max-h-4/5 max-lg:w-full max-lg:max-w-none max-lg:rounded-b-none max-lg:rounded-t-sheet max-lg:border-x-0 max-lg:border-b-0 max-lg:p-4 max-lg:pb-[calc(1rem+env(safe-area-inset-bottom))] max-lg:backdrop:bg-ink/40",
+  header:
+    "max-xl:inset-x-0 max-xl:top-auto max-xl:bottom-0 max-xl:m-0 max-xl:max-h-4/5 max-xl:w-full max-xl:max-w-none max-xl:rounded-b-none max-xl:rounded-t-sheet max-xl:border-x-0 max-xl:border-b-0 max-xl:p-4 max-xl:pb-[calc(1rem+env(safe-area-inset-bottom))] max-xl:backdrop:bg-ink/40",
 } as const;
 /** The sheet's handle and Close, shown only while it's a sheet. */
-const SHEET_HEAD = { standalone: "md:hidden", bar: "lg:hidden" } as const;
+const SHEET_HEAD = { standalone: "md:hidden", bar: "lg:hidden", header: "xl:hidden" } as const;
+
+/**
+ * The Where segment's own classes once the bar is inline (from lg; from xl in the header). The header's (Latte's 1203
+ * "Header search" component) is 36px inside the 44px bar, with the place alone in Body/M (the pin, the place and the
+ * chevron, no "Where" over it; the button's name still says "Where").
+ */
+const SEGMENT = {
+  bar: {
+    button: "lg:w-auto lg:max-w-2/5 lg:border-transparent lg:px-3 lg:focus-visible:-outline-offset-2!",
+    eyebrow: "eyebrow text-muted",
+    label: "",
+  },
+  header: {
+    button: "xl:min-h-9 xl:w-auto xl:max-w-2/5 xl:border-transparent xl:px-4 xl:focus-visible:-outline-offset-2!",
+    eyebrow: "eyebrow text-muted xl:sr-only",
+    label: "xl:text-base xl:leading-5 xl:font-normal",
+  },
+} as const;
 
 /** A typed place the suburb table doesn't know (the venue form's words, components/dashboard/VenueSuburbField.tsx). */
 const UNKNOWN_PLACE = "We couldn’t find that suburb or town. Check the spelling, or add its state (“Richmond, NSW”).";
@@ -132,10 +153,13 @@ export default function LocationPicker({
   near,
   appliedNear,
   standalone = false,
+  inHeader = false,
 }: {
   near?: string;
   appliedNear?: string;
   standalone?: boolean;
+  /** In the site header's search (components/SearchBar.tsx `inHeader`): the bar is inline from xl, not lg. */
+  inHeader?: boolean;
 }) {
   const popoverId = useId();
   const titleId = useId();
@@ -226,7 +250,8 @@ export default function LocationPicker({
     (place) => !recent || !(sameNear(recent, place.name) || sameNear(recent, tableName(place.name))),
   );
 
-  const mode = standalone ? "standalone" : "bar";
+  const mode = standalone ? "standalone" : inHeader ? "header" : "bar";
+  const segment = SEGMENT[inHeader ? "header" : "bar"];
 
   // Where it's a menu, place it 360px wide under this segment, kept within the bar's edges. Below
   // SHEET_BELOW it's a bottom sheet (its classes), so any placement from a wider window is cleared.
@@ -530,18 +555,18 @@ export default function LocationPicker({
         // Below lg, in the search sheet: a full-width field with the stroke. From lg, a segment of the
         // bar (Round 2 §1.2); standalone (Nearby), the field at every width.
         className={`flex min-h-12 w-full min-w-0 shrink-0 items-center gap-2 rounded-control border-control border-foreground bg-card px-4 text-left hover:bg-hover data-open:border-foreground data-open:bg-hover ${
-          standalone ? "lg:min-h-18 lg:px-6" : "lg:w-auto lg:max-w-2/5 lg:border-transparent lg:px-3 lg:focus-visible:-outline-offset-2!"
+          standalone ? "lg:min-h-18 lg:px-6" : segment.button
         }`.trim()}
       >
         <Icon className="size-5">{PIN}</Icon>
         <span className="flex min-w-0 flex-1 flex-col">
           {/* Standalone (Nearby, the proposal): just the place; the name still says "Where". */}
-          <span aria-hidden="true" className={standalone ? "sr-only" : "eyebrow text-muted"}>
+          <span aria-hidden="true" className={standalone ? "sr-only" : segment.eyebrow}>
             Where
           </span>
           <span
             data-location-label=""
-            className={`truncate text-sm leading-5 font-semibold ${standalone ? "lg:text-lg lg:leading-7" : ""} ${
+            className={`truncate text-sm leading-5 font-semibold ${standalone ? "lg:text-lg lg:leading-7" : segment.label} ${
               label || anywhere ? "text-foreground" : "font-normal text-muted"
             }`}
           >

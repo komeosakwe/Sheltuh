@@ -78,7 +78,10 @@ describe("Unread badge", () => {
     expect(drawerRow).toHaveAccessibleName("Messages");
     expect(drawerRow?.querySelector("[data-unread-badge]")).toBeNull();
     // Background changes aren't announced.
-    expect(container.querySelector("[aria-live], [role='status'], [role='alert']")).toBeNull();
+    // (The header search's location panel has its own status lines, for its own results.)
+    expect(
+      Array.from(container.querySelectorAll("[aria-live], [role='status'], [role='alert']")).filter((el) => !el.closest("[role='search']")),
+    ).toEqual([]);
     expect(getUnreadCount).toHaveBeenCalledTimes(1);
   });
 

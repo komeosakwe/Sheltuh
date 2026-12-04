@@ -26,9 +26,56 @@ function SearchIcon({ className }: { className: string }) {
 }
 
 /**
+ * Where the bar is inline (`lg`, or `xl` in the header) and below it, where it's the one control that opens the
+ * search sheet. Whole class names, for Tailwind.
+ *
+ * `page` (/search, Nearby): from lg one row, "Search events" | Where | an orange Search, radius 8 with the 1.5px
+ * black stroke on white, 8px inside, 48px targets. Below lg a full-width field opens the sheet.
+ *
+ * `header` (the site header, Latte's 1203 "Header search" component): from xl (1280px) one compact white row, 44px
+ * tall, radius 8 with no stroke, 4px inside (16px on the left): the search icon and "Search events", a 24px
+ * divider, Where (the place alone) and a 36px orange square Search with the icon only (its name is still "Search").
+ * It's pinned to Light in both themes (globals.css `[data-header-search] [data-search-bar]`). Below xl it's the
+ * header's search button: a 40px white outline square at 1024–1279px, the bare icon in the phone bar, opening
+ * the same search sheet.
+ */
+const LAYOUT = {
+  page: {
+    form: "relative w-full",
+    trigger:
+      "flex min-h-12 w-full items-center gap-2 rounded-control border-control border-foreground bg-card px-4 text-left text-base text-foreground lg:hidden",
+    sheet: "lg:contents",
+    sheetHead: "lg:hidden",
+    bar: "flex flex-col gap-4 text-foreground lg:flex-row lg:items-center lg:gap-2 lg:rounded-control lg:border-control lg:border-foreground lg:bg-card lg:p-2",
+    field: "relative flex items-center lg:min-w-0 lg:flex-1",
+    fieldIcon: "pointer-events-none absolute left-4 size-5 lg:static lg:ml-2 lg:shrink-0",
+    input: "lg:border-0 lg:bg-transparent lg:px-2 lg:py-0 lg:focus-visible:-outline-offset-2!",
+    divider: "hidden h-8 w-px shrink-0 bg-surface-border lg:block",
+    submit: "btn btn-signal btn-lg w-full shrink-0 gap-2 lg:min-h-12 lg:w-auto lg:px-4 lg:focus-visible:-outline-offset-2!",
+    submitWord: "",
+    wide: "(width >= 64rem)",
+  },
+  header: {
+    form: "relative flex w-full justify-end xl:block xl:max-w-140",
+    trigger:
+      "flex h-12 w-10 shrink-0 items-center justify-center rounded-control text-foreground lg:size-10 lg:border-control lg:border-foreground xl:hidden",
+    sheet: "xl:contents",
+    sheetHead: "xl:hidden",
+    bar: "flex flex-col gap-4 text-foreground xl:h-11 xl:flex-row xl:items-center xl:gap-0 xl:rounded-control xl:bg-card xl:py-1 xl:pr-1 xl:pl-4",
+    field: "relative flex items-center xl:min-w-0 xl:flex-1 xl:gap-2",
+    fieldIcon: "pointer-events-none absolute left-4 size-5 xl:static xl:shrink-0",
+    input: "xl:h-9 xl:border-0 xl:bg-transparent xl:px-0 xl:py-0 xl:focus-visible:-outline-offset-2!",
+    divider: "hidden h-6 w-px shrink-0 bg-surface-border xl:block",
+    submit: "btn btn-signal btn-lg w-full shrink-0 gap-2 xl:size-9 xl:min-h-9 xl:p-0 xl:focus-visible:-outline-offset-2!",
+    submitWord: "xl:sr-only",
+    wide: "(width >= 80rem)",
+  },
+} as const;
+
+/**
  * Site search, one bar (the rules' Search board: "Search once … One bar, one location menu"), as
- * a plain GET form to /search?q=…&near=… that works without JS. In the home's hero and on
- * /search; the header has none (owner decision). When is deferred: /search reads only `q` and
+ * a plain GET form to /search?q=…&near=… that works without JS. In the site header (`inHeader`, every page but
+ * /search and Nearby, which have their own; Latte's 1203 homepage frames), on /search and on Nearby. When is deferred: /search reads only `q` and
  * `near`. The search landmark and its field are both named "Search events", the words it shows
  * (WCAG 2.5.3); the field is 16px, so iOS doesn't zoom.
  *
@@ -60,6 +107,7 @@ export default function SearchBar({
   appliedNear,
   autoFocus = false,
   suggestedEvents,
+  inHeader = false,
 }: {
   defaultValue?: string;
   /** /search passes its `near` when the address has one, so the bar mirrors it; otherwise the remembered suburb is used. */
@@ -72,7 +120,10 @@ export default function SearchBar({
   autoFocus?: boolean;
   /** Events the page has already loaded (upcoming, in its order) to suggest under the empty field, with the time they were loaded at. */
   suggestedEvents?: { events: readonly SheltuhEvent[]; now: Date };
+  /** The site header's compact search (LAYOUT.header): inline from xl, the header's search button below it. */
+  inHeader?: boolean;
 }) {
+  const layout = LAYOUT[inHeader ? "header" : "page"];
   // Unique per instance: the page can hold more than one bar.
   const inputId = useId();
   const sheetId = useId();
@@ -137,7 +188,7 @@ export default function SearchBar({
       sheet.hidePopover?.();
     }
     // Widened past `lg` while open: the sheet is the inline bar there.
-    const wide = typeof window.matchMedia === "function" ? window.matchMedia("(width >= 64rem)") : null;
+    const wide = typeof window.matchMedia === "function" ? window.matchMedia(layout.wide) : null;
     function handleWide() {
       if (wide?.matches && sheet && isPopoverOpen(sheet)) sheet.hidePopover?.();
     }
@@ -151,30 +202,43 @@ export default function SearchBar({
       sheet.removeEventListener("focusout", handleFocusOut);
       wide?.removeEventListener?.("change", handleWide);
     };
-  }, []);
+  }, [layout.wide]);
 
   return (
-    <form action="/search" method="get" role="search" aria-label="Search events" className="relative w-full">
+    <form
+      action="/search"
+      method="get"
+      role="search"
+      aria-label="Search events"
+      data-header-search={inHeader ? "" : undefined}
+      className={layout.form}
+    >
       <label htmlFor={inputId} className="sr-only">
         Search events
       </label>
-      {/* Below lg: the one field that opens the sheet. */}
-      <button
-        type="button"
-        popoverTarget={sheetId}
-        data-search-trigger=""
-        // Its words are its name: "Search events", or the query after it.
-        aria-label={defaultValue ? `Search events: ${defaultValue}` : undefined}
-        className="flex min-h-12 w-full items-center gap-2 rounded-control border-control border-foreground bg-card px-4 text-left text-base text-foreground lg:hidden"
-      >
-        <SearchIcon className="size-5 shrink-0" />
-        {defaultValue ? (
-          <span className="truncate">{defaultValue}</span>
-        ) : (
-          // The phone's field shows the placeholder's words: Medium, as a placeholder is (globals.css).
-          <span className="font-medium text-muted">Search events</span>
-        )}
-      </button>
+      {/* Below lg (xl in the header): the one control that opens the sheet. */}
+      {inHeader ? (
+        <button type="button" popoverTarget={sheetId} data-search-trigger="" aria-label="Search events" className={layout.trigger}>
+          <SearchIcon className="size-6" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          popoverTarget={sheetId}
+          data-search-trigger=""
+          // Its words are its name: "Search events", or the query after it.
+          aria-label={defaultValue ? `Search events: ${defaultValue}` : undefined}
+          className={layout.trigger}
+        >
+          <SearchIcon className="size-5 shrink-0" />
+          {defaultValue ? (
+            <span className="truncate">{defaultValue}</span>
+          ) : (
+            // The phone's field shows the placeholder's words: Medium, as a placeholder is (globals.css).
+            <span className="font-medium text-muted">Search events</span>
+          )}
+        </button>
+      )}
       <div
         id={sheetId}
         ref={sheetRef}
@@ -183,9 +247,11 @@ export default function SearchBar({
         role={sheetOpen ? "dialog" : undefined}
         aria-label={sheetOpen ? "Search events" : undefined}
         data-search-sheet=""
-        className="m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto border-0 bg-background p-4 pt-[calc(1rem+env(safe-area-inset-top))] text-foreground lg:contents"
+        // In the black header, the sheet is back on the page's theme (it isn't part of the bar's ink).
+        data-surface={inHeader ? "page" : undefined}
+        className={`m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto border-0 bg-background p-4 pt-[calc(1rem+env(safe-area-inset-top))] text-foreground ${layout.sheet}`}
       >
-        <div className="mb-4 flex justify-end lg:hidden">
+        <div className={`mb-4 flex justify-end ${layout.sheetHead}`}>
           <button
             type="button"
             popoverTarget={sheetId}
@@ -198,12 +264,9 @@ export default function SearchBar({
             </svg>
           </button>
         </div>
-        <div
-          data-search-bar=""
-          className="flex flex-col gap-4 text-foreground lg:flex-row lg:items-center lg:gap-2 lg:rounded-control lg:border-control lg:border-foreground lg:bg-card lg:p-2"
-        >
-          <div className="relative flex items-center lg:min-w-0 lg:flex-1">
-            <SearchIcon className="pointer-events-none absolute left-4 size-5 lg:static lg:ml-2 lg:shrink-0" />
+        <div data-search-bar="" className={layout.bar}>
+          <div className={layout.field}>
+            <SearchIcon className={layout.fieldIcon} />
             <input
               id={inputId}
               type="search"
@@ -233,18 +296,14 @@ export default function SearchBar({
                 setActiveKey(null);
               }}
               onKeyDown={handleKeyDown}
-              className="h-12 w-full min-w-0 pr-4 pl-12 text-base text-ellipsis text-foreground placeholder:text-muted lg:border-0 lg:bg-transparent lg:px-2 lg:py-0 lg:focus-visible:-outline-offset-2!"
+              className={`h-12 w-full min-w-0 pr-4 pl-12 text-base text-ellipsis text-foreground placeholder:text-muted ${layout.input}`}
             />
           </div>
-          <span aria-hidden="true" className="hidden h-8 w-px shrink-0 bg-surface-border lg:block" />
-          <LocationPicker near={near} appliedNear={appliedNear} />
-          <button
-            type="submit"
-            data-search-submit=""
-            className="btn btn-signal btn-lg w-full shrink-0 gap-2 lg:min-h-12 lg:w-auto lg:px-4 lg:focus-visible:-outline-offset-2!"
-          >
+          <span aria-hidden="true" className={layout.divider} />
+          <LocationPicker near={near} appliedNear={appliedNear} inHeader={inHeader} />
+          <button type="submit" data-search-submit="" className={layout.submit}>
             <SearchIcon className="size-5" />
-            Search
+            <span className={layout.submitWord || undefined}>Search</span>
           </button>
           <SearchSuggestions
             id={listId}
@@ -253,6 +312,7 @@ export default function SearchBar({
             activeKey={active?.key ?? null}
             onActivate={setActiveKey}
             onPick={pick}
+            floatFrom={inHeader ? "xl" : "lg"}
           />
         </div>
       </div>

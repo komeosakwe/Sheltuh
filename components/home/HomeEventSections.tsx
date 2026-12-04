@@ -10,8 +10,8 @@ import { matchesHomeFilters, NO_HOME_FILTERS, type HomeFilters } from "@/lib/hom
 import { formatWeekendRange, popularEvents, popularTitle, type HomeSections, type TrendingSignal } from "@/lib/home-sections";
 import type { SheltuhEvent } from "@/lib/types";
 import CategoryRow from "./CategoryRow";
-import FeaturedCarousel from "./FeaturedCarousel";
 import HomeAllEvents from "./HomeAllEvents";
+import HomeBanner from "./HomeBanner";
 import { useHomeEvents } from "./HomeEventsProvider";
 import HomeSectionHead from "./HomeSectionHead";
 
@@ -37,8 +37,9 @@ const ROW =
 const ROW_ITEM = "flex w-72 min-w-0 shrink-0 snap-start md:w-[calc((100%-1.5rem)/2)] lg:w-auto";
 
 /**
- * The home's event sections under the hero (the proposal, redesign PR 3), in order: the featured
- * carousel (Popular right now from real trending data, else Coming up), the category chips, This
+ * The home under the header (the proposal, redesign PR 3; Latte's 1203 frames for the first screen), in order: the
+ * full-bleed banner (components/home/HomeBanner.tsx: the slogan, the page's h1, over the featured carousel, Popular
+ * right now from real trending data, else Coming up, then For organisers), the category chips 16px under it, This
  * weekend, From organisers you follow (signed-in members who follow someone), then All events.
  * The carousel picks its events without taking them from the sections below (lib/home-sections.ts),
  * so an event can be in the banner and in This weekend; This weekend and From organisers you follow
@@ -50,11 +51,11 @@ const ROW_ITEM = "flex w-72 min-w-0 shrink-0 snap-start md:w-[calc((100%-1.5rem)
  * This weekend, From organisers you follow and All events (not the carousel, which is above the
  * chips); a section with nothing left is hidden, and All events says so with Reset filters.
  *
- * The first slot holds the page's loading skeleton, its one load error (with Try again), or,
- * with nothing upcoming at all, a note saying so. Try again keeps the error (and its focused
+ * The banner is black under the slogan while the events load. Under the chips (or in their place) the page's
+ * loading skeleton, its one load error (with Try again), or, with nothing upcoming at all, a note saying so. Try again keeps the error (and its focused
  * button, now busy) on screen while it loads; when the events arrive, focus moves to the first
- * section (`data-home-focus`), since the button it was on has gone (only if focus went down with
- * it).
+ * section (`data-home-focus`, the carousel; or the empty note, with nothing upcoming), since the button it was on
+ * has gone (only if focus went down with it).
  */
 export default function HomeEventSections() {
   const { mode, state, retry } = useHomeEvents();
@@ -82,7 +83,9 @@ export default function HomeEventSections() {
     // Only when focus went down with the button: never pull it from where the visitor moved it.
     const active = document.activeElement;
     if (active && active !== document.body) return;
-    rootRef.current?.querySelector<HTMLElement>("[data-home-focus], [data-home-empty]")?.focus();
+    // The empty note first when there's nothing upcoming: the banner's carousel (its For organisers slide) is always there.
+    const root = rootRef.current;
+    (root?.querySelector<HTMLElement>("[data-home-empty]") ?? root?.querySelector<HTMLElement>("[data-home-focus]"))?.focus();
   }, [state.status]);
 
   function handleRetry() {
@@ -96,95 +99,96 @@ export default function HomeEventSections() {
   const pass = (event: SheltuhEvent) => matchesHomeFilters(event, filters, now);
 
   return (
-    <div ref={rootRef} className="page-container">
-      {/* Always mounted so "Loading events…" is announced. */}
-      <p role="status" className="sr-only">
-        {announceLoading ? "Loading events…" : ""}
-      </p>
+    <div ref={rootRef}>
+      <HomeBanner
+        loading={loading}
+        featured={sections?.popular ? { title: popularTitle(sections.popular), events: popularEvents(sections.popular) } : null}
+        now={now}
+      />
+      <div className="page-container">
+        {/* Always mounted so "Loading events…" is announced. */}
+        <p role="status" className="sr-only">
+          {announceLoading ? "Loading events…" : ""}
+        </p>
 
-      {loading && <div aria-hidden="true" data-home-loading="" className="mt-6 aspect-[4/5] rounded-card bg-surface sm:aspect-[2/1] lg:mt-8 lg:aspect-[5/2]" />}
+        {(loading || anyUpcoming) && (
+          <CategoryRow filters={filters} onChange={setFilters} controls={HOME_ALL_EVENTS_ID} className="mt-4" />
+        )}
 
-      {state.status === "error" && (
-        <div className="mt-8 rounded-card bg-surface p-4 sm:p-8">
-          <Notice key={failures} tone="danger" role="alert">
-            {HOME_LOAD_ERROR}
-          </Notice>
-          <Button variant="outline" size="lg" className="mt-4" busy={retrying} onClick={handleRetry}>
-            {retrying ? "Trying again…" : "Try again"}
-          </Button>
-        </div>
-      )}
-
-      {sections && !anyUpcoming && <HomeEmpty />}
-
-      {sections?.popular && ready && (
-        <FeaturedCarousel id="home-featured" title={popularTitle(sections.popular)} events={popularEvents(sections.popular)} now={ready.now} className="mt-6 lg:mt-8" />
-      )}
-
-      {(loading || anyUpcoming) && (
-        <CategoryRow filters={filters} onChange={setFilters} controls={HOME_ALL_EVENTS_ID} className="mt-6 lg:mt-8" />
-      )}
-
-      {loading && (
-        <div aria-hidden="true" data-home-grid-loading="" className={SECTION}>
-          <div className="mb-8 h-10 w-56 max-w-full rounded-badge bg-surface" />
-          <div className={HOME_GRID}>
-            {Array.from({ length: 4 }, (_, i) => (
-              <EventCardPlaceholder key={i} className={i > 0 ? "max-md:hidden" : ""} />
-            ))}
+        {state.status === "error" && (
+          <div className="mt-8 rounded-card bg-surface p-4 sm:p-8">
+            <Notice key={failures} tone="danger" role="alert">
+              {HOME_LOAD_ERROR}
+            </Notice>
+            <Button variant="outline" size="lg" className="mt-4" busy={retrying} onClick={handleRetry}>
+              {retrying ? "Trying again…" : "Try again"}
+            </Button>
           </div>
-        </div>
-      )}
+        )}
 
-      {sections && ready && sections.weekend.status === "cards" && (
-        <CardRowSection
-          id="home-weekend"
-          title="This weekend"
-          note={formatWeekendRange(sections.weekend.window)}
-          // Nearby's weekend filter (the one listing that has one), at any distance: the row has no radius.
-          link={{ href: "/map?time=weekend&within=all", label: "See all this weekend" }}
-        >
-          {sections.weekend.items.filter(pass).map((event, i) => {
-            const count = sections.weekend.going[event.id];
-            return (
+        {sections && !anyUpcoming && <HomeEmpty />}
+
+        {loading && (
+          <div aria-hidden="true" data-home-grid-loading="" className={SECTION}>
+            <div className="mb-8 h-10 w-56 max-w-full rounded-badge bg-surface" />
+            <div className={HOME_GRID}>
+              {Array.from({ length: 4 }, (_, i) => (
+                <EventCardPlaceholder key={i} className={i > 0 ? "max-md:hidden" : ""} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {sections && ready && sections.weekend.status === "cards" && (
+          <CardRowSection
+            id="home-weekend"
+            title="This weekend"
+            note={formatWeekendRange(sections.weekend.window)}
+            // Nearby's weekend filter (the one listing that has one), at any distance: the row has no radius.
+            link={{ href: "/map?time=weekend&within=all", label: "See all this weekend" }}
+          >
+            {sections.weekend.items.filter(pass).map((event, i) => {
+              const count = sections.weekend.going[event.id];
+              return (
+                <li key={event.id} className={ROW_ITEM}>
+                  <EventCard
+                    event={event}
+                    mode={mode}
+                    signal={count === undefined ? undefined : { kind: "going", count }}
+                    now={ready.now}
+                    priority={i < 2 && !sections.popular}
+                  />
+                </li>
+              );
+            })}
+          </CardRowSection>
+        )}
+
+        {sections && ready && sections.following.length > 0 && (
+          <CardRowSection id="home-following" title="From organisers you follow" link={{ href: "/following", label: "See all", srLabel: "organisers you follow" }}>
+            {sections.following.filter(pass).map((event) => (
               <li key={event.id} className={ROW_ITEM}>
-                <EventCard
-                  event={event}
-                  mode={mode}
-                  signal={count === undefined ? undefined : { kind: "going", count }}
-                  now={ready.now}
-                  priority={i < 2 && !sections.popular}
-                />
+                <EventCard event={event} mode={mode} signal={signals[event.id]} now={ready.now} />
               </li>
-            );
-          })}
-        </CardRowSection>
-      )}
+            ))}
+          </CardRowSection>
+        )}
 
-      {sections && ready && sections.following.length > 0 && (
-        <CardRowSection id="home-following" title="From organisers you follow" link={{ href: "/following", label: "See all", srLabel: "organisers you follow" }}>
-          {sections.following.filter(pass).map((event) => (
-            <li key={event.id} className={ROW_ITEM}>
-              <EventCard event={event} mode={mode} signal={signals[event.id]} now={ready.now} />
-            </li>
-          ))}
-        </CardRowSection>
-      )}
-
-      {ready && anyUpcoming && (
-        <HomeAllEvents
-          id={HOME_ALL_EVENTS_ID}
-          events={afterWeekend(ready.events, sections)}
-          signals={signals}
-          complete={ready.complete}
-          stateSaved={ready.preferredState !== null}
-          mode={mode}
-          now={ready.now}
-          filters={filters}
-          onFiltersChange={setFilters}
-          className={SECTION}
-        />
-      )}
+        {ready && anyUpcoming && (
+          <HomeAllEvents
+            id={HOME_ALL_EVENTS_ID}
+            events={afterWeekend(ready.events, sections)}
+            signals={signals}
+            complete={ready.complete}
+            stateSaved={ready.preferredState !== null}
+            mode={mode}
+            now={ready.now}
+            filters={filters}
+            onFiltersChange={setFilters}
+            className={SECTION}
+          />
+        )}
+      </div>
     </div>
   );
 }

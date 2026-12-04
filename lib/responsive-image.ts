@@ -21,18 +21,17 @@ export function isOptimizablePhoto(src: string): boolean {
  */
 export const CARD_PHOTO_SIZES = "(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw";
 
-/** The home banner's slide: the page column (the page-container utility: 16px, 32px from 768, 64px from 1280; 1440px at most). */
-export const BANNER_PHOTO_SIZES =
-  "(min-width: 1568px) 1440px, (min-width: 1280px) calc(100vw - 8rem), (min-width: 768px) calc(100vw - 4rem), calc(100vw - 2rem)";
+/** The home banner's slide: full bleed, the window's whole width at every size (Latte's 1203 frames). */
+export const BANNER_PHOTO_SIZES = "100vw";
 
 /**
- * The home banner's slide when its photo fills it (fit "poster", cropped to cover): from 640px the slide (2:1, then
- * 5:2) is wider than a landscape photo, which spans it (BANNER_PHOTO_SIZES), but a phone's slide is 4:5, so the photo
- * is cropped to the slide's height and drawn wider than it: 1.875 times for a 3:2 photo (5/4 × 3/2; a camera's shape,
- * and the stock photos'). A portrait poster drawn whole asks for more than it needs, which costs bytes, not sharpness.
+ * The home banner's slide when its photo fills it (fit "poster", cropped to cover). The banner is a fixed height
+ * (600 / 520 / 480 / 480 / 560 at 1440 / 1280 / 1024 / 768 / 390, components/home/HomeBanner.tsx): from 768px a 3:2
+ * photo (a camera's shape, and the stock photos') spans the window's width, but below 768px the 560px banner is
+ * taller than wide, so the photo is cropped to its height and drawn 840px wide (560 × 3/2). A portrait poster drawn
+ * whole asks for more than it needs, which costs bytes, not sharpness.
  */
-export const BANNER_COVER_PHOTO_SIZES =
-  "(min-width: 1568px) 1440px, (min-width: 1280px) calc(100vw - 8rem), (min-width: 768px) calc(100vw - 4rem), (min-width: 640px) calc(100vw - 2rem), calc((100vw - 2rem) * 1.875)";
+export const BANNER_COVER_PHOTO_SIZES = "(min-width: 768px) 100vw, 840px";
 
 /**
  * A swipe screen's photo, cropped to cover the whole screen: on a screen taller than 3:2 (any phone held upright) a

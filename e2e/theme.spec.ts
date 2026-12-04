@@ -71,9 +71,9 @@ test("choosing Light in the footer applies at once and survives a reload", async
   expect(await page.locator("header").first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(BLACK);
   await page.setViewportSize({ width: 390, height: 844 });
   // The phone bar sits on the header's own black (the header is the ink section; the bar paints nothing over it).
-  await expect(page.locator("[data-compact-header]")).toBeVisible();
+  await expect(page.locator("[data-header-row]")).toBeVisible();
   expect(await page.locator("header").first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(BLACK);
-  expect(await page.locator("[data-compact-header]").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+  expect(await page.locator("[data-header-row]").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.reload();

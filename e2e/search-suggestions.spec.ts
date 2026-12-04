@@ -73,7 +73,7 @@ test.describe("search suggestions on the home, desktop", () => {
     const list = page.getByRole("listbox", { name: "Search suggestions" });
     // The home's events have loaded (they're suggested from what's already there).
     await expect(page.locator("[data-event-card]").first()).toBeVisible({ timeout: 30_000 });
-    // The category row, under the carousel (which may advance on its own).
+    // The category row, under the banner (whose carousel may advance on its own).
     const below = page.getByRole("group", { name: "Browse by category" });
     const before = await below.boundingBox();
 
@@ -123,7 +123,8 @@ test.describe("search suggestions on the home, desktop", () => {
     await expect(page.locator("[data-event-card]").first()).toBeVisible({ timeout: 30_000 });
     await field.click();
     await expect(list).toBeVisible();
-    await page.getByRole("heading", { level: 1 }).click();
+    // (Not on the slogan: it lets clicks through to the banner's slide, which would open an event.)
+    await page.getByRole("heading", { level: 2, name: "All events" }).click();
     await expect(list).toBeHidden();
     await field.click();
     await list.getByRole("option", { name: new RegExp(events[0].title) }).click();

@@ -183,14 +183,14 @@ describe("phone drawer, signed in", () => {
 describe("phone drawer, keyboard", () => {
   it("hides the bar's Search while open, so the bar shows only the wordmark and Close", () => {
     const { drawer, container } = renderNav(fakeAuthValue({ status: "signed-out" }));
-    const bar = container.querySelector<HTMLElement>("[data-compact-header]");
-    if (!bar) throw new Error("compact bar not rendered");
-    expect(within(bar).getByRole("link", { name: "Search" })).toBeInTheDocument();
+    const bar = container.querySelector<HTMLElement>("[data-header-row]");
+    if (!bar) throw new Error("header row not rendered");
+    expect(within(bar).getByRole("button", { name: "Search events" })).toBeInTheDocument();
     fireToggle(drawer, "open");
-    expect(within(bar).queryByRole("link", { name: "Search" })).toBeNull();
+    expect(within(bar).queryByRole("search")).toBeNull();
     expect(within(bar).getByRole("button", { name: /^Close/ })).toBeInTheDocument();
     fireToggle(drawer, "closed");
-    expect(within(bar).getByRole("link", { name: "Search" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Search events" })).toBeInTheDocument();
   });
 
   it("keeps Tab inside the bar and the drawer while open: past the last button to the logo, and back, staying open", () => {
@@ -200,7 +200,7 @@ describe("phone drawer, keyboard", () => {
     fireToggle(drawer, "open");
     const organisers = within(drawer).getByRole("link", { name: "For organisers", hidden: true });
     const logos = screen.getAllByRole("link", { name: "Sheltüh home", hidden: true });
-    const barLogo = logos.find((logo) => logo.closest("[data-compact-header]"));
+    const barLogo = logos.find((logo) => logo.closest("[data-header-row]"));
     if (!barLogo) throw new Error("bar logo not rendered");
     organisers.focus();
     fireEvent.keyDown(organisers, { key: "Tab" });
@@ -362,8 +362,9 @@ describe("avatar menu (from lg)", () => {
     expect(panel).toHaveClass("w-70", "bg-menu", "border", "border-surface-border", "dark:border-foreground", "rounded-card", "p-2");
     expect(panel).not.toHaveClass("border-control", "border-foreground");
     expect(panel.className).not.toMatch(/shadow/);
-    // 100px header + 8; right edge on the avatar's (the row's 32 / 66px right padding); 92 + 8 once scrolled at XL.
-    expect(panel).toHaveClass("top-27", "right-8", "xl:right-16.5", "xl:group-data-scrolled/header:top-25");
+    // 64px header + 8; right edge on the avatar's (the row's 32 / 64px right padding).
+    expect(panel).toHaveClass("top-18", "right-8", "xl:right-16");
+    expect(panel.className).not.toMatch(/scrolled/);
   });
 
   it("closes on Escape with focus back on the avatar", () => {

@@ -231,8 +231,13 @@ describe("Signal Orange text", () => {
     expect(classStrings.length).toBeGreaterThan(0);
   });
 
+  // The one exception: the home banner's category (Latte's 1203 frames: Mono/M 14 in brand/orange), which sits on the
+  // banner's black gradients (banner-shade), never on white or cream; e2e/banner-contrast.demo.spec.ts measures it.
+  const BANNER_CATEGORY = { file: path.join("components", "home", "FeaturedCarousel.tsx"), value: "banner-meta text-signal" };
+
   it("never sits in a className with small-text classes", () => {
-    expect(classStrings.filter(({ value }) => SMALL_TEXT.test(value))).toEqual([]);
+    const small = classStrings.filter(({ value }) => SMALL_TEXT.test(value));
+    expect(small.filter(({ file, value }) => !(file === BANNER_CATEGORY.file && value === BANNER_CATEGORY.value))).toEqual([]);
   });
 });
 
@@ -256,16 +261,16 @@ describe("retired accents and motion (brand-direction-one.md §9, cleanup)", () 
     expect(sources.filter(({ text }) => looping.test(text)).map(({ file }) => file)).toEqual([]);
   });
 
-  // The one exception, at the owner's request (23 Oct 2026): the desktop hero collage's round badge
-  // turns, slowly, only for people who haven't asked for less motion, and it can be paused
-  // (tests/HeroCollage.test.tsx covers the control).
-  it("allows one looping turn, the hero badge's: motion-safe, slow and nowhere else", () => {
+  // The one exception, at the owner's request (23 Oct 2026): the home's round badge turns, once every 6s
+  // (the 1203 frames' "Badge spin"), only for people who haven't asked for less motion, and it can be paused
+  // (tests/HeroBadge.test.tsx covers the control).
+  it("allows one looping turn, the hero badge's: motion-safe, 6s a turn and nowhere else", () => {
     const spinning = sources.filter(({ text }) => /\banimate-spin\b/.test(text));
     expect(spinning.map(({ file }) => file)).toEqual([path.join("components", "home", "HeroBadge.tsx")]);
     const badge = spinning[0]?.text ?? "";
     expect(badge).toMatch(/motion-safe:animate-spin/);
     expect(badge).not.toMatch(/(?<!motion-safe:)\banimate-spin\b/);
-    expect(badge).toMatch(/HERO_BADGE_TURN = "30s"/);
+    expect(badge).toMatch(/HERO_BADGE_TURN = "6s"/);
   });
 
   // The second, at the owner's request (23 Oct 2026, "make them automatically scroll"), now the home's
@@ -368,56 +373,74 @@ describe("current page in the nav", () => {
     expect(current).toContain("text-decoration-thickness: 2px;");
   });
 
-  // The header's nav button ("For organisers", "Messages"): the dots above it, and the fill marks the page.
+  // The header's nav button ("For organisers"), Messages and the avatar: the dots above them, and the fill marks the page.
   it("the nav button lifts its dots above the button, fills when current, and only the header's buttons drop the underline", () => {
     const block = (name: string) => {
       const start = css.indexOf(`@utility ${name} {`);
       return css.slice(start, css.indexOf("\n@utility ", start + 1));
     };
     const button = block("nav-button");
-    // The "Header" board (navigation-search.md §5.16): an 18/24 regular label 8px from the stroke (43px), 25px sides,
-    // the stroke, radius 8, 1.5px below the row's middle.
-    expect(button).toContain("font-size: 1.125rem;");
-    expect(button).toContain("line-height: 1.5rem;");
-    expect(button).toContain("font-weight: 400;");
-    expect(button).toContain("padding: 0.5rem 1.5625rem;");
-    expect(button).toContain("translate: 0 1.5px;");
+    // Latte's 1203 "Header · 64" row: 40px, a 16/1.3 Medium label, 16px sides, the stroke, radius 8.
+    expect(button).toContain("min-height: 2.5rem;");
+    expect(button).toContain("font-size: 1rem;");
+    expect(button).toContain("line-height: 1.3;");
+    expect(button).toContain("font-weight: 500;");
+    expect(button).toContain("padding: 0.5rem 1rem;");
+    expect(button).not.toContain("translate:");
     expect(button).toContain("border: var(--stroke-control) solid var(--foreground);");
     expect(button).toContain("border-radius: var(--radius-control);");
-    // The 20×6 dots, 8px above the button.
-    expect(button).toContain("--umlaut-w: 20px;");
-    expect(button).toContain("--umlaut-h: 6px;");
-    expect(button).toContain("--umlaut-top: -0.875rem;");
+    // The header's dots (two 4px squares, 12px across), 8px above the button, inside the 64px row.
+    expect(button).toContain("--umlaut-w: 12px;");
+    expect(button).toContain("--umlaut-h: 4px;");
+    expect(button).toContain("--umlaut-top: -0.5rem;");
     expect(button).toContain("--umlaut-line: none;");
     expect(button).toMatch(/&\[aria-current="page"\] \{\s*background: var\(--foreground\);\s*color: var\(--background\);/);
-    // The Messages chip: 37px, 14px regular, filled in the text colour, its count's pill 2px above the middle.
-    const chip = block("nav-chip");
-    expect(chip).toContain("height: 2.3125rem;");
-    expect(chip).toContain("font-size: 0.875rem;");
-    expect(chip).toContain("font-weight: 400;");
-    expect(chip).toContain("background: var(--foreground);");
-    expect(chip).toContain("color: var(--background);");
-    expect(chip).toMatch(/& > \[data-unread-badge\] \{\s*translate: 0 -2px;/);
-    // The avatar: 16px sides, the initial and the caret 4px apart.
+    // Messages (Latte's 1201 frames): outlined, not filled. The nav button's 40px and 16/1.3 Medium label, 24px sides,
+    // the 1.5px stroke in text/secondary (--muted, #a3a3a3 in the ink header), radius 8; its count's pill is 12px
+    // Medium at radius 8, centred (no nudge).
+    expect(css).not.toContain("@utility nav-chip");
+    const outline = block("nav-outline");
+    expect(outline).toContain("min-height: 2.5rem;");
+    expect(outline).toContain("padding: 0.5rem 1.5rem;");
+    expect(outline).toContain("font-size: 1rem;");
+    expect(outline).toContain("line-height: 1.3;");
+    expect(outline).toContain("font-weight: 500;");
+    expect(outline).toContain("gap: 0.5rem;");
+    expect(outline).toContain("border: var(--stroke-control) solid var(--muted);");
+    expect(outline).toContain("border-radius: var(--radius-control);");
+    expect(outline).toContain("background: transparent;");
+    expect(outline).toContain("color: var(--foreground);");
+    expect(outline).not.toContain("background: var(--foreground);");
+    expect(outline).not.toContain("color: var(--background);");
+    expect(outline).not.toContain("translate:");
+    expect(outline).toMatch(/& > \[data-unread-badge\] \{\s*font-weight: 500;\s*border-radius: var\(--radius-control\);/);
+    expect(outline).toContain("--umlaut-top: -0.5rem;");
+    // The avatar (the 1201 frames): 40px with no padding, fill, initial or caret (round in the markup: rounded-full); its dots two 6px squares,
+    // 20px across, 10px above it (the frames' 14px would leave the 64px row).
     const avatar = block("nav-avatar");
-    expect(avatar).toContain("padding-inline: 1rem;");
-    expect(avatar).toContain("gap: 0.25rem;");
-    // The nav items: the same 20×6 dots (kept 26px from the row's top), the label 1.5px below the middle, the
-    // underline 13.5px under it.
+    expect(avatar).toContain("width: 2.5rem;");
+    expect(avatar).toContain("height: 2.5rem;");
+    expect(avatar).toContain("padding: 0;");
+    expect(avatar).not.toContain("background:");
+    expect(avatar).toContain("--umlaut-w: 20px;");
+    expect(avatar).toContain("--umlaut-h: 6px;");
+    expect(avatar).toContain("--umlaut-top: -0.625rem;");
+    expect(avatar).toContain("viewBox='0 0 20 6'%3E%3Crect width='6' height='6'/%3E%3Crect x='14' width='6' height='6'/%3E");
+    // The nav items: the same 12×4 dots at the item's top, and no underline (the 1203 frames draw none: the pair's
+    // shape and aria-current carry the state).
     const item = block("umlaut-nav");
-    expect(item).toContain("--umlaut-w: 20px;");
-    expect(item).toContain("--umlaut-h: 6px;");
-    expect(item).toContain("--umlaut-top: calc(-0.25rem - 1.5px);");
-    expect(item).toContain("--umlaut-offset: 13.5px;");
-    expect(item).toContain("translate: 0 1.5px;");
-    // Only the header's button, chip and avatar fill instead of underlining, and the phone drawer's
-    // places (umlaut-side, navigation-search.md §5.3) show the dots alone.
-    expect(css.match(/--umlaut-line: none;/g)).toHaveLength(4);
+    expect(item).toContain("--umlaut-w: 12px;");
+    expect(item).toContain("--umlaut-h: 4px;");
+    expect(item).toContain("--umlaut-top: 0;");
+    expect(item).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
+    // The header's items, button, Messages and avatar, and the phone drawer's places (umlaut-side, navigation-search.md
+    // §5.3), show the dots alone; everywhere else (sub-navs, tabs) the current page is underlined too.
+    expect(css.match(/--umlaut-line: none;/g)).toHaveLength(5);
   });
 
-  it("the header is 100px from lg and 64px below, as the boards draw it (navigation-search.md §5.16)", () => {
+  it("the header is 64px at every width, as Latte's 1203 frames draw it", () => {
     expect(css).toMatch(/--header-h: 4rem;/);
-    expect(css).toMatch(/@media \(width >= 64rem\) \{\s*:root \{\s*--header-h: 6\.25rem;/);
+    expect(css.match(/--header-h:/g)).toHaveLength(1);
   });
 
   it("colours the avatar menu as the board's Light and Dark frames; the header is ink, with no token of its own", () => {
@@ -477,25 +500,44 @@ describe("the type scale (the rules' Type board)", () => {
     );
   });
 
-  // Round 2 §1: the hero's brand line, the banner's event title and the home's section titles.
-  it.each([
-    ["display-hero", ["2.5rem", "3rem"], ["3rem", "3.5rem"], ["3.5rem", "4rem"]],
-    ["title-banner", ["1.75rem", "2rem"], ["2rem", "2.5rem"], ["2.5rem", "3rem"]],
-  ])("%s steps 768px and 1280px", (name, phone, tablet, desktop) => {
-    expect(utility(name)).toMatch(
-      new RegExp(
-        `font-size: ${phone[0]};\\s*line-height: ${phone[1]};\\s*@media \\(width >= 48rem\\) \\{\\s*font-size: ${tablet[0]};\\s*line-height: ${tablet[1]};\\s*\\}\\s*@media \\(width >= 80rem\\) \\{\\s*font-size: ${desktop[0]};\\s*line-height: ${desktop[1]};`,
-      ),
+  // Latte's 1203 homepage frames: the banner's slogan, its lede, an event's title and its category and facts.
+  it("sets the banner's slogan as the frames render it: Instrument Sans Bold, -6%, 32 / 48 / 56 / 72, in capitals", () => {
+    const body = utility("banner-slogan");
+    expect(body).toMatch(
+      /font-family: var\(--face-sans\);\s*font-weight: 700;\s*letter-spacing: -0\.06em;\s*text-transform: uppercase;\s*font-size: 2rem;\s*line-height: 1\.2;\s*@media \(width >= 48rem\) \{\s*font-size: 3rem;\s*line-height: 1\.05;/,
     );
-    expect(utility(name)).toContain("font-family: var(--face-display);");
-    expect(utility(name)).toContain("font-synthesis-weight: none;");
+    expect(body).toMatch(
+      /@media \(width >= 64rem\) \{\s*font-size: 3\.5rem;\s*\}\s*@media \(width >= 80rem\) \{\s*font-size: 4\.5rem;/,
+    );
+    // Not Bootzy at any width: the frames' render keeps FIND's I, which our Bootzy drops at these sizes.
+    expect(body).not.toContain("--face-display");
   });
 
-  it("keeps the hero's brand line in capitals and shows the banner's event title as entered", () => {
-    expect(utility("display-hero")).toContain("text-transform: uppercase;");
-    expect(utility("title-banner")).toContain("text-transform: none;");
+  it.each([
+    ["banner-lede", "1rem", [["64rem", "1.125rem"]]],
+    ["banner-title", "1.25rem", [["48rem", "1.5rem"], ["80rem", "2rem"]]],
+    ["banner-meta", "0.75rem", [["48rem", "0.875rem"]]],
+  ] as const)("%s steps as the frames draw it", (name, phone, steps) => {
+    const body = utility(name);
+    expect(body).toContain(`font-size: ${phone};`);
+    for (const [at, size] of steps) expect(body).toMatch(new RegExp(`@media \\(width >= ${at.replace(".", "\\.")}\\) \\{\\s*font-size: ${size.replace(".", "\\.")};`));
+  });
+
+  it("keeps the slogan in capitals and shows the banner's event title as entered", () => {
+    expect(utility("banner-slogan")).toContain("text-transform: uppercase;");
+    expect(utility("banner-title")).toContain("text-transform: none;");
     expect(utility("event-title")).toContain("text-transform: none;");
     expect(utility("event-title")).not.toContain("uppercase");
+  });
+
+  it("paints the banner's gradients over the whole slide, as the frames do, with no blur", () => {
+    const body = utility("banner-shade");
+    expect(body).toContain("linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--ink) 85%, transparent) 100%)");
+    expect(body).toContain("linear-gradient(90deg, color-mix(in srgb, var(--ink) 70%, transparent) 0%, transparent 60%)");
+    // The phone's top gradient under the slogan, dropped from 768px.
+    expect(body).toContain("linear-gradient(180deg, color-mix(in srgb, var(--ink) 70%, transparent) 0%, transparent 40%)");
+    expect(body.slice(body.indexOf("@media (width >= 48rem)"))).not.toContain("transparent 40%");
+    expect(css).not.toMatch(/banner-scrim-blur|backdrop-filter: blur\(1\.25rem\)/);
   });
 
   it("sets heading-section-l in Instrument Sans 700 at 24/32, 32/40 from 768px", () => {
@@ -548,8 +590,10 @@ describe("the type scale (the rules' Type board)", () => {
     }
     // Dates, times and counts keep lining up without the monospace.
     for (const name of ["meta", "mono-m", "mono-s"]) expect(utility(name), name).toContain("font-variant-numeric: tabular-nums;");
-    // Nothing else in the stylesheet reaches for the mono face but the font-mono theme key.
-    expect(css.match(/var\(--face-mono\)/g)).toEqual(["var(--face-mono)"]);
+    // Nothing else in the stylesheet reaches for the mono face but the font-mono theme key and the home banner's
+    // category and "date · venue" (banner-meta: Latte's 1203 frames set them in IBM Plex Mono).
+    expect(css.match(/var\(--face-mono\)/g)).toEqual(["var(--face-mono)", "var(--face-mono)"]);
+    expect(utility("banner-meta")).toContain("font-family: var(--face-mono);");
   });
 
   it("points the old names at the new styles: display-lg is heading-h1, display-md heading-h3, title-lg display-m", () => {
