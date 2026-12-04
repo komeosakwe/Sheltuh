@@ -30,7 +30,7 @@ export default function HomeBanner({
   return (
     <div
       data-home-banner=""
-      className="relative mt-4 grid min-h-140 grid-cols-1 bg-ink md:min-h-120 xl:min-h-130 min-[90rem]:min-h-150"
+      className="relative grid min-h-140 grid-cols-1 bg-ink md:min-h-120 xl:min-h-130 min-[90rem]:min-h-150 lg:mt-4"
     >
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 px-4 pt-6 md:px-8 md:pt-8 lg:pt-10 xl:px-16 xl:pt-12">
         <BannerSlogan />
