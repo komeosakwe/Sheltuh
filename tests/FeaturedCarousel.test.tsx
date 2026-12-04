@@ -548,6 +548,40 @@ describe("FeaturedCarousel", () => {
     expect(screen.getByRole("button", { name: "Play carousel" })).toBeInTheDocument();
   });
 
+  // The owner's report (4 Dec): on a desktop it stopped itself after one round. The glide back from the last slide to
+  // the first (3 slides wide) took over a second, and its tail read as a swipe.
+  it("a long glide that keeps getting closer stays its own, however long it takes: it plays on round to the first slide", async () => {
+    stubMotion(true);
+    renderCarousel();
+    const el = track();
+    Object.defineProperty(el, "clientWidth", { configurable: true, value: 1440 });
+    let left = 0;
+    Object.defineProperty(el, "scrollLeft", { configurable: true, get: () => left });
+    // Round to the last slide, each glide arriving.
+    for (let i = 1; i < slides().length; i++) {
+      await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+      left = i * 1440;
+      fireEvent.scroll(el);
+      await act(() => vi.advanceTimersByTimeAsync(200));
+    }
+    const last = slides().length - 1;
+    expect(current()).toBe(last);
+    // Back to the first: a glide that takes 1.5s, getting closer every 100ms.
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: "smooth" });
+    for (let step = 1; step <= 15; step++) {
+      left = Math.round(last * 1440 * (1 - step / 15));
+      fireEvent.scroll(el);
+      await act(() => vi.advanceTimersByTimeAsync(100));
+    }
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(current()).toBe(0);
+    expect(screen.getByRole("button", { name: "Pause carousel" })).toBeInTheDocument();
+    // And it carries on.
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(1);
+  });
+
   it("a swipe that cuts its own glide short is the visitor's: once the glide's window ends it stops on the slide swiped to", async () => {
     stubMotion(true);
     renderCarousel();
