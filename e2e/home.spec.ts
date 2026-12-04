@@ -381,15 +381,49 @@ test.describe("the featured carousel at 1280px", () => {
     await expect.poll(() => dot.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineColor])).toEqual(["solid", "rgb(255, 255, 255)"]);
   });
 
-  test("under reduced motion it never moves by itself and has no Pause", async ({ page }) => {
+  // The designer's report (4 Dec): Play pressed with the mouse turned into Pause but the slides never moved, because a
+  // mouse over the carousel held it, and the pointer pressing Play is over it.
+  test("Play pressed with the mouse plays, the pointer still on it", async ({ page }) => {
+    await openHome(page, { trending: true });
+    const carousel = page.getByRole("region", { name: "Popular right now" });
+    await carousel.getByRole("button", { name: "Pause carousel" }).click();
+    expect(await current(page)).toBe(0);
+    await carousel.getByRole("button", { name: "Play carousel" }).click();
+    await expect(carousel.getByRole("button", { name: "Pause carousel" })).toBeVisible();
+    await expect.poll(() => current(page), { timeout: 15_000 }).toBe(1);
+  });
+
+  test("under reduced motion it starts paused and never moves by itself; Play starts it", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openHome(page, { trending: true });
     const carousel = page.getByRole("region", { name: "Popular right now" });
     await expect(carousel.getByRole("button", { name: /^Slide 1: / })).toBeVisible();
-    await expect(carousel.getByRole("button", { name: /Pause carousel|Play carousel/ })).toHaveCount(0);
+    await expect(page.locator("#home-featured-slides")).toHaveAttribute("aria-live", "polite");
     await page.mouse.move(5, 5);
     await page.waitForTimeout(7_000);
     expect(await current(page)).toBe(0);
+    await carousel.getByRole("button", { name: "Play carousel" }).click();
+    await expect(carousel.getByRole("button", { name: "Pause carousel" })).toBeVisible();
+    await expect.poll(() => current(page), { timeout: 15_000 }).toBe(1);
+  });
+});
+
+// A phone's tap on Pause/Play is its own press (a touch elsewhere on the carousel stops it): Pause pauses, Play plays.
+test.describe("the featured carousel's Pause/Play on a 390px touch screen", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a tap on Pause holds it; a tap on Play moves it on", async ({ page }) => {
+    await openHome(page, { trending: true });
+    const carousel = page.getByRole("region", { name: "Popular right now" });
+    const current = () => carousel.locator("[data-slide]").evaluateAll((slides) => slides.findIndex((s) => s.hasAttribute("data-current")));
+    await carousel.getByRole("button", { name: "Pause carousel" }).tap();
+    const play = carousel.getByRole("button", { name: "Play carousel" });
+    await expect(play).toBeVisible();
+    await page.waitForTimeout(7_000);
+    expect(await current()).toBe(0);
+    await play.tap();
+    await expect(carousel.getByRole("button", { name: "Pause carousel" })).toBeVisible();
+    await expect.poll(current, { timeout: 15_000 }).toBe(1);
   });
 });
 

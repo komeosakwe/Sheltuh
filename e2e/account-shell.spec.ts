@@ -43,7 +43,10 @@ async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
 
-async function signedIn(page: Page, profile: { profileVisible?: boolean } = {}) {
+/** The member's photo, when a test gives them one: served for its thumb URL (a 320px stock face, standing in). */
+const AVATAR_THUMB = "/api/profiles/p1/avatar?size=thumb&v=1";
+
+async function signedIn(page: Page, profile: { profileVisible?: boolean; avatar?: boolean } = {}) {
   const session = {
     access_token: "e2e.token.x",
     token_type: "bearer",
@@ -74,8 +77,12 @@ async function signedIn(page: Page, profile: { profileVisible?: boolean } = {}) 
           updatedAt: iso(now),
           profileId: "p1",
           profileVisible: profile.profileVisible ?? false,
+          ...(profile.avatar ? { hasAvatar: true, avatarThumbUrl: AVATAR_THUMB } : {}),
         },
       });
+    }
+    if (profile.avatar && path === "/api/profiles/p1/avatar") {
+      return route.fulfill({ path: "public/home/people/person-1.webp", contentType: "image/webp" });
     }
     if (path === "/api/me") return route.fulfill({ json: { username: "latte", upcomingCount: 2 } });
     if (path === "/api/organisers/me") return route.fulfill({ status: 404, json: { error: "none" } });
@@ -163,6 +170,31 @@ test.describe("account area at 1440px", () => {
     await sidebar.getByRole("button", { name: "Account sidebar" }).click();
     await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(264);
     expect(await page.evaluate(() => localStorage.getItem("sheltuh:account-sidebar"))).toBe("expanded");
+  });
+
+  test("the sidebar's avatar is the member's photo, as the header's: a 48px rounded square (radius 8), tucked in too", async ({ page }) => {
+    await signedIn(page, { avatar: true });
+    await page.goto("/saved");
+    const sidebar = page.locator("[data-account-sidebar]");
+    await expect(sidebar.getByText("@latte", { exact: true })).toBeVisible({ timeout: 60_000 });
+    const photo = sidebar.locator("[data-account-avatar] img[data-member-photo]");
+    const loaded = () => photo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0);
+    const looks = () =>
+      photo.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return [Math.round(box.width), Math.round(box.height), getComputedStyle(el).borderRadius, getComputedStyle(el).objectFit];
+      });
+    await expect.poll(loaded).toBe(true);
+    expect(await looks()).toEqual([48, 48, "8px", "cover"]);
+    await expect(sidebar.locator("[data-account-avatar]")).toHaveText("");
+    // The header's avatar shows the same photo.
+    await expect(page.locator("header img[data-member-photo]").first()).toBeVisible();
+    await expect(sidebar.getByText("Latte", { exact: true })).toBeVisible();
+
+    await sidebar.getByRole("button", { name: "Account sidebar" }).click();
+    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(80);
+    await expect.poll(loaded).toBe(true);
+    expect(await looks()).toEqual([48, 48, "8px", "cover"]);
   });
 
   test("Profile: its own page in the frame, the current place; the public profile once members can open it", async ({ page }) => {
