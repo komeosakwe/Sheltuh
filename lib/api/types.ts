@@ -3176,6 +3176,18 @@ export interface AccountSummary {
 }
 
 /**
+ * The caller's request to delete their whole account (GET and POST
+ * /api/me/account-deletion; docs/architecture.md, "Account deletion
+ * requests"). Support carries it out by hand: nothing is deleted
+ * automatically. `requested`: an open request is waiting; `requestedAt`
+ * (ISO 8601) when it was made, only then.
+ */
+export interface AccountDeletionRequest {
+  requested: boolean;
+  requestedAt?: string;
+}
+
+/**
  * Which list a My tickets card is in (GET /api/me/tickets). `upcoming`: the
  * caller still holds a ticket of it and its event hasn't ended (in progress
  * included; an unlisted event too, shown as no longer listed). `past`:
