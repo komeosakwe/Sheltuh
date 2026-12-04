@@ -131,7 +131,9 @@ describe("the home's event sections (redesign PR 3)", () => {
     const banner = document.querySelector("[data-home-banner]") as HTMLElement;
     expect(banner.contains(carousel())).toBe(true);
     expect(banner.closest(".page-container")).toBeNull();
-    expect(banner).toHaveClass("mt-4");
+    // Flush under the phone header; 16px under the desktop header (lg).
+    expect(banner).not.toHaveClass("mt-4");
+    expect(banner).toHaveClass("lg:mt-4");
     const chips = screen.getByRole("group", { name: "Browse by category" });
     expect((carousel()?.compareDocumentPosition(chips) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chips.closest(".page-container")).not.toBeNull();

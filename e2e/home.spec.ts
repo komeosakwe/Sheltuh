@@ -393,7 +393,8 @@ test.describe("the featured carousel at 1280px", () => {
   });
 });
 
-// The 1203 frames: the banner full bleed, 16px under the 64px header, 600 / 520 / 480 / 480 / 560px tall at 1440 /
+// The 1203 frames: the banner full bleed, 16px under the 64px desktop header (flush under the phone header, from
+// the owner on 4 Dec: no white strip on phones), 600 / 520 / 480 / 480 / 560px tall at 1440 /
 // 1280 / 1024 / 768 / 390; the title H2 (32px) from 1280px, H3 (24px) at 768–1279px and Mobile/H3 (20px) below.
 for (const { width, height, title } of [
   { width: 1440, height: 600, title: "32px" },
@@ -405,14 +406,14 @@ for (const { width, height, title } of [
   test.describe(`the featured banner at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
 
-    test(`is full bleed, ${width}×${height}, 16px under the header, with no text box, blur or scrim, and the title at ${title}`, async ({ page }) => {
+    test(`is full bleed, ${width}×${height}, ${width >= 1024 ? 16 : 0}px under the header, with no text box, blur or scrim, and the title at ${title}`, async ({ page }) => {
       await openHome(page, { trending: true });
       const banner = page.locator("[data-home-banner]");
       const slide = page.locator("[data-featured-carousel] [data-slide][data-current]");
       const [bannerBox, slideBox, headerBox] = await Promise.all([banner.boundingBox(), slide.boundingBox(), page.locator("header").boundingBox()]);
       if (!bannerBox || !slideBox || !headerBox) throw new Error("banner not laid out");
       expect([Math.round(bannerBox.x), Math.round(bannerBox.width), Math.round(bannerBox.height)]).toEqual([0, width, height]);
-      expect(Math.round(bannerBox.y - (headerBox.y + headerBox.height))).toBe(16);
+      expect(Math.round(bannerBox.y - (headerBox.y + headerBox.height))).toBe(width >= 1024 ? 16 : 0);
       expect([Math.round(slideBox.width), Math.round(slideBox.height)]).toEqual([width, height]);
       expect(await banner.evaluate((el) => getComputedStyle(el).borderRadius)).toBe("0px");
       await expect(slide.locator("[data-slide-panel], [data-slide-scrim], [data-slide-blur]")).toHaveCount(0);
