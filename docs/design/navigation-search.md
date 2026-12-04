@@ -533,6 +533,14 @@ the Navigation board), apart from the differences listed at the end.
 | Messages | `nav-chip`: **37px** tall, 14/20 **regular**, 16px sides, the 1.5px `--surface-border` outline; the count is an orange **24 × 16 pill** (`CountBadge shape="pill"`), 8px after the label and 2px above the middle. |
 | Avatar | `nav-avatar`: 40px tall, **51 wide**: 16px sides, the initial (16px semibold), then a **6 × 4 caret** 4px after it (`gap-1`). Black in Light, white in Dark. |
 
+> **Superseded for Messages and the avatar (Dec 2026, Latte's 1201 ticket frames, the signed-in "Header" instance
+> 769:12481; the header is the 64px black row of the 1203 frames):** Messages is `nav-outline`, outlined, not filled:
+> 40px with For organisers' 16/1.3 Medium label, 24px sides, a 1.5px `--muted` stroke (#a3a3a3 in the ink header),
+> radius 8, white label, the count 8px after it as the orange 16px pill in 12px Medium (radius 8, 8px sides), centred.
+> The avatar is `nav-avatar rounded-full`: the member's photo in a 40px circle (`AccountAvatar`, the cream circle
+> with none), no initial or caret; its dots two 6px squares 20px across, 10px above it (the frames' 14px is for
+> their 100px header and would leave the 64px row). The same in Light and Dark.
+
 **Phone bar and drawer** (`components/Nav.tsx`, `MenuAccount`):
 
 | Part | As built (= the board) |

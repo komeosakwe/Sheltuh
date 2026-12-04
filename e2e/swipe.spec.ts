@@ -101,7 +101,9 @@ test.describe("on a phone (375×667)", () => {
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     await expect(page.locator("[data-event-card]")).toHaveCount(0);
     await expect(page.getByRole("article")).toHaveCount(0);
-    await expect(page.locator("[data-home-section]")).toHaveCount(0);
+    // Only the banner's carousel, with For organisers alone (it has no events to show).
+    await expect(page.locator("[data-home-section]:not([data-featured-carousel])")).toHaveCount(0);
+    await expect(page.locator("[data-featured-carousel] [data-slide]")).toHaveCount(1);
   });
 
 

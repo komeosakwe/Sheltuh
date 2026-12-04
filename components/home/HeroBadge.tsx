@@ -5,8 +5,8 @@ import { useMotionOk } from "@/components/ui/useMotionOk";
 
 /** The words around the badge (owner, 23 Oct 2026). Decorative: the hero's eyebrow already says where. */
 export const HERO_BADGE_TEXT = "Melbourne · Naarm · Curated · ";
-/** One turn every 30 seconds: slow, so it reads as texture rather than movement to follow. */
-export const HERO_BADGE_TURN = "30s";
+/** One turn every 6 seconds, as the "Badge spin" component (166:11205) and the 1203 dev notes set it. */
+export const HERO_BADGE_TURN = "6s";
 
 function BadgeArt({ spinning, paused }: { spinning: boolean; paused: boolean }) {
   const pathId = useId();
@@ -22,22 +22,23 @@ function BadgeArt({ spinning, paused }: { spinning: boolean; paused: boolean }) 
       <defs>
         <path id={pathId} d="M50,50 m-37,0 a37,37 0 1,1 74,0 a37,37 0 1,1 -74,0" />
       </defs>
-      <text fontSize="9" fontWeight="700" fill="currentColor">
+      {/* Instrument Sans Medium, 12px on the 120px badge (the "Badge spin" component). */}
+      <text fontSize="10" fontWeight="500" fill="currentColor">
         {/* Spread to exactly one lap of the circle (2π × 37), whatever the font's widths. */}
         <textPath href={`#${pathId}`} textLength="232" lengthAdjust="spacing">
           {HERO_BADGE_TEXT.toUpperCase()}
         </textPath>
       </text>
-      <circle cx="50" cy="50" r="5" fill="currentColor" />
+      <circle cx="50" cy="50" r="6" fill="currentColor" />
     </svg>
   );
 }
 
 /**
- * The home hero's round badge, "MELBOURNE · NAARM · CURATED" set on a circle
- * around a dot, beside the h1 from 1024px (the proposal; restored at the
- * owner's request, 23 Oct 2026; circles are otherwise off-brand). It turns
- * slowly. Moving content needs a way to stop it (WCAG 2.2.2), so where it
+ * The home banner's round badge, "MELBOURNE · NAARM · CURATED" set on a circle
+ * around a dot, left of the slogan at every width (Latte's 1203 frames; the
+ * proposal's, restored at the owner's request, 23 Oct 2026; circles are
+ * otherwise off-brand). It turns once every 6 seconds. Moving content needs a way to stop it (WCAG 2.2.2), so where it
  * moves the badge is a button that pauses and restarts it, and it also holds
  * still under the pointer. For people who prefer reduced motion it never
  * turns and isn't a control (and the server render, before the preference

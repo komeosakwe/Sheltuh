@@ -310,5 +310,12 @@ describe("SearchBar suggestions", () => {
     // Last in the bar: in the sheet it follows Search, so opening it moves nothing above it.
     expect(panel?.parentElement?.lastElementChild).toBe(panel);
   });
+
+  it("in the header, floats under the bar only from xl, where the bar is inline (below it, the list stays in the sheet's flow)", () => {
+    render(<SearchBar inHeader />);
+    const panel = list().closest("[data-search-suggestions]");
+    expect(panel).toHaveClass("xl:absolute", "xl:top-full");
+    expect(panel).not.toHaveClass("lg:absolute");
+  });
 });
 

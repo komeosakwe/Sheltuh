@@ -1,4 +1,6 @@
 import { COMMUNITY_COLLAGE } from "@/components/community/community-content";
+import { ORGANISERS_LEDE } from "@/components/organisers/organisers-content";
+import { ORGANISERS_HREF } from "@/lib/organiser-nav";
 import type { EventCategory, EventPoster } from "@/lib/types";
 
 /**
@@ -13,8 +15,8 @@ export interface HomeArt {
 }
 
 /**
- * The home h1, as the proposal draws it: FIND YOÜR / NEXT THING. (two
- * lines at every width; the display style sets the capitals). The Ü is the
+ * The home h1, the slogan on the banner (Latte's 1203 frames): FIND YOÜR / NEXT THING. (two
+ * lines at every width; banner-slogan sets the capitals). The Ü is the
  * brand's, for display headlines only (the rules' "Ü in headlines only"), so
  * the h1 shows these lines through BrandU, hidden from screen readers, and
  * reads `HOME_TITLE` instead.
@@ -24,7 +26,7 @@ export const HOME_TITLE_LINES: readonly [string, string] = ["Find yoür", "next 
 /** The h1's text and accessible name: "Find your next thing.". */
 export const HOME_TITLE = "Find your next thing.";
 
-/** The line under the h1 (the proposal's, word for word). */
+/** The line under the h1 (the proposal's and the 1203 frames', word for word). */
 export const HOME_LEDE = "Curated creative events. See who’s going.";
 
 /*
@@ -52,6 +54,20 @@ export const HOME_CREATORS: HomeArt = {
   imageUrl: "/events/street-market.jpg",
   poster: { pattern: "curtain", background: "#000000", primary: "#ff4800", secondary: "#000000" },
 };
+
+/**
+ * The banner's last slide, For organisers (the 1203 dev notes, 953:7901): the tag, the title, one line and Get
+ * started to the For organisers page. The frame's own body line and photo weren't readable from Figma when this was
+ * built, so the line is the For organisers page's lede and the photo its street market (HOME_CREATORS, the
+ * organisers' photo in the repo), until the frame's are confirmed.
+ */
+export const HOME_ORGANISERS_SLIDE = {
+  tag: "For organisers",
+  title: "Your event. The right crowd.",
+  line: ORGANISERS_LEDE,
+  cta: { label: "Get started", href: ORGANISERS_HREF },
+  art: HOME_CREATORS,
+} as const;
 
 /**
  * The portraits in Find your people's "A look inside" card
