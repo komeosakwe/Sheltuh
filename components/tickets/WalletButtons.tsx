@@ -21,13 +21,15 @@ interface WalletButtonsProps {
  * route redirects to Google's save page, and Apple's serves the .pkpass,
  * which Safari offers to add to Wallet.
  *
- * Each is the vendor's official badge (lib/wallet-badges.ts; Google's with rounded-rectangle corners):
- * Apple's then Google's, both 160px wide at their own proportions (Google's
- * 44px tall, Apple's about 51), centred on each other in a row and lined up
- * when they wrap, 8px apart (Apple asks for 0.1x the height around its
- * badge: about 5px). No hover effects, no dimming, and the same files in both
- * themes. They always say "Add": the site can't tell whether a pass was
- * saved, so Google's "View in Google Wallet" isn't used. Each image's alt is
+ * Each is the vendor's official badge (lib/wallet-badges.ts; Google's in en-AU,
+ * with rounded-rectangle corners: the owner's call), as Latte's 1201 frames
+ * place them under the ticket: Apple's then Google's, each centred in its half
+ * of the row (8px apart), both 48px tall at their own proportions (Apple's
+ * about 152 wide, Google's 174: the frames' 176 cells). Where a half is
+ * narrower than that (a 343 phone column), the badge scales down inside its
+ * 48px box, never stretched or cropped (object-contain). No
+ * hover effects, no dimming, and the same files in both themes. They always
+ * say "Add": the site can't tell whether a pass was saved. Each image's alt is
  * the vendor's wording. With several tickets, each link's name says which
  * ticket ("Add to Apple Wallet: ticket 2 of 3"), starting with those words.
  */
@@ -36,7 +38,7 @@ export default function WalletButtons({ sessionId, wallet, ticketNumber, ticketC
   if (providers.length === 0) return null;
   const which = ticketCount > 1 ? `: ticket ${ticketNumber} of ${ticketCount}` : "";
   return (
-    <div className={`flex flex-wrap items-center gap-2 print:hidden ${className}`.trim()}>
+    <div data-wallet-buttons="" className={`flex items-center gap-2 print:hidden ${className}`.trim()}>
       {providers.map((provider) => {
         const badge = WALLET_BADGES[provider];
         return (
@@ -45,10 +47,10 @@ export default function WalletButtons({ sessionId, wallet, ticketNumber, ticketC
             href={walletPassUrl(sessionId, provider, ticketNumber)}
             aria-label={`${badge.label}${which}`}
             rel="nofollow"
-            className={`inline-flex ${provider === "apple" ? "rounded-control" : "rounded-full"}`}
+            className="flex min-w-0 flex-1 justify-center rounded-control"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- the vendor's SVG, unmodified at its own proportions (its artboard's width and height; shown 160px wide, height to match); next/image would need SVG optimisation off and fixed dimensions */}
-            <img src={badge.src} width={badge.width} height={badge.height} alt={badge.label} draggable={false} className="block h-auto w-40" />
+            {/* eslint-disable-next-line @next/next/no-img-element -- the vendor's SVG, unmodified at its own proportions (its artboard's width and height; shown 48px tall, width to match); next/image would need SVG optimisation off and fixed dimensions */}
+            <img src={badge.src} width={badge.width} height={badge.height} alt={badge.label} draggable={false} className="block h-12 w-auto max-w-full object-contain" />
           </a>
         );
       })}

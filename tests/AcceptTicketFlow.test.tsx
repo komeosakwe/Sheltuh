@@ -119,10 +119,11 @@ describe("AcceptTicketFlow", () => {
     expect(screen.getByText("From Alex Chen")).toBeInTheDocument();
     expect(screen.getByText("Accept it to get your own QR code for the door.")).toBeInTheDocument();
     const ticket = screen.getByRole("article");
+    expect(ticket).toHaveAttribute("data-ticket", "locked");
     expect(within(ticket).getByRole("heading", { level: 2, name: "Here & Now" })).toBeInTheDocument();
-    expect(within(ticket).getByText("Second release")).toBeInTheDocument();
-    expect(within(ticket).getByText("Sat 13 Nov")).toBeInTheDocument();
-    expect(within(ticket).getByText("Accept the ticket to get your QR code")).toBeInTheDocument();
+    expect(within(ticket).getByText("Sam Lee · Second release")).toBeInTheDocument();
+    expect(within(ticket).getByText(/^Sat 13 Nov/)).toBeInTheDocument();
+    expect(within(ticket).getByText("Accept to get your QR")).toBeInTheDocument();
     // No QR and no code of any kind: the placeholder encodes nothing.
     expect(within(ticket).queryByRole("img")).toBeNull();
     expect(ticket.querySelector("[data-qr-locked]")).not.toBeNull();
@@ -239,12 +240,14 @@ describe("AcceptTicketFlow", () => {
     renderFlow(SIGNED_OUT);
     await screen.findByRole("heading", { level: 1, name: "Alex sent you a ticket" });
     expect(viewTicketOffer).toHaveBeenCalledWith(TOKEN, undefined);
-    expect(screen.getByText("Sign in or create an account, then accept to get your own QR code.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in to accept" })).toHaveAttribute("href", "/login?next=%2Ftickets%2Faccept");
-    expect(screen.getByRole("link", { name: "Create account" })).toHaveAttribute("href", "/signup?next=%2Ftickets%2Faccept");
-    expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
+    expect(screen.getByText(/New to Sheltüh\? You can/)).toHaveTextContent("New to Sheltüh? You can create an account on the next step.");
+    expect(screen.getByRole("link", { name: "create an account" })).toHaveAttribute("href", "/signup?next=%2Ftickets%2Faccept");
+    expect(screen.getByRole("button", { name: "Decline — it goes back to Alex" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Your name")).toBeNull();
     expect(screen.queryByText(/Signed in as/)).toBeNull();
+    // What accepting does is said once they're signed in, by the Accept button (Latte's signed-out frame has no note).
+    expect(screen.queryByText(/copy stops working/)).toBeNull();
   });
 
   it("back from signing in (no fragment): the token this tab kept", async () => {
@@ -271,15 +274,15 @@ describe("AcceptTicketFlow", () => {
   it("Decline asks first; Keep it goes back; Decline ticket declines and says Alex was told", async () => {
     declineTicketOffer.mockResolvedValue({ status: "declined" });
     renderFlow(SIGNED_OUT);
-    fireEvent.click(await screen.findByRole("button", { name: "Decline" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Decline — it goes back to Alex" }));
     const question = await screen.findByRole("heading", { level: 2, name: "Decline this ticket?" });
     await waitFor(() => expect(question).toHaveFocus());
     expect(screen.getByText("It goes back to Alex.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Decline" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Decline — it goes back to Alex" })).toHaveFocus());
     expect(declineTicketOffer).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    fireEvent.click(screen.getByRole("button", { name: "Decline — it goes back to Alex" }));
     fireEvent.click(await screen.findByRole("button", { name: "Decline ticket" }));
     const done = await screen.findByRole("heading", { level: 1, name: "You declined the ticket" });
     expect(declineTicketOffer).toHaveBeenCalledWith(TOKEN);

@@ -8,6 +8,8 @@ import FullTicket from "@/components/tickets/FullTicket";
 import MyTicketsBackLink from "@/components/tickets/MyTicketsBackLink";
 import TicketCalendarCard, { useTicketCalendar } from "@/components/tickets/TicketCalendarCard";
 import TicketFullScreen from "@/components/tickets/TicketFullScreen";
+import TicketGettingThere from "@/components/tickets/TicketGettingThere";
+import { quietLinkClass, TicketDetailsCard, ticketColumnClass, ticketPageClass, TicketTitleBlock } from "@/components/tickets/TicketPageParts";
 import { useTicketEvent } from "@/components/tickets/useTicketEvent";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
@@ -16,9 +18,12 @@ import { getReceivedTicket } from "@/lib/api/ticket-transfers";
 import type { ReceivedTicket as ReceivedTicketRecord } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { SUPPORT_EMAIL } from "@/lib/contact";
-import { eventZone } from "@/lib/format";
+import { eventZone, formatDayMonth } from "@/lib/format";
+import { firstName } from "@/lib/person-name";
 import { bareSuburb } from "@/lib/place";
 import { withNext } from "@/lib/safe-next-path";
+import { ticketNameWithGroup } from "@/lib/ticket-groups";
+import { ticketVenue } from "@/lib/ticket-venue";
 import { ticketStubDate, ticketStubTime, ticketWhenLine } from "@/lib/ticket-times";
 import { TICKET_PHOTO_SIZES } from "@/lib/responsive-image";
 
@@ -27,27 +32,22 @@ const TRANSFER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 type Load = { status: "loading" } | { status: "ready"; ticket: ReceivedTicketRecord } | { status: "error"; error: unknown };
 
-const titleClass = "label-menu break-words text-foreground";
-const quietLinkClass = "body-s inline-flex min-h-11 items-center font-semibold text-foreground underline-offset-4 hover:underline";
+const titleClass = "heading-ticket break-words text-foreground";
+/** Show ticket (phones only): the ticket full screen, large for scanning at the door. */
 const showTicketClass =
   "label-button flex min-h-14 w-full items-center justify-center gap-2 rounded-control bg-signal p-4 text-ink motion-safe:transition-colors motion-safe:duration-200 hover:bg-ink hover:text-signal focus-visible:bg-ink focus-visible:text-signal active:bg-ink active:text-signal md:hidden print:hidden";
 
 /**
- * A ticket someone sent the signed-in member, once accepted
- * (`/tickets/received/{transferId}`; docs/architecture.md, "Ticket
- * transfers"). Not drawn as its own frame: the My ticket page's layout
- * (the ticket left, from 768; above on phones) around the orange-outline
- * ticket with the member's own QR, the holder's name and no "ticket n of
- * N" (the order's size is the buyer's business). "From Alex Chen", the
- * event as the h1 with its date and venue, Add to calendar, the event's
- * page (Who's Going lives there) and the help line with the transfer's
- * reference (never the order's).
+ * A ticket someone sent the signed-in member, once accepted (`/tickets/received/{transferId}`; docs/architecture.md,
+ * "Ticket transfers"; Latte's 1201 "Friend's received ticket", 769:12480 / 769:12533). "← My tickets", then the
+ * ticket (360 wide from 1024; the full width on phones) with the member's own QR and their name, and beside it "From
+ * Alex Chen · Accepted 3 Dec", the event as the h1 with its date and venue, Add to calendar, Getting there and
+ * Ticket details (the ticket's type and the transfer's reference: never the order's, its amounts or its receipt,
+ * which are the buyer's), then the help line. On phones, Show ticket under it opens it full screen for the door.
  *
- * Only for the account that accepted it: signed out, sign in first (the
- * id in the address isn't a credential); any other account gets "Ticket
- * not found". A ticket that's no longer valid (the order it came from was
- * refunded) says so, with no code. "← My tickets" (the list it's on) is
- * above it.
+ * Only for the account that accepted it: signed out, sign in first (the id in the address isn't a credential); any
+ * other account gets "Ticket not found". A ticket that's no longer valid (the order it came from was refunded) says
+ * so, with no code.
  */
 export default function ReceivedTicket({ transferId }: { transferId: string }) {
   const auth = useAuth();
@@ -147,7 +147,9 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
   const startsAt = listed ? ticket.eventStartsAt : undefined;
   const suburb = ticket.suburb ? bareSuburb(ticket.suburb, ticket.eventState) : "";
   const venueLine = listed ? [ticket.venueName?.trim() ?? "", suburb].filter(Boolean).join(" · ") : "";
+  const venue = ticketVenue({ unlisted: !listed, event, venueName: ticket.venueName, suburb: ticket.suburb, state: ticket.eventState });
   const eventPath = listed && ticket.eventSlug ? `/events/${encodeURIComponent(ticket.eventSlug)}` : null;
+  const sender = firstName(ticket.fromName);
   const calendar = useTicketCalendar({
     slug: listed ? ticket.eventSlug : undefined,
     id: event?.id,
@@ -166,7 +168,7 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
     ? {
         eventTitle: ticket.eventTitle,
         image: art,
-        venueLine: venueLine || undefined,
+        address: venue?.ticketLine || venueLine || undefined,
         date: startsAt ? ticketStubDate(startsAt, ticket.eventTimeZone) : undefined,
         time: startsAt ? ticketStubTime(startsAt, ticket.eventEndsAt, ticket.eventTimeZone) : undefined,
         holderName: ticket.holderName,
@@ -183,15 +185,14 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
   return (
     <>
       <MyTicketsBackLink className="lg:mb-2" />
-      <div data-received-ticket="" className="flex flex-col gap-6 md:flex-row md:items-start lg:gap-12">
-        <section aria-label="Your ticket" className="flex min-w-0 flex-col gap-4 md:w-74 md:shrink-0 lg:w-90">
+      <div data-received-ticket="" className={ticketPageClass}>
+        <section aria-label="Your ticket" className={ticketColumnClass()}>
           {ticketProps ? (
             <>
               <FullTicket {...ticketProps} headingLevel={null} />
               <button type="button" onClick={() => setFullScreen(true)} className={showTicketClass}>
                 Show ticket <span aria-hidden="true">→</span>
               </button>
-              <p className="text-xs leading-4 text-muted">Screenshot your code in case signal drops at the venue.</p>
             </>
           ) : (
             <div data-ticket-status="" className="rounded-control bg-surface px-3 py-2">
@@ -201,16 +202,12 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
         </section>
 
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <div className="flex flex-col gap-2">
-            <p className="body-s font-semibold break-words text-signal-text">From {ticket.fromName}</p>
-            <h1 className="label-menu break-words text-foreground">{ticket.eventTitle}</h1>
-            {startsAt && (
-              <p className="font-mono text-sm leading-5 font-medium text-muted">
-                {ticketWhenLine(startsAt, ticket.eventEndsAt, ticket.eventTimeZone, ticket.eventState)}
-              </p>
-            )}
-            {venueLine && <p className="font-mono text-sm leading-5 font-medium break-words text-muted">{venueLine}</p>}
-          </div>
+          <TicketTitleBlock
+            eyebrow={`From ${ticket.fromName} · Accepted ${formatDayMonth(ticket.acceptedAt, zone)}`}
+            title={ticket.eventTitle}
+            when={startsAt ? ticketWhenLine(startsAt, ticket.eventEndsAt, ticket.eventTimeZone, ticket.eventState) : undefined}
+            where={venueLine || undefined}
+          />
 
           {calendar && held && (
             <TicketCalendarCard
@@ -219,18 +216,30 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
             />
           )}
 
-          {eventPath && (
-            <Link href={eventPath} className={`${quietLinkClass} self-start`}>
-              View event page <span aria-hidden="true">&nbsp;→</span>
-            </Link>
-          )}
+          {venue && held && <TicketGettingThere venue={venue} event={event} />}
+
+          <TicketDetailsCard
+            rows={[
+              ...(held ? [{ label: "Ticket", value: `${ticketNameWithGroup(held.ticketTypeName, held.group)} · 1 of 1` }] : []),
+              // The transfer's own reference (never the order's: that's the buyer's).
+              { label: "Reference", value: <span className="font-mono">{ticket.reference}</span> },
+            ]}
+            actions={
+              eventPath && (
+                <Link href={eventPath} className={quietLinkClass}>
+                  View event page <span aria-hidden="true">&nbsp;→</span>
+                </Link>
+              )
+            }
+            note={`${sender} paid for this ticket, so the order and receipt stay with ${sender}.`}
+          />
 
           <p className="body-s text-muted">
             Need a hand?{" "}
             <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-2">
               {SUPPORT_EMAIL}
-            </a>{" "}
-            · Ticket <span className="font-mono">{ticket.reference}</span>
+            </a>
+            . Refunds go through {sender}, who bought it. You’re still covered by Australian Consumer Law.
           </p>
         </div>
 

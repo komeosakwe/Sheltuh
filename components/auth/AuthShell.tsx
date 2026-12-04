@@ -10,6 +10,12 @@ import Strap from "@/components/ui/Strap";
 export const AUTH_PHOTO = "/events/dj-crate-digging.jpg";
 
 /**
+ * The Sign in to accept backdrop (Latte's 1201 "2 Sign in (from Accept)", 769:12819): the frame's two photos with
+ * orange scribbles aren't ours yet, so two licensed photos (public/events/README.md) stand in, side by side.
+ */
+export const AUTH_PHOTO_PAIR = ["/events/gallery-opening.jpg", "/events/record-shop-dj.jpg"] as const;
+
+/**
  * The account pages' frame (redesign PR 6; the owner's sign-in mock): from 1024px a full-bleed
  * photo with the page's own colour as a centred card on it (white on White, black on Dark, so
  * Apple's and Google's buttons keep their page-background rules); below that, the photo as a band
@@ -32,17 +38,33 @@ export default function AuthShell({
   eyebrow = "Account",
   title,
   intro,
+  backdrop = "single",
   children,
 }: {
   eyebrow?: string;
   title: ReactNode;
   intro?: ReactNode;
+  /** "pair": two photos side by side behind the card (Sign in to accept), else the one. */
+  backdrop?: "single" | "pair";
   children: ReactNode;
 }) {
   return (
     <div className="relative lg:py-16">
-      <div className="relative hidden h-24 bg-surface sm:block md:h-80 lg:absolute lg:inset-0 lg:h-auto">
-        <Image src={AUTH_PHOTO} alt="" fill preload sizes="100vw" className="object-cover" />
+      {/* The pair shows on phones too (the frame's 200px strip, its first photo); the one photo from 640. */}
+      <div
+        className={`relative bg-surface md:h-80 lg:absolute lg:inset-0 lg:h-auto ${backdrop === "pair" ? "h-50" : "hidden h-24 sm:block"}`}
+      >
+        {backdrop === "pair" ? (
+          <div data-auth-backdrop="pair" className="absolute inset-0 grid grid-cols-1 lg:grid-cols-2">
+            {AUTH_PHOTO_PAIR.map((src, i) => (
+              <div key={src} className={i === 0 ? "relative" : "relative max-lg:hidden"}>
+                <Image src={src} alt="" fill preload sizes="(min-width: 1024px) 50vw, 100vw" className="object-cover" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Image src={AUTH_PHOTO} alt="" fill preload sizes="100vw" className="object-cover" />
+        )}
       </div>
       <div className="relative px-4 md:px-8">
         <div data-auth-card="" className="mx-auto w-full max-w-120 bg-background py-6 sm:py-8 lg:rounded-card lg:p-10">

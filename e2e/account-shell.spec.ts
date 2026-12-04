@@ -112,7 +112,7 @@ test.describe("account area at 1440px", () => {
     await signedIn(page);
     await page.goto("/saved");
     const sidebar = page.locator("[data-account-sidebar]");
-    await expect(sidebar.getByText("@latte · 2 upcoming")).toBeVisible({ timeout: 60_000 });
+    await expect(sidebar.getByText("@latte", { exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(page.locator("[data-account-tabs]")).toBeHidden();
     const nav = sidebar.getByRole("navigation", { name: "Account" });
     // Chromium reads the count's words with a space before the comma (as the header's counts, nav-account.spec.ts).
@@ -139,6 +139,30 @@ test.describe("account area at 1440px", () => {
 
     await sidebar.getByRole("button", { name: "Log out" }).click();
     await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
+  });
+
+  test("the sidebar tucks in to an 80px rail and out again (« / »), and this browser remembers it", async ({ page }) => {
+    await signedIn(page);
+    await page.goto("/saved");
+    const sidebar = page.locator("[data-account-sidebar]");
+    await expect(sidebar.getByText("@latte", { exact: true })).toBeVisible({ timeout: 60_000 });
+    const toggle = sidebar.getByRole("button", { name: "Account sidebar" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect((await toggle.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(80);
+    // Each place is still a named link.
+    await expect(sidebar.getByRole("link", { name: /^Saved\s*, 12 events$/ })).toHaveAttribute("aria-current", "page");
+    await noSidewaysScroll(page);
+    await shot(page, "account-shell-sidebar-collapsed-1440");
+
+    await page.reload();
+    await expect(sidebar.getByRole("button", { name: "Account sidebar" })).toHaveAttribute("aria-expanded", "false", { timeout: 60_000 });
+    await sidebar.getByRole("button", { name: "Account sidebar" }).click();
+    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(264);
+    expect(await page.evaluate(() => localStorage.getItem("sheltuh:account-sidebar"))).toBe("expanded");
   });
 
   test("Profile: its own page in the frame, the current place; the public profile once members can open it", async ({ page }) => {
