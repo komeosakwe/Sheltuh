@@ -256,12 +256,18 @@ describe("MyTicketView (Latte's 1201 My ticket page)", () => {
     expect(screen.queryByText(/Apple Wallet, open this page/)).toBeNull();
   });
 
+  it("Add yourself to Who's Going links to the event page's Who's Going", () => {
+    render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
+    expect(screen.getByRole("link", { name: "Add yourself to Who’s Going" })).toHaveAttribute("href", "/events/here-now#whos-going");
+  });
+
   it("an unlisted event: the ticket says so; no calendar, venue, event link, wallet badges or refund terms", () => {
     render(<MyTicketView order={{ ...ORDER, eventListed: false }} sessionId="ord_1" event={EVENT} />);
     expect(screen.getByRole("article")).toHaveTextContent("This event is no longer listed.");
     expect(screen.queryByRole("heading", { name: "Add to calendar" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Getting there" })).toBeNull();
     expect(screen.queryByRole("link", { name: "View event page" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Add yourself to Who’s Going" })).toBeNull();
     expect(screen.queryByRole("link", { name: /Wallet/ })).toBeNull();
     expect(document.querySelector("[data-refund-policy]")).toBeNull();
     // Help is still a line away.

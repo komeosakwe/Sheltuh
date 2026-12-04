@@ -11,7 +11,7 @@ import TicketCalendarCard, { useTicketCalendar } from "@/components/tickets/Tick
 import { quietLinkClass, TicketDetailsCard, ticketColumnClass, ticketPageClass, TicketTitleBlock } from "@/components/tickets/TicketPageParts";
 import { ManageOrderSheet, OrderReceiptSheet, type ManageOrderRow } from "@/components/tickets/TicketSheets";
 import WalletButtons from "@/components/tickets/WalletButtons";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import type { ToastPlacement } from "@/components/ui/Toast";
 import type { CustomerOrder, CustomerTicket, TicketSeat, TransferredTicket } from "@/lib/api/types";
 import { SUPPORT_EMAIL } from "@/lib/contact";
@@ -437,6 +437,13 @@ export default function MyTicketView({
               </>
             }
           />
+
+          {/* Who's Going lives on the event page (the owner, 4 Dec: kept although the 1201 frames leave it off). */}
+          {eventPath && holdsAny && (
+            <ButtonLink variant="outline" size="md" href={`${eventPath}#whos-going`} className="w-full sm:w-auto sm:self-start print:hidden">
+              Add yourself to Who&rsquo;s Going
+            </ButtonLink>
+          )}
 
           <div className="body-s flex flex-col gap-1 text-muted">
             <p>
