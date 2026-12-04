@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, type ReactNode } from "react";
 import SignOutFailed from "@/components/auth/SignOutFailed";
+import MemberAvatar from "@/components/members/MemberAvatar";
 import { ariaCurrent } from "@/components/dashboard/ui/DashSidebar";
 import type { AccountSummary } from "@/lib/api/types";
 import { useAccountSidebarCollapsed } from "@/lib/account-sidebar-pref";
@@ -55,7 +56,8 @@ const quietHover = "hover:bg-paper/10 focus-visible:bg-paper/10";
 /**
  * The desktop account sidebar (Latte's "User / Sidebar · 1201", 771:15140 expanded and 771:15102 tucked in): a card
  * (radius 16) down the panel's left, 24px clear of the page beside it; black in Light and warm near-black in Dark
- * (`--sidebar`, app/globals.css). The member's initial on a 48px orange square, their name (Medium 16) and @handle
+ * (`--sidebar`, app/globals.css). The member's photo in a 48px rounded square (radius 8; the header avatar's photo,
+ * from the same profile and fetch), else their initial on the orange square; their name (Medium 16) and @handle
  * (Mono 12), and the « button that tucks it in to an icon rail (» takes it out again; remembered in this browser,
  * lib/account-sidebar-pref.ts). The five places are 48px rows (radius 8, no bullets), the current one filled orange
  * with black text; counts are Mono 12 pills: white with a black number, orange for unread messages, black with an
@@ -95,12 +97,19 @@ export default function AccountSidebar({
       className={`mr-6 hidden shrink-0 flex-col gap-8 rounded-card px-4 py-6 lg:flex motion-safe:transition-all motion-safe:duration-200 ${collapsed ? "w-20 items-center" : "w-66"}`}
     >
       <div className={`flex gap-3 ${collapsed ? "flex-col items-center" : "items-center"}`}>
-        <span
-          aria-hidden="true"
-          data-account-avatar=""
-          className="flex size-12 shrink-0 items-center justify-center rounded-control bg-signal text-xl leading-7 font-semibold text-ink"
-        >
-          {initial}
+        {/* Shown tucked in too. Fetched once on screen (lazy), so never on a phone or tablet, where the sidebar is display:none. */}
+        <span aria-hidden="true" data-account-avatar="" className="flex shrink-0">
+          <MemberAvatar
+            name={account.name}
+            url={signedIn ? account.profile?.avatarThumbUrl : undefined}
+            getToken={auth.getAccessToken}
+            size="card"
+            shape="rounded"
+            lazy
+            fallback={
+              <span className="flex size-full items-center justify-center rounded-control bg-signal text-xl leading-7 font-semibold text-ink">{initial}</span>
+            }
+          />
         </span>
         {!collapsed && (
           <div className="flex min-w-0 flex-1 flex-col">

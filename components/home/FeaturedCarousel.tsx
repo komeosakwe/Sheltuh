@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import EventArt from "@/components/EventArt";
 import { useClipViewer } from "@/components/events/ClipViewer";
 import { ButtonLink } from "@/components/ui/Button";
@@ -51,6 +51,10 @@ export const WHOLE_PHOTO_POSITION = "max-sm:object-top";
 const CTA = "shrink-0 font-medium min-[90rem]:min-h-14 min-[90rem]:text-lg";
 const CTA_ARROW = "size-4.5 shrink-0 min-[90rem]:size-5";
 
+/** True once rendering in the browser (false on the server and while hydrating), so Pause/Play shows only once it can be right. */
+const noSubscription = () => () => {};
+const useInBrowser = () => useSyncExternalStore(noSubscription, () => true, () => false);
+
 type Slide =
   | { kind: "event"; key: string; name: string; event: SheltuhEvent }
   | { kind: "organisers"; key: string; name: string };
@@ -72,11 +76,11 @@ type Slide =
  * the title; keyboard focus on it does too, with the global ring (white in ink). The For organisers slide's one link
  * is Get started, stretched over it the same way.
  *
- * It advances by itself every CAROUSEL_INTERVAL_MS, looping, only while motion is welcome
- * (never under reduced motion, where the Pause button isn't shown either), the tab is visible,
- * and nothing holds it: the pointer over it, focus in it (other than on Pause/Play), or the
- * page's clip viewer open. Pause/Play stops and restarts it; a dot per slide moves to it and stops
- * it (the visitor has taken over). A swipe moves it too (native scroll snapping) and stops it.
+ * It advances by itself every CAROUSEL_INTERVAL_MS, looping, while it plays, the tab is visible, and nothing holds
+ * it: a mouse over the slides (not over the controls, so Play pressed with the mouse plays), focus in it (other than
+ * on Pause/Play), or the page's clip viewer open. It starts playing where motion is welcome and paused under reduced
+ * motion, where Play still starts it (each move then a jump, not a glide). Pause/Play stops and restarts it; a dot per
+ * slide moves to it and stops it (the visitor has taken over). A swipe moves it too (native scroll snapping) and stops it.
  * Moving never takes focus anywhere. The WAI carousel pattern: a region with
  * `aria-roledescription="carousel"`, each slide a labelled group ("2 of 4"), the slides' live
  * region off while it plays (so it isn't announced every few seconds) and polite otherwise.
@@ -86,7 +90,8 @@ type Slide =
  * (the current one a 28 × 8px orange bar, the rest 8px white squares, radius 8), each in a 24px target (WCAG 2.5.8, so
  * they sit 16px apart rather than the frames' 8); Pause/Play (WCAG 2.2.2), a small white icon in its own 24px target
  * just left of the dots. Before the slides in the DOM (tab order: Pause, the dots, the title, the ticket action). A
- * touch on it, or a swipe or any scroll the carousel didn't make, stops it; new slides start again from the first.
+ * touch on it (other than on Pause/Play), or a swipe or any scroll the carousel didn't make, stops it; new slides start
+ * again from the first.
  */
 export default function FeaturedCarousel({
   id,
@@ -114,7 +119,10 @@ export default function FeaturedCarousel({
   const motionOk = useMotionOk();
   const clipViewer = useClipViewer();
   const [index, setIndex] = useState(0);
-  const [playing, setPlaying] = useState(true);
+  const inBrowser = useInBrowser();
+  /** The visitor's own say (Pause/Play, or taking over): null until they have one, when it plays only if motion is welcome. */
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const playing = chosen ?? motionOk;
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const indexRef = useRef(0);
@@ -143,7 +151,7 @@ export default function FeaturedCarousel({
     }
   }, [idsKey]);
 
-  const moving = motionOk && playing && count > 1;
+  const moving = playing && count > 1;
   const advancing = moving && !hovered && !focused && !(clipViewer?.isOpen ?? false);
 
   function goTo(next: number) {
@@ -177,7 +185,7 @@ export default function FeaturedCarousel({
           return;
         }
         // Its window is over and it isn't where the carousel sent it: the visitor took over.
-        setPlaying(false);
+        setChosen(false);
       }
       ownScrollRef.current = null;
       if (track.clientWidth <= 0) return;
@@ -190,7 +198,7 @@ export default function FeaturedCarousel({
     const onScroll = () => {
       const own = ownScrollRef.current;
       if (own && Date.now() - own.since >= OWN_SCROLL_MAX_MS) ownScrollRef.current = null;
-      if (ownScrollRef.current === null) setPlaying(false);
+      if (ownScrollRef.current === null) setChosen(false);
       if (timer !== undefined) clearTimeout(timer);
       timer = setTimeout(settle, SCROLL_REST_MS);
     };
@@ -212,12 +220,15 @@ export default function FeaturedCarousel({
     const next = event.relatedTarget;
     if (!(next instanceof Node) || !event.currentTarget.contains(next)) setFocused(false);
   }
-  // A mouse over it holds it; a touch on it (a tap, the start of a swipe) stops it: the visitor has taken over.
+  // A mouse over the slides holds it (not over the controls, which sit over them but outside the track: a mouse
+  // pressing Play is still on it); a touch on it (a tap, the start of a swipe) stops it: the visitor has taken over.
+  // Not a touch on Pause/Play, though: that press is its own, and stopping it first would make a tap on Pause play.
   function handlePointer(event: PointerEvent<HTMLElement>, over: boolean) {
     if (event.pointerType === "mouse") setHovered(over);
   }
   function handlePointerDown(event: PointerEvent<HTMLElement>) {
-    if (event.pointerType === "touch" || event.pointerType === "pen") setPlaying(false);
+    if (event.target instanceof Element && event.target.closest("[data-carousel-rotation]")) return;
+    if (event.pointerType === "touch" || event.pointerType === "pen") setChosen(false);
   }
 
   return (
@@ -233,8 +244,6 @@ export default function FeaturedCarousel({
       onFocus={handleFocus}
       onPointerDown={handlePointerDown}
       onBlur={handleBlur}
-      onPointerEnter={(event) => handlePointer(event, true)}
-      onPointerLeave={(event) => handlePointer(event, false)}
     >
       <h2 id={id} tabIndex={-1} className="sr-only">
         {title}
@@ -246,13 +255,13 @@ export default function FeaturedCarousel({
           data-carousel-controls=""
           className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center [--foreground:var(--paper)]"
         >
-          {motionOk && (
+          {inBrowser && (
             <button
               type="button"
               data-carousel-rotation=""
               aria-label={playing ? "Pause carousel" : "Play carousel"}
               aria-controls={trackId}
-              onClick={() => setPlaying((p) => !p)}
+              onClick={() => setChosen(!playing)}
               className="absolute top-0 right-full mr-1 flex size-6 items-center justify-center rounded-control text-paper"
             >
               {playing ? <PauseIcon className="size-3.5" /> : <PlayIcon className="size-3.5" />}
@@ -267,7 +276,7 @@ export default function FeaturedCarousel({
                   aria-current={i === index ? "true" : undefined}
                   aria-controls={trackId}
                   onClick={() => {
-                    setPlaying(false);
+                    setChosen(false);
                     goTo(i);
                   }}
                   className="flex h-6 items-center justify-center rounded-control px-2"
@@ -286,6 +295,8 @@ export default function FeaturedCarousel({
         ref={trackRef}
         id={trackId}
         aria-live={advancing ? "off" : "polite"}
+        onPointerEnter={(event) => handlePointer(event, true)}
+        onPointerLeave={(event) => handlePointer(event, false)}
         className="no-scrollbar flex flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain"
       >
         {slides.map((slide, i) => (

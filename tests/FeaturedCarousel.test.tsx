@@ -281,15 +281,14 @@ describe("FeaturedCarousel", () => {
     expect(current()).toBe(1);
   });
 
-  it("holds still while the mouse is over it or keyboard focus is in it, and carries on after", async () => {
+  it("holds still while the mouse is over the slides or keyboard focus is in it, and carries on after", async () => {
     stubMotion(true);
     renderCarousel();
-    const region = screen.getByRole("region", { name: "Popular right now" });
-    fireEvent.pointerEnter(region, { pointerType: "mouse" });
+    fireEvent.pointerEnter(track(), { pointerType: "mouse" });
     expect(track()).toHaveAttribute("aria-live", "polite");
     await act(() => vi.advanceTimersByTimeAsync(2 * CAROUSEL_INTERVAL_MS));
     expect(current()).toBe(0);
-    fireEvent.pointerLeave(region, { pointerType: "mouse" });
+    fireEvent.pointerLeave(track(), { pointerType: "mouse" });
     await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
     expect(current()).toBe(1);
 
@@ -318,17 +317,66 @@ describe("FeaturedCarousel", () => {
     expect(screen.getByRole("button", { name: "Pause carousel" })).toHaveFocus();
   });
 
-  it("under reduced motion (and in the server render): never moves by itself, has no Pause, and its live region is polite", async () => {
+  // The designer's report (4 Dec): Play pressed with the mouse changed the icon but the slides never moved, because the
+  // pointer pressing it was over the carousel, and a mouse over the carousel held it.
+  it("Play pressed with the mouse plays: a mouse over the controls doesn't hold it", async () => {
+    stubMotion(true);
+    renderCarousel();
+    const pause = screen.getByRole("button", { name: "Pause carousel" });
+    fireEvent.pointerEnter(pause, { pointerType: "mouse" });
+    fireEvent.pointerDown(pause, { pointerType: "mouse" });
+    fireEvent.click(pause);
+    await act(() => vi.advanceTimersByTimeAsync(2 * CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(0);
+    const play = screen.getByRole("button", { name: "Play carousel" });
+    fireEvent.pointerDown(play, { pointerType: "mouse" });
+    fireEvent.click(play);
+    expect(screen.getByRole("button", { name: "Pause carousel" })).toBeInTheDocument();
+    expect(track()).toHaveAttribute("aria-live", "off");
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(1);
+  });
+
+  it("a tap on Pause/Play is its own press: a touch there neither stops it first nor undoes the tap", async () => {
+    stubMotion(true);
+    renderCarousel();
+    const pause = screen.getByRole("button", { name: "Pause carousel" });
+    fireEvent.pointerDown(pause, { pointerType: "touch" });
+    fireEvent.click(pause);
+    const play = screen.getByRole("button", { name: "Play carousel" });
+    await act(() => vi.advanceTimersByTimeAsync(2 * CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(0);
+    fireEvent.pointerDown(play, { pointerType: "touch" });
+    fireEvent.click(play);
+    expect(screen.getByRole("button", { name: "Pause carousel" })).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(1);
+  });
+
+  it("under reduced motion: starts paused (Play, polite) and never moves by itself; Play starts it, jumping rather than gliding", async () => {
     stubMotion(false);
     renderCarousel();
-    expect(screen.queryByRole("button", { name: /Pause carousel|Play carousel/ })).toBeNull();
+    // Jsdom lays nothing out: give the track a width, so a jump to slide 2 isn't a scroll to 0.
+    Object.defineProperty(track(), "clientWidth", { configurable: true, value: 640 });
+    const play = screen.getByRole("button", { name: "Play carousel" });
+    expect(play).toHaveAttribute("aria-controls", "home-featured-slides");
     expect(track()).toHaveAttribute("aria-live", "polite");
     await act(() => vi.advanceTimersByTimeAsync(5 * CAROUSEL_INTERVAL_MS));
     expect(current()).toBe(0);
     expect(scrollTo).not.toHaveBeenCalled();
+    fireEvent.click(play);
+    expect(screen.getByRole("button", { name: "Pause carousel" })).toBeInTheDocument();
+    expect(track()).toHaveAttribute("aria-live", "off");
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(1);
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 640, behavior: "auto" });
+    fireEvent.click(screen.getByRole("button", { name: "Pause carousel" }));
+    expect(screen.getByRole("button", { name: "Play carousel" })).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(2 * CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(1);
     // A dot jumps without a smooth glide.
-    fireEvent.click(dots()[1]);
-    expect(scrollTo).toHaveBeenLastCalledWith({ left: track().clientWidth, behavior: "auto" });
+    fireEvent.click(dots()[2]);
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 2 * 640, behavior: "auto" });
   });
 
   it("with one event: its slide and For organisers, with the controls", () => {

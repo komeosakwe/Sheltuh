@@ -275,12 +275,14 @@ describe("retired accents and motion (brand-direction-one.md §9, cleanup)", () 
 
   // The second, at the owner's request (23 Oct 2026, "make them automatically scroll"), now the home's
   // featured carousel (redesign PR 3; the rails and their marquee are gone): one slide at a time,
-  // advanced by one shared interval, only for people who haven't asked for less motion, with a
-  // Pause/Play button (tests/FeaturedCarousel.test.tsx covers the behaviour).
+  // advanced by one shared interval, playing by itself only for people who haven't asked for less motion
+  // (under reduced motion it starts paused and only the visitor's own Play starts it), with a Pause/Play
+  // button (tests/FeaturedCarousel.test.tsx covers the behaviour).
   it("allows one auto-advance, the home carousel's: motion-gated, with a Pause/Play control, and no marquee anywhere", () => {
     const carousel = sources.find(({ file }) => file === path.join("components", "home", "FeaturedCarousel.tsx"))?.text ?? "";
     expect(carousel).toMatch(/useMotionOk\(\)/);
-    expect(carousel).toMatch(/const moving = motionOk && playing/);
+    expect(carousel).toMatch(/const playing = chosen \?\? motionOk;/);
+    expect(carousel).toMatch(/const moving = playing && count > 1;/);
     expect(carousel).toMatch(/useVisibleInterval\(/);
     expect(carousel).toMatch(/aria-label=\{playing \? "Pause carousel" : "Play carousel"\}/);
     // The only script that advances anything by itself on the home.
