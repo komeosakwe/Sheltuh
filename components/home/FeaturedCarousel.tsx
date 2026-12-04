@@ -26,7 +26,11 @@ export const CAROUSEL_MAX = Math.min(3, FEATURED_MAX);
 const SCROLL_REST_MS = 150;
 /** The carousel's own scroll has arrived within this much of its target (FeaturedCarousel ownScrollRef)… */
 const OWN_SCROLL_SLACK_PX = 8;
-/** …or once it has been going this long, so a glide that stops short can't keep a swipe from counting. */
+/**
+ * …or once it has made no headway towards it for this long, so a glide that stops short can't keep a swipe from
+ * counting. Headway, not time from the start: a long glide (back from the last slide to the first, 3 slides wide on a
+ * desktop) takes longer than this, and its tail mustn't read as a swipe that stops it.
+ */
 const OWN_SCROLL_MAX_MS = 1000;
 /** The For organisers slide's key (event ids are UUIDs or sample slugs, never this). */
 const ORGANISERS_KEY = "for-organisers";
@@ -127,12 +131,14 @@ export default function FeaturedCarousel({
   const [focused, setFocused] = useState(false);
   const indexRef = useRef(0);
   /**
-   * Where the carousel is scrolling the track itself (goTo, or back to the first slide), in px, and since when; null when
-   * it isn't. Its scroll isn't the visitor's until it gets there: a smooth glide on a busy device can
-   * pause longer than SCROLL_REST_MS, and the rest of it mustn't read as a swipe. Within OWN_SCROLL_SLACK_PX
-   * (slides can be fractional pixels wide) or after OWN_SCROLL_MAX_MS it counts as arrived either way.
+   * Where the carousel is scrolling the track itself (goTo, or back to the first slide), in px; how far off it still was
+   * at its nearest yet, and when it got there (each scroll that brings it closer moves both on); null when it isn't
+   * scrolling. Its scroll isn't the visitor's until it gets there: a smooth glide on a busy device can pause longer than
+   * SCROLL_REST_MS, and the rest of it mustn't read as a swipe. Within OWN_SCROLL_SLACK_PX (slides can be fractional
+   * pixels wide) or after OWN_SCROLL_MAX_MS without getting any closer, it counts as arrived either way. A swipe back the
+   * other way doesn't bring it closer, so it still counts as the visitor's once that window ends.
    */
-  const ownScrollRef = useRef<{ left: number; since: number } | null>(null);
+  const ownScrollRef = useRef<{ left: number; gap: number; since: number } | null>(null);
   // New slides (the saved suburb changed the order, or a reload): start again from the first.
   const idsKey = slides.map((slide) => slide.key).join("|");
   const [shownIds, setShownIds] = useState(idsKey);
@@ -146,7 +152,7 @@ export default function FeaturedCarousel({
   useEffect(() => {
     const track = trackRef.current;
     if (track && typeof track.scrollTo === "function" && track.scrollLeft !== 0) {
-      ownScrollRef.current = { left: 0, since: Date.now() };
+      ownScrollRef.current = { left: 0, gap: track.scrollLeft, since: Date.now() };
       track.scrollTo({ left: 0, behavior: "auto" });
     }
   }, [idsKey]);
@@ -160,7 +166,7 @@ export default function FeaturedCarousel({
     indexRef.current = target;
     const track = trackRef.current;
     if (track && typeof track.scrollTo === "function") {
-      ownScrollRef.current = { left: target * track.clientWidth, since: Date.now() };
+      ownScrollRef.current = { left: target * track.clientWidth, gap: Math.abs(track.scrollLeft - target * track.clientWidth), since: Date.now() };
       track.scrollTo({ left: target * track.clientWidth, behavior: motionOk ? "smooth" : "auto" });
     }
   }
@@ -197,7 +203,14 @@ export default function FeaturedCarousel({
     };
     const onScroll = () => {
       const own = ownScrollRef.current;
-      if (own && Date.now() - own.since >= OWN_SCROLL_MAX_MS) ownScrollRef.current = null;
+      if (own) {
+        // Still getting closer to where the carousel sent it: still its own glide, however long that takes.
+        const gap = Math.abs(track.scrollLeft - own.left);
+        if (gap < own.gap) {
+          own.gap = gap;
+          own.since = Date.now();
+        } else if (Date.now() - own.since >= OWN_SCROLL_MAX_MS) ownScrollRef.current = null;
+      }
       if (ownScrollRef.current === null) setChosen(false);
       if (timer !== undefined) clearTimeout(timer);
       timer = setTimeout(settle, SCROLL_REST_MS);
