@@ -684,6 +684,113 @@ only cleared (the `orders_details_immutable` trigger). A paid guest's `buyer_ema
 form collected; a name given for an order whose email differs is cleared only
 by the order's own address.
 
+### Account deletion requests
+
+`20261206000000_account_deletion_requests.sql` adds
+`private.account_deletion_requests` and `private.request_account_deletion`;
+`20261207000000_account_deletion_followups.sql` adds
+`private.complete_account_deletion`, `private.withdraw_account_deletion` and a
+trigger that marks an open request completed if its account is deleted some
+other way (docs/architecture.md, "Account deletion requests"). Both are
+additive. People ask from `/account/delete` (signed in) and can cancel there
+while it's open; nothing is deleted automatically and no email is sent, so
+**check the queue at least weekly**:
+
+```sql
+select r.id as request_id, r.requested_at, u.id as user_id, u.email,
+       exists (select 1 from public.organisers o where o.owner_user_id = u.id) as organiser
+from private.account_deletion_requests r join auth.users u on u.id = r.user_id
+where r.status = 'open' order by r.requested_at;
+```
+
+For each one, by its `request_id` (never a pasted user id):
+
+1. **Confirm first.** Email the address from the queue (never one the
+   request came from by any other route): we received a request to delete
+   the account, link `/account/delete` for what's deleted and kept, and say
+   we'll delete it in **7 days** unless they tell us not to (the page says
+   so: `CONFIRM_DAYS`, `components/account/AccountDeletionRequest.tsx`).
+   Delete only after they reply yes, or 7 days pass with no objection. If
+   they object, close it (step 6).
+   **A request made by email** (someone who can't sign in) has no row and no
+   7-day default: reply to the account's address from `auth.users` and act
+   only on a reply from that address. Then record it and work it as below:
+   `select * from private.request_account_deletion('<user id>');`
+2. **An organiser** (`organiser` true): don't delete.
+   `complete_account_deletion` refuses (`organiser_owner`) because the
+   account owns an organiser profile, whose events, orders and payouts are
+   business records. Email them that we've received it, that their organiser
+   profile, events, orders and payout records are kept, and that we'll come
+   back to them; take it to the owner, who decides what happens to the
+   organiser. The request stays open meanwhile (their page says "Request
+   received" and that we'll talk to them about their events first, which is
+   true). If they'd rather keep the account, close it (step 6).
+3. **On request, before deleting** (deleting the account doesn't touch
+   orders or transfers, which are kept with the order): their name and
+   email on orders, "Withdrawing someone's details" above; the names and
+   address typed into a ticket transfer, "Blanking typed details" under
+   "Ticket transfers" below.
+4. **Delete**, in one call (it locks the request, takes the account from it,
+   marks it completed and deletes the auth user in one transaction):
+
+   ```sql
+   select * from private.complete_account_deletion(<request_id>);
+   ```
+
+   `deleted` with the email: done. `organiser_owner`: step 2, nothing
+   changed. `still_referenced`: something else still points at the account
+   (an organiser application made since); nothing changed, look again.
+   `not_open`: already completed or withdrawn. `not_found`: wrong id. The row
+   stays, without the user id, as the record that it was done
+   (`tests/server/account-deletion.test.ts` runs this).
+5. **After `deleted`**, with the user id and email you noted from the queue:
+   - **PostHog** (when usage analytics is on): Persons, search the distinct ID
+     (the user id), then Delete person, with its events
+     (`lib/analytics.ts` `identifyUser` links events to it).
+   - **Supabase's auth audit log** can keep the email and IP address of
+     sign-ins. Check it, and delete what's there:
+
+     ```sql
+     select count(*) from auth.audit_log_entries
+     where payload->>'actor_id' = '<user id>'
+        or payload->'traits'->>'user_id' = '<user id>'
+        or lower(payload->>'actor_username') = lower('<email>')
+        or lower(payload->'traits'->>'user_email') = lower('<email>');
+     delete from auth.audit_log_entries
+     where payload->>'actor_id' = '<user id>'
+        or payload->'traits'->>'user_id' = '<user id>'
+        or lower(payload->>'actor_username') = lower('<email>')
+        or lower(payload->'traits'->>'user_email') = lower('<email>');
+     ```
+
+     Exact matches only, the same predicate in both: never a `like '%…%'`,
+     which would also catch `joann@…` for `ann@…`. The fields are an
+     assumption from GoTrue's audit entry shape (`payload` is JSON with
+     `actor_id`, `actor_username` (the email), `action`, `log_type` and
+     `traits`, where admin actions on a user put `user_id` and `user_email`):
+     check a few of the user's rows with the `select` (`select payload from
+     auth.audit_log_entries order by created_at desc limit 5;`) before the
+     delete, and adjust if this project's entries differ
+     (`tests/server/account-deletion.test.ts` runs these statements on a
+     stand-in table).
+
+     If the project refuses the delete (permissions on the `auth` schema),
+     ask Supabase support to purge them. Supabase's own platform logs keep
+     sign-in activity for a short time set by Supabase; the page says so.
+   - Email the address: the account is deleted, tickets already emailed keep
+     working, and what we keep (the page's list).
+6. **Closing without deleting** (they changed their mind, or the owner
+   decided to keep an organiser's account):
+
+   ```sql
+   select private.withdraw_account_deletion('<user id>');
+   ```
+
+Deleting a user from Authentication → Users directly (or any other way)
+marks their open request completed automatically
+(`account_deletion_requests_close_on_user_delete`), so nothing is blocked,
+but it skips steps 1 to 5: use `complete_account_deletion`.
+
 ### Buyer email changes
 
 `20261130000000_order_email_changes.sql` (docs/architecture.md, "Buyer

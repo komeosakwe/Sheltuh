@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
-import { SUPPORT_EMAIL } from "@/lib/contact";
+import { DELETE_ACCOUNT_PATH, SUPPORT_EMAIL } from "@/lib/contact";
+import { CHECK_IN_LOG_MONTHS } from "@/lib/retention";
 
 export const metadata: Metadata = { title: "Privacy Policy — Sheltüh" };
 
@@ -37,6 +38,9 @@ export default function PrivacyPage() {
           <li>
             If you use messages: the messages you send and receive, who you&rsquo;ve blocked, and any
             reports you make.
+          </li>
+          <li>
+            If you check tickets with the Sheltüh Door app: see <a href="#door-app">The Sheltüh Door app</a>.
           </li>
         </ul>
         <p>We only collect what we need to run the service.</p>
@@ -226,6 +230,69 @@ export default function PrivacyPage() {
           <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
       </ContentSection>
+      <ContentSection title="The Sheltüh Door app" id="door-app">
+        {/* Each line checked against mobile/src (Dec 2026): sign-in src/auth/supabase.ts and device-storage.ts; camera
+            src/door/CameraScanner.tsx (QR only, frames never leave the phone); what's sent lib/api/types.ts CheckInInput
+            and UndoCheckInInput; invalid codes not stored (ticket_check_ins_invalid_has_no_code); retention
+            lib/retention.ts; on the phone src/door/offline/store.ts (24 hours after a row settles, prune) and
+            src/door/cached-door-events.ts; keys this-device-only (mobile/README.md, "Accepted risks"); connection
+            checks src/door/net-reachability.ts (iOS pings our origin; Android asks the OS); a session ended elsewhere
+            leaves the Offline door's data until an in-app sign-out or another account (src/door/sign-out.ts); the
+            4-character trim runs while the app is open (src/door/offline/offline-door.ts init and PRUNE_EVERY_MS);
+            Android's QR reading is expo-camera's bundled Google ML Kit model (com.google.mlkit:barcode-scanning),
+            which sends Google diagnostics; no analytics SDK of ours or
+            location, contacts, photo or microphone module in mobile/package.json, RECORD_AUDIO blocked in
+            app.config.ts. Keep it true to the app. */}
+        <p>
+          The Sheltüh Door app is for organisers checking tickets at their event&rsquo;s door. It uses your Sheltüh
+          account.
+        </p>
+        <ul>
+          <li>
+            <strong>Sign-in.</strong> You sign in with your Sheltüh email address and password, through Supabase,
+            which runs our sign-in. The app keeps you signed in on the phone, encrypted, until you sign out. Signing
+            out on the website, resetting your password or deleting your account also ends the phone&rsquo;s
+            session, but what the app saved on the phone (below) stays there, encrypted, until you sign out in the
+            app, another account signs in on it, or you delete the app.
+          </li>
+          <li>
+            <strong>Camera.</strong> Used only to read ticket QR codes, on the phone. Nothing is recorded: only the
+            code it reads is sent to us. You can leave camera access off and type codes instead.
+          </li>
+          <li>
+            <strong>What we receive.</strong> The codes you scan or type, your reasons when you undo a check-in, and
+            which account checked each ticket in, and when. We use them to check tickets and keep the event&rsquo;s
+            check-in record. A code that isn&rsquo;t one of the organiser&rsquo;s tickets is checked, then not kept.
+            The event&rsquo;s organiser and Sheltüh can see the record. It&rsquo;s deleted {CHECK_IN_LOG_MONTHS}{" "}
+            months after the event ends.
+          </li>
+          <li>
+            <strong>On the phone.</strong> With Offline door on, the app keeps the codes scanned at each event,
+            encrypted, so it can spot a repeat and sync let-ins later. 24 hours after Sheltüh has answered for a
+            code (or the next time the app is opened after that), only its last 4 characters are kept. The list of your events is saved too, encrypted. The keys
+            stay in the phone&rsquo;s secure storage and never leave that phone, so a backup restored on another
+            phone can&rsquo;t read any of it. Signing out in the app deletes all of it.
+          </li>
+          <li>
+            <strong>Connection checks.</strong> To tell whether it&rsquo;s online, the app asks only
+            sheltuh.com.au (on Android, it asks the phone).
+          </li>
+          <li>
+            <strong>No ads, analytics or tracking</strong> of ours in the app. On Android, the app reads QR codes
+            with Google&rsquo;s ML Kit barcode scanner, which runs on the phone and sends Google diagnostic data
+            (device information, the app&rsquo;s version, and performance and error measurements). The app doesn&rsquo;t use your location, contacts, photos or microphone.
+          </li>
+          <li>
+            <strong>If you hold a ticket.</strong> When your ticket is scanned, the check-in and its time are
+            recorded. The app shows the organiser the ticket type, its seat if it has one, which ticket of the order
+            it is and the last 4 characters of its code, never your name or email.
+          </li>
+          <li>
+            <strong>Deleting your account.</strong> See{" "}
+            <Link href={DELETE_ACCOUNT_PATH}>Delete your account</Link>.
+          </li>
+        </ul>
+      </ContentSection>
       <ContentSection title="Payments">
         <p>
           Card payments are handled by Stripe. We never see or store your card number. Stripe’s
@@ -302,12 +369,18 @@ export default function PrivacyPage() {
           way to unsubscribe. Ticket and account emails are not marketing.
         </p>
       </ContentSection>
-      <ContentSection title="Your choices">
+      <ContentSection title="Your choices" id="your-choices">
         <p>
-          You can ask to access or correct the personal information we hold about you, or to delete
-          your account, by emailing{" "}
+          You can ask to access or correct the personal information we hold about you by emailing{" "}
           <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. We handle personal
           information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles.
+        </p>
+        {/* Nothing deletes an account by itself (no inactivity purge of auth.users exists), so an account is kept
+            until it's deleted on request. FOR COUNSEL: whether to set a period after which inactive accounts are
+            deleted (APP 11.2). If one is added, say it here and on /account/delete. */}
+        <p>
+          Your account stays until you delete it. To delete it, and to see what we keep afterwards and for how
+          long, go to <Link href={DELETE_ACCOUNT_PATH}>Delete your account</Link>.
         </p>
       </ContentSection>
     </ContentPage>

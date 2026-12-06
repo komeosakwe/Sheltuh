@@ -113,8 +113,9 @@ describe("AccountContent", () => {
       "/privacy#whos-going",
     );
     expect(screen.queryByRole("button", { name: "Delete your profile" })).toBeNull();
-    // Deleting the whole account is still explained.
-    expect(screen.getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+    // Deleting the whole account is still explained: the public page, not an email address.
+    expect(screen.getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
+    expect(screen.queryByRole("link", { name: "support@sheltuh.com.au" })).toBeNull();
   });
 
   it("creates a profile: validates first, sends the 18+ confirmation, then shows and focuses the result", async () => {
@@ -606,7 +607,7 @@ describe("AccountContent", () => {
     expect(within(sign).getByText("mia@example.com")).toBeInTheDocument();
     expect(within(sign).getByText("Email and password")).toBeInTheDocument();
     expect(within(sign).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+    expect(screen.getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
   });
 
   it("lists Blocked members under Privacy, Organisers you follow under Events; Your events only for an organiser, Organise events otherwise", async () => {

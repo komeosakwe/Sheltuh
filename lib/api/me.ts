@@ -1,5 +1,5 @@
 import { apiFetch, type GetToken } from "./client";
-import type { AccountSummary, MyTicketsPage, UsernameCheck } from "./types";
+import type { AccountDeletionRequest, AccountSummary, MyTicketsPage, UsernameCheck } from "./types";
 
 /**
  * The signed-in member's own account summary (GET /api/me; docs/architecture.md,
@@ -59,4 +59,34 @@ export async function clearMyUsername(getToken: GetToken): Promise<void> {
 export async function checkUsername(username: string, getToken: GetToken, signal?: AbortSignal): Promise<UsernameCheck> {
   const token = await getToken();
   return apiFetch<UsernameCheck>("/me/username/check", { method: "POST", body: { username }, token, signal });
+}
+
+/**
+ * The caller's open request to delete their account, if any (GET
+ * /api/me/account-deletion; docs/architecture.md, "Account deletion
+ * requests"). ApiError 401 (signed out); or the abort error if `signal` aborted.
+ */
+export async function getMyAccountDeletion(getToken: GetToken, signal?: AbortSignal): Promise<AccountDeletionRequest> {
+  const token = await getToken();
+  return apiFetch<AccountDeletionRequest>("/me/account-deletion", { token, signal });
+}
+
+/**
+ * Asks for the caller's whole account to be deleted (POST
+ * /api/me/account-deletion). Support carries it out; nothing is deleted
+ * straight away. Idempotent: asking again answers the open request. ApiError 401.
+ */
+export async function requestMyAccountDeletion(getToken: GetToken): Promise<AccountDeletionRequest> {
+  const token = await getToken();
+  return apiFetch<AccountDeletionRequest>("/me/account-deletion", { method: "POST", token });
+}
+
+/**
+ * Cancels the caller's open request to delete their account (POST
+ * /api/me/account-deletion/cancel), before support has acted on it.
+ * Idempotent. ApiError 401.
+ */
+export async function cancelMyAccountDeletion(getToken: GetToken): Promise<AccountDeletionRequest> {
+  const token = await getToken();
+  return apiFetch<AccountDeletionRequest>("/me/account-deletion/cancel", { method: "POST", token });
 }
