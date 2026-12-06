@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { draftErrors, type DraftCheckInput } from "@/components/dashboard/editor/draft";
+import { draftErrors, errorFieldLabel, stepOfControlId, stepOfErrorKey, type DraftCheckInput } from "@/components/dashboard/editor/draft";
 import EventEditor from "@/components/dashboard/EventEditor";
 import { DashFrameContext } from "@/components/dashboard/ui/DashFrameContext";
 import type { EventRecord } from "@/lib/api/types";
@@ -491,6 +491,49 @@ describe("draftErrors (what a save checks, shared with the step markers and the 
       "ticket-1-qty": "Enter how many are available.",
       refundDays: "Enter a whole number of days from 1 to 30.",
     });
+  });
+
+  it("last entry: at or after the start and before the end, on the start's date or the next (blank is fine)", () => {
+    const at = (time: string) => ({ date: "", time });
+    expect(draftErrors({ ...OK, lastEntry: undefined })).toEqual({});
+    for (const time of ["", "10:00", "11:59"]) expect(draftErrors({ ...OK, lastEntry: at(time) })).toEqual({});
+    // 9:00 comes round next on the 2nd (after the end); 12:00 is the end itself.
+    for (const time of ["09:00", "12:00"]) {
+      expect(draftErrors({ ...OK, lastEntry: at(time) })).toEqual({ lastEntry: "Last entry must be between the start and the end." });
+    }
+    // Overnight: 1:00 is the next day, inside 22:00 to 03:00.
+    const overnight = { ...OK, start: { date: "2027-01-01", time: "22:00" }, end: { date: "2027-01-02", time: "03:00" } };
+    expect(draftErrors({ ...overnight, lastEntry: at("01:00") })).toEqual({});
+    // No start yet: only the start's own error.
+    expect(draftErrors({ ...OK, start: { date: "", time: "" }, lastEntry: at("11:00") })).toEqual({ start: "Enter a start date and time." });
+  });
+
+  it("last entry: a partly typed time or a festival's missing date is an error, never dropped", () => {
+    expect(draftErrors({ ...OK, lastEntry: { date: "", time: "", timePartial: true } })).toEqual({ lastEntry: "Enter a full time, or clear it." });
+    // 1 Jan 10:00 to 3 Jan 12:00: a date is asked for, and taken as typed.
+    const festival = { ...OK, end: { date: "2027-01-03", time: "12:00" } };
+    expect(draftErrors({ ...festival, lastEntry: { date: "", time: "21:00" } })).toEqual({ lastEntry: "Enter a full date, or clear it." });
+    expect(draftErrors({ ...festival, lastEntry: { date: "2027-01-02", time: "21:00" } })).toEqual({});
+    expect(draftErrors({ ...festival, lastEntry: { date: "2027-01-03", time: "21:00" } })).toEqual({
+      lastEntry: "Last entry must be between the start and the end.",
+    });
+  });
+
+  it("the line on the ticket: checked for a Sheltüh-ticketed event only (blank is fine)", () => {
+    expect(draftErrors({ ...OK, ticketNote: "" })).toEqual({});
+    expect(draftErrors({ ...OK, ticketNote: "Be here. Be now." })).toEqual({});
+    expect(draftErrors({ ...OK, ticketNote: "a".repeat(61) })).toEqual({ ticketNote: "The line on the ticket must be 60 characters or fewer." });
+    expect(draftErrors({ ...OK, ticketNote: "See sheltuh.com" })).toEqual({ ticketNote: "The line on the ticket can't include links or web addresses." });
+    expect(draftErrors({ ...OK, ticketingMode: "external", ticketTypes: [], ticketNote: "a".repeat(61) })).toEqual({});
+  });
+
+  it("puts last entry on step 1 and the line on the ticket on step 2, and names them in the summary", () => {
+    expect(stepOfErrorKey("lastEntry")).toBe(1);
+    expect(stepOfControlId("lastEntry")).toBe(1);
+    expect(stepOfErrorKey("ticketNote")).toBe(2);
+    expect(stepOfControlId("ticketNote")).toBe(2);
+    expect(errorFieldLabel("lastEntry")).toBe("Last entry");
+    expect(errorFieldLabel("ticketNote")).toBe("Line on the ticket");
   });
 
   it("an external event needs no tickets or refund days; an admin's needs its link", () => {

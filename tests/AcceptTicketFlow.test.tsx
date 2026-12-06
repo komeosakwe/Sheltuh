@@ -8,6 +8,7 @@ import type { TicketOffer, TicketOfferErrorCode } from "@/lib/api/types";
 import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { TICKET_CODE_PATTERN } from "@/lib/ticket-code";
 import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
+import { ticketLine } from "./test-utils/ticketLines";
 
 const viewTicketOffer = vi.fn();
 const acceptTicketOffer = vi.fn();
@@ -121,7 +122,7 @@ describe("AcceptTicketFlow", () => {
     const ticket = screen.getByRole("article");
     expect(ticket).toHaveAttribute("data-ticket", "locked");
     expect(within(ticket).getByRole("heading", { level: 2, name: "Here & Now" })).toBeInTheDocument();
-    expect(within(ticket).getByText("Sam Lee · Second release")).toBeInTheDocument();
+    expect(within(ticket).getByText(ticketLine("Sam Lee · Second release"))).toBeInTheDocument();
     expect(within(ticket).getByText(/^Sat 13 Nov/)).toBeInTheDocument();
     expect(within(ticket).getByText("Accept to get your QR")).toBeInTheDocument();
     // No QR and no code of any kind: the placeholder encodes nothing.
@@ -132,6 +133,25 @@ describe("AcceptTicketFlow", () => {
     expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
     expect(screen.getByText(/Signed in as sam@email.com · Not you\?/)).toBeInTheDocument();
     expect(screen.getByText("Once you accept, Alex’s copy stops working. If you decline, it goes back to Alex.")).toBeInTheDocument();
+  });
+
+  it("the ticket carries the event's line and its last entry while the event is listed", async () => {
+    const note = "Be here. Be now. Phones stay in the pouch.";
+    viewTicketOffer.mockResolvedValue({ ...OFFER, ticketNote: note, eventLastEntryAt: "2027-11-13T09:00:00.000Z" });
+    renderFlow();
+    await screen.findByRole("heading", { level: 1, name: "Alex sent you a ticket" });
+    const ticket = screen.getByRole("article");
+    expect(within(ticket).getByText(note)).toHaveAttribute("data-ticket-note");
+    expect(within(ticket).getByText(ticketLine("Sat 13 Nov · 5–9 pm · Last entry 8 pm"))).toBeInTheDocument();
+  });
+
+  it("an unlisted event's offer shows neither the line nor last entry", async () => {
+    viewTicketOffer.mockResolvedValue({ ...OFFER, eventListed: false, eventSlug: undefined, ticketNote: "Be here.", eventLastEntryAt: "2027-11-13T09:00:00.000Z" });
+    renderFlow();
+    await screen.findByRole("heading", { level: 1, name: "Alex sent you a ticket" });
+    const ticket = screen.getByRole("article");
+    expect(ticket.querySelector("[data-ticket-note]")).toBeNull();
+    expect(ticket).not.toHaveTextContent("Last entry");
   });
 
   it("Your name: the name Alex typed, to confirm, with who it's shared with", async () => {

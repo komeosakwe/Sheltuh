@@ -21,7 +21,7 @@ import { firstName } from "@/lib/person-name";
 import { REFUND_ACL_STATEMENT, refundTermsLine } from "@/lib/refund-policy";
 import { compareSeats } from "@/lib/seating/format";
 import { SUPPORT_REFUND_NOTE } from "@/lib/support";
-import { ticketStubDate, ticketStubTime, ticketWhenLine } from "@/lib/ticket-times";
+import { ticketLastEntry, ticketStubDate, ticketStubTime, ticketWhenLine } from "@/lib/ticket-times";
 import { ticketVenue } from "@/lib/ticket-venue";
 import type { SheltuhEvent } from "@/lib/types";
 import { appleWalletDeviceNote } from "@/lib/wallet-badges";
@@ -265,11 +265,16 @@ export default function MyTicketView({
     address: venue?.ticketLine || venueLine || undefined,
     date: startsAt ? ticketStubDate(startsAt, order.eventTimeZone) : undefined,
     time: startsAt ? ticketStubTime(startsAt, order.eventEndsAt, order.eventTimeZone) : undefined,
+    // Like the date: only while the event is listed (the API sends neither otherwise).
+    lastEntry: startsAt && order.eventLastEntryAt ? ticketLastEntry(order.eventLastEntryAt, startsAt, order.eventEndsAt, order.eventTimeZone) : undefined,
+    ticketNote: unlisted ? undefined : order.ticketNote,
     eventUnlisted: unlisted,
     timeZone: zone,
   };
   const ticketProps = (ticket: CustomerOrder["tickets"][number], number: number) => ({
     ...eventProps,
+    // The buyer's name (sent only to a request that controls the order): on their own tickets, live and full screen.
+    holderName: order.buyerName,
     typeName: ticket.ticketTypeName,
     group: ticket.group,
     seat: ticket.seat,
@@ -332,6 +337,8 @@ export default function MyTicketView({
                     typeName={entry.ticket.ticketTypeName}
                     group={entry.ticket.group}
                     seat={entry.ticket.seat}
+                    // Still the buyer's until it's accepted (decision D4).
+                    holderName={order.buyerName}
                     toName={entry.ticket.transfer.toName ?? ""}
                     detail={`Back to you ${dayTimeLine(entry.ticket.transfer.expiresAt, zone)} if it isn’t accepted`}
                     headingLevel={null}
@@ -346,6 +353,8 @@ export default function MyTicketView({
                     typeName={entry.sent.ticketTypeName}
                     group={entry.sent.group}
                     seat={entry.sent.seat}
+                    // Now the friend's (decision D4).
+                    holderName={entry.sent.holderName}
                     toName={entry.sent.holderName ?? ""}
                     detail={`${entry.sent.holderName || "They"} accepted on ${formatDayMonth(entry.sent.acceptedAt, zone)}. This ticket is now theirs.`}
                     headingLevel={null}

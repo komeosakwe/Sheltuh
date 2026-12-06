@@ -4,7 +4,9 @@ import { MAX_REFUND_DAYS, MIN_REFUND_DAYS, isValidRefundDays, type RefundPolicy 
 import { BEFORE_YOU_GO_TITLE, validateBeforeYouGo, type BeforeYouGoItem } from "@/lib/before-you-go";
 import { MIN_PAID_TICKET_CENTS } from "@/lib/fees";
 import { formatAud } from "@/lib/format";
+import { lastEntryProblem, type LastEntryTyped } from "@/lib/last-entry";
 import { admitsOf, groupOfLabel, MAX_GROUP_SIZE } from "@/lib/ticket-groups";
+import { TICKET_NOTE_LABEL, validateTicketNote } from "@/lib/ticket-note";
 import { checkExternalTicketUrl, MAX_EXTERNAL_PRICE_FROM_CENTS, type TicketingMode } from "@/lib/ticketing";
 
 /** What a platform-managed organiser's paid ticket is refused with (and the admin note says). */
@@ -46,6 +48,12 @@ export interface DraftCheckInput {
   place: VenueResolution;
   start: { date: string; time: string };
   end: { date: string; time: string };
+  /**
+   * "Last entry" as typed (lib/last-entry.ts): its time (HH:MM, or blank for none), the date asked for when the
+   * event runs 24 hours or more (otherwise worked out from the start), and whether either is partly typed. Unset:
+   * not checked.
+   */
+  lastEntry?: LastEntryTyped;
   /** An admin creating an event who hasn't chosen its organiser yet. */
   organiserMissing: boolean;
   isAdmin: boolean;
@@ -59,6 +67,8 @@ export interface DraftCheckInput {
   refundPolicy: RefundPolicy;
   /** The days as typed, as a number (NaN when blank or not a number). */
   refundDays: number;
+  /** "Line on the ticket" as typed (Sheltüh-ticketed events only; blank clears it). Unset: not checked. */
+  ticketNote?: string;
 }
 
 /**
@@ -80,6 +90,10 @@ export function draftErrors(input: DraftCheckInput): Record<string, string> {
   else if (place.kind === "unknown" || place.kind === "unavailable") errors.suburb = place.message;
   if (!input.start.date || !input.start.time) errors.start = "Enter a start date and time.";
   if (!input.end.date || !input.end.time) errors.end = "Enter an end date and time.";
+  // Complete (never dropped half-typed), and at or after the start and before the end, on the local times (the API
+  // checks the instants again).
+  const lastEntry = input.lastEntry ? lastEntryProblem(input.start, input.end, input.lastEntry) : null;
+  if (lastEntry) errors.lastEntry = lastEntry;
   if (input.organiserMissing) errors.organiserId = "Choose an organiser.";
   if (input.ticketingMode === "external") {
     // Only an admin edits the link here; an organiser's external event keeps its stored one.
@@ -108,6 +122,9 @@ export function draftErrors(input: DraftCheckInput): Record<string, string> {
     });
     if (input.refundPolicy === "days_before" && !isValidRefundDays(input.refundDays))
       errors.refundDays = `Enter a whole number of days from ${MIN_REFUND_DAYS} to ${MAX_REFUND_DAYS}.`;
+    // lib/ticket-note.ts: the API's own checks (length after cleaning, no links); blank is fine (none).
+    const ticketNoteProblem = validateTicketNote(input.ticketNote ?? "");
+    if (ticketNoteProblem) errors.ticketNote = ticketNoteProblem;
   }
   return errors;
 }
@@ -236,7 +253,10 @@ export const EDITOR_STEPS: readonly { step: EditorStep; label: string; descripti
   { step: 3, label: "Publish", description: "Check it and go live" },
 ];
 
-/** The step a field's error key belongs to (`title`, `ticket-1-qty`, `refundDays`, `reason`, ...); step 1 for the rest. */
+/**
+ * The step a field's error key belongs to (`title`, `ticket-1-qty`, `ticketNote`, `refundDays`, `reason`, ...); step 1
+ * for the rest (`lastEntry` among them, by the start and end).
+ */
 export function stepOfErrorKey(key: string): EditorStep {
   if (key === "reason") return 3;
   if (
@@ -261,6 +281,7 @@ export function stepOfControlId(id: string): EditorStep {
     id === "externalTicketUrl" ||
     id === "externalPriceFromCents" ||
     id === "ticketingMode" ||
+    id === "ticketNote" ||
     id.startsWith("refund") ||
     id.startsWith("seating")
   )
@@ -296,6 +317,8 @@ export function errorFieldLabel(key: string): string {
       return "Start";
     case "end":
       return "End";
+    case "lastEntry":
+      return "Last entry";
     case "externalTicketUrl":
       return "Ticket page address";
     case "externalPriceFromCents":
@@ -305,6 +328,8 @@ export function errorFieldLabel(key: string): string {
     case "refundPolicy":
     case "refundDays":
       return "Refund policy";
+    case "ticketNote":
+      return TICKET_NOTE_LABEL;
     case "organiserId":
       return "Organiser";
     case "image":

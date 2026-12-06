@@ -9,6 +9,7 @@ import {
   formatEventDateKey,
   formatEventDateShort,
   formatEventDateTimeRange,
+  formatEventPageLastEntry,
   formatEventTime,
   formatEventWhen,
   formatTimeAgo,
@@ -358,5 +359,40 @@ describe("formatShortAgo", () => {
     expect(formatShortAgo(ago(7 * 86_400_000), now)).toBe("1w");
     expect(formatShortAgo(ago(20 * 86_400_000), now)).toBe("2w");
     expect(formatShortAgo("not a date", now)).toBe("now");
+  });
+});
+
+describe("formatEventPageLastEntry (the event page's last entry, in the event's zone)", () => {
+  const start = "2026-09-25T10:00:00.000Z"; // 8:00 pm Fri 25 Sep in Melbourne (AEST)
+  const end = "2026-09-25T13:30:00.000Z"; // 11:30 pm the same night
+  const midnightEnd = "2026-09-25T14:00:00.000Z"; // 12:00 am Sat: still the start's day
+
+  it("is the time alone on the start's own date, for an event within one day", () => {
+    expect(formatEventPageLastEntry("2026-09-25T12:30:00.000Z", start, end, "Australia/Melbourne")).toBe("10:30 pm");
+    expect(formatEventPageLastEntry(start, start, end, "Australia/Melbourne")).toBe("8:00 pm");
+    // No end, or an end at midnight: one day.
+    expect(formatEventPageLastEntry("2026-09-25T12:30:00.000Z", start, undefined, "Australia/Melbourne")).toBe("10:30 pm");
+    expect(formatEventPageLastEntry("2026-09-25T12:30:00.000Z", start, midnightEnd, "Australia/Melbourne")).toBe("10:30 pm");
+  });
+
+  it("reads the time in the event's zone (Perth is two hours behind)", () => {
+    expect(formatEventPageLastEntry("2026-09-25T12:30:00.000Z", start, end, "Australia/Perth")).toBe("8:30 pm");
+  });
+
+  it("adds the date on another day, with midnight in words", () => {
+    const overnight = "2026-09-25T17:00:00.000Z"; // 3:00 am Sat
+    expect(formatEventPageLastEntry("2026-09-25T15:00:00.000Z", start, overnight, "Australia/Melbourne")).toMatch(/^Sat 26 Sept?, 1:00 am$/);
+    expect(formatEventPageLastEntry("2026-09-25T14:00:00.000Z", start, overnight, "Australia/Melbourne")).toMatch(/^Sat 26 Sept?, midnight$/);
+  });
+
+  it("adds the date whenever the event spans days, even on the start's own date", () => {
+    // Overnight (to 3:00 am Sat): 10:30 pm Fri says Fri, so it isn't read as Saturday's.
+    expect(formatEventPageLastEntry("2026-09-25T12:30:00.000Z", start, "2026-09-25T17:00:00.000Z", "Australia/Melbourne")).toMatch(
+      /^Fri 25 Sept?, 10:30 pm$/,
+    );
+    // A festival, Fri 8:00 pm to Sun 11:00 pm: Fri's and Sun's last entries both say their day.
+    const sunday = "2026-09-27T13:00:00.000Z";
+    expect(formatEventPageLastEntry("2026-09-25T11:00:00.000Z", start, sunday, "Australia/Melbourne")).toMatch(/^Fri 25 Sept?, 9:00 pm$/);
+    expect(formatEventPageLastEntry("2026-09-27T11:00:00.000Z", start, sunday, "Australia/Melbourne")).toMatch(/^Sun 27 Sept?, 9:00 pm$/);
   });
 });

@@ -19,7 +19,7 @@ import { firstName, PERSON_NAME_MAX_LENGTH } from "@/lib/person-name";
 import { bareSuburb } from "@/lib/place";
 import { withNext } from "@/lib/safe-next-path";
 import { ticketVenue } from "@/lib/ticket-venue";
-import { ticketStubDate, ticketStubTime } from "@/lib/ticket-times";
+import { ticketLastEntry, ticketStubDate, ticketStubTime } from "@/lib/ticket-times";
 import { MAX_HELD_TICKETS_PER_EVENT } from "@/lib/ticket-transfer-rules";
 import { forgetOfferToken, keepOfferToken, keptOfferToken } from "@/lib/ticket-transfer-return";
 import { TICKET_PHOTO_SIZES } from "@/lib/responsive-image";
@@ -425,6 +425,9 @@ function OfferView({
         address={venue?.ticketLine || venueLine || undefined}
         date={startsAt ? ticketStubDate(startsAt, offer.eventTimeZone) : undefined}
         time={startsAt ? ticketStubTime(startsAt, offer.eventEndsAt, offer.eventTimeZone) : undefined}
+        // Like the date: only while the event is listed.
+        lastEntry={startsAt && offer.eventLastEntryAt ? ticketLastEntry(offer.eventLastEntryAt, startsAt, offer.eventEndsAt, offer.eventTimeZone) : undefined}
+        ticketNote={listed ? offer.ticketNote : undefined}
         holderName={signedIn ? holderName.trim() || offer.toName : offer.toName}
         typeName={offer.ticketTypeName}
         group={offer.group}

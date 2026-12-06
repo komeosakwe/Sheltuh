@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import FullTicket, { type FullTicketProps } from "@/components/tickets/FullTicket";
+import { ticketLine, ticketLineParts } from "./test-utils/ticketLines";
 
 afterEach(() => {
   cleanup();
@@ -51,10 +52,10 @@ describe("FullTicket (Latte's \"UI / Ticket · 1201\")", () => {
     render(<FullTicket {...base} holderName="Alex Chen" image={<span data-art="" />} />);
     const card = ticket();
     expect(within(card).getByRole("heading", { level: 2, name: "Here & Now" })).toHaveClass("ticket-title", "text-signal", "text-center");
-    expect(within(card).getByText("Sat 14 Nov · 5–9 pm")).toBeInTheDocument();
+    expect(within(card).getByText(ticketLine("Sat 14 Nov · 5–9 pm"))).toBeInTheDocument();
     expect(within(card).getByText(ADDRESS).parentElement).toHaveClass("font-mono");
     const qr = within(card).getByRole("img", { name: "QR code for ticket BPT7-7P6W" });
-    expect(within(card).getByText("Alex Chen · Second release")).toBeInTheDocument();
+    expect(within(card).getByText(ticketLine("Alex Chen · Second release"))).toBeInTheDocument();
     const code = within(card).getByText("BPT7-7P6W");
     expect(qr.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(code).toHaveClass("select-all");
@@ -95,7 +96,7 @@ describe("FullTicket (Latte's \"UI / Ticket · 1201\")", () => {
       />,
     );
     const card = ticket();
-    expect(within(card).getByText("Alex Chen · Group of 4 (2 of 4) · 6 of 8")).toBeInTheDocument();
+    expect(within(card).getByText(ticketLine("Alex Chen · Group of 4 (2 of 4) · 6 of 8"))).toBeInTheDocument();
     // A seat line is shown short and said in full to screen readers (docs/design/seating.md §5.15).
     expect(within(card).getByText("Stalls · Row F · Seat 12")).toHaveAttribute("aria-hidden", "true");
     expect(within(card).getByText("Stalls, Row F, Seat 12")).toHaveClass("sr-only");
@@ -122,7 +123,9 @@ describe("FullTicket (Latte's \"UI / Ticket · 1201\")", () => {
     expect(within(card).getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
     expect(card.querySelector("[data-art]")).toBeNull();
     expect(within(card).queryByText(ADDRESS)).toBeNull();
-    expect(within(card).queryByText("Sat 14 Nov · 5–9 pm")).toBeNull();
+    expect(within(card).queryByText(ticketLine("Sat 14 Nov · 5–9 pm"))).toBeNull();
+    expect(card).not.toHaveTextContent("Sat 14 Nov");
+    expect(card).not.toHaveTextContent("5–9 pm");
     expect(within(card).getByRole("img", { name: "QR code for ticket BPT7-7P6W" })).toBeInTheDocument();
     expect(within(card).getByText("BPT7-7P6W")).toBeInTheDocument();
   });
@@ -171,6 +174,86 @@ describe("FullTicket (Latte's \"UI / Ticket · 1201\")", () => {
   });
 });
 
+describe("FullTicket: the event's line and last entry", () => {
+  const NOTE = "Be here. Be now. Phones stay in the pouch.";
+
+  it("ends the date line with the last entry", () => {
+    render(<FullTicket {...base} lastEntry="8 pm" />);
+    expect(within(ticket()).getByText(ticketLine("Sat 14 Nov · 5–9 pm · Last entry 8 pm"))).toBeInTheDocument();
+  });
+
+  it("wraps the date and holder lines only between their parts: each part whole, its dot kept on its line, the dots hidden from screen readers", () => {
+    render(<FullTicket {...base} lastEntry="10:30 pm" holderName="Alex Chen" ticketNumber={1} ticketCount={2} />);
+    const card = ticket();
+    for (const [text, parts] of [
+      ["Sat 14 Nov · 5–9 pm · Last entry 10:30 pm", ["Sat 14 Nov", "5–9 pm", "Last entry 10:30 pm"]],
+      ["Alex Chen · Second release · 1 of 2", ["Alex Chen", "Second release", "1 of 2"]],
+    ] as const) {
+      const line = within(card).getByText(ticketLine(text));
+      expect(ticketLineParts(line)).toEqual(parts);
+      const spans = Array.from(line.querySelectorAll<HTMLElement>("[data-ticket-part]"));
+      // An inline block each: whole on a line when it fits (and wrapping inside itself only when longer than the line).
+      for (const span of spans) expect(span).toHaveClass("inline-block", "max-w-full");
+      // The dot ends every part but the last, unbreakable from it, and isn't read out.
+      for (const span of spans.slice(0, -1)) {
+        const dot = span.lastElementChild;
+        expect(dot).toHaveAttribute("aria-hidden", "true");
+        expect(dot).toHaveClass("whitespace-nowrap");
+        expect(dot?.textContent).toBe(" ·");
+      }
+      expect(spans.at(-1)?.children).toHaveLength(0);
+      // Between the parts, a plain space: the only place the line breaks.
+      expect(Array.from(line.childNodes).map((node) => (node.nodeType === Node.TEXT_NODE ? node.textContent : "part"))).toEqual([
+        "part",
+        " ",
+        "part",
+        " ",
+        "part",
+      ]);
+    }
+  });
+
+  it("puts the note under the title, above the tagline: Body S in ink, left-aligned, wrapping", () => {
+    render(<FullTicket {...base} ticketNote={NOTE} holderName="Alex Chen" />);
+    const card = ticket();
+    const title = within(card).getByRole("heading", { level: 2, name: "Here & Now" });
+    const note = within(card).getByText(NOTE);
+    const tagline = within(card).getByText("Find your place, find your people.");
+    expect(note).toHaveAttribute("data-ticket-note");
+    expect(note).toHaveClass("body-s", "text-left", "text-ink", "break-words");
+    expect(note.className).not.toMatch(/text-signal|font-mono/);
+    expect(note.parentElement).toBe(title.parentElement);
+    expect(title.nextElementSibling).toBe(note);
+    expect(note.nextElementSibling).toBe(tagline);
+    expect(within(card).getByText(ticketLine("Alex Chen · Second release"))).toBeInTheDocument();
+  });
+
+  it("shows the note and last entry on the full-screen ticket and on locked, waiting and sent tickets too", () => {
+    const { rerender } = render(<FullTicket {...base} size="screen" ticketNote={NOTE} lastEntry="8 pm" />);
+    expect(within(ticket()).getByText(NOTE)).toBeInTheDocument();
+    expect(within(ticket()).getByText(ticketLine("Sat 14 Nov · 5–9 pm · Last entry 8 pm"))).toBeInTheDocument();
+    rerender(<FullTicket eventTitle="Here & Now" typeName="GA" state="waiting" toName="Sam Lee" ticketNote={NOTE} lastEntry="8 pm" date="Sat 14 Nov" />);
+    expect(within(ticket()).getByText(NOTE)).toBeInTheDocument();
+    expect(within(ticket()).getByText(ticketLine("Sat 14 Nov · Last entry 8 pm"))).toBeInTheDocument();
+  });
+
+  it("an unlisted event shows neither the note nor the last entry", () => {
+    render(<FullTicket {...base} eventUnlisted ticketNote={NOTE} lastEntry="8 pm" />);
+    const card = ticket();
+    expect(card.querySelector("[data-ticket-note]")).toBeNull();
+    expect(card).not.toHaveTextContent(NOTE);
+    expect(card).not.toHaveTextContent("Last entry");
+  });
+
+  it("no note, no line: the tagline follows the title", () => {
+    render(<FullTicket {...base} ticketNote="" />);
+    const title = within(ticket()).getByRole("heading", { level: 2 });
+    expect(ticket().querySelector("[data-ticket-note]")).toBeNull();
+    expect(title.nextElementSibling).toHaveTextContent("Find your place, find your people.");
+    expect(within(ticket()).getByText(ticketLine("Sat 14 Nov · 5–9 pm"))).toBeInTheDocument();
+  });
+});
+
 describe("FullTicket: locked, waiting and sent", () => {
   // The event's side of `base`, with no code or numbering.
   const event = { eventTitle: base.eventTitle, address: base.address, date: base.date, time: base.time, typeName: base.typeName };
@@ -180,7 +263,7 @@ describe("FullTicket: locked, waiting and sent", () => {
     const { container } = render(<FullTicket {...event} state="locked" holderName="Sam Lee" />);
     const card = ticket();
     expect(card).toHaveAttribute("data-ticket", "locked");
-    expect(within(card).getByText("Sam Lee · Second release")).toBeInTheDocument();
+    expect(within(card).getByText(ticketLine("Sam Lee · Second release"))).toBeInTheDocument();
     expect(within(card).getByText("Accept to get your QR")).toBeInTheDocument();
     // The placeholder is decoration: hidden from screen readers, faint, and no QR image.
     const placeholder = card.querySelector("[data-qr-locked]");
@@ -231,6 +314,6 @@ describe("FullTicket: locked, waiting and sent", () => {
   it("a ticket someone was sent and accepted (no number): its QR and code, not numbered", () => {
     render(<FullTicket {...event} code="K9QD-4XRT" holderName="Sam Lee" />);
     expect(within(ticket()).getByRole("img", { name: /K9QD-4XRT/ })).toBeInTheDocument();
-    expect(within(ticket()).getByText("Sam Lee · Second release")).toBeInTheDocument();
+    expect(within(ticket()).getByText(ticketLine("Sam Lee · Second release"))).toBeInTheDocument();
   });
 });

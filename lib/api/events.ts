@@ -117,6 +117,26 @@ export interface EventInput {
    * sent). Stored as plain text (HTML is kept as typed, never rendered).
    */
   beforeYouGo?: BeforeYouGoItem[] | null;
+  /**
+   * The line on every ticket (lib/ticket-note.ts: validateTicketNote checks it
+   * as the API does). Absent: none when creating; when editing, the stored
+   * line is kept. null, "" or blank text: cleared. Cleaned (NFC, whitespace
+   * runs to one space, trimmed), then 1–60 characters, no links, web or email
+   * addresses and no control, invisible or text-direction characters:
+   * ApiError 400 fieldErrors.ticketNote otherwise. Plain text, shown only to
+   * ticket holders, never on the public event.
+   */
+  ticketNote?: string | null;
+  /**
+   * Last entry, local to the event's zone like `start` and `end`
+   * (lib/last-entry.ts lastEntryInput works out the date from a time). Absent:
+   * none when creating; when editing, the stored one is kept while the new
+   * start and end still hold it (cleared otherwise). null: cleared. A time the
+   * zone skips is ApiError 400 fieldErrors.lastEntry, as is one before the
+   * start or at or after the end ("Last entry must be between the start and
+   * the end.").
+   */
+  lastEntry?: { date: string; time: string } | null;
 }
 
 export async function createEventDraft(input: EventInput, getToken: GetToken) {

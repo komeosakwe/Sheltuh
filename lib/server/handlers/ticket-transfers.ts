@@ -21,7 +21,7 @@ import { parsePersonName } from "../order-input";
 import { ORDER_ID_PATTERN, orderReference } from "../order-reference";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { isReserved } from "../profile-input";
-import { eventPlaceOf } from "../records";
+import { eventPlaceOf, ticketNoteOf } from "../records";
 import type { Handler } from "../route";
 import { generateTicketCode } from "../ticket-issuance";
 import {
@@ -371,7 +371,8 @@ const TICKET_DETAIL_COLUMNS = `
 const EVENT_DETAIL_COLUMNS = `
   e.status::text as event_status, e.ticketing_mode, coalesce(e.title, o.event_title) as event_title, e.slug as event_slug,
   e.starts_at as event_starts_at, e.ends_at as event_ends_at, e.venue_name as event_venue_name, e.suburb as event_suburb,
-  e.state as event_state, e.time_zone as event_time_zone`;
+  e.state as event_state, e.time_zone as event_time_zone,
+  e.ticket_note as event_ticket_note, e.last_entry_at as event_last_entry_at`;
 
 type DetailRow = {
   ticket_type_name: string;
@@ -392,6 +393,8 @@ type DetailRow = {
   event_suburb: string | null;
   event_state: string | null;
   event_time_zone: string | null;
+  event_ticket_note: string | null;
+  event_last_entry_at: Date | string | null;
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
@@ -420,6 +423,9 @@ function eventShape(row: DetailRow, show: boolean) {
     ...(details && row.event_ends_at ? { eventEndsAt: iso(row.event_ends_at) } : {}),
     ...(details && row.event_venue_name ? { venueName: row.event_venue_name } : {}),
     ...(details && row.event_suburb ? { suburb: row.event_suburb } : {}),
+    // For the ticket's holder, like the date and venue (the line on the ticket is never on the public event).
+    ...(details && row.event_last_entry_at ? { eventLastEntryAt: iso(row.event_last_entry_at) } : {}),
+    ...(details ? ticketNoteOf(row, "event_ticket_note") : {}),
   };
 }
 
