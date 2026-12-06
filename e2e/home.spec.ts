@@ -393,6 +393,20 @@ test.describe("the featured carousel at 1280px", () => {
     await expect.poll(() => current(page), { timeout: 15_000 }).toBe(1);
   });
 
+  // The owner's report (5 Dec): after Pause, Play didn't move it on: the mouse came to rest on the banner, which held it.
+  test("after Pause, Play moves it on at once and keeps it going with the mouse resting on the slides", async ({ page }) => {
+    await openHome(page, { trending: true });
+    const carousel = page.getByRole("region", { name: "Popular right now" });
+    await carousel.getByRole("button", { name: "Pause carousel" }).click();
+    expect(await current(page)).toBe(0);
+    await carousel.getByRole("button", { name: "Play carousel" }).click();
+    await expect.poll(() => current(page)).toBe(1);
+    const box = await page.locator("#home-featured-slides").boundingBox();
+    if (!box) throw new Error("not laid out");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+    await expect.poll(() => current(page), { timeout: 15_000 }).toBe(2);
+  });
+
   test("under reduced motion it starts paused and never moves by itself; Play starts it", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openHome(page, { trending: true });

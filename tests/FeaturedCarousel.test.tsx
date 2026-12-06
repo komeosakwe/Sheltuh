@@ -276,9 +276,11 @@ describe("FeaturedCarousel", () => {
     expect(track()).toHaveAttribute("aria-live", "polite");
     await act(() => vi.advanceTimersByTimeAsync(3 * CAROUSEL_INTERVAL_MS));
     expect(current()).toBe(0);
+    // Play moves on at once (so the press is seen to work), then every few seconds again.
     fireEvent.click(screen.getByRole("button", { name: "Play carousel" }));
-    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
     expect(current()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(2);
   });
 
   it("holds still while the mouse is over the slides or keyboard focus is in it, and carries on after", async () => {
@@ -312,8 +314,9 @@ describe("FeaturedCarousel", () => {
     const play = screen.getByRole("button", { name: "Play carousel" });
     expect(play).toHaveFocus();
     fireEvent.click(play);
-    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
     expect(current()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(2);
     expect(screen.getByRole("button", { name: "Pause carousel" })).toHaveFocus();
   });
 
@@ -333,8 +336,25 @@ describe("FeaturedCarousel", () => {
     fireEvent.click(play);
     expect(screen.getByRole("button", { name: "Pause carousel" })).toBeInTheDocument();
     expect(track()).toHaveAttribute("aria-live", "off");
-    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
     expect(current()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(2);
+  });
+
+  // The owner's report (5 Dec): after Pause, Play didn't move it on. The mouse, having pressed Play, came to rest on the
+  // banner (most of a desktop's screen), and a mouse over the slides held it.
+  it("once Play is pressed, a mouse resting on the slides doesn't hold it; until then it does", async () => {
+    stubMotion(true);
+    renderCarousel();
+    fireEvent.click(screen.getByRole("button", { name: "Pause carousel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Play carousel" }));
+    expect(current()).toBe(1);
+    fireEvent.pointerEnter(track(), { pointerType: "mouse" });
+    expect(track()).toHaveAttribute("aria-live", "off");
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(2);
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(3);
   });
 
   it("a tap on Pause/Play is its own press: a touch there neither stops it first nor undoes the tap", async () => {
@@ -349,8 +369,9 @@ describe("FeaturedCarousel", () => {
     fireEvent.pointerDown(play, { pointerType: "touch" });
     fireEvent.click(play);
     expect(screen.getByRole("button", { name: "Pause carousel" })).toBeInTheDocument();
-    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
     expect(current()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(2);
   });
 
   it("under reduced motion: starts paused (Play, polite) and never moves by itself; Play starts it, jumping rather than gliding", async () => {
@@ -367,16 +388,18 @@ describe("FeaturedCarousel", () => {
     fireEvent.click(play);
     expect(screen.getByRole("button", { name: "Pause carousel" })).toBeInTheDocument();
     expect(track()).toHaveAttribute("aria-live", "off");
-    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
     expect(current()).toBe(1);
     expect(scrollTo).toHaveBeenLastCalledWith({ left: 640, behavior: "auto" });
+    await act(() => vi.advanceTimersByTimeAsync(CAROUSEL_INTERVAL_MS));
+    expect(current()).toBe(2);
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 2 * 640, behavior: "auto" });
     fireEvent.click(screen.getByRole("button", { name: "Pause carousel" }));
     expect(screen.getByRole("button", { name: "Play carousel" })).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(2 * CAROUSEL_INTERVAL_MS));
-    expect(current()).toBe(1);
+    expect(current()).toBe(2);
     // A dot jumps without a smooth glide.
-    fireEvent.click(dots()[2]);
-    expect(scrollTo).toHaveBeenLastCalledWith({ left: 2 * 640, behavior: "auto" });
+    fireEvent.click(dots()[1]);
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 640, behavior: "auto" });
   });
 
   it("with one event: its slide and For organisers, with the controls", () => {

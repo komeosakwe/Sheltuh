@@ -81,9 +81,10 @@ type Slide =
  * is Get started, stretched over it the same way.
  *
  * It advances by itself every CAROUSEL_INTERVAL_MS, looping, while it plays, the tab is visible, and nothing holds
- * it: a mouse over the slides (not over the controls, so Play pressed with the mouse plays), focus in it (other than
- * on Pause/Play), or the page's clip viewer open. It starts playing where motion is welcome and paused under reduced
- * motion, where Play still starts it (each move then a jump, not a glide). Pause/Play stops and restarts it; a dot per
+ * it: a mouse over the slides (not over the controls; and not once the visitor has pressed Play, after which it plays
+ * wherever the mouse rests), focus in it (other than on Pause/Play), or the page's clip viewer open. It starts playing
+ * where motion is welcome and paused under reduced motion, where Play still starts it (each move then a jump, not a
+ * glide). Play moves to the next slide at once, then carries on. Pause/Play stops and restarts it; a dot per
  * slide moves to it and stops it (the visitor has taken over). A swipe moves it too (native scroll snapping) and stops it.
  * Moving never takes focus anywhere. The WAI carousel pattern: a region with
  * `aria-roledescription="carousel"`, each slide a labelled group ("2 of 4"), the slides' live
@@ -158,7 +159,10 @@ export default function FeaturedCarousel({
   }, [idsKey]);
 
   const moving = playing && count > 1;
-  const advancing = moving && !hovered && !focused && !(clipViewer?.isOpen ?? false);
+  // A mouse over the slides holds it only while it plays by itself: once the visitor has pressed Play, it plays where
+  // the mouse rests (the banner is most of a desktop's screen, so the mouse is nearly always over it after the press).
+  const holdOnHover = hovered && chosen !== true;
+  const advancing = moving && !holdOnHover && !focused && !(clipViewer?.isOpen ?? false);
 
   function goTo(next: number) {
     const target = ((next % count) + count) % count;
@@ -274,7 +278,11 @@ export default function FeaturedCarousel({
               data-carousel-rotation=""
               aria-label={playing ? "Pause carousel" : "Play carousel"}
               aria-controls={trackId}
-              onClick={() => setChosen(!playing)}
+              onClick={() => {
+                setChosen(!playing);
+                // Play moves on at once, so the press is seen to work; then every CAROUSEL_INTERVAL_MS as usual.
+                if (!playing && count > 1) goTo(indexRef.current + 1);
+              }}
               className="absolute top-0 right-full mr-1 flex size-6 items-center justify-center rounded-control text-paper"
             >
               {playing ? <PauseIcon className="size-3.5" /> : <PlayIcon className="size-3.5" />}
