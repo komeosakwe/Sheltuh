@@ -14,7 +14,8 @@ import { isPayoutsRequiredError } from "@/lib/api/events";
 import type { AdminEventRecord, EventStatus } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/session-token";
 import { clipPlayName, clipTimeLabel } from "@/lib/clip-display";
-import { formatDayTime, formatEventWhen, formatTimeAgo } from "@/lib/format";
+import { eventZone, formatDayTime, formatEventPageLastEntry, formatEventWhen, formatTimeAgo, zoneSuffix } from "@/lib/format";
+import { TICKET_NOTE_LABEL } from "@/lib/ticket-note";
 import { validateMessage } from "@/lib/message-text";
 import { externalPriceFromLabel, formatTicketBreakdown, formatTicketHeadline } from "@/lib/pricing";
 import { ticketProviderName } from "@/lib/ticketing";
@@ -123,6 +124,13 @@ export default function EventQueueItem({
               </>
             )}
           </p>
+          {item.lastEntryAt && (
+            // As the event page says it, in the event's zone (named, as above, unless it's Melbourne's).
+            <p className="text-sm text-muted" data-last-entry="">
+              Last entry {formatEventPageLastEntry(item.lastEntryAt, item.startsAt, item.endsAt, eventZone(item.timeZone))}
+              {zoneSuffix(item.timeZone, item.state)}
+            </p>
+          )}
           {item.publishedAt && item.publishedBy && (
             <p className="text-sm text-foreground" data-published-by={item.publishedBy}>
               <span className={item.publishedBy === "organiser" ? "font-semibold" : undefined}>
@@ -152,6 +160,13 @@ export default function EventQueueItem({
         <p className="text-sm break-words whitespace-pre-wrap text-foreground">
           <FormattedText text={item.description} />
         </p>
+
+        {item.ticketNote && (
+          // Only ticket holders see it (never the public page), so this is where a reviewer reads it. Plain text.
+          <p className="text-sm break-words text-foreground" data-ticket-note="">
+            <span className="font-semibold">{TICKET_NOTE_LABEL}:</span> {item.ticketNote}
+          </p>
+        )}
 
         <Tickets item={item} />
 

@@ -213,6 +213,21 @@ export function formatEventPageWhen(startsAt: string, endsAt: string | undefined
 }
 
 /**
+ * The event page's last entry (under its date line, after "Last entry"), in
+ * the event's zone and written like formatEventPageWhen's times: "10:30 pm"
+ * for an event within one day (eventSpansDays: an end at midnight closes the
+ * start's day) on the start's own date; otherwise with its date too ("Sat 26
+ * Sep, 1:00 am", "Fri 25 Sep, 10:30 pm"), so an overnight or multi-day event's
+ * last entry can't be read as another night's. Midnight is said in words.
+ */
+export function formatEventPageLastEntry(lastEntryAt: string, startsAt: string, endsAt: string | undefined, timeZone: string): string {
+  const time = formatEventTime(lastEntryAt, timeZone).replace(/\b12:00 am\b/, "midnight");
+  const sameDay = formatEventDateKey(lastEntryAt, timeZone) === formatEventDateKey(startsAt, timeZone);
+  if (sameDay && !eventSpansDays(startsAt, endsAt, timeZone)) return time;
+  return `${formatEventDateShort(lastEntryAt, timeZone)}, ${time}`;
+}
+
+/**
  * The date chip's day and month, in the zone's local time (Melbourne by
  * default), in sentence case as written (owner decision, 13 Nov 2026):
  * `{ range: "3", month: "Oct" }` for one day (an end on the same local date

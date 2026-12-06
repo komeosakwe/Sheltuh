@@ -24,7 +24,7 @@ import { bareSuburb } from "@/lib/place";
 import { withNext } from "@/lib/safe-next-path";
 import { ticketNameWithGroup } from "@/lib/ticket-groups";
 import { ticketVenue } from "@/lib/ticket-venue";
-import { ticketStubDate, ticketStubTime, ticketWhenLine } from "@/lib/ticket-times";
+import { ticketLastEntry, ticketStubDate, ticketStubTime, ticketWhenLine } from "@/lib/ticket-times";
 import { TICKET_PHOTO_SIZES } from "@/lib/responsive-image";
 
 /** A transfer id as the API issues them (a uuid): anything else is "not found" without asking. */
@@ -171,6 +171,9 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
         address: venue?.ticketLine || venueLine || undefined,
         date: startsAt ? ticketStubDate(startsAt, ticket.eventTimeZone) : undefined,
         time: startsAt ? ticketStubTime(startsAt, ticket.eventEndsAt, ticket.eventTimeZone) : undefined,
+        // Like the date: only while the event is listed.
+        lastEntry: startsAt && ticket.eventLastEntryAt ? ticketLastEntry(ticket.eventLastEntryAt, startsAt, ticket.eventEndsAt, ticket.eventTimeZone) : undefined,
+        ticketNote: listed ? ticket.ticketNote : undefined,
         holderName: ticket.holderName,
         typeName: held.ticketTypeName,
         group: held.group,

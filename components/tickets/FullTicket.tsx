@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import BrandSvg from "@/components/brand/BrandSvg";
 import { DOTS_MARK } from "@/components/brand/marks";
 import SeatLine from "@/components/seating/SeatLine";
@@ -33,6 +33,10 @@ interface FullTicketBase {
   /** DATE and TIME, already formatted in the event's zone: "Sat 14 Nov", "5–9 pm" (lib/ticket-times.ts). */
   date?: string;
   time?: string;
+  /** The last entry time, already formatted like `time` ("8 pm", lib/ticket-times.ts ticketLastEntry): "Last entry 8 pm" after it. */
+  lastEntry?: string;
+  /** The event's own line for the ticket, under its title ("Be here. Be now. Phones stay in the pouch."). */
+  ticketNote?: string;
   /** Where: the venue and its full address ("Interconnect Studio, 16 Catherine St, Coburg North VIC"). */
   address?: string;
   /** The ticket holder's name, when there is one. */
@@ -180,6 +184,34 @@ function titleFit(title: string): CSSProperties {
 const monoLine = "font-mono text-xs leading-4";
 
 /** The black banner a sent ticket carries inside its top: what happened, in orange, and the detail in white Mono. */
+/** A line's parts, the empty ones left out. */
+function segments(...parts: (string | null | undefined | false)[]): string[] {
+  return parts.filter((part): part is string => Boolean(part));
+}
+
+/**
+ * A line of parts joined by " · " ("Sat 6 Mar · 8–11:30 pm · Last entry 10 pm") that wraps only between parts, so
+ * no part is split ("pm" alone on a line). Each part is an inline block: whole on one line when it fits there, and
+ * wrapping inside itself only when it's longer than the whole line (a long holder or ticket name), so it never
+ * overflows the ticket as `nowrap` would. The dot ends its part's block (unbreakable from it, so a line never starts
+ * with one) and is aria-hidden: screen readers get the parts with spaces between.
+ */
+function Segments({ parts }: { parts: readonly string[] }) {
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && " "}
+      <span data-ticket-part="" className="inline-block max-w-full">
+        {part}
+        {i < parts.length - 1 && (
+          <span aria-hidden="true" className="whitespace-nowrap">
+            {" ·"}
+          </span>
+        )}
+      </span>
+    </Fragment>
+  ));
+}
+
 function Banner({ title, detail }: { title: string; detail?: string }) {
   return (
     <div data-ticket-banner="" className="flex flex-col gap-1 rounded-control bg-ink px-4 py-3">
@@ -210,8 +242,9 @@ function Banner({ title, detail }: { title: string; detail?: string }) {
  * A checked-in ticket says so in words on an orange stamp over the QR, with the time on the door's clock; the QR
  * is dimmed behind it. A code that isn't a real ticket code gets no QR: the code alone, as the "Entry code".
  *
- * The frame's line under the title ("Be here. Be now. Phones stay in the pouch.") is the event's own words, which
- * events don't have a field for yet, so it's left out; so is its "Last entry" time, for the same reason.
+ * The frame's line under the title ("Be here. Be now. Phones stay in the pouch.") is the event's own words
+ * (`ticketNote`): Body S in ink, left-aligned, between the title and the tagline. Its "Last entry" time
+ * (`lastEntry`) ends the date line. Like the image, date and address, neither is shown once the event is unlisted.
  */
 export default function FullTicket(props: FullTicketProps) {
   const {
@@ -220,6 +253,8 @@ export default function FullTicket(props: FullTicketProps) {
     image,
     date,
     time,
+    lastEntry,
+    ticketNote,
     address,
     holderName,
     typeName,
@@ -242,9 +277,9 @@ export default function FullTicket(props: FullTicketProps) {
   const checkedIn = active && Boolean(checkedInAt);
   const Heading = `h${headingLevel ?? 2}` as const;
   const showEvent = !eventUnlisted;
-  const when = [date, time].filter(Boolean).join(" · ");
+  const when = segments(date, time, lastEntry && `Last entry ${lastEntry}`);
   const to = props.state === "waiting" || props.state === "sent" ? firstName(props.toName) : "";
-  const who = [holderName, ticketNameWithGroup(typeName, group), numbered].filter(Boolean).join(" · ");
+  const who = segments(holderName, ticketNameWithGroup(typeName, group), numbered);
   const banner = props.state === "waiting" || props.state === "sent";
 
   return (
@@ -267,9 +302,13 @@ export default function FullTicket(props: FullTicketProps) {
               {image}
             </div>
           )}
-          {showEvent && (when || address) && (
+          {showEvent && (when.length > 0 || address) && (
             <div className="flex flex-col gap-1.5 font-mono text-sm leading-5 break-words">
-              {when && <p>{when}</p>}
+              {when.length > 0 && (
+                <p data-ticket-when="">
+                  <Segments parts={when} />
+                </p>
+              )}
               {address && <p>{address}</p>}
             </div>
           )}
@@ -303,7 +342,11 @@ export default function FullTicket(props: FullTicketProps) {
               </div>
             )}
             <div className={`flex flex-wrap justify-center gap-x-4 text-center ${monoLine}`}>
-              {who && <p className="min-w-0 break-words">{who}</p>}
+              {who.length > 0 && (
+                <p data-ticket-who="" className="min-w-0 break-words">
+                  <Segments parts={who} />
+                </p>
+              )}
               {active && (
                 <p>
                   <span className="text-signal-text">{hasQr ? "Backup code" : "Entry code"}</span> <span className="break-all select-all">{code}</span>
@@ -323,6 +366,11 @@ export default function FullTicket(props: FullTicketProps) {
             <Heading role={headingLevel === null ? "none" : undefined} className="ticket-title text-center text-signal" style={titleFit(eventTitle)}>
               {eventTitle}
             </Heading>
+            {showEvent && ticketNote && (
+              <p data-ticket-note="" className="body-s text-left break-words text-ink">
+                {ticketNote}
+              </p>
+            )}
             <p className={`${monoLine} text-right text-signal-text`}>Find your place, find your people.</p>
           </div>
         </div>

@@ -30,6 +30,8 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     ...(event.timeZone ? { timeZone: event.timeZone } : {}),
     startsAt: event.startsAt,
     endsAt: event.endsAt,
+    // Only when set: an event without it adapts exactly as before.
+    ...(event.lastEntryAt ? { lastEntryAt: event.lastEntryAt } : {}),
     organiserName: event.organiserName,
     // Only while the organiser has a logo (and is approved): absent means initials.
     ...(event.organiserLogoThumbUrl ? { organiserLogoThumbUrl: event.organiserLogoThumbUrl } : {}),

@@ -6,6 +6,7 @@ import { ApiError } from "@/lib/api/client";
 import type { ReceivedTicket as ReceivedTicketRecord } from "@/lib/api/types";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
+import { ticketLine } from "./test-utils/ticketLines";
 
 const getReceivedTicket = vi.fn();
 vi.mock("@/lib/api/ticket-transfers", () => ({ getReceivedTicket: (...args: unknown[]) => getReceivedTicket(...args) }));
@@ -77,7 +78,7 @@ describe("ReceivedTicket", () => {
     expect(within(ticket).getByRole("img", { name: /K9QD-4XRT/ })).toBeInTheDocument();
     expect(within(ticket).getByText("K9QD-4XRT")).toBeInTheDocument();
     // The holder; the order's size is the buyer's business: no "n of N" on the ticket.
-    expect(within(ticket).getByText(`Sam Lee · ${RECEIVED.ticket!.ticketTypeName}`)).toBeInTheDocument();
+    expect(within(ticket).getByText(ticketLine(`Sam Lee · ${RECEIVED.ticket!.ticketTypeName}`))).toBeInTheDocument();
     // Ticket details: the transfer's reference, never the order's, its amounts or receipt (the buyer's).
     const details = screen.getByRole("region", { name: "Ticket details" });
     expect(within(details).getByText("#0B5C2F8E")).toHaveClass("font-mono");
@@ -87,6 +88,30 @@ describe("ReceivedTicket", () => {
     expect(screen.getByRole("button", { name: /Show ticket/ })).toBeInTheDocument();
     // Back to the list it's on.
     expect(screen.getByRole("link", { name: "My tickets" })).toHaveAttribute("href", "/tickets");
+  });
+
+  it("the event's line on the ticket and its last entry, while the event is listed", async () => {
+    const note = "Be here. Be now. Phones stay in the pouch.";
+    getReceivedTicket.mockResolvedValue({ ...RECEIVED, ticketNote: note, eventLastEntryAt: "2027-11-13T09:00:00.000Z" });
+    renderPage();
+    const ticket = await screen.findByRole("region", { name: "Your ticket" });
+    expect(within(ticket).getByText(note)).toHaveAttribute("data-ticket-note");
+    expect(within(ticket).getByText(ticketLine("Sat 13 Nov · 5–9 pm · Last entry 8 pm"))).toBeInTheDocument();
+    expect(within(ticket).getByText(ticketLine("Sam Lee · Second release"))).toBeInTheDocument();
+  });
+
+  it("no line or last entry once the event isn't listed (even if a stale record carried them)", async () => {
+    getReceivedTicket.mockResolvedValue({
+      ...RECEIVED,
+      eventListed: false,
+      eventSlug: undefined,
+      ticketNote: "Be here. Be now.",
+      eventLastEntryAt: "2027-11-13T09:00:00.000Z",
+    });
+    renderPage();
+    const ticket = await screen.findByRole("region", { name: "Your ticket" });
+    expect(ticket.querySelector("[data-ticket-note]")).toBeNull();
+    expect(ticket).not.toHaveTextContent("Last entry");
   });
 
   it("no longer valid: says so, with no code anywhere", async () => {

@@ -7,6 +7,7 @@ import type { CustomerOrder } from "@/lib/api/types";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
 import { sampleTicketOrder } from "@/lib/sample-order";
 import type { SheltuhEvent } from "@/lib/types";
+import { ticketLine } from "./test-utils/ticketLines";
 
 // jsdom has no modal dialogs: give <dialog> what a browser would.
 beforeAll(() => {
@@ -588,7 +589,85 @@ describe("the full-screen ticket when its last ticket goes on offer", () => {
   });
 });
 
+describe("the holder's name, the event's line on the ticket and last entry", () => {
+  const NOTE = "Be here. Be now. Phones stay in the pouch.";
+  /** The buyer's own order, as the API sends it to the paying browser: their name, the line and last entry (8 pm AEDT). */
+  const NAMED: CustomerOrder = { ...ORDER, buyerName: "Alex Chen", ticketNote: NOTE, eventLastEntryAt: "2026-11-14T09:00:00.000Z" };
+  const article = () => within(pageTickets()).getByRole("article");
+
+  it("a live ticket says the buyer's name before its type, the line under the title, and last entry on the date line", () => {
+    render(<MyTicketView order={NAMED} sessionId="ord_1" />);
+    expect(within(article()).getByText(ticketLine("Alex Chen · Second release"))).toBeInTheDocument();
+    expect(within(article()).getByText(NOTE)).toHaveAttribute("data-ticket-note");
+    expect(within(article()).getByText(ticketLine("Sat 14 Nov · 5–9 pm · Last entry 8 pm"))).toBeInTheDocument();
+  });
+
+  it("the full-screen ticket says the name, the line and last entry too", () => {
+    render(<MyTicketView order={NAMED} sessionId="ord_1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Show ticket" }));
+    const ticket = within(screen.getByRole("dialog", { name: "Your ticket" })).getByRole("article");
+    expect(within(ticket).getByText(ticketLine("Alex Chen · Second release"))).toBeInTheDocument();
+    expect(within(ticket).getByText(NOTE)).toBeInTheDocument();
+    expect(within(ticket).getByText(ticketLine("Sat 14 Nov · 5–9 pm · Last entry 8 pm"))).toBeInTheDocument();
+  });
+
+  it("without a name (a link alone, or an order without one) the ticket says its type alone; no line, no last entry", () => {
+    render(<MyTicketView order={ORDER} sessionId="ord_1" />);
+    expect(within(article()).getByText("Second release")).toBeInTheDocument();
+    expect(article()).not.toHaveTextContent("Alex Chen");
+    expect(article().querySelector("[data-ticket-note]")).toBeNull();
+    expect(article()).not.toHaveTextContent("Last entry");
+    expect(within(article()).getByText(ticketLine("Sat 14 Nov · 5–9 pm"))).toBeInTheDocument();
+  });
+
+  it("a ticket on offer is still the buyer's: their name on it (decision D4)", () => {
+    const offered: CustomerOrder = {
+      ...NAMED,
+      tickets: [{ ...ORDER.tickets[0], canSend: false, transfer: { status: "pending", toName: "Sam Lee", expiresAt: "2027-01-01T00:00:00.000Z", canCancel: false } }],
+    };
+    render(<MyTicketView order={offered} sessionId="ord_1" />);
+    expect(article()).toHaveAttribute("data-ticket", "waiting");
+    expect(within(article()).getByText(ticketLine("Alex Chen · Second release"))).toBeInTheDocument();
+    expect(within(article()).getByText(NOTE)).toBeInTheDocument();
+    expect(within(article()).getByText(ticketLine("Sat 14 Nov · 5–9 pm · Last entry 8 pm"))).toBeInTheDocument();
+  });
+
+  it("a ticket sent and accepted is the friend's: their name on it, never the buyer's (decision D4)", () => {
+    const sent: CustomerOrder = {
+      ...NAMED,
+      tickets: [],
+      transferredTickets: [{ ticketNumber: 1, ticketTypeName: "Second release", holderName: "Sam Lee", acceptedAt: "2026-11-13T01:00:00.000Z" }],
+    };
+    render(<MyTicketView order={sent} sessionId="ord_1" />);
+    expect(article()).toHaveAttribute("data-ticket", "sent");
+    expect(within(article()).getByText(ticketLine("Sam Lee · Second release"))).toBeInTheDocument();
+    expect(article()).not.toHaveTextContent("Alex Chen");
+  });
+
+  it("an unlisted event's ticket shows neither the line nor last entry, but keeps the name", () => {
+    render(<MyTicketView order={{ ...NAMED, eventListed: false }} sessionId="ord_1" />);
+    expect(article().querySelector("[data-ticket-note]")).toBeNull();
+    expect(article()).not.toHaveTextContent(NOTE);
+    expect(article()).not.toHaveTextContent("Last entry");
+    expect(within(article()).getByText(ticketLine("Alex Chen · Second release"))).toBeInTheDocument();
+  });
+
+  it("last entry is in the event's zone: Perth's 8 pm AEDT is 5 pm AWST", () => {
+    render(<MyTicketView order={{ ...NAMED, eventTimeZone: "Australia/Perth", eventState: "WA" }} sessionId="ord_1" />);
+    expect(within(article()).getByText(ticketLine("Sat 14 Nov · 2–6 pm · Last entry 5 pm"))).toBeInTheDocument();
+  });
+});
+
 describe("the demo's sample ticket (no API)", () => {
+  it("shows the sample buyer's name, the event's line and its last entry", () => {
+    render(<DemoTicket />);
+    const ticket = within(pageTickets()).getByRole("article");
+    expect(within(ticket).getByText(ticketLine(`Alex Chen · ${sample.order.tickets[0].ticketTypeName}`))).toBeInTheDocument();
+    expect(within(ticket).getByText("Be here. Be now. Phones stay in the pouch.")).toHaveAttribute("data-ticket-note");
+    // Neon Static: last entry 10:30 pm Melbourne time.
+    expect(ticket).toHaveTextContent("Last entry 10:30 pm");
+  });
+
   it("shows a sample order for a sample event, priced with the real fee maths, with no wallet links", () => {
     render(<DemoTicket />);
     expect(screen.getByRole("heading", { level: 1, name: sample.event.title })).toBeInTheDocument();

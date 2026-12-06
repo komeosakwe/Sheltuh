@@ -357,6 +357,13 @@ export interface EventEditChanges {
   location?: TicketingFieldChange<VenueLocation>;
   /** An admin changed the "Before you go" rows: the old and new lists (null: none). */
   beforeYouGo?: TicketingFieldChange<BeforeYouGoItem[]>;
+  /** An admin changed the line on the ticket (null: none). */
+  ticketNote?: TicketingFieldChange<string>;
+  /**
+   * An admin changed last entry, an ISO instant with an offset (null: none),
+   * or moved the times so the stored one no longer fit (cleared: new null).
+   */
+  lastEntryAt?: TicketingFieldChange<string>;
 }
 
 /**
@@ -597,6 +604,20 @@ export interface EventRecord {
    * HTML or links (show it escaped). Absent when there are none.
    */
   beforeYouGo?: BeforeYouGoItem[];
+  /**
+   * The line on every ticket (lib/ticket-note.ts; the editor's "Line on the
+   * ticket"): one line of plain text, 1–60 characters, never HTML or links
+   * (show it escaped). Only ticket holders see it (CustomerOrder, TicketOffer,
+   * ReceivedTicket), never PublicEvent. Absent when there is none.
+   */
+  ticketNote?: string;
+  /**
+   * Last entry (lib/last-entry.ts): the latest time people can arrive, an ISO
+   * instant at or after `startsAt` and before `endsAt`, shown in `timeZone`.
+   * Absent when there is none. An edit that moves the times so they no longer
+   * hold it, without sending `lastEntry`, clears it.
+   */
+  lastEntryAt?: string;
   /**
    * The event's seat map, when it has one. The organiser can change the map
    * only while `ticketingLocked` is false (never approved) and the event is a
@@ -927,7 +948,8 @@ export interface LeaveWaitlistResult {
  * this never carries the order, event or organiser ids, the fee split, Stripe
  * ids, line items, the order's own timestamps, the venue's street address or
  * the full email address (except `email`, for the paying browser only: see
- * there). A pending order is `{ status: "pending" }` only.
+ * there) or the buyer's name (except `buyerName`, with control of the order
+ * only: see there). A pending order is `{ status: "pending" }` only.
  */
 export interface CustomerOrder {
   status: Exclude<OrderStatus, "pending">;
@@ -986,6 +1008,30 @@ export interface CustomerOrder {
    * whose event is published (`eventListed`), and only when it has some.
    */
   beforeYouGo?: BeforeYouGoItem[];
+  /**
+   * The event's current line on the ticket (EventRecord.ticketNote: plain
+   * text, show it escaped). Like the date and venue: only for a `paid` order
+   * whose event is published (`eventListed`), and only when it has one.
+   */
+  ticketNote?: string;
+  /**
+   * The event's current last entry (EventRecord.lastEntryAt, an ISO instant,
+   * shown in `eventTimeZone`). Like the date and venue: only for a `paid`
+   * order whose event is published (`eventListed`), and only when it has one.
+   */
+  eventLastEntryAt?: string;
+  /**
+   * The name the buyer gave at checkout (OrderRecord's `buyer_name`), for the
+   * holder line on their own tickets. Only for a `paid` order, and only for a
+   * request that controls it (the paying browser, or a signed-in account whose
+   * verified email is the order's: as `transfers`); never for the order's link
+   * alone, never in a wallet pass. Never once support has changed the order's
+   * email (for anyone: the tickets may now be someone else's; the buyer's own
+   * change keeps it), and not for the paying browser once the event has ended
+   * (the account keeps it). Absent when the order has no name (made before
+   * names were asked for, made without one, or cleared on request).
+   */
+  buyerName?: string;
   /**
    * The buyer's address, masked: "m***@example.com". Unset if none is on
    * record, and, once the order's email has been changed (by the buyer or
@@ -1198,6 +1244,10 @@ export type TicketOffer =
       eventState?: StateCode;
       venueName?: string;
       suburb?: string;
+      /** The event's last entry (EventRecord.lastEntryAt), like the date: only while it's published. */
+      eventLastEntryAt?: string;
+      /** The event's line on the ticket (EventRecord.ticketNote: show it escaped), like the date: only while it's published. */
+      ticketNote?: string;
       ticketTypeName: string;
       seat?: TicketSeat;
       group?: TicketGroup;
@@ -1242,6 +1292,10 @@ export interface ReceivedTicket {
   eventState?: StateCode;
   venueName?: string;
   suburb?: string;
+  /** The event's last entry (EventRecord.lastEntryAt), like the date: only while `valid` and the event is published. */
+  eventLastEntryAt?: string;
+  /** The event's line on the ticket (EventRecord.ticketNote: show it escaped), like the date: only while `valid` and published. */
+  ticketNote?: string;
   /** Only while `valid`: the recipient's own code (its QR carries `SH1:` plus it). */
   ticket?: {
     ticketCode: string;
@@ -2684,7 +2738,11 @@ export interface EventAnalytics {
  * control or invisible characters, no "@" and no links, else 400
  * `fieldErrors.buyerName`. It is part of the basket for Idempotency-Key
  * purposes: a replay with another name is a 422 `idempotency_key_reused`.
- * Never returned to the buyer or in any CustomerOrder.
+ * Returned to the buyer only as the ticket page's CustomerOrder.buyerName (with
+ * control of the order, never once support has changed its email, and not to
+ * the paying browser after the event ends: see there), and in the ticket
+ * email (the other tickets' rows of an order with several); never in any
+ * other answer or a wallet pass.
  */
 export interface CheckoutBuyerDetails {
   buyerName?: string;
