@@ -1,15 +1,23 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ORDER_ACCESS_HEADER } from "@/lib/api/types";
 import { confirmFreeOrder } from "@/lib/server/handlers/free-orders";
+import { adminChangeOrderEmail, changeOrderEmail } from "@/lib/server/handlers/order-email";
 import { createCheckout, getOrderBySession, stripeWebhook } from "@/lib/server/handlers/orders";
+import { cancelTicketTransfer, getReceivedTicket, viewTicketOffer } from "@/lib/server/handlers/ticket-transfers";
+import { getAppleWalletPass, getGoogleWalletPass } from "@/lib/server/handlers/wallet";
 import { hasInvisibleOrControl } from "@/lib/server/profile-input";
 import { issueTickets } from "@/lib/server/ticket-issuance";
 import type { EventRecord } from "@/lib/server/types";
+import { appleWalletConfigFromEnv, googleWalletConfigFromEnv, type AppleWalletConfig, type GoogleWalletConfig } from "@/lib/server/wallet/config";
+import { GOOGLE_SAVE_URL_BASE } from "@/lib/server/wallet/google";
 import { embeddedSession, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
-import { approvedOrganiser, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, enablePayouts, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { orderIdFromUrl, seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
+import { accept, mintToken, OFFER, paidOrder, send } from "./helpers/ticket-transfers";
+import { appleWalletEnv, decodeJwt, googleWalletEnv, readZip } from "./helpers/wallet";
 
 // The buyer's name on the order (supabase/migrations/20261122000000_order_buyer_details.sql):
 // stored, with details_notice_at stamped by the database, on every way an order is made.
@@ -372,5 +380,231 @@ describe("the database", () => {
     );
     expect(rows).toHaveLength(3);
     expect(rows.every((r) => r.buyer_name === null && r.details_notice_at === null)).toBe(true);
+  });
+});
+
+describe("the buyer's own ticket page (CustomerOrder.buyerName)", () => {
+  // The holder line on the buyer's own tickets: only for a request that controls the paid order (orderControl),
+  // never for the order's link alone, never in a wallet pass or the recipient's views.
+  const NAME = "Zoë Smith";
+  const BUYER_EMAIL = "zoe@example.com";
+  let event: EventRecord;
+
+  beforeEach(async () => {
+    event = await publishedEvent(api, organiser, admin, { ticketTypes: TIERS });
+    await enablePayouts(api, organiser.organiserId);
+  });
+
+  const page = (orderId: string, options: { access?: string; token?: string } = {}) =>
+    api.call(getOrderBySession, {
+      params: { sessionId: orderId },
+      token: options.token,
+      headers: options.access ? { [ORDER_ACCESS_HEADER]: options.access } : undefined,
+    });
+
+  it("the paying browser and the buyer's verified account get it; the link alone, another account or an unverified one don't", async () => {
+    const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 2, NAME);
+    const browser = await page(order.orderId, { access: order.access });
+    expect(browser.status).toBe(200);
+    expect(browser.body).toMatchObject({ status: "paid", buyerName: NAME });
+
+    const owner = await api.signUp({ email: "Zoe@Example.com" });
+    expect((await page(order.orderId, { token: owner.token })).body.buyerName).toBe(NAME);
+
+    const linkOnly = await page(order.orderId);
+    expect(linkOnly.status).toBe(200);
+    expect(linkOnly.body).not.toHaveProperty("buyerName");
+    expect(JSON.stringify(linkOnly.body)).not.toContain("Smith");
+
+    const other = await api.signUp({ email: "someone@example.com" });
+    expect((await page(order.orderId, { token: other.token })).body).not.toHaveProperty("buyerName");
+    const unverified = await api.signUp({ email: BUYER_EMAIL, emailVerified: false });
+    expect((await page(order.orderId, { token: unverified.token })).body).not.toHaveProperty("buyerName");
+    // A wrong token on the paying browser's header is the link alone.
+    expect((await page(order.orderId, { access: "x".repeat(43) })).body).not.toHaveProperty("buyerName");
+  });
+
+  it("an order without a name has none, even with control", async () => {
+    const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 1);
+    const res = await page(order.orderId, { access: order.access });
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty("buyerName");
+  });
+
+  /** Support changes the order's email to `email` (POST /admin/email-outbox/{jobId}/change-email). */
+  async function supportChangesEmail(orderId: string, email: string) {
+    const [job] = await api.db.query<{ id: string }>(
+      `select id::text as id from private.email_outbox where order_id = $1 and kind = 'ticket_email'`,
+      [orderId],
+    );
+    const changed = await api.call(adminChangeOrderEmail, {
+      token: admin.token,
+      params: { jobId: job.id },
+      body: { email, reason: "Buyer called" },
+    });
+    expect([changed.status, changed.body.result]).toEqual([200, "changed"]);
+  }
+
+  it("after support changes the order's email: none for the paying browser or the old address's account", async () => {
+    const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 1, NAME);
+    await supportChangesEmail(order.orderId, "zoe.new@example.com");
+    expect((await page(order.orderId, { access: order.access })).body).not.toHaveProperty("buyerName");
+    // The old address's account no longer matches the order either.
+    const old = await api.signUp({ email: BUYER_EMAIL });
+    expect((await page(order.orderId, { token: old.token })).body).not.toHaveProperty("buyerName");
+  });
+
+  it("after support changes the order's email: none for the new address's verified account either, though it controls the order", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "1");
+    try {
+      const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 2, NAME);
+      await supportChangesEmail(order.orderId, "bob@example.com");
+      const bob = await api.signUp({ email: "Bob@Example.com" });
+      const res = await page(order.orderId, { token: bob.token });
+      expect(res.status).toBe(200);
+      // Bob's account controls the order (it may send its tickets) ...
+      expect(res.body.transfers).toMatchObject({ canSend: true });
+      // ... but the tickets aren't Zoë's to name any more: no one gets the original buyer's name.
+      expect(res.body).not.toHaveProperty("buyerName");
+      expect(JSON.stringify(res.body)).not.toContain("Smith");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("after the buyer's own email change, their verified account at the new address still gets it", async () => {
+    const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 1, NAME);
+    const changed = await api.call(changeOrderEmail, {
+      params: { sessionId: order.orderId },
+      body: { email: "zoe.right@example.com" },
+      headers: { [ORDER_ACCESS_HEADER]: order.access },
+    });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    const owner = await api.signUp({ email: "zoe.right@example.com" });
+    const res = await page(order.orderId, { token: owner.token });
+    expect(res.status).toBe(200);
+    expect(res.body.buyerName).toBe(NAME);
+    // The paying browser keeps it too.
+    expect((await page(order.orderId, { access: order.access })).body.buyerName).toBe(NAME);
+  });
+
+  it("once the event has ended: none for the paying browser, still for the buyer's verified account", async () => {
+    const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 1, NAME);
+    expect((await page(order.orderId, { access: order.access })).body.buyerName).toBe(NAME);
+    await api.db.query(
+      `update public.events set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 second' where id = $1`,
+      [event.eventId],
+    );
+    const browser = await page(order.orderId, { access: order.access });
+    expect(browser.status).toBe(200);
+    expect(browser.body).not.toHaveProperty("buyerName");
+    expect(JSON.stringify(browser.body)).not.toContain("Smith");
+    const owner = await api.signUp({ email: BUYER_EMAIL });
+    expect((await page(order.orderId, { token: owner.token })).body.buyerName).toBe(NAME);
+    // The buyer signed in on the paying browser (both credentials): the account still shows it.
+    expect((await page(order.orderId, { access: order.access, token: owner.token })).body.buyerName).toBe(NAME);
+    // Another account alongside the token doesn't.
+    const other = await api.signUp({ email: "someone@example.com" });
+    expect((await page(order.orderId, { access: order.access, token: other.token })).body).not.toHaveProperty("buyerName");
+  });
+
+  it("none once the withdrawal runbook has cleared it", async () => {
+    const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 1, NAME);
+    await api.db.query(`update public.orders set buyer_name = null, details_notice_at = null where id = $1`, [order.orderId]);
+    expect((await page(order.orderId, { access: order.access })).body).not.toHaveProperty("buyerName");
+  });
+
+  it("none for a pending or refunded order, even with control", async () => {
+    const pending = await checkout(event, { lineItems: [{ ticketTypeId: "ga", quantity: 1 }], buyerEmail: BUYER_EMAIL, buyerName: NAME });
+    expect(pending.status).toBe(201);
+    const pendingPage = await page(pending.body.orderId, { access: pending.body.orderAccess });
+    expect(pendingPage.body).toEqual({ status: "pending" });
+
+    const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 1, NAME);
+    await api.db.query(`update public.orders set status = 'refunded' where id = $1`, [order.orderId]);
+    const refunded = await page(order.orderId, { access: order.access });
+    expect(refunded.body.status).toBe("refunded");
+    expect(refunded.body).not.toHaveProperty("buyerName");
+    const owner = await api.signUp({ email: BUYER_EMAIL });
+    expect((await page(order.orderId, { token: owner.token })).body).not.toHaveProperty("buyerName");
+
+    // An order inserted straight into a paid state with a name but no control: none.
+    const inserted = await insertOrder(api, event, BUYER_EMAIL, "paid");
+    expect((await page(inserted)).body).not.toHaveProperty("buyerName");
+  });
+
+  it("the email change's, a send's and a cancel's answers carry it (the same ticket page)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "1");
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 2, NAME);
+      const changed = await api.call(changeOrderEmail, {
+        params: { sessionId: order.orderId },
+        body: { email: "zoe.right@example.com" },
+        headers: { [ORDER_ACCESS_HEADER]: order.access },
+      });
+      expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+      expect(changed.body.order.buyerName).toBe(NAME);
+
+      const sent = await send(api, order.orderId, OFFER, { access: order.access });
+      expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+      expect(sent.body.order.buyerName).toBe(NAME);
+
+      const cancelled = await api.call(cancelTicketTransfer, {
+        params: { sessionId: order.orderId, transferId: sent.body.transferId },
+        body: {},
+        headers: { [ORDER_ACCESS_HEADER]: order.access },
+      });
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+      expect(cancelled.body.order.buyerName).toBe(NAME);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("the recipient's offer and received ticket never carry it", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "1");
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 2, NAME);
+      const sent = await send(api, order.orderId, OFFER, { access: order.access });
+      expect(sent.status).toBe(201);
+      const token = await mintToken(api, sent.body.transferId);
+      const offer = await api.call(viewTicketOffer, { body: { token } });
+      expect(offer.status).toBe(200);
+      expect(JSON.stringify(offer.body)).not.toContain("Smith");
+      const sam = await api.signUp({ email: OFFER.email });
+      expect((await accept(api, token, sam)).status).toBe(200);
+      const received = await api.call(getReceivedTicket, { token: sam.token, params: { transferId: sent.body.transferId } });
+      expect(received.status).toBe(200);
+      expect(JSON.stringify(received.body)).not.toContain("Smith");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("Google and Apple passes never contain it, even for the paying browser and the buyer's account", async () => {
+    const google = googleWalletEnv();
+    const apple = appleWalletEnv();
+    api.googleWallet = (googleWalletConfigFromEnv(google.env) as { config: GoogleWalletConfig }).config;
+    api.appleWallet = (appleWalletConfigFromEnv(apple.env) as { config: AppleWalletConfig }).config;
+    const order = await paidOrder(api, event.eventId, BUYER_EMAIL, 1, NAME);
+    const owner = await api.signUp({ email: BUYER_EMAIL });
+    const headers = { [ORDER_ACCESS_HEADER]: order.access, authorization: `Bearer ${owner.token}`, "x-forwarded-for": "203.0.113.9" };
+    // The page itself has it for this request.
+    expect((await page(order.orderId, { access: order.access, token: owner.token })).body.buyerName).toBe(NAME);
+
+    const googleRes = await api.callRaw(getGoogleWalletPass, { params: { sessionId: order.orderId }, query: { ticket: "1" }, headers });
+    expect(googleRes.status).toBe(302);
+    const location = googleRes.headers.get("location")!;
+    const { claims } = decodeJwt(location.slice(GOOGLE_SAVE_URL_BASE.length), google.keys.publicKey);
+    expect(JSON.stringify(claims)).not.toMatch(/Zoë|Smith/);
+
+    const appleRes = await api.callRaw(getAppleWalletPass, { params: { sessionId: order.orderId }, query: { ticket: "1" }, headers });
+    expect(appleRes.status).toBe(200);
+    const files = readZip(Buffer.from(await appleRes.arrayBuffer()));
+    for (const [name, bytes] of files) {
+      if (name.endsWith(".json")) expect(bytes.toString("utf8"), name).not.toMatch(/Zoë|Smith/);
+    }
   });
 });

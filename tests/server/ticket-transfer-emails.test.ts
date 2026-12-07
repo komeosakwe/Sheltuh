@@ -29,9 +29,12 @@ import {
 // The ticket transfer emails (lib/server/ticket-transfer-email.ts) and their delivery
 // (lib/server/email-outbox.ts, deliverTicketTransferEmail), end to end through the API and the outbox.
 
-// A ticket code. The offer's random token (lib/server/transfer-token.ts) can hold "ABCD-EFGH" by chance, so
-// it's taken out of a body before looking for one.
+// A ticket code. The offer's random token (lib/server/transfer-token.ts) and the random ids in links (an
+// organiser's uuid, e.g. …-4568-8549-…) can hold "ABCD-EFGH" by chance, so both are taken out of a body before
+// looking for one.
 const CODE = /[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const withoutRandomIds = (body: string, token: string) => body.replaceAll(token, "").replace(UUID, "");
 const GMAIL_CLIP_BYTES = 102 * 1024;
 
 let api: TestApi;
@@ -110,7 +113,7 @@ describe("the offer (to the address typed)", () => {
     }
     // No code of any kind, no QR attachment, nothing about the order or the buyer.
     for (const body of [message.html, message.text]) {
-      expect(body.replaceAll(token, "")).not.toMatch(CODE);
+      expect(withoutRandomIds(body, token)).not.toMatch(CODE);
       expect(body).not.toContain(order.orderId);
       expect(body).not.toContain(orderReference(order.orderId).slice(1));
       expect(body).not.toContain(BUYER);
@@ -456,7 +459,7 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
 
   it("the recipient's ticket: eyebrow, heading, ticket, then its own button; the footer names the sender, escaped", () => {
     const message = ticketEmail("Alex <b>Chen</b>");
-    const order = ["From Alex &#60;b&#62;Chen&#60;/b&#62;", ">Your ticket to HERE &#38; NOW.</h1>", "BPT7-7P6W", ">View your ticket&nbsp;", ">Saturday 14 November 2026<"];
+    const order = ["From Alex &#60;b&#62;Chen&#60;/b&#62;", ">Your ticket to HERE &#38; NOW.</h1>", "BPT7-7P6W", ">View your ticket<img ", ">Saturday 14 November 2026<"];
     const at = order.map((s) => message.html.indexOf(s));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

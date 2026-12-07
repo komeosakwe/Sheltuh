@@ -24,8 +24,9 @@ describe("Home (demo data, Wed 21 Oct 2026; the proposal, redesign PR 3)", () =>
 
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 1 })).toHaveAccessibleName("Find your next thing.");
-    // Hero, the featured carousel (named by its hidden h2), the chips (a labelled group, no heading),
-    // This weekend, All events, Find your people, Bring your event to life.
+    // The slogan on the banner is the h1 (Latte's 1203 frames: no separate hero row), then the featured carousel
+    // (named by its hidden h2), the chips (a labelled group, no heading), This weekend, All events, Find your people,
+    // Bring your event to life.
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "Popular right now",
       "This weekend",
@@ -34,23 +35,27 @@ describe("Home (demo data, Wed 21 Oct 2026; the proposal, redesign PR 3)", () =>
       "Bring your event to life",
     ]);
     expect(screen.getByRole("heading", { level: 2, name: "Find your people." }).closest("#find-your-people")).not.toBeNull();
-    expect(screen.getByRole("search", { name: "Search events" })).toBeInTheDocument();
+    // The search is in the site header now (components/Nav.tsx), not on the page.
+    expect(screen.queryByRole("search")).toBeNull();
     // Gone: the rails and their marquee, What else?, Recently on, the hero collage and the old weekend card.
     for (const name of ["What else?", "Recently on", "Coming up"]) expect(screen.queryByRole("heading", { name })).toBeNull();
     expect(document.querySelector("[data-rail-clone], [data-rail-layout], [data-hero-collage], [data-hero-thumb], [data-variant='weekend']")).toBeNull();
   });
 
-  it("puts the carousel under the hero, then the category chips, then This weekend", async () => {
+  it("puts the slogan (the h1) first, over the carousel on the banner, then the category chips, then This weekend", async () => {
     render(<Home />);
     await settle();
-    const hero = screen.getByRole("region", { name: "Find your next thing." });
+    const banner = document.querySelector("[data-home-banner]") as HTMLElement;
+    const h1 = screen.getByRole("heading", { level: 1 });
     const carousel = screen.getByRole("region", { name: "Popular right now" });
     const chips = screen.getByRole("group", { name: "Browse by category" });
     const weekend = screen.getByRole("region", { name: "This weekend" });
-    expect(hero.compareDocumentPosition(carousel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(banner.contains(h1)).toBe(true);
+    expect(banner.contains(carousel)).toBe(true);
+    expect(h1.compareDocumentPosition(carousel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(carousel.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chips.compareDocumentPosition(weekend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(chips).getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(chips).getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("every card is an upcoming event, none is shown twice in a section above All events, and All events lists each once", async () => {
@@ -103,21 +108,23 @@ describe("Home (demo data, Wed 21 Oct 2026; the proposal, redesign PR 3)", () =>
     expect(container.querySelector("[data-reveal], [data-reveal-stagger], .reveal-pending")).toBeNull();
   });
 
-  it("keeps everything in the page column; orange buttons are the search and the carousel's ticket actions only, never on the band", async () => {
+  it("keeps everything but the full-bleed banner in the page column; orange buttons are the banner's actions only, never on the band", async () => {
     const { container } = render(<Home />);
     await settle();
-    for (const section of container.querySelectorAll("section")) expect(section.closest(".page-container")).not.toBeNull();
+    for (const section of container.querySelectorAll("section")) {
+      if (section.closest("[data-home-banner]")) expect(section.closest(".page-container")).toBeNull();
+      else expect(section.closest(".page-container")).not.toBeNull();
+    }
     const band = container.querySelector("[data-surface='signal']");
     expect(band?.querySelector(".btn-signal")).toBeNull();
-    const searchSubmit = screen.getByRole("search", { name: "Search events" }).querySelector("button[type='submit']");
     const orange = Array.from(container.querySelectorAll(".btn-signal"));
-    expect(orange[0]).toBe(searchSubmit);
-    for (const button of orange.slice(1)) {
+    expect(orange.length).toBeGreaterThan(0);
+    for (const button of orange) {
       expect(button.closest("[data-slide]")).not.toBeNull();
-      expect(button).toHaveAccessibleName(/^(Buy tickets|Free tickets|Choose seats): /);
+      expect(button).toHaveAccessibleName(/^(Buy tickets|Free tickets|Choose seats): |^Get started$/);
     }
     // One per slide at most, and only the current slide's is reachable (the rest are inert).
-    const reachable = orange.slice(1).filter((b) => !b.closest("[inert]"));
+    const reachable = orange.filter((b) => !b.closest("[inert]"));
     expect(reachable.length).toBeLessThanOrEqual(1);
   });
 });

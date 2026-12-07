@@ -3,34 +3,34 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import EventArt from "@/components/EventArt";
-import EventLocationMap from "@/components/events/EventLocationMap";
 import FullTicket from "@/components/tickets/FullTicket";
-import TicketCard from "@/components/tickets/TicketCard";
 import TicketFullScreen from "@/components/tickets/TicketFullScreen";
+import TicketGettingThere from "@/components/tickets/TicketGettingThere";
 import TicketPagerButton from "@/components/tickets/TicketPagerButton";
-import TicketCalendarCard, { ticketCardClass, ticketCardTitleClass, useTicketCalendar } from "@/components/tickets/TicketCalendarCard";
-import {
-  DirectionsSheet,
-  ManageOrderSheet,
-  OrderReceiptSheet,
-  type ManageOrderRow,
-} from "@/components/tickets/TicketSheets";
+import TicketCalendarCard, { useTicketCalendar } from "@/components/tickets/TicketCalendarCard";
+import { quietLinkClass, TicketDetailsCard, ticketColumnClass, ticketPageClass, TicketTitleBlock } from "@/components/tickets/TicketPageParts";
+import { ManageOrderSheet, OrderReceiptSheet, type ManageOrderRow } from "@/components/tickets/TicketSheets";
 import WalletButtons from "@/components/tickets/WalletButtons";
-import { ButtonLink } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import type { ToastPlacement } from "@/components/ui/Toast";
 import type { CustomerOrder, CustomerTicket, TicketSeat, TransferredTicket } from "@/lib/api/types";
 import { SUPPORT_EMAIL } from "@/lib/contact";
-import { eventZone, formatAud, formatDayMonth } from "@/lib/format";
-import { appleMapsHref, directionsHref, type VenueLinkTarget } from "@/lib/maps";
-import { addressNamesPlace, bareSuburb, placeNameParts, venueLines } from "@/lib/place";
+import { eventZone, formatAud, formatDayMonth, formatEventTime } from "@/lib/format";
+import { bareSuburb } from "@/lib/place";
 import { firstName } from "@/lib/person-name";
 import { REFUND_ACL_STATEMENT, refundTermsLine } from "@/lib/refund-policy";
 import { compareSeats } from "@/lib/seating/format";
 import { SUPPORT_REFUND_NOTE } from "@/lib/support";
-import { ticketStubDate, ticketStubTime, ticketWhenLine } from "@/lib/ticket-times";
+import { ticketLastEntry, ticketStubDate, ticketStubTime, ticketWhenLine } from "@/lib/ticket-times";
+import { ticketVenue } from "@/lib/ticket-venue";
 import type { SheltuhEvent } from "@/lib/types";
 import { appleWalletDeviceNote } from "@/lib/wallet-badges";
 import { TICKET_PHOTO_SIZES } from "@/lib/responsive-image";
+
+/** A day and time on the event's clock, for when an offer runs out or was accepted: "14 Nov, 9:41 am". */
+function dayTimeLine(iso: string, zone: string): string {
+  return `${formatDayMonth(iso, zone)}, ${formatEventTime(iso, zone)}`;
+}
 
 function bySeatThenNumber(aSeat: TicketSeat | undefined, aNumber: number, bSeat: TicketSeat | undefined, bNumber: number) {
   return aSeat && bSeat ? compareSeats(aSeat, bSeat) : aSeat ? -1 : bSeat ? 1 : aNumber - bNumber;
@@ -87,46 +87,43 @@ interface MyTicketViewProps {
    * the pager once; the buyer's own moves stay theirs.
    */
   showTicket?: number | null;
-  /** Takes back an offer of a ticket (the "Waiting for Sam to accept" strip's Cancel). */
+  /** Takes back an offer of a ticket ("Cancel send", under the waiting ticket). */
   onCancelTransfer?: (ticketNumber: number, transferId: string) => void;
   /** The ticket whose offer is being cancelled now. */
   cancelling?: number | null;
-  /** Why a ticket's offer couldn't be cancelled, said under its strip. */
+  /** Why a ticket's offer couldn't be cancelled, said under Cancel send. */
   transferError?: { ticketNumber: number; message: string } | null;
   /** The page's toast (components/ui/Toast.tsx), for where it's shown: the page, and over the full-screen ticket while that's open. */
   toast?: (placement: ToastPlacement) => ReactNode;
 }
 
-const cardClass = ticketCardClass;
-const cardTitleClass = ticketCardTitleClass;
-const detailLabelClass = "font-mono text-xs leading-4 text-muted uppercase";
-const quietLinkClass = "body-s inline-flex min-h-11 items-center font-semibold text-foreground underline-offset-4 hover:underline";
 const pagerButtonClass = "inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-foreground hover:bg-surface";
 const showTicketClass =
   "label-button flex min-h-14 w-full items-center justify-center gap-2 rounded-control bg-signal p-4 text-ink motion-safe:transition-colors motion-safe:duration-200 hover:bg-ink hover:text-signal focus-visible:bg-ink focus-visible:text-signal active:bg-ink active:text-signal md:hidden print:hidden";
 
 /**
- * The My ticket page (Latte's 1120 frames at 1440 / 768 / 390) for one paid
- * order: the full ticket on the left (360 wide from 1024, 296 from 768;
- * above the details on phones, compact) with its wallet badges; on the right
- * the order line, the event, and the Add to calendar, Getting there and
- * Ticket details cards, then the help line.
+ * The My ticket page for one paid order (Latte's 1120 frames at 1440 / 768 / 390, with the 1201 ticket and its
+ * "My ticket waiting" and "My ticket sent" frames, 769:12592 / 769:12704): the full ticket on the left (360 wide
+ * from 1024, 296 from 768; above the details on phones; where the page has room, 412 while it waits and 558 once
+ * sent, as those frames draw it) with its wallet badges; on the right the order line, the
+ * event, and the Add to calendar, Getting there and Ticket details cards, then the help line.
  *
- * An order of several tickets shows one at a time at every width, as the
- * full-screen ticket does: Previous / Next with "Ticket 1 of 2" between
- * (said politely on each change), in seat order for seated tickets but each
- * with its own number. The wallet badges and "Show ticket" are the shown
- * ticket's, and the full-screen ticket opens on it. Printing prints them all.
+ * An order of several tickets shows one at a time at every width, as the full-screen ticket does: Previous / Next
+ * with "Ticket 1 of 2" between (said politely on each change), in seat order for seated tickets but each with its
+ * own number. The wallet badges and "Show ticket" are the shown ticket's, and the full-screen ticket opens on it.
+ * Printing prints them all.
  *
- * The ticket itself is the email's orange-outline design (FullTicket: owner
- * rule); everything around it follows the frames. On phones "Show ticket"
- * opens the ticket full screen for scanning (TicketFullScreen).
+ * The shown ticket sets the page's state:
+ * - **Active**: its QR and backup code; on phones "Show ticket" opens it full screen for scanning.
+ * - **Waiting** (sent, not yet accepted): the ticket's Waiting state ("Waiting for Sam to accept", its QR paused:
+ *   hidden here, though the door still takes it until Sam accepts), "Cancel send" and when the offer runs out. No
+ *   wallet badges or full-screen ticket for it.
+ * - **Sent** (accepted): the ticket's Sent state, no code ever; the order and receipt stay the buyer's.
  *
- * Rows the frames draw whose data doesn't exist yet are left out, not shown
- * empty: PURCHASED (no order date), the receipt's placed-at / card line, GST
- * line and PDF, and Manage order's rename, resend and contact rows. Sending a ticket (when the API
- * says it can be sent) is Manage order's first row and the full-screen ticket's Send; a ticket on offer has
- * a "Waiting for Sam to accept" strip under it, and one sent and accepted is Latte's Transferred card.
+ * Rows the frames draw whose data doesn't exist yet are left out, not shown empty: PURCHASED (no order date), when
+ * a ticket was sent, the receipt's placed-at / card line, GST line and PDF, and Manage order's rename, resend and
+ * contact rows. Sending a ticket (when the API says it can be sent) is Manage order's first row and the full-screen
+ * ticket's Send.
  */
 export default function MyTicketView({
   order,
@@ -142,7 +139,7 @@ export default function MyTicketView({
   transferError = null,
   toast,
 }: MyTicketViewProps) {
-  const [sheet, setSheet] = useState<"directions" | "receipt" | "manage" | null>(null);
+  const [sheet, setSheet] = useState<"receipt" | "manage" | null>(null);
   const [fullScreen, setFullScreen] = useState<{ open: boolean; start: number }>({ open: false, start: 0 });
   // The ticket shown (by its place in `tickets`, the seat order): one at a time, at every width.
   const [shownIndex, setShownIndex] = useState(0);
@@ -156,13 +153,15 @@ export default function MyTicketView({
   const suburb = order.suburb ? bareSuburb(order.suburb, order.eventState) : "";
   const venueLine = unlisted ? "" : [order.venueName?.trim() ?? "", suburb].filter(Boolean).join(" · ");
   const entries = orderTicketEntries(order);
-  // The full-screen ticket's slides: the tickets the buyer holds, in the page's order.
-  const tickets = entries.flatMap((entry) => (entry.kind === "live" ? [{ ticket: entry.ticket, number: entry.number }] : []));
+  // The full-screen ticket's slides: the tickets the buyer holds and can show (not one on offer: its QR is paused).
+  const tickets = entries.flatMap((entry) => (entry.kind === "live" && !entry.ticket.transfer ? [{ ticket: entry.ticket, number: entry.number }] : []));
   const count = entries.length;
   const index = Math.min(shownIndex, Math.max(entries.length - 1, 0));
   const shown = entries[index];
   const current = shown?.kind === "live" ? { ticket: shown.ticket, number: shown.number } : null;
-  const currentSlide = current ? tickets.findIndex(({ number }) => number === current.number) : -1;
+  const offer = current?.ticket.transfer ?? null;
+  const showable = current && !offer ? current : null;
+  const currentSlide = showable ? tickets.findIndex(({ number }) => number === showable.number) : -1;
   const canSend = (ticket: CustomerTicket) => Boolean(onSendTicket) && ticket.canSend === true && !ticket.transfer && !ticket.checkedInAt;
 
   // A `?send=n` link's ticket comes into view (adjusting state while rendering, once per number).
@@ -173,10 +172,10 @@ export default function MyTicketView({
     if (at >= 0) setShownIndex(at);
   }
 
-  // The "Waiting for Sam to accept" strip goes once its offer is taken back (or accepted): focus was on its
-  // Cancel, so it would fall to the page. A frame later, if it's nowhere, it comes to the tickets.
+  // "Cancel send" goes once its offer is taken back (or accepted): focus was on it, so it would fall to the page.
+  // A frame later, if it's nowhere, it comes to the tickets.
   const ticketsRef = useRef<HTMLElement>(null);
-  const stripFor = current?.ticket.transfer ? current.number : null;
+  const stripFor = offer && current ? current.number : null;
   const hadStrip = useRef(stripFor);
   useEffect(() => {
     const gone = hadStrip.current !== null && stripFor === null;
@@ -188,34 +187,30 @@ export default function MyTicketView({
     });
     return () => cancelAnimationFrame(frame);
   }, [stripFor]);
+
+  // The full-screen ticket shows only tickets that can be shown at the door: once the last of them goes on offer
+  // (sent from its own Send), it closes (adjusting state while rendering), and a frame later focus (on the dialog,
+  // now gone, or on Show ticket, gone with it) comes to the tickets, where the ticket now waits.
+  const [refocusTickets, setRefocusTickets] = useState(0);
+  if (fullScreen.open && tickets.length === 0) {
+    setFullScreen((was) => ({ ...was, open: false }));
+    setRefocusTickets((n) => n + 1);
+  }
+  useEffect(() => {
+    if (refocusTickets === 0) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body) ticketsRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [refocusTickets]);
   const hasWallet = Boolean(sessionId && !unlisted && (order.wallet?.apple || order.wallet?.google));
   const paid = order.totalCents > 0;
   // The refund policy: only where something was paid (a free order has nothing to refund) and the event is listed.
   const refunds = unlisted || !paid ? null : refundTermsLine(order.refundPolicy, order.refundDays, order.eventStartsAt, { timeZone: zone });
 
   // Where the venue is: the event's own fields when loaded (street address, the organiser's pin or place), else the order's.
-  const venue: VenueLinkTarget | null = unlisted
-    ? null
-    : listedEvent
-      ? listedEvent
-      : order.venueName || order.suburb
-        ? { venueName: order.venueName ?? "", venueAddress: "", suburb: order.suburb ?? "", state: order.eventState }
-        : null;
-  const lines = venue ? venueLines({ venueName: venue.venueName, venueAddress: venue.venueAddress, suburb: venue.suburb, state: venue.state }) : null;
-  // Under the venue's name: its street address with the suburb and state ("16 Catherine St, Coburg North VIC", as
-  // the frames and the ticket email write it), unless the address already names them; without a street address,
-  // venueLines' own second line (the place).
-  const street = venue?.venueAddress.trim() ?? "";
-  const place = venue ? placeNameParts(venue.suburb, venue.state) : null;
-  const address =
-    lines && venue && lines.named && street && place && !addressNamesPlace(street, venue.suburb, venue.state)
-      ? `${street}, ${place.suburb} ${place.state}`
-      : (lines?.second ?? "");
-  // What Directions' Copy address copies. A venue with no name has its street as the first line and the place as the
-  // second ("16 Catherine St" / "Coburg North, VIC"): copy both, not the place alone. A named venue copies `address`.
-  const copyAddress = lines && !lines.named ? [lines.first, lines.second].filter(Boolean).join(", ") : undefined;
-  const googleHref = venue ? directionsHref(venue) : null;
-  const appleHref = venue ? appleMapsHref(venue) : null;
+  const venue = ticketVenue({ unlisted, event: listedEvent, venueName: order.venueName, suburb: order.suburb, state: order.eventState });
 
   const calendar = useTicketCalendar({
     slug: order.eventSlug,
@@ -263,271 +258,230 @@ export default function MyTicketView({
   const art = listedEvent ? (
     <EventArt poster={listedEvent.poster} title={listedEvent.title} imageUrl={listedEvent.imageUrl} imageFocus={listedEvent.imageFocus} sizes={TICKET_PHOTO_SIZES} className="size-full" />
   ) : undefined;
-  const ticketProps = (ticket: CustomerOrder["tickets"][number], number: number) => ({
+  // What every ticket of the order shares: the event's side of it.
+  const eventProps = {
     eventTitle: order.eventTitle,
     image: art,
-    venueLine: venueLine || undefined,
+    address: venue?.ticketLine || venueLine || undefined,
     date: startsAt ? ticketStubDate(startsAt, order.eventTimeZone) : undefined,
     time: startsAt ? ticketStubTime(startsAt, order.eventEndsAt, order.eventTimeZone) : undefined,
+    // Like the date: only while the event is listed (the API sends neither otherwise).
+    lastEntry: startsAt && order.eventLastEntryAt ? ticketLastEntry(order.eventLastEntryAt, startsAt, order.eventEndsAt, order.eventTimeZone) : undefined,
+    ticketNote: unlisted ? undefined : order.ticketNote,
+    eventUnlisted: unlisted,
+    timeZone: zone,
+  };
+  const ticketProps = (ticket: CustomerOrder["tickets"][number], number: number) => ({
+    ...eventProps,
+    // The buyer's name (sent only to a request that controls the order): on their own tickets, live and full screen.
+    holderName: order.buyerName,
     typeName: ticket.ticketTypeName,
     group: ticket.group,
     seat: ticket.seat,
     code: ticket.ticketCode,
     ticketNumber: number,
     ticketCount: count,
-    eventUnlisted: unlisted,
     checkedInAt: ticket.checkedInAt,
-    timeZone: zone,
   });
   const walletFor = (number: number, className: string) =>
     sessionId && hasWallet ? (
       <WalletButtons sessionId={sessionId} wallet={order.wallet} ticketNumber={number} ticketCount={count} className={className} />
     ) : null;
 
+  // The shown ticket's state, for the order line: "Order #7C1F2E0A · Waiting for Sam".
+  const sentTo = shown?.kind === "sent" ? shown.sent.holderName : undefined;
+  const orderLine = offer
+    ? `Order ${order.reference} · Waiting for ${offer.toName ? firstName(offer.toName) : "them to accept"}`
+    : shown?.kind === "sent"
+      ? `Order ${order.reference} · ${sentTo ? `Sent to ${sentTo}` : "Sent"}`
+      : `Order ${order.reference} · Confirmed`;
+  // Every ticket sent on: the event's practical cards are for whoever holds them now.
+  const holdsAny = order.tickets.length > 0;
+
   return (
-    <div data-my-ticket="" className="flex flex-col gap-6 md:flex-row md:items-start lg:gap-12">
-      {/*
-        The tickets come first (above the title on phones, left of it from 768), so nothing here is a heading:
-        the page's first heading is its h1. The section is a named region instead, and each ticket's title
-        (the event's name, as the h1) isn't a heading. A group ticket's people each have one: the name counts them.
-      */}
-      <section
-        ref={ticketsRef}
-        // Focus comes here (by script only) when the control that had it goes: Cancel on an offer.
-        tabIndex={-1}
-        aria-label={order.tickets.some((ticket) => ticket.group) ? `Your tickets (${count})` : "Your tickets"}
-        className="flex min-w-0 flex-col gap-4 outline-offset-4 md:w-74 md:shrink-0 lg:w-90"
-      >
-        {count > 1 && (
-          <div className="-my-2 flex items-center justify-between gap-3 print:hidden" data-ticket-pager="">
-            <TicketPagerButton direction="previous" atEnd={index === 0} onMove={() => setShownIndex(index - 1)} className={pagerButtonClass} />
-            {/* Its own number in the order (the email's and the door's), even where seats set the order shown. */}
-            <p className="font-mono text-sm leading-5 font-medium text-foreground" aria-live="polite" aria-atomic="true">
-              <span className="uppercase">Ticket</span> {shown.number} of {count}
-            </p>
-            <TicketPagerButton direction="next" atEnd={index === count - 1} onMove={() => setShownIndex(index + 1)} className={pagerButtonClass} />
-          </div>
-        )}
-        <ul className="flex flex-col gap-6">
-          {/* Numbered as in the ticket email and at the door (ticket type, then code, as the API returns them);
-              seated tickets are listed by section, row, then seat, keeping those numbers. One shows at a time;
-              the rest are hidden on screen but all print, each on its own. */}
-          {entries.map((entry, i) => (
-            <li key={`${entry.kind}-${entry.number}`} className={i === index ? undefined : "hidden print:block"}>
-              {entry.kind === "live" ? (
-                <FullTicket {...ticketProps(entry.ticket, entry.number)} headingLevel={null} />
-              ) : (
-                // Sent and accepted (Latte's Ticket card, Transferred): no QR, no code, ever.
-                <TicketCard
-                  state="transferred"
-                  headingLevel={null}
-                  when={startsAt ? `${ticketStubDate(startsAt, order.eventTimeZone)} · ${ticketStubTime(startsAt, order.eventEndsAt, order.eventTimeZone)}` : ""}
-                  eventTitle={order.eventTitle}
-                  venue={unlisted ? undefined : order.venueName || undefined}
-                  image={art}
-                  holder={`${entry.sent.holderName ? `Sent to ${entry.sent.holderName}` : "Sent"} · accepted ${formatDayMonth(entry.sent.acceptedAt, zone)}`}
-                  count={`${entry.number} of ${count}`}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
-        {current?.ticket.transfer && (
-          <TransferPendingStrip
-            ticketNumber={current.number}
-            toName={current.ticket.transfer.toName}
-            transferId={current.ticket.transfer.canCancel ? current.ticket.transfer.transferId : undefined}
-            onCancel={onCancelTransfer}
-            busy={cancelling === current.number}
-            error={transferError?.ticketNumber === current.number ? transferError.message : null}
-          />
-        )}
-        {shown?.kind === "sent" && shown.sent.acceptedByMaskedEmail && (
-          <p className="body-s break-words text-muted">
-            Accepted with {shown.sent.acceptedByMaskedEmail}, not the address you sent it to.
-          </p>
-        )}
-        {current && (
-          <>
-            <button type="button" onClick={() => setFullScreen({ open: true, start: Math.max(currentSlide, 0) })} className={showTicketClass}>
-              Show ticket <span aria-hidden="true">→</span>
-              {count > 1 && <span className="sr-only"> {current.number} of {count}</span>}
-            </button>
-            {/* The wallet badges are the shown ticket's. Side by side on phones and from 1024; stacked in the 296 column between (the frames). */}
-            {walletFor(current.number, "justify-center md:max-lg:flex-col")}
-          </>
-        )}
-        {/* Apple's badge rules: say how to add the pass from a device without Wallet. */}
-        {hasWallet && order.wallet?.apple && <p className="text-xs leading-4 text-muted print:hidden">{appleWalletDeviceNote("page", count)}</p>}
-        {tickets.length > 0 && (
-          <div className="flex flex-col gap-1 text-xs leading-4 text-muted">
-            <p>Screenshot your codes in case signal drops at the venue.</p>
-            <p>{order.transfers ? "Each code works once. To give a ticket away, send it from Manage order." : "Each code works once. Don’t share it."}</p>
-          </div>
-        )}
-      </section>
-
-      <div className="flex min-w-0 flex-1 flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          {/* The reference is a machine code: mono, so 0 and O read apart. "Confirmed" is the order's status in words. */}
-          <p className="font-mono text-sm leading-5 font-medium text-signal-text">Order {order.reference} Confirmed</p>
-          {/* Heading/H1 as the frames draw it at every width: Bold 40/48 (label-menu is that style; heading-h1 drops to 32 on phones). */}
-          <h1 className="label-menu break-words text-foreground">{order.eventTitle}</h1>
-          {startsAt && (
-            <p className="font-mono text-sm leading-5 font-medium text-muted">
-              {ticketWhenLine(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState)}
-            </p>
-          )}
-          {venueLine && <p className="font-mono text-sm leading-5 font-medium break-words text-muted">{venueLine}</p>}
-          {emailSlot}
-        </div>
-
-        {calendar && (
-          <TicketCalendarCard
-            links={calendar}
-            subtitle={startsAt ? `${order.eventTitle} · ${ticketStubDate(startsAt, order.eventTimeZone)}, ${ticketStubTime(startsAt, order.eventEndsAt, order.eventTimeZone)}` : order.eventTitle}
-          />
-        )}
-
-        {venue && lines && (
-          <section aria-labelledby="ticket-venue" className={cardClass}>
-            <h2 id="ticket-venue" className={cardTitleClass}>
-              Getting there
-            </h2>
-            {/* The frames' map box opens the directions sheet (Apple / Google Maps, Copy address). Once the event has
-                loaded, the event page's map sits under it with the venue pinned (decorative and out of the tab order;
-                the button on top takes the tap); until then, the frames' placeholder dot. */}
-            <div
-              className={
-                listedEvent && googleHref
-                  ? "relative min-h-52 overflow-hidden rounded-card bg-surface print:hidden lg:min-h-64"
-                  : "relative print:hidden"
-              }
-            >
-              {listedEvent && googleHref && <EventLocationMap event={listedEvent} directions={googleHref} />}
-              <button
-                type="button"
-                onClick={() => setSheet("directions")}
-                aria-label={`Directions to ${lines.first}`}
-                className={
-                  listedEvent && googleHref
-                    ? "absolute inset-0 z-10 rounded-card"
-                    : "flex h-50 w-full items-center justify-center rounded-control bg-surface"
-                }
-              >
-                {!(listedEvent && googleHref) && <span aria-hidden="true" className="size-4 rounded-full bg-signal" />}
-              </button>
-            </div>
-            <div className="body-m flex flex-col gap-1">
-              <p className="font-semibold break-words text-foreground">{lines.first}</p>
-              {address && <p className="break-words text-muted">{address}</p>}
-            </div>
-            {(googleHref || appleHref) && (
-              <p className="body-s -my-3 flex flex-wrap items-center gap-x-3 font-semibold text-foreground print:hidden">
-                {googleHref && (
-                  <a href={googleHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
-                    Google Maps <span aria-hidden="true">&nbsp;↗</span>
-                    <span className="sr-only"> (opens in a new tab)</span>
-                  </a>
-                )}
-                {googleHref && appleHref && <span aria-hidden="true">·</span>}
-                {appleHref && (
-                  <a href={appleHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
-                    Apple Maps <span aria-hidden="true">&nbsp;↗</span>
-                    <span className="sr-only"> (opens in a new tab)</span>
-                  </a>
-                )}
+    <div data-my-ticket="" className="@container">
+      <div className={ticketPageClass}>
+        {/*
+          The tickets come first (above the title on phones, left of it from 768), so nothing here is a heading:
+          the page's first heading is its h1. The section is a named region instead, and each ticket's title
+          (the event's name, as the h1) isn't a heading. A group ticket's people each have one: the name counts them.
+        */}
+        <section
+          ref={ticketsRef}
+          // Focus comes here (by script only) when the control that had it goes: Cancel send.
+          tabIndex={-1}
+          aria-label={order.tickets.some((ticket) => ticket.group) ? `Your tickets (${count})` : "Your tickets"}
+          className={`${ticketColumnClass(offer ? "waiting" : shown?.kind === "sent" ? "sent" : "default")} outline-offset-4`}
+        >
+          {count > 1 && (
+            <div className="-my-2 flex items-center justify-between gap-3 print:hidden" data-ticket-pager="">
+              <TicketPagerButton direction="previous" atEnd={index === 0} onMove={() => setShownIndex(index - 1)} className={pagerButtonClass} />
+              {/* Its own number in the order (the email's and the door's), even where seats set the order shown. */}
+              <p className="font-mono text-sm leading-5 font-medium text-foreground" aria-live="polite" aria-atomic="true">
+                <span className="uppercase">Ticket</span> {shown.number} of {count}
               </p>
-            )}
-          </section>
-        )}
-
-        <section aria-labelledby="ticket-details" className={`${cardClass} gap-3!`}>
-          <h2 id="ticket-details" className={cardTitleClass}>
-            Ticket details
-          </h2>
-          <dl className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-4">
-              <dt className={detailLabelClass}>Ticket</dt>
-              <dd className="body-m min-w-0 text-right break-words text-foreground">{ticketSummary}</dd>
+              <TicketPagerButton direction="next" atEnd={index === count - 1} onMove={() => setShownIndex(index + 1)} className={pagerButtonClass} />
             </div>
-            <div className="flex items-center justify-between gap-4">
-              <dt className={detailLabelClass}>Order</dt>
-              <dd className="body-m text-right text-foreground">{order.reference}</dd>
+          )}
+          <ul className="flex flex-col gap-6">
+            {/* Numbered as in the ticket email and at the door (ticket type, then code, as the API returns them);
+                seated tickets are listed by section, row, then seat, keeping those numbers. One shows at a time;
+                the rest are hidden on screen but all print, each on its own. */}
+            {entries.map((entry, i) => (
+              <li key={`${entry.kind}-${entry.number}`} className={i === index ? undefined : "hidden print:block"}>
+                {entry.kind === "live" && entry.ticket.transfer ? (
+                  // On offer: its QR is paused here (the door still takes it until it's accepted).
+                  <FullTicket
+                    {...eventProps}
+                    state="waiting"
+                    typeName={entry.ticket.ticketTypeName}
+                    group={entry.ticket.group}
+                    seat={entry.ticket.seat}
+                    // Still the buyer's until it's accepted (decision D4).
+                    holderName={order.buyerName}
+                    toName={entry.ticket.transfer.toName ?? ""}
+                    detail={`Back to you ${dayTimeLine(entry.ticket.transfer.expiresAt, zone)} if it isn’t accepted`}
+                    headingLevel={null}
+                  />
+                ) : entry.kind === "live" ? (
+                  <FullTicket {...ticketProps(entry.ticket, entry.number)} headingLevel={null} />
+                ) : (
+                  // Sent and accepted: no QR, no code, ever.
+                  <FullTicket
+                    {...eventProps}
+                    state="sent"
+                    typeName={entry.sent.ticketTypeName}
+                    group={entry.sent.group}
+                    seat={entry.sent.seat}
+                    // Now the friend's (decision D4).
+                    holderName={entry.sent.holderName}
+                    toName={entry.sent.holderName ?? ""}
+                    detail={`${entry.sent.holderName || "They"} accepted on ${formatDayMonth(entry.sent.acceptedAt, zone)}. This ticket is now theirs.`}
+                    headingLevel={null}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+          {current && offer && (
+            <OfferControls
+              ticketNumber={current.number}
+              toName={offer.toName}
+              expiresOn={dayTimeLine(offer.expiresAt, zone)}
+              transferId={offer.canCancel ? offer.transferId : undefined}
+              onCancel={onCancelTransfer}
+              busy={cancelling === current.number}
+              error={transferError?.ticketNumber === current.number ? transferError.message : null}
+            />
+          )}
+          {shown?.kind === "sent" && (
+            <div className="body-s flex flex-col gap-1 text-muted">
+              <p>
+                Accepted {dayTimeLine(shown.sent.acceptedAt, zone)}. You can still view your order{paid ? " and receipt" : ""}.
+              </p>
+              {shown.sent.acceptedByMaskedEmail && <p className="break-words">Accepted with {shown.sent.acceptedByMaskedEmail}, not the address you sent it to.</p>}
             </div>
-            <div className="flex items-center justify-between gap-4 border-t border-surface-border pt-3">
-              <dt className={detailLabelClass}>Total paid</dt>
-              <dd className="label-button text-right text-foreground tabular-nums">{paid ? `${formatAud(order.totalCents)} incl. fees` : "Free"}</dd>
-            </div>
-          </dl>
-          <p className="-my-2 flex flex-wrap items-center gap-x-6 print:hidden">
-            {eventPath && (
-              <Link href={eventPath} className={quietLinkClass}>
-                View event page <span aria-hidden="true">&nbsp;→</span>
-              </Link>
-            )}
-            {manageRows.length > 0 && (
-              <button type="button" onClick={() => setSheet("manage")} className={quietLinkClass}>
-                Manage order
+          )}
+          {showable && (
+            <>
+              <button type="button" onClick={() => setFullScreen({ open: true, start: Math.max(currentSlide, 0) })} className={showTicketClass}>
+                Show ticket <span aria-hidden="true">→</span>
+                {count > 1 && <span className="sr-only"> {showable.number} of {count}</span>}
               </button>
-            )}
-            {paid && (
-              <button type="button" onClick={() => setSheet("receipt")} className={quietLinkClass}>
-                View receipt
-              </button>
-            )}
-          </p>
+              {/* The wallet badges are the shown ticket's: Apple's then Google's, 48 tall, side by side. */}
+              {walletFor(showable.number, "")}
+              {/* Apple's badge rules: say how to add the pass from a device without Wallet. */}
+              {hasWallet && order.wallet?.apple && <p className="text-xs leading-4 text-muted print:hidden">{appleWalletDeviceNote("page", count)}</p>}
+            </>
+          )}
         </section>
 
-        <div className="body-s flex flex-col gap-1 text-muted">
-          <p>
-            Need a hand?{" "}
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-2">
-              {SUPPORT_EMAIL}
-            </a>
-          </p>
-          {/* The event's refund policy (the API sends it for listed events only). */}
-          {refunds && (
-            <div data-refund-policy="" className="flex flex-col gap-1">
-              <p>
-                <span className="font-semibold text-foreground">Refund policy:</span> {refunds}
-              </p>
-              {order.supportCents !== undefined && order.supportCents > 0 && <p>{SUPPORT_REFUND_NOTE}</p>}
-              <p>{REFUND_ACL_STATEMENT}</p>
-              <p>
-                To ask for one, use{" "}
-                <Link href="/refunds" className="text-foreground underline underline-offset-2">
-                  Request a refund
-                </Link>
-                .
-              </p>
-            </div>
-          )}
-        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
+          {/* The reference is a machine code: mono, so 0 and O read apart. */}
+          <TicketTitleBlock
+            eyebrow={orderLine}
+            title={order.eventTitle}
+            when={startsAt ? ticketWhenLine(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState) : undefined}
+            where={venueLine || undefined}
+          >
+            {emailSlot}
+          </TicketTitleBlock>
 
-        <div className="flex flex-col items-start gap-1 print:hidden">
-          {eventPath && (
-            <ButtonLink variant="outline" size="md" href={`${eventPath}#whos-going`} className="w-full sm:w-auto">
+          {calendar && holdsAny && (
+            <TicketCalendarCard
+              links={calendar}
+              subtitle={startsAt ? `${order.eventTitle} · ${ticketStubDate(startsAt, order.eventTimeZone)}, ${ticketStubTime(startsAt, order.eventEndsAt, order.eventTimeZone)}` : order.eventTitle}
+            />
+          )}
+
+          {venue && holdsAny && <TicketGettingThere venue={venue} event={listedEvent} />}
+
+          <TicketDetailsCard
+            rows={[
+              { label: "Ticket", value: ticketSummary },
+              { label: "Order", value: <span className="font-mono">{order.reference}</span> },
+              {
+                label: "Total paid",
+                value: <span className="label-button tabular-nums">{paid ? `${formatAud(order.totalCents)} incl. fees` : "Free"}</span>,
+                ruled: true,
+              },
+            ]}
+            actions={
+              <>
+                {eventPath && (
+                  <Link href={eventPath} className={quietLinkClass}>
+                    View event page <span aria-hidden="true">&nbsp;→</span>
+                  </Link>
+                )}
+                {manageRows.length > 0 && (
+                  <button type="button" onClick={() => setSheet("manage")} className={quietLinkClass}>
+                    Manage order
+                  </button>
+                )}
+                {paid && (
+                  <button type="button" onClick={() => setSheet("receipt")} className={quietLinkClass}>
+                    View receipt
+                  </button>
+                )}
+              </>
+            }
+          />
+
+          {/* Who's Going lives on the event page (the owner, 4 Dec: kept although the 1201 frames leave it off). */}
+          {eventPath && holdsAny && (
+            <ButtonLink variant="outline" size="md" href={`${eventPath}#whos-going`} className="w-full sm:w-auto sm:self-start print:hidden">
               Add yourself to Who&rsquo;s Going
             </ButtonLink>
           )}
-          <Link href="/" className={quietLinkClass}>
-            Back to Sheltüh
-          </Link>
+
+          <div className="body-s flex flex-col gap-1 text-muted">
+            <p>
+              Need a hand?{" "}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-2">
+                {SUPPORT_EMAIL}
+              </a>
+            </p>
+            {/* The event's refund policy (the API sends it for listed events only). */}
+            {refunds && (
+              <div data-refund-policy="" className="flex flex-col gap-1">
+                <p>
+                  <span className="font-semibold text-foreground">Refund policy:</span> {refunds}
+                </p>
+                {order.supportCents !== undefined && order.supportCents > 0 && <p>{SUPPORT_REFUND_NOTE}</p>}
+                <p>{REFUND_ACL_STATEMENT}</p>
+                <p>
+                  To ask for one, use{" "}
+                  <Link href="/refunds" className="text-foreground underline underline-offset-2">
+                    Request a refund
+                  </Link>
+                  .
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {venue && lines && (
-        <DirectionsSheet
-          open={sheet === "directions"}
-          onClose={() => setSheet(null)}
-          venueName={lines.first}
-          address={address}
-          copyText={copyAddress}
-          appleHref={appleHref}
-          googleHref={googleHref}
-        />
-      )}
       <OrderReceiptSheet
         open={sheet === "receipt"}
         onClose={() => setSheet(null)}
@@ -543,14 +497,14 @@ export default function MyTicketView({
         note={refunds ? `${refunds} ${REFUND_ACL_STATEMENT}` : undefined}
       />
       <TicketFullScreen
-        open={fullScreen.open}
+        open={fullScreen.open && tickets.length > 0}
         start={fullScreen.start}
         onClose={() => setFullScreen((was) => ({ ...was, open: false }))}
         tickets={tickets.map(({ ticket, number }) => (
           <FullTicket key={ticket.ticketCode} {...ticketProps(ticket, number)} size="screen" />
         ))}
         numbers={tickets.map(({ number }) => number)}
-        footer={hasWallet ? (index) => walletFor(tickets[index].number, "justify-center") : undefined}
+        footer={hasWallet ? (index) => walletFor(tickets[index].number, "") : undefined}
         onSend={onSendTicket ? (index) => onSendTicket(tickets[index].number) : undefined}
         canSend={(index) => canSend(tickets[index].ticket)}
         total={count}
@@ -562,13 +516,13 @@ export default function MyTicketView({
 }
 
 /**
- * A ticket on offer (my-ticket.md §5.10 state 2; Latte's Ticket card "Transfer pending" status bar): its QR
- * still works until the friend accepts. "Waiting for Sam to accept" and, for the buyer, Cancel (no confirm
- * step: sending again undoes it), a real button with a 44px target. A failed cancel says why under it.
+ * Under a ticket on offer (Latte's 1201 "My ticket waiting"): "Cancel send" for the buyer (no confirm step: sending
+ * again undoes it), the full width, and when the offer runs out. A failed cancel says why under it.
  */
-function TransferPendingStrip({
+function OfferControls({
   ticketNumber,
   toName,
+  expiresOn,
   transferId,
   onCancel,
   busy,
@@ -576,35 +530,30 @@ function TransferPendingStrip({
 }: {
   ticketNumber: number;
   toName?: string;
+  /** "Sat 21 Nov": when the offer lapses unless accepted. */
+  expiresOn: string;
   /** Set only when this visitor may cancel it. */
   transferId?: string;
   onCancel?: (ticketNumber: number, transferId: string) => void;
   busy: boolean;
   error: string | null;
 }) {
-  const who = toName ? firstName(toName) : "them";
+  const who = toName ? firstName(toName) : "They";
   return (
-    <div className="flex flex-col gap-2 print:hidden">
-      <div data-ticket-status="" className="flex items-center justify-between gap-3 rounded-control bg-surface px-3 py-2 text-foreground">
-        <p className="body-s min-w-0 font-semibold break-words">Waiting for {who} to accept</p>
-        {transferId && onCancel && (
-          <button
-            type="button"
-            onClick={busy ? undefined : () => onCancel(ticketNumber, transferId)}
-            aria-disabled={busy || undefined}
-            // The visible word first (the name starts with what's seen), then what it cancels.
-            aria-label={busy ? undefined : "Cancel sending this ticket"}
-            className="body-s -my-3 inline-flex min-h-11 shrink-0 items-center font-semibold underline underline-offset-2 aria-disabled:text-muted"
-          >
-            {busy ? "Cancelling…" : "Cancel"}
-          </button>
-        )}
-      </div>
+    <div data-ticket-status="" className="flex flex-col gap-3 print:hidden">
+      {transferId && onCancel && (
+        <Button variant="outline" busy={busy} onClick={busy ? undefined : () => onCancel(ticketNumber, transferId)} className="w-full">
+          {busy ? "Cancelling…" : "Cancel send"}
+        </Button>
+      )}
       {error && (
         <p role="alert" className="body-s text-danger">
           {error}
         </p>
       )}
+      <p className="body-s text-muted">
+        {who} {toName ? "has" : "have"} until {expiresOn} to accept. We’ll email you either way.
+      </p>
     </div>
   );
 }

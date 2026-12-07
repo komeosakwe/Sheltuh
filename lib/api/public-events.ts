@@ -148,6 +148,13 @@ export interface PublicEvent {
    */
   beforeYouGo?: BeforeYouGoItem[];
   /**
+   * Last entry (EventRecord.lastEntryAt): the latest time people can arrive,
+   * an ISO instant at or after `startsAt` and before `endsAt`, shown in
+   * `timeZone`. Absent when there is none. (The event's line on the ticket is
+   * never here: it's for ticket holders only.)
+   */
+  lastEntryAt?: string;
+  /**
    * Only for an event with a seat map (reserved seating): its version, for
    * GET /events/{id}/seat-map?v={version}. Its seated tiers carry
    * `seated: true`; general admission tiers (a mixed event) don't. Absent for

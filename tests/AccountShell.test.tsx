@@ -61,6 +61,12 @@ vi.mock("@/lib/auth/useOrganiser", async () => {
   };
 });
 
+const fetchAvatar = vi.fn<(url: string) => Promise<Blob>>();
+vi.mock("@/lib/api/profiles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/profiles")>()),
+  fetchAvatar: (url: string) => fetchAvatar(url),
+}));
+
 let unread: number | null = null;
 vi.mock("@/components/messages/UnreadProvider", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/messages/UnreadProvider")>()),
@@ -89,6 +95,8 @@ beforeEach(() => {
   saved = { status: "ready", count: 12 };
   getMe.mockReset().mockResolvedValue({ username: "latte", upcomingCount: 2 });
   push.mockReset();
+  fetchAvatar.mockReset().mockResolvedValue(new Blob(["photo"], { type: "image/jpeg" }));
+  Object.assign(URL, { createObjectURL: vi.fn(() => "blob:latte"), revokeObjectURL: vi.fn() });
 });
 
 afterEach(() => {
@@ -173,10 +181,10 @@ describe("AccountShell", () => {
     const currentItem = sidebar.querySelectorAll('[aria-current="page"]');
     expect(currentItem).toHaveLength(1);
     expect(currentItem[0]).toHaveAttribute("data-account-nav", key);
-    expect(currentItem[0]).toHaveClass("text-signal");
+    expect(currentItem[0]).toHaveClass("bg-signal", "text-ink");
   });
 
-  it.each(["/tickets/accept", "/tickets/received/0b5c2f8e-7d6a-4c1b-9e3f-2a1d4c5b6e7f"])(
+  it.each(["/tickets/accept", "/tickets/received/0b5c2f8e-7d6a-4c1b-9e3f-2a1d4c5b6e7f", "/checkout/success"])(
     "under My tickets (%s): its place, as aria-current=\"location\" (the link goes to the list)",
     async (path) => {
       pathname = path;
@@ -234,7 +242,14 @@ describe("AccountShell", () => {
     const { sidebar } = await renderShell(auth);
     expect(sidebar).toHaveAttribute("data-surface", "ink");
     expect(within(sidebar).getByText("Latte")).toBeInTheDocument();
-    expect(within(sidebar).getByText("@latte · 2 upcoming")).toBeInTheDocument();
+    expect(within(sidebar).getByText("@latte")).toHaveClass("font-mono");
+    // No photo: the initial on the 48px orange square, radius 8 (decoration: the name is said in words beside it).
+    const avatar = sidebar.querySelector("[data-account-avatar]");
+    expect(avatar).toHaveAttribute("aria-hidden", "true");
+    expect(avatar).toHaveTextContent(/^L$/);
+    expect(avatar?.querySelector(".size-12 > span")).toHaveClass("bg-signal", "text-ink", "rounded-control");
+    expect(avatar?.querySelector("img")).toBeNull();
+    expect(fetchAvatar).not.toHaveBeenCalled();
     expect(linkNames(within(sidebar).getByRole("navigation"))).toEqual([
       "Profile",
       "My tickets, 2 upcoming events2",
@@ -246,6 +261,39 @@ describe("AccountShell", () => {
     fireEvent.click(within(sidebar).getByRole("button", { name: "Log out" }));
     expect(auth.signOut).toHaveBeenCalledWith();
     await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
+  it("shows the member's photo in the sidebar's 48px rounded square, from the header avatar's source, in place of the initial", async () => {
+    const thumb = "/api/profiles/p-latte/avatar?size=thumb&v=2";
+    profileState = { status: "ready", profile: { ...LATTE, hasAvatar: true, avatarThumbUrl: thumb } };
+    const { sidebar } = await renderShell();
+    const avatar = sidebar.querySelector("[data-account-avatar]");
+    const photo = await waitFor(() => {
+      const img = avatar?.querySelector("img[data-member-photo]");
+      if (!img) throw new Error("no photo yet");
+      return img;
+    });
+    expect(fetchAvatar).toHaveBeenCalledWith(thumb);
+    expect(photo).toHaveAttribute("src", "blob:latte");
+    expect(photo).toHaveAttribute("alt", "");
+    expect(photo).toHaveClass("size-full", "object-cover", "rounded-control");
+    expect(photo).not.toHaveClass("rounded-full");
+    expect(photo.parentElement).toHaveClass("size-12");
+    expect(avatar).toHaveTextContent(/^$/);
+    // The name and @handle beside it are unchanged.
+    expect(within(sidebar).getByText("Latte")).toBeInTheDocument();
+    expect(within(sidebar).getByText("@latte")).toBeInTheDocument();
+  });
+
+  it("keeps the orange initial when the photo can't be fetched", async () => {
+    profileState = { status: "ready", profile: { ...LATTE, hasAvatar: true, avatarThumbUrl: "/api/profiles/p-latte/avatar?size=thumb&v=2" } };
+    fetchAvatar.mockRejectedValue(new Error("403"));
+    const { sidebar } = await renderShell();
+    await waitFor(() => expect(fetchAvatar).toHaveBeenCalled());
+    await act(async () => {});
+    const avatar = sidebar.querySelector("[data-account-avatar]");
+    expect(avatar).toHaveTextContent(/^L$/);
+    expect(avatar?.querySelector("img")).toBeNull();
   });
 
   it("when signing out everywhere fails, the sidebar says so under Log out and stays signed in", async () => {
@@ -295,6 +343,103 @@ describe("AccountShell", () => {
     expect(within(sidebar).queryByRole("button", { name: "Log out" })).toBeNull();
     expect(within(sidebar).queryByText(/upcoming/)).toBeNull();
     expect(getMe).not.toHaveBeenCalled();
+  });
+});
+
+describe("AccountSidebar: tucking it in (Latte's \"User / Sidebar · 1201\")", () => {
+  const KEY = "sheltuh:account-sidebar";
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  const toggle = (sidebar: HTMLElement) => within(sidebar).getByRole("button", { name: "Account sidebar" });
+
+  it("starts expanded, with a named toggle that says it's expanded and what it controls", async () => {
+    const { sidebar } = await renderShell();
+    expect(sidebar).not.toHaveAttribute("data-collapsed");
+    const button = toggle(sidebar);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const nav = within(sidebar).getByRole("navigation", { name: "Account" });
+    expect(button).toHaveAttribute("aria-controls", nav.id);
+    expect(within(sidebar).getByText("Latte")).toBeInTheDocument();
+  });
+
+  it("tucks in to icons: each place still named in words (with its count), remembered in this browser, and back out", async () => {
+    const { sidebar } = await renderShell();
+    fireEvent.click(toggle(sidebar));
+    expect(sidebar).toHaveAttribute("data-collapsed");
+    expect(toggle(sidebar)).toHaveAttribute("aria-expanded", "false");
+    expect(localStorage.getItem(KEY)).toBe("collapsed");
+    expect(within(sidebar).queryByText("Latte")).toBeNull();
+    expect(within(sidebar).getByRole("link", { name: "Messages, 3 unread" })).toHaveAttribute("href", "/messages");
+    expect(within(sidebar).getByRole("button", { name: "Log out" })).toBeInTheDocument();
+    // The counts are dots now.
+    expect(sidebar.querySelectorAll("[data-account-count]")).toHaveLength(3);
+    expect(sidebar.querySelector("[data-account-count]")).toHaveClass("rounded-full");
+
+    fireEvent.click(toggle(sidebar));
+    expect(sidebar).not.toHaveAttribute("data-collapsed");
+    expect(localStorage.getItem(KEY)).toBe("expanded");
+  });
+
+  it("opens tucked in when this browser chose that before", async () => {
+    localStorage.setItem(KEY, "collapsed");
+    const { sidebar } = await renderShell();
+    expect(sidebar).toHaveAttribute("data-collapsed");
+    expect(toggle(sidebar)).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("tucked in, the avatar stays: the photo when there is one, else the orange initial", async () => {
+    localStorage.setItem(KEY, "collapsed");
+    const { sidebar, unmount } = await renderShell();
+    expect(sidebar).toHaveAttribute("data-collapsed");
+    expect(sidebar.querySelector("[data-account-avatar]")).toHaveTextContent(/^L$/);
+    unmount();
+
+    profileState = { status: "ready", profile: { ...LATTE, hasAvatar: true, avatarThumbUrl: "/api/profiles/p-latte/avatar?size=thumb&v=2" } };
+    const again = await renderShell();
+    expect(again.sidebar).toHaveAttribute("data-collapsed");
+    await waitFor(() => expect(again.sidebar.querySelector("[data-account-avatar] img[data-member-photo]")).toHaveClass("rounded-control"));
+  });
+
+  it("with storage blocked, the toggle still works for the page", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    const { sidebar } = await renderShell();
+    expect(sidebar).not.toHaveAttribute("data-collapsed");
+    fireEvent.click(toggle(sidebar));
+    expect(sidebar).toHaveAttribute("data-collapsed");
+    fireEvent.click(toggle(sidebar));
+    expect(sidebar).not.toHaveAttribute("data-collapsed");
+  });
+});
+
+describe("AccountShell on the Accept page", () => {
+  it("signed out: the panel stays, with no sidebar or tabs (there's no account to go round)", async () => {
+    pathname = "/tickets/accept";
+    const { container } = render(
+      <FakeAuthProvider value={fakeAuthValue({ status: "signed-out", email: undefined })}>
+        <NavAccountProvider>
+          <AccountShell>
+            <h1>Page</h1>
+          </AccountShell>
+        </NavAccountProvider>
+      </FakeAuthProvider>,
+    );
+    expect(container.querySelector("[data-account-shell]")).not.toBeNull();
+    expect(container.querySelector("[data-account-sidebar]")).toBeNull();
+    expect(container.querySelector("[data-account-tabs]")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Page" })).toBeInTheDocument();
+  });
+
+  it("signed in: the sidebar and tabs as on any account page", async () => {
+    pathname = "/tickets/accept";
+    const { sidebar, tabs } = await renderShell();
+    expect(sidebar).toBeInTheDocument();
+    expect(tabs).toBeInTheDocument();
   });
 });
 

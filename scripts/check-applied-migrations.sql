@@ -328,6 +328,18 @@ select version, file, coalesce(applied, false) as applied
     ('20261207000000', 'account_deletion_followups',
       exists (select 1 from fn where proname = 'complete_account_deletion')
       and exists (select 1 from fn where proname = 'withdraw_account_deletion')
-      and exists (select 1 from pg_trigger where tgname = 'account_deletion_requests_close_on_user_delete' and not tgisinternal))
+      and exists (select 1 from pg_trigger where tgname = 'account_deletion_requests_close_on_user_delete' and not tgisinternal)),
+    ('20261208000000', 'ticket_note_last_entry',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'ticket_note'
+                 and not attisdropped and atttypid = 'text'::regtype)
+      and exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'last_entry_at'
+                     and not attisdropped and atttypid = 'timestamptz'::regtype)
+      and exists (select 1 from pg_constraint where conname = 'events_ticket_note_check'
+                   and pg_get_constraintdef(oid) like '%before_you_go_text_ok%')
+      and exists (select 1 from pg_constraint where conname = 'events_last_entry_check'
+                   and pg_get_constraintdef(oid) like '%last_entry_at%')
+      and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%lastEntryAt%')
+      and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%lastEntryAt%')
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%'))
   ) as m(version, file, applied)
  order by version;

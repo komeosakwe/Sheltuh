@@ -22,8 +22,8 @@ import { orderKey } from "../client-key";
 import { rateLimitSecret, takeClientLimit, takeKeyedLimit } from "../client-limits";
 import { refuseUndeliverableEmail } from "../email-domain";
 import { HttpError, ok, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
-import { withOrderEmail } from "../order-email-view";
-import { type OrderControl, withTicketTransfers } from "../ticket-transfers";
+import { changeLogMissing, withOrderEmail } from "../order-email-view";
+import { accountControl, type OrderControl, orderControl, orderFacts, type OrderFacts, withTicketTransfers } from "../ticket-transfers";
 import { parseBuyerName, parseCheckoutLineItems, parseSupportCents, refuseSupportOnFreeOrder } from "../order-input";
 import { parseCheckoutSeats } from "../seat-map-input";
 import { ORDER_ID_PATTERN, orderReference } from "../order-reference";
@@ -823,7 +823,12 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  * `fieldErrors.buyerName`), stored on the order (the database stamps
  * `details_notice_at`) and part of the attempt's fingerprint (a replay with
  * another name is a 422). It reaches the event's organiser's Orders view
- * (./event-orders.ts), and nothing else: never a CustomerOrder, an email or a log.
+ * (./event-orders.ts) and the buyer's own ticket page (CustomerOrder.buyerName,
+ * withBuyerName: only for a request that controls the order, never once
+ * support has changed its email, and not for the paying browser after the
+ * event ends) and the ticket email (the other tickets' rows of an order
+ * with several: ../email-outbox.ts), and nothing else: never another
+ * CustomerOrder view, a wallet pass or a log.
  */
 export const createCheckout: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const { db } = deps;
@@ -1015,13 +1020,62 @@ export const getOrderBySession: Handler<{ sessionId: string }> = async (req, { s
 };
 
 /**
+ * `order` with `buyerName`, the name the buyer gave at checkout, for the
+ * holder line on their own tickets: only for a paid order that has a name
+ * and whose email support has never changed (any admin entry in
+ * private.order_email_changes: the order may have gone to someone else, who
+ * mustn't see the old buyer's name; a buyer's own change keeps it), and a
+ * request that controls it (orderControl: the paying browser unless support
+ * has changed the email, or a verified account with the order's email). The
+ * paying browser loses it once the event has ended (as withOrderEmail,
+ * ../order-email-view.ts, stops showing it the address: the token outlives
+ * the event on a device that may not stay the buyer's); the account keeps
+ * it, signed in on that browser too (accountControl). Never for the order's link alone, so it's never in what
+ * lookupCustomerOrder returns (the wallet passes' source) or in
+ * CUSTOMER_ORDER_SELECT. Left out when the order has no name (before names,
+ * none given, or cleared by the withdrawal runbook). The order's facts are
+ * read first, in one query (orderFacts), and handed to orderControl, so
+ * control is worked out only for an order that may show a name, with no
+ * second read; `control` is returned as worked out (undefined when it wasn't
+ * needed), for withTicketTransfers. Before the change log's migration
+ * (20261130000000_order_email_changes.sql) there's no name rather than a
+ * failed page (changeLogMissing, as withOrderEmail).
+ */
+async function withBuyerName(
+  req: Request,
+  deps: Deps,
+  orderId: string,
+  order: CustomerOrder,
+  control: OrderControl | null | undefined,
+): Promise<{ order: CustomerOrder; control: OrderControl | null | undefined }> {
+  if (order.status !== "paid") return { order, control };
+  let facts: OrderFacts | null;
+  try {
+    facts = await orderFacts(deps, orderId);
+  } catch (err) {
+    // A deploy ahead of the change log's migration (as withOrderEmail): the page without the name, never a failed page.
+    if (await changeLogMissing(deps.db, err)) return { order, control };
+    throw err;
+  }
+  if (!facts || facts.status !== "paid" || !facts.buyerName || facts.changedBySupport) return { order, control };
+  const controlled = control === undefined ? await orderControl(req, deps, orderId, facts) : control;
+  if (!controlled) return { order, control: controlled };
+  // After the event the paying browser's token alone no longer shows it; the buyer's account, signed in alongside, still does.
+  const shown =
+    controlled.kind === "account" || !facts.eventEnded || (await accountControl(req, deps, facts)) !== null;
+  return { order: shown ? { ...order, buyerName: facts.buyerName } : order, control: controlled };
+}
+
+/**
  * A settled order as `req`'s ticket page shows it: the email as it may see it
- * (withOrderEmail), what it may do with ticket transfers
- * (withTicketTransfers, ../ticket-transfers.ts) and the wallets (withWallet).
- * Every answer that's the ticket page's order goes through it (the GET, an
- * email change's, a ticket send's and cancel's), so they never differ.
- * `control`: how the request controls the order, when the caller has worked
- * it out already (orderControl), so it isn't asked of Supabase Auth twice.
+ * (withOrderEmail), the buyer's name with control (withBuyerName), what it
+ * may do with ticket transfers (withTicketTransfers, ../ticket-transfers.ts)
+ * and the wallets (withWallet). Every answer that's the ticket page's order
+ * goes through it (the GET, an email change's, a ticket send's and
+ * cancel's), so they never differ. `control`: how the request controls the
+ * order, when the caller has worked it out already (orderControl); otherwise
+ * it's worked out at most once, when the name or ticket transfers need it, so
+ * Supabase Auth isn't asked twice.
  */
 export async function ticketPageOrder(
   req: Request,
@@ -1031,7 +1085,8 @@ export async function ticketPageOrder(
   control?: OrderControl | null,
 ): Promise<CustomerOrder> {
   const withEmail = await withOrderEmail(req, deps, orderId, lookup);
-  return withWallet(deps, await withTicketTransfers(req, deps, orderId, withEmail, control));
+  const named = await withBuyerName(req, deps, orderId, withEmail, control);
+  return withWallet(deps, await withTicketTransfers(req, deps, orderId, named.order, named.control));
 }
 
 /**

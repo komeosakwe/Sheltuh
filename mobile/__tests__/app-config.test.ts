@@ -66,6 +66,8 @@ describe("app.config.ts", () => {
       ios: { bundleIdentifier: "au.com.sheltuh.app", supportsTablet: false, config: { usesNonExemptEncryption: false } },
       android: { package: "au.com.sheltuh.app", allowBackup: false },
     });
+    // The keyboard is reported to the app, which moves the focused field clear (never "pan", sliding the screen).
+    expect(config.android?.softwareKeyboardLayoutMode).toBe("resize");
     expect(config.android?.blockedPermissions).toEqual(
       expect.arrayContaining([
         "android.permission.RECORD_AUDIO",
@@ -127,7 +129,7 @@ describe("app.config.ts", () => {
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults", NSPrivacyAccessedAPITypeReasons: ["CA92.1"] },
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
       ],
-      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent"].map((type) => ({
+      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent", "OtherUsageData"].map((type) => ({
         NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
         NSPrivacyCollectedDataTypeLinked: true,
         NSPrivacyCollectedDataTypeTracking: false,

@@ -56,6 +56,23 @@ Version numbers are remote and auto-incremented by EAS (`appVersionSource: remot
 credentials. The Google Play service-account key for `eas submit` goes into EAS with `eas credentials`, never into
 git (`.gitignore` covers the usual download names): keep no credentials in the repo.
 
+## Icon and splash
+
+`assets/images/` holds the icon, the Android adaptive icon (foreground, monochrome for Android 13 themed icons,
+background `#000000` in `app.config.ts`) and the splash image (`expo-splash-screen`, black, `imageWidth` 144). The
+store app is a signal-orange Ü on black; "Sheltüh Dev" is a black Ü on cream with a DEV band (`-dev` files), so it's
+never taken for the store app. `__tests__/app-icon.test.ts` checks both profiles, and that the store icon is
+1024×1024 with no alpha channel (the App Store refuses one).
+
+They're generated, never hand-edited: `node scripts/make-icons.mjs` redraws them all from `../public/brand/sheltuh-u.svg`; commit the PNGs. Brand rules
+(`docs/design/brand-guidelines.md`): only the supplied artwork, never a retyped Ü or wordmark; black, white, cream
+and signal orange only; never stretched, rotated or recoloured otherwise; and at least the width of the two dots
+of clear space around the mark. Expo Go shows its own icon and splash: these appear only in EAS builds.
+
+The script needs Playwright on the machine, not in the app's packages: `npm i -g playwright` (it finds a global
+install by itself, or one on `NODE_PATH`). The first run without its browser stops and prints the exact
+`node …/playwright/cli.js install chromium` command for the same Playwright it loaded, so the versions always match.
+
 ## Try the door with real tickets
 
 1. On the web, as that organiser, publish a free test event (Sheltüh tickets, starting within 12 hours) and claim
@@ -72,7 +89,8 @@ git (`.gitignore` covers the usual download names): keep no credentials in the r
 
 ## Layout
 
-- `src/app/`: the screens (Expo Router): sign in, reset password, acknowledgements, `door/` (the picker) and
+- `src/app/`: the screens (Expo Router): sign in, reset password, About and legal (`acknowledgements.tsx`: the
+  site's privacy, terms, help and account deletion pages, and the fonts' licence), `door/` (the picker) and
   `door/[eventId]/` (the event's counters; the scanner is A2).
 - `src/auth/`: Supabase auth, the encrypted session storage (AES-GCM, its key in the keychain) and the provider.
 - `src/api/`: the app's own client for Sheltüh's API.

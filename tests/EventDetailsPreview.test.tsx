@@ -259,3 +259,38 @@ describe("the editor's preview: Before you go", () => {
     expect(screen.queryByRole("region", { name: "The essentials." })).toBeNull();
   });
 });
+
+describe("the editor's preview: last entry", () => {
+  const at = (time: string) => ({ date: "", time });
+
+  it("is the typed time on the start's date, or the next day when earlier than the start, in the event's zone", () => {
+    expect(draftToPreviewEvent({ ...DRAFT, lastEntry: at("22:30") }).event.lastEntryAt).toBe("2026-10-10T11:30:00.000Z");
+    const overnight = { ...DRAFT, end: { date: "2026-10-11", time: "03:00" } };
+    expect(draftToPreviewEvent({ ...overnight, lastEntry: at("01:00") }).event.lastEntryAt).toBe("2026-10-10T14:00:00.000Z");
+    const perth = { ...DRAFT, state: "WA" as const, timeZone: "Australia/Perth" };
+    expect(draftToPreviewEvent({ ...perth, lastEntry: at("22:30") }).event.lastEntryAt).toBe("2026-10-10T14:30:00.000Z");
+  });
+
+  it("for an event of 24 hours or more, is on the typed date", () => {
+    const festival = { ...DRAFT, end: { date: "2026-10-12", time: "23:00" } };
+    // Sun 11 Oct, 9:00 pm AEDT.
+    expect(draftToPreviewEvent({ ...festival, lastEntry: { date: "2026-10-11", time: "21:00" } }).event.lastEntryAt).toBe("2026-10-11T10:00:00.000Z");
+    // No date yet: none shown.
+    expect(draftToPreviewEvent({ ...festival, lastEntry: at("21:00") }).event).not.toHaveProperty("lastEntryAt");
+  });
+
+  it("is left out while blank, outside the start and end, or with no valid start", () => {
+    for (const lastEntry of [undefined, at(""), at("23:00"), at("19:00")]) {
+      expect(draftToPreviewEvent({ ...DRAFT, lastEntry }).event).not.toHaveProperty("lastEntryAt");
+    }
+    expect(draftToPreviewEvent({ ...DRAFT, start: { date: "", time: "" }, lastEntry: at("22:30") }).event).not.toHaveProperty("lastEntryAt");
+  });
+
+  it("shows the last entry line in the preview's date facts", () => {
+    const { container } = previewOf({ ...DRAFT, lastEntry: { date: "", time: "22:30" } });
+    expect(container.querySelector("[data-event-last-entry]")).toHaveTextContent(/^Last entry 10:30 pm$/);
+    cleanup();
+    const again = previewOf(DRAFT);
+    expect(again.container.querySelector("[data-event-last-entry]")).toBeNull();
+  });
+});

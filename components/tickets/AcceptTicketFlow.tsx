@@ -18,7 +18,8 @@ import { useFragmentToken } from "@/lib/link-token";
 import { firstName, PERSON_NAME_MAX_LENGTH } from "@/lib/person-name";
 import { bareSuburb } from "@/lib/place";
 import { withNext } from "@/lib/safe-next-path";
-import { ticketStubDate, ticketStubTime } from "@/lib/ticket-times";
+import { ticketVenue } from "@/lib/ticket-venue";
+import { ticketLastEntry, ticketStubDate, ticketStubTime } from "@/lib/ticket-times";
 import { MAX_HELD_TICKETS_PER_EVENT } from "@/lib/ticket-transfer-rules";
 import { forgetOfferToken, keepOfferToken, keptOfferToken } from "@/lib/ticket-transfer-return";
 import { TICKET_PHOTO_SIZES } from "@/lib/responsive-image";
@@ -97,7 +98,7 @@ function useFocusOnScreenChange(id: string) {
 type Load<T> = { status: "loading" } | { status: "ready"; value: T } | { status: "error"; error: unknown };
 type OpenOffer = Extract<TicketOffer, { status: "open" }>;
 
-const titleClass = "label-menu break-words text-foreground outline-offset-2 focus:outline-none!";
+const titleClass = "heading-ticket break-words text-foreground outline-offset-2 focus:outline-none!";
 const quietLinkClass = "body-s inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-4";
 
 /**
@@ -315,6 +316,7 @@ function OfferView({
   const startsAt = listed ? offer.eventStartsAt : undefined;
   const suburb = offer.suburb ? bareSuburb(offer.suburb, offer.eventState) : "";
   const venueLine = listed ? [offer.venueName?.trim() ?? "", suburb].filter(Boolean).join(" · ") : "";
+  const venue = ticketVenue({ unlisted: !listed, event, venueName: offer.venueName, suburb: offer.suburb, state: offer.eventState });
   const art = event ? (
     <EventArt poster={event.poster} title={event.title} imageUrl={event.imageUrl} imageFocus={event.imageFocus} sizes={TICKET_PHOTO_SIZES} className="size-full" />
   ) : undefined;
@@ -391,10 +393,25 @@ function OfferView({
     </div>
   );
 
+  const declineLink = (
+    <p className="body-s text-muted">
+      Not going?{" "}
+      <button
+        ref={declineRef}
+        type="button"
+        onClick={() => setConfirmDecline(true)}
+        className="-my-3 inline-flex min-h-11 items-center text-foreground underline underline-offset-4"
+      >
+        Decline — it goes back to {sender}
+      </button>
+    </p>
+  );
+
   return (
     <AcceptColumn>
       <div className="flex flex-col gap-2">
-        <p className="body-s font-semibold break-words text-signal-text">From {offer.fromName}</p>
+        {/* Small orange text: the darker --signal-text on a light page, the frame's orange in Dark. */}
+        <p className="text-sm leading-5 break-words text-signal-text">From {offer.fromName}</p>
         <h1 ref={headingRef} tabIndex={-1} className={titleClass}>
           {sender} sent you a ticket
         </h1>
@@ -402,12 +419,15 @@ function OfferView({
       </div>
 
       <FullTicket
-        locked
+        state="locked"
         eventTitle={offer.eventTitle}
         image={art}
-        venueLine={venueLine || undefined}
+        address={venue?.ticketLine || venueLine || undefined}
         date={startsAt ? ticketStubDate(startsAt, offer.eventTimeZone) : undefined}
         time={startsAt ? ticketStubTime(startsAt, offer.eventEndsAt, offer.eventTimeZone) : undefined}
+        // Like the date: only while the event is listed.
+        lastEntry={startsAt && offer.eventLastEntryAt ? ticketLastEntry(offer.eventLastEntryAt, startsAt, offer.eventEndsAt, offer.eventTimeZone) : undefined}
+        ticketNote={listed ? offer.ticketNote : undefined}
         holderName={signedIn ? holderName.trim() || offer.toName : offer.toName}
         typeName={offer.ticketTypeName}
         group={offer.group}
@@ -434,7 +454,7 @@ function OfferView({
           </button>
         </section>
       ) : signedIn ? (
-        <form noValidate onSubmit={accept} className="flex flex-col gap-6">
+        <form noValidate onSubmit={accept} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
             <label htmlFor={`${id}-name`} className="body-s font-semibold text-foreground">
               Your name
@@ -452,20 +472,20 @@ function OfferView({
               required
               aria-invalid={nameError ? true : undefined}
               aria-describedby={`${nameError ? `${id}-name-error ` : ""}${id}-name-hint`}
-              className="body-m min-h-12 w-full rounded-control border border-foreground bg-card px-4 py-3 text-foreground placeholder:text-disabled aria-invalid:border-danger"
+              className="body-m border-control min-h-12 w-full rounded-control border-foreground bg-background px-4 py-3 text-foreground placeholder:text-disabled aria-invalid:border-danger"
             />
             {nameError && (
               <p id={`${id}-name-error`} role="alert" className="body-s text-danger">
                 {nameError}
               </p>
             )}
-            <div id={`${id}-name-hint`} className="body-s flex flex-col gap-1 text-muted">
+            <div id={`${id}-name-hint`} className="flex flex-col gap-1 font-mono text-xs leading-4 text-muted">
               <p>Your name and email are shared with the organiser of this event.</p>
               <p>{sender} will see your name, and your email (partly hidden) if it isn’t the one they sent this to.</p>
             </div>
           </div>
           {errorLine}
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-3">
             <Button type="submit" variant="signal" busy={busy === "accept"} className="w-full">
               {busy === "accept" ? "Accepting…" : "Accept ticket"}
             </Button>
@@ -475,31 +495,37 @@ function OfferView({
           </div>
           <p className="body-s break-words text-muted">
             Signed in as {auth.email} · Not you?{" "}
-            <button type="button" onClick={switchAccount} className="-my-3 inline-flex min-h-11 items-center underline-offset-4 hover:underline">
+            <button type="button" onClick={switchAccount} className="-my-3 inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-4">
               Switch account
             </button>
           </p>
         </form>
       ) : (
-        <div className="flex flex-col gap-6">
-          {/* The owner's wording (21 Nov): any signed-in account can accept, not only the address it was sent to. */}
-          <p className="body-m text-muted">Sign in or create an account, then accept to get your own QR code.</p>
+        <div className="flex flex-col gap-4">
           {errorLine}
-          <ButtonLink variant="signal" href={SIGN_IN_HREF} className="w-full">
-            Sign in to accept
-          </ButtonLink>
-          <ButtonLink variant="outline" href={SIGN_UP_HREF} className="w-full">
-            Create account
-          </ButtonLink>
-          <Button ref={declineRef} variant="outline" onClick={() => setConfirmDecline(true)} className="w-full">
-            Decline
-          </Button>
+          <div className="flex flex-col items-center gap-2">
+            {/* The owner's wording (21 Nov): any signed-in account can accept, not only the address it was sent to. */}
+            <ButtonLink variant="signal" href={SIGN_IN_HREF} className="w-full max-w-85.5">
+              Sign in to accept
+            </ButtonLink>
+            <p className="body-s text-center text-muted">
+              New to Sheltüh? You can{" "}
+              <Link href={SIGN_UP_HREF} className="font-semibold text-foreground underline underline-offset-4">
+                create an account
+              </Link>{" "}
+              on the next step.
+            </p>
+          </div>
+          {declineLink}
         </div>
       )}
 
-      <p className="body-s text-muted">
-        Once you accept, {sender}’s copy stops working. If you decline, it goes back to {sender}.
-      </p>
+      {/* Signed in, by the Accept button (the frames'; signed out, the page says so once they're in). */}
+      {signedIn && (
+        <p className="body-s text-muted">
+          Once you accept, {sender}’s copy stops working. If you decline, it goes back to {sender}.
+        </p>
+      )}
     </AcceptColumn>
   );
 }

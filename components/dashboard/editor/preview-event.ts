@@ -1,5 +1,6 @@
 import { normaliseBeforeYouGo, type BeforeYouGoItem } from "@/lib/before-you-go";
 import { admitsOf } from "@/lib/ticket-groups";
+import { resolveLastEntry, type LocalDateTimeInput } from "@/lib/last-entry";
 import { assignPoster } from "@/lib/live/assign-poster";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import { localToUtcIso, type AustralianTimeZone, type StateCode } from "@/lib/time-zones";
@@ -37,6 +38,11 @@ export interface PreviewDraft {
   placeId?: string;
   start: { date: string; time: string };
   end: { date: string; time: string };
+  /**
+   * "Last entry" as typed (blank time for none): for an event of 24 hours or more on its own date, otherwise on the
+   * start's date, or the next day when earlier than the start (lib/last-entry.ts resolveLastEntry).
+   */
+  lastEntry?: LocalDateTimeInput;
   organiserId?: string;
   organiserName: string;
   organiserLogoThumbUrl?: string;
@@ -80,6 +86,13 @@ function instant(parts: { date: string; time: string }, timeZone: string): strin
 export function draftToPreviewEvent(draft: PreviewDraft): { event: SheltuhEvent; missing: PreviewMissing } {
   const startsAt = instant(draft.start, draft.timeZone);
   const endsAt = instant(draft.end, draft.timeZone);
+  // Shown only once it can be read and holds as the API requires (at or after the start, before the end).
+  const lastEntryParts = draft.lastEntry ? resolveLastEntry(draft.start, draft.end, draft.lastEntry) : null;
+  const lastEntry = lastEntryParts ? instant(lastEntryParts, draft.timeZone) : undefined;
+  const lastEntryAt =
+    lastEntry && startsAt && endsAt && Date.parse(lastEntry) >= Date.parse(startsAt) && Date.parse(lastEntry) < Date.parse(endsAt)
+      ? lastEntry
+      : undefined;
   const external = draft.ticketingMode === "external";
   const slug = draft.slug ?? draft.eventId ?? "new";
   const days = Number.isInteger(draft.refundDays) ? draft.refundDays : undefined;
@@ -103,6 +116,7 @@ export function draftToPreviewEvent(draft: PreviewDraft): { event: SheltuhEvent;
     timeZone: draft.timeZone as AustralianTimeZone,
     startsAt: startsAt ?? PLACEHOLDER_INSTANT,
     ...(endsAt ? { endsAt } : {}),
+    ...(lastEntryAt ? { lastEntryAt } : {}),
     organiserName: draft.organiserName,
     ...(draft.organiserLogoThumbUrl ? { organiserLogoThumbUrl: draft.organiserLogoThumbUrl } : {}),
     poster: assignPoster(slug),

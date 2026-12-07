@@ -80,19 +80,27 @@ function renderHome() {
 /** The page's own load status (All events has its own, for filter changes). */
 const pageStatus = () => screen.getAllByRole("status")[0];
 const carousel = () => document.querySelector<HTMLElement>("[data-featured-carousel]");
-/** The carousel's events, in slide order (each slide's title). */
+/** The carousel's events, in slide order (each event slide's title; the For organisers slide, always last, isn't one). */
 const slideTitles = () =>
-  Array.from(carousel()?.querySelectorAll("[data-slide] h3") ?? []).map((h) => h.textContent);
+  Array.from(carousel()?.querySelectorAll("[data-slide] h3 [data-banner-link]") ?? []).map((h) => h.textContent);
+/** Every slide's title, the For organisers slide's included. */
+const allSlideTitles = () => Array.from(carousel()?.querySelectorAll("[data-slide] h3") ?? []).map((h) => h.textContent);
+const ORGANISERS = "Your event. The right crowd.";
 /** A listing's card titles, in order. */
 const titlesIn = (name: string) =>
   within(screen.getByRole("list", { name })).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
 
 describe("the home's event sections (redesign PR 3)", () => {
-  it("while loading: announces it, holds the carousel's and a grid's placeholders, and already shows the chips", () => {
+  it("while loading: announces it, holds the banner (black under the slogan) and a grid's placeholder, and already shows the chips", () => {
     loadHomeEvents.mockReturnValue(new Promise(() => {}));
     const { container } = renderHome();
     expect(pageStatus()).toHaveTextContent("Loading events…");
-    expect(container.querySelector("[data-home-loading][aria-hidden='true']")).toHaveClass("aspect-[4/5]", "sm:aspect-[2/1]", "lg:aspect-[5/2]");
+    const banner = container.querySelector("[data-home-banner]") as HTMLElement;
+    expect(banner.querySelector("[data-home-loading][aria-hidden='true']")).not.toBeNull();
+    // The banner keeps its height while it loads (600 / 520 / 480 / 480 / 560px), the slogan and its h1 already on it.
+    expect(banner).toHaveClass("min-h-140", "md:min-h-120", "xl:min-h-130", "min-[90rem]:min-h-150", "bg-ink");
+    expect(within(banner).getByRole("heading", { level: 1 })).toHaveAccessibleName("Find your next thing.");
+    expect(carousel()).toBeNull();
     const grid = container.querySelector("[data-home-grid-loading][aria-hidden='true']");
     // The card's 2:1 image box (Round 2 §1.5); one placeholder below 768px, where the grid is one column.
     expect(grid?.querySelectorAll(".aspect-\\[2\\/1\\]")).toHaveLength(4);
@@ -117,9 +125,19 @@ describe("the home's event sections (redesign PR 3)", () => {
     // The carousel is named by a visually hidden h2; its slides are the trending events, in the
     // server's order: it claims first.
     expect(screen.getByRole("heading", { level: 2, name: "Popular right now" })).toHaveClass("sr-only");
-    expect(slideTitles()).toEqual(["Event next", "Event sat", "Event t0", "Event t1", "Event t2"]);
+    expect(slideTitles()).toEqual(["Event next", "Event sat", "Event t0"]);
+    expect(allSlideTitles()).toEqual(["Event next", "Event sat", "Event t0", ORGANISERS]);
+    // The banner is full bleed, outside the page's container; the chips are in it, 16px under the banner.
+    const banner = document.querySelector("[data-home-banner]") as HTMLElement;
+    expect(banner.contains(carousel())).toBe(true);
+    expect(banner.closest(".page-container")).toBeNull();
+    // Flush under the phone header; 16px under the desktop header (lg).
+    expect(banner).not.toHaveClass("mt-4");
+    expect(banner).toHaveClass("lg:mt-4");
     const chips = screen.getByRole("group", { name: "Browse by category" });
     expect((carousel()?.compareDocumentPosition(chips) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chips.closest(".page-container")).not.toBeNull();
+    expect(chips).toHaveClass("mt-4");
     const weekend = screen.getByRole("region", { name: "This weekend" });
     expect(chips.compareDocumentPosition(weekend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -194,12 +212,13 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(screen.queryByRole("heading", { name: "Popular right now" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Coming up" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    // At most five slides.
-    expect(slideTitles()).toHaveLength(5);
+    // At most three event slides, then For organisers.
+    expect(slideTitles()).toHaveLength(3);
+    expect(allSlideTitles().at(-1)).toBe(ORGANISERS);
     expect(container).not.toHaveTextContent(/Popular this week|Just announced|Featured/);
   });
 
-  it("with few events, the carousel's Coming up (the soonest five) doesn't empty This weekend", async () => {
+  it("with few events, the carousel's Coming up (the soonest three) doesn't empty This weekend", async () => {
     loadHomeEvents.mockResolvedValue([SAT, COMING[0]]);
     const { container } = renderHome();
     await flush();
@@ -218,11 +237,11 @@ describe("the home's event sections (redesign PR 3)", () => {
     for (const list of screen.getAllByRole("list")) expect(within(list).queryAllByRole("listitem").length).toBeGreaterThan(0);
   });
 
-  it("a lone event: one slide and no controls", async () => {
+  it("a lone event: its slide, then For organisers", async () => {
     loadHomeEvents.mockResolvedValue([COMING[0]]);
     renderHome();
     await flush();
-    expect(slideTitles()).toEqual(["Event c0"]);
+    expect(allSlideTitles()).toEqual(["Event c0", ORGANISERS]);
     expect(screen.queryByRole("button", { name: "Next slide" })).toBeNull();
   });
 
@@ -271,20 +290,23 @@ describe("the home's event sections (redesign PR 3)", () => {
     const all = screen.getByRole("region", { name: "All events" });
     expect(within(all).getByText("No events match your filters")).toBeInTheDocument();
     fireEvent.click(within(all).getAllByRole("button", { name: "Reset filters" }).at(-1) as HTMLElement);
-    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
     expect(titlesIn("This weekend")).toEqual(["Event sat", "Event sun"]);
     // The button it was on has gone: focus is on the section's heading.
     expect(screen.getByRole("heading", { level: 2, name: "All events" })).toHaveFocus();
   });
 
-  it("on error: an alert with Try again in the first section's place, which loads again; the event sections and chips are hidden", async () => {
+  it("on error: the banner shows For organisers alone, an alert with Try again in the first section's place loads again; the event sections and chips are hidden", async () => {
     loadHomeEvents.mockRejectedValueOnce(new Error("down"));
     renderHome();
     await flush();
 
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Couldn’t load events. Check your connection and try again.");
-    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+    // The only h2 is the banner's (visually hidden), naming its one slide.
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["For organisers"]);
+    expect(allSlideTitles()).toEqual([ORGANISERS]);
+    expect((carousel()?.compareDocumentPosition(alert) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Browse by category" })).toBeNull();
 
     loadHomeEvents.mockResolvedValueOnce(EVENTS);
@@ -324,6 +346,18 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("Try again that finds nothing upcoming moves focus to the empty note, not the banner's For organisers slide", async () => {
+    loadHomeEvents.mockRejectedValueOnce(new Error("down"));
+    renderHome();
+    await flush();
+    loadHomeEvents.mockResolvedValueOnce([ENDED]);
+    const button = screen.getByRole("button", { name: "Try again" });
+    button.focus();
+    fireEvent.click(button);
+    await flush();
+    expect(document.querySelector("[data-home-empty]")).toHaveFocus();
+  });
+
   it("a failed Try again keeps focus on the button, ends busy, and re-announces the alert", async () => {
     loadHomeEvents.mockRejectedValueOnce(new Error("down"));
     renderHome();
@@ -351,13 +385,15 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("when nothing is upcoming: says so in the first section's place and hides every event section and the chips", async () => {
+  it("when nothing is upcoming: the banner shows For organisers alone; says so in the first section's place and hides every event section and the chips", async () => {
     loadHomeEvents.mockResolvedValue([ENDED]);
     const { container } = renderHome();
     await flush();
     expect(screen.getByText("No events yet.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "All events" })).toHaveAttribute("href", "/events");
-    expect(container.querySelectorAll("section[data-home-section]")).toHaveLength(0);
+    // The banner's carousel is the one section left.
+    expect(Array.from(container.querySelectorAll("section[data-home-section]"))).toEqual([carousel()]);
+    expect(allSlideTitles()).toEqual([ORGANISERS]);
     expect(screen.queryByRole("group", { name: "Browse by category" })).toBeNull();
   });
 

@@ -77,7 +77,7 @@ export default function DoorPickerScreen() {
           events={known}
           onOpen={(eventId) => router.push({ pathname: "/door/[eventId]/review", params: { eventId } })}
         />
-        <TextLink label="Acknowledgements" onPress={() => router.push("/acknowledgements")} />
+        <TextLink label="About and legal" onPress={() => router.push("/acknowledgements")} />
       </Screen>
     </>
   );

@@ -306,8 +306,10 @@ SHA-256 (`tests/WalletButtons.test.tsx`).
 - **Same width, own proportions** (the owner's call, 22 Nov 2026). Shown
   at the same size: each artwork at its own proportions at one shared
   width, so Apple's (the narrower shape) is a little taller. Stacked, their
-  edges line up; in a row they're centred on each other. On the site, 160px
-  wide (Google 44px tall, its touch target; Apple about 51), 8px apart. In
+  edges line up; in a row they're centred on each other. On the site, since
+  Latte's 1201 ticket frames: the same height instead, 48px (Apple about 152
+  wide, Google 174), side by side 8px apart, each centred in half the row and
+  scaled down (never stretched) where a phone's half is narrower. In
   the email, 174px wide (Google 174 × 48, the design images' 47.5px height;
   Apple 174 × 55), 12px apart; on a phone, 166 wide (Google 46 tall, Apple
   52), 8px apart, each centred in half the row.

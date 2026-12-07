@@ -222,7 +222,7 @@ function renderPasswordChanged(siteUrl: string): string {
           kitText(
             `<strong style="font-weight:600">If this wasn’t you,</strong> ${kitLink(reset, "reset your password now")}.`,
           ),
-          kitButtons([{ label: "Reset your password", href: reset, kind: "primary" }]),
+          kitButtons(siteUrl, [{ label: "Reset your password", href: reset, kind: "primary" }]),
         ],
         24,
       ),

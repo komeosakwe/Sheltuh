@@ -7,7 +7,7 @@ import { Notice } from "@/components/ui/Section";
 import { countText, hoursText } from "@/lib/admin-summary";
 import type { AdminSummary } from "@/lib/api/types";
 import { formatDayWithYear } from "@/lib/format";
-import { TICKET_TRANSFERS_HREF } from "./AdminSubNav";
+import { SEND_EMAIL_HREF, TICKET_TRANSFERS_HREF } from "./AdminSubNav";
 import { useAdminSummary } from "./AdminSummaryProvider";
 import { DOOR_EVENTS_HREF, RECENTLY_PUBLISHED_HREF } from "./event-queue-filters";
 
@@ -148,6 +148,13 @@ function manageCards(summary: AdminSummary | null): HubCard[] {
       status: null,
       waiting: false,
       todo: "As an organiser or a member.",
+    },
+    {
+      href: SEND_EMAIL_HREF,
+      title: "Send an email",
+      status: null,
+      waiting: false,
+      todo: "Email an organiser after a meeting, from a template.",
     },
     {
       href: "/admin/payouts",

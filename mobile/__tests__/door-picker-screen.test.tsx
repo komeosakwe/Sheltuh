@@ -71,6 +71,13 @@ describe("the door picker screen", () => {
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/door/[eventId]", params: { eventId: OWN_ID } });
   });
 
+  it("links to About and legal, where the privacy policy is, signed in", async () => {
+    mockApi = fakeApi(() => ({ items: [], counts: {} }));
+    await renderPicker();
+    await fireEvent.press(await screen.findByRole("link", { name: "About and legal" }));
+    expect(mockPush).toHaveBeenCalledWith("/acknowledgements");
+  });
+
   it("says it's for approved organisers on a 403", async () => {
     mockApi = fakeApi(() => {
       throw new ApiError(403, "You need an approved organiser.");

@@ -36,13 +36,13 @@ describe("HeroBadge", () => {
     expect(container.querySelector("[data-hero-badge]")).toHaveClass("rounded-full", "bg-signal", "text-signal-foreground");
   });
 
-  it("turns slowly (30s a turn, motion-safe only) and is a button that pauses and restarts it (WCAG 2.2.2)", () => {
+  it("turns once every 6s (the 1203 frames, motion-safe only) and is a button that pauses and restarts it (WCAG 2.2.2)", () => {
     stubMotion(true);
     const { container } = render(<HeroBadge />);
     const art = container.querySelector<SVGElement>("[data-hero-badge-art]");
-    expect(HERO_BADGE_TURN).toBe("30s");
+    expect(HERO_BADGE_TURN).toBe("6s");
     expect(art).toHaveClass("motion-safe:animate-spin", "group-hover/badge:[animation-play-state:paused]");
-    expect(art?.style.animationDuration).toBe("30s");
+    expect(art?.style.animationDuration).toBe("6s");
     expect(art?.style.animationPlayState).toBe("");
 
     fireEvent.click(screen.getByRole("button", { name: "Pause the badge animation" }));

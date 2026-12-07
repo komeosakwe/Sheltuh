@@ -94,7 +94,7 @@ export function buildFreeConfirmationEmail(
         ],
         16,
       ),
-      kitButtons([{ label: "Confirm my tickets", href: link, kind: "primary" }]),
+      kitButtons(siteUrl, [{ label: "Confirm my tickets", href: link, kind: "primary" }]),
       kitStack(
         [
           kitText(`The link works for ${hoursValid} hours. Open it and press Confirm: your tickets are issued then, and emailed to you.`),

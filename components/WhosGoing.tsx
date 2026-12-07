@@ -77,6 +77,19 @@ function ChevronIcon({ open }: { open: boolean }) {
 }
 
 /**
+ * A link to #whos-going (the ticket page's "Add yourself to Who's Going") lands on this section. The event page loads
+ * its details after it opens, so the section isn't there when the browser looks for the fragment: once it is, go to it
+ * (at once: no glide) and focus it, so keyboard and screen reader users land here too. A ref callback, not an effect:
+ * the section appears only once the event has loaded. Defined once, here, so React calls it when the section mounts,
+ * not on every render.
+ */
+function landOnFragment(section: HTMLDivElement | null) {
+  if (!section || window.location.hash !== "#whos-going") return;
+  section.scrollIntoView({ block: "start" });
+  section.focus({ preventScroll: true });
+}
+
+/**
  * "Who's going" on the event page (docs/design/mobile-redesign.md §6.4.2): a
  * count for everyone, names for signed-in members, and opting yourself in or
  * out. Data comes from WhosGoingProvider.
@@ -288,6 +301,7 @@ export default function WhosGoing() {
 
   return (
     <div
+      ref={landOnFragment}
       id="whos-going"
       tabIndex={-1}
       // A ring when a link lands here (View attendees, a #whos-going link), whatever the pointer did before.

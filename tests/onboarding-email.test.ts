@@ -139,12 +139,14 @@ describe("links and plain text", () => {
 });
 
 describe("layout rules (the 1120 layout)", () => {
-  it.each(Object.entries(all))("%s: one orange call to action with a black label; orange otherwise only in the hero's eyebrow and second line", (_name, build) => {
+  it.each(Object.entries(all))("%s: one orange call to action with a black label; orange chips behind the step numbers; orange text only in the hero's eyebrow and second line", (_name, build) => {
     const { html } = build("Sam");
     expect(html.match(/<td align="center" bgcolor="#ff4800"/g)).toHaveLength(1);
     expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a href="[^"]*" style="[^"]*color:#000000/);
+    // The step chips: orange, the number black (the final Figma frames).
+    expect(html).toMatch(/bgcolor="#ff4800" style="width:48px;height:48px;border-radius:8px;background-color:#ff4800;[^"]*color:#000000">01<\/td>/);
     expect(html.match(/(?<![-\w])color:\s*#ff4800/g)).toHaveLength(2);
-    // White text only inside the black hero and the black step badges.
+    // White text only inside the black hero.
     const allowed = new Set<string>(Object.values(KIT));
     for (const m of html.matchAll(/(?:bgcolor="|color:\s*|solid\s+)(#[0-9a-f]{3,8}\b)/gi)) expect(allowed).toContain(m[1].toLowerCase());
   });
@@ -162,11 +164,11 @@ describe("layout rules (the 1120 layout)", () => {
     expect(e.html).toContain("font-family:Arial,sans-serif!important"); // Outlook pinned
   });
 
-  it.each(Object.entries(all))("%s: one h1 (the hero), 24/32 at 600; body 16/24", (_name, build) => {
+  it.each(Object.entries(all))("%s: one h1 (the hero), Bold 24/29 (-0.18px); body 16/21 (-0.12px)", (_name, build) => {
     const { html } = build("Sam");
     expect(html.match(/<h1 /g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 style="[^"]*font-size:24px;line-height:32px;font-weight:600/);
-    expect(html).toContain("font-size:16px;line-height:24px;font-weight:400");
+    expect(html).toMatch(/<h1 class="khh" style="[^"]*font-size:24px;line-height:29px;font-weight:700;color:#ffffff;letter-spacing:-0\.18px/);
+    expect(html).toContain("font-size:16px;line-height:21px;font-weight:400;color:#000000;letter-spacing:-0.12px");
   });
 
   it.each(Object.entries(all))("%s: wordmark inline at the top and in the footer, no footer banner, privacy link", (_name, build) => {

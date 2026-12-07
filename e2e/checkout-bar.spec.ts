@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { PublicEvent } from "@/lib/api/public-events";
 import { sampleEvents } from "@/lib/sample-events";
 import { stubStripeJs } from "./stripe-stub";
@@ -84,6 +84,38 @@ async function mockApi(page: Page) {
   return { checkouts };
 }
 
+const CLEAR = { atRest: true, fieldAboveBar: true, errorAboveBar: true, fieldOnScreen: true };
+
+/**
+ * Whether `field` and `error` are on screen above the bar, read in one frame (so never from two points of a
+ * scroll), and whether the page is at rest: a focus under the bar scrolls it clear smoothly unless the buyer asks
+ * for reduced motion (globals.css), so a frame mid-scroll says nothing about where focus ends up. A read taken
+ * as a scroll starts finds the field still under the bar, so it can't pass early.
+ */
+async function clearOfTheBar(page: Page, bar: Locator, field: Locator, error: Locator) {
+  const elements = await Promise.all([bar, field, error].map((locator) => locator.elementHandle()));
+  return page.evaluate(
+    ([barEl, fieldEl, errorEl]) =>
+      new Promise<typeof CLEAR>((resolve) => {
+        const y = window.scrollY;
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const barBox = barEl!.getBoundingClientRect();
+            const fieldBox = fieldEl!.getBoundingClientRect();
+            const errorBox = errorEl!.getBoundingClientRect();
+            resolve({
+              atRest: window.scrollY === y,
+              fieldAboveBar: fieldBox.bottom <= barBox.top,
+              errorAboveBar: errorBox.bottom <= barBox.top,
+              fieldOnScreen: fieldBox.top >= 0,
+            });
+          }),
+        );
+      }),
+    elements,
+  );
+}
+
 test.describe("the sticky buy bar at 390×844", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -130,16 +162,42 @@ test.describe("the sticky buy bar at 390×844", () => {
     await bar.getByRole("button", { name: "Buy tickets" }).click();
 
     const name = tickets.getByLabel("Your name");
+    const error = tickets.getByRole("alert");
     await expect(name).toBeFocused();
-    await expect(tickets.getByRole("alert")).toHaveText("Enter your name.");
+    await expect(error).toHaveText("Enter your name.");
     await expect(name).toHaveAttribute("aria-invalid", "true");
-    // The bar is on screen, and the field and its error are above it (WCAG 2.4.11).
-    const barBox = (await bar.boundingBox())!;
-    const nameBox = (await name.boundingBox())!;
-    const errorBox = (await tickets.getByRole("alert").boundingBox())!;
-    expect(nameBox.y + nameBox.height).toBeLessThanOrEqual(barBox.y);
-    expect(errorBox.y + errorBox.height).toBeLessThanOrEqual(barBox.y);
-    expect(nameBox.y).toBeGreaterThanOrEqual(0);
+    // The bar is on screen, and the field and its error are above it (WCAG 2.4.11). Here the field lands partly
+    // under the bar, so the page scrolls it (then its error) clear, smoothly (globals.css): read where they come
+    // to rest, not a frame of the scroll (which failed whenever the boxes were read within its ~150ms).
+    await expect.poll(() => clearOfTheBar(page, bar, name, error)).toEqual(CLEAR);
+  });
+
+  test.describe("with reduced motion", () => {
+    test.use({ reducedMotion: "reduce" });
+
+    test("tapping the bar with the empty name field mostly under it leaves the field and its error clear of it at once", async ({ page }) => {
+      await mockApi(page);
+      await page.goto(`/events/${sample!.slug}`);
+      const tickets = page.locator("#tickets");
+      await tickets.getByRole("button", { name: "Increase quantity for Second release" }).click({ timeout: 30_000 });
+      const bar = page.locator("[data-buy-bar]");
+      const name = tickets.getByLabel("Your name");
+      const error = tickets.getByRole("alert");
+      // The page where a buyer may have it: the name field's top 12px above the bar, the rest under it. The bar is
+      // tapped where it is (a locator's tap or click would scroll the page first), so this is the case focus must
+      // be scrolled clear in, whatever the rest of the page's layout.
+      const barTop = (await bar.boundingBox())!.y;
+      await name.evaluate((field, top) => window.scrollBy(0, field.getBoundingClientRect().top - (top - 12)), barTop);
+      const before = (await name.boundingBox())!;
+      expect(before.y).toBeLessThan(barTop);
+      expect(before.y + before.height).toBeGreaterThan(barTop);
+      const buy = (await bar.getByRole("button", { name: "Buy tickets" }).boundingBox())!;
+      await page.touchscreen.tap(buy.x + buy.width / 2, buy.y + buy.height / 2);
+      await expect(name).toBeFocused();
+      await expect(error).toHaveText("Enter your name.");
+      // No smooth scroll to wait for: the page is already at rest, with both above the bar.
+      expect(await clearOfTheBar(page, bar, name, error)).toEqual(CLEAR);
+    });
   });
 
   test("typing the name and pressing the bar posts the checkout with the buyer's name and goes to payment", async ({ page }) => {

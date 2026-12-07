@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { notificationAsync } from "expo-haptics";
-import { AccessibilityInfo, Alert, AppState, type AlertButton } from "react-native";
+import { AccessibilityInfo, Alert, AppState, ScrollView, type AlertButton } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import { appEnv, parseApiOrigin } from "~/config/env";
@@ -416,6 +416,28 @@ describe("the event's door", () => {
     expect(scans).toHaveBeenCalledWith({ code: "7KQM-2HXD", requestId: expect.any(String) });
     expect(screen.getByRole("header", { name: "DON’T LET IN" })).toBeTruthy();
     expect(notificationAsync).toHaveBeenCalledWith("error");
+  });
+
+  it("a typed code scrolls the camera, where its result shows, back into view if typing scrolled it away", async () => {
+    scans.mockResolvedValue(admitted);
+    const scrollTo = jest.spyOn(ScrollView.prototype, "scrollTo").mockClear();
+    await renderDoor(testStore().store);
+    await fireEvent(screen.getByTestId("door-scanner"), "layout", { nativeEvent: { layout: { x: 0, y: 180, width: 288, height: 240 } } });
+    let scroll = screen.getByTestId("door-scanner").parent;
+    while (scroll && !("keyboardShouldPersistTaps" in scroll.props)) scroll = scroll.parent;
+    if (!scroll) throw new Error("No scroll view");
+    expect(scroll.props.keyboardShouldPersistTaps).toBe("handled");
+
+    // Still in view: left where it is.
+    await fireEvent.scroll(scroll, { nativeEvent: { contentOffset: { x: 0, y: 120 } } });
+    await typeAndCheck("7KQM-2HXD");
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    // Scrolled past the camera's top to reach the field: back to it (24pt of the screen's top padding, then 180).
+    await fireEvent.scroll(scroll, { nativeEvent: { contentOffset: { x: 0, y: 420 } } });
+    await typeAndCheck("7KQM-2HXF");
+    expect(scrollTo).toHaveBeenCalledWith({ y: 204, animated: false });
+    expect(scans).toHaveBeenCalledTimes(2);
   });
 
   it("an event this account can't check in at: says why, with the way back", async () => {

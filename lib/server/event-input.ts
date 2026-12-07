@@ -5,6 +5,7 @@ import {
   validateBeforeYouGo,
   type BeforeYouGoItem,
 } from "@/lib/before-you-go";
+import { LAST_ENTRY_RANGE_MESSAGE } from "@/lib/last-entry";
 import {
   isValidRefundDays,
   MAX_REFUND_DAYS,
@@ -16,6 +17,7 @@ import { isInAustralia } from "@/lib/geo";
 import { didYouMean, findLocality, isPinNearLocality, PIN_REACH_MARGIN_KM } from "@/lib/location";
 import { placeName } from "@/lib/place";
 import type { TicketingMode } from "@/lib/ticketing";
+import { normaliseTicketNote, validateTicketNote } from "@/lib/ticket-note";
 import {
   PLATFORM_TIME_ZONE,
   STATE_CODES,
@@ -81,6 +83,19 @@ export interface EventInput {
    * kept); null to clear them. Never an empty list.
    */
   beforeYouGo?: BeforeYouGoItem[] | null;
+  /**
+   * The line on the ticket as it's to be saved (parseTicketNote): absent when
+   * the body didn't send the key (create: none; edit: the stored one is
+   * kept); null to clear it. Never blank.
+   */
+  ticketNote?: string | null;
+  /**
+   * Last entry (parseLastEntry), an ISO instant at or after `startsAt` and
+   * before `endsAt`: absent when the body didn't send the key (create: none;
+   * edit: the stored one is kept while the new times still hold it, cleared
+   * otherwise); null to clear it.
+   */
+  lastEntryAt?: string | null;
 }
 
 /** A venue location as the database stores it (events.location_source, venue_place_id, venue_lat / venue_lng). */
@@ -116,6 +131,8 @@ interface RawEventBody {
   refundDays?: unknown;
   location?: unknown;
   beforeYouGo?: unknown;
+  ticketNote?: unknown;
+  lastEntry?: unknown;
 }
 
 /** The event's refund policy as parseRefundPolicy returns it: nothing sent, or both fields. */
@@ -199,6 +216,68 @@ export function parseBeforeYouGo(value: unknown, errors: Record<string, string>)
     return undefined;
   }
   return normaliseBeforeYouGo(items);
+}
+
+/**
+ * The body's `ticketNote` (lib/ticket-note.ts), errors under that name:
+ * - absent: undefined (create: none; edit: the stored line is kept, so a
+ *   client that predates the field never clears it);
+ * - null, or text that's blank once cleaned: null (cleared);
+ * - text: cleaned (NFC, whitespace runs to one space, trimmed) and checked by
+ *   validateTicketNote with the stacked-marks check: 1 to 60 code points; no
+ *   control, invisible or text-direction characters; no web or email
+ *   addresses (lib/contact-detail.ts). Plain text: anything HTML-like is kept
+ *   as typed, and every display escapes it.
+ * The database's events_ticket_note_check holds the same limits.
+ */
+export function parseTicketNote(value: unknown, errors: Record<string, string>): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    errors.ticketNote = "Send the line on the ticket as text, or null.";
+    return undefined;
+  }
+  const problem = validateTicketNote(value, { tooManyMarks });
+  if (problem) {
+    errors.ticketNote = problem;
+    return undefined;
+  }
+  return normaliseTicketNote(value);
+}
+
+/**
+ * The body's `lastEntry` (lib/last-entry.ts), a local `{date, time}` read in
+ * `zone` like `start` and `end` (requireLocalDateTime: a time the zone skips
+ * is a 400), errors under `lastEntry`:
+ * - absent: undefined (create: none; edit: the stored one is kept while the
+ *   event's new times still hold it);
+ * - null: null (cleared);
+ * - otherwise at or after `startsAt` and before `endsAt`
+ *   (LAST_ENTRY_RANGE_MESSAGE), checked once both are valid and the end is
+ *   after the start.
+ * `zone` null (the place is in error): not read, as the times aren't.
+ * The database's events_last_entry_check holds the same range.
+ */
+export function parseLastEntry(
+  value: unknown,
+  zone: AustralianTimeZone | null,
+  startsAt: string | undefined,
+  endsAt: string | undefined,
+  errors: Record<string, string>,
+): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!zone) return undefined;
+  const lastEntryAt = requireLocalDateTime(value, "lastEntry", errors, zone);
+  if (!lastEntryAt || !startsAt || !endsAt) return undefined;
+  const at = Date.parse(lastEntryAt);
+  // An end at or before the start has its own error: the range waits for valid times.
+  if (Date.parse(endsAt) <= Date.parse(startsAt)) return undefined;
+  if (at < Date.parse(startsAt) || at >= Date.parse(endsAt)) {
+    errors.lastEntry = LAST_ENTRY_RANGE_MESSAGE;
+    return undefined;
+  }
+  return lastEntryAt;
 }
 
 /** An event's state and the zone its times are entered and shown in, as stored. */
@@ -393,9 +472,9 @@ export interface ParseEventOptions {
 
 /**
  * The event body for POST and PATCH (organiser and admin alike), validated:
- * 400 with fieldErrors for everything wrong at once. `start` and `end` are
- * local {date, time} pairs, read in the event's zone (parsePlace: the one
- * sent, else the stored one on edit, else Melbourne).
+ * 400 with fieldErrors for everything wrong at once. `start`, `end` and
+ * `lastEntry` are local {date, time} pairs, read in the event's zone
+ * (parsePlace: the one sent, else the stored one on edit, else Melbourne).
  */
 export function parseEventInput(body: RawEventBody, options: ParseEventOptions = {}): EventInput {
   const errors: Record<string, string> = {};
@@ -414,6 +493,8 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
   const refund = parseRefundPolicy(body, errors);
   const location = parseLocation(body.location, errors);
   const beforeYouGo = parseBeforeYouGo(body.beforeYouGo, errors);
+  const ticketNote = parseTicketNote(body.ticketNote, errors);
+  const lastEntryAt = parseLastEntry(body.lastEntry, zoneForTimes, startsAt, endsAt, errors);
   // An empty or unknown suburb already has its own error.
   if (location?.pin && suburb && !errors.suburb && !errors.state && !errors.timeZone) {
     checkPinNearSuburb(location.pin, suburb, place.state, errors);
@@ -452,5 +533,7 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
     ...refund,
     ...(location ? { location } : {}),
     ...(beforeYouGo !== undefined ? { beforeYouGo } : {}),
+    ...(ticketNote !== undefined ? { ticketNote } : {}),
+    ...(lastEntryAt !== undefined ? { lastEntryAt } : {}),
   };
 }

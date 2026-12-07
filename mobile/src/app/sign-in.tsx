@@ -34,7 +34,7 @@ export default function SignInScreen() {
           notice={reset === "1" ? "Your password has been changed. Sign in with your new password." : undefined}
           onForgotPassword={() => router.push("/reset-password")}
         />
-        <TextLink label="Acknowledgements" onPress={() => router.push("/acknowledgements")} />
+        <TextLink label="About and legal" onPress={() => router.push("/acknowledgements")} />
       </Screen>
     </>
   );

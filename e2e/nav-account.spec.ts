@@ -82,10 +82,10 @@ test.describe("phone drawer at 390px", () => {
     // Black under a black 64px bar (the board's), no rule between them; only the wordmark and Close in the bar,
     // Close's icon centred 28px in from the right and the bar's middle.
     expect(await drawer.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopWidth])).toEqual(["rgb(0, 0, 0)", "0px"]);
-    const bar = page.locator("[data-compact-header]");
+    const bar = page.locator("[data-header-row]");
     expect(Math.round((await bar.boundingBox())?.height ?? 0)).toBe(64);
     expect(Math.round((await drawer.boundingBox())?.y ?? 0)).toBe(64);
-    await expect(bar.getByRole("link", { name: "Search" })).toHaveCount(0);
+    await expect(bar.getByRole("search")).toHaveCount(0);
     const closeIcon = await bar.getByRole("button", { name: "Close" }).locator("svg").boundingBox();
     expect(Math.round((closeIcon?.x ?? 0) + (closeIcon?.width ?? 0) / 2)).toBe(390 - 28);
     expect(Math.round((closeIcon?.y ?? 0) + (closeIcon?.height ?? 0) / 2)).toBe(32);
@@ -152,7 +152,7 @@ test.describe("phone drawer at 390px", () => {
     // Tab stays in the bar and the drawer: past For organisers to the logo, with the drawer still open.
     await site.getByRole("link", { name: "For organisers" }).focus();
     await page.keyboard.press("Tab");
-    await expect(page.locator("[data-compact-header]").getByRole("link", { name: "Sheltüh home" })).toBeFocused();
+    await expect(page.locator("[data-header-row]").getByRole("link", { name: "Sheltüh home" })).toBeFocused();
     await expect(page.locator("#site-menu")).toBeVisible();
     await page.keyboard.press("Shift+Tab");
     await expect(site.getByRole("link", { name: "For organisers" })).toBeFocused();
@@ -172,7 +172,7 @@ test.describe("phone drawer at 320px", () => {
     const overflow = () =>
       drawer.evaluate((el) => {
         const width = document.documentElement.clientWidth;
-        const scopes = [el, document.querySelector("[data-compact-header]")];
+        const scopes = [el, document.querySelector("[data-header-row]")];
         const rights = scopes.flatMap((scope) => [...(scope?.querySelectorAll("*") ?? [])].map((child) => child.getBoundingClientRect().right));
         return Math.max(el.scrollWidth - el.clientWidth, Math.round(Math.max(...rights) - width));
       });
@@ -232,7 +232,7 @@ for (const theme of ["light", "dark"] as const) {
 test.describe("avatar menu at 1280px, scrolled", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test("sits 8px under the header (100, then 92 once scrolled), its right edge on the avatar's; Log out goes home", async ({ page }) => {
+  test("sits 8px under the 64px header (scrolled too), its right edge on the avatar's; Log out goes home", async ({ page }) => {
     await as(page, "member");
     await page.goto("/events");
     const avatar = page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Account" });
@@ -248,7 +248,8 @@ test.describe("avatar menu at 1280px, scrolled", () => {
     await page.keyboard.press("Escape");
     await page.evaluate(() => document.querySelector("main")?.style.setProperty("min-height", "300vh"));
     await page.evaluate(() => window.scrollTo(0, 400));
-    await expect.poll(async () => Math.round((await page.locator("header").first().boundingBox())?.height ?? 0)).toBe(92);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400);
+    expect(Math.round((await page.locator("header").first().boundingBox())?.height ?? 0)).toBe(64);
     await avatar.click();
     await expect(panel).toBeVisible();
     await expect.poll(place).toEqual({ top: 8, right: 0, width: 280 });

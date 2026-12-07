@@ -119,10 +119,12 @@ describe("the camera scanner", () => {
     mockPermission = permission(false, true);
     await wrap(<CameraScanner accepting onDecoded={jest.fn()} overlay={null} />);
     expect(screen.getByRole("header", { name: "Scan tickets with your camera" })).toBeTruthy();
-    expect(screen.getByText("Your phone will ask to use the camera. Nothing is recorded: only the ticket code is sent to check it.")).toBeTruthy();
+    expect(screen.getByText("Next, your phone will ask to use the camera. Nothing is recorded: only the ticket code is sent to check it.")).toBeTruthy();
     expect(mockRequestPermission).not.toHaveBeenCalled();
     expect(screen.queryByTestId("door-camera")).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Allow camera" }));
+    // Apple's HIG: a screen before the system prompt mustn't say "Allow".
+    expect(screen.queryByText(/allow/i)).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
     expect(mockRequestPermission).toHaveBeenCalledTimes(1);
   });
 

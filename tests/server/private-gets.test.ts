@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { adminListEvents, adminListOrganisers, adminSummary } from "@/lib/server/handlers/admin";
+import { adminListEmailTemplates } from "@/lib/server/handlers/admin-email-templates";
 import { adminGetEvent } from "@/lib/server/handlers/admin-authoring";
 import {
   getAnalyticsOverview,
@@ -91,6 +92,7 @@ const h = <P extends Record<string, string>>(handler: Handler<P>) => handler as 
 const PRIVATE_GETS: Case[] = [
   // Admin
   { name: "adminListEmailJobs", handler: h(adminListEmailJobs), as: asAdmin },
+  { name: "adminListEmailTemplates", handler: h(adminListEmailTemplates), as: asAdmin },
   { name: "adminEmailOutboxHealth", handler: h(adminEmailOutboxHealth), as: asAdmin },
   { name: "adminListEvents", handler: h(adminListEvents), as: asAdmin },
   { name: "adminGetEvent", handler: h(adminGetEvent), as: asAdmin, params: event },

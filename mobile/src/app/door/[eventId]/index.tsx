@@ -1,7 +1,7 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshControl, StyleSheet, View, type TextInputInstance, type TextInstance } from "react-native";
+import { RefreshControl, StyleSheet, View, type ScrollViewInstance, type TextInputInstance, type TextInstance } from "react-native";
 import { undoCheckIn } from "~/api/check-ins";
 import { useApiClient } from "~/api/useApiClient";
 import { useSavedEventZone } from "~/door/cached-door-events";
@@ -29,7 +29,7 @@ import { space } from "~/theme/tokens";
 import { announceQueued, focusOn } from "~/ui/announce";
 import { AppHeader } from "~/ui/AppHeader";
 import { AppText } from "~/ui/AppText";
-import { Screen } from "~/ui/Screen";
+import { Screen, SCREEN_CONTENT_TOP } from "~/ui/Screen";
 import { StateMessage } from "~/ui/StateMessage";
 
 /** Said on the door when its store can't be used: online scans still work, the guard doesn't. */
@@ -61,6 +61,15 @@ export default function EventDoorScreen() {
   const screenReader = useScreenReader();
   const fieldRef = useRef<TextInputInstance>(null);
   const recentRef = useRef<TextInstance>(null);
+  // Where the screen is scrolled to, and where the camera's slot starts in it: after a typed code, the slot (where
+  // the result shows) is scrolled back down into view if typing scrolled it up under the header.
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const scrolledTo = useRef(0);
+  const cameraTop = useRef<number | null>(null);
+  const revealScanner = () => {
+    const top = cameraTop.current;
+    if (top !== null && scrolledTo.current > top) scrollRef.current?.scrollTo({ y: top, animated: false });
+  };
 
   const summary = useCheckInSummary(api, eventId);
   const savedZone = useSavedEventZone(eventId);
@@ -248,6 +257,10 @@ export default function EventDoorScreen() {
       <AppHeader title={data ? data.event.title || "Untitled event" : "Door check-in"} back={{ label: "Your events", onPress: back }} />
       <OfflineBanner online={online} offlineDoor={offlineSnapshot?.enabled === true} />
       <Screen
+        scrollRef={scrollRef}
+        onScroll={(event) => {
+          scrolledTo.current = event.nativeEvent.contentOffset.y;
+        }}
         refreshControl={
           data ? <RefreshControl refreshing={summary.refreshing} onRefresh={() => void summary.refreshNow()} tintColor={palette.foreground} /> : undefined
         }
@@ -285,16 +298,27 @@ export default function EventDoorScreen() {
             {forgetFailed}
           </AppText>
         ) : null}
-        <CameraScanner
-          accepting={doorReady && undoTarget === null && (machine?.acceptingDecodes ?? false)}
-          onDecoded={(raw) => machine?.submitDecoded(raw)}
-          overlay={overlay}
-        />
+        <View
+          testID="door-scanner"
+          onLayout={(event) => {
+            cameraTop.current = SCREEN_CONTENT_TOP + event.nativeEvent.layout.y;
+          }}
+        >
+          <CameraScanner
+            accepting={doorReady && undoTarget === null && (machine?.acceptingDecodes ?? false)}
+            onDecoded={(raw) => machine?.submitDecoded(raw)}
+            overlay={overlay}
+          />
+        </View>
         <ManualEntry
           busy={snapshot.inFlight}
           notReady={!doorReady}
           inputRef={fieldRef}
-          onSubmit={(code) => (machine && doorReady ? machine.submitManual(code) : Promise.resolve("ignored"))}
+          onSubmit={(code) => {
+            if (!machine || !doorReady) return Promise.resolve("ignored");
+            revealScanner();
+            return machine.submitManual(code);
+          }}
         />
         {offlineSnapshot ? (
           <SyncStatus

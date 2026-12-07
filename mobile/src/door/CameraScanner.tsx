@@ -173,9 +173,9 @@ export function CameraScanner({ accepting, onDecoded, overlay }: Props) {
     body = (
       <State
         title="Scan tickets with your camera"
-        body="Your phone will ask to use the camera. Nothing is recorded: only the ticket code is sent to check it."
+        body="Next, your phone will ask to use the camera. Nothing is recorded: only the ticket code is sent to check it."
         action={{
-          label: "Allow camera",
+          label: "Continue",
           busy: asking,
           onPress: () => {
             setAsking(true);

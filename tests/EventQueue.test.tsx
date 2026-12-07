@@ -163,6 +163,28 @@ describe("EventQueue", () => {
     expect((await row("Plain")).querySelector("[data-curation]")).toBeNull();
   });
 
+  it("shows the event's last entry and its line on the ticket (which the public page never shows), and neither when unset", async () => {
+    vi.mocked(adminListEvents).mockResolvedValue({
+      items: [
+        // 8:00 pm to 11:30 pm AEDT; last entry 10:30 pm.
+        ev({ eventId: "evt-n", title: "Noted", lastEntryAt: "2099-03-06T11:30:00.000Z", ticketNote: "Be here. Be now. Phones stay in the pouch." }),
+        // Perth: 5:00 pm to 8:30 pm AWST; last entry 7:30 pm, the zone named as on the date line.
+        ev({ eventId: "evt-w", title: "Perth", state: "WA", timeZone: "Australia/Perth", lastEntryAt: "2099-03-06T11:30:00.000Z" }),
+        ev({ eventId: "evt-p", title: "Plain" }),
+      ],
+    });
+    renderQueue();
+    const row = async (title: string) =>
+      (await screen.findByRole("heading", { name: title })).closest("li") as HTMLElement;
+    const noted = await row("Noted");
+    expect(noted.querySelector("[data-last-entry]")).toHaveTextContent(/^Last entry 10:30 pm$/);
+    expect(noted.querySelector("[data-ticket-note]")).toHaveTextContent(/^Line on the ticket: Be here\. Be now\. Phones stay in the pouch\.$/);
+    expect((await row("Perth")).querySelector("[data-last-entry]")).toHaveTextContent(/^Last entry 7:30 pm Perth time/);
+    const plain = await row("Plain");
+    expect(plain.querySelector("[data-last-entry]")).toBeNull();
+    expect(plain.querySelector("[data-ticket-note]")).toBeNull();
+  });
+
   it("says how the venue is located, with a link to check it on Google Maps", async () => {
     const placeId = "ChIJ_TheTote_Collingwood";
     vi.mocked(adminListEvents).mockResolvedValue({

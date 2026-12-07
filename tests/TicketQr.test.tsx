@@ -159,4 +159,18 @@ describe("TicketQr", () => {
     expect(165 / 33).toBe(5);
     expect(198 / 33).toBe(6);
   });
+
+  it("mark={false} (the 1201 ticket): the plain symbol, no centre ü, no quiet zone, 150px on the page and 225 / 250 full screen", () => {
+    const { container, rerender } = render(<TicketQr code={CODE} size="page" mark={false} />);
+    const svg = container.querySelector("svg") as SVGSVGElement;
+    expect(container.querySelector('[data-qr="mark"]')).toBeNull();
+    // The view box crops the 4-module quiet zone off the 33-module plate: the 25 modules of the symbol.
+    expect(svg.getAttribute("viewBox")).toBe("4 4 25 25");
+    expect(container.firstElementChild).toHaveClass("size-37.5", "print:size-[40mm]");
+    expect(150 / 25).toBe(6);
+    rerender(<TicketQr code={CODE} mark={false} />);
+    expect(container.firstElementChild).toHaveClass("size-56.25", "min-[375px]:size-62.5");
+    expect(225 / 25).toBe(9);
+    expect(250 / 25).toBe(10);
+  });
 });
