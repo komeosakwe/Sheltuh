@@ -187,6 +187,12 @@ export interface SheltuhEvent {
   startsAt: string;
   /** ISO 8601 instant, as `startsAt`. */
   endsAt?: string;
+  /**
+   * Last entry (lib/last-entry.ts): the latest time people can arrive, an ISO
+   * instant at or after `startsAt` and before `endsAt`, shown in `timeZone`.
+   * Absent when there is none.
+   */
+  lastEntryAt?: string;
   organiserName: string;
   /**
    * The organiser's logo thumbnail (96 px square, public, versioned), only on

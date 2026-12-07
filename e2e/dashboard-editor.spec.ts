@@ -204,9 +204,43 @@ test.describe("/dashboard/new with reserved seating", () => {
     await form.getByLabel("Start time").fill("20:00");
     await form.getByLabel("End date").fill("2027-03-06");
     await form.getByLabel("End time").fill("23:30");
+    // Last entry, named with the zone as Starts is. Clear is there before anything is typed (off), so nothing shifts.
+    const lastEntry = form.getByLabel("Last entry (Melbourne time, optional)");
+    const clear = form.getByRole("button", { name: "Clear last entry" });
+    await expect(clear).toHaveAttribute("aria-disabled", "true");
+    // Where Clear sits on the page (not the viewport: filling the input may scroll it).
+    const pageY = () => clear.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+    const clearBefore = await pageY();
+    // Under 24 hours, a time alone: its date comes from the start.
+    await lastEntry.fill("22:30");
+    await expect(form.getByLabel("Last entry date")).toHaveCount(0);
+    await expect(clear).not.toHaveAttribute("aria-disabled");
+    const clearBox = await clear.boundingBox();
+    // A 44px target both ways, where it was.
+    expect(clearBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(clearBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(await pageY()).toBe(clearBefore);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    // Made a festival (to Mon 8 Mar), it asks for the date too, starting from the one the time gave: then Sunday.
+    await form.getByLabel("End date").fill("2027-03-08");
+    const lastEntryDate = form.getByLabel("Last entry date");
+    await expect(lastEntryDate).toHaveValue("2027-03-06");
+    await expect(form.getByLabel("Last entry time")).toHaveValue("22:30");
+    await lastEntryDate.fill("2027-03-07");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    // Both inputs inside the card at 320px, the date as wide as the start's.
+    const dateBox = await lastEntryDate.boundingBox();
+    const startDateBox = await form.getByLabel("Start date").boundingBox();
+    expect(dateBox?.width).toBeCloseTo(startDateBox?.width ?? 0, 0);
     await showStep(page, "Tickets");
     await form.getByLabel("Name", { exact: true }).fill("Stalls");
     await form.getByLabel("Price (A$)").fill("35");
+    const note = form.getByLabel("Line on the ticket (optional)");
+    await expect(note).not.toHaveAttribute("placeholder");
+    await expect(form.locator("[data-ticket-note-count]")).toHaveText("0/600 of 60 characters");
+    await note.fill("Be here. Be now. Phones stay in the pouch.");
+    await expect(form.getByText("42/60", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
     await page.getByRole("button", { name: "Save draft and set up seats" }).click();
     await expect(page).toHaveURL(/\/dashboard\/evt-e2e-seated\/seat-map$/, { timeout: 30_000 });
@@ -215,6 +249,11 @@ test.describe("/dashboard/new with reserved seating", () => {
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({ title: "Neon Static", ticketTypes: [{ name: "Stalls", priceCents: 3500 }] });
     expect(created[0]).not.toHaveProperty("seating");
+    expect(created[0]).toMatchObject({
+      end: { date: "2027-03-08", time: "23:30" },
+      lastEntry: { date: "2027-03-07", time: "22:30" },
+      ticketNote: "Be here. Be now. Phones stay in the pouch.",
+    });
     // The refund policy left as it was: the default.
     expect(created[0]).toMatchObject({ refundPolicy: "no_change_of_mind" });
     expect(created[0]).not.toHaveProperty("refundDays");
@@ -379,6 +418,8 @@ test.describe("/dashboard/[eventId]: refund policy at 320px", () => {
     await form.getByRole("button", { name: "Save draft" }).click();
     await expect.poll(() => saved.length).toBe(1);
     expect(saved[0]).toMatchObject({ refundPolicy: "days_before", refundDays: 3 });
+    // Neither set: both sent as null (none).
+    expect(saved[0]).toMatchObject({ lastEntry: null, ticketNote: null });
 
     await none.check();
     // Never disabled: using it would choose days again.

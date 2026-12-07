@@ -39,6 +39,16 @@ describe("demo sample events", () => {
     }
   });
 
+  it("keep any last entry at or after the start and before the end, as the API requires", () => {
+    const withLastEntry = sampleEvents.filter((event) => event.lastEntryAt);
+    expect(withLastEntry.map((event) => event.slug)).toContain("neon-static");
+    for (const event of withLastEntry) {
+      const last = Date.parse(event.lastEntryAt ?? "");
+      expect(last).toBeGreaterThanOrEqual(Date.parse(event.startsAt));
+      expect(last).toBeLessThan(Date.parse(event.endsAt ?? ""));
+    }
+  });
+
   it("include a three-release event whose later releases wait for the one above, as the API reports it", () => {
     const releases = generatedSampleEvents.find((e) => e.slug === "cinder-warehouse-sessions");
     expect(releases?.ticketTypes.map((t) => t.name)).toEqual(["First release", "Second release", "Final release"]);

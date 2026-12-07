@@ -22,6 +22,8 @@ const coreSampleEvents: SheltuhEvent[] = [
     coordinates: { lat: -37.8025, lng: 144.988 },
     startsAt: "2026-09-25T10:00:00.000Z",
     endsAt: "2026-09-25T14:00:00.000Z",
+    // 10:30 pm in Melbourne (AEST), matching its "Entry" row below.
+    lastEntryAt: "2026-09-25T12:30:00.000Z",
     organiserName: "Static Collective",
     audience: "Fans of loud, DIY live music. Mixed-age crowd, skews 20s–30s.",
     whatToExpect: "Standing room only, no seating. Sound levels are loud — earplugs available for free at the door.",

@@ -1,4 +1,13 @@
-import { eventSpansDays, eventZone, formatEventDateShort, formatEventDateTimeRange, formatEventTime, formatTimeZoneLabel } from "@/lib/format";
+import {
+  eventSpansDays,
+  eventZone,
+  formatEventDateKey,
+  formatEventDateShort,
+  formatEventDateTimeRange,
+  formatEventTime,
+  formatEventWeekday,
+  formatTimeZoneLabel,
+} from "@/lib/format";
 import { PLATFORM_TIME_ZONE, type StateCode } from "@/lib/time-zones";
 
 /*
@@ -46,6 +55,22 @@ export function ticketStubTime(startIso: string, endIso?: string, timeZone?: str
   const end = clock(endIso, zone);
   if (!overnight && start.meridiem === end.meridiem) return `${compact(start)}–${compact(end)} ${end.meridiem}`;
   return `${alone}–${compact(end)} ${end.meridiem}`;
+}
+
+/**
+ * The ticket's last entry, after "Last entry" on its date line: "8 pm", "8:30 pm", in the event's zone, and
+ * "midnight" in words, as the event page says it (lib/format.ts formatEventPageLastEntry). An event that runs a day
+ * or more shows its start alone in TIME (ticketStubTime), so a last entry on another day than the start says its
+ * weekday there ("Sun 8 pm"); an overnight event's TIME already shows both ends, so it doesn't.
+ */
+export function ticketLastEntry(lastIso: string, startIso: string, endIso?: string, timeZone?: string | null): string {
+  const zone = eventZone(timeZone);
+  const last = clock(lastIso, zone);
+  const midnight = last.hour === "12" && last.minute === "00" && last.meridiem === "am";
+  const shown = midnight ? "midnight" : `${compact(last)} ${last.meridiem}`.trim();
+  const longEvent = !!endIso && Date.parse(endIso) - Date.parse(startIso) >= DAY_MS;
+  if (!longEvent || formatEventDateKey(lastIso, zone) === formatEventDateKey(startIso, zone)) return shown;
+  return `${formatEventWeekday(lastIso, zone)} ${shown}`;
 }
 
 /** The ticket's DATE: "Sat 14 Nov". */

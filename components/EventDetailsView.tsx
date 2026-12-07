@@ -35,7 +35,15 @@ import WhosGoingCard from "@/components/whos-going/WhosGoingCard";
 import { ageTagLabel } from "@/lib/age-tag";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { isSafeTicketUrl, reportEventHref } from "@/lib/event-url";
-import { eventZone, formatEventDateShort, formatEventPageWhen, formatEventTime, formatTimeZoneLabel, zoneSuffix } from "@/lib/format";
+import {
+  eventZone,
+  formatEventDateShort,
+  formatEventPageLastEntry,
+  formatEventPageWhen,
+  formatEventTime,
+  formatTimeZoneLabel,
+  zoneSuffix,
+} from "@/lib/format";
 import { directionsHref } from "@/lib/maps";
 import { venueLines } from "@/lib/place";
 import { externalPriceFromLabel, formatFeedPriceParts, isSoldOut, startingPrice } from "@/lib/pricing";
@@ -251,6 +259,8 @@ export default function EventDetailsView({
   // The event's own zone (Melbourne when it has none), named under the time.
   const zone = eventZone(event.timeZone);
   const when = formatEventPageWhen(event.startsAt, event.endsAt, zone);
+  // The latest time people can get in, in the same zone, under the times (none when it isn't set).
+  const lastEntry = event.lastEntryAt ? formatEventPageLastEntry(event.lastEntryAt, event.startsAt, event.endsAt, zone) : null;
   // The buy bar's action: to #tickets, where a sold-out event has its waitlist
   // (§6.10, §6.11). Once an event has ended there's nothing to buy, so there's
   // no bar (docs/design/mobile-redesign.md §6.5).
@@ -465,6 +475,22 @@ export default function EventDetailsView({
                       )
                     )}
                   </p>
+                  {/* Last entry, under the times in ink (it's part of when to come), before the zone that names
+                      both. */}
+                  {!missing?.when && lastEntry && (
+                    <p data-event-last-entry="" className="body-s text-foreground">
+                      Last entry{" "}
+                      {lastEntry.split(TIME_PATTERN).map((part, i) =>
+                        i % 2 === 1 ? (
+                          <span key={i} className="whitespace-nowrap">
+                            {part}
+                          </span>
+                        ) : (
+                          part
+                        ),
+                      )}
+                    </p>
+                  )}
                   {!missing?.when && (
                     <p className="body-s text-muted">{formatTimeZoneLabel(event.startsAt, zone, event.state)}</p>
                   )}

@@ -129,7 +129,15 @@ import { useAccountOwner } from "@/lib/auth/useAccountOwner";
 import { normaliseBeforeYouGo, validateBeforeYouGo, type BeforeYouGoPart } from "@/lib/before-you-go";
 import { eventClipsEnabled } from "@/lib/clips-flag";
 import { eventZone, formatEventDateShort, formatEventTime, toDateTimeInputParts } from "@/lib/format";
+import {
+  LAST_ENTRY_DATE_MESSAGE,
+  lastEntryDate,
+  lastEntryNeedsDate,
+  resolveLastEntry,
+  type LastEntryTyped,
+} from "@/lib/last-entry";
 import { assignPoster } from "@/lib/live/assign-poster";
+import { normaliseTicketNote, TICKET_NOTE_LABEL, TICKET_NOTE_MAX_LENGTH, ticketNoteLength } from "@/lib/ticket-note";
 import {
   apiReviewReason,
   organiserEventStatus,
@@ -151,6 +159,13 @@ const SECTION_TITLE = "font-heading text-lg leading-6 text-foreground";
 /** Under Venue name after a Google pick that was an address, not a venue (handlePicked). */
 export const VENUE_NAME_HINT = "Google found an address, not a venue name. Add the venue’s name.";
 const VENUE_NAME_HINT_ID = "venueName-hint";
+const LAST_ENTRY_HINT_ID = "lastEntry-hint";
+const LAST_ENTRY_LABEL_ID = "lastEntry-label";
+/** Last entry's date input, shown for an event of 24 hours or more (lib/last-entry.ts lastEntryNeedsDate). */
+const LAST_ENTRY_DATE_ID = "lastEntry-date";
+const TICKET_NOTE_HINT_ID = "ticketNote-hint";
+/** The line on the ticket's counter is read out (politely) only this close to the limit, not on every keystroke. */
+const TICKET_NOTE_NEAR_LIMIT = 10;
 
 interface OrganiserProps {
   getToken: GetToken;
@@ -295,6 +310,7 @@ function invalidControlIds(
     ["location", VENUE_LOCATION_ID],
     ["start", start.date ? "start-time" : "start-date"],
     ["end", end.date ? "end-time" : "end-date"],
+    ["lastEntry", errors.lastEntry === LAST_ENTRY_DATE_MESSAGE ? LAST_ENTRY_DATE_ID : "lastEntry"],
     ["externalTicketUrl", "externalTicketUrl"],
     ["externalPriceFromCents", "externalPriceFromCents"],
     ["ticketTypes", "add-ticket-type"],
@@ -302,7 +318,7 @@ function invalidControlIds(
   for (let i = 0; i < ticketCount; i++) {
     for (const field of ["name", "price", "admits", "qty", "lock"]) order.push([`ticket-${i}-${field}`, `ticket-${i}-${field}`]);
   }
-  order.push(["refundDays", "refundDays"]);
+  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"]);
   return order.filter(([key]) => errors[key]).map(([, id]) => id);
 }
 
@@ -355,6 +371,27 @@ export default function EventEditor(props: Props) {
   const initialZone = initial?.timeZone ?? PLATFORM_TIME_ZONE;
   const [start, setStart] = useState(initial ? toDateTimeInputParts(initial.startsAt, initialZone) : { date: "", time: "" });
   const [end, setEnd] = useState(initial ? toDateTimeInputParts(initial.endsAt, initialZone) : { date: "", time: "" });
+  // Last entry (optional), in the same zone. A clock time, whose date is the first time it comes round at or after
+  // the start (lib/last-entry.ts), so overnight events need no date of their own; an event of 24 hours or more
+  // (a festival's "Sunday 9 pm") asks for its date too (`lastEntryDay`, the saved one's to start with, so a save
+  // never moves it). Blank time: none.
+  const initialLastEntry = initial?.lastEntryAt ? toDateTimeInputParts(initial.lastEntryAt, initialZone) : { date: "", time: "" };
+  const [lastEntryTime, setLastEntryTime] = useState(initialLastEntry.time);
+  const [lastEntryDay, setLastEntryDay] = useState(initialLastEntry.date);
+  // Whether either input holds a partly typed value (validity.badInput: its value reads as ""), so Clear is offered.
+  const [lastEntryPartial, setLastEntryPartial] = useState({ time: false, date: false });
+  const lastEntryDated = lastEntryNeedsDate(start, end);
+  // The event became 24 hours or more: the date input starts from the date the time alone gave (so nothing moves),
+  // unless it already holds one inside the event's dates (an edit to the start or end that came back).
+  const [lastEntryWasDated, setLastEntryWasDated] = useState(lastEntryDated);
+  if (lastEntryDated !== lastEntryWasDated) {
+    setLastEntryWasDated(lastEntryDated);
+    const inside = lastEntryDay !== "" && lastEntryDay >= start.date && lastEntryDay <= end.date;
+    if (lastEntryDated && lastEntryTime && !inside) setLastEntryDay(lastEntryDate(start, lastEntryTime) ?? "");
+  }
+  const lastEntryTyped: LastEntryTyped = { date: lastEntryDay, time: lastEntryTime };
+  // Clear has something to clear: a time, a date (when one is asked for), or either input partly typed.
+  const lastEntryClearable = Boolean(lastEntryTime || (lastEntryDated && lastEntryDay) || lastEntryPartial.time || lastEntryPartial.date);
   // The times keep their wall-clock values when the place's zone changes, so the instant moves: say
   // so by them ("Times are now Melbourne time (were Perth time)."). `shownZone`: the last known
   // place's zone (a saved event's own to start with; none for a new one, whose legends said
@@ -365,7 +402,7 @@ export default function EventEditor(props: Props) {
   const [zoneNote, setZoneNote] = useState("");
   if (venue.place && zoneName !== shownZone) {
     setShownZone(zoneName);
-    const timesTyped = Boolean(start.date || start.time || end.date || end.time);
+    const timesTyped = Boolean(start.date || start.time || end.date || end.time || lastEntryTime || (lastEntryDated && lastEntryDay));
     setZoneNote(shownZone && timesTyped ? `Times are now ${zoneName} (were ${shownZone}).` : "");
   }
   // The venue's location (owner decisions A-D1 to A-D3): a Google place and the organiser's confirmed
@@ -397,6 +434,11 @@ export default function EventEditor(props: Props) {
   // are kept as typed, and while the other option is chosen, so switching back doesn't lose them.
   const [refundPolicy, setRefundPolicy] = useState<RefundPolicy>(initial?.refundPolicy ?? DEFAULT_REFUND_POLICY);
   const [refundDays, setRefundDays] = useState(initial?.refundDays !== undefined ? String(initial.refundDays) : "");
+  // The line on every ticket (Sheltüh-ticketed events only), as typed; sent cleaned, blank clears it.
+  const [ticketNote, setTicketNote] = useState(initial?.ticketNote ?? "");
+  // Its length as the limit counts it, for the counter under it.
+  const ticketNoteUsed = ticketNoteLength(ticketNote);
+  const ticketNoteLeft = TICKET_NOTE_MAX_LENGTH - ticketNoteUsed;
 
   // Admin mode only.
   const [organiser, setOrganiser] = useState<PickedOrganiser | null>(null);
@@ -491,6 +533,9 @@ export default function EventEditor(props: Props) {
   // of days to another), else to the policy's chosen option.
   const refundChoiceRef = useRef<HTMLInputElement>(null);
   const refundDaysRef = useRef<HTMLInputElement>(null);
+  const lastEntryRef = useRef<HTMLInputElement>(null);
+  const lastEntryDayRef = useRef<HTMLInputElement>(null);
+  const lastEntryClearRef = useRef<HTMLButtonElement>(null);
   const focusRefund = useRef<"choice" | "days" | null>(null);
   // A save that didn't validate here: focus goes to the first field that needs fixing, once its error is shown.
   const focusInvalidId = useRef<string | null>(null);
@@ -720,6 +765,12 @@ export default function EventEditor(props: Props) {
    */
   function buildInput(place: VenueResolution): EventInput | null {
     const external = ticketingMode === "external";
+    // A partly typed time or date reads as "": the inputs themselves say so (validity.badInput), never sent as none.
+    const partial = {
+      time: lastEntryRef.current?.validity.badInput === true,
+      date: lastEntryDayRef.current?.validity.badInput === true,
+    };
+    setLastEntryPartial(partial);
     const nextErrors = draftErrors({
       title,
       description,
@@ -729,6 +780,7 @@ export default function EventEditor(props: Props) {
       place,
       start,
       end,
+      lastEntry: { ...lastEntryTyped, timePartial: partial.time, datePartial: partial.date },
       organiserMissing: isAdmin && !initial && !createdId && !organiser,
       isAdmin,
       platformManaged,
@@ -739,6 +791,7 @@ export default function EventEditor(props: Props) {
       ticketTypes,
       refundPolicy,
       refundDays: refundDaysNumber(),
+      ticketNote,
     });
     setErrors(nextErrors);
     // Each "Before you go" input shows its own error (the summary has the one entry, nextErrors.beforeYouGo).
@@ -766,14 +819,19 @@ export default function EventEditor(props: Props) {
       // Always sent, so clearing every row clears them (null). Otherwise the rows as on screen, blank ones
       // included: the API cleans them and drops the blank ones itself, and its "Row N" is then the row shown.
       beforeYouGo: normaliseBeforeYouGo(beforeYouGo) ? beforeYouGo : null,
+      // Always sent, so clearing it clears it (null). draftErrors checked it's complete and in range, so a typed
+      // time always resolves here: its date as typed (24 hours or more), else from the start.
+      lastEntry: lastEntryTime ? resolveLastEntry(start, end, lastEntryTyped) : null,
     };
     // The venue's location: only when it differs from what's saved (absent keeps it; null removes it).
     const location = locationChange(venueLocation.input, current?.location);
     if (location !== undefined) input.location = location;
     // The refund policy is for tickets sold here: an external event's is left as stored (not sent).
+    // As is the line on the ticket: there's no Sheltüh ticket to put it on. Cleaned, and null when blank (cleared).
     if (!external) {
       input.refundPolicy = refundPolicy;
       if (refundPolicy === "days_before") input.refundDays = refundDaysNumber();
+      input.ticketNote = normaliseTicketNote(ticketNote);
     }
     // Ticketing is sent by an admin, and for an organiser's external event
     // (unchanged, so saving never turns it back into a Sheltüh-ticketed one).
@@ -1211,6 +1269,7 @@ export default function EventEditor(props: Props) {
     placeId: venueLocation.linked?.placeId,
     start,
     end,
+    lastEntry: lastEntryTyped,
     organiserName,
     organiserLogoThumbUrl: current?.organiserLogoThumbUrl,
     imageUrl: photoUrl ?? undefined,
@@ -1320,6 +1379,57 @@ export default function EventEditor(props: Props) {
     );
   }
 
+  /** Last entry's inputs' description: the hint, and the error while there is one. */
+  const lastEntryDescribedBy = {
+    "aria-invalid": errors.lastEntry ? true : undefined,
+    "aria-describedby": errors.lastEntry ? `${LAST_ENTRY_HINT_ID} ${errorId("lastEntry")}` : LAST_ENTRY_HINT_ID,
+  } as const;
+
+  /** Whether a last entry input now holds a partly typed value (validity.badInput), so Clear is offered for it. */
+  function notePartialLastEntry(part: "time" | "date", input: HTMLInputElement) {
+    const bad = input.validity.badInput;
+    setLastEntryPartial((prev) => (prev[part] === bad ? prev : { ...prev, [part]: bad }));
+  }
+
+  /**
+   * Clear: no last entry. A partly typed value isn't in state (it reads as ""), so the inputs are emptied too.
+   * With a mouse or trackpad, focus goes back to the input to type another; on touch it stays on Clear, since
+   * focusing a time input there opens its picker again (iOS).
+   */
+  function clearLastEntry() {
+    if (!lastEntryClearable) return;
+    if (lastEntryRef.current) lastEntryRef.current.value = "";
+    if (lastEntryDayRef.current) lastEntryDayRef.current.value = "";
+    setLastEntryTime("");
+    setLastEntryDay("");
+    setLastEntryPartial({ time: false, date: false });
+    clearErrors("lastEntry");
+    const finePointer = typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches;
+    if (finePointer) (lastEntryDated ? lastEntryDayRef : lastEntryRef).current?.focus();
+  }
+
+  const lastEntryTimeInput = (
+    <input
+      ref={lastEntryRef}
+      id="lastEntry"
+      type="time"
+      aria-label={lastEntryDated ? "Last entry time" : undefined}
+      value={lastEntryTime}
+      {...lastEntryDescribedBy}
+      onChange={(e) => {
+        const time = e.target.value;
+        setLastEntryTime(time);
+        // A first time for an event that asks for the date too: on the day a time alone would give, to change.
+        if (lastEntryDated && time && !lastEntryDay) setLastEntryDay(lastEntryDate(start, time) ?? "");
+        notePartialLastEntry("time", e.currentTarget);
+        clearErrors("lastEntry");
+      }}
+      onBlur={(e) => notePartialLastEntry("time", e.currentTarget)}
+      onKeyUp={(e) => notePartialLastEntry("time", e.currentTarget)}
+      className={`${fieldClass} min-w-0 ${lastEntryDated ? "" : "w-32 sm:w-40"}`.trim()}
+    />
+  );
+
   /** Shows a step the person chose (the rail, Next, Back): its title is scrolled to and focused, which announces it. */
   function goToStep(next: EditorStep) {
     if (next === step) return;
@@ -1404,6 +1514,7 @@ export default function EventEditor(props: Props) {
         : { kind: "empty" },
     start,
     end,
+    lastEntry: { ...lastEntryTyped, timePartial: lastEntryPartial.time, datePartial: lastEntryPartial.date },
     organiserMissing: false,
     isAdmin,
     platformManaged,
@@ -1414,6 +1525,7 @@ export default function EventEditor(props: Props) {
     ticketTypes,
     refundPolicy,
     refundDays: refundDaysNumber(),
+    ticketNote,
   });
   const complete = { 1: stepComplete(1, problems, venueLocation.hasPin), 2: stepComplete(2, problems, venueLocation.hasPin) };
 
@@ -1862,6 +1974,63 @@ export default function EventEditor(props: Props) {
                 </div>
                 {fieldError("end")}
               </fieldset>
+              {/* Last entry: a time; an event of 24 hours or more asks for its date too (as Starts and Ends, a
+                  group named by the label with the inputs named on their own). */}
+              <div
+                role={lastEntryDated ? "group" : undefined}
+                aria-labelledby={lastEntryDated ? LAST_ENTRY_LABEL_ID : undefined}
+                className="flex min-w-0 flex-col gap-1"
+              >
+                <label id={LAST_ENTRY_LABEL_ID} htmlFor={lastEntryDated ? LAST_ENTRY_DATE_ID : "lastEntry"} className="eyebrow text-muted">
+                  Last entry ({zoneName}, optional)
+                </label>
+                <div className="flex flex-wrap items-center gap-x-3">
+                  {lastEntryDated ? (
+                    <div className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,8rem)] gap-2 sm:w-auto sm:flex-1 sm:grid-cols-2 sm:gap-3">
+                      <input
+                        ref={lastEntryDayRef}
+                        id={LAST_ENTRY_DATE_ID}
+                        type="date"
+                        aria-label="Last entry date"
+                        min={start.date}
+                        max={end.date}
+                        value={lastEntryDay}
+                        {...lastEntryDescribedBy}
+                        onChange={(e) => {
+                          setLastEntryDay(e.target.value);
+                          notePartialLastEntry("date", e.currentTarget);
+                          clearErrors("lastEntry");
+                        }}
+                        onBlur={(e) => notePartialLastEntry("date", e.currentTarget)}
+                        onKeyUp={(e) => notePartialLastEntry("date", e.currentTarget)}
+                        className={`${fieldClass} min-w-0`}
+                      />
+                      {lastEntryTimeInput}
+                    </div>
+                  ) : (
+                    lastEntryTimeInput
+                  )}
+                  {/* A time input can't be emptied on iOS: Clear does it. Always there (aria-disabled with nothing to
+                      clear), so the row doesn't shift and focus has somewhere to stay (clearLastEntry). The text
+                      lines up 12px after the input; its target is 44px wide. */}
+                  <button
+                    ref={lastEntryClearRef}
+                    type="button"
+                    aria-label="Clear last entry"
+                    aria-disabled={lastEntryClearable ? undefined : true}
+                    onClick={clearLastEntry}
+                    className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-sm text-foreground underline underline-offset-2 aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:no-underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <p id={LAST_ENTRY_HINT_ID} className="text-xs leading-4 text-muted">
+                  {ticketingMode === "external"
+                    ? "The latest time people can get in. Shown on the event page."
+                    : "The latest time people can get in. Shown on tickets and the event page."}
+                </p>
+                {fieldError("lastEntry")}
+              </div>
             </div>
             {/* Always there (never display:none), so it's announced when its text changes; out of the
                 layout while empty (sr-only), so the card's gap doesn't count it. */}
@@ -2006,6 +2175,53 @@ export default function EventEditor(props: Props) {
                   onRemove={() => removeTicket(index)}
                 />
               ))}
+            </EditorCard>
+          )}
+
+          {ticketingMode === "sheltuh" && (
+            <EditorCard title="On the ticket">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="ticketNote" className="eyebrow text-muted">
+                  {TICKET_NOTE_LABEL} (optional)
+                </label>
+                <input
+                  id="ticketNote"
+                  type="text"
+                  value={ticketNote}
+                  // No native maxLength: it counts UTF-16 units, so an emoji would take two of the limit's code
+                  // points. The limit is checked on save (validateTicketNote, by code point after NFC, as the API).
+                  autoComplete="off"
+                  aria-invalid={errors.ticketNote ? true : undefined}
+                  aria-describedby={errors.ticketNote ? `${TICKET_NOTE_HINT_ID} ${errorId("ticketNote")}` : TICKET_NOTE_HINT_ID}
+                  onChange={(e) => {
+                    setTicketNote(e.target.value);
+                    clearErrors("ticketNote");
+                  }}
+                  className={fieldClass}
+                />
+                <div className="flex items-start justify-between gap-3">
+                  <p id={TICKET_NOTE_HINT_ID} className="text-xs leading-4 text-muted">
+                    Only people with tickets see it. For example: Phones stay in the pouch.
+                  </p>
+                  {/* The count as the limit counts it (cleaned, by code point). Read only near the limit. */}
+                  <p data-ticket-note-count="" className={`shrink-0 text-xs leading-4 tabular-nums ${ticketNoteLeft < 0 ? "text-danger" : "text-muted"}`}>
+                    <span aria-hidden="true">
+                      {ticketNoteUsed}/{TICKET_NOTE_MAX_LENGTH}
+                    </span>
+                    <span className="sr-only">
+                      {ticketNoteUsed} of {TICKET_NOTE_MAX_LENGTH} characters
+                    </span>
+                  </p>
+                </div>
+                <p aria-live="polite" className="sr-only">
+                  {ticketNoteLeft < 0
+                    ? `${-ticketNoteLeft} ${-ticketNoteLeft === 1 ? "character" : "characters"} too many`
+                    : ticketNoteLeft <= TICKET_NOTE_NEAR_LIMIT
+                      ? `${ticketNoteLeft} ${ticketNoteLeft === 1 ? "character" : "characters"} left`
+                      : ""}
+                </p>
+                {fieldError("ticketNote")}
+              </div>
             </EditorCard>
           )}
 
@@ -2157,9 +2373,9 @@ export default function EventEditor(props: Props) {
 
 /** Orders the keys of an error record as the form is laid out: step 1's fields, then tickets, then the note; the rest last. */
 function orderedErrorKeys(keys: string[], ticketCount: number): string[] {
-  const order = ["organiserId", "title", "description", "beforeYouGo", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "image", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
+  const order = ["organiserId", "title", "description", "beforeYouGo", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
   for (let i = 0; i < ticketCount; i++) order.push(`ticket-${i}-name`, `ticket-${i}-price`, `ticket-${i}-admits`, `ticket-${i}-qty`, `ticket-${i}-lock`);
-  order.push("refundPolicy", "refundDays", "reason");
+  order.push("ticketNote", "refundPolicy", "refundDays", "reason");
   const known = order.filter((key) => keys.includes(key));
   return [...known, ...keys.filter((key) => !order.includes(key))];
 }

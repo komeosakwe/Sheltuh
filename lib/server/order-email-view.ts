@@ -67,9 +67,9 @@ let warnedMissing = false;
  * Whether `err` is the change log or its functions not existing yet (this
  * code deployed before 20261130000000_order_email_changes.sql), asked of the
  * catalogue; warned about once. The page then shows what it did before:
- * the masked address, and no change.
+ * the masked address, and no change (and no buyer's name: withBuyerName).
  */
-async function changeLogMissing(db: Db, err: unknown): Promise<boolean> {
+export async function changeLogMissing(db: Db, err: unknown): Promise<boolean> {
   const code = pgErrorCode(err);
   if (code !== PG_UNDEFINED_TABLE && code !== PG_UNDEFINED_FUNCTION) return false;
   try {

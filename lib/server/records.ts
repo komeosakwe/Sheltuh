@@ -350,6 +350,7 @@ const EVENT_COLUMNS = `
          e.status::text as status, e.rejection_reason, e.created_at, e.updated_at,
          e.ticketing_mode, e.external_ticket_url, e.external_free, e.external_price_from_cents, e.refund_policy, e.refund_days,
          e.location_source, e.venue_place_id, e.venue_lat, e.venue_lng, e.before_you_go,
+         e.ticket_note, e.last_entry_at,
          o.display_name as organiser_name,
          -- Only while the organiser is approved: the logo route is a 404 otherwise.
          case when o.status = 'approved' then ${organiserLogoVersionOf("e.organiser_id")} end as organiser_logo_version,
@@ -465,6 +466,8 @@ const LOG_CHANGE_FIELDS = [
   "refundDays",
   "location",
   "beforeYouGo",
+  "ticketNote",
+  "lastEntryAt",
 ] as const satisfies readonly (keyof NonNullable<ModerationLogEntry["changes"]>)[];
 
 /** One change as stored: json_strip_nulls has dropped a side that was null. */
@@ -682,6 +685,22 @@ function beforeYouGoOf(row: Row, column = "before_you_go"): { beforeYouGo?: Befo
   };
 }
 
+/**
+ * The `ticketNote` field from `ticket_note` (an event's own or, with
+ * `column`, an order's or a transfer's event's: `event_ticket_note`). Absent
+ * when there is none (and in a row from before the column), so those payloads
+ * are unchanged. For ticket holders only: toPublicEvent never copies it.
+ */
+export function ticketNoteOf(row: Row, column = "ticket_note"): { ticketNote?: string } {
+  const note = row[column];
+  return typeof note === "string" && note !== "" ? { ticketNote: note } : {};
+}
+
+/** The `lastEntryAt` field from `last_entry_at`, an ISO instant; absent when there is none. */
+function lastEntryOf(row: Row): { lastEntryAt?: string } {
+  return row.last_entry_at ? { lastEntryAt: iso(row.last_entry_at) } : {};
+}
+
 function mapEvent(row: Row, audience: LogAudience): EventRecord {
   const log = row.moderation_log as StoredLogEntry[];
   const ticketingMode = (row.ticketing_mode ?? "sheltuh") as TicketingMode;
@@ -719,6 +738,8 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
     ...refundTermsOf(row),
     ...locationOf(row),
     ...beforeYouGoOf(row),
+    ...ticketNoteOf(row),
+    ...lastEntryOf(row),
     ...(row.seating ? { seating: row.seating as EventSeating } : {}),
     status: row.status as EventRecord["status"],
     rejectionReason: opt(row.rejection_reason),
@@ -837,6 +858,9 @@ export function toPublicEvent(event: EventRecord, remaining?: Record<string, num
     // Only with a note: it's for the people going, public like the description (and, like every field here, only
     // ever on a published event's public shape).
     ...(event.beforeYouGo ? { beforeYouGo: event.beforeYouGo } : {}),
+    // Only with a last entry: public like the start and end. (Never the event's ticketNote: that's for ticket
+    // holders only, on CustomerOrder, TicketOffer and ReceivedTicket.)
+    ...(event.lastEntryAt ? { lastEntryAt: event.lastEntryAt } : {}),
     // Seated events only: a general admission event's payload is unchanged.
     ...(event.seating ? { seating: { version: event.seating.version } } : {}),
   };
@@ -962,6 +986,7 @@ export const CUSTOMER_ORDER_SELECT = `
          e.venue_name as event_venue_name, e.suburb as event_suburb,
          e.state as event_state, e.time_zone as event_time_zone,
          e.refund_policy, e.refund_days, e.before_you_go as event_before_you_go,
+         e.ticket_note as event_ticket_note, e.last_entry_at as event_last_entry_at,
          coalesce((
            select json_agg(json_strip_nulls(json_build_object(
                     -- Never a code for a ticket that was sent on.
@@ -1104,6 +1129,8 @@ export function toCustomerOrder(row: Row): CustomerOrder {
     suburb: details ? opt(row.event_suburb) : undefined,
     ...(details ? refundTermsOf(row) : {}),
     ...(details ? beforeYouGoOf(row, "event_before_you_go") : {}),
+    ...(details ? ticketNoteOf(row, "event_ticket_note") : {}),
+    ...(details && row.event_last_entry_at ? { eventLastEntryAt: iso(row.event_last_entry_at) } : {}),
     maskedEmail: email ? maskEmail(email) : undefined,
     subtotalCents: row.subtotal_cents as number,
     buyerFeeCents: row.buyer_fee_cents as number,

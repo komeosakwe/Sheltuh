@@ -32,6 +32,16 @@ describe("adaptPublicEvent: the event's state and time zone", () => {
   });
 });
 
+describe("adaptPublicEvent: last entry", () => {
+  it("carries it when sent", () => {
+    expect(adaptPublicEvent({ ...base, lastEntryAt: "2027-03-06T11:30:00.000Z" }).lastEntryAt).toBe("2027-03-06T11:30:00.000Z");
+  });
+
+  it("leaves it out when there is none", () => {
+    expect(adaptPublicEvent(base)).not.toHaveProperty("lastEntryAt");
+  });
+});
+
 describe("adaptPublicEvent: external ticketing fields", () => {
   it("carries an external event's link, free flag and provider name", () => {
     const adapted = adaptPublicEvent({

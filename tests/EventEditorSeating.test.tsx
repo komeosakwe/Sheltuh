@@ -175,10 +175,12 @@ describe("EventEditor seating — organiser, new event", () => {
         "category",
         "description",
         "end",
+        "lastEntry",
         "refundPolicy",
         "start",
         "state",
         "suburb",
+        "ticketNote",
         "ticketTypes",
         "timeZone",
         "title",
@@ -187,6 +189,9 @@ describe("EventEditor seating — organiser, new event", () => {
       ].sort(),
     );
     expect(input).toMatchObject({ suburb: "Collingwood", state: "VIC", timeZone: "Australia/Melbourne" });
+    // Left blank: no last entry and no line on the ticket (null, as the API takes them).
+    expect(input.lastEntry).toBeNull();
+    expect(input.ticketNote).toBeNull();
     expect(input.refundPolicy).toBe("no_change_of_mind");
     // Left blank: no note (null, as the API takes a blank one).
     expect(input.beforeYouGo).toBeNull();

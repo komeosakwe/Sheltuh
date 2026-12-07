@@ -10,6 +10,7 @@ import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
 import { rememberPendingCheckout } from "@/lib/seating/pending-checkout";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
+import { ticketLine } from "./test-utils/ticketLines";
 
 // The real next/link, marked, so a test can tell its links from plain ones (a full page load).
 vi.mock("next/link", async (importOriginal) => {
@@ -191,8 +192,8 @@ describe("CheckoutConfirmation", () => {
     expect(screen.getByRole("img", { name: "QR code for ticket A2B3-C4D5" })).toBeInTheDocument();
     expect(screen.getByText("7KQM-2HXD")).toBeInTheDocument();
     expect(screen.getByText("A2B3-C4D5")).toBeInTheDocument();
-    expect(screen.getByText("General admission · 1 of 2")).toBeInTheDocument();
-    expect(screen.getByText("General admission · 2 of 2")).toBeInTheDocument();
+    expect(screen.getByText(ticketLine("General admission · 1 of 2"))).toBeInTheDocument();
+    expect(screen.getByText(ticketLine("General admission · 2 of 2"))).toBeInTheDocument();
     expect(screen.getAllByText("Backup code")).toHaveLength(2);
   });
 

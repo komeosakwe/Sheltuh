@@ -112,6 +112,88 @@ for (const vp of VIEWPORTS) {
   });
 }
 
+// The paying browser's own order: the buyer's name (sent only with control of the order), the event's line on the
+// ticket and its last entry (10:30 pm AEDT).
+const NAMED_ORDER = {
+  ...ORDER,
+  eventListed: true,
+  buyerName: "Alex Chen",
+  ticketNote: "Be here. Be now. Phones stay in the pouch.",
+  eventLastEntryAt: "2027-03-06T11:30:00.000Z",
+};
+
+for (const vp of VIEWPORTS.filter((v) => v.width === 390 || v.width === 1440)) {
+  test(`at ${vp.name}, the ticket says the holder's name, the event's line and last entry`, async ({ page }) => {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await stubApi(page, NAMED_ORDER);
+    await page.goto("/checkout/success?session_id=ord_e2e");
+
+    await expect(page.getByRole("heading", { level: 1, name: "Neon Static" })).toBeVisible();
+    const ticket = page.getByRole("listitem").filter({ hasText: ORDER.tickets[0].ticketCode }).getByRole("article");
+    await expect(ticket.getByText("Alex Chen · General admission · 1 of 2", { exact: true })).toBeVisible();
+    const note = ticket.getByText(NAMED_ORDER.ticketNote, { exact: true });
+    await expect(note).toBeVisible();
+    // Under the title, inside the ticket's width.
+    const titleBox = await ticket.getByText("Neon Static", { exact: true }).boundingBox();
+    const noteBox = await note.boundingBox();
+    const ticketBox = await ticket.boundingBox();
+    if (!titleBox || !noteBox || !ticketBox) throw new Error("the title, the line and the ticket should be laid out");
+    expect(noteBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 1);
+    expect(noteBox.x + noteBox.width).toBeLessThanOrEqual(ticketBox.x + ticketBox.width);
+    await expect(ticket.getByText("Sat 6 Mar · 8–11:30 pm · Last entry 10:30 pm", { exact: true })).toBeVisible();
+
+    if (vp.width < 768) {
+      // The full-screen ticket says them too.
+      await page.getByRole("button", { name: "Show ticket 1 of 2" }).click();
+      const dialog = page.getByRole("dialog", { name: "Your ticket" });
+      const shown = dialog.getByRole("article").filter({ hasText: ORDER.tickets[0].ticketCode });
+      await expect(shown.getByText("Alex Chen · General admission · 1 of 2", { exact: true })).toBeVisible();
+      await expect(shown.getByText(NAMED_ORDER.ticketNote, { exact: true })).toBeVisible();
+      await expect(shown.getByText("Sat 6 Mar · 8–11:30 pm · Last entry 10:30 pm", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+}
+
+// The ticket's date and holder lines wrap only between their parts (FullTicket's Segments): at phone widths the date
+// line with its last entry takes two lines, and no part is split ("pm" alone on a line) or starts a line with a dot.
+for (const width of [320, 360, 390]) {
+  test(`at ${width}px, the ticket's date and holder lines break only between their parts`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await stubApi(page, { ...NAMED_ORDER, buyerName: "Alexandra Konstantinopoulou" });
+    await page.goto("/checkout/success?session_id=ord_e2e");
+    const ticket = page.getByRole("listitem").filter({ hasText: ORDER.tickets[0].ticketCode }).getByRole("article");
+    const when = ticket.locator("[data-ticket-when]");
+    await expect(when).toHaveText("Sat 6 Mar · 8–11:30 pm · Last entry 10:30 pm");
+    const who = ticket.locator("[data-ticket-who]");
+    await expect(who).toHaveText("Alexandra Konstantinopoulou · General admission · 1 of 2");
+    for (const line of [when, who]) {
+      const layout = await line.evaluate((p) => {
+        const lineHeight = parseFloat(getComputedStyle(p).lineHeight);
+        const parts = Array.from(p.querySelectorAll("[data-ticket-part]")).map((part) => {
+          const box = part.getBoundingClientRect();
+          const dot = part.querySelector("[aria-hidden]")?.getBoundingClientRect();
+          return { text: part.textContent, height: box.height, top: box.top, dotTop: dot?.top ?? box.top };
+        });
+        return { lineHeight, height: p.getBoundingClientRect().height, parts };
+      });
+      // More than one line here, so the breaks are being tested.
+      expect(layout.height).toBeGreaterThan(layout.lineHeight * 1.5);
+      for (const part of layout.parts) {
+        // Each part on one line, its dot on that line too.
+        expect(part.height, part.text ?? "").toBeLessThanOrEqual(layout.lineHeight + 1);
+        expect(Math.abs(part.dotTop - part.top), part.text ?? "").toBeLessThanOrEqual(1);
+      }
+    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+}
+
 test("on a phone, Show ticket opens the ticket full screen for scanning; Next moves on; Escape returns to the button", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await stubApi(page, ORDER);
