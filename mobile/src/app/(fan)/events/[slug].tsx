@@ -7,7 +7,8 @@ import { recordOutbound } from "~/api/events";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
 import { viewBeacons } from "~/fan/beacons";
-import { BUY_BAR_HEIGHT, BuyBar } from "~/fan/BuyBar";
+import { useBackTo } from "~/fan/back-to";
+import { BuyBar } from "~/fan/BuyBar";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
 import { EventDetails } from "~/fan/EventDetails";
 import { FanHeader } from "~/fan/FanHeader";
@@ -45,6 +46,7 @@ export default function EventScreen() {
   const shareFailed = shareFailedFor === slug;
   const event = state.status === "ready" ? state.event : null;
   const going = useGoing(api, event);
+  const backTo = useBackTo();
 
   // Back from checkout on Android (Custom Tabs put the app in the background): read the event again, quietly.
   useEffect(() => {
@@ -99,7 +101,8 @@ export default function EventScreen() {
             style={styles.fill}
             contentContainerStyle={[
               styles.content,
-              { paddingBottom: target ? BUY_BAR_HEIGHT + insets.bottom + space(3) : insets.bottom + space(6) },
+              // The buy bar sits below the scroll view (not over it) and keeps the bottom inset itself.
+              { paddingBottom: target ? space(3) : insets.bottom + space(6) },
             ]}
             onScroll={(scroll) => setScrolled(scroll.nativeEvent.contentOffset.y > 8)}
             scrollEventThrottle={50}
@@ -108,14 +111,17 @@ export default function EventScreen() {
             }
           >
             <View style={styles.column}>
-              {state.refreshError ? <RefreshNotice /> : null}
+              {state.refreshError ? <RefreshNotice onRetry={() => reload()} /> : null}
               {shareFailed ? <RefreshNotice alert text={SHARE_FAILED_MESSAGE} /> : null}
               <EventDetails
                 event={event}
                 assetUrl={(path) => api?.assetUrl(path)}
                 now={now}
                 going={going}
-                onHost={(organiserId) => router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } })}
+                // Opened from this host's page: back to it, rather than another copy on top.
+                onHost={(organiserId) => {
+                  if (!backTo("organisers/[organiserId]", { organiserId })) router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } });
+                }}
               />
             </View>
           </ScrollView>

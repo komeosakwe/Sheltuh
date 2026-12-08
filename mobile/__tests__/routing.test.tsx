@@ -80,7 +80,7 @@ function api() {
     if (path.endsWith("/going")) return { count: 0, closed: false, countHidden: true };
     if (path.endsWith("/view")) return undefined;
     if (path === `/organisers/${HOST_ID}/profile`) {
-      return { organiserId: HOST_ID, displayName: "Here & Now Collective", description: "", categories: [], socialLinks: {}, memberSince: "2026-03", upcomingEvents: [], recentEvents: [] };
+      return { organiserId: HOST_ID, displayName: "Here & Now Collective", description: "", categories: [], socialLinks: {}, memberSince: "2026-03", upcomingEvents: [publicEvent(1, { title: "Here & Now" })], recentEvents: [] };
     }
     throw new Error(`unexpected ${path}`);
   });
@@ -200,5 +200,32 @@ describe("the app's routes", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
     expect(app.getPathname()).toBe("/events/event-1");
+  });
+
+  it("goes back, not deeper, from the host's page to the event it was opened from", async () => {
+    const app = await openApp({ status: "signed-out" });
+    await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    const rows = await screen.findAllByRole("link", { name: /^Here & Now, / });
+    await fireEvent.press(rows[rows.length - 1]!);
+    expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/events/event-1");
+    // One Back reaches Scene: the host's page was left, not stacked under a second copy of the event.
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/");
+  });
+
+  it("goes back, not deeper, from an event to the host's page it was opened from", async () => {
+    const app = await openApp({ status: "signed-out" }, `/organisers/${HOST_ID}`);
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    expect(app.getPathname()).toBe(`/organisers/${HOST_ID}`);
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/");
   });
 });

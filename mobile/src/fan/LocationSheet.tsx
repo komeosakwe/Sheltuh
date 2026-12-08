@@ -90,12 +90,18 @@ interface SheetProps {
 /**
  * The location sheet (docs/design/app-fan-b1.md §6.4, F2): Copy address, Apple Maps (iOS), Google Maps (a linked
  * place only) and Get directions, each omitted when its link is null; Close at the foot. The maps links open the
- * Maps app where it handles them, the browser otherwise.
+ * Maps app where it handles them, the browser otherwise, and close the sheet once it has opened; a failure stays
+ * in the sheet, shown and said.
  */
 export function LocationSheet({ location, visible, onClose, returnFocusTo }: SheetProps) {
   const { appleMaps, googleMaps, directions } = location;
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Shown, and said each time (iOS has no live regions, least of all in a modal; a repeat leaves the text as it was).
+  const fail = (message: string) => {
+    setError(message);
+    AccessibilityInfo.announceForAccessibility(message);
+  };
 
   useEffect(() => {
     if (!copied) return;
@@ -119,18 +125,21 @@ export function LocationSheet({ location, visible, onClose, returnFocusTo }: She
     Clipboard.setStringAsync(location.copyText).then(
       (done) => {
         if (!done) {
-          setError(COPY_FAILED_MESSAGE);
+          fail(COPY_FAILED_MESSAGE);
           return;
         }
         setCopied(true);
         AccessibilityInfo.announceForAccessibility("Address copied");
       },
-      () => setError(COPY_FAILED_MESSAGE),
+      () => fail(COPY_FAILED_MESSAGE),
     );
   };
   const openMap = (url: string) => {
     setError(null);
-    Linking.openURL(url).catch(() => setError(OPEN_MAP_FAILED_MESSAGE));
+    Linking.openURL(url).then(
+      () => onClose(),
+      () => fail(OPEN_MAP_FAILED_MESSAGE),
+    );
   };
 
   return (

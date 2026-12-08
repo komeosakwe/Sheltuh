@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
@@ -7,14 +7,12 @@ import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import type { TicketTarget } from "./checkout-link";
 
-/** The buy bar's height above the bottom inset, for the content's bottom padding. */
-export const BUY_BAR_HEIGHT = space(1.5) + 48 + space(1.5);
-
 export const OPEN_FAILED_MESSAGE = "Couldn’t open checkout. Try again.";
 
 /**
  * The event page's buy bar (docs/design/app-fan-b1.md §6.3): fixed at the bottom, one centred Signal Orange
- * button, the fan side's only one. Busy while the browser opens; a failure to open is said above it.
+ * button, the fan side's only one. Busy while the browser opens; a failure to open is shown above it and said, each
+ * time it happens (iOS has no live regions, and a repeat failure leaves the text unchanged).
  */
 export function BuyBar({ target, onOpen }: { target: TicketTarget; onOpen: (target: TicketTarget) => Promise<void> }) {
   const palette = usePalette();
@@ -30,6 +28,7 @@ export function BuyBar({ target, onOpen }: { target: TicketTarget; onOpen: (targ
       () => {
         setBusy(false);
         setFailed(true);
+        AccessibilityInfo.announceForAccessibility(OPEN_FAILED_MESSAGE);
       },
     );
   };

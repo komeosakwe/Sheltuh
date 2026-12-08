@@ -131,14 +131,40 @@ describe("the location sheet", () => {
     expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalledWith("Address copied");
   });
 
-  it("says so when maps won't open", async () => {
-    openURL.mockRejectedValueOnce(new Error("no handler"));
+  it("says so at once, every time, when maps won't open, and stays open", async () => {
+    openURL.mockRejectedValueOnce(new Error("no handler")).mockRejectedValueOnce(new Error("no handler"));
     const location = venueLocation(PLACED, "ios");
     if (!location) throw new Error("expected a location");
-    await openSheet(location);
+    const onClose = await openSheet(location);
+    const announce = jest.mocked(AccessibilityInfo.announceForAccessibility);
     await fireEvent.press(screen.getByRole("button", { name: "Get directions" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText(OPEN_MAP_FAILED_MESSAGE)).toBeTruthy();
+    // Inside the modal, iOS has no live region to say it.
+    expect(announce).toHaveBeenCalledWith(OPEN_MAP_FAILED_MESSAGE);
+    await fireEvent.press(screen.getByRole("button", { name: "Get directions" }));
+    await act(async () => undefined);
+    expect(announce.mock.calls.filter(([message]) => message === OPEN_MAP_FAILED_MESSAGE)).toHaveLength(2);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("says at once when the address can't be copied", async () => {
+    setString.mockRejectedValueOnce(new Error("no clipboard"));
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await openSheet(location);
+    await fireEvent.press(screen.getByRole("button", { name: "Copy address" }));
+    expect(await screen.findByText(COPY_FAILED_MESSAGE)).toBeTruthy();
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(COPY_FAILED_MESSAGE);
+  });
+
+  it("closes once a maps app has opened", async () => {
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    const onClose = await openSheet(location);
+    await fireEvent.press(screen.getByRole("button", { name: "Open in Apple Maps" }));
+    await act(async () => undefined);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("is modal, and closes on the scrim, the Close button and Android's back button", async () => {

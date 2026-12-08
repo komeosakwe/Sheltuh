@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
-import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus } from "react-native";
+import { isValidElement } from "react";
+import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus, type RefreshControlProps } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
@@ -9,6 +10,7 @@ import { viewBeacons } from "~/fan/beacons";
 import { OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { eventCache } from "~/fan/event-cache";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
+import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
 import { FEE_INCLUDED_NOTE } from "~/fan/TicketList";
 import { trackingRefs } from "~/fan/tracking-refs";
 import { adaptPublicEvent, formatAud, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
@@ -23,6 +25,7 @@ let mockParams: Record<string, string> = {};
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: mockReplace, canGoBack: () => true }),
   useLocalSearchParams: () => mockParams,
+  useNavigation: () => ({ getState: () => undefined }),
 }));
 jest.mock("expo-web-browser", () => ({
   openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })),
@@ -185,6 +188,18 @@ describe("the event page", () => {
       expect(openBrowser).toHaveBeenCalledWith("https://example.com/more");
       expect(screen.queryByRole("link", { name: /^http:/ })).toBeNull();
       expect(screen.getByText(/Old: http:\/\/example\.com\/old$/)).toBeTruthy();
+    });
+
+    it("says so at once when a link won't open, every time", async () => {
+      openBrowser.mockRejectedValueOnce(new Error("no browser")).mockRejectedValueOnce(new Error("no browser"));
+      await openEvent(publicEvent(1, { description: "More at https://example.com/more." }));
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+      await fireEvent.press(await screen.findByRole("link", { name: "https://example.com/more" }));
+      expect(await screen.findByText(LINK_FAILED_MESSAGE)).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith(LINK_FAILED_MESSAGE);
+      await fireEvent.press(screen.getByRole("link", { name: "https://example.com/more" }));
+      await act(async () => undefined);
+      expect(announce.mock.calls.filter(([message]) => message === LINK_FAILED_MESSAGE)).toHaveLength(2);
     });
 
     it("isn't there without a description", async () => {
@@ -464,11 +479,17 @@ describe("the event page", () => {
       expect(screen.queryByRole("button", { name: /tickets/i })).toBeNull();
     });
 
-    it("says so when checkout can't open", async () => {
-      openBrowser.mockRejectedValueOnce(new Error("no browser"));
+    it("says so at once when checkout can't open, every time", async () => {
+      openBrowser.mockRejectedValueOnce(new Error("no browser")).mockRejectedValueOnce(new Error("no browser"));
       await openEvent(publicEvent(1));
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
       await fireEvent.press(await buyButton());
       expect(await screen.findByText(OPEN_FAILED_MESSAGE)).toBeTruthy();
+      // iOS has no live regions: the alert role alone isn't said.
+      expect(announce).toHaveBeenCalledWith(OPEN_FAILED_MESSAGE);
+      await fireEvent.press(await buyButton());
+      await act(async () => undefined);
+      expect(announce.mock.calls.filter(([message]) => message === OPEN_FAILED_MESSAGE)).toHaveLength(2);
     });
   });
 
@@ -497,6 +518,31 @@ describe("the event page", () => {
     await act(async () => undefined);
     expect(paths().filter((path) => path.startsWith("/events/slug/"))).toHaveLength(1);
     expect(screen.queryByLabelText("Couldn’t refresh. Pull down to try again.")).toBeNull();
+    expect(screen.getByRole("header", { name: "Here & Now" })).toBeTruthy();
+  });
+
+  it("keeps the event with a notice when a pull to refresh fails, and its Try again reads it", async () => {
+    let fail = false;
+    await openEvent(() => {
+      if (fail) throw new ApiError(0, OFFLINE_MESSAGE);
+      return publicEvent(1, { slug: "here-and-now", title: "Here & Now" });
+    });
+    expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+    await act(async () => undefined);
+    fail = true;
+    const [scroll] = screen.container.queryAll((node) => isValidElement(node.props.refreshControl));
+    const pull: unknown = scroll?.props.refreshControl;
+    if (!isValidElement<RefreshControlProps>(pull) || !pull.props.onRefresh) throw new Error("expected pull to refresh");
+    const onRefresh = pull.props.onRefresh;
+    await act(async () => onRefresh());
+    // A button as well as the pull (WCAG 2.5.1: no path gesture is the only way).
+    expect(await screen.findByLabelText("Couldn’t refresh.")).toBeTruthy();
+    const reads = paths().filter((path) => path.startsWith("/events/slug/")).length;
+    fail = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await act(async () => undefined);
+    expect(paths().filter((path) => path.startsWith("/events/slug/")).length).toBe(reads + 1);
+    expect(screen.queryByLabelText("Couldn’t refresh.")).toBeNull();
     expect(screen.getByRole("header", { name: "Here & Now" })).toBeTruthy();
   });
 

@@ -16,6 +16,7 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: mockNavigate, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => mockParams,
   useScrollToTop: jest.fn(),
+  useNavigation: () => ({ getState: () => undefined }),
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 

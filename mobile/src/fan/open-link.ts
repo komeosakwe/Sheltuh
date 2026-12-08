@@ -1,5 +1,6 @@
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useState } from "react";
+import { AccessibilityInfo } from "react-native";
 
 /** Said when a link couldn't open (no browser, or it isn't https). */
 export const LINK_FAILED_MESSAGE = "Couldn’t open that link. Try again.";
@@ -18,12 +19,18 @@ export async function openInAppBrowser(url: string): Promise<void> {
   await WebBrowser.openBrowserAsync(url);
 }
 
-/** `open(url)`, and the words to show while the last one failed (cleared by the next try). */
+/**
+ * `open(url)`, and the words to show while the last one failed (cleared by the next try). A failure is also said,
+ * each time (iOS has no live regions, and a repeat failure leaves the shown words unchanged).
+ */
 export function useOpenLink(): { open: (url: string) => void; error: string | null } {
   const [error, setError] = useState<string | null>(null);
   const open = useCallback((url: string) => {
     setError(null);
-    openInAppBrowser(url).catch(() => setError(LINK_FAILED_MESSAGE));
+    openInAppBrowser(url).catch(() => {
+      setError(LINK_FAILED_MESSAGE);
+      AccessibilityInfo.announceForAccessibility(LINK_FAILED_MESSAGE);
+    });
   }, []);
   return { open, error };
 }

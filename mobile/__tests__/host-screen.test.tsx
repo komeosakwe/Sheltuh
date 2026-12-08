@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
-import { AccessibilityInfo, Share, type RefreshControlProps } from "react-native";
+import { AccessibilityInfo, Share, StyleSheet, type RefreshControlProps } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
@@ -21,6 +21,7 @@ let mockParams: Record<string, string> = {};
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: mockReplace, canGoBack: () => true }),
   useLocalSearchParams: () => mockParams,
+  useNavigation: () => ({ getState: () => undefined }),
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 
@@ -139,11 +140,23 @@ describe("the host page", () => {
     expect(screen.getByRole("link", { name: "Spotify" })).toBeTruthy();
   });
 
-  it("says so when a link won't open", async () => {
-    openBrowser.mockRejectedValueOnce(new Error("no browser"));
+  it("says so at once when a link won't open, every time", async () => {
+    openBrowser.mockRejectedValueOnce(new Error("no browser")).mockRejectedValueOnce(new Error("no browser"));
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     await openHost(profile({ websiteUrl: "https://herenow.example" }));
     await fireEvent.press(await screen.findByRole("link", { name: "Website: herenow.example" }));
     expect(await screen.findByText(LINK_FAILED_MESSAGE)).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith(LINK_FAILED_MESSAGE);
+    await fireEvent.press(screen.getByRole("link", { name: "Website: herenow.example" }));
+    await act(async () => undefined);
+    expect(announce.mock.calls.filter(([message]) => message === LINK_FAILED_MESSAGE)).toHaveLength(2);
+    announce.mockRestore();
+  });
+
+  it("keeps the pressed fill of a link row off its words", async () => {
+    await openHost(profile({ websiteUrl: "https://herenow.example" }));
+    const row = await screen.findByRole("link", { name: "Website: herenow.example" });
+    expect(StyleSheet.flatten(row.props.style).paddingHorizontal).toBeGreaterThan(0);
   });
 
   it("shares the host's page by organiserPageLink", async () => {
@@ -179,15 +192,22 @@ describe("the host page", () => {
     if (!isValidElement<RefreshControlProps>(pull) || !pull.props.onRefresh) throw new Error("expected pull to refresh");
     const onRefresh = pull.props.onRefresh;
     await act(async () => onRefresh());
-    expect(await screen.findByLabelText("Couldn’t refresh. Pull down to try again.")).toBeTruthy();
+    // A button as well as the pull (WCAG 2.5.1: no path gesture is the only way).
+    expect(await screen.findByLabelText("Couldn’t refresh.")).toBeTruthy();
     expect(screen.getByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
     expect(screen.queryByRole("header", { name: "Couldn’t load this host" })).toBeNull();
+    const reads = mockApi.calls.length;
+    fail = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await act(async () => undefined);
+    expect(mockApi.calls.length).toBe(reads + 1);
+    expect(screen.queryByLabelText("Couldn’t refresh.")).toBeNull();
   });
 
   it("stacks Upcoming and Past, each row opening its event (from the cache)", async () => {
     await openHost(profile());
-    expect(await screen.findByRole("header", { name: "Upcoming, 2" })).toBeTruthy();
-    expect(screen.getByRole("header", { name: "Past" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Upcoming, 2 events" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Past, 1 event" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /^Here & Now, Sat 14 Nov/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: /^Spring, .*, Ended$/ })).toBeTruthy();
     await fireEvent.press(screen.getByRole("link", { name: /^Here & Now, / }));

@@ -4,6 +4,7 @@ import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
+import { useBackTo } from "~/fan/back-to";
 import { FanHeader } from "~/fan/FanHeader";
 import { RefreshNotice } from "~/fan/FeedParts";
 import { HostProfileView } from "~/fan/HostProfile";
@@ -30,6 +31,7 @@ export default function HostScreen() {
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [scrolled, setScrolled] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
+  const backTo = useBackTo();
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const profile = state.status === "ready" ? state.profile : null;
@@ -60,13 +62,16 @@ export default function HostScreen() {
         <View style={styles.column}>
           {state.status === "ready" ? (
             <>
-              {state.refreshError ? <RefreshNotice /> : null}
+              {state.refreshError ? <RefreshNotice onRetry={reload} /> : null}
               {shareFailed ? <RefreshNotice alert text={SHARE_FAILED_MESSAGE} /> : null}
               <HostProfileView
                 profile={state.profile}
                 assetUrl={(path) => api?.assetUrl(path)}
                 now={now}
-                onEvent={(event) => router.push({ pathname: "/events/[slug]", params: { slug: event.slug } })}
+                // Opened from this event's page: back to it, rather than another copy on top.
+                onEvent={(event) => {
+                  if (!backTo("events/[slug]", { slug: event.slug })) router.push({ pathname: "/events/[slug]", params: { slug: event.slug } });
+                }}
               />
             </>
           ) : (

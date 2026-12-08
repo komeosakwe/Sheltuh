@@ -36,6 +36,11 @@ export function memberSinceLabel(yearMonth: string): string {
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("en-AU")} ${n === 1 ? one : many}`;
 
+/** A section's heading as said: "Upcoming, 3 events", "Past, 1 event"; just the name when it's empty. */
+export function sectionLabel(name: string, n: number): string {
+  return n > 0 ? `${name}, ${count(n, "event", "events")}` : name;
+}
+
 /** The one line of facts: "{n} events · {n} followers · Member since Mar 2026", followers only when sent. */
 export function hostFacts(profile: Pick<HostProfile, "eventCount" | "followerCount" | "memberSince">): string {
   const facts: string[] = [];
@@ -198,7 +203,7 @@ export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
         </View>
       ) : null}
       <View style={styles.section}>
-        <View style={styles.sectionHead} accessible accessibilityRole="header" accessibilityLabel={upcoming.length > 0 ? `Upcoming, ${upcoming.length}` : "Upcoming"}>
+        <View style={styles.sectionHead} accessible accessibilityRole="header" accessibilityLabel={sectionLabel("Upcoming", upcoming.length)}>
           <AppText variant="heading">Upcoming</AppText>
           {upcoming.length > 0 ? (
             <AppText variant="metaM" tone="muted">
@@ -218,7 +223,7 @@ export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
       </View>
       {past.length > 0 ? (
         <View style={styles.section}>
-          <AppText variant="heading" accessibilityRole="header" style={styles.sectionHead}>
+          <AppText variant="heading" accessibilityRole="header" accessibilityLabel={sectionLabel("Past", past.length)} style={styles.sectionHead}>
             Past
           </AppText>
           {past.map((event, index) => (
@@ -239,7 +244,8 @@ const styles = StyleSheet.create({
   facts: { marginTop: space(1) },
   bio: { marginTop: space(2) },
   links: { marginTop: space(2) },
-  link: { minHeight: 48, flexDirection: "row", alignItems: "center", columnGap: space(1), borderBottomWidth: 1 },
+  // Side padding, so the pressed fill doesn't touch the words or the icon.
+  link: { minHeight: 48, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingHorizontal: space(1), borderBottomWidth: 1 },
   linkText: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space(1) },
   linkDetail: { flexShrink: 1 },
   linkError: { marginTop: space(1) },
