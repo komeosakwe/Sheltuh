@@ -10,7 +10,7 @@ import { loadEventPages, PAGE_SIZE, START } from "~/fan/paged-events";
 import { requestSearchFocus } from "~/fan/search-focus";
 import { DEBOUNCE_MS } from "~/fan/useSearch";
 import { PaletteScope } from "~/theme/palette";
-import { dark } from "~/theme/tokens";
+import { brand, dark, fanLook, light, radius, strokeControl, type FanLook } from "~/theme/tokens";
 import { fakeApi, publicEvent, queryOf, ticket } from "./fan-fixtures";
 
 const mockPush = jest.fn();
@@ -79,6 +79,24 @@ const lastQuery = () => queryOf(mockApi.calls.at(-1)?.path ?? "");
 /** Price's Any, in the Filters sheet (after When's). */
 const priceAny = () => screen.getAllByRole("radio", { name: "Any" })[1];
 
+/**
+ * The Filters sheet's scrim: outside the modal panel, so hidden from queries that respect it, and first of the
+ * sheet's "Close" buttons (the header's close button, with the paired footer, is the other).
+ */
+const scrim = () => screen.getAllByRole("button", { name: "Close", includeHiddenElements: true })[0];
+
+/** A row's leading mark (a host's logo, an event's image): the row's first child. */
+type Element = ReturnType<typeof screen.getByRole>;
+function leading(row: Element): Element {
+  const first = row.children[0];
+  if (first === undefined || typeof first === "string") throw new Error("The row has no leading mark");
+  return first;
+}
+
+const LOOK_DEFAULTS: FanLook = { ...fanLook };
+/** Flips the given look switches for one test (afterEach puts the defaults back). */
+const flipLook = (looks: Partial<FanLook>) => Object.assign(fanLook, looks);
+
 async function type(text: string) {
   await fireEvent(field(), "focus");
   await fireEvent.changeText(field(), text);
@@ -126,7 +144,10 @@ describe("Search", () => {
       },
     });
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    Object.assign(fanLook, LOOK_DEFAULTS);
+  });
 
   it("starts with recent searches, the scenes and what's coming up, and clears the recent ones", async () => {
     savedRecent = JSON.stringify(["Zine fair", "Northcote tonight"]);
@@ -218,9 +239,15 @@ describe("Search", () => {
     // One row per host whose name has the words; Studio Nine's event matched on its description only.
     expect(screen.getAllByRole("button", { name: /^Host: / }).map((row) => row.props.accessibilityLabel)).toEqual(["Host: Smart Art House"]);
     expect(screen.getAllByRole("link")).toHaveLength(3);
+    // G1: round host logos (40) and event thumbnails (48) in suggestions (fanLook.thumbShape).
+    expect(leading(screen.getByRole("button", { name: "Host: Smart Art House" }))).toHaveStyle({ width: 40, borderRadius: 20 });
+    expect(leading(screen.getByRole("link", { name: /^Art after dark, / }))).toHaveStyle({ width: 48, borderRadius: 24 });
 
     await fireEvent.press(screen.getByRole("button", { name: "Scene: Art" }));
     expect(await screen.findByRole("link", { name: /^Gallery night, / })).toBeTruthy();
+    // G3: result rows keep radius 8 images, and their dates in orange (fanLook.factTone).
+    expect(leading(screen.getByRole("link", { name: /^Gallery night, / }))).toHaveStyle({ width: 80, borderRadius: radius.control });
+    expect(screen.getByText("Sat 14 Nov · 5pm")).toHaveStyle({ color: brand.signal });
     expect(lastQuery()).toEqual({ upcoming: "1", category: "art", limit: "20" });
     expect(field().props.value).toBe("");
     expect(screen.getByRole("button", { name: "Remove filter: Art" })).toBeTruthy();
@@ -286,14 +313,14 @@ describe("Search", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
     expect(screen.getByRole("header", { name: "Filters" })).toBeTruthy();
     // The scrim (outside the modal panel, so hidden from queries that respect it).
-    await fireEvent.press(screen.getByRole("button", { name: "Close", includeHiddenElements: true }));
+    await fireEvent.press(scrim());
     expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
     expect(screen.queryByTestId("search-results")).toBeNull();
 
     // Closed without Show events: the draft is applied all the same, as Scene's sheets apply at once.
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
     await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
-    await fireEvent.press(screen.getByRole("button", { name: "Close", includeHiddenElements: true }));
+    await fireEvent.press(scrim());
     expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
     expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "1 set" });
     expect(screen.getByTestId("search-results")).toBeTruthy();
@@ -310,18 +337,19 @@ describe("Search", () => {
     expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
     expect(lastQuery()).toEqual({ upcoming: "1", pricing: "free", limit: "50" });
     expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "2 set" });
-    expect(screen.getByRole("button", { name: "Remove filter: Tonight" })).toBeTruthy();
+    // G3's removable chips: orange pills.
+    expect(screen.getByRole("button", { name: "Remove filter: Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 999 });
 
     // Removing a chip reads again without it.
     await fireEvent.press(screen.getByRole("button", { name: "Remove filter: Tonight" }));
     expect(await screen.findByRole("link", { name: /^Free zine swap, / })).toBeTruthy();
     expect(lastQuery()).toEqual({ upcoming: "1", pricing: "free", limit: "20" });
 
-    // Reset clears the draft, and says so; Show events with nothing set leaves results.
+    // Clear clears the draft, and says so; Show events with nothing set leaves results.
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
-    await fireEvent.press(screen.getByRole("button", { name: "Reset filters" }));
-    expect(announce).toHaveBeenCalledWith("Filters reset");
+    await fireEvent.press(screen.getByRole("button", { name: "Clear all filters" }));
+    expect(announce).toHaveBeenCalledWith("Filters cleared");
     announce.mockRestore();
     expect(priceAny().props.accessibilityState).toMatchObject({ checked: true });
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
@@ -339,6 +367,102 @@ describe("Search", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.queryByTestId("search-results")).toBeNull();
     expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "none" });
+  });
+
+  it("strokes the field 2pt orange while it's focused, and 1.5pt white at rest", async () => {
+    mockApi = fakeApi(route({ search: () => ({ items: [] }) }));
+    await show();
+    const box = () => screen.getByTestId("search-field");
+    expect(box()).toHaveStyle({ borderColor: dark.foreground, borderWidth: strokeControl, paddingLeft: 12 });
+    await fireEvent(field(), "focus");
+    // The text stays put: the padding gives back what the stroke takes.
+    expect(box()).toHaveStyle({ borderColor: brand.signal, borderWidth: 2, paddingLeft: 11.5 });
+    await fireEvent(field(), "blur");
+    expect(box()).toHaveStyle({ borderColor: dark.foreground, borderWidth: strokeControl, paddingLeft: 12 });
+
+    // The brand's: white when focused too.
+    flipLook({ focusStroke: "foreground" });
+    await fireEvent(field(), "focus");
+    expect(box()).toHaveStyle({ borderColor: dark.foreground, borderWidth: 2 });
+  });
+
+  it("colours Recent's Clear orange on black, or white and underlined with the brand's text links", async () => {
+    savedRecent = JSON.stringify(["zine"]);
+    mockApi = fakeApi(route({ search: () => ({ items: [] }) }));
+    await show();
+    await screen.findByRole("button", { name: "Clear recent searches" });
+    expect(screen.getByText("Clear")).toHaveStyle({ color: brand.signal });
+    expect(screen.getByText("Clear")).not.toHaveStyle({ textDecorationLine: "underline" });
+
+    flipLook({ textLink: "underline" });
+    await fireEvent(field(), "focus");
+    expect(screen.getByText("Clear")).toHaveStyle({ color: dark.foreground, textDecorationLine: "underline" });
+  });
+
+  it("pairs Clear with Show events in the sheet: Show events applies and closes, Clear only clears the choices", async () => {
+    mockApi = fakeApi(route({ search: () => ({ items: [publicEvent(1)] }) }));
+    await show();
+    await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+    // The header has its close button; Reset is the footer's Clear.
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset filters" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Clear all filters" })).toHaveStyle({ borderColor: light.foreground });
+    expect(screen.getByRole("button", { name: "Show events" })).toHaveStyle({ backgroundColor: brand.signal });
+    // No count on it: the API gives none.
+    expect(screen.getByText("Show events")).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
+    expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
+    expect(lastQuery()).toEqual({ upcoming: "1", pricing: "free", limit: "20" });
+    expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "1 set" });
+
+    // Clear empties the choices and says so, but the sheet stays open and nothing is read again.
+    await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+    const calls = mockApi.calls.length;
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+    await fireEvent.press(screen.getByRole("button", { name: "Clear all filters" }));
+    expect(announce).toHaveBeenCalledWith("Filters cleared");
+    announce.mockRestore();
+    expect(screen.getByRole("header", { name: "Filters" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Free" }).props.accessibilityState).toMatchObject({ checked: false });
+    expect(priceAny().props.accessibilityState).toMatchObject({ checked: true });
+    expect(mockApi.calls).toHaveLength(calls);
+
+    // Closing with the header's close button applies the choices, as every other close does.
+    await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
+    expect(lastQuery()).toEqual({ upcoming: "1", limit: "50" });
+    expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "1 set" });
+    expect(screen.getByRole("button", { name: "Remove filter: Tonight" })).toBeTruthy();
+  });
+
+  it("with the brand's single footer: Reset in the header over one centred Show events", async () => {
+    flipLook({ sheetFooter: "single" });
+    mockApi = fakeApi(route({ search: () => ({ items: [publicEvent(1)] }) }));
+    await show();
+    await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+    // Reset takes the close button's place (the scrim still closes); no Clear.
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear all filters" })).toBeNull();
+    // Black and underlined: orange is too faint on the white sheet.
+    expect(screen.getByText("Reset")).toHaveStyle({ color: light.foreground, textDecorationLine: "underline" });
+    expect(screen.getByRole("button", { name: "Show events" })).toHaveStyle({ backgroundColor: light.accent, alignSelf: "center" });
+
+    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+    await fireEvent.press(screen.getByRole("button", { name: "Reset filters" }));
+    expect(announce).toHaveBeenCalledWith("Filters reset");
+    announce.mockRestore();
+    expect(screen.getByRole("header", { name: "Filters" })).toBeTruthy();
+    expect(priceAny().props.accessibilityState).toMatchObject({ checked: true });
+
+    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
+    expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
+    expect(lastQuery()).toEqual({ upcoming: "1", pricing: "free", limit: "20" });
+    expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "1 set" });
   });
 
   it("says why results couldn't load, and Try again loads them", async () => {

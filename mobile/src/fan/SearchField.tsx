@@ -2,10 +2,11 @@ import { useState, type Ref } from "react";
 import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
 import { usePalette } from "~/theme/palette";
 import { radius, space, strokeControl, TARGET_MIN, type } from "~/theme/tokens";
+import { fieldStroke } from "~/ui/fan-look";
 import { Icon } from "~/ui/Icon";
 import { MAX_QUERY_LENGTH } from "./useSearch";
 
-/** The focused field's stroke: 2pt white, never orange (docs/design/app-fan-b1.md §9 #5). */
+/** The thickest the field's stroke gets (focused, fieldStroke): the clear button keeps clear of it. */
 const FOCUSED_STROKE = 2;
 
 interface Props {
@@ -19,22 +20,24 @@ interface Props {
 }
 
 /**
- * Search's field (docs/design/app-fan-b1.md §5.9): 48pt, radius 8, the `card` fill with a 1.5 stroke (2 when
- * focused), a search mark, and a Clear search button once there's text.
+ * Search's field (docs/design/app-fan-b1.md §5.9): 48pt, radius 8, the `card` fill with its stroke per fieldStroke
+ * (the 1.5 white stroke at rest; focused, 2pt in the Figma's orange, §9 #5), a search mark, and a Clear search button
+ * once there's text.
  */
 export function SearchField({ value, onChangeText, onSubmit, onFocus, onBlur, ref }: Props) {
   const palette = usePalette();
   const [focused, setFocused] = useState(false);
+  const stroke = fieldStroke(palette, focused);
   return (
     <View
+      testID="search-field"
       style={[
         styles.field,
         {
           backgroundColor: palette.card,
-          borderColor: palette.foreground,
-          borderWidth: focused ? FOCUSED_STROKE : strokeControl,
-          // The text stays put when the stroke thickens.
-          paddingLeft: space(1.5) - (focused ? FOCUSED_STROKE - strokeControl : 0),
+          ...stroke,
+          // The text stays put when the stroke's width changes.
+          paddingLeft: space(1.5) - (stroke.borderWidth - strokeControl),
         },
       ]}
     >

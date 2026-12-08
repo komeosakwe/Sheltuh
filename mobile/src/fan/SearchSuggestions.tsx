@@ -8,6 +8,7 @@ import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { announceQueued, focusOn, useAnnouncement } from "~/ui/announce";
+import { textActionLook, thumbRadius } from "~/ui/fan-look";
 import { Icon } from "~/ui/Icon";
 import { EventImage } from "./EventImage";
 import { EventRow } from "./EventRow";
@@ -21,7 +22,10 @@ import type { ComingUp } from "./useSearch";
  * Scenes and Coming up; while typing, the suggestion groups (G1).
  */
 
-/** A group's label, a heading, with an optional text button at its right ("Clear"). */
+/**
+ * A group's label, a heading, with an optional text button at its right ("Clear"): the Figma's orange words on
+ * black, or white and underlined (textActionLook, fanLook.textLink).
+ */
 function GroupLabel({
   label,
   action,
@@ -33,6 +37,7 @@ function GroupLabel({
   ref?: Ref<TextInstance>;
 }) {
   const palette = usePalette();
+  const look = textActionLook(palette);
   return (
     <View style={styles.groupLabel}>
       <AppText ref={ref} variant="label" tone="muted" accessibilityRole="header" style={styles.flex}>
@@ -45,7 +50,7 @@ function GroupLabel({
           onPress={action.onPress}
           style={({ pressed }) => [styles.textButton, pressed && { backgroundColor: palette.hover }]}
         >
-          <AppText variant="button" style={styles.underline}>
+          <AppText variant="button" style={[{ color: look.color }, look.underline && styles.underline]}>
             {action.label}
           </AppText>
         </Pressable>
@@ -113,6 +118,10 @@ function SuggestionRow({
 /** How many lines a one-line title or line may take at large text. */
 const LARGE_TEXT_LINES = 3;
 
+/** A host's logo and an event's thumbnail, in points. */
+const LOGO_SIZE = 40;
+const THUMB_SIZE = 48;
+
 function RecentRows({ recent, onRecent }: { recent: readonly string[]; onRecent: (query: string) => void }) {
   const palette = usePalette();
   return recent.map((query) => (
@@ -127,7 +136,7 @@ function RecentRows({ recent, onRecent }: { recent: readonly string[]; onRecent:
   ));
 }
 
-/** A host's logo, 40pt, radius 8; their initials on `surface` without one. */
+/** A host's logo, 40pt, round (the Figma) or radius 8 (thumbRadius); their initials on `surface` without one. */
 function HostLogo({ host, api }: { host: HostSuggestion; api: ApiClient | null }) {
   const palette = usePalette();
   const uri = api?.assetUrl(host.logoPath);
@@ -137,7 +146,7 @@ function HostLogo({ host, api }: { host: HostSuggestion; api: ApiClient | null }
       accessible={false}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[styles.logo, { backgroundColor: palette.surface }]}
+      style={[styles.logo, { borderRadius: thumbRadius(LOGO_SIZE), backgroundColor: palette.surface }]}
     >
       {uri && !failed ? (
         <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="disk" onError={() => setFailed(true)} />
@@ -232,7 +241,7 @@ export function TypingSuggestions({ term, answered, groups, busy, error, filters
                 role="link"
                 label={[event.title, line].filter(Boolean).join(", ")}
                 onPress={() => onEvent(event)}
-                leading={<EventImage event={event} uri={api?.assetUrl(event.imageUrl)} size={48} radius={radius.control} />}
+                leading={<EventImage event={event} uri={api?.assetUrl(event.imageUrl)} size={THUMB_SIZE} radius={thumbRadius(THUMB_SIZE)} />}
                 title={event.title}
                 titleLines={1}
                 sub={line}
@@ -378,7 +387,7 @@ const styles = StyleSheet.create({
     marginHorizontal: -space(1),
     paddingHorizontal: space(1),
   },
-  logo: { width: 40, height: 40, borderRadius: radius.control, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  logo: { width: LOGO_SIZE, height: LOGO_SIZE, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   notice: { flexDirection: "row", alignItems: "center", columnGap: space(1) },
   placeholderRow: { minHeight: 112, paddingVertical: space(2) },
   placeholderBox: { width: 80, height: 80, borderRadius: radius.control },

@@ -1,8 +1,7 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { AccessibilityInfo, StyleSheet, View, type HostInstance } from "react-native";
-import { space } from "~/theme/tokens";
+import { fanLook, space, type FanLook } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
-import { Button } from "~/ui/Button";
 import { Sheet } from "~/ui/Sheet";
 import { filtersKey, NO_FILTERS, type EventFilters } from "./filters";
 import { PriceOptions, SceneOptions, WhenOptions } from "./FilterOptions";
@@ -21,9 +20,11 @@ interface Props {
 
 /**
  * Search's Filters sheet (G2, docs/design/app-fan-b1.md §6.5): When (with the 14-day strip), Price and Scenes, as a
- * draft. Reset clears the draft (and says so); Show events applies it and closes; closing any other way (the scrim,
- * Android's back, VoiceOver's escape) applies it too, as Scene's sheets apply each pick at once. No counts on the
- * button (API gap 5).
+ * draft. Show events applies it and closes; closing any other way (the scrim, the close button, Android's back,
+ * VoiceOver's escape) applies it too, as Scene's sheets apply each pick at once. The draft's clearing action, which
+ * says so: the Figma's outline "Clear" beside an orange Show events (fanLook.sheetFooter `pair`), or "Reset" in the
+ * header over one centred Show events (`single`). Either only clears the draft: the sheet stays open. No counts on
+ * the button (API gap 5).
  */
 export function FilterSheet({ visible, filters, now, onApply, onClose, returnFocusTo }: Props) {
   const [draft, setDraft] = useState(filters);
@@ -33,6 +34,7 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
     setWasVisible(visible);
     if (visible) setDraft(filters);
   }
+  const clear = CLEAR[fanLook.sheetFooter];
   return (
     <Sheet
       visible={visible}
@@ -40,14 +42,14 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
       onClose={() => (filtersKey(draft) === filtersKey(filters) ? onClose() : onApply(draft))}
       returnFocusTo={returnFocusTo}
       action={{
-        label: "Reset",
-        accessibilityLabel: "Reset filters",
+        label: clear.label,
+        accessibilityLabel: clear.accessibilityLabel,
         onPress: () => {
           setDraft(NO_FILTERS);
-          AccessibilityInfo.announceForAccessibility("Filters reset");
+          AccessibilityInfo.announceForAccessibility(clear.said);
         },
       }}
-      footer={<Button hug variant="solid" label="Show events" onPress={() => onApply(draft)} />}
+      primary={{ label: "Show events", onPress: () => onApply(draft) }}
     >
       <Section label="When">
         <WhenOptions when={draft.when} now={now} onSelect={(when) => setDraft({ ...draft, when })} />
@@ -61,6 +63,12 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
     </Sheet>
   );
 }
+
+/** The draft's clearing action, by the footer: the Figma's Clear in the pair, or the header's Reset. */
+const CLEAR = {
+  pair: { label: "Clear", accessibilityLabel: "Clear all filters", said: "Filters cleared" },
+  single: { label: "Reset", accessibilityLabel: "Reset filters", said: "Filters reset" },
+} as const satisfies Record<FanLook["sheetFooter"], { label: string; accessibilityLabel: string; said: string }>;
 
 /** A section's label over its chips; the label is a heading, so a screen reader can move between sections. */
 function Section({ label, children }: { label: string; children: ReactNode }) {

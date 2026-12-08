@@ -287,7 +287,8 @@ RN `Modal`, `transparent`, `statusBarTranslucent`, `animationType="fade"` (`"non
 
 ### 5.9 `SearchField` (`mobile/src/fan/SearchField.tsx`)
 
-- `minHeight` 48, radius 8, `card` fill, 1.5 `foreground` stroke (2 when focused; no orange). Leading `search` 20
+- `minHeight` 48, radius 8, `card` fill, 1.5 `foreground` stroke; focused, 2pt in orange (`fieldStroke`, §9 #5 and
+  #19; `foreground` with the brand's `focusStroke`). Leading `search` 20
   `muted`, 12 from the edge, 8 to the text. Text `body`; placeholder "Events, hosts, venues" in `muted`.
 - When it has text: a trailing clear button (`close` 20, 48 × 48 target, label "Clear search").
 - `returnKeyType="search"`, `autoCorrect={false}`, `autoCapitalize="none"`, `accessibilityLabel="Search events"`,
@@ -405,13 +406,14 @@ clears the text and dismisses the keyboard.
 
 Body by state:
 - **Empty field (or 1 character):** "Recent" group (only if any): group label row (`label` `muted`, with a "Clear"
-  text button right, label "Clear recent searches"); rows `minHeight` 56, `recent` icon 24 `muted`, text `body`.
-  "Scenes": the categories as option chips (wrap). "Coming up": the first 3 events as `EventRow`s.
+  text button right, label "Clear recent searches", in `textActionLook`: orange on black by default, §9 #4); rows
+  `minHeight` 56, `recent` icon 24 `muted`, text `body`. "Scenes": the categories as option chips (wrap). "Coming
+  up": the first 3 events as `EventRow`s.
 - **Typing (2+ characters):** groups in this order, each only when it has items, label `label` `muted` 24 above,
   8 below: Recent (matching), Scenes (row: `search` icon, label `itemTitle`, sub `metaS` `muted` "Scene"; sets the
-  category and shows results), Hosts (logo 40 radius 8, name `itemTitle`, sub "Host"), Events (thumb 48 radius 8,
-  title `itemTitle` 1 line, `metaM` `muted` "{date} · {suburb}"; at most 5). Rows `minHeight` 56, dividers. While
-  a request is out, the previous suggestions stay on screen (no spinner) and the list is
+  category and shows results), Hosts (logo 40, round by default: `thumbRadius`, §9 #11; name `itemTitle`, sub
+  "Host"), Events (thumb 48, round likewise, title `itemTitle` 1 line, `metaM` `muted` "{date} · {suburb}"; at
+  most 5). Rows `minHeight` 56, dividers. While a request is out, the previous suggestions stay on screen (no spinner) and the list is
   `accessibilityState={{ busy: true }}`. Each group's label is a header; rows are links or buttons by what they do.
 - **Results (G3)** after Search on the keyboard, a Scene pick or applied filters: the removable chips row, then 16
   gap, then `EventRow`s; footer as Scene's (Load more, end line, next-page error). No result counts.
@@ -420,12 +422,16 @@ Body by state:
 - **Loading results:** three placeholder rows (80 box + bars), busy, label "Searching".
 - **Error/offline:** `StateMessage alert` "Couldn't search", body the error message, action "Try again".
 
-**Filter sheet (G2):** `Sheet` titled "Filters", "Reset" at the right (clears the draft). Sections, 24 apart, each a
+**Filter sheet (G2):** `Sheet` titled "Filters". Its clearing action and button follow §9 #13: by default the
+close button at the header's right and a footer pair, outline "Clear" (label "Clear all filters"; clears the draft,
+the sheet stays open) beside orange "Show events"; with `sheetFooter: "single"`, "Reset" at the header's right
+(clears the draft) over the centred `solid` "Show events" below. Sections, 24 apart, each a
 `label` `muted` group label then option chips (radiogroup):
 - When: Any, Tonight, This weekend; then 12 gap and the `DayStrip`.
 - Price: Any, Free, Under A$25 (checked on the all-inclusive price).
 - Scenes: Any, then each `EVENT_CATEGORIES` label.
-Footer: centred `solid` "Show events" (applies and closes). Closing by scrim, back or escape discards the draft.
+"Show events" applies the draft and closes. Closing any other way (scrim, close button, back, escape) applies it too,
+as Scene's sheets apply each pick at once.
 
 **`DayStrip`:** horizontal scroll of 14 days from today, gap 8. Cell `minWidth` 48, `minHeight` 64, radius 8,
 padding 8, centred: weekday `metaS` `muted` ("Fri"; "Today" for today), date `itemTitle` tabular ("13"). Unselected:
