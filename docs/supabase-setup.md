@@ -1332,8 +1332,18 @@ behaviours aren't covered by the automated tests):
    - Events: `checkout.session.completed`,
      `checkout.session.async_payment_succeeded`,
      `checkout.session.async_payment_failed`, `checkout.session.expired`,
+     `payment_intent.succeeded`, `payment_intent.canceled`,
      `refund.updated`, `refund.failed`, `charge.refunded`,
      `charge.refund.updated`
+   - The two `payment_intent.*` events are how the native app's checkouts
+     (Stripe's PaymentSheet; `architecture.md`, "App checkout") are
+     fulfilled: without them an app payment is taken but no tickets are
+     issued (the checkout sweeper logs `stale_complete`). Add them in test
+     **and** live mode, after the server that handles them is deployed and
+     before any app build that sends `paymentUi` is released. Don't add
+     `payment_intent.payment_failed` (ignored: the buyer retries in the
+     sheet). Web checkouts' own payment intents also send these events;
+     the webhook ignores them.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`

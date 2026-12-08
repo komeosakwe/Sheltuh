@@ -11,6 +11,7 @@ import {
   CHECKOUT_LIMITS,
   checkoutFingerprint,
   idempotencyKey,
+  isPaymentIntentId,
   peekCheckoutAttempt,
   replayAccessSecret,
   requestClientKey,
@@ -24,7 +25,14 @@ import { refuseUndeliverableEmail } from "../email-domain";
 import { HttpError, ok, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { changeLogMissing, withOrderEmail } from "../order-email-view";
 import { accountControl, type OrderControl, orderControl, orderFacts, type OrderFacts, withTicketTransfers } from "../ticket-transfers";
-import { parseBuyerName, parseCheckoutLineItems, parseSupportCents, refuseSupportOnFreeOrder } from "../order-input";
+import {
+  parseBuyerName,
+  parseCheckoutLineItems,
+  parsePaymentUi,
+  parseSupportCents,
+  refuseSupportOnFreeOrder,
+  requirePaymentSheetDetails,
+} from "../order-input";
 import { parseCheckoutSeats } from "../seat-map-input";
 import { ORDER_ID_PATTERN, orderReference } from "../order-reference";
 import { payoutsSchemaMissing } from "../payout-schema";
@@ -40,6 +48,7 @@ import type {
   OrderLineItem,
   OrderPaymentLine,
   OrderPaymentLookup,
+  OrderPaymentSheet,
   OrderRecord,
   OrderStatus,
   SeatErrorDetails,
@@ -317,28 +326,40 @@ async function raiseManualRefund(deps: Deps, orderId: string, eventId: string | 
   if (row.alert_queued) sendOpsAlertsSoon(deps);
 }
 
-/** Why a paid Checkout Session's money isn't its order's, or null when it is (sessionMoneyMismatch). */
+/** Why a payment's money isn't its order's, or null when it is (moneyMismatch). */
 type MoneyMismatch = "amount_mismatch" | "currency_mismatch";
 
 /**
- * Defence in depth before fulfilling a paid order: the session must have
- * charged exactly the order's stored total (support included), in AUD. The
- * session is built from the stored order (checkout-attempts.ts: per-ticket
- * prices and fees, the support line, Adaptive Pricing off), so a difference
- * means the session or the order isn't what we made, and no tickets go out.
+ * What a payment charged, as Stripe reported it: a paid Checkout Session's
+ * `amount_total` and `currency`, or a succeeded payment intent's
+ * `amount_received` and `currency`. Unchecked: anything may be missing or odd.
  */
-function sessionMoneyMismatch(session: Stripe.Checkout.Session, order: OrderRecord): MoneyMismatch | null {
-  if (session.currency !== "aud") return "currency_mismatch";
-  if (session.amount_total !== order.totalCents) return "amount_mismatch";
+interface ChargedMoney {
+  amount: unknown;
+  currency: unknown;
+}
+
+/**
+ * Defence in depth before fulfilling a paid order: the payment must have
+ * charged exactly the order's stored total (support included), in AUD. The
+ * session or payment intent is built from the stored order
+ * (checkout-attempts.ts: per-ticket prices and fees, the support line,
+ * Adaptive Pricing off; a payment intent's amount is the stored total), so a
+ * difference means the payment or the order isn't what we made, and no
+ * tickets go out.
+ */
+function moneyMismatch(charged: ChargedMoney, order: OrderRecord): MoneyMismatch | null {
+  if (charged.currency !== "aud") return "currency_mismatch";
+  if (charged.amount !== order.totalCents) return "amount_mismatch";
   return null;
 }
 
 /**
- * A paid session whose amount or currency isn't the order's: nothing is
+ * A payment whose amount or currency isn't the order's: nothing is
  * issued. private.fail_mismatched_order, in one transaction, marks the order
  * `failed` with the payment intent on it (so the refund's own webhooks find
  * it), releases a seated order's holds, and opens an `amount_mismatch`
- * payment exception (one open per order) with the amounts from the session
+ * payment exception (one open per order) with the amounts from the payment
  * and the stored order, queuing an ops alert. Returns the order's status
  * afterwards: `failed` (now, or by a concurrent delivery) means the caller
  * refunds the payment (refundPaymentForFailedOrder). Logged by short
@@ -347,14 +368,14 @@ function sessionMoneyMismatch(session: Stripe.Checkout.Session, order: OrderReco
 async function failMismatchedOrder(
   deps: Deps,
   order: OrderRecord,
-  session: Stripe.Checkout.Session,
+  money: ChargedMoney,
   paymentIntentId: string | undefined,
   eventId: string,
   reason: MoneyMismatch,
 ): Promise<OrderStatus | null> {
-  const charged = session.amount_total;
+  const charged = money.amount;
   const amountCharged = typeof charged === "number" && Number.isSafeInteger(charged) && charged >= 0 && charged <= MAX_INT4 ? charged : null;
-  const currency = typeof session.currency === "string" && /^[a-z]{3}$/.test(session.currency) ? session.currency : null;
+  const currency = typeof money.currency === "string" && /^[a-z]{3}$/.test(money.currency) ? money.currency : null;
   console.error(
     `Order ${orderReference(order.orderId)} was paid with ${reason === "currency_mismatch" ? "a different currency" : "a different amount"} ` +
       "from its total: no tickets issued; failing the order and refunding the payment. See GET /api/admin/payment-exceptions.",
@@ -852,6 +873,8 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   refuseSupportOnFreeOrder(supportCents, totals.subtotalCents);
   // Shown to the organiser with the email; optional for one release (null: no details). Part of the attempt's fingerprint.
   const buyerName = parseBuyerName(body.buyerName);
+  // The native app's payment sheet (a payment intent) or the web's form: checked on every checkout, used by paid ones.
+  const paymentUi = parsePaymentUi(body.paymentUi);
   const isFree = totals.totalCents === 0;
   // Free: tickets straight away for a member's own verified email, an emailed confirmation link for anyone else.
   if (isFree) {
@@ -871,6 +894,8 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   }
 
   const buyerEmail = parseBuyerEmail(body, false);
+  // The app has no Stripe form to take an email in, and always asks for the name: both required there.
+  if (paymentUi) requirePaymentSheetDetails(buyerEmail, buyerName);
   // Attribution only (never affects price or status): kept if it's one of the event's tracking codes, else null.
   const trackingCode = parseTrackingCode(body.trackingCode);
   // The same key and basket again: the same order and session, before any other check (./checkout-attempts.ts).
@@ -882,6 +907,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
     trackingCode,
     supportCents,
     buyerName,
+    paymentUi,
   });
   // The attempt is bound to this client: a replay or retry from another client key is refused.
   const client = requestClientKey(req, deps);
@@ -946,6 +972,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
     },
     stripeAccountId: organiser.stripeAccountId,
     sessionSeconds: GA_CHECKOUT_SESSION_MINUTES * 60,
+    paymentUi,
     // The order exists before Stripe does, so no payment can ever arrive without an order to attach it to.
     createOrder: async (orderId) => {
       await refuseIfClosed(() => insertOrder(orderId));
@@ -1093,10 +1120,11 @@ export async function ticketPageOrder(
  * POST /api/stripe/webhook — Stripe calls this directly; the signature is
  * the only trust boundary. Payment confirmation is the only point an order
  * becomes paid and inventory is taken, so an abandoned checkout never holds
- * tickets. A paid session is fulfilled only when it charged exactly the
- * order's stored total in AUD (sessionMoneyMismatch); otherwise nothing is
- * issued, the order fails, an `amount_mismatch` payment exception is opened
- * and the payment is refunded in full.
+ * tickets. A paid session (or the app's succeeded payment intent) is
+ * fulfilled only when it charged exactly the order's stored total in AUD
+ * (moneyMismatch); otherwise nothing is issued, the order fails, an
+ * `amount_mismatch` payment exception is opened and the payment is refunded
+ * in full.
  */
 export const stripeWebhook: Handler = async (req, _params, deps) => {
   const signature = req.headers.get("stripe-signature");
@@ -1131,6 +1159,12 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
     return received;
   }
 
+  // The native app's payment sheet: its payment intent's own events (handlePaymentIntentEvent).
+  if (event.type === "payment_intent.succeeded" || event.type === "payment_intent.canceled") {
+    await handlePaymentIntentEvent(deps, event.id, event.type, event.data.object as Stripe.PaymentIntent);
+    return received;
+  }
+
   const isPaymentEvent =
     event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded";
   const isFailureEvent =
@@ -1159,12 +1193,7 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
   if (order.status !== "pending") return received;
 
   if (isFailureEvent) {
-    if (order.seatIds) {
-      // A seated order's holds go straight back (they'd also lapse on their own).
-      await deps.db.query(`select private.release_seat_holds($1)`, [order.orderId]);
-    } else {
-      await deps.db.query(`update public.orders set status = 'failed' where id = $1 and status = 'pending'`, [order.orderId]);
-    }
+    await failPendingOrder(deps, order);
     return received;
   }
   // A completed session can still be awaiting a delayed payment method.
@@ -1172,22 +1201,49 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
 
   const paymentIntentId =
     typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
-  // Only the amount the order was priced at, in AUD, fulfils it. (Free orders never reach here: they
-  // have no Checkout Session, and their own paths fulfil them.)
-  const mismatch = sessionMoneyMismatch(session, order);
-  if (mismatch) {
-    // Failed, then refunded in full (once, however often Stripe redelivers: a redelivery takes the failed-order path above).
-    const status = await failMismatchedOrder(deps, order, session, paymentIntentId, event.id, mismatch);
-    if (status === "failed") await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, event.id);
-    return received;
-  }
-  const { status, alertQueued } = await fulfilOrder(deps.db, order, {
+  await settlePayment(deps, order, event.id, paymentIntentId, { amount: session.amount_total, currency: session.currency }, {
     // Our address wins: the one the buyer typed on our page was checked (format, typo list, DNS) and is what
     // Stripe's form was prefilled with (customer_email). Stripe's is used only when the order has none (an
     // older client that left the email to Stripe).
     buyerEmail: order.buyerEmail ? null : session.customer_details?.email,
-    paymentIntentId,
   });
+  return received;
+};
+
+/**
+ * A pending order whose payment can no longer happen (its session expired, its async payment failed, or the
+ * app's payment intent was cancelled): failed, and a seated order's holds go straight back (they'd also lapse on
+ * their own). Changes nothing unless the order is still pending.
+ */
+async function failPendingOrder(deps: Deps, order: OrderRecord) {
+  if (order.seatIds) {
+    await deps.db.query(`select private.release_seat_holds($1)`, [order.orderId]);
+  } else {
+    await deps.db.query(`update public.orders set status = 'failed' where id = $1 and status = 'pending'`, [order.orderId]);
+  }
+}
+
+/**
+ * A pending order's payment that Stripe has (a paid session, or the app's succeeded payment intent): fulfilled
+ * when it charged exactly the order's total in AUD, else failed and refunded in full (once, however often Stripe
+ * redelivers: a redelivery takes the failed-order path). Free orders never reach here: they have no Stripe
+ * payment, and their own paths fulfil them.
+ */
+async function settlePayment(
+  deps: Deps,
+  order: OrderRecord,
+  eventId: string,
+  paymentIntentId: string | undefined,
+  charged: ChargedMoney,
+  options: { buyerEmail: string | null | undefined },
+) {
+  const mismatch = moneyMismatch(charged, order);
+  if (mismatch) {
+    const status = await failMismatchedOrder(deps, order, charged, paymentIntentId, eventId, mismatch);
+    if (status === "failed") await refundPaymentForFailedOrder(deps, order.orderId, paymentIntentId, eventId);
+    return;
+  }
+  const { status, alertQueued } = await fulfilOrder(deps.db, order, { buyerEmail: options.buyerEmail, paymentIntentId });
   // A partial refund recorded before the payment opened a payment exception and queued its alert.
   if (alertQueued) sendOpsAlertsSoon(deps);
   if (status === "paid") {
@@ -1195,13 +1251,66 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
     sendTicketEmailSoon(deps, order.orderId);
   } else if (status === "oversold_refund_required") {
     // Charged, but the last tickets went to someone else first.
-    await refundOversoldOrder(deps, order.orderId, paymentIntentId, event.id);
+    await refundOversoldOrder(deps, order.orderId, paymentIntentId, eventId);
   } else if (status === "refunded") {
     // Refunded in full in Stripe before this payment was recorded (or, for a redelivery, since): nothing to issue or refund.
     console.info(`Order ${orderReference(order.orderId)} is refunded in Stripe: nothing issued for this payment.`);
   }
-  return received;
-};
+}
+
+/**
+ * `payment_intent.succeeded` / `payment_intent.canceled`, for the native app's
+ * payment sheet (`paymentUi: "payment_sheet"`, ../checkout-attempts.ts). Acted
+ * on only when the payment intent is the very one recorded on the order its
+ * `metadata.orderId` names (orders.stripe_checkout_session_id): every other
+ * payment intent is ignored, above all the one behind each web Checkout
+ * Session (a transfer order's carries the same metadata), which its
+ * `checkout.session.*` events settle. Then, as for a session:
+ * - succeeded: a redelivery for an oversold order retries its refund; a
+ *   payment for an order that already failed (cancelled, closed at its
+ *   deadline, or failed on a money mismatch) is refunded in full; a pending
+ *   order is fulfilled when `amount_received` and `currency` are its total in
+ *   AUD (settlePayment), else failed and refunded. Anything else (paid,
+ *   refunded) was handled already.
+ * - canceled: a pending order is failed and its seats released (our own
+ *   cancel has usually done that already).
+ * `payment_intent.payment_failed` isn't subscribed to and would be ignored:
+ * the buyer can try again in the same sheet. Logged by short reference only.
+ */
+async function handlePaymentIntentEvent(
+  deps: Deps,
+  eventId: string,
+  type: "payment_intent.succeeded" | "payment_intent.canceled",
+  intent: Stripe.PaymentIntent,
+) {
+  const intentId = stripeId(intent.id);
+  const orderId = intent.metadata?.orderId;
+  if (!intentId || typeof orderId !== "string" || !ORDER_ID_PATTERN.test(orderId)) return;
+  const order = await findOrder(deps.db, orderId);
+  // Not the order's own payment intent (a web Checkout Session's, or not ours): its session's events settle it.
+  if (!order || order.stripeCheckoutSessionId !== intentId) return;
+
+  if (type === "payment_intent.canceled") {
+    if (order.status === "pending") await failPendingOrder(deps, order);
+    return;
+  }
+  // A redelivery after a refund attempt failed: try the refund again.
+  if (order.status === "oversold_refund_required") {
+    await refundOversoldOrder(deps, order.orderId, order.stripePaymentIntentId ?? intentId, eventId);
+    return;
+  }
+  // Paid for an order that had already failed (cancelled, closed at its deadline, or a money mismatch): refund it.
+  if (order.status === "failed") {
+    await refundPaymentForFailedOrder(deps, order.orderId, intentId, eventId);
+    return;
+  }
+  // Already handled (Stripe redelivers): nothing left to do.
+  if (order.status !== "pending") return;
+  // The order always has the buyer's email (the app must send it): nothing of Stripe's is used.
+  await settlePayment(deps, order, eventId, intentId, { amount: intent.amount_received, currency: intent.currency }, {
+    buyerEmail: null,
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Reserved seating (docs/architecture.md, "Reserved seating")
@@ -1321,6 +1430,7 @@ async function createSeatedCheckout(
   // Support Sheltüh: its form here; whether the order may carry it once it's priced (below).
   const supportCents = parseSupportCents(body.supportCents);
   const buyerName = parseBuyerName(body.buyerName);
+  const paymentUi = parsePaymentUi(body.paymentUi);
   // The same key and basket again: the same order and holds, before the seat check (which would see them held).
   const fingerprint = checkoutFingerprint({
     kind: "seated",
@@ -1331,6 +1441,7 @@ async function createSeatedCheckout(
     trackingCode,
     supportCents,
     buyerName,
+    paymentUi,
   });
   const client = requestClientKey(req, deps);
   const peeked = await peekCheckoutAttempt(db, key, fingerprint, client.key);
@@ -1375,6 +1486,7 @@ async function createSeatedCheckout(
   }
 
   const buyerEmail = parseBuyerEmail(body, false);
+  if (paymentUi) requirePaymentSheetDetails(buyerEmail, buyerName);
   await checkBuyerEmail(req, deps, buyerEmail);
   await assertFreeTicketsPerOrder(deps, lineItems);
   await assertAvailable(db, event.eventId, lineItems);
@@ -1453,6 +1565,7 @@ async function createSeatedCheckout(
     },
     stripeAccountId: organiser.stripeAccountId,
     sessionSeconds: SEAT_HOLD_LIMITS.stripeSessionMinutes * 60,
+    paymentUi,
     createOrder,
     // Seated: only the per-client limit is taken before the hold (hold_seats refuses the event's itself).
     limitError: () =>
@@ -1460,7 +1573,7 @@ async function createSeatedCheckout(
   });
 }
 
-/** What Stripe said when asked to close a Checkout Session (closeStripeSession). */
+/** What Stripe said when asked to close a Checkout Session or payment intent (closeStripeSession). */
 export type StripeSessionClose = { state: "expired" } | { state: "complete"; paid: boolean };
 
 /**
@@ -1473,20 +1586,28 @@ export type StripeSessionClose = { state: "expired" } | { state: "complete"; pai
 export const BUYER_STRIPE_REQUEST = { timeout: 10_000, maxNetworkRetries: 1 } as const;
 
 /**
- * Asks Stripe to expire Checkout Session `sessionId`, so it can't be paid any
- * more: `expired` (now, or it already was) or `complete` (Stripe already has
- * the payment; `paid` once it has cleared). Stripe refuses to expire a
- * session that isn't open, so on a refusal the session's status is read to
- * tell which. Throws when Stripe can't be asked, says the session doesn't
- * exist (isStripeNotFound), or the session is somehow still open (e.g. its
- * payment is under way): nothing may be released then. `options` bound both
- * calls (BUYER_STRIPE_REQUEST, or the sweeper's).
+ * Closes the Stripe object recorded on a card checkout's order
+ * (orders.stripe_checkout_session_id), so it can't be paid any more:
+ * `expired` (now, or it already was) or `complete` (Stripe already has the
+ * payment; `paid` once it has cleared).
+ * - A Checkout Session (the web's, `cs_…`) is expired. Stripe refuses to
+ *   expire a session that isn't open, so on a refusal the session's status is
+ *   read to tell which.
+ * - A payment intent (the app's payment sheet, `pi_…`: isPaymentIntentId) is
+ *   cancelled. Stripe refuses to cancel one that succeeded or is processing,
+ *   so on a refusal it's read back: `canceled` is expired, `succeeded`
+ *   complete and paid, `processing` complete and not yet paid.
+ * Throws when Stripe can't be asked, says the object doesn't exist
+ * (isStripeNotFound), or it's somehow still payable (e.g. a payment under
+ * way): nothing may be released then. `options` bound both calls
+ * (BUYER_STRIPE_REQUEST, or the sweeper's).
  */
 export async function closeStripeSession(
   deps: Deps,
   sessionId: string,
   options: Stripe.RequestOptions,
 ): Promise<StripeSessionClose> {
+  if (isPaymentIntentId(sessionId)) return closePaymentIntent(deps, sessionId, options);
   const sessions = deps.stripe().checkout.sessions;
   try {
     await sessions.expire(sessionId, {}, options);
@@ -1499,6 +1620,21 @@ export async function closeStripeSession(
   }
 }
 
+/** closeStripeSession for the app's payment intent: cancelled, or read back when Stripe refuses. */
+async function closePaymentIntent(deps: Deps, intentId: string, options: Stripe.RequestOptions): Promise<StripeSessionClose> {
+  const intents = deps.stripe().paymentIntents;
+  try {
+    await intents.cancel(intentId, { cancellation_reason: "abandoned" }, options);
+    return { state: "expired" };
+  } catch (err) {
+    const intent = await intents.retrieve(intentId, {}, options);
+    if (intent.status === "canceled") return { state: "expired" };
+    if (intent.status === "succeeded") return { state: "complete", paid: true };
+    if (intent.status === "processing") return { state: "complete", paid: false };
+    throw err;
+  }
+}
+
 /** What closing a pending card checkout came to (closePendingCheckout). */
 type CheckoutClose =
   | { kind: "complete"; paid: boolean }
@@ -1507,9 +1643,9 @@ type CheckoutClose =
   | { kind: "settled"; status: string };
 
 /**
- * Closes a pending card checkout for good: Stripe's session (if it has one)
- * is expired first, so nothing can be paid for seats that are no longer
- * held, then the order is failed and a seated order's holds released
+ * Closes a pending card checkout for good: Stripe's session or the app's
+ * payment intent (if it has one) is closed first (closeStripeSession), so
+ * nothing can be paid for seats that are no longer held, then the order is failed and a seated order's holds released
  * (private.release_seat_holds, which changes nothing unless the order is
  * still pending). A session Stripe reports complete is left alone: Stripe has
  * the payment and the webhook settles it. Shared by Back from the payment
@@ -1530,9 +1666,10 @@ async function closePendingCheckout(deps: Deps, orderId: string, sessionId: stri
 /**
  * POST /api/orders/by-session/[sessionId]/cancel — public, the order id is
  * the credential (as for GET). The buyer left the payment page (Back to the
- * seat page, or a hosted session's cancel_url from before embedded
- * checkout): the Stripe session is expired first, so it can't be paid any
- * more, then the order is cancelled and its seats released.
+ * seat page, a hosted session's cancel_url from before embedded checkout, or
+ * Back from the app's checkout): the Stripe session is expired (the app's
+ * payment intent cancelled) first, so it can't be paid any more, then the
+ * order is cancelled and its seats released.
  * CancelOrderResult: `released` (also when it already was), `paid`, or
  * `processing` (Stripe already has the payment). 404 unknown or not a card
  * checkout; 409 still being set up (try again). `private, no-store`.
@@ -1762,25 +1899,50 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
   if (secret && !(await takeKeyedLimit(deps.db, orderKey(sessionId, secret), CHECKOUT_RATE_LIMITS.paymentPerOrder))) {
     throw tooManyRequests(PAYMENT_BUSY, windowSeconds(CHECKOUT_RATE_LIMITS.paymentPerOrder.window));
   }
-  const session = await deps.stripe().checkout.sessions.retrieve(row.stripe_checkout_session_id, {}, BUYER_STRIPE_REQUEST);
-  if (session.status === "complete") return answer({ status: "processing", delayed: session.payment_status !== "paid" });
-  // Past its expiry, it can't be paid even if Stripe hasn't closed it yet.
-  if (session.status !== "open" || session.expires_at * 1000 <= Date.now()) return closed("ended");
   // No form for an event that's gone or over. Not binding (a payment already
   // under way is still settled by the webhook: refunded if unpublished,
   // honoured if ended, as private.fulfil_order decides), only so nobody is
   // offered tickets they can't use.
-  if (row.event_status !== "published" || row.event_ended !== false) return closed("unavailable");
-  if (!session.client_secret) throw new Error("Stripe returned an open Checkout Session without a client secret.");
+  const unbookable = row.event_status !== "published" || row.event_ended !== false;
+  let clientSecret: string;
+  /** When Stripe itself stops taking the payment (ms); null for the app's payment intent, which never expires. */
+  let stripeExpiresAtMs: number | null;
+  let paymentSheet: OrderPaymentSheet | undefined;
+  if (isPaymentIntentId(row.stripe_checkout_session_id)) {
+    // The native app's payment sheet (paymentUi "payment_sheet", ../checkout-attempts.ts).
+    const intent = await deps.stripe().paymentIntents.retrieve(row.stripe_checkout_session_id, {}, BUYER_STRIPE_REQUEST);
+    if (intent.status === "succeeded") return answer({ status: "processing", delayed: false });
+    if (intent.status === "processing") return answer({ status: "processing", delayed: true });
+    if (intent.status === "canceled") return closed("ended");
+    // requires_payment_method, requires_confirmation or requires_action (3D Secure under way): it can still be paid.
+    if (unbookable) return closed("unavailable");
+    if (!intent.client_secret) throw new Error("Stripe returned a payable payment intent without a client secret.");
+    // The server's own key, of the payment intent's mode: the app never has one built in, so test and live can't mix.
+    const publishableKey = deps.stripePublishableKey();
+    if (!publishableKey) throw new HttpError(503, CARD_PAYMENTS_OFF);
+    clientSecret = intent.client_secret;
+    stripeExpiresAtMs = null;
+    paymentSheet = { publishableKey };
+  } else {
+    const session = await deps.stripe().checkout.sessions.retrieve(row.stripe_checkout_session_id, {}, BUYER_STRIPE_REQUEST);
+    if (session.status === "complete") return answer({ status: "processing", delayed: session.payment_status !== "paid" });
+    // Past its expiry, it can't be paid even if Stripe hasn't closed it yet.
+    if (session.status !== "open" || session.expires_at * 1000 <= Date.now()) return closed("ended");
+    if (unbookable) return closed("unavailable");
+    if (!session.client_secret) throw new Error("Stripe returned an open Checkout Session without a client secret.");
+    clientSecret = session.client_secret;
+    stripeExpiresAtMs = session.expires_at * 1000;
+  }
 
   const state = await openOrderState(deps.db, sessionId, row.event_id, row.line_items, row.seat_ids);
   if (state.soldOut) return answer({ status: "sold_out", ...context });
   // The pay deadline, or Stripe's own expiry if that were ever sooner: the form can't be paid past either.
-  const expiresAtMs = Math.min(new Date(row.pay_deadline).getTime(), session.expires_at * 1000);
+  const payDeadlineMs = new Date(row.pay_deadline).getTime();
+  const expiresAtMs = stripeExpiresAtMs === null ? payDeadlineMs : Math.min(payDeadlineMs, stripeExpiresAtMs);
   // The event is published (checked above), so its date and venue are public.
   return answer({
     status: "open",
-    clientSecret: session.client_secret,
+    clientSecret,
     expiresAt: new Date(expiresAtMs).toISOString(),
     // The database's clock, which judges the deadline: a countdown can allow for a client clock that's off.
     serverTime: new Date(new Date(row.server_now).getTime() + (Date.now() - sampledAt)).toISOString(),
@@ -1805,5 +1967,6 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
     // Support Sheltüh, only when there is some; totalCents includes it (what Stripe's form charges).
     ...(row.support_cents > 0 ? { supportCents: row.support_cents } : {}),
     totalCents: row.total_cents,
+    ...(paymentSheet ? { paymentSheet } : {}),
   });
 };

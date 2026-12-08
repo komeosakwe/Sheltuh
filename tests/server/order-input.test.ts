@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HttpError } from "@/lib/server/http";
-import { parseBuyerName, parseCheckoutLineItems } from "@/lib/server/order-input";
+import { parseBuyerName, parseCheckoutLineItems, parsePaymentUi, requirePaymentSheetDetails } from "@/lib/server/order-input";
 import type { TicketTypeInput } from "@/lib/server/types";
 
 const TICKET_TYPES: TicketTypeInput[] = [
@@ -221,5 +221,33 @@ describe("parseBuyerName", () => {
     for (const bad of ["a@b.co", "@handle", "＠handle", "https://x.example", "www.example.com", "Buy at x.com", "cheap tix [dot] com"]) {
       expect(fieldError(bad), bad).toMatch(/links, email addresses or @handles/);
     }
+  });
+});
+
+describe("parsePaymentUi / requirePaymentSheetDetails (the native app's checkout)", () => {
+  const fieldErrorsOf = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (err) {
+      expect(err).toBeInstanceOf(HttpError);
+      return (err as HttpError).fieldErrors;
+    }
+    throw new Error("expected a 400");
+  };
+
+  it("left out (undefined or null) is the web's form; payment_sheet is the app's", () => {
+    expect(parsePaymentUi(undefined)).toBeNull();
+    expect(parsePaymentUi(null)).toBeNull();
+    expect(parsePaymentUi("payment_sheet")).toBe("payment_sheet");
+  });
+
+  it.each([["embedded_page"], ["Payment_Sheet"], [" payment_sheet"], [""], [0], [false], [{}]])("%j is a 400 fieldErrors.paymentUi", (value) => {
+    expect(Object.keys(fieldErrorsOf(() => parsePaymentUi(value)) ?? {})).toEqual(["paymentUi"]);
+  });
+
+  it("the app's checkout needs both an email and a name, reported together", () => {
+    expect(() => requirePaymentSheetDetails("fan@example.com", "Zoë")).not.toThrow();
+    expect(Object.keys(fieldErrorsOf(() => requirePaymentSheetDetails(null, null)) ?? {}).sort()).toEqual(["buyerEmail", "buyerName"]);
+    expect(Object.keys(fieldErrorsOf(() => requirePaymentSheetDetails("fan@example.com", null)) ?? {})).toEqual(["buyerName"]);
   });
 });

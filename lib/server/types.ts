@@ -65,6 +65,7 @@ export type {
   OrderPaymentLine,
   CheckoutClosedReason,
   OrderPaymentLookup,
+  OrderPaymentSheet,
   OrderPaymentSummary,
   CancelOrderResult,
   SeatAvailability,

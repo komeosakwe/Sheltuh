@@ -1,4 +1,4 @@
-import { CHECKOUT_PAY_MINUTES } from "@/lib/api/types";
+import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import { stripeErrorLabel } from "../checkout-attempts";
 import { requireCronSecret } from "../cron-auth";
 import type { Deps } from "../deps";
@@ -11,10 +11,14 @@ import { closeStripeSession, isStripeNotFound, type StripeSessionClose } from ".
  * deadline"; supabase/migrations/20261123000000_checkout_pay_deadline.sql).
  * A card checkout can be paid for CHECKOUT_PAY_MINUTES from when it started.
  * The payment page closes one the moment it's read past that; this closes
- * the rest (a tab closed or left in the background) within a run or two:
- * each overdue pending order's Stripe session is expired, then the order is
- * failed and a seated order's seats released (private.finish_checkout_expiry,
- * through private.release_checkout_order).
+ * the rest (a tab closed or left in the background, or an app checkout
+ * abandoned) within a run or two: each overdue pending order's Stripe session
+ * is expired (or, for the native app's payment sheet, its payment intent
+ * cancelled: closeStripeSession), then the order is failed and a seated
+ * order's seats released (private.finish_checkout_expiry, through
+ * private.release_checkout_order). A payment intent has no expiry of its own,
+ * so for the app this sweep is what bounds how long an abandoned one can be
+ * paid.
  *
  * - Only `pending` card checkouts (never a guest's free booking) are claimed,
  *   and Stripe is asked first: a session Stripe reports complete (it has the
@@ -94,7 +98,7 @@ async function closeOne(deps: Deps, job: ClaimedCheckout): Promise<Counted> {
     } catch (err) {
       // Not found isn't proof nobody paid: never released for it, and given up after CHECKOUT_EXPIRY_MAX_MISSING tries.
       const missing = isStripeNotFound(err);
-      console.warn(`Checkout expiry: Stripe couldn't expire an overdue session (${stripeErrorLabel(err)}); retried later.`);
+      console.warn(`Checkout expiry: Stripe couldn't close an overdue session or payment intent (${stripeErrorLabel(err)}); retried later.`);
       const result = await finish(deps, job, missing ? "missing" : "error");
       return result === "lost" ? "leaseLost" : result === "gave_up" ? "gaveUp" : "failed";
     }

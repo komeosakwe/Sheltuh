@@ -1,3 +1,4 @@
+import type { CheckoutPaymentUi } from "@/lib/api/types";
 import { formatAud } from "@/lib/format";
 import { PERSON_NAME_MAX_LENGTH } from "@/lib/person-name";
 import { admitsOf } from "@/lib/ticket-groups";
@@ -186,4 +187,31 @@ export function parseBuyerName(value: unknown): string | null {
   const checked = checkPersonName(value, "Enter your name.");
   if ("error" in checked) fail({ buyerName: checked.error });
   return checked.name;
+}
+
+/**
+ * How a paid checkout is to be paid (CheckoutPaymentUi): `"payment_sheet"` is
+ * the native app's Stripe PaymentSheet, on a payment intent the server makes
+ * (lib/server/checkout-attempts.ts); omitted or null is the web's embedded
+ * Checkout Session, as before. Anything else is a 400 `fieldErrors.paymentUi`,
+ * on any checkout (a free order then ignores a valid one).
+ */
+export function parsePaymentUi(value: unknown): CheckoutPaymentUi | null {
+  if (value === undefined || value === null) return null;
+  if (value !== "payment_sheet") fail({ paymentUi: 'paymentUi must be "payment_sheet" or left out.' });
+  return value;
+}
+
+/**
+ * A payment sheet checkout's buyer details: the app always sends them (it has
+ * no Stripe form of its own to collect an email in, and the name is what the
+ * organiser sees), so both are required there (400 `fieldErrors.buyerEmail` /
+ * `fieldErrors.buyerName`, reported together). Their format is checked by the
+ * usual parsers; this only refuses them missing.
+ */
+export function requirePaymentSheetDetails(buyerEmail: string | null, buyerName: string | null) {
+  const errors: Record<string, string> = {};
+  if (!buyerEmail) errors.buyerEmail = "Enter your email.";
+  if (!buyerName) errors.buyerName = "Enter your name.";
+  if (Object.keys(errors).length > 0) fail(errors);
 }

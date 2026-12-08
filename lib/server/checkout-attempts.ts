@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type Stripe from "stripe";
-import { CHECKOUT_PAY_MINUTES } from "@/lib/api/types";
+import type { CheckoutPaymentUi } from "@/lib/api/types";
+import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import { calculateBookingFeeCents } from "@/lib/fees";
 import { formatSeatLine } from "@/lib/seating/format";
 import { SUPPORT_LABEL } from "@/lib/support";
@@ -36,6 +37,14 @@ import type { CheckoutResult, EventRecord, OrderLineItem, TicketSeat } from "./t
  * the session, and can't retry or take over the attempt. Without a usable
  * IP header (never on Vercel) the client key is null, and null matches only
  * null: such requests are bound to each other, not to an address.
+ *
+ * The native app's checkout (`paymentUi: "payment_sheet"`) is the same
+ * attempt with a payment intent in place of the Checkout Session
+ * (paymentIntentParams): made from the stored order with its own Stripe
+ * idempotency key (`payment-intent-<orderId>`), recorded where the session's
+ * id goes (orders.stripe_checkout_session_id, so every lock, replay, purge and
+ * sweep that keys on it covers it too), and told apart by its `pi_` prefix
+ * (isPaymentIntentId) only where Stripe is called.
  */
 
 /** The request header (any case). A UUID, one per checkout attempt (lib/api/checkout-attempt.ts). */
@@ -130,6 +139,14 @@ export const SESSION_PAYMENT_OPTIONS = {
   adaptive_pricing: { enabled: false },
 } satisfies Pick<Stripe.Checkout.SessionCreateParams, "adaptive_pricing">;
 
+/**
+ * Whether the Stripe id recorded on an order (orders.stripe_checkout_session_id) is a payment intent's (the native
+ * app's payment sheet, `pi_…`) rather than a Checkout Session's (the web's embedded form, `cs_…`).
+ */
+export function isPaymentIntentId(id: string): boolean {
+  return id.startsWith("pi_");
+}
+
 /** Our payment page for a card checkout (CheckoutResult.url): relative, same origin. */
 export function paymentPageUrl(orderId: string): string {
   return `/checkout/pay?order=${orderId}`;
@@ -173,17 +190,20 @@ export interface CheckoutBasket {
   supportCents?: number;
   /** The buyer's name as parseBuyerName cleaned it (null or absent for none). */
   buyerName?: string | null;
+  /** How it's paid (parsePaymentUi): null or absent for the web's embedded form. */
+  paymentUi?: CheckoutPaymentUi | null;
 }
 
 /**
  * SHA-256 (hex) over the event, the kind, the canonical basket (lines sorted
  * by ticket type, seats sorted, the map version), the normalised buyer email,
- * the tracking code and, only when there is one, the Support Sheltüh amount
- * and then the buyer's name (so a basket without them hashes exactly as
- * before they existed, and an attempt begun before a deploy still replays).
- * Stored instead of the basket, so the attempts table holds neither email nor
- * name. A replay with another support amount or name is a mismatch (422),
- * like any other change.
+ * the tracking code and, only when there is one, the Support Sheltüh amount,
+ * then the buyer's name, then the payment UI (so a basket without them hashes
+ * exactly as before they existed, and an attempt begun before a deploy still
+ * replays). Stored instead of the basket, so the attempts table holds neither
+ * email nor name. A replay with another support amount, name or payment UI
+ * (the app's payment sheet against the web's form) is a mismatch (422), like
+ * any other change: an attempt's Stripe object is only ever of one kind.
  */
 export function checkoutFingerprint(basket: CheckoutBasket): string {
   const lines = basket.lines
@@ -201,6 +221,7 @@ export function checkoutFingerprint(basket: CheckoutBasket): string {
     ...(basket.supportCents && basket.supportCents > 0 ? [basket.supportCents] : []),
     // Tagged, so a name can never be read as a support amount.
     ...(basket.buyerName ? [{ buyerName: basket.buyerName }] : []),
+    ...(basket.paymentUi ? [{ paymentUi: basket.paymentUi }] : []),
   ]);
   return createHash("sha256").update(canonical, "utf8").digest("hex");
 }
@@ -399,6 +420,12 @@ export interface PaidCheckout {
    * (CHECKOUT_PAY_MINUTES) comes well before; this is the outer bound.
    */
   sessionSeconds: number;
+  /**
+   * How it's paid: null for the web's embedded Checkout Session, `payment_sheet` for the native app's payment
+   * intent (no Stripe expiry: `sessionSeconds` is then unused). Part of the fingerprint, so a reused order is
+   * always paid the way it was first made for.
+   */
+  paymentUi: CheckoutPaymentUi | null;
   /** Makes pending order `orderId` (and, seated, its holds): throws on a refusal, having written nothing. */
   createOrder(orderId: string): Promise<void>;
   /** The 429 for a refused per-client limit: the per-minute one, or one of the per-window ones. */
@@ -419,7 +446,7 @@ interface BeginRow {
 interface SessionOrder {
   line_items: OrderLineItem[];
   application_fee_cents: number;
-  /** What the buyer pays, as stored when the order was made: the session must charge exactly this (sessionTotalCents). */
+  /** What the buyer pays, as stored when the order was made: the session must charge exactly this (lineItemsTotalCents). */
   total_cents: number;
   /** Support Sheltüh: all of it is the platform's (added to the application fee). */
   support_cents: number;
@@ -466,39 +493,23 @@ async function loadSessionOrderWith(db: Db, orderId: string, payoutMethod: strin
 }
 
 /**
- * What a session made from these parameters charges: its lines' unit amounts
- * times their quantities (Adaptive Pricing is off, so nothing else is added).
+ * What a session with these line items charges: their unit amounts times
+ * their quantities (Adaptive Pricing is off, so nothing else is added).
  */
-function sessionTotalCents(params: Stripe.Checkout.SessionCreateParams): number {
-  return (params.line_items ?? []).reduce(
-    (sum, item) => sum + (item.price_data?.unit_amount ?? 0) * (item.quantity ?? 1),
-    0,
-  );
+function lineItemsTotalCents(lineItems: Stripe.Checkout.SessionCreateParams.LineItem[]): number {
+  return lineItems.reduce((sum, item) => sum + (item.price_data?.unit_amount ?? 0) * (item.quantity ?? 1), 0);
 }
 
 /**
- * The embedded Checkout Session's parameters, all from the stored order (and
- * its seats), so a retry for the same order sends exactly the same ones.
- * Support Sheltüh (lib/support.ts), when the order has it, is one more line
- * after the tickets and their fees, and is added to application_fee_amount:
- * all of it is Sheltüh's, and the organiser's transfer (the total less the
- * application fee) is exactly what it is without it. An order without it
- * gets the very same parameters as before support existed.
+ * The order's Checkout Session lines: each ticket line (with its seats or what
+ * a group ticket admits), its booking fee line when the buyer pays it (priced
+ * by lib/fees.ts as it is now), then any Support Sheltüh. Also what the fee
+ * change guard prices a payment intent's order with (runPaidCheckout).
  */
-function sessionParams(
-  order: SessionOrder,
-  checkout: PaidCheckout,
-  orderId: string,
-  siteUrl: string,
-): Stripe.Checkout.SessionCreateParams {
-  const { event } = checkout;
+function sessionLineItems(order: SessionOrder): Stripe.Checkout.SessionCreateParams.LineItem[] {
   const seats = order.seats;
-  return {
-    mode: "payment",
-    client_reference_id: orderId,
-    ...(order.buyer_email ? { customer_email: order.buyer_email } : {}),
-    expires_at: order.created_epoch + checkout.sessionSeconds,
-    line_items: order.line_items.flatMap((line) => {
+  return order.line_items
+    .flatMap((line) => {
       const lineSeats = seats ? seats.filter((seat) => seat.ticketTypeId === line.ticketTypeId) : [];
       const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [
         {
@@ -529,7 +540,8 @@ function sessionParams(
         });
       }
       return items;
-    }).concat(
+    })
+    .concat(
       order.support_cents > 0
         ? [
             {
@@ -538,7 +550,31 @@ function sessionParams(
             },
           ]
         : [],
-    ),
+    );
+}
+
+/**
+ * The embedded Checkout Session's parameters, all from the stored order (and
+ * its seats), so a retry for the same order sends exactly the same ones.
+ * Support Sheltüh (lib/support.ts), when the order has it, is one more line
+ * after the tickets and their fees, and is added to application_fee_amount:
+ * all of it is Sheltüh's, and the organiser's transfer (the total less the
+ * application fee) is exactly what it is without it. An order without it
+ * gets the very same parameters as before support existed.
+ */
+function sessionParams(
+  order: SessionOrder,
+  checkout: PaidCheckout,
+  orderId: string,
+  siteUrl: string,
+): Stripe.Checkout.SessionCreateParams {
+  const { event } = checkout;
+  return {
+    mode: "payment",
+    client_reference_id: orderId,
+    ...(order.buyer_email ? { customer_email: order.buyer_email } : {}),
+    expires_at: order.created_epoch + checkout.sessionSeconds,
+    line_items: sessionLineItems(order),
     // A destination charge: the organiser's transfer is part of the payment (charge.refunded's
     // transfer_data.destination is how an early refund is matched to one of our organisers: orders.ts).
     // The application fee is the booking fee plus any Support Sheltüh, so the transfer never includes support.
@@ -562,6 +598,81 @@ function sessionParams(
     // Exactly the A$ total (Adaptive Pricing off); no payment_method_types, so the Dashboard's wallets
     // and Link apply; nothing saved. See SESSION_PAYMENT_OPTIONS.
     ...SESSION_PAYMENT_OPTIONS,
+  };
+}
+
+/**
+ * The native app's payment intent (`paymentUi: "payment_sheet"`), all from the
+ * stored order, so a retry for the same order sends exactly the same
+ * parameters (Stripe idempotency key `payment-intent-<orderId>`):
+ * - `amount`: the order's stored total (support included), in AUD. The caller
+ *   first checks it's what lib/fees.ts prices the order at today (the fee
+ *   change guard, as for a session).
+ * - `automatic_payment_methods` with `allow_redirects: "never"`: the
+ *   Dashboard's methods (cards, Apple Pay, Google Pay) that complete in the
+ *   sheet, never one that leaves the app for a bank's page.
+ * - The organiser's share as for a session: a destination charge
+ *   (`application_fee_amount` = booking fee + support, `transfer_data`), or for
+ *   a 'transfer' order a plain platform charge in the order's transfer group.
+ * - `metadata {orderId, eventId}`: how the webhook finds the order (and a
+ *   refund of a transfer order's charge its organiser).
+ * - Nothing saved or sent: no `customer`, ephemeral key, `setup_future_usage`
+ *   or `receipt_email` (anyone holding the order id can load the sheet; the
+ *   tickets email is ours).
+ */
+function paymentIntentParams(order: SessionOrder, checkout: PaidCheckout, orderId: string): Stripe.PaymentIntentCreateParams {
+  const metadata = { orderId, eventId: checkout.event.eventId };
+  return {
+    amount: order.total_cents,
+    currency: "aud",
+    automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+    metadata,
+    ...(order.payout_method === "transfer"
+      ? { transfer_group: orderId }
+      : {
+          application_fee_amount: order.application_fee_cents + order.support_cents,
+          transfer_data: { destination: checkout.stripeAccountId },
+        }),
+  };
+}
+
+/** What runPaidCheckout needs of the Stripe object it made: a session's or a payment intent's. */
+interface StripePayment {
+  id: string;
+  clientSecret: string | null;
+  /** When Stripe closes it on its own (Unix seconds); null for a payment intent, which never does. */
+  expiresAt: number | null;
+}
+
+/** The Stripe object a checkout makes: the web's embedded Checkout Session, or the app's payment intent. */
+type StripePaymentParams =
+  | { kind: "session"; params: Stripe.Checkout.SessionCreateParams }
+  | { kind: "intent"; params: Stripe.PaymentIntentCreateParams };
+
+/**
+ * Makes the order's Stripe object, each kind with its own per-order
+ * idempotency key (`checkout-session-<orderId>`, `payment-intent-<orderId>`)
+ * and STRIPE_SESSION_REQUEST. Throws Stripe's error as is.
+ */
+async function createStripePayment(deps: Deps, orderId: string, payment: StripePaymentParams): Promise<StripePayment> {
+  if (payment.kind === "intent") {
+    const made = await deps.stripe().paymentIntents.create(payment.params, {
+      idempotencyKey: `payment-intent-${orderId}`,
+      ...STRIPE_SESSION_REQUEST,
+    });
+    return { id: made.id, clientSecret: made.client_secret, expiresAt: null };
+  }
+  const made = await deps.stripe().checkout.sessions.create(payment.params, {
+    idempotencyKey: `checkout-session-${orderId}`,
+    ...STRIPE_SESSION_REQUEST,
+  });
+  return {
+    id: made.id,
+    clientSecret: made.client_secret,
+    expiresAt:
+      typeof made.expires_at === "number"
+        ? made.expires_at
+        : (payment.params.expires_at ?? Math.floor(Date.now() / 1000) + 24 * 60 * 60), // Stripe's default: 24 hours
   };
 }
 
@@ -611,7 +722,9 @@ async function failAttempt(db: Db, checkout: PaidCheckout, lease: string, releas
  * key (begin_checkout_attempt: limits taken only when a new order is made),
  * makes the order unless a failed try's order is reused, makes the Stripe
  * session from the order as stored (idempotency key
- * `checkout-session-<orderId>`), and records it (finish_checkout_attempt).
+ * `checkout-session-<orderId>`), or for the app's payment sheet its payment
+ * intent (`payment-intent-<orderId>`, paymentIntentParams), and records it
+ * (finish_checkout_attempt).
  * 201 the CheckoutResult; 200 for a replay; 409 checkout_in_progress (with
  * Retry-After), checkout_expired (also for a kept order whose stored total
  * no longer matches the session lib/fees.ts prices, as across a booking fee
@@ -712,23 +825,26 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     await failAttempt(db, checkout, lease, false);
     throw new Error("A checkout's order vanished before its Stripe session was made.");
   }
-  const params = sessionParams(order, checkout, orderId, deps.siteUrl());
   // The booking fee lines are priced by lib/fees.ts as it is now, the order's total when it was made. They
   // differ only for an order made before the fee changed and reused after (a retry within gaReuseWithin or
   // seatedReuseWithin across a deploy): that session would charge more than the order, and the webhook would
   // refund it as an amount_mismatch. End this attempt instead (seats released), so the buyer's next press makes
-  // a new order at today's fee. Nothing was sent to Stripe.
-  if (sessionTotalCents(params) !== order.total_cents) {
+  // a new order at today's fee. Nothing was sent to Stripe. The same check for the app's payment intent, which
+  // charges the stored total itself: it keeps both kinds of checkout to today's fee alike.
+  if (lineItemsTotalCents(sessionLineItems(order)) !== order.total_cents) {
     await failAttempt(db, checkout, lease, true);
     console.warn(`Checkout for order ${orderReference(orderId)}: its stored total no longer matches its session; ended.`);
     throw CHECKOUT_EXPIRED();
   }
-  let session: Stripe.Checkout.Session;
+  // Made only now: a session's return_url needs NEXT_PUBLIC_SITE_URL (a missing one throws, as before), a payment intent nothing.
+  const stripeParams: StripePaymentParams =
+    checkout.paymentUi === "payment_sheet"
+      ? { kind: "intent", params: paymentIntentParams(order, checkout, orderId) }
+      : { kind: "session", params: sessionParams(order, checkout, orderId, deps.siteUrl()) };
+  const kindLabel = stripeParams.kind === "intent" ? "payment intent" : "Checkout Session";
+  let made: StripePayment;
   try {
-    session = await deps.stripe().checkout.sessions.create(params, {
-      idempotencyKey: `checkout-session-${orderId}`,
-      ...STRIPE_SESSION_REQUEST,
-    });
+    made = await createStripePayment(deps, orderId, stripeParams);
   } catch (err) {
     if (stripeOutcomeUnknown(err)) {
       // General admission: keep the order (it holds nothing) for a retry with the same key: the same Stripe
@@ -754,28 +870,27 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     // Nobody can pay for this order: release it (and its seats) now, so a retry makes a new one.
     await failAttempt(db, checkout, lease, true);
     // Not Stripe's message: it can quote our idempotency key (checkout-session-<order id>). Type and code only.
-    throw new Error(`Stripe refused the Checkout Session (${stripeErrorLabel(err)}).`);
+    throw new Error(`Stripe refused the ${kindLabel} (${stripeErrorLabel(err)}).`);
   }
-  if (!session.client_secret) {
+  if (!made.clientSecret) {
     // Nobody could mount (so pay) it: the same as a Stripe error. The order fails (seats released) now, not
-    // when the session expires.
+    // when the session expires (or, a payment intent, the sweeper closes it).
     await failAttempt(db, checkout, lease, true);
-    throw new Error("Stripe did not return an embedded Checkout Session's client secret.");
+    throw new Error(`Stripe did not return the ${kindLabel}'s client secret.`);
   }
   // What the client gets (now and on a replay): our payment page, never Stripe's client secret (the page reads
   // it with GET …/payment, so it survives a reload and is never stored).
   const url = paymentPageUrl(orderId);
 
-  const stripeExpiresAt =
-    typeof session.expires_at === "number"
-      ? session.expires_at
-      : (params.expires_at ?? Math.floor(Date.now() / 1000) + 24 * 60 * 60); // Stripe's default: 24 hours
   // The attempt replays only until the checkout's pay deadline (or Stripe's expiry, if that were sooner): after it,
   // the same key is 409 checkout_expired ("start a new checkout"), never a payment page that has closed.
-  const expiresAt = Math.min(stripeExpiresAt, order.created_epoch + CHECKOUT_PAY_MINUTES * 60);
+  const payDeadline = order.created_epoch + CHECKOUT_PAY_MINUTES * 60;
+  const expiresAt = made.expiresAt === null ? payDeadline : Math.min(made.expiresAt, payDeadline);
+  // The payment intent's id goes where the session's would (the refund policy lock, replays, the purge and the
+  // sweeper all key on that column); isPaymentIntentId tells them apart where Stripe is called.
   const [finished] = await db.query<{ result: string }>(
     `select private.finish_checkout_attempt($1, $2::uuid, $3::uuid, $4, $5, to_timestamp($6::float8), $7::timestamptz) as result`,
-    [checkout.event.eventId, checkout.key, lease, session.id, url, expiresAt, order.hold_expires_at],
+    [checkout.event.eventId, checkout.key, lease, made.id, url, expiresAt, order.hold_expires_at],
   );
   if (finished.result === "order_closed") throw CHECKOUT_EXPIRED();
   if (finished.result !== "open") throw inProgress(null);

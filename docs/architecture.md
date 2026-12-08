@@ -542,7 +542,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      `async_payment_succeeded` → `fulfil_order`, but only when the session
      charged exactly the order's stored total in AUD (`amount_total` =
      `total_cents`, Support Sheltüh included, and `currency` = `aud`;
-     `sessionMoneyMismatch`, `lib/server/handlers/orders.ts`). The session
+     `moneyMismatch`, `lib/server/handlers/orders.ts`). The session
      is built from the stored order, so this is defence in depth: on a
      mismatch (or a session with no amount or currency) nothing is issued
      or taken. `private.fail_mismatched_order` marks the order `failed`
@@ -584,6 +584,11 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      recorded on the order, which stays `failed`, so a redelivery asks
      nothing more. A refund call that errors returns 500 (Stripe redelivers);
      a refund that fails later is logged by `refund.updated` / `refund.failed`.
+   - `payment_intent.succeeded` / `payment_intent.canceled`: the native
+     app's checkout only, acted on only for the payment intent recorded on
+     the order its `metadata.orderId` names (see "App checkout"); every web
+     Checkout Session's own payment intent is ignored there.
+     `payment_intent.payment_failed` is ignored.
    - `charge.refunded` → `record_payment_refund` (see "Refunds made in
      Stripe").
    - `refund.updated`, `refund.failed`, `charge.refund.updated` →
@@ -953,9 +958,11 @@ amounts):
 - **Checkouts already open keep their Stripe amount.** A Checkout Session
   created before the change was priced from its order and isn't changed by
   a deploy. The webhook fulfils only when the session's `amount_total`
-  equals the order's stored `total_cents` (`sessionMoneyMismatch`,
+  equals the order's stored `total_cents` (`moneyMismatch`,
   `lib/server/handlers/orders.ts`), so an old session paid after the
-  change matches its old order and is fulfilled as normal.
+  change matches its old order and is fulfilled as normal. The app's
+  payment intents (see "App checkout") are made for the stored total and
+  checked the same way (`amount_received`), under the same guard below.
 - **A kept order isn't sent at the new fee.** The session's booking fee
   lines are priced by `lib/fees.ts` when the session is made, while the
   order's total was fixed when the order was. They can only differ for an
@@ -1638,7 +1645,10 @@ admission and seated card checkouts alike
 (`supabase/migrations/20261123000000_checkout_pay_deadline.sql`,
 `lib/server/handlers/checkout-expiry.ts`, `getOrderPayment` and
 `closePendingCheckout` in `lib/server/handlers/orders.ts`,
-`CHECKOUT_PAY_MINUTES` and `SEAT_HOLD` in `lib/api/types.ts`).
+`CHECKOUT_PAY_MINUTES` in `lib/checkout-window.ts`, re-exported with
+`SEAT_HOLD` by `lib/api/types.ts`). The native app's checkouts keep the
+same deadline: their payment intent is cancelled where a session is
+expired (see "App checkout").
 
 - **The deadline** is the order's `created_at` plus `CHECKOUT_PAY_MINUTES`
   (15), judged by the database's clock. No column: it's derived. The order
@@ -1779,6 +1789,132 @@ admission and seated card checkouts alike
   2-minute cron. Without `CRON_SECRET` the sweeper refuses every call; then
   only the payment page's reads, Stripe's own expiry (31/33 minutes) and the
   hold's 20 minutes close abandoned checkouts.
+
+## App checkout
+
+The native app (`mobile/`) sells paid tickets with Stripe's PaymentSheet
+instead of the web's embedded form (this is the server side; the app's
+screens come separately). It is the same paid checkout, with a payment
+intent in place of the Checkout Session, and no migration.
+
+- **The request.** `POST /api/events/[eventId]/checkout` takes an optional
+  `paymentUi: "payment_sheet"` (`CheckoutPaymentUi`, `lib/api/types.ts`;
+  `parsePaymentUi`, `lib/server/order-input.ts`), general admission and
+  seated alike. Any other value is a 400 `fieldErrors.paymentUi` on any
+  checkout; a free order ignores a valid one. With it, `buyerEmail` and
+  `buyerName` are required (400 `fieldErrors.buyerEmail` / `buyerName`,
+  `requirePaymentSheetDetails`): the app has no Stripe form to collect an
+  email in. It's appended (tagged) to the attempt's fingerprint, only when
+  set, so a web basket hashes as before and the same `Idempotency-Key`
+  sent in the other mode is a 422 `idempotency_key_reused`: one attempt's
+  Stripe object is only ever of one kind. Everything else is unchanged:
+  the limits, the 503 without a matching publishable key, holds, the
+  response (`{url, orderId, orderAccess?, holdExpiresAt?}`; the app uses
+  `orderId`).
+- **The payment intent** (`paymentIntentParams`,
+  `lib/server/checkout-attempts.ts`), made after the order, from the stored
+  order, so a retry for the same order sends the same parameters:
+  `amount` = the order's `total_cents` (support included), `currency:
+  "aud"`, `automatic_payment_methods: {enabled: true, allow_redirects:
+  "never"}` (the Dashboard's cards and wallets that complete in the sheet,
+  never a bank redirect), `metadata: {orderId, eventId}`; a destination
+  order gets `application_fee_amount` (booking fee + support) and
+  `transfer_data.destination`, a `transfer` order (`DELAYED_PAYOUTS`)
+  `transfer_group: orderId` instead, as for a session. No `customer`,
+  ephemeral key, `setup_future_usage` or `receipt_email`: anyone holding
+  the order id can load the sheet, so no saved card is ever offered, and
+  the ticket email is ours. Stripe idempotency key
+  `payment-intent-<orderId>`, `STRIPE_SESSION_REQUEST`. The fee change
+  guard is kept: before Stripe is called, the order's lines are priced by
+  `lib/fees.ts` as a session's would be, and a kept order whose stored
+  total no longer matches is ended (409 `checkout_expired`). Stripe errors
+  are handled as for a session (503 and the order kept, or released for
+  seats; 500 and released; 500 and released without a client secret).
+  Tests: `expectIntentPaymentOptions` (`tests/server/helpers/api.ts`).
+- **One column.** The payment intent's id is recorded where a session's is,
+  `orders.stripe_checkout_session_id`, by `finish_checkout_attempt`. So the
+  refund policy lock (`event_has_payable_orders`), same-key reuse and
+  replay, the purge and the sweeper's claim cover it with no SQL change.
+  Code tells the two apart by prefix (`isPaymentIntentId`: `pi_` against
+  `cs_`) only where Stripe is called. The attempt replays until the pay
+  deadline (a payment intent has no expiry of its own). Anything reading
+  that column as "a Checkout Session id" (a runbook, a support query) must
+  allow for `pi_` ids.
+- **`GET …/payment`** for a `pi_` order, after the same rate limits and
+  deadline handling: the payment intent is retrieved
+  (`BUYER_STRIPE_REQUEST`). `requires_payment_method`,
+  `requires_confirmation`, `requires_action` → `open` (or `unavailable` /
+  `sold_out` as for a session), with the payment intent's `clientSecret`,
+  `expiresAt` = the pay deadline, and `paymentSheet: {publishableKey}`
+  (`OrderPaymentSheet`), the server's own key (`Deps.stripePublishableKey`,
+  matched to the secret key's mode by `checkPublishableKey`), so the app
+  never builds one in and test and live can't be mixed; a 503 when the
+  server has no matching key. `succeeded` → `processing`; `processing` →
+  `processing`, `delayed: true`; `canceled` → `closed` (`ended`). The web
+  payment page (`components/checkout/CheckoutPayment.tsx`) shows "This
+  checkout was started in the Sheltüh app" for an answer with
+  `paymentSheet` and never mounts Stripe's form for it.
+- **Closing** (`closeStripeSession`, `lib/server/handlers/orders.ts`, now
+  for either kind): a payment intent is cancelled
+  (`cancellation_reason: "abandoned"`); when Stripe refuses, it's read
+  back: `canceled` counts as expired (released), `succeeded` as complete
+  and paid, `processing` as complete and not yet paid (both left to the
+  webhook, nothing released); anything else (a payment under way, 3D
+  Secure open) or no answer throws, so nothing is released. The cancel
+  route (Back), the deadline read (`unconfirmed` on a throw) and the
+  sweeper (`lib/server/handlers/checkout-expiry.ts`: its outcomes and
+  back-off unchanged, a missing payment intent counts as `missing`) all
+  use it.
+- **The webhook.** `payment_intent.succeeded` and
+  `payment_intent.canceled` (`handlePaymentIntentEvent`) are acted on only
+  when the payment intent is the one recorded on the order its
+  `metadata.orderId` names; everything else is acknowledged and ignored,
+  above all each web Checkout Session's own payment intent (a `transfer`
+  order's carries the same metadata), which its `checkout.session.*`
+  events settle. `succeeded` takes the session's paths: an
+  `oversold_refund_required` order retries its refund; a `failed` order
+  (cancelled, closed at its deadline, or a money mismatch) is refunded in
+  full (`refundPaymentForFailedOrder`); a pending one is fulfilled only
+  when `amount_received` and `currency` are its stored total in AUD
+  (`moneyMismatch`, which now takes amounts so both kinds share it), else
+  `fail_mismatched_order` and a full refund. The order's own email is
+  used (the app always sends one). `canceled` fails a pending order and
+  releases a seated order's holds (`failPendingOrder`, shared with
+  `checkout.session.expired`). `payment_intent.payment_failed` is ignored:
+  the buyer can try again in the same sheet, and the deadline closes it.
+  `charge.refunded` and the refund events need nothing new: fulfilment
+  records the payment intent on the order as for a session.
+- **Deploy order:** the server, then the Stripe webhook endpoint's
+  `payment_intent.succeeded` and `payment_intent.canceled` events (test
+  and live mode, `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`), then
+  an app build that sends `paymentUi`. Without the events, app payments
+  are taken but never fulfilled; the sweeper's `stale_complete` warning
+  is the signal (the payment page and the sweeper find the payment intent
+  `succeeded` and leave the order pending).
+- **Tests:** `tests/server/app-checkout.test.ts` (the parameters,
+  destination, transfer, support and seated orders; the 400s, the
+  cross-mode 422, the 503s; Stripe errors, the kept order's retry and the
+  fee guard; each payment intent status on `…/payment`; the deadline, Back
+  and the sweeper; the webhook's paths, a web payment intent ignored,
+  `charge.refunded`; logs; and, with `TEST_DATABASE_URL`, the webhook
+  racing the sweeper, the payment page and Back, a double press, two
+  deliveries at once, and a seated release race), plus cases in
+  `checkout-attempts`, `checkout-expiry` and `payment-refunds`.
+
+### Accepted risks (app checkout)
+
+- **No Stripe-side expiry.** A Checkout Session expires at 31 or 33
+  minutes whatever we do; a payment intent never does. Its bound is our
+  own cancel: the deadline read, Back, and the sweeper every 2 minutes
+  (without `CRON_SECRET` or Vercel Pro, only the first two). A payment
+  taken on an order we've failed is refunded in full automatically.
+- **Cancelling mid-3D Secure** (a payment intent in `requires_action`
+  when the deadline passes): Stripe refuses or accepts the cancel; we
+  release nothing on a refusal (`unconfirmed`, retried). What Stripe does
+  with a challenge still open in the sheet is unverified: the owner's
+  sandbox run on an EAS build covers it.
+- **The order id is the credential**, as on the web: whoever holds it can
+  load the sheet (never a saved card) and pay for the order, nothing more.
 
 ## Buyer email checks
 
@@ -6475,9 +6611,10 @@ What that means:
   `app/checkout/pay/page.tsx` with its client components and the Stripe.js
   loader (`components/checkout/*`, `lib/stripe/*`); tests
   `tests/server/order-payment.test.ts` and `tests/server/stripe-keys.test.ts`.
-- Checkout pay deadline: `CHECKOUT_PAY_MINUTES` and `SEAT_HOLD` in
-  `lib/api/types.ts`; `getOrderPayment`, `closePendingCheckout` and
-  `closeStripeSession` in `lib/server/handlers/orders.ts`; the sweeper
+- Checkout pay deadline: `CHECKOUT_PAY_MINUTES` in `lib/checkout-window.ts`
+  (re-exported, with `SEAT_HOLD`, by `lib/api/types.ts`); `getOrderPayment`,
+  `closePendingCheckout` and `closeStripeSession` in
+  `lib/server/handlers/orders.ts`; the sweeper
   `lib/server/handlers/checkout-expiry.ts`, route
   `app/api/cron/checkout-expiry/route.ts`, scheduled in `vercel.json`;
   `supabase/migrations/20261123000000_checkout_pay_deadline.sql`; tests
