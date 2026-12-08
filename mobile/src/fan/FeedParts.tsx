@@ -5,13 +5,14 @@ import { radius, space, TARGET_MIN } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { fieldStroke } from "~/ui/fan-look";
+import { fieldStroke, thumbRadius } from "~/ui/fan-look";
 import { Icon } from "~/ui/Icon";
 import { TextLink } from "~/ui/TextLink";
 import type { FeedNext } from "./useEventFeed";
 
-/** Two static placeholder cards while the first page loads: no shimmer. */
+/** Two static placeholder feed items (a host row, the card) while the first page loads: no shimmer. */
 export function FeedPlaceholder() {
+  const look = useFanLook();
   const palette = usePalette();
   const bar = (height: number, width: `${number}%` | number) => (
     <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />
@@ -20,6 +21,10 @@ export function FeedPlaceholder() {
     <View accessible accessibilityLabel="Loading events" accessibilityState={{ busy: true }} style={styles.placeholders}>
       {[0, 1].map((key) => (
         <View key={key} style={styles.placeholder}>
+          <View style={styles.hostPlaceholder}>
+            <View style={{ width: 32, height: 32, borderRadius: thumbRadius(look, 32), backgroundColor: palette.surface }} />
+            {bar(16, "40%")}
+          </View>
           <View style={{ width: "100%", aspectRatio: 2, borderRadius: radius.card, backgroundColor: palette.surface }} />
           {bar(24, 72)}
           {bar(20, "70%")}
@@ -143,6 +148,7 @@ const styles = StyleSheet.create({
   rowPlaceholderImage: { width: 80, height: 80, borderRadius: radius.control },
   rowPlaceholderText: { flex: 1, rowGap: space(1) },
   placeholder: { padding: space(1), rowGap: space(1) },
+  hostPlaceholder: { minHeight: 48, flexDirection: "row", alignItems: "center", columnGap: space(1.5) },
   notice: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
   noticeLine: { flex: 1, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingVertical: space(1) },
   noticeText: { flex: 1 },

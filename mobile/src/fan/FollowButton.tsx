@@ -1,0 +1,97 @@
+import { useRef } from "react";
+import { Pressable, StyleSheet, type PressableInstance } from "react-native";
+import { useFanLook } from "~/theme/fan-look";
+import { usePalette } from "~/theme/palette";
+import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { AppText } from "~/ui/AppText";
+import { Button } from "~/ui/Button";
+import { textActionLook } from "~/ui/fan-look";
+import { useMember } from "./member/MemberProvider";
+import { useSettledAnnouncement } from "./SaveButton";
+
+interface Props {
+  organiserId: string;
+  /** The host's name, in its accessible name ("Follow Here & Now Collective"). */
+  hostName: string;
+  /** "text": the feed's host row (orange words where they read at 4.5:1); "button": the host page's pair. */
+  variant: "text" | "button";
+  /** Before the toggle (an item clears its last error). */
+  onPress?: () => void;
+}
+
+/**
+ * Follow (docs/design/app-fan-b1.md §5.11): one state machine, two looks. "Follow" / "Following", named "Follow
+ * {host}" / "Following {host}" (the visible word first, WCAG 2.5.3), "Following" hinted "Unfollows". Signed out, a
+ * tap opens the sign-in prompt; signed in it flips at once (MemberProvider) and says "Following {host}" or
+ * "Unfollowed {host}" once the server agrees. Busy until the followed hosts are read (taps still work: the API is
+ * idempotent). Hidden on the account's own host.
+ */
+export function FollowButton({ organiserId, hostName, variant, onPress }: Props) {
+  const member = useMember();
+  const palette = usePalette();
+  const look = useFanLook();
+  const self = useRef<PressableInstance>(null);
+  const following = member.isFollowing(organiserId);
+  const pending = member.isPending("follow", organiserId);
+  useSettledAnnouncement(pending, following, following ? `Following ${hostName}` : `Unfollowed ${hostName}`);
+  if (member.ownOrganiserId === organiserId) return null;
+
+  const busy = pending || (member.signedIn && !member.loaded);
+  const label = following ? `Following ${hostName}` : `Follow ${hostName}`;
+  const hint = following ? "Unfollows" : undefined;
+  const press = () => {
+    onPress?.();
+    member.toggleFollow(organiserId, self);
+  };
+
+  if (variant === "button") {
+    return (
+      <Button
+        ref={self}
+        paired
+        variant={following ? "outline" : "signal"}
+        icon={following ? "check" : undefined}
+        label={following ? "Following" : "Follow"}
+        accessibilityLabel={label}
+        hint={hint}
+        pending={busy}
+        onPress={press}
+      />
+    );
+  }
+
+  const action = textActionLook(look, palette);
+  return (
+    <Pressable
+      ref={self}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={{ busy }}
+      onPress={press}
+      style={({ pressed }) => [styles.text, pressed && { backgroundColor: palette.hover }]}
+    >
+      <AppText
+        variant="button"
+        style={
+          following
+            ? { color: palette.muted }
+            : { color: action.color, textDecorationLine: action.underline ? "underline" : "none" }
+        }
+      >
+        {following ? "Following" : "Follow"}
+      </AppText>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  text: {
+    minHeight: TARGET_MIN,
+    minWidth: TARGET_MIN,
+    paddingHorizontal: space(1.5),
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.control,
+  },
+});

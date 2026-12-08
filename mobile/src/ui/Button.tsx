@@ -31,6 +31,8 @@ interface Props {
   paired?: boolean;
   /** A 20pt icon before the label, in the label's colour ("Share", "Following"). */
   icon?: IconName;
+  /** Waiting on something, but still tappable (Follow before the followed hosts are read): said as busy. */
+  pending?: boolean;
 }
 
 /** A 48pt button, its label free to wrap at large text sizes. */
@@ -47,6 +49,7 @@ export function Button({
   hug = false,
   paired = false,
   icon,
+  pending = false,
 }: Props) {
   const palette = usePalette();
   const fill =
@@ -61,7 +64,7 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={busy ? shown : (accessibilityLabel ?? shown)}
       accessibilityHint={hint}
-      accessibilityState={{ disabled: inactive, busy }}
+      accessibilityState={{ disabled: inactive, busy: busy || pending }}
       disabled={inactive}
       onPress={onPress}
       style={({ pressed }) => [
