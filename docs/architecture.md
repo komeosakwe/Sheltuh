@@ -7742,12 +7742,14 @@ keep it to:
 
 Every incoming link goes through an allowlist (expo-router `+native-intent`,
 `redirectSystemPath`), so only `/events/{slug}` and `/organisers/{uuid}`
-reach a screen. Anything else, an event's subpath (`calendar.ics`, `seats`,
-`story-card`) included, is opened in the browser through expo-web-browser,
-never `Linking.openURL` (on Android that hands a verified link straight back
-to the app, a loop). A tracking link (`?ref=`) also opens the app on
-Android; how the app passes its `ref` on is the app half's to decide and
-review. The app half pins its generated intent filters in a test, with
+reach a screen. On Android an event's subpath (`calendar.ics`, `seats`,
+`story-card`) is captured by the `/events/` filter, so the app shows that
+event's page rather than opening it in a browser, which could hand the
+verified link straight back to the app (a loop). Any other sheltuh.com.au
+link that reaches the app is opened in the browser through expo-web-browser,
+never `Linking.openURL` (the same loop), and the app lands on its home
+screen. A tracking link (`?ref=`) also opens the app on Android: the app
+keeps a valid `ref` and passes it on to checkout, as the web does. The app half pins its generated intent filters in a test, with
 negative cases that no filter matches: `/auth/callback`, `/checkout/*`,
 `/tickets/accept`, `/invite`, `/organisers/join`, `/organisers/apply`,
 `/organisers/submit`, `/waitlist/*`, `/following/unsubscribe`,
