@@ -3437,7 +3437,9 @@ in the address opens a filter.
   `draftsCount`: the `drafts` filter's count. `performance`: up to 10 live or
   sold-out Sheltüh-ticketed events, soonest first, with lifetime gross and
   tickets sold this week against the 7 days before (`deltaPct` rounded; null
-  when the week before sold nothing). The Overview returns rows for at most
+  when the week before sold nothing). The Overview page no longer shows
+  `performance` (Latte's FINAL Overview, Figma 807:11407, has no Performance
+  column); the API still returns it until the contract is trimmed. The Overview returns rows for at most
   the 100 soonest live events: that caps what is returned, not the work (the
   stage of every one of the organiser's events is still derived to sort and
   filter, and the counts read them all).

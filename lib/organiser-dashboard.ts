@@ -53,11 +53,6 @@ export function soldLine(event: Pick<OrganiserEventSummary, "ticketsSold" | "cap
   return `${formatCount(event.ticketsSold)} / ${formatCount(event.capacity)} sold`;
 }
 
-/** The Performance card's amount: "A$2,230", or "A$0 · free" for a free event. */
-export function performanceAmount(event: Pick<OrganiserEventSummary, "free" | "grossCents">): string {
-  return event.free ? "A$0 · free" : formatDashMoney(event.grossCents);
-}
-
 /**
  * An event card's date and place: "Sat 14 Nov · Interconnect Studio" (with the year when it isn't
  * this year), in the event's own zone. The venue's name, else its suburb.
@@ -107,26 +102,6 @@ export function highlightLine(
           ? cachedDateTimeFormat("en-AU", { timeZone: zone, weekday: "long" }).format(new Date(event.startsAt))
           : formatEventDateShort(event.startsAt, zone);
   return `${event.title} is ${percent}% sold — ${formatCount(left)} ${left === 1 ? "ticket" : "tickets"} left before ${when}.`;
-}
-
-/** A week-on-week change pill (Latte: "↑ 15%" green, "↓ 10%" red), with the words a screen reader says. */
-export interface DeltaPill {
-  direction: "up" | "down" | "flat";
-  text: string;
-  srText: string;
-}
-
-/**
- * The Performance card's pill from the API's `deltaPct` (this week's tickets against the 7 days
- * before, rounded). Null when the week before sold nothing (no percentage means anything then):
- * no pill.
- */
-export function deltaPill(deltaPct: number | null): DeltaPill | null {
-  if (deltaPct === null || !Number.isFinite(deltaPct)) return null;
-  const size = formatCount(Math.abs(Math.round(deltaPct)));
-  if (deltaPct > 0) return { direction: "up", text: `↑ ${size}%`, srText: `Up ${size}% on the week before` };
-  if (deltaPct < 0) return { direction: "down", text: `↓ ${size}%`, srText: `Down ${size}% on the week before` };
-  return { direction: "flat", text: "0%", srText: "No change on the week before" };
 }
 
 /** "2 events", "1 event". */

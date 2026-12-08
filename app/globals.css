@@ -80,8 +80,10 @@
   /* The control stroke (the rules' Shape board): chips, filters, inputs and secondary buttons. */
   --stroke-control: 1.5px;
   --header-h: 4rem; /* 64px at every width: the "Header · 64" and "Header / Mobile" rows of Latte's 1203 homepage frames */
-  /* The header's nav dots (Latte's 1203 "Header · 64" row): two 4px squares, 12px across. */
-  --umlaut-mask-nav: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 4'%3E%3Crect width='4' height='4'/%3E%3Crect x='8' width='4' height='4'/%3E%3C/svg%3E");
+  /* The header's dots, one size for every item (Latte's FINAL header 912:58917, each "Selected dots"): two 6px
+     squares, 14px apart, 20px across. Discover, Nearby, Community, Sign in, Admin, For organisers, Messages and the
+     avatar all draw this pair (umlaut-nav, nav-button, nav-outline, nav-avatar), on one row 2px under the header's top. */
+  --umlaut-mask-nav: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 6'%3E%3Crect width='6' height='6'/%3E%3Crect x='14' width='6' height='6'/%3E%3C/svg%3E");
   --buybar-h: 4rem; /* 64px sticky event-page buy bar, < lg (before the safe area) */
   --editbar-h: 4rem; /* 64px sticky save bar on the event editor, before the safe area */
   --seatbar-h: 5.5rem; /* 88px phone summary bar on /events/[slug]/seats (before safe area) */
@@ -662,9 +664,9 @@ h4 {
     line-height: 2.5rem;
   }
 }
-/* The organiser dashboard's type (Latte's dashboard frames 430:7340, 492:14153, 492:14487), where the frames
-   step differently from heading-h2 / heading-h3: `heading-dash` is the Overview's greeting, "Nice work!" and
-   "Performance" (24/32 on phones, Heading/H2 32/40 from 768); `heading-dash-section` is "Upcoming events"
+/* The organiser dashboard's type (Latte's dashboard frames 807:11407, 492:14153, 492:14487), where the frames
+   step differently from heading-h2 / heading-h3: `heading-dash` is the Overview's greeting and "Nice work!"
+   (24/32 on phones, Heading/H2 32/40 from 768); `heading-dash-section` is "Upcoming events"
    (Heading/H3 24/32 at every width); `figure-dash` is a Dash stat's number (Heading/H2 32/40 at every width). */
 @utility heading-dash {
   font-family: var(--face-sans);
@@ -1105,13 +1107,15 @@ h4 {
   }
 }
 
-/* The header's nav items (the "Header · 64" row of Latte's 1203 homepage frames), with `umlaut`: two 4px squares, 4px
-   apart, 4px over the label, orange on the current place, with no underline (the frames draw none; the pair's
-   shape, and aria-current, carry the state). */
+/* The header's nav items (Discover, Nearby, Community, Sign in, Admin), with `umlaut`: the header's pair
+   (--umlaut-mask-nav: two 6px squares, 20px across) centred over the label, orange on the current place, with no
+   underline (the frames draw none; the pair's shape, and aria-current, carry the state). The items are 40px tall
+   like the buttons and the avatar, so 10px above the item puts the pair on the same row as theirs (2px under the
+   64px header's top). */
 @utility umlaut-nav {
-  --umlaut-w: 12px;
-  --umlaut-h: 4px;
-  --umlaut-top: 0;
+  --umlaut-w: 20px;
+  --umlaut-h: 6px;
+  --umlaut-top: -0.625rem;
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
 }
@@ -1127,13 +1131,15 @@ h4 {
 }
 
 /* The header's nav button ("For organisers"), with `umlaut`: 40px tall as the 1203 frames draw it (a 16/1.3 Medium
-   label, 16px sides inside the 1.5px stroke), radius 8. Its dots sit 8px above the button, not on the label; hover
-   adds the --hover fill, and the current page fills it in the text colour (no underline: the fill carries the
-   state). In the black (ink) header: a white stroke and label in both themes. */
+   label, 16px sides inside the 1.5px stroke), radius 8. Its dots are the header's pair (two 6px squares, 20px across)
+   10px above the button's outer edge, not on the label (the ::before is placed from inside the stroke, so the stroke
+   is taken off too), on the avatar's and the nav items' row; hover adds the --hover fill, and the current page fills
+   it in the text colour (no underline: the fill carries the state). In the black (ink) header: a white stroke and
+   label in both themes. */
 @utility nav-button {
-  --umlaut-w: 12px;
-  --umlaut-h: 4px;
-  --umlaut-top: -0.5rem;
+  --umlaut-w: 20px;
+  --umlaut-h: 6px;
+  --umlaut-top: calc(-0.625rem - var(--stroke-control));
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
@@ -1163,12 +1169,13 @@ h4 {
 /* The header's Messages button (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`:
    outlined, not filled. The same 40px and 16/1.3 Medium label as For organisers (nav-button), 24px sides inside a
    1.5px stroke in text/secondary (--muted: #a3a3a3 in the black ink header, in both themes), radius 8, the white
-   label and the count 8px apart. The dots sit 8px above it, as For organisers'; hover adds the --hover fill. The
-   count is CountBadge's orange 16px pill (shape="pill") at the frames' 12px Medium, radius 8, centred on the label. */
+   label and the count 8px apart. Its dots are the header's pair, 10px above it on the same row as For organisers'
+   (from inside the stroke, as there); hover adds the --hover fill. The count is CountBadge's orange 16px pill
+   (shape="pill") at the frames' 12px Medium, radius 8, centred on the label. */
 @utility nav-outline {
-  --umlaut-w: 12px;
-  --umlaut-h: 4px;
-  --umlaut-top: -0.5rem;
+  --umlaut-w: 20px;
+  --umlaut-h: 6px;
+  --umlaut-top: calc(-0.625rem - var(--stroke-control));
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
@@ -1199,15 +1206,15 @@ h4 {
 /* The header's avatar (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`: the
    member's photo in a 40px circle (AccountAvatar; the cream placeholder circle with no photo), no caret, no block;
    the button is rounded-full in the markup (avatars are round: see the radius note above), so its focus ring is too.
-   Its dots are the frames' two 6px squares, 20px across (left 10px on the 40px circle). The frames draw them 14px
-   above it in their 100px header; in the 64px row that would put them 2px above the top of the screen, so they sit
-   10px above it (2px under the header's top edge), their bottoms level with For organisers' and Messages' dots. */
+   Its dots are the header's pair (two 6px squares, 20px across; left 10px on the 40px circle). The frames draw them
+   14px above it in their 100px header; in the 64px row that would put them 2px above the top of the screen, so they
+   sit 10px above it (2px under the header's top edge), on one row with every other header item's dots. */
 @utility nav-avatar {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
   --umlaut-top: -0.625rem;
   --umlaut-line: none;
-  --umlaut-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 6'%3E%3Crect width='6' height='6'/%3E%3Crect x='14' width='6' height='6'/%3E%3C/svg%3E");
+  --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
   flex-shrink: 0;
   width: 2.5rem;
@@ -1225,10 +1232,12 @@ h4 {
   }
 }
 
-/* The phone drawer's places (navigation-search.md §2, §5.3): the pair left of the word, at the
-   start of the link's 40px left padding (16px from the screen's edge) and centred on the line;
-   no underline, so the dots' shape carries the state (aria-current stays). As the "Menu drawer /
-   Mobile" board draws them: two round 8px dots, 24px across (the header's are 6px squares). */
+/* The phone drawer's places (navigation-search.md §2, §5.3) and the avatar menu's current row
+   (components/nav/AccountMenu.tsx): the pair left of the word, at the start of the element's 40px
+   left padding (`pl-10`: 16px from the screen's edge in the drawer, the row's 16px padding in the
+   menu) and centred on the line; no underline, so the dots' shape carries the state (aria-current
+   stays). As the "Menu drawer / Mobile" board draws them: two round 8px dots, 24px across (the
+   header's are 6px squares). */
 @utility umlaut-side {
   --umlaut-w: 24px;
   --umlaut-h: 8px;

@@ -17,9 +17,10 @@ export const navLinkClass =
 
 /**
  * A nav item in the site header (the "Header · 64" row of Latte's 1203 homepage frames): Instrument Sans
- * Medium 16 in sentence case (`label-header`), 40px tall, the two 4px orange squares at its top on hover and
- * on the current page (globals.css `umlaut-nav`; no underline). Sign in and Admin centre their label in the
- * 40px; the places (components/Nav.tsx) sit theirs 4px under the dots, as the frames draw them.
+ * Medium 16 in sentence case (`label-header`), 40px tall, the header's two 6px orange squares (20px across, as
+ * every header item's: Latte's FINAL header 912:58917) centred over it on hover and on the current page, on the
+ * same row as the buttons' and the avatar's (globals.css `umlaut-nav`; no underline). Sign in and Admin centre
+ * their label in the 40px; the places (components/Nav.tsx) sit theirs 4px lower.
  */
 export const headerNavClass = "umlaut umlaut-nav flex min-h-10 items-center label-header text-foreground";
 

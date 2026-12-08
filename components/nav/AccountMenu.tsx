@@ -167,10 +167,16 @@ export default function AccountMenu({ account }: { account: NavAccount }) {
     return (
       <li>
         <Link href={href} aria-current={isCurrent} className={rowClass} onClick={close}>
-          {/* The current page: the dots over the label and its 2px underline (globals.css umlaut). */}
-          <span className="umlaut" data-current={isCurrent ? "" : undefined}>
-            {label}
-          </span>
+          {/* The current page (Latte, Dec 2026): the dots left of the label, at the row's 16px padding and centred on
+              its line, the label 40px in past them, as the phone drawer's places (globals.css umlaut-side; no
+              underline). Only the current row has them, so no row's dots ever sit over its word. */}
+          {isCurrent ? (
+            <span className="umlaut umlaut-side min-w-0 pl-10" data-current="">
+              {label}
+            </span>
+          ) : (
+            <span className="min-w-0">{label}</span>
+          )}
           {extra}
         </Link>
       </li>

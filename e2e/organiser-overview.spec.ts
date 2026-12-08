@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The organiser dashboard's Overview (/dashboard; Latte's frames 430:7340, 492:14153, 492:14487;
- * organiser-dashboard plan OD-4) in a real browser at 1440, 1024, 768, 390 and 320: the drawn
- * parts in place (the Performance column down the panel's right from 1280, below the page under
- * it), the API's numbers, no sideways scroll, targets and keyboard. Live mode, signed in with a
+ * The organiser dashboard's Overview (/dashboard; Latte's FINAL frame 807:11407, with 492:14153 and
+ * 492:14487 for the smaller widths; organiser-dashboard plan OD-4) in a real browser at 1440, 1024,
+ * 768, 390 and 320: the drawn parts in place (one column the panel's full width, no Performance
+ * column), the API's numbers, no sideways scroll, targets and keyboard. Live mode, signed in with a
  * stored test session, every /api/* request answered here.
  */
 
@@ -122,7 +122,7 @@ for (const vp of [
   test.describe(`Overview at ${vp.width}`, () => {
     test.use({ viewport: vp });
 
-    test("the drawn parts with the API's numbers, Performance placed for the width, no sideways scroll, 44px targets", async ({ page }) => {
+    test("the drawn parts with the API's numbers, one full-width column, no sideways scroll, 44px targets", async ({ page }) => {
       await signedInOrganiser(page);
       await page.goto("/dashboard");
       const main = page.locator("[data-organiser-main]");
@@ -143,26 +143,28 @@ for (const vp of [
       await expect(main.locator('[data-org-event-card="evt-here"]')).toContainText("86 / 120 sold · A$2,230");
       await expect(main.locator('[data-org-event-card="evt-open"]')).toContainText("12 / 40 sold · Free");
       await expect(main.locator("[data-drafts-bar]")).toContainText("Drafts · 2 events");
-      const performance = main.getByRole("region", { name: "Performance" });
-      await expect(performance).toContainText("New followers (21)");
-      await expect(performance.getByRole("listitem")).toHaveCount(3);
+      // No Performance column (the API still sends `performance`; the FINAL frame doesn't draw it).
+      await expect(main.getByRole("region", { name: "Performance" })).toHaveCount(0);
+      await expect(main.getByText("New followers (21)")).toHaveCount(0);
 
-      // Where Performance sits: beside the page, flush with the panel's right, top and bottom, from
-      // 1280 (col-lg inside the frame); under the page, full width of the panel's column, below it.
-      const shell = await page.locator("[data-organiser-shell]").boundingBox();
+      // One column: the page fills the panel's column (inside its padding), and the two Upcoming cards sit
+      // side by side from 640px, splitting that width.
       const column = await main.boundingBox();
-      const panel = await performance.boundingBox();
-      if (!shell || !column || !panel) throw new Error("no boxes");
-      expect(Math.round(panel.x + panel.width)).toBe(Math.round(shell.x + shell.width));
-      if (vp.width >= 1280) {
-        expect(Math.round(panel.width)).toBe(400);
-        expect(Math.round(panel.y)).toBe(Math.round(shell.y));
-        expect(Math.round(panel.y + panel.height)).toBe(Math.round(shell.y + shell.height));
+      const overviewBox = await main.locator("[data-overview]").boundingBox();
+      if (!column || !overviewBox) throw new Error("no boxes");
+      const inline = await main.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      });
+      expect(Math.round(overviewBox.width)).toBe(Math.round(column.width - inline));
+      const cards = await Promise.all((await main.locator("[data-org-event-card]").all()).map((card) => card.boundingBox()));
+      const [first, second] = cards;
+      if (!first || !second) throw new Error("no card boxes");
+      if (vp.width >= 640) {
+        expect(Math.round(first.y)).toBe(Math.round(second.y));
+        expect(first.width + second.width).toBeGreaterThan(overviewBox.width * 0.9);
       } else {
-        expect(Math.round(panel.x)).toBe(Math.round(column.x));
-        expect(Math.round(panel.y + panel.height)).toBe(Math.round(column.y + column.height));
-        const drafts = await main.locator("[data-drafts-bar]").boundingBox();
-        expect(panel.y).toBeGreaterThan((drafts?.y ?? 0) + (drafts?.height ?? 0));
+        expect(second.y).toBeGreaterThan(first.y);
       }
       // Stats: three across from 640px, two and one on phones, one a row where two won't fit (320).
       const stats = await main.getByRole("region", { name: "This week" }).locator("[data-stat-card]").all();
@@ -295,6 +297,7 @@ test("a new organiser: no banner or drafts bar, an invitation to create an event
   });
   await page.goto("/dashboard");
   await expect(page.getByText("No upcoming events")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("region", { name: "Performance" })).toHaveCount(0);
   await expect(page.getByText("Nice work!")).toHaveCount(0);
   await expect(page.locator("[data-drafts-bar]")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");

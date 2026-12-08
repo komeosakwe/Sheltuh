@@ -51,7 +51,7 @@ function hasOwnSearch(pathname: string): boolean {
   return pathname === "/search" || pathname === "/map" || pathname.startsWith("/map/");
 }
 
-/** The places' words sit 4px under their dots, as the 1203 frames draw them (Sign in and Admin centre theirs). */
+/** The places' words sit 4px below the 40px item's centre, as the 1203 frames draw them (Sign in and Admin centre theirs). */
 const PLACE_CLASS = `${headerNavClass} pt-3 pb-1`;
 
 /**

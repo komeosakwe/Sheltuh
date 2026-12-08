@@ -198,6 +198,52 @@ for (const width of [1024, 1440]) {
 test.describe("desktop header at 1440px, signed in", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
+  // Latte's FINAL header (912:58917): every item's "Selected dots" is the same pair, two 6px squares 14px apart (20px
+  // across), so Discover, Nearby and Community draw the avatar's, For organisers' and Messages' size, on their row.
+  test("every header item's dots are one size (20 × 6) on one row, centred over the item", async ({ page }) => {
+    await as(page, "admin");
+    await measure(page, "admin");
+    const primary = page.getByRole("navigation", { name: "Primary" });
+    const items = [
+      primary.getByRole("link", { name: "Discover" }),
+      primary.getByRole("link", { name: "Nearby" }),
+      primary.getByRole("link", { name: "Community" }),
+      primary.getByRole("link", { name: READY.admin }),
+      primary.getByRole("link", { name: "For organisers" }),
+      primary.getByRole("link", { name: READY.member }),
+      primary.getByRole("button", { name: "Account" }),
+    ];
+    // Each pair's box in the page (the ::before is placed from the item's padding box), whether or not it shows.
+    const dots = await Promise.all(
+      items.map((item) =>
+        item.evaluate((el) => {
+          const before = getComputedStyle(el, "::before");
+          const box = el.getBoundingClientRect();
+          return {
+            size: [before.width, before.height],
+            mask: before.maskImage,
+            top: box.top + el.clientTop + parseFloat(before.top),
+            // left is 50% with a -50% translate: the pair's centre.
+            offCentre: box.left + el.clientLeft + parseFloat(before.left) - (box.left + box.width / 2),
+          };
+        }),
+      ),
+    );
+    for (const d of dots) {
+      expect(d.size).toEqual(["20px", "6px"]);
+      expect(d.mask).toBe(dots[0].mask);
+      // One row, 2px under the header's top (Chrome draws the buttons' 1.5px stroke as 1px at 1x: half a pixel off).
+      expect(Math.abs(d.top - 2)).toBeLessThanOrEqual(1);
+      expect(Math.abs(d.offCentre)).toBeLessThanOrEqual(1);
+    }
+    expect(dots[0].mask).toContain("viewBox='0 0 20 6'");
+    // Discover is current on /events: its dots show, orange.
+    expect(await items[0].evaluate((el) => [getComputedStyle(el, "::before").opacity, getComputedStyle(el, "::before").backgroundColor])).toEqual([
+      "1",
+      "rgb(255, 72, 0)",
+    ]);
+  });
+
   // The owner's call of 22 Nov 2026: the whole header is black in Light and Dark, like the footer (it replaces Q1's
   // white / #0a0a0a desktop row).
   test("is black in Light and Dark (ink, as the footer), with the board's controls in white, and the Messages count an orange pill", async ({ page }) => {

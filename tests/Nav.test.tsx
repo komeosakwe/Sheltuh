@@ -306,7 +306,7 @@ describe("Nav — desktop row", () => {
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     expect(desktopNav.closest("#site-menu")).toBeNull();
     expect(rowLinkHrefs(desktopNav)).toEqual([...PLACES, ["Sign in", "/login"], ["For organisers", "/organisers/apply"]]);
-    // The 1203 frames: Label 16 Medium with the 12 × 4 dots (umlaut-nav), as the places.
+    // The 1203 frames: Label 16 Medium with the header's 20 × 6 dots (umlaut-nav), as the places.
     expect(within(desktopNav).getByRole("link", { name: "Sign in" })).toHaveClass("umlaut", "umlaut-nav", "label-header");
     expect(within(desktopNav).getByRole("link", { name: "For organisers" })).toHaveClass("umlaut", "nav-button");
   });
