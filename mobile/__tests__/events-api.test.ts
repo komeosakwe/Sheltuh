@@ -24,6 +24,18 @@ describe("the fan side's API calls", () => {
     expect(queryOf(`/events?${eventListQuery({ q: "x".repeat(150) })}`).q).toHaveLength(100);
   });
 
+  it("builds the request for a host name whose 100th character is half an emoji", async () => {
+    // Organiser names run to 120 characters; a host's suggestion searches for the name. Cutting 🎨 in half left a
+    // lone surrogate, which React Native's URLSearchParams (encodeURIComponent) throws on.
+    const name = `${"x".repeat(99)}🎨 Studio`;
+    const query = eventListQuery({ q: name, limit: 20 });
+    expect(() => decodeURIComponent(query)).not.toThrow();
+    expect(query).not.toContain("%EF%BF%BD");
+    const api = fakeApi(() => ({ items: [] }));
+    await listUpcomingEvents(api, { q: name, limit: 20 });
+    expect(queryOf(api.calls[0]?.path ?? "")).toEqual({ upcoming: "1", q: "x".repeat(99), limit: "20" });
+  });
+
   it("lists events with no token, adapted to the web's shape, and says where the next page starts", async () => {
     const api = fakeApi(() => ({ items: [publicEvent(1), publicEvent(2)], nextCursor: "20" }));
     const page = await listUpcomingEvents(api, { limit: 20 });

@@ -3,16 +3,18 @@
  * never sent anywhere. This is the pure core; recent-searches-file.ts keeps them in the app's cache folder.
  */
 
+import { capSearchWords, MAX_SEARCH_LENGTH } from "~/api/search-words";
+
 export const MAX_RECENT = 5;
 
 /** As the field and the API take them (eventListQuery trims `q` to 100). */
-export const MAX_RECENT_LENGTH = 100;
+export const MAX_RECENT_LENGTH = MAX_SEARCH_LENGTH;
 
 const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
 
-/** `list` with `query` first: trimmed, an earlier copy (in any case) dropped, at most MAX_RECENT. */
+/** `list` with `query` first: trimmed (capSearchWords), an earlier copy (in any case) dropped, at most MAX_RECENT. */
 export function addRecent(list: readonly string[], query: string): string[] {
-  const entry = query.trim().slice(0, MAX_RECENT_LENGTH);
+  const entry = capSearchWords(query);
   if (!entry) return [...list];
   return [entry, ...list.filter((item) => !same(item, entry))].slice(0, MAX_RECENT);
 }

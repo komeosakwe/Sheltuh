@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ApiClient } from "~/api/client";
 import { listUpcomingEvents } from "~/api/events";
+import { capSearchWords, MAX_SEARCH_LENGTH } from "~/api/search-words";
 import type { SheltuhEvent } from "~/shared";
 import { eventCache } from "./event-cache";
 import { isAbort, loadErrorMessage, NO_API_MESSAGE } from "./load-errors";
@@ -17,11 +18,11 @@ export const MIN_QUERY_LENGTH = 2;
 export const DEBOUNCE_MS = 300;
 export const SUGGESTION_LIMIT = 20;
 /** As the field and the server take them. */
-export const MAX_QUERY_LENGTH = 100;
+export const MAX_QUERY_LENGTH = MAX_SEARCH_LENGTH;
 
-/** The words a search asks for: trimmed, at most MAX_QUERY_LENGTH. */
+/** The words a search asks for: trimmed, at most MAX_QUERY_LENGTH, never half an emoji. */
 export function searchTerm(text: string): string {
-  return text.trim().slice(0, MAX_QUERY_LENGTH);
+  return capSearchWords(text);
 }
 
 export interface Suggestions {
