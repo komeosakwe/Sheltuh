@@ -101,7 +101,7 @@ export default function EventScreen() {
             style={styles.fill}
             contentContainerStyle={[
               styles.content,
-              // The buy bar sits below the scroll view (not over it) and keeps the bottom inset itself.
+              // The buy panel sits below the scroll view (not over it, whatever its height) and keeps the bottom inset itself.
               { paddingBottom: target ? space(3) : insets.bottom + space(6) },
             ]}
             onScroll={(scroll) => setScrolled(scroll.nativeEvent.contentOffset.y > 8)}
@@ -125,7 +125,7 @@ export default function EventScreen() {
               />
             </View>
           </ScrollView>
-          {target ? <BuyBar target={target} onOpen={open} /> : null}
+          {target ? <BuyBar event={event} target={target} onOpen={open} /> : null}
         </>
       ) : (
         <ScrollView style={styles.fill} contentContainerStyle={styles.content}>

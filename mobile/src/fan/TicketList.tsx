@@ -122,7 +122,7 @@ export function TicketList({ event, now }: { event: SheltuhEvent; now: Date }) {
     );
   }
   return (
-    <View style={styles.section}>
+    <View testID="ticket-list" style={styles.section}>
       <AppText variant="heading" accessibilityRole="header">
         Tickets
       </AppText>
