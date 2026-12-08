@@ -16,8 +16,9 @@ import { StartSuggestions, TypingSuggestions } from "~/fan/SearchSuggestions";
 import { useRecentSearches } from "~/fan/useRecentSearches";
 import { MIN_QUERY_LENGTH, searchTerm, useComingUp, useSearchSuggestions } from "~/fan/useSearch";
 import type { EventCategory, SheltuhEvent } from "~/shared";
+import { FanLookProvider } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { brandGuideLook, radius, space, TARGET_MIN } from "~/theme/tokens";
 import { focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { useReducedMotion } from "~/ui/useReducedMotion";
@@ -27,8 +28,19 @@ import { useReducedMotion } from "~/ui/useReducedMotion";
  * field empty, Recent, Scenes and Coming up; while typing, suggestions; after Search on the keyboard, a scene, a
  * recent search or applied filters, the results. The results stay while the field holds the words searched for,
  * focused or not; once the words are edited, suggestions take their place until the new words are searched for.
+ *
+ * The whole screen (field, suggestions, results and its Filters sheet) is in the brand guide's look, the owner's pick
+ * for Search (tokens.ts brandGuideLook, §9); the tab bar is outside it and stays the Figma's floating bar.
  */
 export default function SearchScreen() {
+  return (
+    <FanLookProvider value={brandGuideLook}>
+      <SearchContent />
+    </FanLookProvider>
+  );
+}
+
+function SearchContent() {
   const router = useRouter();
   const api = useApiClient();
   const palette = usePalette();

@@ -428,6 +428,11 @@ After Copy: icon becomes `check`, label "Copied" for 2 s, announced "Address cop
 
 ### 6.5 Search (`(fan)/(tabs)/search.tsx`, G1 to G3)
 
+The whole screen, its Filters sheet included, is in the brand guide's look (`brandGuideLook`, §9, the owner's
+pick): selected chips, day cells and the filter button white with the two dots, chips radius 8, dates and prices
+white, the focused field's 2pt stroke white, Clear and Reset white and underlined, host logos and thumbnails radius
+8, the dark sheet with Reset in its header. The tab bar under it stays the Figma's floating bar.
+
 Top bar (fixed, `insets.top + 8`): `SearchField` (flex 1), 8 gap, filter button (48 × 48, radius 8, `filter` icon;
 outline when no filters, selected look with the two dots when any are set; label "Filters", value "2 set" or
 "none"). While the field is focused, a "Cancel" text button (`button`, 48 target) replaces the filter button: it
@@ -435,13 +440,13 @@ clears the text and dismisses the keyboard.
 
 Body by state:
 - **Empty field (or 1 character):** "Recent" group (only if any): group label row (`label` `muted`, with a "Clear"
-  text button right, label "Clear recent searches", in `textActionLook`: orange on black by default, §9 #4); rows
+  text button right, label "Clear recent searches", in `textActionLook`: white and underlined in Search's look, §9 #4); rows
   `minHeight` 56, `recent` icon 24 `muted`, text `body`. "Scenes": the categories as option chips (wrap). "Coming
   up": the first 3 events as `EventRow`s.
 - **Typing (2+ characters):** groups in this order, each only when it has items, label `label` `muted` 24 above,
   8 below: Recent (matching), Scenes (row: `search` icon, label `itemTitle`, sub `metaS` `muted` "Scene"; sets the
-  category and shows results), Hosts (logo 40, round by default: `thumbRadius`, §9 #11; name `itemTitle`, sub
-  "Host"), Events (thumb 48, round likewise, title `itemTitle` 1 line, `metaM` `muted` "{date} · {suburb}"; at
+  category and shows results), Hosts (logo 40, radius 8 in Search's look: `thumbRadius`, §9 #11; name `itemTitle`,
+  sub "Host"), Events (thumb 48, radius 8 likewise, title `itemTitle` 1 line, `metaM` `muted` "{date} · {suburb}"; at
   most 5). Rows `minHeight` 56, dividers. While a request is out, the previous suggestions stay on screen (no spinner) and the list is
   `accessibilityState={{ busy: true }}`. Each group's label is a header; rows are links or buttons by what they do.
 - **Results (G3)** after Search on the keyboard, a Scene pick or applied filters: the removable chips row, then 16
@@ -451,11 +456,11 @@ Body by state:
 - **Loading results:** three placeholder rows (80 box + bars), busy, label "Searching".
 - **Error/offline:** `StateMessage alert` "Couldn't search", body the error message, action "Try again".
 
-**Filter sheet (G2):** `Sheet` titled "Filters". Its clearing action and button follow §9 #13: by default the
-close button at the header's right and a footer pair, outline "Clear" (label "Clear all filters"; clears the draft,
-the sheet stays open) beside orange "Show events"; with `sheetFooter: "single"`, "Reset" at the header's right
-(clears the draft) over the centred `solid` "Show events" below. Sections, 24 apart, each a
-`label` `muted` group label then its controls:
+**Filter sheet (G2):** `Sheet` titled "Filters", the dark `card` sheet in Search's look. Its clearing action and
+button follow §9 #13: in Search's look (`sheetFooter: "single"`), "Reset" at the header's right (label "Reset
+filters"; clears the draft, the sheet stays open) over the centred `solid` "Show events" below; under the Figma's
+`"pair"`, the close button at the header's right and a footer pair, outline "Clear" (label "Clear all filters")
+beside orange "Show events". Sections, 24 apart, each a `label` `muted` group label then its controls:
 - When: Any, Tonight, This weekend (option chips, a radiogroup); then 12 gap and the `DayStrip`.
 - Price: Scene's `PriceRange` (the `RangeSlider`, 5.7a, Free to A$100+ in A$5 stops, on the all-inclusive price,
   §6.2), part of the draft like the rest; Clear or Reset puts it back to any price.
