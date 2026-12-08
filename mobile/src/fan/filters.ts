@@ -64,12 +64,14 @@ function latestEndOfDay(dateKeyIn: (zone: string) => string): number {
 export const UNDER_PRICE_LABEL = `Under ${formatAud(UNDER_PRICE_CENTS)}`;
 
 /**
- * What the feed asks the API for and checks on the phone. The API takes the category, Free (`pricing=free`) and a
- * day's `onOrAfter`; Tonight, This weekend, a single day and Under A$25 are checked here, and the read stops once
- * events start after the window's latest end in any zone.
+ * What the feed asks the API for and checks on the phone. The API takes the category, Free (`pricing=free`), a
+ * day's `onOrAfter` and Search's words (`q`); Tonight, This weekend, a single day and Under A$25 are checked here,
+ * and the read stops once events start after the window's latest end in any zone.
  */
-export function filterQuery(filters: EventFilters, now: Date): PagedQuery {
+export function filterQuery(filters: EventFilters, now: Date, q = ""): PagedQuery {
   const params: EventListParams = {};
+  const words = q.trim();
+  if (words) params.q = words;
   if (filters.category) params.category = filters.category;
   if (filters.price === "free") params.pricing = "free";
   const checks: ((event: SheltuhEvent) => boolean)[] = [];
