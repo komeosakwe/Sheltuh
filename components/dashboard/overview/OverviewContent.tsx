@@ -78,12 +78,17 @@ function useOverview(enabled: boolean) {
  * the organiser's own, from the API's Overview (no buyer data; followers a count only). Latte's grey
  * "3" circle by the greeting is left out: nothing it would count is defined.
  *
- * A new organiser (nothing selling or upcoming, no drafts: isNewOrganiserOverview) gets FINAL 807:11605 instead:
- * "Welcome to Sheltüh, {name}", the date and "Let's get your first event live" in mono, the three get-started steps
- * (GetStarted), the stat cards, and Upcoming's grey "No events yet" well.
+ * A new organiser (never created an event: isNewOrganiserOverview) gets FINAL 807:11605 instead: "Welcome to Sheltüh,
+ * {name}", the date (in mono) and "Let's get your first event live", the three get-started steps (GetStarted), the
+ * stat cards, and Upcoming's grey "No events yet" well.
  *
  * Not drawn, and so in the frames' own pieces: loading (the site's loader under the greeting), and an error (what
- * went wrong and Try again).
+ * went wrong and Try again). Until the numbers say which Overview it is, the greeting is a neutral "Welcome, {name}"
+ * over the date, in the same line style as both Overviews' sublines, so nothing jumps when they arrive.
+ *
+ * Just joined (`?welcome=organiser`): a returning organiser's Overview says "Welcome" and shows the welcome notice
+ * (JoinedWelcome), which takes focus. A new organiser's heading already welcomes them and the steps say the rest, so
+ * there's no notice: focus goes to the heading instead.
  */
 export default function OverviewContent() {
   // One account's from start to finish: the dashboard's frame stays mounted across a sign-out and a
@@ -131,21 +136,35 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
 
   const isNew = data !== null && isNewOrganiserOverview(data);
 
+  // Just joined as a new organiser: no notice (the heading welcomes them), so arriving puts focus on the heading.
+  const arrivalFocused = useRef(false);
+  useLayoutEffect(() => {
+    if (!welcome || !isNew || arrivalFocused.current) return;
+    arrivalFocused.current = true;
+    headingRef.current?.focus();
+  }, [welcome, isNew]);
+
+  const name = organiser.displayName;
+  const heading =
+    data === null ? `Welcome, ${name}` : isNew ? `Welcome to Sheltüh, ${name}` : `${welcome ? "Welcome" : "Welcome back"}, ${name}!`;
+
   return (
     <div data-overview="" data-new-organiser={isNew ? "" : undefined} className="flex flex-col gap-8">
       <div className="flex flex-col gap-1">
         <h1 ref={headingRef} tabIndex={-1} className="heading-dash break-words focus:outline-none!">
-          {isNew ? `Welcome to Sheltüh, ${organiser.displayName}` : `${welcome ? "Welcome" : "Welcome back"}, ${organiser.displayName}!`}
+          {heading}
         </h1>
-        {isNew ? (
-          <p className="font-mono text-xs leading-4 break-words text-muted">
-            {formatEventDateShort(now.toISOString())} · Let’s get your first event live
-          </p>
-        ) : (
-          <p className="body-m text-muted">{formatLongWeekdayDate(now)}</p>
-        )}
+        <p data-overview-subline="" className="body-m break-words text-muted">
+          {isNew ? (
+            <>
+              <span className="font-mono">{formatEventDateShort(now.toISOString())}</span> · Let’s get your first event live
+            </>
+          ) : (
+            formatLongWeekdayDate(now)
+          )}
+        </p>
       </div>
-      {welcome && <JoinedWelcome name={organiser.displayName} />}
+      {welcome && data !== null && !isNew && <JoinedWelcome name={name} />}
       {load.status === "loading" && <LoadingState text="Loading your overview…" />}
       {load.status === "error" && (
         <div data-overview-error="" className="flex flex-col items-start gap-4 rounded-card border border-surface-border p-6">

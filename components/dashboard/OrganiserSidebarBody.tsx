@@ -17,6 +17,12 @@ export type SidebarOrganiser = Pick<OrganiserRecord, "displayName" | "logoUrl">;
 const QUIET_HOVER = "hover:bg-paper/10 focus-visible:bg-paper/10";
 const ROW = "flex min-h-12 w-full items-center rounded-control px-4 py-3 text-base leading-6 font-medium motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out";
 
+/**
+ * The current place in forced colours (Windows High Contrast), which drop the fill that marks it: a 2px outline in the
+ * text colour. Focus keeps its own ring, further out.
+ */
+export const CURRENT_FORCED_COLORS = "forced-colors:outline forced-colors:outline-2";
+
 /** The « / » button on the black sidebar: 48 × 48, radius 8, a white 1.5px outline, the chevrons centred. */
 export const SIDEBAR_TOGGLE_CLASS = `border-control flex size-12 shrink-0 items-center justify-center rounded-control border-foreground text-foreground ${QUIET_HOVER} motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out`;
 
@@ -48,8 +54,9 @@ export function OrganiserSidebarHeader({ organiser, button }: { organiser: Sideb
 
 /**
  * The sidebar's places and Log out: each place a 48px row (Medium 16, radius 8, no bullet), the current one a
- * full-width orange block with black words and aria-current; "Log out" in orange at the foot. If Log out fails
- * (still signed in), why is said under it, with "Sign out of this device only".
+ * full-width orange block with black words and aria-current (outlined in forced colours); "Log out" in orange at the
+ * foot, and while it works a status says so (the rail's does too). If Log out fails (still signed in), why is said
+ * under it, with "Sign out of this device only".
  */
 export function OrganiserSidebarPlaces({
   navLabel,
@@ -80,7 +87,7 @@ export function OrganiserSidebarPlaces({
                   aria-current={current}
                   onClick={onNavigate}
                   data-organiser-nav={item.key}
-                  className={`${ROW} ${current ? "bg-signal text-signal-foreground" : `text-foreground ${QUIET_HOVER}`}`}
+                  className={`${ROW} ${current ? `bg-signal text-signal-foreground ${CURRENT_FORCED_COLORS}` : `text-foreground ${QUIET_HOVER}`}`}
                 >
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                 </Link>
@@ -99,6 +106,9 @@ export function OrganiserSidebarPlaces({
       >
         {logOutPending ? "Logging out…" : "Log out"}
       </button>
+      <span role="status" className="sr-only">
+        {logOutPending ? "Logging out…" : ""}
+      </span>
       {logOutFailure && (
         <SignOutFailed
           error={logOutFailure.error}

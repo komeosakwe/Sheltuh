@@ -38,8 +38,8 @@ function StepMark({ done }: { done: boolean }) {
  * A new organiser's three steps (Latte's FINAL frame 807:11605): a card of rows, each with its mark, its name and a
  * line, and its action at the right (under the words on a phone). Only what's on the organiser's own record decides
  * a step: their profile (organiserProfileComplete), their first event (none yet: this is shown only to an organiser
- * with no events, isNewOrganiserOverview), and payouts (`payoutsEnabled`, as the Payouts page reads it). Each row
- * says whether it's done in words too.
+ * who has never created one, isNewOrganiserOverview; it also says the first paid one is checked before it goes live),
+ * and payouts (`payoutsEnabled`, as the Payouts page reads it). Each row says whether it's done in words too.
  */
 export default function GetStarted({ organiser }: { organiser: OrganiserRecord }) {
   const titleId = useId();
@@ -63,7 +63,8 @@ export default function GetStarted({ organiser }: { organiser: OrganiserRecord }
       key: "event",
       title: "Create your first event",
       done: false,
-      text: "Build your event page and add tickets, then publish it.",
+      // What only this step can say (the welcome after joining doesn't repeat it for a new organiser).
+      text: "Build your event page and add tickets, then publish it. Your first paid event is checked by Sheltüh before it goes live.",
       action: (
         <DashButtonLink href={NEW_EVENT_HREF} variant="primary" className="shrink-0 self-start sm:self-center pointer-coarse:min-h-11">
           Create event
@@ -88,7 +89,8 @@ export default function GetStarted({ organiser }: { organiser: OrganiserRecord }
       <h2 id={titleId} className="sr-only">
         Get started
       </h2>
-      <ol className="flex flex-col divide-y divide-surface-border">
+      {/* role="list": Safari drops a list's semantics once its bullets are styled away. */}
+      <ol role="list" className="flex flex-col divide-y divide-surface-border">
         {steps.map((step) => (
           <li
             key={step.key}

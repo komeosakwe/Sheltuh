@@ -273,6 +273,7 @@ describe("access", () => {
       highlight: null,
       upcoming: [],
       draftsCount: 0,
+      eventsCount: 0,
       performance: [],
     });
 
@@ -299,7 +300,7 @@ describe("access", () => {
 
     const theirs = await overview(rival.token);
     expect(theirs.status).toBe(200);
-    expect(theirs.body).toMatchObject({ highlight: null, upcoming: [], performance: [], draftsCount: 0 });
+    expect(theirs.body).toMatchObject({ highlight: null, upcoming: [], performance: [], draftsCount: 0, eventsCount: 0 });
     expect(theirs.body.thisWeek).toMatchObject({ ticketsSold: 0, newFollowers: 0 });
     const theirList = await summary(rival.token);
     expect(theirList.body.items).toEqual([]);
@@ -405,6 +406,29 @@ describe("GET /organisers/me/events/summary", () => {
     expect(await filtered("live")).toEqual(["External", "Sold out", "Live"]);
     expect(await filtered("drafts")).toEqual(["Draft", "In review", "Changes needed", "Unpublished"]);
     expect(await filtered("past")).toEqual(["Past"]);
+
+    // The Overview's lifetime count is every one of them, drafts and changes needed included: the `all` count.
+    const over = await overview(organiser.token);
+    expect(over.status).toBe(200);
+    expect(over.body.eventsCount).toBe(8);
+    expect(over.body.eventsCount).toBe(res.body.counts.all);
+  });
+
+  it("counts an organiser whose events have all ended as having events, unlike a new one", async () => {
+    const before = await overview(organiser.token);
+    expect(before.body.eventsCount).toBe(0);
+
+    const ended = await publishedEvent(api, organiser, admin, { title: "Ended", ticketTypes: PAID });
+    await paidOrder(ended.eventId, 1);
+    await api.db.query(`update public.events set starts_at = now() - interval '2 days', ends_at = now() - interval '1 day' where id = $1`, [
+      ended.eventId,
+    ]);
+
+    const res = await overview(organiser.token);
+    expect(res.status).toBe(200);
+    // Nothing selling, upcoming or in draft: the same as a new organiser's Overview but for eventsCount.
+    expect(res.body).toMatchObject({ highlight: null, upcoming: [], performance: [], draftsCount: 0, eventsCount: 1 });
+    expect(JSON.stringify(res.body)).not.toContain(ended.eventId);
   });
 
   it("pages with a cursor and refuses an unknown filter or a bad cursor", async () => {

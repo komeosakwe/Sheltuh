@@ -3434,7 +3434,11 @@ in the address opens a filter.
   `highlight` (the banner): the soonest `live` Sheltüh-ticketed event that
   hasn't started, has tickets left and has sold at least one; null otherwise.
   `upcoming`: the first two live or sold-out events of any ticketing.
-  `draftsCount`: the `drafts` filter's count. `performance`: up to 10 live or
+  `draftsCount`: the `drafts` filter's count. `eventsCount`: the `all`
+  filter's count, every event the organiser has ever created in any stage
+  (drafts, in review, changes needed and unpublished included; events aren't
+  deleted), so 0 means a brand-new organiser rather than one whose events
+  have all ended. `performance`: up to 10 live or
   sold-out Sheltüh-ticketed events, soonest first, with lifetime gross and
   tickets sold this week against the 7 days before (`deltaPct` rounded; null
   when the week before sold nothing). The Overview page no longer shows

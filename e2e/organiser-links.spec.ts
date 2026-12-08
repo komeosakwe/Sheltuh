@@ -199,6 +199,7 @@ for (const vp of [
               highlight: null,
               upcoming: [],
               draftsCount: 0,
+              eventsCount: 0,
               performance: [],
             },
           });
@@ -234,7 +235,13 @@ for (const vp of [
       await joinButton.click();
 
       await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
-      await expect(page.getByText("Welcome to Sheltüh, Neon Collective.")).toBeVisible({ timeout: 30_000 });
+      // A new organiser (no events yet): one welcome, the heading, which takes focus; no notice repeating it, and the
+      // Create event step says the first paid event is checked.
+      const welcome = page.getByRole("heading", { level: 1, name: "Welcome to Sheltüh, Neon Collective" });
+      await expect(welcome).toBeVisible({ timeout: 30_000 });
+      await expect(welcome).toBeFocused();
+      await expect(page.locator("[data-joined-welcome]")).toHaveCount(0);
+      await expect(page.locator('[data-get-started-step="event"]')).toContainText("Your first paid event is checked by Sheltüh before it goes live.");
       expect(joins).toEqual([
         {
           body: { token: TOKEN, displayName: "Neon Collective", categories: ["live-music"] },

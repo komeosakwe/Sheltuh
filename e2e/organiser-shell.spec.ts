@@ -70,6 +70,7 @@ async function signedInOrganiser(page: Page) {
           highlight: null,
           upcoming: [],
           draftsCount: 0,
+          eventsCount: 0,
           performance: [],
         },
       });
@@ -120,7 +121,7 @@ test.describe("desktop 1440", () => {
     // The 48px square tile and the 48px « at the top.
     const tile = await sidebar.locator('[data-organiser-mark="tile"]').boundingBox();
     expect([tile?.width, tile?.height]).toEqual([48, 48]);
-    const toggle = sidebar.getByRole("button", { name: "Organiser sidebar" });
+    const toggle = sidebar.getByRole("button", { name: "Organiser menu" });
     expect([(await toggle.boundingBox())?.width, (await toggle.boundingBox())?.height]).toEqual([48, 48]);
     await noSidewaysScroll(page);
   });
@@ -129,13 +130,22 @@ test.describe("desktop 1440", () => {
     await signedInOrganiser(page);
     await page.goto("/dashboard/events");
     const sidebar = page.locator("[data-organiser-sidebar]");
-    const toggle = sidebar.getByRole("button", { name: "Organiser sidebar" });
+    const toggle = sidebar.getByRole("button", { name: "Organiser menu" });
     await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 30_000 });
     const before = await page.locator("[data-organiser-main]").boundingBox();
+
+    // It controls the places and Log out (kept in the page, hidden, while collapsed), not the sidebar it's in.
+    const controls = await toggle.getAttribute("aria-controls");
+    const places = page.locator(`[id="${controls}"]`);
+    await expect(places).toHaveAttribute("data-organiser-sidebar-places", "");
+    await expect(toggle).toHaveAttribute("title", "Hide organiser menu");
 
     await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toHaveAttribute("title", "Show organiser menu");
+    await expect(places).toBeHidden();
+    await expect(places).toHaveCount(1);
     await expect(toggle).toBeFocused();
     expect(await toggle.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe("none");
     await expect(sidebar.getByRole("navigation")).toHaveCount(0);
@@ -150,7 +160,7 @@ test.describe("desktop 1440", () => {
 
     await page.reload();
     await expect(page.locator("[data-organiser-sidebar][data-collapsed]")).toBeVisible({ timeout: 30_000 });
-    await page.locator("[data-organiser-sidebar]").getByRole("button", { name: "Organiser sidebar" }).click();
+    await page.locator("[data-organiser-sidebar]").getByRole("button", { name: "Organiser menu" }).click();
     await expect(page.locator("[data-organiser-sidebar]").getByRole("navigation", { name: "Organiser" })).toBeVisible();
   });
 
@@ -161,6 +171,38 @@ test.describe("desktop 1440", () => {
     const sidebar = page.getByRole("complementary", { name: "Organiser account" });
     await expect(sidebar).toBeVisible({ timeout: 30_000 });
     expect(await sidebar.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(0, 0, 0)");
+  });
+
+  test("the collapsed » has an edge in both themes: white on Dark's black panel, black on Light's white", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("sheltuh:organiser-sidebar", "collapsed"));
+    await signedInOrganiser(page);
+    for (const [theme, edge] of [
+      ["dark", "rgb(255, 255, 255)"],
+      ["light", "rgb(0, 0, 0)"],
+    ] as const) {
+      await page.addInitScript((t) => localStorage.setItem("sheltuh:theme", t), theme);
+      await page.goto("/dashboard/events");
+      const toggle = page.locator("[data-organiser-sidebar][data-collapsed]").getByRole("button", { name: "Organiser menu" });
+      await expect(toggle).toBeVisible({ timeout: 30_000 });
+      await expect(toggle).toHaveCSS("background-color", "rgb(0, 0, 0)");
+      await expect(toggle).toHaveCSS("border-top-color", edge);
+      await expect(toggle).toHaveCSS("border-top-style", "solid");
+      expect(parseFloat(await toggle.evaluate((el) => getComputedStyle(el).borderTopWidth))).toBeGreaterThanOrEqual(1);
+      const box = await toggle.boundingBox();
+      expect([box?.width, box?.height]).toEqual([48, 48]);
+    }
+  });
+
+  test("forced colours: the current place is outlined (the orange fill is dropped)", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await signedInOrganiser(page);
+    await page.goto("/dashboard/events");
+    const nav = page.locator("[data-organiser-sidebar]").getByRole("navigation", { name: "Organiser" });
+    const events = nav.getByRole("link", { name: "Events" });
+    await expect(events).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+    await expect(events).toHaveCSS("outline-style", "solid");
+    await expect(events).toHaveCSS("outline-width", "2px");
+    await expect(nav.getByRole("link", { name: "Payouts" })).toHaveCSS("outline-style", "none");
   });
 
   test("the nav goes between the pages, marking each; a page inside a place marks it with aria-current=true", async ({ page }) => {

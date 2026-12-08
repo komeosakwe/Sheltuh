@@ -111,12 +111,14 @@ export function eventCount(n: number): string {
 }
 
 /**
- * A new organiser's Overview (Latte's FINAL frame 807:11605, "Welcome to Sheltüh" and the get-started steps): nothing
- * selling, nothing upcoming and no drafts. The Overview doesn't count ended events, so an organiser whose events have
- * all ended (and who has no drafts) is taken for new too.
+ * A new organiser's Overview (Latte's FINAL frame 807:11605, "Welcome to Sheltüh" and the get-started steps): one who
+ * has never created an event (`eventsCount` 0, every stage counted), so nothing selling, upcoming or in draft either.
+ * An organiser whose events have all ended isn't new: they get the returning organiser's Overview.
  */
-export function isNewOrganiserOverview(overview: Pick<OrganiserOverview, "highlight" | "upcoming" | "draftsCount">): boolean {
-  return overview.highlight === null && overview.upcoming.length === 0 && overview.draftsCount === 0;
+export function isNewOrganiserOverview(
+  overview: Pick<OrganiserOverview, "highlight" | "upcoming" | "draftsCount" | "eventsCount">,
+): boolean {
+  return overview.eventsCount === 0 && overview.highlight === null && overview.upcoming.length === 0 && overview.draftsCount === 0;
 }
 
 type ProfileFields = Pick<OrganiserRecord, "description" | "logoUrl" | "websiteUrl"> &

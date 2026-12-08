@@ -22,7 +22,10 @@ export function useJoinedWelcome(): boolean {
   return welcome;
 }
 
-/** The welcome after joining: takes focus once, so it's read out before the rest of the page. */
+/**
+ * The welcome after joining, for an organiser who already has events (a new one's Overview welcomes them in its
+ * heading and steps instead: OverviewContent). Takes focus once, so it's read out before the rest of the page.
+ */
 export default function JoinedWelcome({ name }: { name: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

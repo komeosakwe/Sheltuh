@@ -66,9 +66,19 @@ describe("organiser dashboard words", () => {
 });
 
 describe("isNewOrganiserOverview", () => {
-  it("only with nothing selling, nothing upcoming and no drafts", () => {
-    expect(isNewOrganiserOverview({ highlight: null, upcoming: [], draftsCount: 0 })).toBe(true);
-    expect(isNewOrganiserOverview({ highlight: null, upcoming: [], draftsCount: 1 })).toBe(false);
+  const none = { highlight: null, upcoming: [], draftsCount: 0, eventsCount: 0 };
+
+  it("only for an organiser who has never created an event", () => {
+    expect(isNewOrganiserOverview(none)).toBe(true);
+    expect(isNewOrganiserOverview({ ...none, draftsCount: 1, eventsCount: 1 })).toBe(false);
+  });
+
+  it("an organiser whose events have all ended isn't new: nothing selling, upcoming or in draft, but events created", () => {
+    expect(isNewOrganiserOverview({ ...none, eventsCount: 3 })).toBe(false);
+  });
+
+  it("isn't new with anything selling, upcoming or in draft, whatever the count says", () => {
+    expect(isNewOrganiserOverview({ ...none, draftsCount: 1 })).toBe(false);
   });
 });
 

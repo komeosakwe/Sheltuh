@@ -163,7 +163,7 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(within(aside).getByText("Here & Now Collective")).toHaveClass("line-clamp-2");
     expect(within(aside).getByText("Organiser")).toHaveClass("font-mono");
     // « is in the header, before the places.
-    const toggle = within(aside).getByRole("button", { name: "Organiser sidebar" });
+    const toggle = within(aside).getByRole("button", { name: "Organiser menu" });
     const nav = within(aside).getByRole("navigation", { name: "Organiser" });
     expect(toggle.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Payouts", "Profile"]);
@@ -201,11 +201,20 @@ describe("OrganiserShell — an approved organiser", () => {
     renderShell(path);
     expect(current(within(sidebar()).getByRole("navigation"))).toEqual([[label, state]]);
     expect(current(within(rail()).getByRole("navigation"))).toEqual([[label, state]]);
-    // The sidebar's current place: a full-width orange block with black words; the others plain.
-    expect(within(sidebar()).getByRole("link", { name: label })).toHaveClass("w-full", "bg-signal", "text-signal-foreground");
+    // The sidebar's current place: a full-width orange block with black words (outlined in forced colours, which
+    // drop the fill); the others plain.
+    expect(within(sidebar()).getByRole("link", { name: label })).toHaveClass(
+      "w-full",
+      "bg-signal",
+      "text-signal-foreground",
+      "forced-colors:outline",
+      "forced-colors:outline-2",
+    );
+    expect(within(sidebar()).getAllByRole("link").filter((link) => link.classList.contains("forced-colors:outline"))).toHaveLength(1);
     expect(within(sidebar()).getAllByRole("link").filter((link) => link.classList.contains("bg-signal"))).toHaveLength(1);
     const railLink = within(rail()).getByRole("link", { name: label });
-    expect(railLink).toHaveClass("bg-surface");
+    expect(railLink).toHaveClass("bg-surface", "forced-colors:outline", "forced-colors:outline-2");
+    expect(within(rail()).getAllByRole("link").filter((link) => link.classList.contains("forced-colors:outline"))).toEqual([railLink]);
     // The rail's orange dot, only on the current place.
     expect(within(rail()).getAllByRole("link").filter((link) => link.querySelector(".bg-signal"))).toEqual([railLink]);
   });
@@ -375,6 +384,23 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(within(rail()).getByRole("status")).toHaveTextContent("");
   });
 
+  it("the sidebar's Log out says it's logging out, and a status announces it (as the rail's does)", async () => {
+    let fail: (err: Error) => void = () => {};
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    const status = within(sidebar()).getByRole("status");
+    expect(status).toHaveClass("sr-only");
+    expect(status).toHaveTextContent("");
+    const button = within(sidebar()).getByRole("button", { name: "Log out" });
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveTextContent("Logging out…");
+    expect(status).toHaveTextContent("Logging out…");
+    await act(async () => fail(new SignOutEverywhereError(new Error("Failed to fetch"))));
+    expect(status).toHaveTextContent("");
+    expect(button).toHaveTextContent("Log out");
+  });
+
   it("the page column is the skip link's target (past the sidebar), not when there's no frame", () => {
     renderShell();
     const main = document.querySelector("[data-organiser-main]");
@@ -424,9 +450,18 @@ describe("OrganiserShell — an approved organiser", () => {
 
   it("« collapses the sidebar to a lone » (same button, focus kept), remembered in this browser; » brings it back", () => {
     renderShell();
-    const toggle = within(sidebar()).getByRole("button", { name: "Organiser sidebar" });
+    const toggle = within(sidebar()).getByRole("button", { name: "Organiser menu" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(toggle).toHaveAttribute("aria-controls", sidebar().id);
+    // One name with the phone's drawer; the tooltip says what pressing it does, in the same words as the phone's.
+    expect(toggle).toHaveAttribute("title", "Hide organiser menu");
+    // It controls the places and Log out (not the sidebar it's in), which stay in the page, hidden, while collapsed.
+    const places = sidebar().querySelector<HTMLElement>("[data-organiser-sidebar-places]");
+    if (!places) throw new Error("no places");
+    expect(places.id).not.toBe("");
+    expect(toggle).toHaveAttribute("aria-controls", places.id);
+    expect(sidebar()).not.toHaveAttribute("id");
+    expect(places).not.toHaveAttribute("hidden");
+    expect(places).toContainElement(within(sidebar()).getByRole("navigation", { name: "Organiser" }));
     expect(sidebar()).not.toHaveAttribute("data-collapsed");
 
     toggle.focus();
@@ -439,8 +474,13 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(within(sidebar()).queryByText("Here & Now Collective")).toBeNull();
     expect(sidebar().querySelector("[data-organiser-mark]")).toBeNull();
     expect(sidebar()).not.toHaveAttribute("data-surface");
-    expect(toggle).toHaveClass("bg-ink", "text-paper");
+    expect(places).toHaveAttribute("hidden");
+    expect(document.getElementById(places.id)).toBe(places);
+    // Black in both themes, with an edge in the text colour so it shows on Dark's black panel.
+    expect(toggle).toHaveClass("bg-ink", "text-paper", "border-control", "border-foreground");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute("title", "Show organiser menu");
+    expect(toggle).toHaveAccessibleName("Organiser menu");
     expect(toggle).toHaveFocus();
     // The rail (below 1024px) is untouched.
     expect(within(rail()).getByRole("navigation", { name: "Organiser" })).toBeInTheDocument();
@@ -456,7 +496,44 @@ describe("OrganiserShell — an approved organiser", () => {
     localStorage.setItem("sheltuh:organiser-sidebar", "collapsed");
     renderShell();
     expect(sidebar()).toHaveAttribute("data-collapsed");
-    expect(within(sidebar()).getByRole("button", { name: "Organiser sidebar" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(sidebar()).getByRole("button", { name: "Organiser menu" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("with Log out's failure showing, « still collapses it, and the failure is put away", async () => {
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockRejectedValue(new SignOutEverywhereError(new Error("Failed to fetch")));
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Log out" }));
+    expect(await within(sidebar()).findByRole("alert")).toBeInTheDocument();
+    const toggle = within(sidebar()).getByRole("button", { name: "Organiser menu" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(toggle);
+    expect(sidebar()).toHaveAttribute("data-collapsed");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(localStorage.getItem("sheltuh:organiser-sidebar")).toBe("collapsed");
+    // Expanded again, the failure has gone (it was put away, not just hidden).
+    fireEvent.click(toggle);
+    expect(sidebar()).not.toHaveAttribute("data-collapsed");
+    expect(within(sidebar()).queryByRole("alert")).toBeNull();
+    expect(within(sidebar()).getByRole("button", { name: "Log out" })).toBeInTheDocument();
+  });
+
+  it("collapsed before Log out failed: it comes back out to say why, and « collapses it again", async () => {
+    let fail: (err: Error) => void = () => {};
+    const signOut = vi.fn<AuthContextValue["signOut"]>().mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+    renderShell("/dashboard", fakeAuthValue({ signOut }));
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Log out" }));
+    const toggle = within(sidebar()).getByRole("button", { name: "Organiser menu" });
+    fireEvent.click(toggle);
+    expect(sidebar()).toHaveAttribute("data-collapsed");
+    await act(async () => fail(new SignOutEverywhereError(new Error("Failed to fetch"))));
+    expect(sidebar()).not.toHaveAttribute("data-collapsed");
+    expect(within(sidebar()).getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(sidebar()).toHaveAttribute("data-collapsed");
+    expect(localStorage.getItem("sheltuh:organiser-sidebar")).toBe("collapsed");
+    expect(within(sidebar()).queryByRole("alert")).toBeNull();
   });
 
   it("without storage (blocked), collapsing still works for the page", () => {
@@ -468,7 +545,7 @@ describe("OrganiserShell — an approved organiser", () => {
     });
     try {
       renderShell();
-      const toggle = within(sidebar()).getByRole("button", { name: "Organiser sidebar" });
+      const toggle = within(sidebar()).getByRole("button", { name: "Organiser menu" });
       fireEvent.click(toggle);
       expect(sidebar()).toHaveAttribute("data-collapsed");
       fireEvent.click(toggle);
