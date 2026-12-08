@@ -79,8 +79,15 @@ export function SceneOptions(props: SceneOptionsProps) {
   const { category, name = "Scene" } = props;
   const isSelected = (value: EventCategory | null) => value === category;
   if (props.includeAny === false) {
+    // Each goes to results, so they're buttons, not a radiogroup (the heading above names them).
     const { onSelect } = props;
-    return <OptionGroup name={name} options={CATEGORY_OPTIONS} isSelected={isSelected} onSelect={onSelect} />;
+    return (
+      <View style={styles.wrap}>
+        {CATEGORY_OPTIONS.map((option) => (
+          <Chip key={option.label} kind="shortcut" label={option.label} selected={isSelected(option.value)} onPress={() => onSelect(option.value)} />
+        ))}
+      </View>
+    );
   }
   return <OptionGroup name={name} options={SCENE_OPTIONS} isSelected={isSelected} onSelect={props.onSelect} />;
 }

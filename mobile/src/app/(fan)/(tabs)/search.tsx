@@ -18,6 +18,7 @@ import { MIN_QUERY_LENGTH, searchTerm, useComingUp, useSearchSuggestions } from 
 import type { EventCategory, SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 
@@ -52,7 +53,8 @@ export default function SearchScreen() {
   const term = searchTerm(text);
   const mode = !edited && searched !== null && term === searched ? "results" : term.length >= MIN_QUERY_LENGTH ? "typing" : "start";
   // Only typing asks for suggestions: results (focused or not) and the empty field never do.
-  const suggestions = useSearchSuggestions(api, mode === "typing" ? text : "");
+  // With the filters set, so the suggestions are what Search would find.
+  const suggestions = useSearchSuggestions(api, mode === "typing" ? text : "", filters);
 
   // Scene's search entry: once Search is in view, the field focused (a frame on, so the tab has shown).
   useFocusEffect(
@@ -122,6 +124,8 @@ export default function SearchScreen() {
     setSearched(hasFilters(filters) ? "" : null);
     setEdited(false);
     leaveField();
+    // Cancel goes as the field is left: the Filters button takes its place, and VoiceOver's focus.
+    focusOn(filterButton);
   };
 
   /** New filters only if they differ: the same ones again would read the results again. */
@@ -164,6 +168,10 @@ export default function SearchScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
       <View style={[styles.bar, side, { paddingTop: insets.top + space(1) }]}>
+        {/* The tab's heading, for VoiceOver's headings rotor: the field says what the screen is to the eye. */}
+        <AppText accessibilityRole="header" style={styles.hiddenHeading}>
+          Search
+        </AppText>
         <View style={styles.barRow}>
           <SearchField
             ref={input}
@@ -200,6 +208,7 @@ export default function SearchScreen() {
           onOpen={onEvent}
           insetLeft={insets.left}
           insetRight={insets.right}
+          filtersButton={filterButton}
         />
       ) : (
         <ScrollView
@@ -218,6 +227,8 @@ export default function SearchScreen() {
                 groups={suggestionGroups(term, suggestions.events, recent.recent)}
                 busy={suggestions.busy}
                 error={suggestions.error}
+                filtersLine={activeFilterChips(filters).map((chip) => chip.label).join(" · ")}
+                onRetry={suggestions.retry}
                 api={api}
                 now={now}
                 onRecent={searchFor}
@@ -259,6 +270,8 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   bar: { paddingBottom: space(2) },
+  // Kept for screen readers, out of sight: 1pt, clipped, and see-through (not opacity 0, which hides it from them).
+  hiddenHeading: { position: "absolute", width: 1, height: 1, overflow: "hidden", color: "transparent" },
   barRow: { width: "100%", maxWidth: 560, alignSelf: "center", flexDirection: "row", alignItems: "center", columnGap: space(1) },
   cancel: { minHeight: TARGET_MIN, minWidth: TARGET_MIN, justifyContent: "center", alignItems: "center", borderRadius: radius.control, paddingHorizontal: space(1) },
   body: { paddingTop: space(1), paddingBottom: space(4) },

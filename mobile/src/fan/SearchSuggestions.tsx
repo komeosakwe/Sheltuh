@@ -1,17 +1,18 @@
 import { Image } from "expo-image";
-import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View, type AccessibilityRole } from "react-native";
+import { useRef, useState, type ReactNode, type Ref } from "react";
+import { Pressable, StyleSheet, View, type AccessibilityRole, type TextInstance } from "react-native";
 import type { ApiClient } from "~/api/client";
 import { initialsFor, type EventCategory, type SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { useAnnouncement } from "~/ui/announce";
+import { announceQueued, focusOn, useAnnouncement } from "~/ui/announce";
 import { Icon } from "~/ui/Icon";
 import { EventImage } from "./EventImage";
 import { EventRow } from "./EventRow";
 import { SceneOptions } from "./FilterOptions";
+import { useLargeText } from "./large-text";
 import { eventSuggestionLine, type HostSuggestion, type SuggestionGroups } from "./search-groups";
 import type { ComingUp } from "./useSearch";
 
@@ -21,11 +22,20 @@ import type { ComingUp } from "./useSearch";
  */
 
 /** A group's label, a heading, with an optional text button at its right ("Clear"). */
-function GroupLabel({ label, action }: { label: string; action?: { label: string; accessibilityLabel: string; onPress: () => void } }) {
+function GroupLabel({
+  label,
+  action,
+  ref,
+}: {
+  label: string;
+  action?: { label: string; accessibilityLabel: string; onPress: () => void };
+  /** For moving VoiceOver's focus to the heading (`focusOn`). */
+  ref?: Ref<TextInstance>;
+}) {
   const palette = usePalette();
   return (
     <View style={styles.groupLabel}>
-      <AppText variant="label" tone="muted" accessibilityRole="header" style={styles.flex}>
+      <AppText ref={ref} variant="label" tone="muted" accessibilityRole="header" style={styles.flex}>
         {label}
       </AppText>
       {action ? (
@@ -53,7 +63,10 @@ function Group({ label, action, children }: { label: string; action?: Parameters
   );
 }
 
-/** A suggestion: 56pt at least, a leading mark, a title and an optional line under it, a divider below. */
+/**
+ * A suggestion: 56pt at least, a leading mark, a title and an optional line under it, a divider below. At large text
+ * a line capped at one may run to LARGE_TEXT_LINES.
+ */
 function SuggestionRow({
   role,
   label,
@@ -74,6 +87,7 @@ function SuggestionRow({
   titleLines?: number;
 }) {
   const palette = usePalette();
+  const large = useLargeText();
   return (
     <Pressable
       accessibilityRole={role}
@@ -83,11 +97,11 @@ function SuggestionRow({
     >
       {leading}
       <View style={styles.flex}>
-        <AppText variant={sub ? "itemTitle" : "body"} numberOfLines={titleLines}>
+        <AppText variant={sub ? "itemTitle" : "body"} numberOfLines={titleLines && large ? LARGE_TEXT_LINES : titleLines}>
           {title}
         </AppText>
         {sub ? (
-          <AppText variant={subVariant} tone="muted" numberOfLines={1}>
+          <AppText variant={subVariant} tone="muted" numberOfLines={large ? LARGE_TEXT_LINES : 1}>
             {sub}
           </AppText>
         ) : null}
@@ -95,6 +109,9 @@ function SuggestionRow({
     </Pressable>
   );
 }
+
+/** How many lines a one-line title or line may take at large text. */
+const LARGE_TEXT_LINES = 3;
 
 function RecentRows({ recent, onRecent }: { recent: readonly string[]; onRecent: (query: string) => void }) {
   const palette = usePalette();
@@ -140,16 +157,20 @@ interface TypingProps {
   /** A request is out: the suggestions shown are for earlier words. */
   busy: boolean;
   error: string | null;
+  /** The filters the suggestions are narrowed by ("Free · Tonight"), or "" for none. */
+  filtersLine: string;
   api: ApiClient | null;
   now: Date;
   onRecent: (query: string) => void;
   onScene: (category: EventCategory) => void;
   onHost: (host: HostSuggestion) => void;
   onEvent: (event: SheltuhEvent) => void;
+  /** Asks for the suggestions again after an error. */
+  onRetry: () => void;
 }
 
-/** G1: Recent, Scenes, Hosts, Events, each only when it has something. */
-export function TypingSuggestions({ term, answered, groups, busy, error, api, now, onRecent, onScene, onHost, onEvent }: TypingProps) {
+/** G1: Recent, Scenes, Hosts, Events, each only when it has something; the filters set (if any) above them. */
+export function TypingSuggestions({ term, answered, groups, busy, error, filtersLine, api, now, onRecent, onScene, onHost, onEvent, onRetry }: TypingProps) {
   const palette = usePalette();
   const nothing =
     answered && !busy && !error && groups.recent.length + groups.scenes.length + groups.hosts.length + groups.events.length === 0;
@@ -160,6 +181,12 @@ export function TypingSuggestions({ term, answered, groups, busy, error, api, no
   useAnnouncement(errorMessage);
   return (
     <View testID="search-suggestions" accessibilityState={{ busy }} style={styles.groups}>
+      {filtersLine ? (
+        // The Filters button is hidden while typing (Cancel takes its place): what's set is said here.
+        <AppText variant="bodyS" tone="muted">
+          {`Filters: ${filtersLine}`}
+        </AppText>
+      ) : null}
       {groups.recent.length > 0 ? (
         <Group label="Recent">
           <RecentRows recent={groups.recent} onRecent={onRecent} />
@@ -221,11 +248,14 @@ export function TypingSuggestions({ term, answered, groups, busy, error, api, no
         </AppText>
       ) : null}
       {errorMessage ? (
-        <View accessibilityLiveRegion="polite" style={styles.notice}>
-          <Icon name="alert" size={20} color={palette.muted} />
-          <AppText variant="bodyS" tone="muted" style={styles.flex}>
-            {errorMessage}
-          </AppText>
+        <View style={styles.withRetry}>
+          <View accessibilityLiveRegion="polite" style={styles.notice}>
+            <Icon name="alert" size={20} color={palette.muted} />
+            <AppText variant="bodyS" tone="muted" style={styles.flex}>
+              {errorMessage}
+            </AppText>
+          </View>
+          <Button hug variant="outline" label="Try again" accessibilityLabel="Try searching again" onPress={onRetry} />
         </View>
       ) : null}
     </View>
@@ -240,13 +270,15 @@ interface StartProps {
   api: ApiClient | null;
   now: Date;
   onRecent: (query: string) => void;
-  onClearRecent: () => void;
+  /** Clears the recent searches: resolves true once they're gone from the phone. */
+  onClearRecent: () => Promise<boolean>;
   onScene: (category: EventCategory) => void;
   onEvent: (event: SheltuhEvent) => void;
   onRetryComingUp: () => void;
 }
 
 const CLEAR_FAILED = "Couldn’t clear recent searches from this phone. Try again.";
+const CLEARED = "Recent searches cleared";
 
 /** The empty field: Recent (if any, clearable), the Scenes as chips, and Coming up. */
 export function StartSuggestions({
@@ -267,10 +299,20 @@ export function StartSuggestions({
   // iOS has no live regions: VoiceOver hears these only as announcements.
   useAnnouncement(clearFailed ? CLEAR_FAILED : null);
   useAnnouncement(comingUpError);
+  const scenesHeading = useRef<TextInstance>(null);
+  // Clear goes with the group: VoiceOver's focus moves on to Scenes, then hears that it worked.
+  const clearRecent = () => {
+    const cleared = onClearRecent();
+    focusOn(scenesHeading, () => {
+      void cleared.then((done) => {
+        if (done) announceQueued(CLEARED);
+      });
+    });
+  };
   return (
     <View style={styles.groups}>
       {recent.length > 0 ? (
-        <Group label="Recent" action={{ label: "Clear", accessibilityLabel: "Clear recent searches", onPress: onClearRecent }}>
+        <Group label="Recent" action={{ label: "Clear", accessibilityLabel: "Clear recent searches", onPress: clearRecent }}>
           <RecentRows recent={recent} onRecent={onRecent} />
         </Group>
       ) : null}
@@ -280,7 +322,7 @@ export function StartSuggestions({
         </AppText>
       ) : null}
       <View style={styles.group}>
-        <GroupLabel label="Scenes" />
+        <GroupLabel ref={scenesHeading} label="Scenes" />
         <SceneOptions name="Scenes" includeAny={false} category={category} onSelect={onScene} />
       </View>
       <View style={styles.group}>
@@ -290,7 +332,7 @@ export function StartSuggestions({
             <View style={[styles.placeholderBox, { backgroundColor: palette.surface }]} />
           </View>
         ) : comingUp.status === "error" ? (
-          <View style={styles.comingUpError} accessibilityLiveRegion="polite">
+          <View style={styles.withRetry} accessibilityLiveRegion="polite">
             <AppText variant="bodyS" tone="muted">
               {comingUpError}
             </AppText>
@@ -340,5 +382,5 @@ const styles = StyleSheet.create({
   notice: { flexDirection: "row", alignItems: "center", columnGap: space(1) },
   placeholderRow: { minHeight: 112, paddingVertical: space(2) },
   placeholderBox: { width: 80, height: 80, borderRadius: radius.control },
-  comingUpError: { rowGap: space(1), alignItems: "flex-start" },
+  withRetry: { rowGap: space(1), alignItems: "flex-start" },
 });

@@ -140,7 +140,11 @@ describe("recent searches", () => {
     await waitFor(() => expect(result.current.recent).toEqual(["jazz", "zine"]));
 
     lock();
-    await act(async () => result.current.clear());
+    let cleared: boolean | undefined;
+    await act(async () => {
+      cleared = await result.current.clear();
+    });
+    expect(cleared).toBe(false);
     await waitFor(() => expect(result.current.clearFailed).toBe(true));
     expect(result.current.recent).toEqual(["jazz", "zine"]);
     expect(await recent.list()).toEqual(["jazz", "zine"]);
@@ -156,7 +160,10 @@ describe("recent searches", () => {
     await act(async () => result.current.clear());
     await waitFor(() => expect(result.current.clearFailed).toBe(true));
     unlock();
-    await act(async () => result.current.clear());
+    await act(async () => {
+      cleared = await result.current.clear();
+    });
+    expect(cleared).toBe(true);
     await waitFor(() => expect(result.current.clearFailed).toBe(false));
     expect(result.current.recent).toEqual([]);
     expect(store.text).toBeNull();

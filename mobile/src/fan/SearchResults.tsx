@@ -1,14 +1,15 @@
-import type { Ref } from "react";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { useEffect, useRef, type Ref, type RefObject } from "react";
+import { AccessibilityInfo, FlatList, RefreshControl, StyleSheet, View, type HostInstance } from "react-native";
 import type { ApiClient } from "~/api/client";
 import type { SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
+import { focusOn } from "~/ui/announce";
 import { StateMessage } from "~/ui/StateMessage";
 import { EventRow } from "./EventRow";
 import { FeedFooter, RefreshNotice } from "./FeedParts";
 import { FilterChips } from "./FilterChips";
-import { hasFilters, NO_FILTERS, type EventFilters } from "./filters";
+import { filtersKey, hasFilters, NO_FILTERS, type EventFilters } from "./filters";
 import { useEventFeed, type FeedState } from "./useEventFeed";
 
 interface Props {
@@ -23,19 +24,53 @@ interface Props {
   insetLeft: number;
   insetRight: number;
   listRef?: Ref<FlatList<SheltuhEvent>>;
+  /** The Filters button: VoiceOver's focus goes there when the last filter chip, or Clear filters, goes. */
+  filtersButton?: RefObject<HostInstance | null>;
+}
+
+/** The empty state's heading: "Nothing matches “zine”", "… with these filters", or "Nothing matches these filters". */
+export function nothingMatches(q: string, filtered: boolean): string {
+  if (!q) return "Nothing matches these filters";
+  return filtered ? `Nothing matches “${q}” with these filters` : `Nothing matches “${q}”`;
+}
+
+/**
+ * What VoiceOver says once a search has settled (the keyboard closing says nothing): the results' first page, or
+ * nothing matching. An error says itself (StateMessage).
+ */
+function settledMessage(state: FeedState, q: string, filtered: boolean): string | null {
+  if (state.status === "empty" || (state.status === "ready" && state.events.length === 0)) return `${nothingMatches(q, filtered)}.`;
+  if (state.status === "ready") return q ? `Showing results for “${q}”` : "Showing events for these filters";
+  return null;
 }
 
 /**
  * G3 (docs/design/app-fan-b1.md §6.5): the active filters as removable chips, then the matching events as rows,
  * read on as the list scrolls (Load more after the read cap; the end line). No result counts (API gap 5).
  */
-export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, insetLeft, insetRight, listRef }: Props) {
+export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, insetLeft, insetRight, listRef, filtersButton }: Props) {
   const palette = usePalette();
   const { state, reload, loadMore } = useEventFeed(api, filters, q);
   const events = state.status === "ready" ? state.events : [];
   const refreshing = (state.status === "ready" || state.status === "empty") && state.refreshing;
   const refreshError = state.status === "ready" || state.status === "empty" ? state.refreshError : null;
   const filtered = hasFilters(filters);
+
+  // Said once per search (its words and filters), when its first answer is in: not again on a refresh or Load more.
+  const searchKey = `${q}\n${filtersKey(filters)}`;
+  const message = settledMessage(state, q, filtered);
+  const announced = useRef<string | null>(null);
+  useEffect(() => {
+    if (!message || announced.current === searchKey) return;
+    announced.current = searchKey;
+    AccessibilityInfo.announceForAccessibility(message);
+  }, [message, searchKey]);
+
+  const clearFilters = () => {
+    onFiltersChange(NO_FILTERS);
+    // Clear filters goes with them.
+    if (filtersButton) focusOn(filtersButton);
+  };
 
   return (
     <FlatList
@@ -61,7 +96,7 @@ export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, i
           <View style={styles.header}>
             {filtered ? (
               <View style={styles.chips}>
-                <FilterChips filters={filters} onChange={onFiltersChange} />
+                <FilterChips filters={filters} onChange={onFiltersChange} afterLast={filtersButton} />
               </View>
             ) : null}
             {refreshError ? <RefreshNotice /> : null}
@@ -69,7 +104,7 @@ export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, i
         ) : undefined
       }
       ListEmptyComponent={
-        <Body state={state} q={q} filtered={filtered} onRetry={reload} onClear={() => onFiltersChange(NO_FILTERS)} onLoadMore={loadMore} />
+        <Body state={state} q={q} filtered={filtered} onRetry={reload} onClear={clearFilters} onLoadMore={loadMore} />
       }
       ListFooterComponent={
         state.status === "ready" && state.events.length > 0 ? (
@@ -131,7 +166,7 @@ function Body({
     return (
       <View>
         <StateMessage
-          title={q ? `Nothing matches “${q}”` : "Nothing matches these filters"}
+          title={nothingMatches(q, filtered)}
           body="Try another word or fewer filters."
           action={filtered ? { label: "Clear filters", onPress: onClear } : undefined}
         />

@@ -54,6 +54,10 @@ let mockRecent: RecentSearches;
 let savedRecent: string | null;
 jest.mock("~/fan/recent-searches-file", () => ({ deviceRecentSearches: () => mockRecent }));
 
+// The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
+
 /** Wed 11 Nov 2026, noon in Melbourne. */
 const NOW = Date.parse("2026-11-11T01:00:00.000Z");
 
@@ -110,6 +114,7 @@ describe("Search", () => {
     jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
     eventCache.clear();
     mockPush.mockClear();
+    mockLargeText = false;
     savedRecent = null;
     mockRecent = createRecentSearches({
       read: async () => savedRecent,
@@ -128,14 +133,11 @@ describe("Search", () => {
     mockApi = fakeApi(route({ search: () => ({ items: [] }) }));
     await show();
     expect(await screen.findByRole("button", { name: "Search again: Zine fair" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Search" })).toBeTruthy();
     expect(screen.getByRole("header", { name: "Recent" })).toBeTruthy();
-    expect(screen.getAllByRole("radio").map((radio) => radio.props.accessibilityLabel)).toEqual([
-      "Live music",
-      "Art",
-      "Workshop",
-      "Pop-up",
-      "Theatre",
-    ]);
+    // Each scene goes to results: buttons, not radios.
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    for (const scene of ["Live music", "Art", "Workshop", "Pop-up", "Theatre"]) expect(screen.getByRole("button", { name: scene })).toBeTruthy();
     expect(screen.getByRole("header", { name: "Coming up" })).toBeTruthy();
     expect(screen.getByRole("link", { name: /^Coming soon, Sat 14 Nov · 5pm, .*, A\$24\.88$/ })).toBeTruthy();
     expect(lastQuery()).toEqual({ upcoming: "1", limit: "20" });
@@ -210,7 +212,7 @@ describe("Search", () => {
     await type("art");
     await pause();
     await screen.findByRole("link", { name: /^Art after dark, / });
-    expect(screen.getAllByRole("header").map((header) => header.props.children)).toEqual(["Recent", "Scenes", "Hosts", "Events"]);
+    expect(screen.getAllByRole("header").map((header) => header.props.children)).toEqual(["Search", "Recent", "Scenes", "Hosts", "Events"]);
     expect(screen.getByRole("button", { name: "Search again: art fair" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Search again: jazz" })).toBeNull();
     // One row per host whose name has the words; Studio Nine's event matched on its description only.
@@ -266,7 +268,7 @@ describe("Search", () => {
     expect(lastQuery()).toMatchObject({ q: "zine" });
   });
 
-  it("applies the filter sheet's draft on Show events, drops it on close, and resets it", async () => {
+  it("applies the filter sheet's draft on Show events or on close, and resets it", async () => {
     mockApi = fakeApi(
       route({
         search: (q, query) => ({
@@ -280,18 +282,26 @@ describe("Search", () => {
     await show();
     expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "none" });
 
-    // Closed without Show events: nothing applied.
+    // Closed with nothing changed: nothing applied, no results.
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
     expect(screen.getByRole("header", { name: "Filters" })).toBeTruthy();
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
     // The scrim (outside the modal panel, so hidden from queries that respect it).
     await fireEvent.press(screen.getByRole("button", { name: "Close", includeHiddenElements: true }));
-    expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "none" });
+    expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
+    expect(screen.queryByTestId("search-results")).toBeNull();
+
+    // Closed without Show events: the draft is applied all the same, as Scene's sheets apply at once.
+    await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Close", includeHiddenElements: true }));
+    expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "1 set" });
+    expect(screen.getByTestId("search-results")).toBeTruthy();
+    expect(lastQuery()).toEqual({ upcoming: "1", pricing: "free", limit: "20" });
 
     // Applied: Free and Tonight, results without words.
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-    expect(priceAny().props.accessibilityState).toMatchObject({ checked: true });
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    expect(screen.getByRole("radio", { name: "Free" }).props.accessibilityState).toMatchObject({ checked: true });
     await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
     await fireEvent.press(screen.getByRole("radio", { name: "Saturday, 14 November" }));
     expect(screen.getByRole("radio", { name: "Tonight" }).props.accessibilityState).toMatchObject({ checked: false });
@@ -307,9 +317,12 @@ describe("Search", () => {
     expect(await screen.findByRole("link", { name: /^Free zine swap, / })).toBeTruthy();
     expect(lastQuery()).toEqual({ upcoming: "1", pricing: "free", limit: "20" });
 
-    // Reset clears the draft; Show events with nothing set leaves results.
+    // Reset clears the draft, and says so; Show events with nothing set leaves results.
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     await fireEvent.press(screen.getByRole("button", { name: "Reset filters" }));
+    expect(announce).toHaveBeenCalledWith("Filters reset");
+    announce.mockRestore();
     expect(priceAny().props.accessibilityState).toMatchObject({ checked: true });
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     expect(screen.queryByTestId("search-results")).toBeNull();
@@ -348,12 +361,14 @@ describe("Search", () => {
     expect(await screen.findByRole("link", { name: /^Event 1, / })).toBeTruthy();
   });
 
-  it("says when suggestions couldn't load, keeping the phone's own groups", async () => {
+  it("says when suggestions couldn't load, keeping the phone's own groups, and Try again asks again", async () => {
     savedRecent = JSON.stringify(["live gigs"]);
+    let fail = true;
     mockApi = fakeApi(
       route({
         search: () => {
-          throw new ApiError(0, OFFLINE_MESSAGE);
+          if (fail) throw new ApiError(0, OFFLINE_MESSAGE);
+          return { items: [publicEvent(1, { title: "Live at the Tote" })] };
         },
       }),
     );
@@ -363,6 +378,14 @@ describe("Search", () => {
     expect(await screen.findByText(`Couldn’t search. ${OFFLINE_MESSAGE}`)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Search again: live gigs" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Scene: Live music" })).toBeTruthy();
+
+    fail = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try searching again" }));
+    expect(screen.queryByText(`Couldn’t search. ${OFFLINE_MESSAGE}`)).toBeNull();
+    await pause();
+    expect(await screen.findByRole("link", { name: /^Live at the Tote, / })).toBeTruthy();
+    expect(searches()).toHaveLength(2);
+    expect(queryOf(searches()[1]?.path ?? "")).toEqual({ upcoming: "1", q: "live", limit: "20" });
   });
 
   it("says when what's coming up couldn't load, and Try again loads it", async () => {
@@ -531,6 +554,158 @@ describe("Search", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     expect(lastQuery()).toEqual({ upcoming: "1", q: "zine", pricing: "free", limit: "20" });
     expect(await mockRecent.list()).toEqual(["zine"]);
+  });
+
+  it("says the results once each search settles, and when nothing matches (with filters or not)", async () => {
+    // React Native's Jest setup makes this a mock already, so spying returns the same one: its calls are cleared here.
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined).mockClear();
+    const said = (message: string) => announce.mock.calls.filter(([text]) => text === message).length;
+    try {
+      mockApi = fakeApi(
+        route({
+          search: (q, query) =>
+            q === "zine" && !query.pricing
+              ? { items: [publicEvent(1, { title: "Zine fair" })] }
+              : !q && query.pricing === "free"
+                ? { items: [publicEvent(2, { title: "Free zine swap", ticketTypes: [ticket({ priceCents: 0 })] })] }
+                : { items: [] },
+        }),
+      );
+      await show();
+      await type("zine");
+      await submit();
+      await screen.findByRole("link", { name: /^Zine fair, / });
+      expect(said("Showing results for “zine”")).toBe(1);
+      // Focused and left again with the same words: the same search, not said again.
+      await fireEvent(field(), "focus");
+      await fireEvent(field(), "blur");
+      await pause(1000);
+      expect(said("Showing results for “zine”")).toBe(1);
+
+      await type("zzz");
+      await submit();
+      expect(await screen.findByRole("header", { name: "Nothing matches “zzz”" })).toBeTruthy();
+      expect(said("Nothing matches “zzz”.")).toBe(1);
+
+      // The same words with a filter: a new search.
+      await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+      await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
+      expect(await screen.findByRole("header", { name: "Nothing matches “zzz” with these filters" })).toBeTruthy();
+      expect(said("Nothing matches “zzz” with these filters.")).toBe(1);
+
+      // The filter alone (the words cancelled).
+      await fireEvent(field(), "focus");
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      await screen.findByRole("link", { name: /^Free zine swap, / });
+      expect(said("Showing events for these filters")).toBe(1);
+    } finally {
+      announce.mockRestore();
+    }
+  });
+
+  describe("VoiceOver's focus, when the control it was on goes", () => {
+    let sent: jest.SpyInstance;
+    beforeEach(() => {
+      sent = jest.spyOn(AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => undefined).mockClear();
+    });
+    afterEach(() => sent.mockRestore());
+
+    /** The element focus was last sent to, a frame on: its label (or its text, for a heading). */
+    async function focused(): Promise<string | undefined> {
+      await pause(20);
+      const target: unknown = sent.mock.calls.at(-1)?.[0];
+      if (!target || typeof target !== "object" || !("props" in target)) return undefined;
+      const props = target.props as { accessibilityLabel?: string; children?: unknown };
+      return props.accessibilityLabel ?? (typeof props.children === "string" ? props.children : undefined);
+    }
+
+    it("moves from Cancel to the Filters button", async () => {
+      mockApi = fakeApi(route({ search: () => ({ items: [] }) }));
+      await show();
+      await type("zine");
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      expect(await focused()).toBe("Filters");
+    });
+
+    it("moves from a removed filter chip to the next chip, then to the Filters button", async () => {
+      mockApi = fakeApi(route({ search: () => ({ items: [publicEvent(2, { title: "Free zine swap", ticketTypes: [ticket({ priceCents: 0 })] })] }) }));
+      await show();
+      await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+      await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+      await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Remove filter: Tonight" }));
+      expect(await focused()).toBe("Remove filter: Free");
+      await fireEvent.press(screen.getByRole("button", { name: "Remove filter: Free" }));
+      expect(screen.queryByTestId("search-results")).toBeNull();
+      expect(await focused()).toBe("Filters");
+    });
+
+    it("moves from Clear filters to the Filters button", async () => {
+      mockApi = fakeApi(route({ search: () => ({ items: [] }) }));
+      await show();
+      await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+      await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
+      await pause(1000);
+      sent.mockClear();
+      await fireEvent.press(await screen.findByRole("button", { name: "Clear filters" }));
+      expect(await focused()).toBe("Filters");
+    });
+
+    it("moves from Clear recent searches to the Scenes heading, then says they're cleared", async () => {
+      const queued = jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mockClear();
+      savedRecent = JSON.stringify(["jazz"]);
+      mockApi = fakeApi(route({ search: () => ({ items: [] }) }));
+      await show();
+      await fireEvent.press(await screen.findByRole("button", { name: "Clear recent searches" }));
+      expect(await focused()).toBe("Scenes");
+      expect(queued).toHaveBeenCalledWith("Recent searches cleared", { queue: true });
+    });
+  });
+
+  it("asks for suggestions with the filters set, once per pause, and says the filters while typing", async () => {
+    mockApi = fakeApi(
+      route({
+        search: () => ({
+          items: [
+            publicEvent(1, { title: "Free gig tonight", startsAt: "2026-11-11T09:00:00.000Z", endsAt: "2026-11-11T12:00:00.000Z", ticketTypes: [ticket({ priceCents: 0 })] }),
+            publicEvent(2, { title: "Free gig Saturday", ticketTypes: [ticket({ priceCents: 0 })] }),
+          ],
+        }),
+      }),
+    );
+    await show();
+    await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
+    await screen.findByRole("link", { name: /^Free gig tonight, / });
+
+    await type("gig");
+    expect(screen.getByText("Filters: Tonight · Free")).toBeTruthy();
+    await pause();
+    expect(await screen.findByRole("link", { name: /^Free gig tonight, / })).toBeTruthy();
+    // Tonight is checked on the phone, on the one page asked for.
+    expect(screen.queryByRole("link", { name: /^Free gig Saturday, / })).toBeNull();
+    expect(searches()).toHaveLength(1);
+    expect(queryOf(searches()[0]?.path ?? "")).toEqual({ upcoming: "1", q: "gig", pricing: "free", limit: "20" });
+  });
+
+  it("lets a suggestion's title and line wrap to 3 lines at large text", async () => {
+    mockApi = fakeApi(route({ search: () => ({ items: [publicEvent(1, { title: "Late Jazz" })] }) }));
+    await show();
+    await type("jazz");
+    await pause();
+    await screen.findByRole("link", { name: /^Late Jazz, / });
+    expect(screen.getByText("Late Jazz").props.numberOfLines).toBe(1);
+    expect(screen.getByText("Sat 14 Nov · Coburg North").props.numberOfLines).toBe(1);
+
+    mockLargeText = true;
+    await fireEvent.changeText(field(), "jazz ");
+    expect(screen.getByText("Late Jazz").props.numberOfLines).toBe(3);
+    expect(screen.getByText("Sat 14 Nov · Coburg North").props.numberOfLines).toBe(3);
   });
 
   it("reads Coming up with the Scene feed's own first request, and shows the first 3", async () => {

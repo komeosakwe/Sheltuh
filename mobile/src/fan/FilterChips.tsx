@@ -1,5 +1,7 @@
-import { ScrollView, StyleSheet } from "react-native";
+import { useRef, type RefObject } from "react";
+import { ScrollView, StyleSheet, type HostInstance, type PressableInstance } from "react-native";
 import { space } from "~/theme/tokens";
+import { focusOn } from "~/ui/announce";
 import { Chip } from "~/ui/Chip";
 import { categoryName, NO_FILTERS, priceLabel, whenLabel, type EventFilters } from "./filters";
 
@@ -17,15 +19,44 @@ export function activeFilterChips(filters: EventFilters): { label: string; witho
 
 /**
  * G3's row of active filters (docs/design/app-fan-b1.md §5.3, "Removable"): the whole chip removes its filter.
- * Nothing when no filter is set.
+ * Nothing when no filter is set. A removed chip takes VoiceOver's focus with it, so focus moves to the chip after it
+ * (or before it, for the last), or to `afterLast` (the Filters button) once none is left.
  */
-export function FilterChips({ filters, onChange }: { filters: EventFilters; onChange: (filters: EventFilters) => void }) {
+export function FilterChips({
+  filters,
+  onChange,
+  afterLast,
+}: {
+  filters: EventFilters;
+  onChange: (filters: EventFilters) => void;
+  afterLast?: RefObject<HostInstance | null>;
+}) {
+  const refs = useRef(new Map<string, PressableInstance>());
   const chips = activeFilterChips(filters);
   if (chips.length === 0) return null;
+  const remove = (index: number) => {
+    const chip = chips[index];
+    if (!chip) return;
+    const neighbour = chips[index + 1] ?? chips[index - 1];
+    onChange(chip.without);
+    // Read a frame on (focusOn), once the row has re-rendered without the chip.
+    if (neighbour) focusOn({ get current() { return refs.current.get(neighbour.label) ?? null; } });
+    else if (afterLast) focusOn(afterLast);
+  };
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
-      {chips.map((chip) => (
-        <Chip key={chip.label} kind="remove" label={chip.label} accessibilityLabel={`Remove filter: ${chip.label}`} onPress={() => onChange(chip.without)} />
+      {chips.map((chip, index) => (
+        <Chip
+          key={chip.label}
+          ref={(element) => {
+            if (element) refs.current.set(chip.label, element);
+            else refs.current.delete(chip.label);
+          }}
+          kind="remove"
+          label={chip.label}
+          accessibilityLabel={`Remove filter: ${chip.label}`}
+          onPress={() => remove(index)}
+        />
       ))}
     </ScrollView>
   );

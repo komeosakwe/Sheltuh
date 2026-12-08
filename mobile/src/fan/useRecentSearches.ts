@@ -6,7 +6,8 @@ export interface RecentSearchesState {
   /** Newest first; empty until read. */
   recent: string[];
   add: (query: string) => void;
-  clear: () => void;
+  /** Resolves true once the list is gone from the phone, false if it's still saved. */
+  clear: () => Promise<boolean>;
   /**
    * The last clear failed: the list is still saved (and still shown, with Clear), so the screen says so. Reset by a
    * later clear that works, or a search saved since.
@@ -43,11 +44,15 @@ export function useRecentSearches(store: RecentSearches = deviceRecentSearches()
     const previous = recent;
     setRecent([]);
     setClearFailed(false);
-    store.clear().catch(() => {
-      // Still saved: shown again, so Clear is there to try again.
-      setRecent(previous);
-      setClearFailed(true);
-    });
+    return store.clear().then(
+      () => true,
+      () => {
+        // Still saved: shown again, so Clear is there to try again.
+        setRecent(previous);
+        setClearFailed(true);
+        return false;
+      },
+    );
   }, [store, recent]);
 
   return { recent, add, clear, clearFailed };
