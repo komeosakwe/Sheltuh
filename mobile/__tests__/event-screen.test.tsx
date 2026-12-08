@@ -1,15 +1,17 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
-import { Platform, Share } from "react-native";
+import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
+import HostScreen from "~/app/(fan)/organisers/[organiserId]";
 import { viewBeacons } from "~/fan/beacons";
 import { OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { eventCache } from "~/fan/event-cache";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { FEE_INCLUDED_NOTE } from "~/fan/TicketList";
-import { adaptPublicEvent, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent } from "~/shared";
+import { trackingRefs } from "~/fan/tracking-refs";
+import { adaptPublicEvent, formatAud, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
@@ -55,17 +57,42 @@ function route({ event, going = OPEN_GOING }: Answers) {
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
 
+/** `screenElement` as the app shows it: safe areas and the dark palette. */
+function shown(screenElement: React.ReactElement) {
+  return (
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <PaletteScope palette={dark}>{screenElement}</PaletteScope>
+    </SafeAreaProvider>
+  );
+}
+
 /** The event page for `event`, opened with `params` (a tracking link's ?ref=, say). */
 async function openEvent(event: Answers["event"], params: Record<string, string> = {}, answers: Omit<Answers, "event"> = {}) {
   mockParams = { slug: typeof event === "function" ? "here-and-now" : event.slug, ...params };
   mockApi = fakeApi(route({ event, ...answers }));
-  await render(
-    <SafeAreaProvider initialMetrics={METRICS}>
-      <PaletteScope palette={dark}>
-        <EventScreen />
-      </PaletteScope>
-    </SafeAreaProvider>,
-  );
+  await render(shown(<EventScreen />));
+}
+
+/** The host's page, listing `events` as upcoming. */
+async function openHostWith(events: PublicEvent[]) {
+  const profile: PublicOrganiserProfile = {
+    organiserId: HOST_ID,
+    displayName: "Here & Now Collective",
+    description: "",
+    categories: [],
+    socialLinks: {},
+    memberSince: "2026-03",
+    followerCount: null,
+    eventCount: events.length,
+    upcomingEvents: events,
+    recentEvents: [],
+  };
+  mockParams = { organiserId: HOST_ID };
+  mockApi = fakeApi((path) => {
+    if (path === `/organisers/${HOST_ID}/profile`) return profile;
+    throw new Error(`unexpected ${path}`);
+  });
+  await render(shown(<HostScreen />));
 }
 
 const paths = () => mockApi.calls.map((call) => call.path);
@@ -76,6 +103,7 @@ describe("the event page", () => {
     jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
     eventCache.clear();
     viewBeacons.clear();
+    trackingRefs.clear();
     mockReplace.mockClear();
     mockPush.mockClear();
     openBrowser.mockClear();
@@ -208,6 +236,27 @@ describe("the event page", () => {
       expect(screen.queryByText(/\+ A\$/)).toBeNull();
     });
 
+    it("says what a group tier's price buys, as the web does", async () => {
+      const group = ticket({ id: "g", name: "Group of 4", priceCents: 8000, admits: 4, quantityAvailable: 40 });
+      await openEvent(publicEvent(1, { ticketTypes: [group] }));
+      const [adapted] = adaptPublicEvent(publicEvent(1, { ticketTypes: [group] })).ticketTypes;
+      if (!adapted) throw new Error("expected a ticket type");
+      const total = formatAud(getTicketBuyerTotalCents(adapted));
+      expect(await screen.findByLabelText(`Group of 4, ${total} for 4, 4 tickets`)).toBeTruthy();
+      expect(screen.getByText(`${total} for 4`)).toBeTruthy();
+    });
+
+    it("says how few are left and the per-booking limit when both bite", async () => {
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Early", priceCents: 2300, remaining: 9 })] }));
+      expect(await screen.findByLabelText("Early, A$24.88, Only 9 left. Up to 8 per booking.")).toBeTruthy();
+    });
+
+    it("shows the ticket price alone when the host pays the booking fee", async () => {
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Absorbed", priceCents: 2300, feePolicy: "organiser-absorbs" })] }));
+      expect(await screen.findByLabelText(`Absorbed, ${formatAud(2300)}`)).toBeTruthy();
+      expect(screen.getByText(FEE_INCLUDED_NOTE)).toBeTruthy();
+    });
+
     it("says a free event's tickets are free, with no booking fee line", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ priceCents: 0 })] }));
       expect(await screen.findByLabelText("General admission, Free")).toBeTruthy();
@@ -250,8 +299,26 @@ describe("the event page", () => {
     it("says so when the share sheet won't open", async () => {
       const share = jest.spyOn(Share, "share").mockRejectedValue(new Error("no sheet"));
       await openEvent(publicEvent(1, { title: "Here & Now" }));
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+      await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now" }));
+      const notice = await screen.findByLabelText(SHARE_FAILED_MESSAGE);
+      // Said at once, as the page's other failures are: iOS has no live regions.
+      expect(notice.props.accessibilityRole).toBe("alert");
+      expect(announce).toHaveBeenCalledWith(SHARE_FAILED_MESSAGE);
+      share.mockRestore();
+    });
+
+    it("drops the share notice when the page moves to another event", async () => {
+      const share = jest.spyOn(Share, "share").mockRejectedValue(new Error("no sheet"));
+      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
       await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now" }));
       expect(await screen.findByLabelText(SHARE_FAILED_MESSAGE)).toBeTruthy();
+
+      mockParams = { slug: "over-there" };
+      mockApi = fakeApi(route({ event: publicEvent(2, { slug: "over-there", title: "Over There" }) }));
+      await screen.rerender(shown(<EventScreen />));
+      expect(await screen.findByRole("header", { name: "Over There" })).toBeTruthy();
+      expect(screen.queryByLabelText(SHARE_FAILED_MESSAGE)).toBeNull();
       share.mockRestore();
     });
   });
@@ -287,10 +354,21 @@ describe("the event page", () => {
 
     it("on Android (the browser's promise settles as it opens) reads again only when the app is back in front", async () => {
       jest.replaceProperty(Platform, "OS", "android");
-      await openEvent(publicEvent(1, { slug: "here-and-now" }));
+      const listeners: ((state: AppStateStatus) => void)[] = [];
+      jest.spyOn(AppState, "addEventListener").mockImplementation((type, listener) => {
+        if (type === "change") listeners.push(listener);
+        return { remove: () => undefined };
+      });
+      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
       await fireEvent.press(await buyButton());
       expect(openBrowser).toHaveBeenCalledTimes(1);
       expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now"]);
+
+      // Back from Custom Tabs: read again, quietly (no placeholders; the page stays).
+      await act(async () => listeners.forEach((listener) => listener("active")));
+      expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now", "/events/slug/here-and-now"]);
+      expect(screen.getByRole("header", { name: "Here & Now" })).toBeTruthy();
+      expect(screen.queryByLabelText("Loading event")).toBeNull();
     });
 
     it("passes on a well-formed tracking code, and drops one that isn't", async () => {
@@ -298,10 +376,41 @@ describe("the event page", () => {
       await fireEvent.press(await buyButton());
       expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/here-and-now?ref=abc234#tickets"));
 
-      eventCache.clear();
-      await openEvent(publicEvent(1, { slug: "here-and-now" }), { ref: "../door" });
+      await openEvent(publicEvent(2, { slug: "over-there" }), { ref: "../door" });
       await fireEvent.press(await buyButton());
-      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/here-and-now#tickets"));
+      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/over-there#tickets"));
+    });
+
+    it("keeps a tracking code for the event through its host's page and back", async () => {
+      const event = publicEvent(1, { slug: "here-and-now", title: "Here & Now" });
+      await openEvent(event, { ref: "ABC234" });
+      await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
+      await openHostWith([event]);
+      await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
+      const pushed: unknown = mockPush.mock.lastCall?.[0];
+      expect(pushed).toEqual({ pathname: "/events/[slug]", params: { slug: "here-and-now" } });
+
+      await openEvent(event, { slug: "here-and-now" });
+      await fireEvent.press(await buyButton());
+      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/here-and-now?ref=abc234#tickets"));
+    });
+
+    it("never sends one event's tracking code with another's checkout", async () => {
+      await openEvent(publicEvent(1, { slug: "here-and-now" }), { ref: "abc234" });
+      await screen.findByRole("header", { name: "Event 1" });
+      await openEvent(publicEvent(2, { slug: "over-there" }));
+      await fireEvent.press(await buyButton());
+      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/over-there#tickets"));
+    });
+
+    it("uses the newest valid code for an event, and keeps it over a malformed one", async () => {
+      const event = publicEvent(1, { slug: "here-and-now", title: "Here & Now" });
+      for (const ref of ["abc234", "xyz789", "../door"]) {
+        await openEvent(event, { ref });
+        await screen.findByRole("header", { name: "Here & Now" });
+      }
+      await fireEvent.press(await buyButton());
+      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/here-and-now?ref=xyz789#tickets"));
     });
 
     it("opens the seat page for a seated event on sale", async () => {

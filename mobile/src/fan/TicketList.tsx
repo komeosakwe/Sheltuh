@@ -2,9 +2,7 @@ import { StyleSheet, View } from "react-native";
 import {
   admitsOf,
   externalProviderLabel,
-  formatAud,
   formatTicketHeadline,
-  getTicketBuyerTotalCents,
   groupSavingLabel,
   groupTicketsLabel,
   hasEnded,
@@ -34,12 +32,27 @@ export function externalTicketsText(event: SheltuhEvent): string {
 
 export interface TicketLine {
   ticket: TicketType;
-  /** The all-inclusive price, from the shared lib/pricing ("A$24.88", "Free"); "Sold out" for a sold-out tier. */
+  /**
+   * The all-inclusive price, from the shared lib/pricing ("A$24.88", a group's "A$240 for 4", "Free"); "Sold out" for
+   * a sold-out tier.
+   */
   price: string;
   /** Sold out, or waiting for the tier above to sell out: shown, muted. */
   dimmed: boolean;
   /** The lines under the name, in order: what a group gets, the host's description, when it opens, how few are left. */
   notes: { text: string; tone: "foreground" | "muted" }[];
+}
+
+/** What lib/pricing's formatTicketHeadline ends a paid price with: said once, under the list (FEE_INCLUDED_NOTE). */
+const INCL_FEE = " incl. booking fee";
+
+/**
+ * A tier's price as the web's ticket list headlines it (formatTicketHeadline: a group's is the whole group's, "A$240
+ * for 4", never read as a price per person), without "incl. booking fee", which the note under the list says.
+ */
+export function tierPrice(ticket: TicketType): string {
+  const headline = formatTicketHeadline(ticket);
+  return headline.endsWith(INCL_FEE) ? headline.slice(0, -INCL_FEE.length) : headline;
 }
 
 /** One tier as the list shows it, every word and number from the web's shared helpers. */
@@ -48,7 +61,7 @@ export function ticketLine(ticket: TicketType, ticketTypes: readonly TicketType[
   // A tier that sold out before it was set to wait says "Sold out", not "Opens after…" (as the web).
   const waiting = soldOut ? null : opensWhenText(ticket);
   const dimmed = soldOut || waiting !== null;
-  const price = soldOut ? "Sold out" : ticket.priceCents === 0 ? formatTicketHeadline(ticket) : formatAud(getTicketBuyerTotalCents(ticket));
+  const price = soldOut ? "Sold out" : tierPrice(ticket);
   const notes: TicketLine["notes"] = [];
   if (admitsOf(ticket) > 1) {
     const saving = groupSavingLabel(ticket, ticketTypes);

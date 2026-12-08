@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 import { AccessibilityInfo, Linking } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { COPIED_MS, LocationCard, LocationSheet, OPEN_MAP_FAILED_MESSAGE, venueLocation, type VenueLocation } from "~/fan/LocationSheet";
-import { adaptPublicEvent, appleMapsHref, directionsHref, googlePlaceHref, type SheltuhEvent } from "~/shared";
+import { COPIED_MS, COPY_FAILED_MESSAGE, LocationCard, LocationSheet, OPEN_MAP_FAILED_MESSAGE, venueLocation, type VenueLocation } from "~/fan/LocationSheet";
+import { adaptPublicEvent, appleMapsHref, directionsHref, googlePlaceHref, venueLines, type SheltuhEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { publicEvent } from "./fan-fixtures";
@@ -66,6 +66,15 @@ describe("the location sheet", () => {
     expect(venueLocation(adaptPublicEvent(publicEvent(1, { venueName: "", venueAddress: "", suburb: "" })), "ios")).toBeNull();
   });
 
+  it("is absent with a pin but no venue line to show", () => {
+    const pinOnly = adaptPublicEvent(
+      publicEvent(1, { venueName: "", venueAddress: "", suburb: "", location: { source: "manual_pin", pin: { lat: -37.7281, lng: 144.9672 } } }),
+    );
+    expect(directionsHref(pinOnly)).not.toBeNull();
+    expect(venueLines(pinOnly).first).toBe("");
+    expect(venueLocation(pinOnly, "ios")).toBeNull();
+  });
+
   it("opens each map link as lib/maps makes it", async () => {
     const location = venueLocation(PLACED, "ios");
     if (!location) throw new Error("expected a location");
@@ -107,6 +116,19 @@ describe("the location sheet", () => {
     await act(async () => jest.advanceTimersByTime(COPIED_MS));
     expect(screen.getByRole("button", { name: "Copy address" })).toBeTruthy();
     jest.useRealTimers();
+  });
+
+  it("says so, not Copied, when the clipboard refuses the address", async () => {
+    setString.mockResolvedValueOnce(false);
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await openSheet(location);
+    jest.mocked(AccessibilityInfo.announceForAccessibility).mockClear();
+    await fireEvent.press(screen.getByRole("button", { name: "Copy address" }));
+    expect(await screen.findByText(COPY_FAILED_MESSAGE)).toBeTruthy();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+    expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalledWith("Address copied");
   });
 
   it("says so when maps won't open", async () => {

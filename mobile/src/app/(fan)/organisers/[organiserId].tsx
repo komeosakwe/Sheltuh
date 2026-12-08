@@ -61,7 +61,7 @@ export default function HostScreen() {
           {state.status === "ready" ? (
             <>
               {state.refreshError ? <RefreshNotice /> : null}
-              {shareFailed ? <RefreshNotice text={SHARE_FAILED_MESSAGE} /> : null}
+              {shareFailed ? <RefreshNotice alert text={SHARE_FAILED_MESSAGE} /> : null}
               <HostProfileView
                 profile={state.profile}
                 assetUrl={(path) => api?.assetUrl(path)}

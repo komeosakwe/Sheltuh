@@ -1,12 +1,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
-import { Share } from "react-native";
+import { isValidElement } from "react";
+import { AccessibilityInfo, Share, type RefreshControlProps } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
 import { eventCache } from "~/fan/event-cache";
 import { hostFacts, hostLinks, memberSinceLabel } from "~/fan/HostProfile";
 import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
+import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import type { PublicOrganiserProfile } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
@@ -116,6 +118,36 @@ describe("the host page", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now Collective" }));
     expect(JSON.stringify(share.mock.calls[0]?.[0])).toContain(siteUrl(`/organisers/${HOST_ID}`));
     share.mockRestore();
+  });
+
+  it("says at once when the share sheet won't open", async () => {
+    const share = jest.spyOn(Share, "share").mockRejectedValue(new Error("no sheet"));
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+    await openHost(profile());
+    await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now Collective" }));
+    const notice = await screen.findByLabelText(SHARE_FAILED_MESSAGE);
+    expect(notice.props.accessibilityRole).toBe("alert");
+    expect(announce).toHaveBeenCalledWith(SHARE_FAILED_MESSAGE);
+    share.mockRestore();
+    announce.mockRestore();
+  });
+
+  it("keeps the page with a notice when a pull to refresh fails", async () => {
+    let fail = false;
+    await openHost(() => {
+      if (fail) throw new ApiError(0, OFFLINE_MESSAGE);
+      return profile();
+    });
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    fail = true;
+    const [scroll] = screen.container.queryAll((node) => isValidElement(node.props.refreshControl));
+    const pull: unknown = scroll?.props.refreshControl;
+    if (!isValidElement<RefreshControlProps>(pull) || !pull.props.onRefresh) throw new Error("expected pull to refresh");
+    const onRefresh = pull.props.onRefresh;
+    await act(async () => onRefresh());
+    expect(await screen.findByLabelText("Couldn’t refresh. Pull down to try again.")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    expect(screen.queryByRole("header", { name: "Couldn’t load this host" })).toBeNull();
   });
 
   it("stacks Upcoming and Past, each row opening its event (from the cache)", async () => {

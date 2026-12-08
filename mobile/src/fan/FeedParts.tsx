@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { usePalette } from "~/theme/palette";
 import { radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
+import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { Icon } from "~/ui/Icon";
@@ -26,11 +27,21 @@ export function FeedPlaceholder() {
   );
 }
 
-/** A refresh that failed, above content that stays: said politely, cleared by the next success. */
-export function RefreshNotice({ text = "Couldn’t refresh. Pull down to try again." }: { text?: string }) {
+/**
+ * A refresh that failed, above content that stays: said politely, cleared by the next success. `alert`: something the
+ * person just did failed (Share), so it's said at once, as the app's other failures are (iOS has no live regions).
+ */
+export function RefreshNotice({ text = "Couldn’t refresh. Pull down to try again.", alert = false }: { text?: string; alert?: boolean }) {
   const palette = usePalette();
+  useAnnouncement(alert ? text : null);
   return (
-    <View style={styles.notice} accessibilityLiveRegion="polite" accessible accessibilityLabel={text}>
+    <View
+      style={styles.notice}
+      accessibilityLiveRegion={alert ? "assertive" : "polite"}
+      accessibilityRole={alert ? "alert" : undefined}
+      accessible
+      accessibilityLabel={text}
+    >
       <Icon name="alert" size={20} color={palette.muted} />
       <AppText variant="bodyS" tone="muted" style={styles.noticeText}>
         {text}

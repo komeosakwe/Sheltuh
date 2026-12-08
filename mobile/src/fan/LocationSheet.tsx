@@ -27,13 +27,13 @@ export interface VenueLocation {
 }
 
 /**
- * The event's location, or null when there's nothing to route to (no venue, address or suburb): then neither the
- * card nor the sheet shows. Apple Maps only on iOS.
+ * The event's location, or null when there's nothing to route to or nothing to name it by (no venue, address or
+ * suburb, even with the host's pin): then neither the card nor the sheet shows. Apple Maps only on iOS.
  */
 export function venueLocation(event: SheltuhEvent, os: typeof Platform.OS = Platform.OS): VenueLocation | null {
   const directions = directionsHref(event);
-  if (!directions) return null;
   const lines = venueLines(event);
+  if (!directions || !lines.first) return null;
   return {
     title: lines.first,
     address: lines.second,
@@ -115,8 +115,13 @@ export function LocationSheet({ location, visible, onClose, returnFocusTo }: She
 
   const copy = () => {
     setError(null);
+    // It resolves false when the clipboard refused the text, as well as rejecting.
     Clipboard.setStringAsync(location.copyText).then(
-      () => {
+      (done) => {
+        if (!done) {
+          setError(COPY_FAILED_MESSAGE);
+          return;
+        }
         setCopied(true);
         AccessibilityInfo.announceForAccessibility("Address copied");
       },

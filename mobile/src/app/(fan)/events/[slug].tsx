@@ -13,6 +13,7 @@ import { EventDetails } from "~/fan/EventDetails";
 import { FanHeader } from "~/fan/FanHeader";
 import { RefreshNotice } from "~/fan/FeedParts";
 import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
+import { trackingRefs } from "~/fan/tracking-refs";
 import { useEvent } from "~/fan/useEvent";
 import { useGoing } from "~/fan/useGoing";
 import { parseTrackingRef } from "~/shared";
@@ -34,12 +35,14 @@ export default function EventScreen() {
   const params = useLocalSearchParams<{ slug: string; ref?: string }>();
   const slug = typeof params.slug === "string" ? params.slug : "";
   // A tracking link's code the app was opened with, if it's well formed: passed on to checkout and the view count.
-  const ref = parseTrackingRef(params.ref);
+  const linkRef = parseTrackingRef(params.ref);
   const { state, reload } = useEvent(api, slug);
   const nowMs = useNow();
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [scrolled, setScrolled] = useState(false);
-  const [shareFailed, setShareFailed] = useState(false);
+  // The slug whose Share failed: another event's page (the same screen, new params) starts without the notice.
+  const [shareFailedFor, setShareFailedFor] = useState<string | null>(null);
+  const shareFailed = shareFailedFor === slug;
   const event = state.status === "ready" ? state.event : null;
   const going = useGoing(api, event);
 
@@ -51,11 +54,18 @@ export default function EventScreen() {
     return () => subscription.remove();
   }, [reload]);
 
-  // The view, once per event per run of the app (beacons.ts).
+  // The view, once per event per run of the app (beacons.ts), credited to the link it was opened from.
   const eventId = event?.id ?? null;
   useEffect(() => {
-    if (api && eventId) viewBeacons.record(api, eventId, ref);
-  }, [api, eventId, ref]);
+    if (api && eventId) viewBeacons.record(api, eventId, linkRef);
+  }, [api, eventId, linkRef]);
+
+  // The link's code, kept for this event for the rest of the run (tracking-refs.ts): back from the host's page, or
+  // anywhere else that opens the event without it, checkout still credits the link. Never in Share's address.
+  useEffect(() => {
+    if (eventId && linkRef) trackingRefs.remember(eventId, linkRef);
+  }, [eventId, linkRef]);
+  const ref = linkRef ?? (eventId ? trackingRefs.get(eventId) : null);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const target = event ? ticketTarget(event, siteUrl(""), ref, now) : null;
@@ -74,8 +84,8 @@ export default function EventScreen() {
     ? {
         label: `Share ${event.title}`,
         onPress: () => {
-          setShareFailed(false);
-          openShareSheet(eventShareContent(event, siteUrl(""))).catch(() => setShareFailed(true));
+          setShareFailedFor(null);
+          openShareSheet(eventShareContent(event, siteUrl(""))).catch(() => setShareFailedFor(slug));
         },
       }
     : undefined;
@@ -99,7 +109,7 @@ export default function EventScreen() {
           >
             <View style={styles.column}>
               {state.refreshError ? <RefreshNotice /> : null}
-              {shareFailed ? <RefreshNotice text={SHARE_FAILED_MESSAGE} /> : null}
+              {shareFailed ? <RefreshNotice alert text={SHARE_FAILED_MESSAGE} /> : null}
               <EventDetails
                 event={event}
                 assetUrl={(path) => api?.assetUrl(path)}

@@ -34,6 +34,42 @@ describe("a host's text", () => {
     ]);
   });
 
+  it("never links an address that formatting markers split, inside or around it", () => {
+    for (const paragraph of ["See https://x.example/__init__/a now", "See https://x.example/*star*/ now"]) {
+      const segments = paragraphSegments(paragraph);
+      expect(segments.some((segment) => segment.href !== undefined)).toBe(false);
+    }
+    expect(paragraphSegments("__x__https://x.example/a").some((segment) => segment.href !== undefined)).toBe(false);
+    // Formatting that wraps the whole address still links it.
+    expect(paragraphSegments("*https://x.example/a*")).toEqual([
+      { text: "https://x.example/a", href: "https://x.example/a", bold: false, italic: true, underline: false },
+    ]);
+  });
+
+  it("leaves an ellipsis out, and links only https at the start of a word, in lower case", () => {
+    expect(linkSegments("More at https://x.example/a…")).toEqual([
+      { text: "More at " },
+      { text: "https://x.example/a", href: "https://x.example/a" },
+      { text: "…" },
+    ]);
+    expect(linkSegments("xhttps://x.example/a")).toEqual([{ text: "xhttps://x.example/a" }]);
+    expect(linkSegments("HTTPS://X.EXAMPLE/A")).toEqual([{ text: "HTTPS://X.EXAMPLE/A" }]);
+    expect(linkSegments("(https://x.example/a)")).toEqual([
+      { text: "(" },
+      { text: "https://x.example/a", href: "https://x.example/a" },
+      { text: ")" },
+    ]);
+  });
+
+  it("never links an address with a user name before its host", () => {
+    expect(linkSegments("Tickets: https://sheltuh.com.au@evil.example/ today")).toEqual([
+      { text: "Tickets: https://sheltuh.com.au@evil.example/ today" },
+    ]);
+    expect(linkSegments("https://evil.example?to=sheltuh.com.au@x")).toEqual([
+      { text: "https://evil.example?to=sheltuh.com.au@x", href: "https://evil.example?to=sheltuh.com.au@x" },
+    ]);
+  });
+
   it("opens only https links", async () => {
     expect(isHttpsLink("https://example.com")).toBe(true);
     expect(isHttpsLink("http://example.com")).toBe(false);
