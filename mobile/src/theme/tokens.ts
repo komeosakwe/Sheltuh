@@ -16,6 +16,8 @@ export interface Palette {
   surfaceBorder: string;
   foreground: string;
   muted: string;
+  /** The pressed fill of cards, rows and unselected chips only (the web's hover fill). */
+  hover: string;
   disabled: string;
   accent: string;
   accentForeground: string;
@@ -31,6 +33,7 @@ export const PALETTE_CSS_VARS: Record<keyof Palette, string> = {
   surfaceBorder: "--surface-border",
   foreground: "--foreground",
   muted: "--muted",
+  hover: "--hover",
   disabled: "--disabled",
   accent: "--accent",
   accentForeground: "--accent-foreground",
@@ -46,6 +49,7 @@ export const light: Palette = {
   surfaceBorder: "#e5e3de",
   foreground: "#000000",
   muted: "#5c5c5c",
+  hover: "#fffae7",
   disabled: "#a3a3a3",
   accent: "#000000",
   accentForeground: "#ffffff",
@@ -61,6 +65,7 @@ export const dark: Palette = {
   surfaceBorder: "#333333",
   foreground: "#ffffff",
   muted: "#a3a3a3",
+  hover: "#1a1a1a",
   disabled: "#5c5c5c",
   accent: "#ffffff",
   accentForeground: "#000000",
@@ -69,8 +74,8 @@ export const dark: Palette = {
 };
 
 /**
- * The door's ink surface for dark venues (`[data-door]`), whatever the phone's theme. `disabled` isn't
- * re-scoped on the web's door, so it keeps Dark's value.
+ * The door's ink surface for dark venues (`[data-door]`), whatever the phone's theme. `disabled` and `hover` aren't
+ * re-scoped on the web's door, so they keep Dark's values.
  */
 export const door: Palette = {
   background: "#0b0b0b",
@@ -79,6 +84,7 @@ export const door: Palette = {
   surfaceBorder: "#3a3833",
   foreground: "#f3f0e8",
   muted: "#a39e93",
+  hover: "#1a1a1a",
   disabled: "#5c5c5c",
   accent: "#f3f0e8",
   accentForeground: "#0b0b0b",
@@ -120,6 +126,33 @@ export const DOOR_TONE_CSS_VARS: Record<keyof typeof doorTones, string> = {
   refuseForeground: "--door-refuse-foreground",
   hold: "--door-hold",
   holdForeground: "--door-hold-foreground",
+};
+
+/**
+ * The category tags' Dark pairs (the web's `[data-tag]` blocks, `--tag-tint-dark` behind `--tag-ink-dark`): the fan
+ * screens are always dark. `neutral` is also Free, Sold out, Ended and Reserved seating.
+ */
+export const tag = {
+  liveMusic: { tint: "#2a2340", ink: "#c9b8ff" },
+  art: { tint: "#1b2a3a", ink: "#a8cdf2" },
+  workshop: { tint: "#3a2a1a", ink: "#f3c48e" },
+  popUp: { tint: "#1b3022", ink: "#a3d9ae" },
+  theatre: { tint: "#3a1e25", ink: "#f0afbf" },
+  fashion: { tint: "#3a3014", ink: "#f0d27a" },
+  neutral: { tint: "#171715", ink: "#d6d3cc" },
+} as const;
+
+export type TagTone = keyof typeof tag;
+
+/** Each tag tone's `[data-tag="…"]` selector in app/globals.css. */
+export const TAG_CSS_SELECTORS: Record<TagTone, string> = {
+  liveMusic: '[data-tag="live-music"]',
+  art: '[data-tag="art"]',
+  workshop: '[data-tag="workshop"]',
+  popUp: '[data-tag="pop-up"]',
+  theatre: '[data-tag="theatre"]',
+  fashion: '[data-tag="fashion"]',
+  neutral: '[data-tag="neutral"]',
 };
 
 /** Two radii, in points: 8 for things you tap and tags, 16 for things you look at (`--radius-*`). */
@@ -169,4 +202,46 @@ export const type = {
   button: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 20 },
   /** Counter numerals. */
   numeral: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 44 },
+  /** heading-h1's tracking (-0.015em): the event's title and a host's name. Instrument Sans, never Bootzy. */
+  display: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 40, letterSpacing: -0.5 },
+  /** A list row's title: an event row, a ticket, a venue. */
+  itemTitle: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 22 },
+  /** The web's mono-m: Instrument Sans with tabular figures, for dates, times, places, prices and counts. */
+  metaM: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
+  /** The web's mono-s. */
+  metaS: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] },
+  /** A category tag's label. */
+  tag: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
 } as const;
+
+/**
+ * The fan side's looks where docs/design/app-fan-b1.md §9 overrides the Figma (App v5) for the brand rules, which
+ * the owner hasn't confirmed yet. Each override is one switch here: set it to the Figma's value and every screen
+ * follows. The spec's values are the defaults.
+ */
+export interface FanLook {
+  /**
+   * A selected chip, day cell or filter button (§9 #1). `mark`: white fill, black label, the two orange dots.
+   * `signal`: the Figma's orange fill with a black label, no dots.
+   */
+  selectedChip: "mark" | "signal";
+  /** Chips' corners (§9 #8). `control`: radius 8. `pill`: the Figma's fully rounded chips. */
+  chipShape: "control" | "pill";
+  /**
+   * The tab bar (§9 #6, #7). `bar`: full width, flush to the bottom, the selected tab white with the two dots.
+   * `floating`: the Figma's floating pill bar, the selected tab an orange icon on a pill highlight.
+   */
+  tabBar: "bar" | "floating";
+  /** Prices and dates on cards and rows (§9 #2, #3). `foreground`: white. `signal`: the Figma's orange text. */
+  factTone: "foreground" | "signal";
+  /** Bottom sheets (§9 #12). `dark`: the `card` fill, no grabber. `light`: the Figma's white sheet with a grabber. */
+  sheet: "dark" | "light";
+}
+
+export const fanLook: FanLook = {
+  selectedChip: "mark",
+  chipShape: "control",
+  tabBar: "bar",
+  factTone: "foreground",
+  sheet: "dark",
+};

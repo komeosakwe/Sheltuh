@@ -21,10 +21,12 @@ interface Props {
   accessibilityLabel?: string;
   /** For moving VoiceOver's focus to it (`focusOn`). */
   ref?: Ref<PressableInstance>;
+  /** Centred and as wide as its label (at least 160), never wider than the column: a screen's single button. */
+  hug?: boolean;
 }
 
 /** A 48pt button, its label free to wrap at large text sizes. */
-export function Button({ label, onPress, variant = "solid", busy = false, busyLabel, disabled = false, hint, accessibilityLabel, ref }: Props) {
+export function Button({ label, onPress, variant = "solid", busy = false, busyLabel, disabled = false, hint, accessibilityLabel, ref, hug = false }: Props) {
   const palette = usePalette();
   const fill =
     variant === "signal" ? brand.signal : variant === "solid" ? palette.accent : "transparent";
@@ -43,6 +45,7 @@ export function Button({ label, onPress, variant = "solid", busy = false, busyLa
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        hug && styles.hug,
         { backgroundColor: disabled ? palette.surface : fill },
         variant === "outline" && { borderWidth: strokeControl, borderColor: palette.foreground },
         pressed && styles.pressed,
@@ -66,6 +69,7 @@ const styles = StyleSheet.create({
     paddingVertical: space(1.5),
     justifyContent: "center",
   },
+  hug: { alignSelf: "center", minWidth: 160, maxWidth: "100%" },
   inner: { flexDirection: "row", alignItems: "center", justifyContent: "center", columnGap: space(1) },
   // Shrinks beside the spinner, so a long label wraps at large text instead of overflowing.
   label: { flexShrink: 1, textAlign: "center" },

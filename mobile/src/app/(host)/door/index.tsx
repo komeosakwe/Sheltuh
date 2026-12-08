@@ -54,7 +54,11 @@ export default function DoorPickerScreen() {
 
   return (
     <>
-      <AppHeader title="Door check-in" action={signOutReady ? { label: "Sign out", onPress: signOut } : undefined} />
+      <AppHeader
+        title="Door check-in"
+        back={{ label: "Me", onPress: () => (router.canGoBack() ? router.back() : router.replace("/me")) }}
+        action={signOutReady ? { label: "Sign out", onPress: signOut } : undefined}
+      />
       <Screen
         refreshControl={
           state.status === "ready" ? (

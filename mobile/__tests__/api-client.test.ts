@@ -10,6 +10,7 @@ import {
   SIGNED_OUT_MESSAGE,
   TIMED_OUT_MESSAGE,
 } from "~/api/client";
+import { appUserAgent } from "~/api/user-agent";
 
 const ORIGIN = "https://sheltuh.example";
 
@@ -220,5 +221,40 @@ describe("the API client", () => {
     expect(api.assetUrl("//evil.example/x.png")).toBeUndefined();
     expect(api.assetUrl("https://evil.example/x.png")).toBeUndefined();
     expect(api.assetUrl(undefined)).toBeUndefined();
+  });
+
+  it("names the app in every request's user-agent when given one, and sends the platform's own otherwise", async () => {
+    const { calls, fetch } = fakeFetch(async () => json(200, { ok: true }));
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch, userAgent: "Sheltuh-app/0.1.0 (android)" });
+    await api.request("/events?upcoming=1", { auth: false });
+    await api.request("/events/x/view", { method: "POST", body: {}, auth: false, noContent: true }).catch(() => undefined);
+    expect(headerOf(calls, 0, "user-agent")).toBe("Sheltuh-app/0.1.0 (android)");
+    expect(headerOf(calls, 1, "user-agent")).toBe("Sheltuh-app/0.1.0 (android)");
+
+    const plain = fakeFetch(async () => json(200, { ok: true }));
+    await createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch: plain.fetch }).request("/events", { auth: false });
+    expect(headerOf(plain.calls, 0, "user-agent")).toBeUndefined();
+  });
+
+  it("builds the app's user-agent without okhttp (which the API's view counter reads as a bot)", () => {
+    expect(appUserAgent("0.1.0", "ios")).toBe("Sheltuh-app/0.1.0 (ios)");
+    expect(appUserAgent("0.1.0", "android")).toBe("Sheltuh-app/0.1.0 (android)");
+    expect(appUserAgent(undefined, "web")).toBe("Sheltuh-app/0 (other)");
+    // Only a version's own characters: nothing odd reaches a header.
+    expect(appUserAgent("1.0\r\nx: y", "ios")).toBe("Sheltuh-app/0 (ios)");
+    expect(appUserAgent("0.1.0", "android")).not.toMatch(/okhttp/i);
+  });
+
+  it("resolves a beacon's 204 to undefined with noContent, and is still INCOMPLETE without it", async () => {
+    const { fetch } = fakeFetch(async () => new Response(null, { status: 204 }));
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    await expect(api.request<void>("/events/x/view", { method: "POST", body: {}, auth: false, noContent: true })).resolves.toBeUndefined();
+    await expect(api.request("/events/x/view", { method: "POST", body: {}, auth: false })).rejects.toEqual(new ApiError(0, INCOMPLETE_MESSAGE));
+  });
+
+  it("still throws an HTTP error with noContent", async () => {
+    const { fetch } = fakeFetch(async () => json(429, { error: "Slow down." }));
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    await expect(api.request("/events/x/view", { method: "POST", body: {}, auth: false, noContent: true })).rejects.toMatchObject({ status: 429, message: "Slow down." });
   });
 });

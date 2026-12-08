@@ -1,13 +1,17 @@
 # Sheltüh app (Expo)
 
-The native app: for now the organiser door scanner (increments A1 and A2 of the native app plan): sign-in, the
-event picker, the camera scanner with its results, undo, and the Offline door. Expo SDK 58, Expo Router,
-TypeScript strict. Its own package and lockfile: run everything from this folder, never from the repo root.
+The native app. The fan side (B1 of the native app plan) opens on Scene, the event feed, with no sign-in: When,
+Price and Scene filters, and a lite event page whose Get tickets opens the web's checkout in an in-app browser.
+Search is a placeholder until B1.3, the full event and host pages come in B1.2. Behind Me → Door check-in is the
+organiser door scanner (A1 and A2): its own sign-in, the event picker, the camera scanner with its results, undo,
+and the Offline door. Expo SDK 58, Expo Router, TypeScript strict. Its own package and lockfile: run everything
+from this folder, never from the repo root.
 
 Every module is an Expo SDK module that Expo Go includes (camera, secure-store, crypto, sqlite, haptics,
-keep-awake, NetInfo, at the versions in `node_modules/expo/bundledNativeModules.json`), so it still runs in Expo
-Go on an iPhone; `expo-dev-client` is only for the development build (see Builds). Don't add a library with its
-own native code without changing that plan first.
+keep-awake, NetInfo, image, web-browser, clipboard, at the versions in
+`node_modules/expo/bundledNativeModules.json`), so it still runs in Expo Go on an iPhone; `expo-dev-client` is
+only for the development build (see Builds). Don't add a library with its own native code without changing that
+plan first.
 
 ## Run it on an iPhone with Expo Go
 
@@ -89,11 +93,23 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
 
 ## Layout
 
-- `src/app/`: the screens (Expo Router): sign in, reset password, About and legal (`acknowledgements.tsx`: the
-  site's privacy, terms, help and account deletion pages, and the fonts' licence), `door/` (the picker) and
-  `door/[eventId]/` (the event's counters; the scanner is A2).
+- `src/app/`: the screens (Expo Router), in two groups that keep their URLs. `(fan)/` needs no sign-in:
+  `(tabs)/` (Scene `index.tsx`, `search.tsx`, `me.tsx`, with the app's own tab bar) and `events/[slug].tsx`.
+  `(host)/` is the door's side: sign in, reset password, `door/` (the picker) and `door/[eventId]/` (the event's
+  counters and the scanner), behind `Stack.Protected` (signed out, `/door` goes to `/sign-in`; signed in,
+  `/sign-in` goes to `/door`). An offline session's retry shows only there, so Scene still works offline.
+  `acknowledgements.tsx` is About and legal (the site's privacy, terms, help and account deletion pages, and the
+  fonts' licence).
+- `src/fan/`: the fan side. `paged-events.ts` (reading the feed page by page; no React), `event-cache.ts` (the
+  in-memory copy an event page shows at once), `filters.ts` (When, Price and Scene: what the API filters and what
+  the phone checks), `useEventFeed`, `useEvent`, `checkout-link.ts` (where Get tickets goes, with a tracking
+  link's `?ref=`), and the components: `EventCard`, `EventRow`, `SceneFilters`, `DayStrip`, `BuyBar`,
+  `EventImage`, `CategoryTag`. Prices come only from the web's `lib/pricing` and `lib/fees` (through
+  `src/shared`); `__tests__/event-card.test.tsx` fails on fee maths in this folder.
+- `src/ui/`: shared components: `AppText`, `Button`, `Chip`, `Sheet`, `TabBar`, `Icon`, `StateMessage`, ….
 - `src/auth/`: Supabase auth, the encrypted session storage (AES-GCM, its key in the keychain) and the provider.
-- `src/api/`: the app's own client for Sheltüh's API.
+- `src/api/`: the app's own client for Sheltüh's API (it names itself `Sheltuh-app/<version> (<os>)`), and
+  `events.ts`: the fan side's public calls, never with the door's token.
 - `src/door/`: the door. `picker.ts` (which events the picker offers); `scan-machine.ts` (the web's scan rules,
   ported: no React, no native module); `door-words.ts` (the web's words, plus the Offline door's);
   `CameraScanner`, `ResultPanel`, `ManualEntry`, `RecentScans`, `UndoSheet`, `Counters`, `DoorSettings`,
@@ -104,7 +120,8 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
   `offline-door.ts` and `OfflineDoorProvider.tsx` (the account's, bound to the phone), `device.ts` (expo-sqlite,
   SecureStore, expo-crypto).
 - `src/theme/tokens.ts`: the web's design tokens (`__tests__/tokens.test.ts` checks them against
-  `../app/globals.css`).
+  `../app/globals.css`), and `fanLook`: the fan side's look where the spec (`docs/design/app-fan-b1.md` §9)
+  differs from the Figma, each a one-place switch.
 - `src/shared/index.ts`: the only way into the web's code (`../lib`). `shared-modules.json` lists the files that may
   come through; ESLint stops any other file importing `@/…`, and the web's `tests/shared-with-mobile.test.ts` keeps
   those files free of React, Next, Node and server code.

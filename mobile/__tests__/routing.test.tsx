@@ -1,0 +1,169 @@
+import { Stack } from "expo-router";
+import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
+import type { ApiClient } from "~/api/client";
+import type { AuthState } from "~/auth/AuthProvider";
+import * as RootLayout from "~/app/_layout";
+import * as Acknowledgements from "~/app/acknowledgements";
+import * as FanLayout from "~/app/(fan)/_layout";
+import * as TabsLayout from "~/app/(fan)/(tabs)/_layout";
+import * as Scene from "~/app/(fan)/(tabs)/index";
+import * as Me from "~/app/(fan)/(tabs)/me";
+import * as Search from "~/app/(fan)/(tabs)/search";
+import * as EventPage from "~/app/(fan)/events/[slug]";
+import * as HostLayout from "~/app/(host)/_layout";
+import * as DoorPicker from "~/app/(host)/door/index";
+import * as ResetPassword from "~/app/(host)/reset-password";
+import * as SignIn from "~/app/(host)/sign-in";
+import { eventCache } from "~/fan/event-cache";
+import { fakeApi, publicEvent } from "./fan-fixtures";
+
+// The fonts are there at once; the crypto polyfill needs no native module.
+jest.mock("expo-font", () => ({ useFonts: () => [true, null] }));
+jest.mock("expo-crypto", () => ({ getRandomValues: <T,>(array: T) => array, randomUUID: () => "00000000-0000-4000-8000-000000000000" }));
+
+let mockApi: ApiClient;
+jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+
+// The real provider talks to Supabase: this one keeps the auth state in React state, which a test changes (as a
+// sign-in, a sign-out or a session ending would).
+let mockInitialAuth: AuthState = { status: "signed-out" };
+let mockSetAuth: (state: AuthState) => void = () => undefined;
+jest.mock("~/auth/AuthProvider", () => {
+  const actual = jest.requireActual<typeof import("~/auth/AuthProvider")>("~/auth/AuthProvider");
+  const React = jest.requireActual<typeof import("react")>("react");
+  const { fakeAuth } = jest.requireActual<typeof import("./fake-auth")>("./fake-auth");
+  function AuthProvider({ children }: { children: React.ReactNode }) {
+    const [state, setState] = React.useState<AuthState>(mockInitialAuth);
+    React.useEffect(() => {
+      mockSetAuth = setState;
+    }, []);
+    const value = React.useMemo(
+      () =>
+        fakeAuth(state, {
+          signIn: async () => setState({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false }),
+        }),
+      [state],
+    );
+    return React.createElement(actual.AuthContext.Provider, { value }, children);
+  }
+  return { ...actual, AuthProvider };
+});
+
+/** The door's layout without its Offline door store (SQLite and the keychain aren't in Jest). */
+function DoorLayout() {
+  return <Stack screenOptions={{ headerShown: false }} />;
+}
+
+const APP = {
+  _layout: RootLayout,
+  acknowledgements: Acknowledgements,
+  "(fan)/_layout": FanLayout,
+  "(fan)/(tabs)/_layout": TabsLayout,
+  "(fan)/(tabs)/index": Scene,
+  "(fan)/(tabs)/search": Search,
+  "(fan)/(tabs)/me": Me,
+  "(fan)/events/[slug]": EventPage,
+  "(host)/_layout": HostLayout,
+  "(host)/sign-in": SignIn,
+  "(host)/reset-password": ResetPassword,
+  "(host)/door/_layout": DoorLayout,
+  "(host)/door/index": DoorPicker,
+};
+
+function api() {
+  return fakeApi((path) => {
+    if (path.startsWith("/events?")) return { items: [publicEvent(1, { title: "Here & Now" })] };
+    if (path.startsWith("/organisers/me/events/summary")) return { items: [], counts: {} };
+    throw new Error(`unexpected ${path}`);
+  });
+}
+
+async function openApp(auth: AuthState, initialUrl = "/") {
+  mockInitialAuth = auth;
+  mockApi = api();
+  return renderRouter(APP, { initialUrl });
+}
+
+async function openDoorFromMe() {
+  await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+  await fireEvent.press(await screen.findByRole("link", { name: "Door check-in, For hosts and their door staff" }));
+}
+
+const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false };
+
+describe("the app's routes", () => {
+  beforeEach(() => eventCache.clear());
+
+  it("opens on Scene, signed out, with no sign-in in the way", async () => {
+    const app = await openApp({ status: "signed-out" });
+    expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /^Here & Now, / })).toBeTruthy();
+    expect(app.getPathname()).toBe("/");
+    expect(screen.getByRole("tab", { name: "Scene" }).props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it("takes Me → Door check-in to sign-in when signed out", async () => {
+    const app = await openApp({ status: "signed-out" });
+    await openDoorFromMe();
+    expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/sign-in");
+  });
+
+  it("lands on the door after signing in, and Back returns to Me", async () => {
+    const app = await openApp({ status: "signed-out" });
+    await openDoorFromMe();
+    await fireEvent.changeText(await screen.findByLabelText("Email"), "door@example.com");
+    await fireEvent.changeText(screen.getByLabelText("Password"), "correct horse battery");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("header", { name: "Door check-in" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/door");
+    await fireEvent.press(screen.getByRole("button", { name: "Me" }));
+    expect(await screen.findByRole("link", { name: "About and legal" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/me");
+  });
+
+  it("goes straight to the door when signed in", async () => {
+    const app = await openApp(SIGNED_IN);
+    await openDoorFromMe();
+    expect(await screen.findByRole("header", { name: "Door check-in" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/door");
+  });
+
+  it("lands on sign-in, with the cleanup notice, when signing out at the door", async () => {
+    const app = await openApp(SIGNED_IN);
+    await openDoorFromMe();
+    await screen.findByRole("header", { name: "Door check-in" });
+    await act(async () => mockSetAuth({ status: "signed-out", cleanupFailed: true }));
+    expect(await screen.findByText("Signed out, but this phone couldn’t clear its saved data. Restart the app.")).toBeTruthy();
+    expect(app.getPathname()).toBe("/sign-in");
+  });
+
+  it("never reaches the door signed out, even by its address", async () => {
+    const app = await openApp({ status: "signed-out" }, "/door");
+    expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/sign-in");
+  });
+
+  it("keeps an offline session's retry inside the door's side: Scene still works, and Back leaves it", async () => {
+    const app = await openApp({ status: "offline" });
+    expect(await screen.findByRole("link", { name: /^Here & Now, / })).toBeTruthy();
+    await openDoorFromMe();
+    expect(await screen.findByText("Couldn’t reach Sheltüh")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Me" }));
+    expect(await screen.findByRole("link", { name: "About and legal" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/me");
+  });
+
+  it("says when the build isn't set up", async () => {
+    await openApp({ status: "unconfigured", problems: ["EXPO_PUBLIC_API_ORIGIN is missing."] });
+    expect(await screen.findByText("This build isn’t set up")).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Scene" })).toBeNull();
+  });
+
+  it("opens an event from Scene and shows it at once from the feed's copy", async () => {
+    const app = await openApp({ status: "signed-out" });
+    await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
+    expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/events/event-1");
+  });
+});

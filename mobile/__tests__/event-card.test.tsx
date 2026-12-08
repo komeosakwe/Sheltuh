@@ -1,0 +1,105 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { EventCard } from "~/fan/EventCard";
+import { EventRow } from "~/fan/EventRow";
+import { adaptPublicEvent, type PublicEvent } from "~/shared";
+import { PaletteScope } from "~/theme/palette";
+import { dark } from "~/theme/tokens";
+import { publicEvent, ticket } from "./fan-fixtures";
+
+/** Wed 11 Nov 2026, noon in Melbourne: before the fixture's Sat 14 Nov. */
+const NOW = new Date("2026-11-11T01:00:00.000Z");
+
+async function renderCard(overrides: Partial<PublicEvent> = {}, now = NOW) {
+  const onPress = jest.fn();
+  await render(
+    <PaletteScope palette={dark}>
+      <EventCard event={adaptPublicEvent(publicEvent(1, overrides))} imageUri={undefined} now={now} onPress={onPress} />
+    </PaletteScope>,
+  );
+  return { onPress, card: screen.getByRole("link") };
+}
+
+describe("the feed's event card", () => {
+  it("shows the buyer's all-inclusive price: A$23 buyer-pays is A$24.88 (6% + A$0.50)", async () => {
+    const { card } = await renderCard();
+    expect(screen.getByText("A$24.88")).toBeTruthy();
+    expect(card.props.accessibilityLabel).toBe("Event 1, Sat 14 Nov · 5pm, Coburg North, VIC · Interconnect Studio, A$24.88, Live music");
+  });
+
+  it("says From when the tickets on sale differ in price", async () => {
+    await renderCard({ ticketTypes: [ticket(), ticket({ id: "t2", name: "VIP", priceCents: 6000 })] });
+    expect(screen.getByText("From A$24.88")).toBeTruthy();
+  });
+
+  it("shows A$23 when the host absorbs the fee", async () => {
+    await renderCard({ ticketTypes: [ticket({ feePolicy: "organiser-absorbs" })] });
+    expect(screen.getByText("A$23")).toBeTruthy();
+  });
+
+  it("says Free for free tickets", async () => {
+    await renderCard({ ticketTypes: [ticket({ priceCents: 0 })] });
+    expect(screen.getByText("Free")).toBeTruthy();
+  });
+
+  it("shows no price when sold out: the Sold out tag says it, in the label too", async () => {
+    const { card } = await renderCard({ soldOut: true, ticketTypes: [ticket({ soldOut: true })] });
+    expect(screen.queryByText(/A\$/)).toBeNull();
+    expect(screen.getByText("Sold out", { includeHiddenElements: true })).toBeTruthy();
+    expect(card.props.accessibilityLabel).toMatch(/, Sold out, Live music$/);
+  });
+
+  it("shows an external event's host price as they gave it (no booking fee), and none without one", async () => {
+    await renderCard({ ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x", externalPriceFromCents: 8900 });
+    expect(screen.getByText("From A$89")).toBeTruthy();
+    await renderCard({ ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" });
+    expect(screen.queryByText(/A\$|Buy tickets/)).toBeNull();
+  });
+
+  it("shows no price without ticket types yet", async () => {
+    await renderCard({ ticketTypes: [] });
+    expect(screen.queryByText(/A\$|Free/)).toBeNull();
+  });
+
+  it("says Ended with no price once it has ended", async () => {
+    const { card } = await renderCard({}, new Date("2026-11-15T00:00:00.000Z"));
+    expect(screen.getByText("Ended", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByText(/A\$/)).toBeNull();
+    expect(card.props.accessibilityLabel).toMatch(/, Ended, Live music$/);
+  });
+
+  it("tags reserved seating", async () => {
+    await renderCard({ seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] });
+    expect(screen.getByText("Reserved seating", { includeHiddenElements: true })).toBeTruthy();
+  });
+
+  it("is one link that opens the event", async () => {
+    const { onPress, card } = await renderCard();
+    await fireEvent.press(card);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the event row", () => {
+  it("reads when, title, where and the all-inclusive price, as one link", async () => {
+    await render(
+      <PaletteScope palette={dark}>
+        <EventRow event={adaptPublicEvent(publicEvent(1))} imageUri={undefined} now={NOW} onPress={jest.fn()} />
+      </PaletteScope>,
+    );
+    expect(screen.getByRole("link").props.accessibilityLabel).toBe("Event 1, Sat 14 Nov · 5pm, Coburg North, VIC · Interconnect Studio, A$24.88");
+    expect(screen.getByText("A$24.88")).toBeTruthy();
+  });
+});
+
+describe("the app computes no price itself", () => {
+  // Prices come only from the web's shared lib/pricing and lib/fees: no fee rate or flat fee in the app's own code.
+  it("has no booking-fee figure or fee maths in src/fan", () => {
+    const dir = path.resolve(__dirname, "../src/fan");
+    for (const name of readdirSync(dir)) {
+      const source = readFileSync(path.join(dir, name), "utf8");
+      expect({ name, fee: /0\.06|\b50\b.*cents|calculate(BookingFee|OrderSummary)|BOOKING_FEE/.test(source) }).toEqual({ name, fee: false });
+    }
+  });
+});
