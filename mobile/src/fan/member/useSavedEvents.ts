@@ -36,9 +36,15 @@ function messageOf(error: unknown): string {
 /**
  * The account's saved events (docs/design/app-fan-b1.md §6.8): GET /favourites, 20 a page, newest saved first. Only
  * for `account` (null: signed out, nothing is read); another account starts again from nothing. A read refused with
- * a 401 hands the session to `onSignedOut` to check. Each page seeds the event cache, so an event opens at once.
+ * a 401 hands the session to `onSignedOut` to check. Each page seeds the event cache, so an event opens at once,
+ * and its event ids go to `onPage` (the provider marks them saved: its ids may be older, or not read yet).
  */
-export function useSavedEvents(api: ApiClient | null, account: string | null, onSignedOut: () => void): SavedEvents {
+export function useSavedEvents(
+  api: ApiClient | null,
+  account: string | null,
+  onSignedOut: () => void,
+  onPage?: (eventIds: string[]) => void,
+): SavedEvents {
   const [state, setState] = useState<SavedState>({ status: "loading" });
   const [scope, setScope] = useState({ api, account });
   if (scope.api !== api || scope.account !== account) {
@@ -47,9 +53,11 @@ export function useSavedEvents(api: ApiClient | null, account: string | null, on
   }
   const controller = useRef<AbortController | null>(null);
   const signedOut = useRef(onSignedOut);
+  const pageIn = useRef(onPage);
   useEffect(() => {
     signedOut.current = onSignedOut;
-  }, [onSignedOut]);
+    pageIn.current = onPage;
+  }, [onSignedOut, onPage]);
 
   const failed = useCallback((error: unknown) => {
     if (error instanceof MemberError && error.kind === "signed-out") signedOut.current();
@@ -67,6 +75,7 @@ export function useSavedEvents(api: ApiClient | null, account: string | null, on
             page.items.map((item) => item.event),
             startedAt,
           );
+          pageIn.current?.(page.items.map((item) => item.event.id));
           setState({ status: "ready", items: page.items, nextCursor: page.nextCursor, refreshing: false, refreshError: null, loadingMore: false, moreError: null });
         },
         (error: unknown) => {
@@ -120,6 +129,7 @@ export function useSavedEvents(api: ApiClient | null, account: string | null, on
           page.items.map((item) => item.event),
           startedAt,
         );
+        pageIn.current?.(page.items.map((item) => item.event.id));
         setState((current) => {
           if (current.status !== "ready") return current;
           // A page can overlap the last one (an event saved meanwhile moves the rest along): each event once.

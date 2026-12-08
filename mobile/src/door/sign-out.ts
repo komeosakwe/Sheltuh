@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useAuth } from "~/auth/AuthProvider";
-import { PLAIN_SIGN_OUT, useSignOutPrompt, type SignOutWarning } from "~/auth/useSignOutPrompt";
+import { PLAIN_SIGN_OUT, useSignOutPrompt, type SignOutPrompt, type SignOutWarning } from "~/auth/useSignOutPrompt";
 import { deviceRecentSearches } from "~/fan/recent-searches-file";
 import { deviceDoorStore } from "./offline/device";
 import { useOfflineDoor } from "./offline/OfflineDoorProvider";
@@ -58,28 +58,31 @@ export function useDoorSignOut(): { signOut: () => void; ready: boolean } {
     }
   }, [door]);
   const alsoWipe = useCallback(() => wipeAccountData(door), [door]);
-  const signOut = useSignOutPrompt({ warning, alsoWipe });
-  return { signOut, ready };
+  const { ask } = useSignOutPrompt({ warning, alsoWipe });
+  return { signOut: ask, ready };
 }
 
 /**
  * Me's Sign out (the same account and session as the door's): the same warning when let-ins haven't synced, read
  * from the phone's Offline door store without opening the door (its rows are counted for this account only), and
  * the same wipe (the door's store and recent searches), so Me never leaves unsynced let-ins behind for the next
- * account's sign-in to delete without a word.
+ * account's sign-in to delete without a word. With a stored session that can't be refreshed (offline), the account
+ * isn't known, so its let-ins can't be counted: it warns as if some might be lost. `onSignedOut`: signed out and
+ * cleared.
  */
-export function useAccountSignOut(): () => void {
+export function useAccountSignOut(onSignedOut?: () => void): SignOutPrompt {
   const { state } = useAuth();
   const account = state.status === "signed-in" ? state.userId : null;
+  const offline = state.status === "offline";
   const warning = useCallback(async () => {
-    if (!account) return PLAIN_SIGN_OUT;
+    if (!account) return offline ? signOutWarning(null) : PLAIN_SIGN_OUT;
     try {
       return signOutWarning(await deviceDoorStore().pendingCount(account));
     } catch {
       // Can't tell: warn as if something might be lost.
       return signOutWarning(null);
     }
-  }, [account]);
+  }, [account, offline]);
   const alsoWipe = useCallback(() => wipeAccountData(deviceDoorStore()), []);
-  return useSignOutPrompt({ warning, alsoWipe });
+  return useSignOutPrompt({ warning, alsoWipe, onSignedOut });
 }

@@ -148,6 +148,58 @@ describe("Saved", () => {
     expect(screen.getByRole("link", { name: /^Spring, / })).toBeTruthy();
   });
 
+  it("shows a listed event as saved even when the saved ids are older: a tap removes it, never saves it again", async () => {
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockClear();
+    // The ids read doesn't have event 1 yet (saved on the web since): the page does.
+    mockApi = api({ favourites: () => ({ items: [saved(publicEvent(1, { title: "Here & Now" }))] }), ids: [] });
+    await openSaved();
+    const save = await screen.findByRole("button", { name: "Save Here & Now" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save Here & Now" }).props.accessibilityState).toMatchObject({ selected: true, busy: false }));
+    await fireEvent.press(save);
+    await waitFor(() => expect(announce).toHaveBeenCalledWith("Removed from Saved", { queue: true }));
+    const writes = mockApi.calls.filter((call) => call.path === `/events/${eventId(1)}/favourite`);
+    expect(writes.map((call) => call.options.method)).toEqual(["DELETE"]);
+    expect(announce).not.toHaveBeenCalledWith("Saved", { queue: true });
+  });
+
+  it("marks a next page's events as saved too", async () => {
+    mockApi = api({
+      favourites: (path) =>
+        path === "/favourites"
+          ? { items: [saved(publicEvent(1, { title: "Here & Now" }))], nextCursor: "next-1" }
+          : { items: [saved(publicEvent(2, { title: "Spring" }))], nextCursor: null },
+      ids: [eventId(1)],
+    });
+    await openSaved();
+    await screen.findByRole("link", { name: /^Here & Now, / });
+    await act(async () => fireEvent(screen.getByTestId("saved-list"), "endReached"));
+    await screen.findByRole("link", { name: /^Spring, / });
+    expect(screen.getByRole("button", { name: "Save Spring" }).props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it("reads the saved ids again each time the tab comes into view", async () => {
+    mockApi = api({ favourites: () => ({ items: [saved(publicEvent(1, { title: "Here & Now" }))] }), ids: [eventId(1)] });
+    const { view } = await openSaved();
+    await screen.findByRole("link", { name: /^Here & Now, / });
+    const idReads = () => mockApi.calls.filter((call) => call.path === "/favourites/ids").length;
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save Here & Now" }).props.accessibilityState).toMatchObject({ busy: false }));
+    const before = idReads();
+    mockFocused = false;
+    await view.rerender(
+      <FanProviders auth={fakeAuth(SIGNED_IN)}>
+        <SavedScreen />
+      </FanProviders>,
+    );
+    expect(idReads()).toBe(before);
+    mockFocused = true;
+    await view.rerender(
+      <FanProviders auth={fakeAuth(SIGNED_IN)}>
+        <SavedScreen />
+      </FanProviders>,
+    );
+    await waitFor(() => expect(idReads()).toBe(before + 1));
+  });
+
   it("reads the next page by its cursor at the list's end", async () => {
     mockApi = api({
       favourites: (path) =>

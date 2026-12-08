@@ -261,9 +261,10 @@ describe("the host page", () => {
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     await openHost(profile());
     await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now Collective" }));
-    const notice = await screen.findByLabelText(SHARE_FAILED_MESSAGE);
-    expect(notice.props.accessibilityRole).toBe("alert");
-    expect(announce).toHaveBeenCalledWith(SHARE_FAILED_MESSAGE);
+    expect(await screen.findByText(SHARE_FAILED_MESSAGE)).toBeTruthy();
+    // Said once: announced, not also a role alert (which some screen readers say again).
+    expect(announce.mock.calls.filter(([message]) => message === SHARE_FAILED_MESSAGE)).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
     share.mockRestore();
     announce.mockRestore();
   });

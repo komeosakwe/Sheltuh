@@ -28,6 +28,8 @@ interface Props {
 }
 
 const NEW_CODE_SENT = "New code sent.";
+/** Supabase emails codes of 6 to 10 digits (§6.12): nothing longer can be typed. */
+export const CODE_MAX_LENGTH = 10;
 
 /**
  * Confirming a new account's email with the emailed code, as the web's /verify (components/auth/VerifyForm.tsx):
@@ -140,6 +142,7 @@ export function VerifyEmailForm({ initialEmail = "", onBack, onConfirmed, backLa
         value={code}
         onChangeText={edit("code", setCode)}
         keyboardType="number-pad"
+        maxLength={CODE_MAX_LENGTH}
         autoComplete="one-time-code"
         textContentType="oneTimeCode"
         returnKeyType="go"
@@ -153,13 +156,10 @@ export function VerifyEmailForm({ initialEmail = "", onBack, onConfirmed, backLa
           {error}
         </AppText>
       ) : null}
-      {sent ? (
-        <AppText variant="bodyS" accessibilityLiveRegion="polite">
-          {sent}
-        </AppText>
-      ) : null}
+      {/* Said by useAnnouncement above (iOS has no live regions): not a live region too, or Android says it twice. */}
+      {sent ? <AppText variant="bodyS">{sent}</AppText> : null}
       <Button label="Confirm email" busyLabel="Confirming…" variant="signal" busy={busy} onPress={() => void confirm()} />
-      <TextLink label={resending ? "Sending…" : "Send a new code"} role="button" disabled={resending} onPress={() => void resend()} />
+      <TextLink label={resending ? "Sending…" : "Send a new code"} role="button" busy={resending} onPress={() => void resend()} />
       <TextLink label={backLabel} onPress={onBack} />
     </View>
   );

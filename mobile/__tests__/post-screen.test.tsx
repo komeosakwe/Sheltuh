@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { StyleSheet } from "react-native";
 import { ApiError, OFFLINE_MESSAGE } from "~/api/client";
 import PostScreen from "~/app/(fan)/(tabs)/post";
+import { REJECTED_NO_NOTE } from "~/fan/member/PostTab";
 import type { AuthContextValue } from "~/auth/AuthProvider";
 import type { OrganiserRecord } from "~/shared";
 import { brand } from "~/theme/tokens";
@@ -68,15 +69,16 @@ describe("Post, the + tab", () => {
     expect(openBrowser).not.toHaveBeenCalled();
   });
 
-  it("signed out: Become a host creates an account, Sign in signs in, and nothing is read", async () => {
+  it("signed out: Create an account (it promises no form yet), Sign in signs in, and nothing is read", async () => {
     mockApi = api(() => host());
     await openPost(fakeAuth(SIGNED_OUT));
     expect(screen.getByRole("header", { name: "Post" })).toBeTruthy();
     expect(screen.getByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
     expect(screen.getByText("Post your events, sell tickets and check people in at the door.")).toBeTruthy();
-    const become = screen.getByRole("button", { name: "Become a host" });
-    expect(StyleSheet.flatten(become.props.style)).toMatchObject({ backgroundColor: brand.signal });
-    await fireEvent.press(become);
+    expect(screen.queryByRole("button", { name: "Become a host" })).toBeNull();
+    const create = screen.getByRole("button", { name: "Create an account" });
+    expect(StyleSheet.flatten(create.props.style)).toMatchObject({ backgroundColor: brand.signal });
+    await fireEvent.press(create);
     expect(mockPush).toHaveBeenCalledWith("/account/sign-up");
     await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
     expect(mockPush).toHaveBeenCalledWith("/account/sign-in");
@@ -88,9 +90,9 @@ describe("Post, the + tab", () => {
     const answers: ((value: unknown) => void)[] = [];
     mockApi = api(() => new Promise((resolve) => answers.push(resolve)));
     await openPost();
-    expect(screen.getByLabelText("Loading").props.accessibilityState).toMatchObject({ busy: true });
+    expect(screen.getByLabelText("Loading your host account").props.accessibilityState).toMatchObject({ busy: true });
     await act(async () => answers.forEach((answer) => answer(host())));
-    expect(screen.queryByLabelText("Loading")).toBeNull();
+    expect(screen.queryByLabelText("Loading your host account")).toBeNull();
   });
 
   it("with no application, invites them to become a host (the application ships next: no dead button)", async () => {
@@ -100,6 +102,9 @@ describe("Post, the + tab", () => {
     await openPost();
     expect(await screen.findByRole("header", { name: "Become a host" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Apply to host" })).toBeNull();
+    // True without the form: no "takes about five minutes" for a form that isn't here.
+    expect(screen.getByText("Applying from the app opens soon. We’ll show the form here.")).toBeTruthy();
+    expect(screen.queryByText(/five minutes/)).toBeNull();
   });
 
   it("says a pending application is being reviewed, and the name it was made as", async () => {
@@ -116,6 +121,15 @@ describe("Post, the + tab", () => {
     await openPost();
     expect(await screen.findByRole("header", { name: "Application not approved" })).toBeTruthy();
     expect(screen.getByText("Reviewer note: Tell us more about your events.")).toBeTruthy();
+    expect(screen.queryByText(REJECTED_NO_NOTE)).toBeNull();
+  });
+
+  it("without a reviewer note, a rejected application says how to ask (the site's support address)", async () => {
+    mockApi = api(() => host({ status: "rejected", rejectionReason: "  " }));
+    await openPost();
+    expect(await screen.findByRole("header", { name: "Application not approved" })).toBeTruthy();
+    expect(screen.queryByText(/^Reviewer note/)).toBeNull();
+    expect(screen.getByText("Email support@sheltuh.com.au if you’d like to know more or apply again.").props.selectable).toBe(true);
   });
 
   it("an approved host gets their name and Door check-in, and no posting entry until the native poster ships", async () => {

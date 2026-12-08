@@ -7,7 +7,7 @@ import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { textActionLook } from "~/ui/fan-look";
 import { useMember } from "./member/MemberProvider";
-import { useSettledAnnouncement } from "./SaveButton";
+import { waitingOnIds } from "./SaveButton";
 
 interface Props {
   organiserId: string;
@@ -22,9 +22,10 @@ interface Props {
 /**
  * Follow (docs/design/app-fan-b1.md §5.11): one state machine, two looks. "Follow" / "Following", named "Follow
  * {host}" / "Following {host}" (the visible word first, WCAG 2.5.3), "Following" hinted "Unfollows". Signed out, a
- * tap opens the sign-in prompt; signed in it flips at once (MemberProvider) and says "Following {host}" or
- * "Unfollowed {host}" once the server agrees. Busy until the followed hosts are read (taps still work: the API is
- * idempotent). Hidden on the account's own host.
+ * tap opens the sign-in prompt; signed in it flips at once (MemberProvider), which says "Following {host}" or
+ * "Unfollowed {host}" once the server agrees (once, however many Follows for the host are on screen). Busy until the
+ * followed hosts are read, unless that read failed (taps still work: the API is idempotent). Hidden on the
+ * account's own host.
  */
 export function FollowButton({ organiserId, hostName, variant, onPress }: Props) {
   const member = useMember();
@@ -33,15 +34,14 @@ export function FollowButton({ organiserId, hostName, variant, onPress }: Props)
   const self = useRef<PressableInstance>(null);
   const following = member.isFollowing(organiserId);
   const pending = member.isPending("follow", organiserId);
-  useSettledAnnouncement(pending, following, following ? `Following ${hostName}` : `Unfollowed ${hostName}`);
   if (member.ownOrganiserId === organiserId) return null;
 
-  const busy = pending || member.status === "loading" || (member.signedIn && !member.loaded);
+  const busy = pending || waitingOnIds(member);
   const label = following ? `Following ${hostName}` : `Follow ${hostName}`;
   const hint = following ? "Unfollows" : undefined;
   const press = () => {
     onPress?.();
-    member.toggleFollow(organiserId, self);
+    member.toggleFollow(organiserId, self, hostName);
   };
 
   if (variant === "button") {

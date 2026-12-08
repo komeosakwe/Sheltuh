@@ -40,7 +40,8 @@ export function HostActions({ organiserId, displayName, onShare, error, onAction
         </ButtonPair>
       )}
       {error ? (
-        <AppText variant="bodyS" tone="danger" accessibilityRole="alert" accessibilityLabel={error} style={styles.error}>
+        // Said once, by useAnnouncement above (not a role alert too).
+        <AppText variant="bodyS" tone="danger" style={styles.error}>
           {error}
         </AppText>
       ) : null}

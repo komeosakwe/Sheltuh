@@ -1,10 +1,10 @@
 import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AccessibilityInfo } from "react-native";
 import { confirmSignUpErrorCopy, resendSignUpCodeErrorCopy, signUpErrorCopy } from "~/auth/auth-errors";
 import { AuthContext, type AuthContextValue } from "~/auth/AuthProvider";
 import { SignInForm } from "~/auth/SignInForm";
-import { SignUpForm } from "~/auth/SignUpForm";
+import { PASSWORD_HELP, SignUpForm } from "~/auth/SignUpForm";
 import { VerifyEmailForm } from "~/auth/VerifyEmailForm";
 import { fakeAuth } from "./fake-auth";
 
@@ -37,14 +37,18 @@ describe("creating an account", () => {
 
   it("checks the web's rules before calling Supabase: an email, and a password with 8+ characters, upper, lower and a number", async () => {
     const { auth } = await renderForm();
-    expect(screen.getByText("Needs 8+ characters, uppercase letter, lowercase letter, number.", shown)).toBeTruthy();
+    expect(screen.getByText(PASSWORD_HELP, shown)).toBeTruthy();
+    expect(PASSWORD_HELP).toBe("At least 8 characters, with an uppercase letter, a lowercase letter and a number.");
     await submit();
     expect(await screen.findByText("Enter your email", shown)).toBeTruthy();
     expect(screen.getByText("Enter a password", shown)).toBeTruthy();
+    // The rules stay in view beside the error, so the fan can see what's missing.
+    expect(screen.getByText(PASSWORD_HELP, shown)).toBeTruthy();
     expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("Enter your email");
     await fill("fan@example.com", "password1");
     await submit();
     expect(await screen.findByText("Password doesn't meet the requirements.", shown)).toBeTruthy();
+    expect(screen.getByText(PASSWORD_HELP, shown)).toBeTruthy();
     expect(auth.signUp).not.toHaveBeenCalled();
   });
 
@@ -124,6 +128,32 @@ describe("confirming the email", () => {
     await waitFor(() => expect(auth.resendSignUpCode).toHaveBeenCalledWith("fan@example.com"));
     expect(await screen.findByText("New code sent.")).toBeTruthy();
     expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("New code sent.");
+  });
+
+  it("keeps Send a new code focusable while it sends: busy, never disabled, and a second tap sends nothing", async () => {
+    let sent: () => void = () => undefined;
+    const auth = await renderForm({ resendSignUpCode: jest.fn(() => new Promise<void>((resolve) => (sent = resolve))) });
+    await fireEvent.press(screen.getByRole("button", { name: "Send a new code" }));
+    const sending = screen.getByRole("button", { name: "Sending…" });
+    expect(sending.props.accessibilityState).toMatchObject({ busy: true, disabled: false });
+    await fireEvent.press(sending);
+    expect(auth.resendSignUpCode).toHaveBeenCalledTimes(1);
+    await act(async () => sent());
+    expect(await screen.findByRole("button", { name: "Send a new code" })).toBeTruthy();
+  });
+
+  it("says New code sent once: announced, the line not a live region too", async () => {
+    jest.mocked(AccessibilityInfo.announceForAccessibility).mockClear();
+    await renderForm();
+    await fireEvent.press(screen.getByRole("button", { name: "Send a new code" }));
+    const line = await screen.findByText("New code sent.");
+    expect(line.props.accessibilityLiveRegion).toBeUndefined();
+    expect(jest.mocked(AccessibilityInfo.announceForAccessibility).mock.calls.filter(([message]) => message === "New code sent.")).toHaveLength(1);
+  });
+
+  it("takes a code of at most 10 digits", async () => {
+    await renderForm();
+    expect(screen.getByLabelText("Code").props.maxLength).toBe(10);
   });
 
   it("asks for the email before sending a new code when there's none", async () => {

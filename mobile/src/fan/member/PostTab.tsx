@@ -5,7 +5,7 @@ import { OFFLINE_MESSAGE } from "~/api/client";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { usePalette } from "~/theme/palette";
-import { radius, space } from "~/theme/tokens";
+import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
@@ -14,15 +14,23 @@ import { MenuRow } from "../MenuRow";
 import { TabScreen } from "../TabScreen";
 import { ConfirmEmailState } from "./ConfirmEmailState";
 import { FAN_SIGN_IN, FAN_SIGN_UP } from "./MemberProvider";
-import { TabState } from "./TabState";
+import { TabPlaceholder, TabState } from "./TabState";
 import { useMyHost, type MyHostState } from "./useMyHost";
 
+/** The placeholder's name while the account's host is read. */
+const LOADING_LABEL = "Loading your host account";
+/** No application yet, while the app has no application form. */
+export const APPLY_SOON = "Applying from the app opens soon. We’ll show the form here.";
+/** A rejected application with no reviewer note: the support address the site's help page gives (app/help). */
+export const REJECTED_NO_NOTE = "Email support@sheltuh.com.au if you’d like to know more or apply again.";
+
 /**
- * Post, the "+" tab (docs/design/app-fan-b1.md §6.9): becoming a host, then posting. Signed out: become a host
- * (create an account) or sign in. Signed in, by the account's host (GET /organisers/me, read each time the tab
+ * Post, the "+" tab (docs/design/app-fan-b1.md §6.9): becoming a host, then posting. Signed out: create an account
+ * or sign in. Signed in, by the account's host (GET /organisers/me, read each time the tab
  * opens and on a pull): none yet, pending, not approved, approved, or the email to confirm first. Posting itself is
  * B5's native poster and the application form is §6.13: until they ship, their entries are hidden (never a web
- * hand-off), so the approved state is the heading, the host's name and Door check-in.
+ * hand-off), so the approved state is the heading, the host's name and Door check-in, and the states that would
+ * offer the form say what's next instead.
  */
 export function PostTab() {
   const router = useRouter();
@@ -47,7 +55,7 @@ export function PostTab() {
         body="Post your events, sell tickets and check people in at the door."
         actions={
           <ButtonPair>
-            <Button paired variant="signal" label="Become a host" onPress={() => router.push(FAN_SIGN_UP)} />
+            <Button paired variant="signal" label="Create an account" onPress={() => router.push(FAN_SIGN_UP)} />
             <Button paired variant="outline" label="Sign in" onPress={() => router.push(FAN_SIGN_IN)} />
           </ButtonPair>
         }
@@ -63,7 +71,7 @@ export function PostTab() {
       />
     );
   } else if (!account) {
-    body = <Placeholder />;
+    body = <TabPlaceholder label={LOADING_LABEL} />;
   } else {
     body = <HostBody state={state} onRetry={reload} onDoor={() => router.push("/door")} />;
   }
@@ -86,14 +94,15 @@ export function PostTab() {
 function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () => void; onDoor: () => void }) {
   switch (state.status) {
     case "loading":
-      return <Placeholder />;
+      return <TabPlaceholder label={LOADING_LABEL} />;
     case "unverified":
       return <ConfirmEmailState purpose="to apply" />;
     case "error":
       return <StateMessage alert title="Couldn’t load your host account" body={state.message} action={{ label: "Try again", onPress: onRetry }} />;
     case "none":
-      // "Apply to host" opens the native application (§6.13), which ships next: hidden until then.
-      return <TabState title="Become a host" body="Tell us what you put on. Takes about five minutes." />;
+      // "Apply to host" opens the native application (§6.13), which ships next: hidden until then, and the line
+      // says so rather than promise a form that isn't here.
+      return <TabState title="Become a host" body={APPLY_SOON} />;
     case "host": {
       const { host } = state;
       if (host.status === "pending") {
@@ -111,14 +120,19 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
       }
       if (host.status === "rejected") {
         const note = host.rejectionReason?.trim();
-        // "Edit and resubmit" opens the application (§6.13), which ships next: hidden until then.
+        // "Edit and resubmit" opens the application (§6.13), which ships next: hidden until then. With no reviewer
+        // note, a way to ask.
         return (
           <TabState
             title="Application not approved"
             extra={
               note ? (
                 <AppText style={styles.extra}>{`Reviewer note: ${note}`}</AppText>
-              ) : undefined
+              ) : (
+                <AppText tone="muted" selectable style={styles.extra}>
+                  {REJECTED_NO_NOTE}
+                </AppText>
+              )
             }
           />
         );
@@ -143,20 +157,7 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
   }
 }
 
-/** Two static bars while the account's host is read. */
-function Placeholder() {
-  const palette = usePalette();
-  const bar = (height: number, width: `${number}%`) => <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />;
-  return (
-    <View accessible accessibilityLabel="Loading" accessibilityState={{ busy: true }} style={styles.placeholder}>
-      {bar(26, "70%")}
-      {bar(20, "90%")}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   extra: { marginTop: space(1) },
   rows: { marginTop: space(3) },
-  placeholder: { rowGap: space(1) },
 });

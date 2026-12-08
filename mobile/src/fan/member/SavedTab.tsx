@@ -25,7 +25,9 @@ import { useSavedEvents, type SavedState } from "./useSavedEvents";
 /**
  * Saved (docs/design/app-fan-b1.md §6.8): the account's saved events, newest saved first, each row with its Save
  * beside it. Unsaving here flips the bookmark but keeps the row until the tab is left (it's read again on coming
- * back) or refreshed, so a mis-tap is undone by tapping again. Signed out: sign in or create an account.
+ * back) or refreshed, so a mis-tap is undone by tapping again. Each page's events are marked saved (the saved ids
+ * may be older, or not read yet), and the ids are read again each time the tab comes into view, so a row's
+ * bookmark shows what's saved. Signed out: sign in or create an account.
  */
 export function SavedTab() {
   const router = useRouter();
@@ -39,15 +41,18 @@ export function SavedTab() {
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const account = auth.status === "signed-in" ? auth.userId : null;
   const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);
-  const { state, reload, loadMore } = useSavedEvents(api, account, onSignedOut);
+  const { state, reload, loadMore } = useSavedEvents(api, account, onSignedOut, member.markSaved);
 
-  // Coming back to the tab reads the list again: rows unsaved while here go, events saved elsewhere come.
+  // Coming back to the tab reads the list again: rows unsaved while here go, events saved elsewhere come. Each time
+  // it comes into view (the first time too), the saved ids are read again (once at a time: a read out is shared).
   const focused = useIsFocused();
   const wasFocused = useRef(focused);
+  const refreshIds = member.refresh;
   useEffect(() => {
+    if (focused) refreshIds();
     if (focused && !wasFocused.current) reload();
     wasFocused.current = focused;
-  }, [focused, reload]);
+  }, [focused, reload, refreshIds]);
 
   const list = useRef<FlatList<SavedEvent>>(null);
   const animateScroll = useRef(!reducedMotion);

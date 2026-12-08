@@ -1,14 +1,16 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { useEffect, useState } from "react";
-import { Alert, AppState, Pressable, Text, type AppStateStatus } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AccessibilityInfo, Alert, AppState, Pressable, Text, type AppStateStatus, type HostInstance } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { ApiClient } from "~/api/client";
 import { MemberError } from "~/api/member";
 import { AuthContext, type AuthContextValue, type AuthState, type SessionCheck } from "~/auth/AuthProvider";
 import type { MemberCalls } from "~/fan/member/member-store";
 import { REFRESH_AFTER_MS } from "~/fan/member/member-store";
-import { CONFIRM_EMAIL_TO_FOLLOW, SESSION_ENDED } from "~/fan/member/member-words";
-import { MemberProvider, OFFLINE_MESSAGE, OFFLINE_TITLE, useMember } from "~/fan/member/MemberProvider";
+import { CONFIRM_EMAIL_MESSAGE, CONFIRM_EMAIL_TO_FOLLOW, CONFIRM_EMAIL_TO_SAVE, SESSION_ENDED } from "~/fan/member/member-words";
+import { MemberProvider, OFFLINE_MESSAGE, OFFLINE_TITLE, useAccountFlow, useMember } from "~/fan/member/MemberProvider";
+import { FollowButton } from "~/fan/FollowButton";
+import { SaveButton } from "~/fan/SaveButton";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { eventId, fakeApi, HOST_ID } from "./fan-fixtures";
@@ -62,10 +64,27 @@ function heldCalls() {
 
 const SIGNED_IN: AuthState = { status: "signed-in", userId: "fan-1", email: "fan@example.com", isAdmin: false };
 
+/** The Probe's Save, as a button's own ref (the prompt's opener). */
+let probeOpener: { current: HostInstance | null } = { current: null };
+
+/** An account screen, open while mounted (as src/fan/member/AccountScreen.tsx registers itself). */
+function FakeAccountScreen() {
+  useAccountFlow();
+  return null;
+}
+let setAccountScreenOpen: (open: boolean) => void = () => undefined;
+
 function Probe() {
   const member = useMember();
+  const opener = useRef<HostInstance>(null);
+  const [accountScreen, setAccountScreen] = useState(false);
+  useEffect(() => {
+    probeOpener = opener;
+    setAccountScreenOpen = setAccountScreen;
+  }, []);
   return (
     <>
+      {accountScreen ? <FakeAccountScreen /> : null}
       <Text testID="state">
         {JSON.stringify({
           signedIn: member.signedIn,
@@ -75,15 +94,16 @@ function Probe() {
           pending: member.isPending("save", EVENT),
         })}
       </Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Save" onPress={() => member.toggleSave(EVENT)} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Follow" onPress={() => member.toggleFollow(HOST)} />
+      <Pressable ref={opener} accessibilityRole="button" accessibilityLabel="Save" onPress={() => member.toggleSave(EVENT, opener)} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Follow" onPress={() => member.toggleFollow(HOST, undefined, "Here & Now Collective")} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Mark saved" onPress={() => member.markSaved([EVENT, OTHER_EVENT])} />
     </>
   );
 }
 
 let setAuth: (state: AuthState) => void = () => undefined;
 
-async function renderProvider(calls: MemberCalls, initial: AuthState = SIGNED_IN, overrides: Partial<AuthContextValue> = {}) {
+async function renderProvider(calls: MemberCalls, initial: AuthState = SIGNED_IN, overrides: Partial<AuthContextValue> = {}, children: ReactNode = <Probe />) {
   const makeCalls = () => calls;
   function Harness() {
     const [state, set] = useState<AuthState>(initial);
@@ -93,9 +113,7 @@ async function renderProvider(calls: MemberCalls, initial: AuthState = SIGNED_IN
     return (
       <AuthContext.Provider value={fakeAuth(state, overrides)}>
         <PaletteScope palette={dark}>
-          <MemberProvider calls={makeCalls}>
-            <Probe />
-          </MemberProvider>
+          <MemberProvider calls={makeCalls}>{children}</MemberProvider>
         </PaletteScope>
       </AuthContext.Provider>
     );
@@ -164,7 +182,7 @@ describe("MemberProvider", () => {
   });
 
   it.each([
-    ["403", new MemberError("unverified", "Verify your email.", 403), CONFIRM_EMAIL_TO_FOLLOW, "Use the code we emailed you when you made your account, then try again."],
+    ["403", new MemberError("unverified", "Verify your email.", 403), CONFIRM_EMAIL_TO_FOLLOW, CONFIRM_EMAIL_MESSAGE],
     ["409", new MemberError("limit", "You're following 500 organisers, the most there can be. Unfollow some first.", 409), "Couldn’t follow the host", "You're following 500 organisers, the most there can be. Unfollow some first."],
     ["429", new MemberError("rate-limited", "Slow down.", 429), "Couldn’t follow the host", "Too many tries in a few minutes. Wait a little, then try again."],
     ["no answer", new MemberError("failed", "Couldn’t reach Sheltüh. Check your connection, then try again.", 0), "Couldn’t follow the host", "Couldn’t reach Sheltüh. Check your connection, then try again."],
@@ -318,7 +336,7 @@ describe("MemberProvider", () => {
     expect(alert).not.toHaveBeenCalled();
   });
 
-  it("signed out, Save and Follow open the sign-in prompt instead; Sign in goes to the fan sign-in, Not now closes it", async () => {
+  it("signed out, Save and Follow open the sign-in prompt instead: Sign in or Create an account; Close dismisses it", async () => {
     const { calls } = heldCalls();
     await renderProvider(calls, { status: "signed-out" });
     expect(shown().signedIn).toBe(false);
@@ -327,14 +345,23 @@ describe("MemberProvider", () => {
     expect(await screen.findByRole("header", { name: "Sign in to save events" })).toBeTruthy();
     expect(calls.save).not.toHaveBeenCalled();
     expect(calls.savedIds).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByRole("button", { name: "Not now" }));
+    // No "Not now": the close button (and the scrim, back, escape) dismiss it.
+    expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
+    const closes = screen.getAllByRole("button", { name: "Close" });
+    await fireEvent.press(closes[closes.length - 1]!);
     await waitFor(() => expect(screen.queryByRole("header", { name: "Sign in to save events" })).toBeNull());
+    expect(mockPush).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByRole("button", { name: "Follow" }));
     expect(await screen.findByRole("header", { name: "Sign in to follow hosts" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
     expect(mockPush).toHaveBeenCalledWith("/account/sign-in");
     expect(calls.follow).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    const signUp = await screen.findByRole("button", { name: "Create an account" });
+    await fireEvent.press(signUp);
+    expect(mockPush).toHaveBeenLastCalledWith("/account/sign-up");
   });
 
   it("shows one alert at a time: failures while one is up aren't stacked on it", async () => {
@@ -409,5 +436,259 @@ describe("MemberProvider", () => {
     expect(screen.queryByRole("header", { name: "Sign in to save events" })).toBeNull();
     expect(alert).not.toHaveBeenCalled();
     expect(calls.save).not.toHaveBeenCalled();
+  });
+
+  describe("the save or follow a signed-out fan asked for", () => {
+    let announce: jest.SpyInstance;
+    beforeEach(() => {
+      announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined).mockClear();
+    });
+    const said = (message: string) => announce.mock.calls.filter(([words]) => words === message).length;
+
+    it("is done once, after the sign-in and the ids are read, and said", async () => {
+      const { calls, held } = heldCalls();
+      const read = deferred<string[]>();
+      calls.savedIds.mockReturnValueOnce(read.promise);
+      await renderProvider(calls, { status: "signed-out" });
+      await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+      await act(async () => setAccountScreenOpen(true));
+
+      await act(async () => setAuth(SIGNED_IN));
+      // Not before the account's ids are read (it may be saved already).
+      expect(calls.save).not.toHaveBeenCalled();
+      await act(async () => setAccountScreenOpen(false));
+      await act(async () => read.resolve([]));
+      expect(calls.save).toHaveBeenCalledTimes(1);
+      expect(calls.save).toHaveBeenCalledWith(EVENT, expect.anything());
+      expect(shown()).toMatchObject({ saved: true, pending: true });
+      await act(async () => held.save[0]?.resolve(true));
+      expect(said("Saved")).toBe(1);
+
+      // Once: a later read or sign-in doesn't do it again.
+      await act(async () => appStateListener?.("active"));
+      expect(calls.save).toHaveBeenCalledTimes(1);
+    });
+
+    it("isn't done again when it's so already: it's only said", async () => {
+      const { calls } = heldCalls();
+      calls.savedIds.mockResolvedValue([EVENT]);
+      await renderProvider(calls, { status: "signed-out" });
+      await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+      await act(async () => setAuth(SIGNED_IN));
+      await waitFor(() => expect(said("Saved")).toBe(1));
+      expect(calls.save).not.toHaveBeenCalled();
+      expect(calls.unsave).not.toHaveBeenCalled();
+      expect(shown().saved).toBe(true);
+    });
+
+    it("follows after Create an account, and says the host's name", async () => {
+      const { calls, held } = heldCalls();
+      await renderProvider(calls, { status: "signed-out" });
+      await fireEvent.press(screen.getByRole("button", { name: "Follow" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Create an account" }));
+      expect(mockPush).toHaveBeenCalledWith("/account/sign-up");
+      await act(async () => setAccountScreenOpen(true));
+      await act(async () => setAuth(SIGNED_IN));
+      await waitFor(() => expect(calls.follow).toHaveBeenCalledTimes(1));
+      await act(async () => held.follow[0]?.resolve(true));
+      expect(said("Following Here & Now Collective")).toBe(1);
+    });
+
+    it("is dropped when the fan backs out of the account screens without signing in", async () => {
+      const { calls } = heldCalls();
+      await renderProvider(calls, { status: "signed-out" });
+      await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+      await act(async () => setAccountScreenOpen(true));
+      await act(async () => setAccountScreenOpen(false));
+      // Signing in some other way later does nothing of it.
+      await act(async () => setAuth(SIGNED_IN));
+      await waitFor(() => expect(shown().otherSaved).toBe(true));
+      expect(calls.save).not.toHaveBeenCalled();
+      expect(said("Saved")).toBe(0);
+    });
+
+    it("is dropped on a sign-out, or another account, before it's done", async () => {
+      const { calls } = heldCalls();
+      const read = deferred<string[]>();
+      calls.savedIds.mockReturnValueOnce(read.promise);
+      await renderProvider(calls, { status: "signed-out" });
+      await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+      await act(async () => setAccountScreenOpen(true));
+      await act(async () => setAuth(SIGNED_IN));
+      // Another account signs in while the first's ids are still being read.
+      await act(async () => setAuth({ status: "signed-in", userId: "fan-2", email: "two@example.com", isAdmin: false }));
+      await act(async () => read.resolve([]));
+      await waitFor(() => expect(calls.savedIds).toHaveBeenCalledTimes(2));
+      await act(async () => setAuth({ status: "signed-out" }));
+      await act(async () => setAuth(SIGNED_IN));
+      await waitFor(() => expect(calls.savedIds).toHaveBeenCalledTimes(3));
+      expect(calls.save).not.toHaveBeenCalled();
+    });
+
+    it("closes the prompt without handing focus back to its opener (the account screen takes it); Close hands it back", async () => {
+      const { calls } = heldCalls();
+      const focus = jest.spyOn(AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => undefined).mockClear();
+      await renderProvider(calls, { status: "signed-out" });
+      await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+      await waitFor(() => expect(screen.queryByRole("header", { name: "Sign in to save events" })).toBeNull());
+      expect(focus.mock.calls.some(([target]) => target === probeOpener.current)).toBe(false);
+
+      await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+      await screen.findByRole("header", { name: "Sign in to save events" });
+      const closes = screen.getAllByRole("button", { name: "Close" });
+      await fireEvent.press(closes[closes.length - 1]!);
+      await waitFor(() => expect(focus.mock.calls.some(([target, kind]) => target === probeOpener.current && kind === "focus")).toBe(true));
+    });
+  });
+
+  describe("settled toggles are said once, whatever's on screen", () => {
+    let announce: jest.SpyInstance;
+    beforeEach(() => {
+      announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined).mockClear();
+    });
+    const said = (message: string) => announce.mock.calls.filter(([words]) => words === message).length;
+
+    it("two Saves for one event: Saved once, Removed from Saved once", async () => {
+      const { calls, held } = heldCalls();
+      await renderProvider(
+        calls,
+        SIGNED_IN,
+        {},
+        <>
+          <SaveButton eventId={EVENT} title="Here & Now" />
+          <SaveButton eventId={EVENT} title="Here & Now" />
+        </>,
+      );
+      await waitFor(() => expect(calls.savedIds).toHaveBeenCalled());
+      await fireEvent.press(screen.getAllByRole("button", { name: "Save Here & Now" })[0]!);
+      await act(async () => held.save[0]?.resolve(true));
+      expect(said("Saved")).toBe(1);
+      await fireEvent.press(screen.getAllByRole("button", { name: "Save Here & Now" })[1]!);
+      await act(async () => held.unsave[0]?.resolve(false));
+      expect(said("Removed from Saved")).toBe(1);
+    });
+
+    it("two Follows for one host: Following {host} once, Unfollowed {host} once", async () => {
+      const { calls, held } = heldCalls();
+      await renderProvider(
+        calls,
+        SIGNED_IN,
+        {},
+        <>
+          <FollowButton organiserId={HOST} hostName="Here & Now Collective" variant="text" />
+          <FollowButton organiserId={HOST} hostName="Here & Now Collective" variant="button" />
+        </>,
+      );
+      await waitFor(() => expect(calls.followingIds).toHaveBeenCalled());
+      await fireEvent.press(screen.getAllByRole("button", { name: "Follow Here & Now Collective" })[0]!);
+      await act(async () => held.follow[0]?.resolve(true));
+      expect(said("Following Here & Now Collective")).toBe(1);
+      await fireEvent.press(screen.getAllByRole("button", { name: "Following Here & Now Collective" })[1]!);
+      await act(async () => held.unfollow[0]?.resolve());
+      expect(said("Unfollowed Here & Now Collective")).toBe(1);
+    });
+
+    it("an undone toggle says nothing here (its alert does)", async () => {
+      const { calls, held } = heldCalls();
+      await renderProvider(calls, SIGNED_IN, {}, <SaveButton eventId={EVENT} title="Here & Now" />);
+      await waitFor(() => expect(calls.savedIds).toHaveBeenCalled());
+      await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
+      await act(async () => held.save[0]?.reject(new MemberError("failed", "No answer.", 0)));
+      expect(announce).not.toHaveBeenCalled();
+    });
+  });
+
+  it("Save and Follow stop showing busy once the ids read has failed (their taps still work)", async () => {
+    const { calls } = heldCalls();
+    calls.savedIds.mockRejectedValueOnce(new MemberError("failed", "No answer.", 0));
+    await renderProvider(
+      calls,
+      SIGNED_IN,
+      {},
+      <>
+        <SaveButton eventId={EVENT} title="Here & Now" />
+        <FollowButton organiserId={HOST} hostName="Here & Now Collective" variant="button" />
+      </>,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save Here & Now" }).props.accessibilityState).toMatchObject({ busy: false }));
+    expect(screen.getByRole("button", { name: "Follow Here & Now Collective" }).props.accessibilityState).toMatchObject({ busy: false });
+  });
+
+  it("marks events from a Saved page as saved, leaving one with a toggle since alone", async () => {
+    const { calls, held } = heldCalls();
+    calls.savedIds.mockResolvedValue([]);
+    await renderProvider(calls);
+    await waitFor(() => expect(calls.savedIds).toHaveBeenCalled());
+    // EVENT was unsaved here (the server said so): a page read before that can't put it back.
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    await act(async () => held.save[0]?.resolve(false));
+    await fireEvent.press(screen.getByRole("button", { name: "Mark saved" }));
+    expect(shown()).toMatchObject({ saved: false, otherSaved: true });
+  });
+
+  describe("a refused Save or Follow offers the way on", () => {
+    const lastButtons = () => jest.mocked(Alert.alert).mock.lastCall?.[2] ?? [];
+
+    it("a 403 offers Send code: it emails a code and opens the code screen", async () => {
+      const { calls, held } = heldCalls();
+      const resendSignUpCode = jest.fn(async () => undefined);
+      await renderProvider(calls, SIGNED_IN, { resendSignUpCode });
+      await waitFor(() => expect(calls.savedIds).toHaveBeenCalled());
+      await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+      await act(async () => held.save[0]?.reject(new MemberError("unverified", "Verify your email.", 403)));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(CONFIRM_EMAIL_TO_SAVE, CONFIRM_EMAIL_MESSAGE, expect.any(Array), expect.any(Object)));
+      expect(lastButtons().map((button) => button.text)).toEqual(["Cancel", "Send code"]);
+      await act(async () => lastButtons()[1]?.onPress?.());
+      expect(resendSignUpCode).toHaveBeenCalledWith("fan@example.com");
+      expect(mockPush).toHaveBeenCalledWith({ pathname: "/account/verify-email", params: { email: "fan@example.com", confirming: "1" } });
+    });
+
+    it("says when the code couldn't be sent, and stays", async () => {
+      const { calls, held } = heldCalls();
+      const resendSignUpCode = jest.fn(async () => Promise.reject(new Error("nope")));
+      await renderProvider(calls, SIGNED_IN, { resendSignUpCode });
+      await waitFor(() => expect(calls.followingIds).toHaveBeenCalled());
+      await fireEvent.press(screen.getByRole("button", { name: "Follow" }));
+      await act(async () => held.follow[0]?.reject(new MemberError("unverified", "Verify your email.", 403)));
+      await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+      await act(async () => lastButtons()[1]?.onPress?.());
+      await waitFor(() => expect(alert).toHaveBeenLastCalledWith("Couldn’t send the code", expect.any(String), expect.any(Array), expect.any(Object)));
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it("a 401 whose session is over offers Sign in, and the save is done once signed in again", async () => {
+      const { calls, held } = heldCalls();
+      const recheckSession = jest.fn(async (): Promise<SessionCheck> => {
+        setAuth({ status: "signed-out" });
+        return "signed-out";
+      });
+      await renderProvider(calls, SIGNED_IN, { recheckSession });
+      await waitFor(() => expect(calls.savedIds).toHaveBeenCalled());
+      await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+      await act(async () => held.save[0]?.reject(new MemberError("signed-out", "Signed out.", 401)));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn’t save the event", SESSION_ENDED, expect.any(Array), expect.any(Object)));
+      expect(lastButtons().map((button) => button.text)).toEqual(["Cancel", "Sign in"]);
+      await act(async () => lastButtons()[1]?.onPress?.());
+      expect(mockPush).toHaveBeenCalledWith("/account/sign-in");
+      await act(async () => setAccountScreenOpen(true));
+      await act(async () => setAuth(SIGNED_IN));
+      await waitFor(() => expect(calls.save).toHaveBeenCalledTimes(2));
+    });
+
+    it("a 401 it can't confirm (offline) is OK only", async () => {
+      const { calls, held } = heldCalls();
+      const recheckSession = jest.fn(async (): Promise<SessionCheck> => "offline");
+      await renderProvider(calls, SIGNED_IN, { recheckSession });
+      await waitFor(() => expect(calls.savedIds).toHaveBeenCalled());
+      await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+      await act(async () => held.save[0]?.reject(new MemberError("signed-out", "Signed out.", 401)));
+      await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+      expect(lastButtons().map((button) => button.text)).toEqual(["OK"]);
+    });
   });
 });

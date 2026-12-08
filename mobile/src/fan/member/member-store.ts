@@ -7,7 +7,8 @@ import { MemberError, toMemberError } from "~/api/member";
  * and is handed to `onFailure` to say. Each id has at most one request out: a tap while it's out is ignored (the
  * toggle returns false). A read of the ids (on sign-in, on coming back to the app) never undoes a toggle made
  * after it began. Once stopped, nothing it was doing lands any more. Failures go to whoever listens (`onFailure`:
- * the provider, from an effect); with no one listening, a failure is only undone.
+ * the provider, from an effect); with no one listening, a failure is only undone. A toggle the server settles goes
+ * to `onSettled` listeners, once per toggle however many buttons show that id (the provider says it).
  */
 
 export type MemberAction = "save" | "follow";
@@ -30,6 +31,14 @@ export interface MemberFailure {
   error: MemberError;
 }
 
+/** A toggle the server answered: `asked` is what was asked for, `on` what the server says now. */
+export interface MemberSettled {
+  action: MemberAction;
+  id: string;
+  asked: boolean;
+  on: boolean;
+}
+
 export interface MemberSnapshot {
   saved: ReadonlySet<string>;
   following: ReadonlySet<string>;
@@ -37,6 +46,8 @@ export interface MemberSnapshot {
   pending: ReadonlySet<string>;
   /** Whether the ids have been read since the account signed in (both lists). */
   loaded: boolean;
+  /** The last read of the ids failed (until one succeeds): the buttons stop waiting on it. */
+  readFailed: boolean;
 }
 
 /** How soon coming back to the app reads the ids again. */
@@ -45,16 +56,19 @@ export const REFRESH_AFTER_MS = 60_000;
 const key = (action: MemberAction, id: string) => `${action}:${id}`;
 
 export class MemberStore {
-  private snapshot: MemberSnapshot = { saved: new Set(), following: new Set(), pending: new Set(), loaded: false };
+  private snapshot: MemberSnapshot = { saved: new Set(), following: new Set(), pending: new Set(), loaded: false, readFailed: false };
   private readonly listeners = new Set<() => void>();
   private controller = new AbortController();
   /** Counts toggles; each id's last toggle's number, so a read that began before it leaves that id alone. */
   private toggles = 0;
   private readonly touched = new Map<string, number>();
+  /** Each event marked saved from a Saved page (markSaved), by the same count: a read that began before keeps it. */
+  private readonly marked = new Map<string, number>();
   private reading: Promise<void> | null = null;
   private lastRead: number | null = null;
   private running = false;
   private readonly failureListeners = new Set<(failure: MemberFailure) => void>();
+  private readonly settledListeners = new Set<(settled: MemberSettled) => void>();
 
   constructor(
     private readonly calls: MemberCalls,
@@ -72,6 +86,12 @@ export class MemberStore {
   onFailure(listener: (failure: MemberFailure) => void): () => void {
     this.failureListeners.add(listener);
     return () => this.failureListeners.delete(listener);
+  }
+
+  /** Tells `listener` about each toggle the server answered (not an undone one); returns the way to stop. */
+  onSettled(listener: (settled: MemberSettled) => void): () => void {
+    this.settledListeners.add(listener);
+    return () => this.settledListeners.delete(listener);
   }
 
   private set(next: Partial<MemberSnapshot>): void {
@@ -140,6 +160,7 @@ export class MemberStore {
         this.lastRead = this.now();
         next.loaded = true;
       }
+      next.readFailed = failed !== undefined;
       this.set(next);
       if (failed) throw toMemberError(failed.reason);
     });
@@ -162,7 +183,28 @@ export class MemberStore {
       if (this.isOn(action, id)) next.add(id);
       else next.delete(id);
     }
+    if (action === "save") {
+      for (const [id, at] of this.marked) if (at > from && this.isOn("save", id) && !this.touched.has(key("save", id))) next.add(id);
+    }
     return next;
+  }
+
+  /**
+   * Marks `eventIds` as saved: they came in a page of the account's saved events (GET /favourites), which can be newer
+   * than the ids read. An id with a toggle out, or toggled since the account signed in, is left as it is (its own
+   * answer, or the next read of the ids, settles it). A read of the ids that began before the mark keeps it.
+   */
+  markSaved(eventIds: readonly string[]): void {
+    if (!this.running) return;
+    let next: Set<string> | null = null;
+    for (const id of eventIds) {
+      const k = key("save", id);
+      if (this.snapshot.saved.has(id) || this.touched.has(k) || this.snapshot.pending.has(k)) continue;
+      next ??= new Set(this.snapshot.saved);
+      next.add(id);
+      this.marked.set(id, ++this.toggles);
+    }
+    if (next) this.set({ saved: next });
   }
 
   /**
@@ -186,6 +228,7 @@ export class MemberStore {
         this.touched.set(k, ++this.toggles);
         this.settle(k);
         this.setOn(action, id, result);
+        for (const listener of this.settledListeners) listener({ action, id, asked: on, on: result });
       },
       (error: unknown) => {
         if (signal.aborted) return;
