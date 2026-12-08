@@ -1,16 +1,16 @@
 import { Image } from "expo-image";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { HostProfile } from "~/api/events";
 import type { OrganiserSocialLinks, SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
-import { Icon } from "~/ui/Icon";
+import { thumbRadius } from "~/ui/fan-look";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 import { AboutText } from "./AboutText";
-import { EventRow } from "./EventRow";
 import { HostLogo } from "./HostLogo";
-import { isHttpsLink, useOpenLink } from "./open-link";
+import { countLabel, HostSections, type HostLink } from "./HostSections";
+import { isHttpsLink } from "./open-link";
 import { isPlainHost } from "./text-links";
 
 /** The order and names of a host's links (the web's SOCIAL_NETWORKS, lib/organiser-profile.ts), named in words. */
@@ -34,18 +34,11 @@ export function memberSinceLabel(yearMonth: string): string {
   return match && month >= 1 && month <= 12 ? `${MONTHS[month - 1]} ${match[1]}` : yearMonth;
 }
 
-const count = (n: number, one: string, many: string) => `${n.toLocaleString("en-AU")} ${n === 1 ? one : many}`;
-
-/** A section's heading as said: "Upcoming, 3 events", "Past, 1 event"; just the name when it's empty. */
-export function sectionLabel(name: string, n: number): string {
-  return n > 0 ? `${name}, ${count(n, "event", "events")}` : name;
-}
-
 /** The one line of facts: "{n} events · {n} followers · Member since Mar 2026", followers only when sent. */
 export function hostFacts(profile: Pick<HostProfile, "eventCount" | "followerCount" | "memberSince">): string {
   const facts: string[] = [];
-  if (typeof profile.eventCount === "number") facts.push(count(profile.eventCount, "event", "events"));
-  if (typeof profile.followerCount === "number") facts.push(count(profile.followerCount, "follower", "followers"));
+  if (typeof profile.eventCount === "number") facts.push(countLabel(profile.eventCount, "event", "events"));
+  if (typeof profile.followerCount === "number") facts.push(countLabel(profile.followerCount, "follower", "followers"));
   if (profile.memberSince) facts.push(`Member since ${memberSinceLabel(profile.memberSince)}`);
   return facts.join(" · ");
 }
@@ -99,13 +92,6 @@ export function socialHandle(network: keyof OrganiserSocialLinks, url: string): 
   }
 }
 
-/** A host's link: its name, where it goes (the website's host or the profile's handle, when readable), and the URL. */
-export interface HostLink {
-  label: string;
-  detail: string | null;
-  url: string;
-}
-
 /**
  * The host's links that may open: https only, the website first, then each network in order. The website opens
  * only with a plain ASCII host, so where it goes is always shown beside it.
@@ -130,20 +116,21 @@ interface Props {
   onEvent: (event: SheltuhEvent) => void;
 }
 
+const LOGO_SIZE = 96;
+/** The ring in the page's own black around a logo over the cover, so it reads apart from the cover. */
+const LOGO_RING = 4;
+
 /**
- * A host's page (docs/design/app-fan-b1.md §6.6, F5), lean for B1: the cover and logo, the name, one line of facts,
- * the bio, their links, then Upcoming and Past stacked (no tabs). No Follow (B2), Going stat, handle, tags or video.
+ * A host's page (docs/design/app-fan-b1.md §6.6, F5), lean for B1: the cover and logo, the name, one line of facts
+ * and the bio, then their links and events as fanLook.hostSections says (HostSections: the Figma's Upcoming / Past /
+ * About tabs, or stacked). No Follow (B2), Going stat, handle, tags or video.
  */
 export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
   const palette = usePalette();
   const reducedMotion = useReducedMotion();
-  const { open, error } = useOpenLink();
   const cover = assetUrl(profile.coverSmallUrl);
   const facts = hostFacts(profile);
-  const links = hostLinks(profile);
   const bio = profile.description.trim();
-  const upcoming = profile.upcomingEvents;
-  const past = profile.recentEvents;
   return (
     <>
       {cover ? (
@@ -156,8 +143,14 @@ export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
           <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={reducedMotion ? 0 : 150} cachePolicy="disk" />
         </View>
       ) : null}
-      <View style={[styles.logo, cover ? styles.logoOverCover : null, { borderColor: palette.background, backgroundColor: palette.background }]}>
-        <HostLogo name={profile.displayName} uri={assetUrl(profile.logoUrl)} size={96} />
+      <View
+        style={[
+          styles.logo,
+          cover ? [styles.logoOverCover, { borderRadius: thumbRadius(LOGO_SIZE) + LOGO_RING }] : null,
+          { borderColor: palette.background, backgroundColor: palette.background },
+        ]}
+      >
+        <HostLogo name={profile.displayName} uri={assetUrl(profile.logoUrl)} size={LOGO_SIZE} />
       </View>
       <AppText variant="display" accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.name}>
         {profile.displayName}
@@ -172,83 +165,24 @@ export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
           <AboutText text={profile.description} />
         </View>
       ) : null}
-      {links.length > 0 ? (
-        <View style={styles.links}>
-          {links.map((link) => (
-            <Pressable
-              key={link.label}
-              accessibilityRole="link"
-              // The whole name, as the web's aria-label: "Instagram: @name".
-              accessibilityLabel={link.detail ? `${link.label}: ${link.detail}` : link.label}
-              accessibilityHint="Opens in a browser"
-              onPress={() => open(link.url)}
-              style={({ pressed }) => [styles.link, { borderBottomColor: palette.surfaceBorder }, pressed && { backgroundColor: palette.hover }]}
-            >
-              <View style={styles.linkText}>
-                <AppText>{link.label}</AppText>
-                {link.detail ? (
-                  <AppText tone="muted" style={styles.linkDetail}>
-                    {link.detail}
-                  </AppText>
-                ) : null}
-              </View>
-              <Icon name="external" size={20} color={palette.foreground} />
-            </Pressable>
-          ))}
-          {error ? (
-            <AppText variant="bodyS" tone="danger" accessibilityRole="alert" style={styles.linkError}>
-              {error}
-            </AppText>
-          ) : null}
-        </View>
-      ) : null}
-      <View style={styles.section}>
-        <View style={styles.sectionHead} accessible accessibilityRole="header" accessibilityLabel={sectionLabel("Upcoming", upcoming.length)}>
-          <AppText variant="heading">Upcoming</AppText>
-          {upcoming.length > 0 ? (
-            <AppText variant="metaM" tone="muted">
-              {String(upcoming.length)}
-            </AppText>
-          ) : null}
-        </View>
-        {upcoming.length > 0 ? (
-          upcoming.map((event, index) => (
-            <EventRow key={event.id} event={event} imageUri={assetUrl(event.imageUrl)} now={now} onPress={() => onEvent(event)} last={index === upcoming.length - 1} />
-          ))
-        ) : (
-          <AppText variant="bodyS" tone="muted">
-            No upcoming events.
-          </AppText>
-        )}
-      </View>
-      {past.length > 0 ? (
-        <View style={styles.section}>
-          <AppText variant="heading" accessibilityRole="header" accessibilityLabel={sectionLabel("Past", past.length)} style={styles.sectionHead}>
-            Past
-          </AppText>
-          {past.map((event, index) => (
-            <EventRow key={event.id} event={event} imageUri={assetUrl(event.imageUrl)} now={now} onPress={() => onEvent(event)} last={index === past.length - 1} />
-          ))}
-        </View>
-      ) : null}
+      <HostSections
+        links={hostLinks(profile)}
+        upcoming={profile.upcomingEvents}
+        past={profile.recentEvents}
+        assetUrl={assetUrl}
+        now={now}
+        onEvent={onEvent}
+      />
     </>
   );
 }
 
 const styles = StyleSheet.create({
   cover: { width: "100%", aspectRatio: 7 / 2, minHeight: 176, borderRadius: radius.card, overflow: "hidden" },
-  // The 4pt ring in the page's own black, so the logo reads apart from the cover it overlaps.
   logo: { alignSelf: "flex-start" },
-  logoOverCover: { marginTop: -(48 + 4), marginLeft: space(2) - 4, borderWidth: 4, borderRadius: radius.control + 4, overflow: "hidden" },
+  // Overlapping the cover's bottom-left by half the logo, 16 in from the left.
+  logoOverCover: { marginTop: -(LOGO_SIZE / 2 + LOGO_RING), marginLeft: space(2) - LOGO_RING, borderWidth: LOGO_RING, overflow: "hidden" },
   name: { marginTop: space(2) },
   facts: { marginTop: space(1) },
   bio: { marginTop: space(2) },
-  links: { marginTop: space(2) },
-  // Side padding, so the pressed fill doesn't touch the words or the icon.
-  link: { minHeight: 48, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingHorizontal: space(1), borderBottomWidth: 1 },
-  linkText: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space(1) },
-  linkDetail: { flexShrink: 1 },
-  linkError: { marginTop: space(1) },
-  section: { marginTop: space(4) },
-  sectionHead: { flexDirection: "row", alignItems: "baseline", columnGap: space(1), marginBottom: space(1) },
 });

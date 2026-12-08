@@ -5,7 +5,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { COPIED_MS, COPY_FAILED_MESSAGE, LocationCard, LocationSheet, OPEN_MAP_FAILED_MESSAGE, venueLocation, type VenueLocation } from "~/fan/LocationSheet";
 import { adaptPublicEvent, appleMapsHref, directionsHref, googlePlaceHref, venueLines, type SheltuhEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
-import { dark } from "~/theme/tokens";
+import { dark, fanLook, light } from "~/theme/tokens";
+import { contrastRatio } from "~/ui/fan-look";
 import { publicEvent } from "./fan-fixtures";
 
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
@@ -181,6 +182,39 @@ describe("the location sheet", () => {
     await fireEvent.press(footer);
     await act(async () => modal?.props.onRequestClose());
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it("is the Figma's white sheet (fanLook.sheet light) over the dark page, everything in it in the light palette", async () => {
+    openURL.mockRejectedValueOnce(new Error("no handler"));
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await openSheet(location);
+    expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: light.card });
+    expect(screen.getByTestId("sheet-grabber", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Interconnect Studio" })).toHaveStyle({ color: light.foreground });
+    expect(screen.getByText("16 Catherine St")).toHaveStyle({ color: light.muted });
+    for (const label of ["Copy address", "Open in Apple Maps", "Get directions", "Close"]) expect(screen.getByText(label)).toHaveStyle({ color: light.foreground });
+    expect(screen.getByRole("button", { name: "Copy address" })).toHaveStyle({ borderBottomColor: light.surfaceBorder });
+    expect(screen.getByRole("button", { name: "Close" })).toHaveStyle({ borderColor: light.foreground });
+    await fireEvent.press(screen.getByRole("button", { name: "Get directions" }));
+    expect(await screen.findByText(OPEN_MAP_FAILED_MESSAGE)).toHaveStyle({ color: light.danger });
+    // Text 4.5:1 on the white sheet.
+    for (const ink of [light.foreground, light.muted, light.danger]) expect(contrastRatio(ink, light.card)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("is the dark card the brand's way (fanLook.sheet dark), with no grabber", async () => {
+    const before = fanLook.sheet;
+    fanLook.sheet = "dark";
+    try {
+      const location = venueLocation(PLACED, "ios");
+      if (!location) throw new Error("expected a location");
+      await openSheet(location);
+      expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: dark.card });
+      expect(screen.queryByTestId("sheet-grabber", { includeHiddenElements: true })).toBeNull();
+      expect(screen.getByText("Copy address")).toHaveStyle({ color: dark.foreground });
+    } finally {
+      fanLook.sheet = before;
+    }
   });
 
   it("opens from the Location card", async () => {
