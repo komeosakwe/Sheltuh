@@ -10,19 +10,20 @@ import { errorJson } from "../http";
  * - GET /.well-known/assetlinks.json (Android's verifier)
  *
  * No database and no caller: the same file for everyone, in demo and live
- * mode. Each is off (404, `private, no-store`, so no CDN, Apple's included,
- * keeps a half-configured answer) until its server-only variable is set and
- * valid, then a JSON file cached for an hour. Only the store app is listed,
- * never the development build (`mobile/app.config.ts` APP_ID / DEV_APP_ID).
+ * mode. Each is off (404, `private, no-store`) until its server-only variable
+ * is set and valid, then a JSON file cached for an hour. Only the store app
+ * is listed, never the development build (`mobile/app.config.ts` APP_ID /
+ * DEV_APP_ID).
  *
  * The variables (`.env.example`, docs/DEPLOYMENT.md):
  * - APPLE_TEAM_ID: the Apple Developer Team ID, 10 upper-case letters and
  *   digits. Anything else is the 404.
  * - ANDROID_APP_CERT_SHA256: one or more SHA-256 signing-certificate
  *   fingerprints, comma-separated, each 32 hex pairs joined by colons
- *   (`AB:CD:…`, either case; served upper case, duplicates dropped). Both the
- *   EAS upload key and Play App Signing's key belong here. An entry that
- *   isn't one is left out; with none left, the 404.
+ *   (`AB:CD:…`, either case; served upper case, duplicates dropped). In
+ *   Production, only Play App Signing's key (docs/architecture.md, "App
+ *   links", on why not the EAS upload key). An entry that isn't one is left
+ *   out; with none left, the 404.
  *
  * A problem is logged once per instance by the variable's name, never a value.
  */
@@ -40,14 +41,22 @@ const TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/;
 const FINGERPRINT_PATTERN = /^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/;
 
 /**
- * The paths the app opens, in order (the first match wins). An event's
- * subpaths (calendar.ics, seats, story-card) stay on the web, so the
- * exclusion comes first. Organisers only by a UUID-shaped id, so
- * /organisers/apply, /join and /submit stay on the web.
+ * The URLs the app opens, in order (Apple: the first match wins, and a match
+ * with `exclude` stops there, leaving the link on the web):
+ * 1. A tracking link (`/events/{slug}?ref={code}`) stays on the web, which
+ *    records the `ref` (lib/tracking-ref.ts). `?*` (one or more characters),
+ *    not `*`: Apple doesn't document how a query item missing from the URL
+ *    meets `*`, and if it counted as an empty value, `*` would exclude every
+ *    event link.
+ * 2. An event's subpaths (calendar.ics, seats, story-card) stay on the web.
+ * 3. The event page, with a non-empty slug (`?*`).
+ * 4. An organiser by a UUID-shaped id only, so /organisers/apply, /join
+ *    (an invite's token) and /submit stay on the web.
  */
 const APPLE_COMPONENTS = [
+  { "/": "/events/*", "?": { ref: "?*" }, exclude: true },
   { "/": "/events/*/*", exclude: true },
-  { "/": "/events/*" },
+  { "/": "/events/?*" },
   { "/": "/organisers/????????-????-????-????-????????????" },
 ] as const;
 

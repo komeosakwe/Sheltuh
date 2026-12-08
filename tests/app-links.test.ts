@@ -82,29 +82,91 @@ describe("apple-app-site-association", () => {
     }
   });
 
-  it("serves the store app's file: exact JSON, the exclusion first", async () => {
+  it("serves the store app's file: exact JSON, the exclusions first", async () => {
     vi.stubEnv("APPLE_TEAM_ID", ` ${TEAM_ID} `); // surrounding whitespace from a paste is trimmed
     const res = await appleAppSiteAssociationRoute();
     expectServedFile(res);
     const text = await res.text();
-    expect(JSON.parse(text)).toEqual({
-      applinks: {
-        details: [
-          {
-            appIDs: ["ABCDE12345.au.com.sheltuh.app"],
-            components: [
-              { "/": "/events/*/*", exclude: true },
-              { "/": "/events/*" },
-              { "/": "/organisers/????????-????-????-????-????????????" },
-            ],
-          },
-        ],
-      },
-    });
-    // Order matters to Apple (first match wins): checked on the raw text, not only the parsed value.
-    expect(text.indexOf('"/events/*/*"')).toBeLessThan(text.indexOf('"/events/*"'));
+    // The exact bytes, so the order (Apple: first match wins) is pinned too, not only the parsed value.
+    expect(text).toBe(
+      JSON.stringify({
+        applinks: {
+          details: [
+            {
+              appIDs: ["ABCDE12345.au.com.sheltuh.app"],
+              components: [
+                { "/": "/events/*", "?": { ref: "?*" }, exclude: true },
+                { "/": "/events/*/*", exclude: true },
+                { "/": "/events/?*" },
+                { "/": "/organisers/????????-????-????-????-????????????" },
+              ],
+            },
+          ],
+        },
+      }),
+    );
     expect(text).not.toContain(".dev");
     expect(text).not.toContain("webcredentials");
+  });
+
+  /**
+   * A model of Apple's documented matching (Components: `*` zero or more
+   * characters, `?` exactly one, first match wins, `exclude` stops there;
+   * a query dictionary names items and their value patterns). How Apple
+   * treats a query item missing from the URL isn't documented, so both
+   * readings are checked: it doesn't match, or it's an empty value.
+   */
+  it("opens only event pages without a ref and UUID organisers, under either reading of a missing query item", async () => {
+    vi.stubEnv("APPLE_TEAM_ID", TEAM_ID);
+    const file = (await (await appleAppSiteAssociationRoute()).json()) as {
+      applinks: { details: [{ components: { "/": string; "?"?: Record<string, string>; exclude?: boolean }[] }] };
+    };
+    const { components } = file.applinks.details[0];
+    const glob = (pattern: string) =>
+      new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "s");
+    const opensApp = (url: string, missingIsEmpty: boolean) => {
+      const { pathname, searchParams } = new URL(url, "https://sheltuh.com.au");
+      for (const c of components) {
+        if (!glob(c["/"]).test(pathname)) continue;
+        const queryMatches = Object.entries(c["?"] ?? {}).every(([name, pattern]) => {
+          const value = searchParams.get(name);
+          return value === null ? missingIsEmpty && glob(pattern).test("") : glob(pattern).test(value);
+        });
+        if (queryMatches) return !c.exclude;
+      }
+      return false;
+    };
+    const ORGANISER = "/organisers/0f8fad5b-d9cb-469f-a165-70867728950e";
+    const app = ["/events/neon-static", "/events/neon-static?utm_source=x", "/events/neon-static?ref=", ORGANISER];
+    const web = [
+      "/events/neon-static?ref=abc123",
+      "/events/neon-static?utm_source=x&ref=abc123",
+      "/events/neon-static/calendar.ics",
+      "/events/neon-static/seats",
+      "/events/neon-static/story-card",
+      "/events/",
+      "/events",
+      "/organisers",
+      "/organisers/apply",
+      "/organisers/join",
+      "/organisers/submit",
+      `${ORGANISER}/x`,
+      "/auth/callback",
+      "/checkout/pay",
+      "/tickets/accept",
+      "/invite",
+      "/waitlist/confirm",
+      "/following/unsubscribe",
+      "/holder-messages/stop",
+      "/dashboard",
+      "/admin",
+      "/api/events",
+      "/",
+    ];
+    for (const missingIsEmpty of [false, true]) {
+      for (const url of app) expect([url, missingIsEmpty, opensApp(url, missingIsEmpty)]).toEqual([url, missingIsEmpty, true]);
+      for (const url of web) expect([url, missingIsEmpty, opensApp(url, missingIsEmpty)]).toEqual([url, missingIsEmpty, false]);
+    }
   });
 
   it("doesn't depend on the Android variable", async () => {

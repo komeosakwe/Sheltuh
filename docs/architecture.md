@@ -7693,37 +7693,86 @@ lock-out warning: `supabase-setup.md`, "Human check on email sign-in".
 The store app (`mobile/`, bundle id and package `au.com.sheltuh.app`) opens
 sheltuh.com.au event and organiser links itself, through two files the web
 serves (`lib/server/handlers/app-links.ts`; owner setup
-`docs/DEPLOYMENT.md`, Vercel step 1):
+`docs/DEPLOYMENT.md`, Vercel step 1). Only the store id, never the
+development build's (`…app.dev`).
 
 - `GET /.well-known/apple-app-site-association` (iOS universal links; no
-  extension, `application/json`, no redirect, as Apple's CDN requires) lists
+  extension, `application/json`, no redirect, as Apple requires) lists
   `{APPLE_TEAM_ID}.au.com.sheltuh.app` with these components, in order
-  (first match wins): `/events/*/*` excluded, so an event's subpaths
-  (`calendar.ics`, `seats`, `story-card`) stay on the web; `/events/*`;
-  `/organisers/` followed by a UUID-shaped id only, so `/organisers/apply`,
-  `/join` and `/submit` stay on the web. No `webcredentials` yet.
+  (Apple: the first match wins; an `exclude` match leaves the link on the
+  web):
+  1. `/events/*` with the query item `ref` of one or more characters
+     (`"?": {"ref": "?*"}`), excluded: a tracking link
+     (`/events/{slug}?ref={code}`) stays on the web, which records the
+     `ref`. `?*`, not `*`: Apple doesn't document how a query item missing
+     from the URL meets `*`, and if it counted as an empty value, `*` would
+     exclude every event link.
+  2. `/events/*/*`, excluded: an event's subpaths (`calendar.ics`, `seats`,
+     `story-card`) stay on the web.
+  3. `/events/?*`: the event page, with a non-empty slug.
+  4. `/organisers/` followed by a UUID-shaped id only, so
+     `/organisers/apply`, `/organisers/join` (an invite's token) and
+     `/organisers/submit` stay on the web.
+
+  No `webcredentials` yet. Everything else (sign-in, checkout, tickets,
+  invites, waitlist, unsubscribe and stop links, account, dashboard, admin,
+  the API) is matched by nothing, so it stays on the web.
 - `GET /.well-known/assetlinks.json` (Android App Links) lists the package
   `au.com.sheltuh.app` with every valid fingerprint in
   `ANDROID_APP_CERT_SHA256` (comma-separated, each 32 hex pairs joined by
-  colons, served upper case without duplicates: the EAS upload key and Play
-  App Signing's). Android can't exclude subpaths, so there an event's
-  subpath opens the app too, which is to show the event page instead (the
-  app's own link handling, B1.4's app half).
+  colons, served upper case without duplicates). **In Production, list only
+  the Play App Signing key**, the certificate store installs are signed
+  with. Not the EAS upload key: preview builds share the store package, so
+  listing the upload key would let any APK signed with it (a leaked key
+  included) verify as Sheltüh for these links. The trade-off: links on a
+  preview build aren't verified and open in the browser. Verified links on
+  preview builds would need their own package id (and its own entry); until
+  then, keep the upload key protected (EAS-managed credentials) all the
+  same, since it signs every upload to Play.
 
-Only the store id, never the development build's (`…app.dev`). No database
-and no caller: the same file for everyone, in demo and live mode, as the
-bare GET export (like `eventCalendarRoute`). **Off by configuration**: until
-its variable is set and valid each answers 404 `private, no-store`, so no CDN
-(Apple's included) keeps a half-configured answer; then a 200 with `public,
-max-age=3600`. A malformed `APPLE_TEAM_ID`, or a fingerprint entry in any
-other shape (left out; with none left, the 404), is logged once per
-instance by the variable's name, never a value. Neither value is a secret,
-but both are server-only (never `NEXT_PUBLIC_`). Next's trailing-slash
-handling leaves `.well-known/` alone, and `proxy.ts` matches neither path.
-The paths are fixed in code: adding app paths later needs a web deploy and
-an app update (Apple's CDN refreshes the file when the app is installed or
-updated). Tests: `tests/app-links.test.ts`; `tests/server/private-gets.test.ts`
-lists both as public.
+**Android's scope is the app's intent filters, not this file** (they can't
+exclude a subpath or match a query), so the app half (B1.4, `mobile/`) must
+keep it to:
+
+- events: `android:pathPrefix="/events/"`;
+- organisers: `android:pathPattern="/organisers/........-....-....-....-............"`.
+  **Never** `pathPrefix="/organisers/"`: it would capture
+  `/organisers/join#token=…` (an invite), `/organisers/apply` and
+  `/organisers/submit`.
+
+Every incoming link goes through an allowlist (expo-router `+native-intent`,
+`redirectSystemPath`), so only `/events/{slug}` and `/organisers/{uuid}`
+reach a screen. Anything else, an event's subpath (`calendar.ics`, `seats`,
+`story-card`) included, is opened in the browser through expo-web-browser,
+never `Linking.openURL` (on Android that hands a verified link straight back
+to the app, a loop). A tracking link (`?ref=`) also opens the app on
+Android; how the app passes its `ref` on is the app half's to decide and
+review. The app half pins its generated intent filters in a test, with
+negative cases that no filter matches: `/auth/callback`, `/checkout/*`,
+`/tickets/accept`, `/invite`, `/organisers/join`, `/organisers/apply`,
+`/organisers/submit`, `/waitlist/*`, `/following/unsubscribe`,
+`/holder-messages/stop`, `/account`, `/admin`, `/dashboard`, `/door/*` (the
+app's own door screens: no web link may reach them), `/api/*`. **`ANDROID_APP_CERT_SHA256` stays unset in Production until
+that app half has been reviewed**: until then assetlinks.json is a 404 and
+no Android link is verified.
+
+No database and no caller: the same file for everyone, in demo and live
+mode, as the bare GET export (like `eventCalendarRoute`). **Off by
+configuration**: until its variable is set and valid each answers 404
+`private, no-store`; then a 200 with `public, max-age=3600`. A malformed
+`APPLE_TEAM_ID`, or a fingerprint entry in any other shape (left out; with
+none left, the 404), is logged once per instance by the variable's name,
+never a value. Neither value is a secret, but both are server-only (never
+`NEXT_PUBLIC_`). No redirect reaches either path: the URLs have no trailing
+slash, so Next's default trailing-slash redirect (which strips one) doesn't
+apply (its `.well-known/` exemption is for `trailingSlash: true`, which this
+app doesn't set), the analytics slash redirect in `next.config.ts` matches
+only paths ending in `/`, and `proxy.ts` matches neither path. The paths are
+fixed in code: adding app paths later needs a web deploy and an app update
+(devices fetch the file, through Apple's CDN, when the app is installed or
+updated). Tests: `tests/app-links.test.ts` (the exact file, and a model of
+Apple's documented matching over allowed and refused URLs);
+`tests/server/private-gets.test.ts` lists both as public.
 
 ## Wallet passes
 
