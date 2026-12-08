@@ -176,7 +176,8 @@ test.describe("Orders at 1280×900", () => {
 
     // Search: one request, 300 ms after the last keystroke.
     const search = page.getByLabel("Search orders");
-    const count = page.getByRole("main").getByRole("status");
+    // The Orders panel's count: the organiser sidebar (an aside in main) has its own "Logging out…" status.
+    const count = page.getByRole("main").getByRole("status").and(page.locator(":not(aside *)"));
     await search.pressSequentially("buyer", { delay: 30 });
     await expect(count).toHaveText("1 order matches “buyer”.");
     expect(seen.searches.map((b) => b.q)).toEqual(["buyer"]);
