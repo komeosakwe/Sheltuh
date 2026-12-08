@@ -7,7 +7,7 @@ import { brand } from "~/theme/tokens";
  */
 export function Dots() {
   return (
-    <View style={styles.row} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View testID="dots" style={styles.row} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <View style={styles.dot} />
       <View style={styles.dot} />
     </View>

@@ -1,8 +1,8 @@
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { usePalette } from "~/theme/palette";
-import { space, strokeControl } from "~/theme/tokens";
+import { radius, space, strokeControl } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
-import { CHIP_RADIUS, selectedLook } from "~/ui/Chip";
+import { selectedLook } from "~/ui/Chip";
 import { Dots } from "~/ui/Dots";
 import type { StripDay } from "./filters";
 
@@ -58,7 +58,8 @@ const styles = StyleSheet.create({
   cell: {
     minWidth: 48,
     minHeight: 64,
-    borderRadius: CHIP_RADIUS,
+    // Radius 8 whatever the chips' shape: the Figma's day cells (A6) are rounded squares beside pill chips.
+    borderRadius: radius.control,
     borderWidth: strokeControl,
     padding: space(1),
     alignItems: "center",

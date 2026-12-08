@@ -1,9 +1,10 @@
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { usePalette } from "~/theme/palette";
-import { radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
+import { radius, space, TARGET_MIN } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
+import { fieldStroke } from "~/ui/fan-look";
 import { Icon } from "~/ui/Icon";
 import { TextLink } from "~/ui/TextLink";
 import type { FeedNext } from "./useEventFeed";
@@ -92,7 +93,7 @@ export function FeedFooter({
   return <View style={styles.footer}>{body}</View>;
 }
 
-/** Looks like the search field and opens Search (B1.3 focuses its field). */
+/** Looks like the search field (its resting stroke: fanLook.fieldStroke) and opens Search (B1.3 focuses its field). */
 export function SearchEntry({ onPress }: { onPress: () => void }) {
   const palette = usePalette();
   return (
@@ -103,7 +104,7 @@ export function SearchEntry({ onPress }: { onPress: () => void }) {
       onPress={onPress}
       style={({ pressed }) => [
         styles.search,
-        { backgroundColor: pressed ? palette.hover : palette.card, borderColor: palette.foreground },
+        { backgroundColor: pressed ? palette.hover : palette.card, ...fieldStroke(palette, false) },
       ]}
     >
       <Icon name="search" size={20} color={palette.muted} />
@@ -127,7 +128,6 @@ const styles = StyleSheet.create({
   search: {
     minHeight: TARGET_MIN,
     borderRadius: radius.control,
-    borderWidth: strokeControl,
     flexDirection: "row",
     alignItems: "center",
     paddingLeft: space(1.5),

@@ -94,7 +94,11 @@ export const door: Palette = {
 
 /** Constants that never change with the theme (`:root`). */
 export const brand = {
-  /** Signal Orange: the one primary action and the dots. Never small orange text, borders or focus rings. */
+  /**
+   * Signal Orange: the one primary action and the dots. The brand rule is no small orange text, borders or focus
+   * rings; the fan side's Figma looks (fanLook) relax it, with small orange text only where it reads at 4.5:1 (on
+   * black and the dark card, never on white).
+   */
   signal: "#ff4800",
   /** The only text colour on orange (6.18:1). */
   signalForeground: "#000000",
@@ -215,33 +219,60 @@ export const type = {
 } as const;
 
 /**
- * The fan side's looks where docs/design/app-fan-b1.md §9 overrides the Figma (App v5) for the brand rules, which
- * the owner hasn't confirmed yet. Each override is one switch here: set it to the Figma's value and every screen
- * follows. The spec's values are the defaults.
+ * The fan side's looks where docs/design/app-fan-b1.md §9 and designer Latte's Figma (App v5) differ. The owner
+ * chose the Figma: each default below is the Figma's value, and the other value is the brand rule's alternative.
+ * Each difference is one switch here, so the owner can flip any one back and every screen follows. Not switches
+ * (the brand or the law decides them): all-inclusive prices with no fee figure or stepper, the Instrument Sans
+ * tabular "mono", no Bootzy, no facet counts, and the features B1 leaves out.
  */
 export interface FanLook {
   /**
-   * A selected chip, day cell or filter button (§9 #1). `mark`: white fill, black label, the two orange dots.
-   * `signal`: the Figma's orange fill with a black label, no dots.
+   * A selected chip, day cell or filter button (§9 #1). `signal` (Figma): orange fill, black label, no dots.
+   * `mark` (brand rule): white fill, black label, the two orange dots.
    */
   selectedChip: "mark" | "signal";
-  /** Chips' corners (§9 #8). `control`: radius 8. `pill`: the Figma's fully rounded chips. */
+  /** Chips' corners (§9 #8). `pill` (Figma): fully rounded. `control` (brand rule): radius 8. */
   chipShape: "control" | "pill";
   /**
-   * The tab bar (§9 #6, #7). `bar`: full width, flush to the bottom, the selected tab white with the two dots.
-   * `floating`: the Figma's floating pill bar, the selected tab an orange icon on a pill highlight.
+   * The tab bar (§9 #6, #7). `floating` (Figma): a floating pill bar, the selected tab an orange icon on a pill
+   * highlight. `bar` (brand rule): full width, flush to the bottom, the selected tab white with the two dots.
    */
   tabBar: "bar" | "floating";
-  /** Prices and dates on cards and rows (§9 #2, #3). `foreground`: white. `signal`: the Figma's orange text. */
+  /** Prices and dates on cards and rows (§9 #2, #3). `signal` (Figma): orange text. `foreground` (brand rule): white. */
   factTone: "foreground" | "signal";
-  /** Bottom sheets (§9 #12). `dark`: the `card` fill, no grabber. `light`: the Figma's white sheet with a grabber. */
+  /** Bottom sheets (§9 #12). `light` (Figma): white, with a grabber. `dark` (brand rule): the `card` fill, no grabber. */
   sheet: "dark" | "light";
+  /**
+   * Secondary text actions ("Reset", "Clear") (§9 #4). `signal` (Figma): orange words, no underline, wherever orange
+   * reads at 4.5:1 on what's behind them (black and the dark card; never white, where it's 3.4:1); `foreground` and
+   * underlined there. `underline` (brand rule): always `foreground`, underlined.
+   */
+  textLink: "underline" | "signal";
+  /** A focused text field's 2pt stroke (§9 #5). `signal` (Figma): orange. `foreground` (brand rule): white. */
+  focusStroke: "foreground" | "signal";
+  /** Host logos and small event thumbnails in suggestions (§9 #11). `round` (Figma): circles. `control` (brand rule): radius 8. */
+  thumbShape: "control" | "round";
+  /**
+   * A filter sheet's footer (§9 #13). `pair` (Figma): "Clear" (outline) and the orange main button side by side.
+   * `single` (brand rule): one centred button, with Reset as a text action in the header.
+   */
+  sheetFooter: "single" | "pair";
+  /**
+   * The search field's resting stroke (§9 #19). `foreground` (brand rule, kept): the 1.5pt white stroke. `hairline`
+   * (Figma): a 1pt `surfaceBorder` line, which is 1.7:1 on black and fails WCAG 1.4.11 (3:1), so not the default.
+   */
+  fieldStroke: "foreground" | "hairline";
 }
 
 export const fanLook: FanLook = {
-  selectedChip: "mark",
-  chipShape: "control",
-  tabBar: "bar",
-  factTone: "foreground",
-  sheet: "dark",
+  selectedChip: "signal",
+  chipShape: "pill",
+  tabBar: "floating",
+  factTone: "signal",
+  sheet: "light",
+  textLink: "signal",
+  focusStroke: "signal",
+  thumbShape: "round",
+  sheetFooter: "pair",
+  fieldStroke: "foreground",
 };
