@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { cardState, cardWhereLabel, type SheltuhEvent } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -22,12 +23,13 @@ interface Props {
  */
 export function EventCard({ event, imageUri, now, onPress }: Props) {
   const palette = usePalette();
+  const fanLook = useFanLook();
   const large = useLargeText();
   const price = cardPrice(event, now);
   const where = cardWhereLabel(event);
   const state = cardState(event, now);
   const priceText = price ? (
-    <AppText variant="label" style={[styles.price, { color: factColor(palette) }, large && styles.priceAlone]}>
+    <AppText variant="label" style={[styles.price, { color: factColor(fanLook, palette) }, large && styles.priceAlone]}>
       {price}
     </AppText>
   ) : null;

@@ -26,6 +26,7 @@ import {
   zoneLabel,
   type SheltuhEvent,
 } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -146,6 +147,7 @@ function Status({
 /** The page's lite content: photo, tags, title, the facts and the price. */
 function EventDetails({ event, imageUri, now }: { event: SheltuhEvent; imageUri: string | undefined; now: Date }) {
   const palette = usePalette();
+  const fanLook = useFanLook();
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
   const venue = venueLines(event);
@@ -161,7 +163,7 @@ function EventDetails({ event, imageUri, now }: { event: SheltuhEvent; imageUri:
         {event.title}
       </AppText>
       <View style={styles.facts}>
-        <AppText variant="metaM" style={{ color: factColor(palette) }}>
+        <AppText variant="metaM" style={{ color: factColor(fanLook, palette) }}>
           {formatEventPageWhen(event.startsAt, event.endsAt, zone)}
         </AppText>
         <AppText variant="metaM" tone="muted">
