@@ -87,11 +87,18 @@ export function createRecentSearches(store: TextStore): RecentSearches {
     },
     /** Rejects only if the saved list couldn't be removed or emptied: the screen says so, as it would come back. */
     async clear() {
+      const previous = memory;
       memory = [];
       try {
         await store.remove();
       } catch {
-        await store.write(JSON.stringify([]));
+        try {
+          await store.write(JSON.stringify([]));
+        } catch (error) {
+          // Still saved: this run keeps the list too, so it matches what the next run reads.
+          memory = previous;
+          throw error;
+        }
       }
     },
   };

@@ -7,7 +7,10 @@ export interface RecentSearchesState {
   recent: string[];
   add: (query: string) => void;
   clear: () => void;
-  /** Clear failed: the list would come back next time, so the screen says so. */
+  /**
+   * The last clear failed: the list is still saved (and still shown, with Clear), so the screen says so. Reset by a
+   * later clear that works, or a search saved since.
+   */
   clearFailed: boolean;
 }
 
@@ -28,16 +31,24 @@ export function useRecentSearches(store: RecentSearches = deviceRecentSearches()
 
   const add = useCallback(
     (query: string) => {
-      void store.add(query).then(setRecent);
+      void store.add(query).then((list) => {
+        setRecent(list);
+        setClearFailed(false);
+      });
     },
     [store],
   );
 
   const clear = useCallback(() => {
+    const previous = recent;
     setRecent([]);
     setClearFailed(false);
-    store.clear().catch(() => setClearFailed(true));
-  }, [store]);
+    store.clear().catch(() => {
+      // Still saved: shown again, so Clear is there to try again.
+      setRecent(previous);
+      setClearFailed(true);
+    });
+  }, [store, recent]);
 
   return { recent, add, clear, clearFailed };
 }

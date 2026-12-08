@@ -1,14 +1,14 @@
-import { useRouter, useScrollToTop } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useFocusEffect, useRouter, useScrollToTop } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Keyboard, Pressable, ScrollView, StyleSheet, View, type PressableInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
 import { activeFilterChips } from "~/fan/FilterChips";
 import { FilterButton } from "~/fan/FilterButton";
-import { hasFilters, NO_FILTERS, type EventFilters } from "~/fan/filters";
+import { filtersKey, hasFilters, NO_FILTERS, type EventFilters } from "~/fan/filters";
 import { FilterSheet } from "~/fan/FilterSheet";
-import { onSearchFocusRequest } from "~/fan/search-focus";
+import { takeSearchFocusRequest } from "~/fan/search-focus";
 import { suggestionGroups, type HostSuggestion } from "~/fan/search-groups";
 import { SearchField } from "~/fan/SearchField";
 import { SearchResults } from "~/fan/SearchResults";
@@ -24,8 +24,8 @@ import { useReducedMotion } from "~/ui/useReducedMotion";
 /**
  * Search (docs/design/app-fan-b1.md §6.5, frames G1 to G3): the field and the Filters button on top; below, with the
  * field empty, Recent, Scenes and Coming up; while typing, suggestions; after Search on the keyboard, a scene, a
- * recent search or applied filters, the results. What's shown always matches the field: editing the words leaves
- * the results for suggestions until they're searched for.
+ * recent search or applied filters, the results. The results stay while the field holds the words searched for,
+ * focused or not; once the words are edited, suggestions take their place until the new words are searched for.
  */
 export default function SearchScreen() {
   const router = useRouter();
@@ -43,26 +43,25 @@ export default function SearchScreen() {
   const [filters, setFilters] = useState<EventFilters>(NO_FILTERS);
   /** The words the results are for ("" for filters alone), or null for no results. */
   const [searched, setSearched] = useState<string | null>(null);
+  /** The words have been edited since they were searched for: suggestions, not the results. */
+  const [edited, setEdited] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const recent = useRecentSearches();
   const comingUp = useComingUp(api);
 
   const term = searchTerm(text);
-  const mode = !focused && searched !== null && term === searched ? "results" : term.length >= MIN_QUERY_LENGTH ? "typing" : "start";
-  // Only typing asks for suggestions: results and the empty field never do.
+  const mode = !edited && searched !== null && term === searched ? "results" : term.length >= MIN_QUERY_LENGTH ? "typing" : "start";
+  // Only typing asks for suggestions: results (focused or not) and the empty field never do.
   const suggestions = useSearchSuggestions(api, mode === "typing" ? text : "");
 
-  // Scene's search entry: open with the field focused.
-  useEffect(() => {
-    let frame: number | null = null;
-    const stop = onSearchFocusRequest(() => {
-      frame = requestAnimationFrame(() => input.current?.focus());
-    });
-    return () => {
-      stop();
-      if (frame !== null) cancelAnimationFrame(frame);
-    };
-  }, []);
+  // Scene's search entry: once Search is in view, the field focused (a frame on, so the tab has shown).
+  useFocusEffect(
+    useCallback(() => {
+      if (!takeSearchFocusRequest()) return;
+      const frame = requestAnimationFrame(() => input.current?.focus());
+      return () => cancelAnimationFrame(frame);
+    }, []),
+  );
 
   // The tab's re-tap: to the top of whichever list shows, animated unless Reduce Motion is on.
   const results = useRef<FlatList<SheltuhEvent>>(null);
@@ -88,6 +87,7 @@ export default function SearchScreen() {
   /** Results for `words` and `withFilters`, or none if there's nothing to search by. */
   const showResults = (words: string, withFilters: EventFilters) => {
     setSearched(words || hasFilters(withFilters) ? words : null);
+    setEdited(false);
     leaveField();
   };
 
@@ -106,22 +106,33 @@ export default function SearchScreen() {
 
   const onChangeText = (next: string) => {
     setText(next);
-    // Cleared (the field's button): no results for the old words, and the field ready for new ones.
+    // Cleared (the field's button): no results for the old words (the filters' own, if any), and the field ready
+    // for new ones.
     if (next === "") {
       setSearched(hasFilters(filters) ? "" : null);
+      setEdited(false);
       input.current?.focus();
+    } else if (searchTerm(next) !== searched) {
+      setEdited(true);
     }
   };
 
   const onCancel = () => {
     setText("");
     setSearched(hasFilters(filters) ? "" : null);
+    setEdited(false);
     leaveField();
   };
 
-  const onScene = (category: EventCategory) => {
-    const next = { ...filters, category };
+  /** New filters only if they differ: the same ones again would read the results again. */
+  const changeFilters = (next: EventFilters): EventFilters => {
+    if (filtersKey(next) === filtersKey(filters)) return filters;
     setFilters(next);
+    return next;
+  };
+
+  const onScene = (category: EventCategory) => {
+    const next = changeFilters({ ...filters, category });
     setText("");
     showResults("", next);
   };
@@ -135,14 +146,17 @@ export default function SearchScreen() {
   };
 
   const onFiltersChange = (next: EventFilters) => {
-    setFilters(next);
-    setSearched(term || hasFilters(next) ? term : null);
+    const applied = changeFilters(next);
+    if (term) recent.add(term);
+    setSearched(term || hasFilters(applied) ? term : null);
+    setEdited(false);
   };
 
   const applySheet = (next: EventFilters) => {
     setSheetOpen(false);
-    setFilters(next);
-    showResults(term, next);
+    const applied = changeFilters(next);
+    if (term) recent.add(term);
+    showResults(term, applied);
   };
 
   const side = { paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right };

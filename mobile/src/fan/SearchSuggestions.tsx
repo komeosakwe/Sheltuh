@@ -7,6 +7,7 @@ import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
+import { useAnnouncement } from "~/ui/announce";
 import { Icon } from "~/ui/Icon";
 import { EventImage } from "./EventImage";
 import { EventRow } from "./EventRow";
@@ -152,6 +153,11 @@ export function TypingSuggestions({ term, answered, groups, busy, error, api, no
   const palette = usePalette();
   const nothing =
     answered && !busy && !error && groups.recent.length + groups.scenes.length + groups.hosts.length + groups.events.length === 0;
+  const nothingMessage = nothing ? `Nothing matches “${term}”. Try another word.` : null;
+  const errorMessage = error ? `Couldn’t search. ${error}` : null;
+  // iOS has no live regions: VoiceOver hears these only as announcements.
+  useAnnouncement(nothingMessage);
+  useAnnouncement(errorMessage);
   return (
     <View testID="search-suggestions" accessibilityState={{ busy }} style={styles.groups}>
       {groups.recent.length > 0 ? (
@@ -209,16 +215,16 @@ export function TypingSuggestions({ term, answered, groups, busy, error, api, no
           })}
         </Group>
       ) : null}
-      {nothing ? (
+      {nothingMessage ? (
         <AppText variant="bodyS" tone="muted" accessibilityLiveRegion="polite">
-          {`Nothing matches “${term}”. Try another word.`}
+          {nothingMessage}
         </AppText>
       ) : null}
-      {error ? (
+      {errorMessage ? (
         <View accessibilityLiveRegion="polite" style={styles.notice}>
           <Icon name="alert" size={20} color={palette.muted} />
           <AppText variant="bodyS" tone="muted" style={styles.flex}>
-            {`Couldn’t search. ${error}`}
+            {errorMessage}
           </AppText>
         </View>
       ) : null}
@@ -240,6 +246,8 @@ interface StartProps {
   onRetryComingUp: () => void;
 }
 
+const CLEAR_FAILED = "Couldn’t clear recent searches from this phone. Try again.";
+
 /** The empty field: Recent (if any, clearable), the Scenes as chips, and Coming up. */
 export function StartSuggestions({
   recent,
@@ -255,6 +263,10 @@ export function StartSuggestions({
   onRetryComingUp,
 }: StartProps) {
   const palette = usePalette();
+  const comingUpError = comingUp.status === "error" ? `Couldn’t load what’s coming up. ${comingUp.message}` : null;
+  // iOS has no live regions: VoiceOver hears these only as announcements.
+  useAnnouncement(clearFailed ? CLEAR_FAILED : null);
+  useAnnouncement(comingUpError);
   return (
     <View style={styles.groups}>
       {recent.length > 0 ? (
@@ -264,7 +276,7 @@ export function StartSuggestions({
       ) : null}
       {clearFailed ? (
         <AppText variant="bodyS" tone="muted" accessibilityRole="alert" accessibilityLiveRegion="assertive">
-          Couldn’t clear recent searches from this phone. Try again.
+          {CLEAR_FAILED}
         </AppText>
       ) : null}
       <View style={styles.group}>
@@ -279,7 +291,9 @@ export function StartSuggestions({
           </View>
         ) : comingUp.status === "error" ? (
           <View style={styles.comingUpError} accessibilityLiveRegion="polite">
-            <AppText variant="bodyS" tone="muted">{`Couldn’t load what’s coming up. ${comingUp.message}`}</AppText>
+            <AppText variant="bodyS" tone="muted">
+              {comingUpError}
+            </AppText>
             <Button hug variant="outline" label="Try again" accessibilityLabel="Try loading what’s coming up again" onPress={onRetryComingUp} />
           </View>
         ) : comingUp.events.length === 0 ? (

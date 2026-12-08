@@ -1,5 +1,7 @@
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { addRecent, createRecentSearches, MAX_RECENT, matchingRecent, parseRecent, type TextStore } from "~/fan/recent-searches";
 import { deviceRecentSearches } from "~/fan/recent-searches-file";
+import { useRecentSearches } from "~/fan/useRecentSearches";
 
 // The app's cache folder, as a map of file name to text.
 const mockFiles = new Map<string, string>();
@@ -115,5 +117,48 @@ describe("recent searches", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+
+  it("keeps the list (and Clear) when clearing fails, and says so until a later clear or search works", async () => {
+    const store = memoryStore(JSON.stringify(["jazz", "zine"]));
+    const realRemove = store.remove;
+    const realWrite = store.write;
+    const lock = () => {
+      store.remove = async () => {
+        throw new Error("locked");
+      };
+      store.write = async () => {
+        throw new Error("locked");
+      };
+    };
+    const unlock = () => {
+      store.remove = realRemove;
+      store.write = realWrite;
+    };
+    const recent = createRecentSearches(store);
+    const { result } = await renderHook(() => useRecentSearches(recent));
+    await waitFor(() => expect(result.current.recent).toEqual(["jazz", "zine"]));
+
+    lock();
+    await act(async () => result.current.clear());
+    await waitFor(() => expect(result.current.clearFailed).toBe(true));
+    expect(result.current.recent).toEqual(["jazz", "zine"]);
+    expect(await recent.list()).toEqual(["jazz", "zine"]);
+
+    // A search saved afterwards: the list is written again, so the message goes.
+    unlock();
+    await act(async () => result.current.add("art"));
+    await waitFor(() => expect(result.current.clearFailed).toBe(false));
+    expect(result.current.recent).toEqual(["art", "jazz", "zine"]);
+
+    // Failed again, then a clear that works.
+    lock();
+    await act(async () => result.current.clear());
+    await waitFor(() => expect(result.current.clearFailed).toBe(true));
+    unlock();
+    await act(async () => result.current.clear());
+    await waitFor(() => expect(result.current.clearFailed).toBe(false));
+    expect(result.current.recent).toEqual([]);
+    expect(store.text).toBeNull();
   });
 });

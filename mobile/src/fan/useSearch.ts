@@ -4,6 +4,7 @@ import { listUpcomingEvents } from "~/api/events";
 import type { SheltuhEvent } from "~/shared";
 import { eventCache } from "./event-cache";
 import { isAbort, loadErrorMessage, NO_API_MESSAGE } from "./load-errors";
+import { PAGE_SIZE } from "./paged-events";
 
 /**
  * Search as you type (plan §2.3, API gap 12: `/api/events` has no rate limit and a search isn't cached, so the app
@@ -29,7 +30,10 @@ export interface Suggestions {
   events: SheltuhEvent[];
   /** A request is out: the previous suggestions stay on screen meanwhile. */
   busy: boolean;
-  /** The last request failed (an offline phone, the server): said under the groups. */
+  /**
+   * The last request failed (an offline phone, the server): said under the groups. The events (and the hosts from
+   * them) are dropped then, as they answered earlier words.
+   */
   error: string | null;
 }
 
@@ -57,7 +61,7 @@ export function useSearchSuggestions(api: ApiClient | null, text: string): Sugge
         },
         (error: unknown) => {
           if (controller.signal.aborted || isAbort(error)) return;
-          setState((previous) => ({ ...previous, busy: false, error: loadErrorMessage(error) }));
+          setState((previous) => ({ ...previous, events: [], busy: false, error: loadErrorMessage(error) }));
         },
       );
     }, DEBOUNCE_MS);
@@ -77,8 +81,9 @@ export const COMING_UP_COUNT = 3;
 export type ComingUp = { status: "loading" } | { status: "ready"; events: SheltuhEvent[] } | { status: "error"; message: string };
 
 /**
- * The empty field's "Coming up": the next COMING_UP_COUNT upcoming events, read once when Search opens (the feed's
- * own unfiltered request, which the server lets the CDN keep for a minute). `retry` reads it again.
+ * The empty field's "Coming up": the next COMING_UP_COUNT upcoming events, read once when Search opens. It asks
+ * exactly what the Scene feed's first unfiltered page does (`GET /events?upcoming=1&limit=PAGE_SIZE`, which the
+ * server lets the CDN keep for a minute) and shows the first COMING_UP_COUNT. `retry` reads it again.
  */
 export function useComingUp(api: ApiClient | null): { state: ComingUp; retry: () => void } {
   const [state, setState] = useState<ComingUp>({ status: "loading" });
@@ -87,7 +92,7 @@ export function useComingUp(api: ApiClient | null): { state: ComingUp; retry: ()
     if (!api) return;
     const controller = new AbortController();
     const startedAt = Date.now();
-    listUpcomingEvents(api, { limit: COMING_UP_COUNT }, controller.signal).then(
+    listUpcomingEvents(api, { limit: PAGE_SIZE }, controller.signal).then(
       (page) => {
         if (controller.signal.aborted) return;
         eventCache.seedFromList(page.events, startedAt);
