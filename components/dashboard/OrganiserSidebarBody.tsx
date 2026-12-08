@@ -1,0 +1,112 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import SignOutFailed from "@/components/auth/SignOutFailed";
+import { ariaCurrent, type DashNavItem } from "@/components/dashboard/ui/DashSidebar";
+import type { OrganiserRecord } from "@/lib/api/types";
+import OrganiserAvatar from "./OrganiserAvatar";
+
+/**
+ * The line under the organiser's name. The FINAL frame draws "Organiser · Naarm": organisers have no city on file,
+ * so the city is left out until they do.
+ */
+export const ORGANISER_META = "Organiser";
+
+export type SidebarOrganiser = Pick<OrganiserRecord, "displayName" | "logoUrl">;
+
+/** Hover and keyboard focus on the black sidebar: a faint white fill (focus also has the global ring). */
+const QUIET_HOVER = "hover:bg-paper/10 focus-visible:bg-paper/10";
+const ROW = "flex min-h-12 w-full items-center rounded-control px-4 py-3 text-base leading-6 font-medium motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out";
+
+/** The « / » button on the black sidebar: 48 × 48, radius 8, a white 1.5px outline, the chevrons centred. */
+export const SIDEBAR_TOGGLE_CLASS = `border-control flex size-12 shrink-0 items-center justify-center rounded-control border-foreground text-foreground ${QUIET_HOVER} motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out`;
+
+/**
+ * The top of the organiser's sidebar (Latte's FINAL "Org / Sidebar" 807:16303): their 48px orange initials tile (or
+ * logo), their name (Medium 16, up to two lines, then …) over "Organiser" in mono, and `button` at the right (« to
+ * collapse it, or to close the drawer). With no name yet (their record still loading) the tile is bare orange.
+ * `organiser` null: only the button (the collapsed sidebar); the button stays the same element either way, so
+ * keyboard focus stays on it when it's pressed.
+ */
+export function OrganiserSidebarHeader({ organiser, button }: { organiser: SidebarOrganiser | null; button: ReactNode }) {
+  return (
+    <div className="flex w-full items-start gap-3">
+      {organiser && <OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="tile" />}
+      {organiser && (
+        <div className="flex min-w-0 flex-1 flex-col">
+          {organiser.displayName && (
+            <>
+              <p className="line-clamp-2 text-base leading-6 font-medium break-words text-foreground">{organiser.displayName}</p>
+              <p className="font-mono text-xs leading-4 break-words text-muted">{ORGANISER_META}</p>
+            </>
+          )}
+        </div>
+      )}
+      {button}
+    </div>
+  );
+}
+
+/**
+ * The sidebar's places and Log out: each place a 48px row (Medium 16, radius 8, no bullet), the current one a
+ * full-width orange block with black words and aria-current; "Log out" in orange at the foot. If Log out fails
+ * (still signed in), why is said under it, with "Sign out of this device only".
+ */
+export function OrganiserSidebarPlaces({
+  navLabel,
+  items,
+  onNavigate,
+  onLogOut,
+  logOutPending,
+  logOutFailure,
+}: {
+  navLabel: string;
+  items: DashNavItem[];
+  /** Called when a place is chosen (the drawer closes). */
+  onNavigate?: () => void;
+  onLogOut: () => void;
+  logOutPending: boolean;
+  logOutFailure: { error: string; thisDeviceOnly: () => void } | null;
+}) {
+  return (
+    <div className="flex w-full flex-1 flex-col gap-2">
+      <nav aria-label={navLabel} className="w-full">
+        <ul className="flex flex-col gap-2">
+          {items.map((item) => {
+            const current = ariaCurrent(item.current);
+            return (
+              <li key={item.key}>
+                <Link
+                  href={item.href}
+                  aria-current={current}
+                  onClick={onNavigate}
+                  data-organiser-nav={item.key}
+                  className={`${ROW} ${current ? "bg-signal text-signal-foreground" : `text-foreground ${QUIET_HOVER}`}`}
+                >
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <div aria-hidden="true" className="flex-1" />
+      <button
+        type="button"
+        onClick={onLogOut}
+        aria-disabled={logOutPending || undefined}
+        data-organiser-log-out=""
+        className={`${ROW} text-left text-signal ${QUIET_HOVER} aria-disabled:opacity-60`}
+      >
+        {logOutPending ? "Logging out…" : "Log out"}
+      </button>
+      {logOutFailure && (
+        <SignOutFailed
+          error={logOutFailure.error}
+          onThisDeviceOnly={logOutFailure.thisDeviceOnly}
+          className="w-full px-4"
+          actionClassName={`label-button flex min-h-12 w-full items-center rounded-control text-left text-foreground underline underline-offset-2 ${QUIET_HOVER}`}
+        />
+      )}
+    </div>
+  );
+}

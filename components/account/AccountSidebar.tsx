@@ -65,7 +65,7 @@ const quietHover = "hover:bg-paper/10 focus-visible:bg-paper/10";
  *
  * Tucked in, each place is its icon, still named in words for screen readers (with its count), and a count shows
  * as a small dot. If Log out fails it comes back out, to say why. The organiser's sidebar
- * (components/dashboard/ui/DashSidebar.tsx) is its own.
+ * (components/dashboard/OrganiserSidebarBody.tsx) is its own.
  */
 export default function AccountSidebar({
   account,

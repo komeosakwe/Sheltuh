@@ -107,10 +107,60 @@ test.describe("desktop 1440", () => {
     for (const link of await nav.getByRole("link").all()) {
       expect((await link.boundingBox())?.height).toBe(48);
     }
-    // White on the organiser's sidebar (the customer's is orange).
+    // FINAL 807:16303: the current place a full-width orange block with black words; Log out in orange.
+    const events = nav.getByRole("link", { name: "Events" });
+    expect(await events.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])).toEqual([
+      "rgb(255, 72, 0)",
+      "rgb(0, 0, 0)",
+    ]);
+    const navBox = await nav.boundingBox();
+    expect((await events.boundingBox())?.width).toBe(navBox?.width);
     const logOut = sidebar.getByRole("button", { name: "Log out" });
-    expect(await logOut.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 255, 255)");
+    expect(await logOut.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 72, 0)");
+    // The 48px square tile and the 48px « at the top.
+    const tile = await sidebar.locator('[data-organiser-mark="tile"]').boundingBox();
+    expect([tile?.width, tile?.height]).toEqual([48, 48]);
+    const toggle = sidebar.getByRole("button", { name: "Organiser sidebar" });
+    expect([(await toggle.boundingBox())?.width, (await toggle.boundingBox())?.height]).toEqual([48, 48]);
     await noSidewaysScroll(page);
+  });
+
+  test("« collapses the sidebar to a lone », remembered across a reload; » brings it back; keyboard and focus kept", async ({ page }) => {
+    await signedInOrganiser(page);
+    await page.goto("/dashboard/events");
+    const sidebar = page.locator("[data-organiser-sidebar]");
+    const toggle = sidebar.getByRole("button", { name: "Organiser sidebar" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 30_000 });
+    const before = await page.locator("[data-organiser-main]").boundingBox();
+
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toBeFocused();
+    expect(await toggle.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe("none");
+    await expect(sidebar.getByRole("navigation")).toHaveCount(0);
+    // Only the black 48px », and the page takes the width.
+    const box = await toggle.boundingBox();
+    expect([box?.width, box?.height]).toEqual([48, 48]);
+    // Retried: the fill eases from the expanded button's over 200ms.
+    await expect(toggle).toHaveCSS("background-color", "rgb(0, 0, 0)");
+    const after = await page.locator("[data-organiser-main]").boundingBox();
+    expect(after?.width ?? 0).toBeGreaterThan((before?.width ?? 0) + 150);
+    await noSidewaysScroll(page);
+
+    await page.reload();
+    await expect(page.locator("[data-organiser-sidebar][data-collapsed]")).toBeVisible({ timeout: 30_000 });
+    await page.locator("[data-organiser-sidebar]").getByRole("button", { name: "Organiser sidebar" }).click();
+    await expect(page.locator("[data-organiser-sidebar]").getByRole("navigation", { name: "Organiser" })).toBeVisible();
+  });
+
+  test("dark theme: the sidebar stays black", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("sheltuh:theme", "dark"));
+    await signedInOrganiser(page);
+    await page.goto("/dashboard/events");
+    const sidebar = page.getByRole("complementary", { name: "Organiser account" });
+    await expect(sidebar).toBeVisible({ timeout: 30_000 });
+    expect(await sidebar.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(0, 0, 0)");
   });
 
   test("the nav goes between the pages, marking each; a page inside a place marks it with aria-current=true", async ({ page }) => {
@@ -132,7 +182,7 @@ test.describe("desktop 1440", () => {
     await signedInOrganiser(page);
     await page.goto("/dashboard");
     const nav = page.getByRole("complementary", { name: "Organiser account" }).getByRole("navigation", { name: "Organiser" });
-    await expect(page.getByRole("heading", { level: 1, name: /^Welcome back/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { level: 1, name: /^Welcome/ })).toBeVisible({ timeout: 30_000 });
     // From here on, note any moment the page's "Loading…" (OrganiserGate's, waiting for the record) is drawn.
     await page.evaluate(() => {
       const seen = () => {
@@ -145,7 +195,7 @@ test.describe("desktop 1440", () => {
     await nav.getByRole("link", { name: "Payouts" }).click();
     await expect(page).toHaveURL(/\/dashboard\/payouts$/, { timeout: 30_000 });
     await nav.getByRole("link", { name: "Overview" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: /^Welcome back/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { level: 1, name: /^Welcome/ })).toBeVisible({ timeout: 30_000 });
     expect(await page.evaluate(() => document.documentElement.dataset.gateLoading ?? "never")).toBe("never");
   });
 });
@@ -214,7 +264,7 @@ for (const vp of [
           }),
         );
       }
-      expect(seen).toEqual(["Overview", "Events", "Analytics", "Payouts", "Profile", "→Log out", "Hide organiser menu", "Overview"]);
+      expect(seen).toEqual(["Overview", "Events", "Analytics", "Payouts", "Profile", "Log out", "Hide organiser menu", "Overview"]);
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
       await expect(drawer.getByRole("button", { name: "Log out" })).toBeFocused();

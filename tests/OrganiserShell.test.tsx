@@ -150,23 +150,31 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(rail()).toHaveClass("lg:hidden");
   });
 
-  it("the sidebar: an ink column with their initials, name and 'Organiser', the places, and a white Log out", () => {
+  it("the sidebar (FINAL 807:16303): an ink column with their square initials tile, name and 'Organiser', «, the places, and an orange Log out", () => {
     renderShell();
     const aside = sidebar();
     expect(aside).toHaveAttribute("data-surface", "ink");
     expect(aside.tagName).toBe("ASIDE");
     expect(aside).toHaveAccessibleName("Organiser account");
-    expect(aside.querySelector('[data-organiser-mark="sidebar"]')).toHaveTextContent("HC");
-    expect(within(aside).getByText("Here & Now Collective")).toBeInTheDocument();
-    expect(within(aside).getByText("Organiser")).toBeInTheDocument();
+    const tile = aside.querySelector('[data-organiser-mark="tile"]');
+    expect(tile).toHaveTextContent("HC");
+    expect(tile).toHaveClass("size-12", "rounded-control", "bg-signal");
+    expect(tile).not.toHaveClass("rounded-full");
+    expect(within(aside).getByText("Here & Now Collective")).toHaveClass("line-clamp-2");
+    expect(within(aside).getByText("Organiser")).toHaveClass("font-mono");
+    // « is in the header, before the places.
+    const toggle = within(aside).getByRole("button", { name: "Organiser sidebar" });
     const nav = within(aside).getByRole("navigation", { name: "Organiser" });
+    expect(toggle.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Payouts", "Profile"]);
+    // No bullets.
+    expect(nav.querySelector(".rounded-full")).toBeNull();
     const logOut = within(aside).getByRole("button", { name: "Log out" });
-    expect(logOut).toHaveClass("text-foreground");
-    expect(logOut).not.toHaveClass("text-signal");
+    expect(logOut).toHaveClass("text-signal");
+    expect(logOut).toHaveTextContent(/^Log out$/);
   });
 
-  it("shows their logo in the circle when they have one, and the initials if it fails", () => {
+  it("shows their logo in the tile when they have one, and the initials if it fails", () => {
     organiser = { ...APPROVED, logoUrl: "/api/organisers/org-1/logo?v=3" };
     renderShell();
     const logo = sidebar().querySelector("img");
@@ -175,7 +183,7 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(logo).toHaveAttribute("alt", "");
     fireEvent.error(logo);
     expect(sidebar().querySelector("img")).toBeNull();
-    expect(sidebar().querySelector('[data-organiser-mark="sidebar"]')).toHaveTextContent("HC");
+    expect(sidebar().querySelector('[data-organiser-mark="tile"]')).toHaveTextContent("HC");
   });
 
   it.each([
@@ -193,7 +201,9 @@ describe("OrganiserShell — an approved organiser", () => {
     renderShell(path);
     expect(current(within(sidebar()).getByRole("navigation"))).toEqual([[label, state]]);
     expect(current(within(rail()).getByRole("navigation"))).toEqual([[label, state]]);
-    expect(within(sidebar()).getByRole("link", { name: label })).toHaveClass("bg-surface", "text-signal");
+    // The sidebar's current place: a full-width orange block with black words; the others plain.
+    expect(within(sidebar()).getByRole("link", { name: label })).toHaveClass("w-full", "bg-signal", "text-signal-foreground");
+    expect(within(sidebar()).getAllByRole("link").filter((link) => link.classList.contains("bg-signal"))).toHaveLength(1);
     const railLink = within(rail()).getByRole("link", { name: label });
     expect(railLink).toHaveClass("bg-surface");
     // The rail's orange dot, only on the current place.
@@ -388,7 +398,10 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(current(within(drawer).getByRole("navigation", { name: "Organiser" }))).toEqual([["Payouts", "page"]]);
     // « is first, so it's where focus lands when the drawer opens.
     expect(within(drawer).getAllByRole("button")[0]).toHaveAccessibleName("Hide organiser menu");
-    expect(within(drawer).getByRole("button", { name: "Log out" })).toBeInTheDocument();
+    // The same sidebar as on a desktop: the tile, the orange current place and Log out.
+    expect(drawer.querySelector('[data-organiser-mark="tile"]')).toHaveTextContent("HC");
+    expect(within(drawer).getByRole("link", { name: "Payouts" })).toHaveClass("bg-signal");
+    expect(within(drawer).getByRole("button", { name: "Log out" })).toHaveClass("text-signal");
 
     fireEvent.click(within(drawer).getByRole("button", { name: "Hide organiser menu" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -407,6 +420,63 @@ describe("OrganiserShell — an approved organiser", () => {
     if (!(dialog instanceof HTMLDialogElement)) throw new Error("not a dialog");
     dialog.close();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("« collapses the sidebar to a lone » (same button, focus kept), remembered in this browser; » brings it back", () => {
+    renderShell();
+    const toggle = within(sidebar()).getByRole("button", { name: "Organiser sidebar" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-controls", sidebar().id);
+    expect(sidebar()).not.toHaveAttribute("data-collapsed");
+
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(sidebar()).toHaveAttribute("data-collapsed");
+    expect(localStorage.getItem("sheltuh:organiser-sidebar")).toBe("collapsed");
+    // Only the button: no tile, name, places or Log out; no black column (the button is black itself).
+    expect(within(sidebar()).getAllByRole("button")).toEqual([toggle]);
+    expect(within(sidebar()).queryByRole("navigation")).toBeNull();
+    expect(within(sidebar()).queryByText("Here & Now Collective")).toBeNull();
+    expect(sidebar().querySelector("[data-organiser-mark]")).toBeNull();
+    expect(sidebar()).not.toHaveAttribute("data-surface");
+    expect(toggle).toHaveClass("bg-ink", "text-paper");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+    // The rail (below 1024px) is untouched.
+    expect(within(rail()).getByRole("navigation", { name: "Organiser" })).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(sidebar()).not.toHaveAttribute("data-collapsed");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveFocus();
+    expect(localStorage.getItem("sheltuh:organiser-sidebar")).toBe("expanded");
+  });
+
+  it("opens collapsed when this browser chose that before", () => {
+    localStorage.setItem("sheltuh:organiser-sidebar", "collapsed");
+    renderShell();
+    expect(sidebar()).toHaveAttribute("data-collapsed");
+    expect(within(sidebar()).getByRole("button", { name: "Organiser sidebar" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("without storage (blocked), collapsing still works for the page", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    try {
+      renderShell();
+      const toggle = within(sidebar()).getByRole("button", { name: "Organiser sidebar" });
+      fireEvent.click(toggle);
+      expect(sidebar()).toHaveAttribute("data-collapsed");
+      fireEvent.click(toggle);
+      expect(sidebar()).not.toHaveAttribute("data-collapsed");
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
   });
 
   it.each(["/dashboard/evt-1/check-in", "/dashboard/evt-1/seat-map"])("%s is full-screen: no frame, no nav", (path) => {
