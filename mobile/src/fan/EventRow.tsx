@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { cardState, cardWhereLabel, type SheltuhEvent } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -24,6 +25,7 @@ interface Props {
  */
 export function EventRow({ event, imageUri, now, onPress, last = false }: Props) {
   const palette = usePalette();
+  const fanLook = useFanLook();
   const large = useLargeText();
   const state = cardState(event, now);
   const price = cardPrice(event, now);
@@ -42,7 +44,7 @@ export function EventRow({ event, imageUri, now, onPress, last = false }: Props)
     >
       <EventImage event={event} uri={imageUri} size={80} radius={radius.control} dimmed={status !== null} />
       <View style={styles.text}>
-        <AppText variant="metaM" style={{ color: factColor(palette) }}>
+        <AppText variant="metaM" style={{ color: factColor(fanLook, palette) }}>
           {cardWhen(event, now)}
         </AppText>
         <AppText variant="itemTitle" numberOfLines={large ? 4 : 2}>
@@ -58,7 +60,7 @@ export function EventRow({ event, imageUri, now, onPress, last = false }: Props)
             <CategoryTag label={status} tone="neutral" />
           </View>
         ) : price ? (
-          <AppText variant="metaM" style={{ color: factColor(palette) }}>
+          <AppText variant="metaM" style={{ color: factColor(fanLook, palette) }}>
             {price}
           </AppText>
         ) : null}

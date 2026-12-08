@@ -5,7 +5,7 @@ import { ApiError, OFFLINE_MESSAGE, type RequestOptions } from "~/api/client";
 import SearchScreen from "~/app/(fan)/(tabs)/search";
 import { eventCache } from "~/fan/event-cache";
 import { createRecentSearches, type RecentSearches } from "~/fan/recent-searches";
-import { filterQuery, NO_FILTERS } from "~/fan/filters";
+import { filterQuery, NO_FILTERS, PRICE_OPEN_STOP } from "~/fan/filters";
 import { loadEventPages, PAGE_SIZE, START } from "~/fan/paged-events";
 import { requestSearchFocus } from "~/fan/search-focus";
 import { DEBOUNCE_MS } from "~/fan/useSearch";
@@ -76,8 +76,20 @@ const field = () => screen.getByLabelText("Search events");
 const searches = () => mockApi.calls.filter((call) => queryOf(call.path).q !== undefined);
 const lastQuery = () => queryOf(mockApi.calls.at(-1)?.path ?? "");
 
-/** Price's Any, in the Filters sheet (after When's). */
-const priceAny = () => screen.getAllByRole("radio", { name: "Any" })[1];
+/** The Filters sheet's price thumbs' values, minimum then maximum: ["Free", "A$100+"] for any price. */
+const priceThumbs = () =>
+  (["Minimum price", "Maximum price"] as const).map((name) => screen.getByRole("adjustable", { name }).props.accessibilityValue?.text);
+const ANY_PRICE_THUMBS = ["Free", "A$100+"];
+
+/** Moves a price thumb `times` stops, as a screen reader's swipes do. */
+async function slide(name: "Minimum price" | "Maximum price", actionName: "increment" | "decrement", times: number) {
+  for (let step = 0; step < times; step += 1) {
+    await fireEvent(screen.getByRole("adjustable", { name }), "accessibilityAction", { nativeEvent: { actionName } });
+  }
+}
+
+/** In the open Filters sheet: the price's maximum all the way down to Free (free events only). */
+const pickFreeOnly = () => slide("Maximum price", "decrement", PRICE_OPEN_STOP);
 
 /**
  * The Filters sheet's scrim: outside the modal panel, so hidden from queries that respect it, and first of the
@@ -319,7 +331,7 @@ describe("Search", () => {
 
     // Closed without Show events: the draft is applied all the same, as Scene's sheets apply at once.
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await pickFreeOnly();
     await fireEvent.press(scrim());
     expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
     expect(screen.getByRole("button", { name: "Filters" }).props.accessibilityValue).toEqual({ text: "1 set" });
@@ -328,7 +340,7 @@ describe("Search", () => {
 
     // Applied: Free and Tonight, results without words.
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-    expect(screen.getByRole("radio", { name: "Free" }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(priceThumbs()).toEqual(["Free", "Free"]);
     await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
     await fireEvent.press(screen.getByRole("radio", { name: "Saturday, 14 November" }));
     expect(screen.getByRole("radio", { name: "Tonight" }).props.accessibilityState).toMatchObject({ checked: false });
@@ -351,7 +363,7 @@ describe("Search", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Clear all filters" }));
     expect(announce).toHaveBeenCalledWith("Filters cleared");
     announce.mockRestore();
-    expect(priceAny().props.accessibilityState).toMatchObject({ checked: true });
+    expect(priceThumbs()).toEqual(ANY_PRICE_THUMBS);
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     expect(screen.queryByTestId("search-results")).toBeNull();
     expect(screen.getByRole("header", { name: "Coming up" })).toBeTruthy();
@@ -361,7 +373,7 @@ describe("Search", () => {
     mockApi = fakeApi(route({ search: () => ({ items: [] }) }));
     await show();
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await pickFreeOnly();
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     expect(await screen.findByRole("header", { name: "Nothing matches these filters" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Clear filters" }));
@@ -411,7 +423,7 @@ describe("Search", () => {
     // No count on it: the API gives none.
     expect(screen.getByText("Show events")).toBeTruthy();
 
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await pickFreeOnly();
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
     expect(lastQuery()).toEqual({ upcoming: "1", pricing: "free", limit: "20" });
@@ -425,8 +437,7 @@ describe("Search", () => {
     expect(announce).toHaveBeenCalledWith("Filters cleared");
     announce.mockRestore();
     expect(screen.getByRole("header", { name: "Filters" })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: "Free" }).props.accessibilityState).toMatchObject({ checked: false });
-    expect(priceAny().props.accessibilityState).toMatchObject({ checked: true });
+    expect(priceThumbs()).toEqual(ANY_PRICE_THUMBS);
     expect(mockApi.calls).toHaveLength(calls);
 
     // Closing with the header's close button applies the choices, as every other close does.
@@ -450,15 +461,15 @@ describe("Search", () => {
     expect(screen.getByText("Reset")).toHaveStyle({ color: light.foreground, textDecorationLine: "underline" });
     expect(screen.getByRole("button", { name: "Show events" })).toHaveStyle({ backgroundColor: light.accent, alignSelf: "center" });
 
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await pickFreeOnly();
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     await fireEvent.press(screen.getByRole("button", { name: "Reset filters" }));
     expect(announce).toHaveBeenCalledWith("Filters reset");
     announce.mockRestore();
     expect(screen.getByRole("header", { name: "Filters" })).toBeTruthy();
-    expect(priceAny().props.accessibilityState).toMatchObject({ checked: true });
+    expect(priceThumbs()).toEqual(ANY_PRICE_THUMBS);
 
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await pickFreeOnly();
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     expect(screen.queryByRole("header", { name: "Filters" })).toBeNull();
     expect(lastQuery()).toEqual({ upcoming: "1", pricing: "free", limit: "20" });
@@ -653,15 +664,15 @@ describe("Search", () => {
     mockApi = fakeApi(route({ search: () => ({ items: [publicEvent(2, { title: "Free zine swap", ticketTypes: [ticket({ priceCents: 0 })] })] }) }));
     await show();
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await pickFreeOnly();
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     await screen.findByRole("link", { name: /^Free zine swap, / });
     const asked = mockApi.calls.length;
 
-    // The same filters again (a new draft: Any, then Free once more).
+    // The same filters again (a new draft: any price, then Free only once more).
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-    await fireEvent.press(priceAny());
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await slide("Maximum price", "increment", PRICE_OPEN_STOP);
+    await pickFreeOnly();
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     await pause(1000);
     expect(mockApi.calls).toHaveLength(asked);
@@ -674,7 +685,7 @@ describe("Search", () => {
     await type("zine");
     await fireEvent(field(), "blur");
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await pickFreeOnly();
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     expect(lastQuery()).toEqual({ upcoming: "1", q: "zine", pricing: "free", limit: "20" });
     expect(await mockRecent.list()).toEqual(["zine"]);
@@ -713,7 +724,7 @@ describe("Search", () => {
 
       // The same words with a filter: a new search.
       await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-      await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+      await pickFreeOnly();
       await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
       expect(await screen.findByRole("header", { name: "Nothing matches “zzz” with these filters" })).toBeTruthy();
       expect(said("Nothing matches “zzz” with these filters.")).toBe(1);
@@ -756,7 +767,7 @@ describe("Search", () => {
       mockApi = fakeApi(route({ search: () => ({ items: [publicEvent(2, { title: "Free zine swap", ticketTypes: [ticket({ priceCents: 0 })] })] }) }));
       await show();
       await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-      await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+      await pickFreeOnly();
       await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
       await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
       await fireEvent.press(screen.getByRole("button", { name: "Remove filter: Tonight" }));
@@ -770,7 +781,7 @@ describe("Search", () => {
       mockApi = fakeApi(route({ search: () => ({ items: [] }) }));
       await show();
       await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-      await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+      await pickFreeOnly();
       await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
       await pause(1000);
       sent.mockClear();
@@ -802,7 +813,7 @@ describe("Search", () => {
     );
     await show();
     await fireEvent.press(screen.getByRole("button", { name: "Filters" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await pickFreeOnly();
     await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
     await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
     await screen.findByRole("link", { name: /^Free gig tonight, / });

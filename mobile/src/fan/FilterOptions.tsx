@@ -3,11 +3,11 @@ import { EVENT_CATEGORIES, type EventCategory } from "~/shared";
 import { space } from "~/theme/tokens";
 import { Chip } from "~/ui/Chip";
 import { DayStrip } from "./DayStrip";
-import { stripDays, UNDER_PRICE_LABEL, type PriceFilter, type WhenFilter } from "./filters";
+import { stripDays, type WhenFilter } from "./filters";
 
 /**
- * The filter set's sections as option chips (docs/design/app-fan-b1.md §6.5): Scene's one-section sheets and
- * Search's Filters sheet both build from these.
+ * The filter set's When and Scene sections as option chips (docs/design/app-fan-b1.md §6.5): Scene's one-section
+ * sheets and Search's Filters sheet both build from these. Price is a range (PriceRange) in both.
  */
 
 /** A single-select group of option chips, a radiogroup named for its section. */
@@ -37,12 +37,6 @@ const WHEN_OPTIONS: { label: string; value: WhenFilter }[] = [
   { label: "This weekend", value: { kind: "weekend" } },
 ];
 
-const PRICE_OPTIONS: { label: string; value: PriceFilter }[] = [
-  { label: "Any", value: "any" },
-  { label: "Free", value: "free" },
-  { label: UNDER_PRICE_LABEL, value: "under25" },
-];
-
 const CATEGORY_OPTIONS: { label: string; value: EventCategory }[] = EVENT_CATEGORIES.map((category) => ({ label: category.label, value: category.value }));
 
 const SCENE_OPTIONS: { label: string; value: EventCategory | null }[] = [{ label: "Any", value: null }, ...CATEGORY_OPTIONS];
@@ -57,11 +51,6 @@ export function WhenOptions({ when, now, onSelect }: { when: WhenFilter; now: Da
       </View>
     </View>
   );
-}
-
-/** Any, Free, Under A$25 (checked on the all-inclusive price). */
-export function PriceOptions({ price, onSelect }: { price: PriceFilter; onSelect: (price: PriceFilter) => void }) {
-  return <OptionGroup name="Price" options={PRICE_OPTIONS} isSelected={(value) => value === price} onSelect={onSelect} />;
 }
 
 type SceneOptionsProps = {

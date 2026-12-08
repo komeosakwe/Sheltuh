@@ -1,5 +1,6 @@
 import { useState, type Ref } from "react";
 import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space, strokeControl, TARGET_MIN, type } from "~/theme/tokens";
 import { fieldStroke } from "~/ui/fan-look";
@@ -26,8 +27,9 @@ interface Props {
  */
 export function SearchField({ value, onChangeText, onSubmit, onFocus, onBlur, ref }: Props) {
   const palette = usePalette();
+  const look = useFanLook();
   const [focused, setFocused] = useState(false);
-  const stroke = fieldStroke(palette, focused);
+  const stroke = fieldStroke(look, palette, focused);
   return (
     <View
       testID="search-field"

@@ -1,4 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -75,9 +76,10 @@ export function FeedFooter({
   return <View style={styles.footer}>{body}</View>;
 }
 
-/** Looks like the search field (its resting stroke: fanLook.fieldStroke) and opens Search, its field focused (src/fan/search-focus.ts). */
+/** Looks like the search field (its resting stroke: FanLook.fieldStroke) and opens Search, its field focused (src/fan/search-focus.ts). */
 export function SearchEntry({ onPress }: { onPress: () => void }) {
   const palette = usePalette();
+  const fanLook = useFanLook();
   return (
     <Pressable
       accessibilityRole="button"
@@ -86,7 +88,7 @@ export function SearchEntry({ onPress }: { onPress: () => void }) {
       onPress={onPress}
       style={({ pressed }) => [
         styles.search,
-        { backgroundColor: pressed ? palette.hover : palette.card, ...fieldStroke(palette, false) },
+        { backgroundColor: pressed ? palette.hover : palette.card, ...fieldStroke(fanLook, palette, false) },
       ]}
     >
       <Icon name="search" size={20} color={palette.muted} />

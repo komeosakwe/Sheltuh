@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode, type Ref } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityRole, type TextInstance } from "react-native";
 import type { ApiClient } from "~/api/client";
 import { initialsFor, type EventCategory, type SheltuhEvent } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -24,7 +25,7 @@ import type { ComingUp } from "./useSearch";
 
 /**
  * A group's label, a heading, with an optional text button at its right ("Clear"): the Figma's orange words on
- * black, or white and underlined (textActionLook, fanLook.textLink).
+ * black, or white and underlined (textActionLook, FanLook.textLink in the look in scope).
  */
 function GroupLabel({
   label,
@@ -37,7 +38,8 @@ function GroupLabel({
   ref?: Ref<TextInstance>;
 }) {
   const palette = usePalette();
-  const look = textActionLook(palette);
+  const fanLook = useFanLook();
+  const look = textActionLook(fanLook, palette);
   return (
     <View style={styles.groupLabel}>
       <AppText ref={ref} variant="label" tone="muted" accessibilityRole="header" style={styles.flex}>
@@ -139,6 +141,7 @@ function RecentRows({ recent, onRecent }: { recent: readonly string[]; onRecent:
 /** A host's logo, 40pt, round (the Figma) or radius 8 (thumbRadius); their initials on `surface` without one. */
 function HostLogo({ host, api }: { host: HostSuggestion; api: ApiClient | null }) {
   const palette = usePalette();
+  const look = useFanLook();
   const uri = api?.assetUrl(host.logoPath);
   const [failed, setFailed] = useState(false);
   return (
@@ -146,7 +149,7 @@ function HostLogo({ host, api }: { host: HostSuggestion; api: ApiClient | null }
       accessible={false}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[styles.logo, { borderRadius: thumbRadius(LOGO_SIZE), backgroundColor: palette.surface }]}
+      style={[styles.logo, { borderRadius: thumbRadius(look, LOGO_SIZE), backgroundColor: palette.surface }]}
     >
       {uri && !failed ? (
         <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="disk" onError={() => setFailed(true)} />
@@ -181,6 +184,7 @@ interface TypingProps {
 /** G1: Recent, Scenes, Hosts, Events, each only when it has something; the filters set (if any) above them. */
 export function TypingSuggestions({ term, answered, groups, busy, error, filtersLine, api, now, onRecent, onScene, onHost, onEvent, onRetry }: TypingProps) {
   const palette = usePalette();
+  const look = useFanLook();
   const nothing =
     answered && !busy && !error && groups.recent.length + groups.scenes.length + groups.hosts.length + groups.events.length === 0;
   const nothingMessage = nothing ? `Nothing matches “${term}”. Try another word.` : null;
@@ -241,7 +245,7 @@ export function TypingSuggestions({ term, answered, groups, busy, error, filters
                 role="link"
                 label={[event.title, line].filter(Boolean).join(", ")}
                 onPress={() => onEvent(event)}
-                leading={<EventImage event={event} uri={api?.assetUrl(event.imageUrl)} size={THUMB_SIZE} radius={thumbRadius(THUMB_SIZE)} />}
+                leading={<EventImage event={event} uri={api?.assetUrl(event.imageUrl)} size={THUMB_SIZE} radius={thumbRadius(look, THUMB_SIZE)} />}
                 title={event.title}
                 titleLines={1}
                 sub={line}

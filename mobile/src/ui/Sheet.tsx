@@ -2,8 +2,9 @@ import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, View, type HostInstance, type TextInstance } from "react-native";
 import { focusOn } from "./announce";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFanLook } from "~/theme/fan-look";
 import { PaletteScope } from "~/theme/palette";
-import { dark, fanLook, light, radius, space, TARGET_MIN, type Palette } from "~/theme/tokens";
+import { dark, light, radius, space, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { textActionLook } from "./fan-look";
@@ -13,8 +14,8 @@ import { useReducedMotion } from "./useReducedMotion";
 /** Behind the sheet: the web dialog's backdrop (black at 80%). */
 const SCRIM = "rgba(0, 0, 0, 0.8)";
 
-/** The sheet's colours: the Figma's white sheet, or the fan side's dark `card` (tokens.ts fanLook.sheet). */
-export const sheetPalette = (): Palette => (fanLook.sheet === "light" ? light : dark);
+/** The sheet's colours in `look`: the Figma's white sheet, or the fan side's dark `card` (tokens.ts FanLook.sheet). */
+export const sheetPalette = (look: FanLook): Palette => (look.sheet === "light" ? light : dark);
 
 interface SheetAction {
   label: string;
@@ -28,15 +29,22 @@ interface Props {
   /** The scrim, Android's back button, VoiceOver's escape and the close button all call it. */
   onClose: () => void;
   /**
-   * The sheet's secondary action ("Reset", "Clear"). With `primary` and fanLook.sheetFooter `pair`, an outline
-   * button beside it; otherwise a text action at the header's right, in place of the close button.
+   * The sheet's secondary action ("Reset", "Clear"). With `primary` and FanLook.sheetFooter `pair` (and not
+   * `oneButton`), an outline button beside it; otherwise a text action at the header's right, in place of the
+   * close button.
    */
   action?: SheetAction;
   /**
-   * A filter sheet's main button ("Show events"): beside `action` in an orange pair (fanLook.sheetFooter `pair`),
+   * A filter sheet's main button ("Show events"): beside `action` in an orange pair (FanLook.sheetFooter `pair`),
    * or one centred button with `action` in the header (`single`). No counts on it: the API gives none.
    */
   primary?: SheetAction;
+  /**
+   * One main button, never the pair (the Figma's When and Price sheets, A6 and A7): `action` stays in the header,
+   * and `primary` is a full-width solid (black) button in the Figma's look (`pair`), or centred in the brand's
+   * (`single`).
+   */
+  oneButton?: boolean;
   /** Anything else under the content, centred (a location sheet's Close). */
   footer?: ReactNode;
   /** The control that opened it: screen-reader focus goes back to it on close. */
@@ -47,15 +55,18 @@ interface Props {
 /**
  * A bottom sheet (docs/design/app-fan-b1.md §5.7) on RN's Modal, as the door's UndoSheet builds it: a scrim that
  * closes it, a panel anchored to the bottom that scrolls inside at 90% of the screen, modal to screen readers,
- * with focus moved to its title on open and back to the opener on close. The Figma's light sheet has a grabber
- * (fanLook.sheet); the dark one has none, as there's no drag gesture.
+ * with focus moved to its title on open and back to the opener on close. Its look is the one in scope
+ * (`useFanLook()`, which reaches inside the Modal): the Figma's light sheet has a grabber (FanLook.sheet); the dark
+ * one has none, as there's no drag gesture.
  */
-export function Sheet({ visible, title, onClose, action, primary, footer, returnFocusTo, children }: Props) {
+export function Sheet({ visible, title, onClose, action, primary, oneButton = false, footer, returnFocusTo, children }: Props) {
   const reducedMotion = useReducedMotion();
-  const palette = sheetPalette();
-  const pair = primary !== undefined && fanLook.sheetFooter === "pair";
+  const look = useFanLook();
+  const palette = sheetPalette(look);
+  const figmaFooter = look.sheetFooter === "pair";
+  const pair = primary !== undefined && figmaFooter && !oneButton;
   const headerAction = pair ? undefined : action;
-  const actionLook = textActionLook(palette, palette.card);
+  const actionLook = textActionLook(look, palette, palette.card);
   const insets = useSafeAreaInsets();
   const titleRef = useRef<TextInstance>(null);
   const wasVisible = useRef(visible);
@@ -93,7 +104,7 @@ export function Sheet({ visible, title, onClose, action, primary, footer, return
               { backgroundColor: palette.card, borderColor: palette.surfaceBorder, paddingBottom: insets.bottom + space(2) },
             ]}
           >
-            {fanLook.sheet === "light" ? <View testID="sheet-grabber" style={[styles.grabber, { backgroundColor: palette.surfaceBorder }]} /> : null}
+            {look.sheet === "light" ? <View testID="sheet-grabber" style={[styles.grabber, { backgroundColor: palette.surfaceBorder }]} /> : null}
             <View style={styles.header}>
               <AppText ref={titleRef} variant="heading" accessibilityRole="header" style={styles.title}>
                 {title}
@@ -135,8 +146,13 @@ export function Sheet({ visible, title, onClose, action, primary, footer, return
                     </View>
                   </View>
                 ) : (
-                  <View style={styles.footer}>
-                    <Button hug label={primary.label} accessibilityLabel={primary.accessibilityLabel} onPress={primary.onPress} />
+                  <View style={[styles.footer, oneButton && figmaFooter && styles.wide]}>
+                    <Button
+                      hug={!(oneButton && figmaFooter)}
+                      label={primary.label}
+                      accessibilityLabel={primary.accessibilityLabel}
+                      onPress={primary.onPress}
+                    />
                   </View>
                 )
               ) : null}
@@ -171,6 +187,7 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0 },
   content: { paddingTop: space(2), rowGap: space(3) },
   footer: { alignItems: "center", paddingTop: space(3) },
+  wide: { alignItems: "stretch" },
   // Half each, side by side (a 320pt phone's column fits two 136s); stacked only on a narrower column. Labels wrap.
   pair: { flexDirection: "row", flexWrap: "wrap", gap: space(1), paddingTop: space(3) },
   half: { flexGrow: 1, flexBasis: 136 },

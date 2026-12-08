@@ -1,10 +1,12 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { AccessibilityInfo, StyleSheet, View, type HostInstance } from "react-native";
-import { fanLook, space, type FanLook } from "~/theme/tokens";
+import { useFanLook } from "~/theme/fan-look";
+import { space, type FanLook } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Sheet } from "~/ui/Sheet";
 import { filtersKey, NO_FILTERS, type EventFilters } from "./filters";
-import { PriceOptions, SceneOptions, WhenOptions } from "./FilterOptions";
+import { SceneOptions, WhenOptions } from "./FilterOptions";
+import { PriceRange } from "./PriceRange";
 
 interface Props {
   visible: boolean;
@@ -19,14 +21,15 @@ interface Props {
 }
 
 /**
- * Search's Filters sheet (G2, docs/design/app-fan-b1.md §6.5): When (with the 14-day strip), Price and Scenes, as a
- * draft. Show events applies it and closes; closing any other way (the scrim, the close button, Android's back,
- * VoiceOver's escape) applies it too, as Scene's sheets apply each pick at once. The draft's clearing action, which
- * says so: the Figma's outline "Clear" beside an orange Show events (fanLook.sheetFooter `pair`), or "Reset" in the
+ * Search's Filters sheet (G2, docs/design/app-fan-b1.md §6.5): When (with the 14-day strip), Price (Scene's range
+ * slider, PriceRange) and Scenes, as a draft. Show events applies it and closes; closing any other way (the scrim,
+ * the close button, Android's back, VoiceOver's escape) applies it too, as Scene's sheets apply each pick at once. The draft's clearing action, which
+ * says so: the Figma's outline "Clear" beside an orange Show events (FanLook.sheetFooter `pair`), or "Reset" in the
  * header over one centred Show events (`single`). Either only clears the draft: the sheet stays open. No counts on
  * the button (API gap 5).
  */
 export function FilterSheet({ visible, filters, now, onApply, onClose, returnFocusTo }: Props) {
+  const look = useFanLook();
   const [draft, setDraft] = useState(filters);
   // Each opening starts from what's applied, not from a draft that was dropped.
   const [wasVisible, setWasVisible] = useState(visible);
@@ -34,7 +37,7 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
     setWasVisible(visible);
     if (visible) setDraft(filters);
   }
-  const clear = CLEAR[fanLook.sheetFooter];
+  const clear = CLEAR[look.sheetFooter];
   return (
     <Sheet
       visible={visible}
@@ -55,7 +58,7 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
         <WhenOptions when={draft.when} now={now} onSelect={(when) => setDraft({ ...draft, when })} />
       </Section>
       <Section label="Price">
-        <PriceOptions price={draft.price} onSelect={(price) => setDraft({ ...draft, price })} />
+        <PriceRange value={draft.price} onChange={(price) => setDraft({ ...draft, price })} />
       </Section>
       <Section label="Scenes">
         <SceneOptions name="Scenes" category={draft.category} onSelect={(category) => setDraft({ ...draft, category })} />
