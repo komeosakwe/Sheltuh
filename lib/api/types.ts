@@ -3339,6 +3339,41 @@ export interface UsernameCheck {
   yours?: boolean;
 }
 
+/**
+ * GET /api/me/account-deletion: what deleting the caller's account would do
+ * (docs/architecture.md, "Account deletion"). `mode`: `delete` (they can,
+ * with DELETE /api/me), `host` (an organiser with a Stripe account or any
+ * event: support deletes it) or `admin` (never self-deleted). `recentSignIn`:
+ * this session signed in within lib/account-deletion.ts
+ * RECENT_SIGN_IN_MINUTES, so DELETE /api/me won't answer 403
+ * `recent_sign_in_required` for that reason. `upcoming`: distinct events
+ * not ended yet they hold tickets for, bought (by their verified email) and
+ * received (accepted transfers): those tickets keep working after a
+ * deletion, and their QR codes are in that email. `host` only in host mode:
+ * the organiser's name, and when a deletion request was made (null: none).
+ */
+export interface AccountDeletionState {
+  mode: AccountDeletionMode;
+  recentSignIn: boolean;
+  upcoming: { bought: number; received: number };
+  host?: { name: string; requestedAt: string | null };
+}
+
+export type AccountDeletionMode = "delete" | "host" | "admin";
+
+/** DELETE /api/me's body: the word lib/account-deletion.ts DELETE_ACCOUNT_CONFIRM, exactly. */
+export interface DeleteAccountInput {
+  confirm: "DELETE";
+}
+
+/**
+ * DELETE /api/me's error `code`s: 400 `confirm_required`; 403
+ * `recent_sign_in_required` (sign in again on this device first); 409
+ * `host_account` / `admin_account`; 503 `try_again` (with Retry-After:
+ * nothing was changed).
+ */
+export type DeleteAccountErrorCode = "confirm_required" | "recent_sign_in_required" | "host_account" | "admin_account" | "try_again";
+
 /** One entry of GET /api/me/following. */
 export interface FollowedOrganiser {
   organiserId: string;

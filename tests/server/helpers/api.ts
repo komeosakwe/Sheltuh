@@ -480,15 +480,27 @@ export class TestApi {
   /** Every domain looked up, in order. */
   readonly mailDomainLookups: string[] = [];
   private readonly callers = new Map<string, Caller>();
+  /**
+   * The account lookup behind verifyAccessToken, bound once: a test that
+   * replaces or spies on `db.query` later doesn't see (or intercept) it.
+   */
+  private readonly accountQuery: Db["query"];
 
   constructor(readonly db: Db) {
     this.authAdmin = new FakeAuthAdmin(db);
+    this.accountQuery = db.query.bind(db);
   }
 
   get deps(): Deps {
     return {
       db: this.db,
-      verifyAccessToken: async (token) => this.callers.get(token) ?? null,
+      // As production's getUser: a token of an account that's been deleted is refused.
+      verifyAccessToken: async (token) => {
+        const caller = this.callers.get(token);
+        if (!caller) return null;
+        const found = await this.accountQuery(`select 1 from auth.users where id = $1`, [caller.userId]);
+        return found.length > 0 ? caller : null;
+      },
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
       stripePublishableKey: () => this.stripePublishableKey,
@@ -552,11 +564,16 @@ export class TestApi {
       email,
       emailVerified: options.emailVerified ?? true,
       isAdmin: Boolean(options.admin),
+      // Just signed in (the token's amr time): a fresh session, as after a real sign-in.
+      authenticatedAt: Math.floor(Date.now() / 1000),
     });
     return { token, userId, email };
   }
 
-  /** Another bearer token for an existing user, e.g. to act as them once their email is no longer verified. */
+  /**
+   * Another bearer token for an existing user, e.g. to act as them once their email is no longer verified, or
+   * with an older sign-in (`authenticatedAt`, Unix seconds; absent: the token doesn't say, as a token without `amr`).
+   */
   tokenFor(caller: Caller): string {
     const token = `token-${crypto.randomUUID()}`;
     this.callers.set(token, caller);

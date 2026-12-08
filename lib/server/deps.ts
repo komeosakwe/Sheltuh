@@ -11,6 +11,7 @@ import { isPlainEmailAddress, redactForLog } from "./email-address";
 import { createMailDomainLookup, type MailDomainAnswer } from "./mail-domain";
 import { createPlaces, type Places } from "./places";
 import { matchingPublishableKey } from "./stripe-keys";
+import { authenticatedAtFromToken } from "./token-claims";
 import {
   appleWalletGetter,
   googleWalletConfigFromEnv,
@@ -163,6 +164,7 @@ export function getDeps(): Deps {
     db,
     // Asks Supabase Auth itself, so a signed-out or deleted user's token
     // stops working immediately and admin promotion applies on the next request.
+    // Only once it has accepted the token is the token's own sign-in time read.
     async verifyAccessToken(token) {
       const { data, error } = await supabase.auth.getUser(token);
       if (error || !data.user) return null;
@@ -171,6 +173,7 @@ export function getDeps(): Deps {
         email: data.user.email,
         emailVerified: Boolean(data.user.email_confirmed_at),
         isAdmin: data.user.app_metadata?.role === "admin",
+        authenticatedAt: authenticatedAtFromToken(token, data.user.id),
       };
     },
     stripe() {

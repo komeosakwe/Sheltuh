@@ -24,9 +24,20 @@ export class AuthStub {
     private readonly publishableKey: string,
   ) {}
 
-  /** A bearer token for `userId`. Revoke it to simulate a signed-out or expired session. */
-  issue(userId: string): string {
-    const token = `journey-${crypto.randomUUID()}`;
+  /**
+   * A bearer token for `userId`. Revoke it to simulate a signed-out or expired session. Shaped like a
+   * Supabase access token (header.payload.signature, base64url) so the app can read when this session
+   * signed in (`amr`, lib/server/token-claims.ts) once the stub has accepted it: `authenticatedAt` in Unix
+   * seconds, now by default. The signature is random: only the stub's own lookup makes a token valid.
+   */
+  issue(userId: string, options: { authenticatedAt?: number } = {}): string {
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const timestamp = options.authenticatedAt ?? Math.floor(Date.now() / 1000);
+    const token = [
+      part({ alg: "none", typ: "JWT" }),
+      part({ sub: userId, role: "authenticated", amr: [{ method: "password", timestamp }] }),
+      crypto.randomUUID().replace(/-/g, ""),
+    ].join(".");
     this.tokens.set(token, userId);
     return token;
   }

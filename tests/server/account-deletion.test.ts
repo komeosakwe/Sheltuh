@@ -1,9 +1,21 @@
+import postgres from "postgres";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
+import type { Caller } from "@/lib/server/auth";
+import type { Db } from "@/lib/server/db";
+import {
+  ACCOUNT_DELETION_RATE_LIMIT,
+  deleteMe,
+  getAccountDeletion,
+  isRecentSignIn,
+  TRY_AGAIN_SECONDS,
+} from "@/lib/server/handlers/account-deletion";
 import { createBlock } from "@/lib/server/handlers/blocks";
-import { getEventOrders, getEventOrdersCsv } from "@/lib/server/handlers/event-orders";
+import { getEventOrders, getEventOrdersCsv, searchEventOrders } from "@/lib/server/handlers/event-orders";
 import { putFavourite } from "@/lib/server/handlers/favourites";
 import { followOrganiser } from "@/lib/server/handlers/follows";
 import { putMyGoing } from "@/lib/server/handlers/going";
+import { getMe } from "@/lib/server/handlers/me";
 import { startConversation } from "@/lib/server/handlers/messages";
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { createReport } from "@/lib/server/handlers/reports";
@@ -20,11 +32,13 @@ import { accept, checkIn, codesOf, mintToken, offer, paidOrder, send, transferRo
 
 let api: TestApi;
 let reset: () => Promise<void>;
+let serverUrl: string | undefined;
 let world: TransferWorld;
 
 beforeAll(async () => {
   const testDb = await createTestDb();
   reset = testDb.reset;
+  serverUrl = testDb.url;
   api = new TestApi(testDb.db);
 }, 120_000);
 
@@ -349,6 +363,10 @@ describe("private.delete_account", () => {
     expect(list.status).toBe(200);
     expect(JSON.stringify(list.body)).not.toMatch(/Mia|mia\.rossi/i);
     expect(await csvText(world.organiser.token)).not.toMatch(/Mia|mia\.rossi/i);
+    for (const q of ["mia", "rossi", "mia.rossi@example.com"]) {
+      const found = await api.call(searchEventOrders, { token: world.organiser.token, params: { eventId: world.eventId }, body: { q } });
+      expect([q, found.status, found.body.total]).toEqual([q, 200, 0]);
+    }
 
     // The log.
     expect(await api.db.query(`select user_id from private.account_deletions`)).toEqual([{ user_id: mia.userId }]);
@@ -418,5 +436,378 @@ describe("the deletion log's retention", () => {
     await backdate(ACCOUNT_DELETION_LOG_DAYS);
     expect(await api.db.query(`select * from private.purge_account_deletions()`)).toEqual([{ account_deletions_deleted: 1 }]);
     expect(await api.db.query(`select 1 from private.account_deletions`)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The API: GET /api/me/account-deletion and DELETE /api/me
+// ---------------------------------------------------------------------------
+
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+/** A token for `user` whose session signed in `agoSeconds` ago (undefined: the token doesn't say). */
+function tokenSignedIn(user: { userId: string; email: string }, agoSeconds: number | undefined, extra: Partial<Caller> = {}): string {
+  return api.tokenFor({
+    userId: user.userId,
+    email: user.email,
+    emailVerified: true,
+    isAdmin: false,
+    ...(agoSeconds === undefined ? {} : { authenticatedAt: nowSeconds() - agoSeconds }),
+    ...extra,
+  });
+}
+
+const preview = (token?: string) => api.call(getAccountDeletion, { token });
+const del = (token?: string, body: unknown = { confirm: DELETE_ACCOUNT_CONFIRM }, a: TestApi = api) =>
+  a.call(deleteMe, { token, body, method: "DELETE" });
+
+describe("isRecentSignIn", () => {
+  it(`is true within ${RECENT_SIGN_IN_MINUTES} minutes of the sign-in, and fails closed otherwise`, () => {
+    const now = 1_800_000_000;
+    expect(isRecentSignIn({ authenticatedAt: now }, now)).toBe(true);
+    expect(isRecentSignIn({ authenticatedAt: now - RECENT_SIGN_IN_MINUTES * 60 }, now)).toBe(true);
+    expect(isRecentSignIn({ authenticatedAt: now - RECENT_SIGN_IN_MINUTES * 60 - 1 }, now)).toBe(false);
+    expect(isRecentSignIn({ authenticatedAt: now + 30 }, now)).toBe(true);
+    expect(isRecentSignIn({ authenticatedAt: now + 3600 }, now)).toBe(false);
+    expect(isRecentSignIn({}, now)).toBe(false);
+    expect(isRecentSignIn({ authenticatedAt: Number.NaN }, now)).toBe(false);
+  });
+});
+
+describe("GET /api/me/account-deletion", () => {
+  it("401 signed out", async () => {
+    expect((await preview()).status).toBe(401);
+  });
+
+  it("a member: delete mode, a recent sign-in, and their upcoming events, bought and received, distinct", async () => {
+    const mia = await member(api, { email: "mia@example.com" });
+    await paidOrder(api, world.eventId, mia.email, 2);
+    await paidOrder(api, world.eventId, mia.email, 1);
+    // A past event's ticket doesn't count (bought before it ended).
+    const past = await draftEvent(api, world.organiser);
+    await api.db.query(
+      `insert into public.orders (id, event_id, organiser_id, event_title, buyer_email, line_items, subtotal_cents, buyer_fee_cents,
+         total_cents, application_fee_cents, status)
+       values ('ord_past_mia', $1, $2, 'Past', $3, '[]'::jsonb, 0, 0, 0, 0, 'paid')`,
+      [past.eventId, world.organiser.organiserId, mia.email],
+    );
+    await api.db.query(
+      `insert into public.tickets (code, order_id, event_id, ticket_type_id, ticket_type_name)
+       select 'PAST-0001', 'ord_past_mia', event_id, id, name from public.ticket_types where event_id = $1 limit 1`,
+      [past.eventId],
+    );
+    await api.db.query(`update public.events set starts_at = now() - interval '2 days', ends_at = now() - interval '1 day' where id = $1`, [
+      past.eventId,
+    ]);
+    // A ticket someone sent her, accepted.
+    const alexs = await paidOrder(api, world.eventId, "alex@example.com", 1);
+    const accepted = await accept(api, await mintToken(api, await offer(api, alexs, { name: "Mia", email: mia.email })), mia, "Mia Rossi");
+    expect(accepted.status).toBe(200);
+
+    const res = await preview(mia.token);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.body).toEqual({ mode: "delete", recentSignIn: true, upcoming: { bought: 1, received: 1 } });
+  });
+
+  it("an unverified email counts no bought tickets (only the account's received ones could count)", async () => {
+    const sam = await api.signUp({ email: "sam@example.com", emailVerified: false });
+    await paidOrder(api, world.eventId, sam.email, 1);
+    expect((await preview(sam.token)).body).toEqual({ mode: "delete", recentSignIn: true, upcoming: { bought: 0, received: 0 } });
+  });
+
+  it("a stale or missing sign-in time is not recent", async () => {
+    const m = await member(api);
+    expect((await preview(tokenSignedIn(m, RECENT_SIGN_IN_MINUTES * 60 + 5))).body.recentSignIn).toBe(false);
+    expect((await preview(tokenSignedIn(m, undefined))).body.recentSignIn).toBe(false);
+    expect((await preview(tokenSignedIn(m, 60))).body.recentSignIn).toBe(true);
+  });
+
+  it("an organiser with events or Stripe: host mode, with its name and no request", async () => {
+    const res = await preview(world.organiser.token);
+    expect(res.body).toEqual({
+      mode: "host",
+      recentSignIn: true,
+      upcoming: { bought: 0, received: 0 },
+      host: { name: application.displayName, requestedAt: null },
+    });
+  });
+
+  it("an application with nothing behind it: delete mode (it goes with the account)", async () => {
+    const applicant = await api.signUp();
+    expect((await api.call(applyAsOrganiser, { token: applicant.token, body: application })).status).toBe(201);
+    expect((await preview(applicant.token)).body.mode).toBe("delete");
+  });
+
+  it("an admin: admin mode", async () => {
+    expect((await preview(world.admin.token)).body.mode).toBe("admin");
+  });
+});
+
+describe("DELETE /api/me", () => {
+  it("401 signed out", async () => {
+    expect((await del(undefined)).status).toBe(401);
+  });
+
+  it("400 `confirm_required` without the exact word, and nothing changes", async () => {
+    const m = await member(api);
+    for (const body of [{}, { confirm: "delete" }, { confirm: " DELETE" }, { confirm: true }, "DELETE"]) {
+      const res = await del(m.token, body);
+      expect([JSON.stringify(body), res.status, res.body.code, Object.keys(res.body.fieldErrors ?? {})]).toEqual([
+        JSON.stringify(body),
+        400,
+        "confirm_required",
+        ["confirm"],
+      ]);
+    }
+    expect(await accountExists(m.userId)).toBe(true);
+  });
+
+  it("403 `recent_sign_in_required` when this session signed in too long ago, or the token doesn't say", async () => {
+    const m = await member(api);
+    for (const token of [tokenSignedIn(m, RECENT_SIGN_IN_MINUTES * 60 + 5), tokenSignedIn(m, undefined)]) {
+      const res = await del(token);
+      expect([res.status, res.body.code]).toEqual([403, "recent_sign_in_required"]);
+    }
+    expect(await accountExists(m.userId)).toBe(true);
+    // Checked before the allowance: no hit taken.
+    expect(await api.db.query(`select 1 from private.rate_limits where user_id = $1`, [m.userId])).toEqual([]);
+  });
+
+  it("409 `host_account` for an organiser with events, `admin_account` for an admin; nothing changes", async () => {
+    const host = await del(world.organiser.token);
+    expect([host.status, host.body.code]).toEqual([409, "host_account"]);
+    const admin = await del(world.admin.token);
+    expect([admin.status, admin.body.code]).toEqual([409, "admin_account"]);
+    expect(await accountExists(world.organiser.userId)).toBe(true);
+    expect(await accountExists(world.admin.userId)).toBe(true);
+    expect(await api.db.query(`select 1 from private.account_deletions`)).toEqual([]);
+  });
+
+  it(`429 past ${ACCOUNT_DELETION_RATE_LIMIT.hits} an hour, with Retry-After`, async () => {
+    for (let i = 0; i < ACCOUNT_DELETION_RATE_LIMIT.hits; i++) expect((await del(world.organiser.token)).status).toBe(409);
+    const res = await del(world.organiser.token);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("3600");
+  });
+
+  it("204 deletes the account; the same token is then refused everywhere; nothing is logged about the person", async () => {
+    const m = await member(api, { email: "jo.bloggs@example.com" });
+    const order = await paidOrder(api, world.eventId, m.email, 1, "Jo Bloggs");
+    const spies = (["log", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+
+    const res = await del(m.token);
+    expect(res.status).toBe(204);
+    expect(res.body).toBeUndefined();
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await accountExists(m.userId)).toBe(false);
+    const [kept] = await api.db.query<{ buyer_name: string | null }>(`select buyer_name from public.orders where id = $1`, [order.orderId]);
+    expect(kept.buyer_name).toBeNull();
+
+    expect((await preview(m.token)).status).toBe(401);
+    expect((await api.call(getMe, { token: m.token })).status).toBe(401);
+    expect((await del(m.token)).status).toBe(401);
+
+    const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
+    for (const secret of [m.email, "jo.bloggs", m.token, m.userId]) expect(logged).not.toContain(secret);
+  });
+
+  it("an unverified account can delete itself too", async () => {
+    const u = await api.signUp({ emailVerified: false });
+    expect((await del(u.token)).status).toBe(204);
+    expect(await accountExists(u.userId)).toBe(false);
+  });
+
+  /** A TestApi over the same database whose queries run `before` first when they match `pattern`. */
+  function apiWithHook(pattern: string, before: () => Promise<void>): TestApi {
+    const hooked: Db = {
+      query: async (text, params) => {
+        if (text.includes(pattern)) await before();
+        return api.db.query(text, params);
+      },
+    };
+    return new TestApi(hooked);
+  }
+
+  it("204 when a concurrent deletion got there first: at the allowance (its foreign key) or at the deletion (`gone`)", async () => {
+    for (const pattern of ["private.take_rate_limit", "private.delete_account"]) {
+      const m = await member(api);
+      const racing = apiWithHook(pattern, async () => {
+        await api.db.query(`select * from private.delete_account($1)`, [m.userId]);
+      });
+      const res = await del(racing.tokenFor({ userId: m.userId, email: m.email, emailVerified: true, isAdmin: false, authenticatedAt: nowSeconds() }), undefined, racing);
+      expect([pattern, res.status]).toEqual([pattern, 204]);
+      expect(await accountExists(m.userId)).toBe(false);
+    }
+    expect(await api.db.query(`select count(*)::int as n from private.account_deletions`)).toEqual([{ n: 2 }]);
+  });
+
+  it("503 `try_again` with Retry-After on a deadlock, serialization failure or lock timeout; anything else is a 500", async () => {
+    const m = await member(api);
+    for (const [code, status] of [
+      ["40P01", 503],
+      ["40001", 503],
+      ["55P03", 503],
+      ["23503", 500],
+    ] as const) {
+      const failing = new TestApi({
+        query: async (text, params) => {
+          if (text.includes("private.delete_account")) throw Object.assign(new Error("simulated"), { code });
+          return api.db.query(text, params);
+        },
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await del(failing.tokenFor({ userId: m.userId, email: m.email, emailVerified: true, isAdmin: false, authenticatedAt: nowSeconds() }), undefined, failing);
+      expect([code, res.status]).toEqual([code, status]);
+      if (status === 503) {
+        expect(res.body.code).toBe("try_again");
+        expect(res.headers.get("retry-after")).toBe(String(TRY_AGAIN_SECONDS));
+      }
+    }
+    expect(await accountExists(m.userId)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Races, on a real Postgres server (TEST_DATABASE_URL): PGlite is one connection
+// ---------------------------------------------------------------------------
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("concurrency (real Postgres only)", () => {
+  function connections(n: number) {
+    return Array.from({ length: n }, () => postgres(serverUrl as string, { max: 1, onnotice: () => {} }));
+  }
+
+  /** Resolves once `conn`'s backend is waiting on a lock. */
+  async function blocked(conn: postgres.Sql) {
+    const [{ pid }] = await conn.unsafe("select pg_backend_pid() as pid");
+    return async () => {
+      for (let i = 0; ; i++) {
+        const [row] = await api.db.query<{ wait_event_type: string | null }>(`select wait_event_type from pg_stat_activity where pid = $1`, [pid]);
+        if (row?.wait_event_type === "Lock") return;
+        if (i > 400) throw new Error("never blocked");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    };
+  }
+
+  const insertApplication = (conn: postgres.Sql, userId: string) =>
+    conn.unsafe(
+      `insert into public.organisers (owner_user_id, display_name, contact_email, description, categories)
+       values ($1, 'Late Collective', 'late@example.com', 'x', '{live-music}') returning id`,
+      [userId],
+    );
+
+  it("an application committed while the deletion waits: deleted with the account, no orphan", async () => {
+    const [applier, deleter] = connections(2);
+    const deleterBlocked = await blocked(deleter);
+    try {
+      const m = await member(api);
+      await applier.unsafe("begin");
+      await insertApplication(applier, m.userId);
+      const deletion = deleter.unsafe(`select result from private.delete_account($1)`, [m.userId]).then((r) => r);
+      await deleterBlocked();
+      await applier.unsafe("commit");
+      const [row] = await deletion;
+      expect(row.result).toBe("deleted");
+      expect(await api.db.query(`select 1 from public.organisers where display_name = 'Late Collective'`)).toEqual([]);
+    } finally {
+      await applier.unsafe("rollback").catch(() => {});
+      await Promise.all([applier.end(), deleter.end()]);
+    }
+  });
+
+  it("an application made while the deletion holds the account: refused by its foreign key, no orphan", async () => {
+    const [applier, deleter] = connections(2);
+    const applierBlocked = await blocked(applier);
+    try {
+      const m = await member(api);
+      await deleter.unsafe("begin");
+      const [row] = await deleter.unsafe(`select result from private.delete_account($1)`, [m.userId]);
+      expect(row.result).toBe("deleted");
+      const application = insertApplication(applier, m.userId).then(
+        () => "inserted",
+        (err: { code?: string }) => err.code,
+      );
+      await applierBlocked();
+      await deleter.unsafe("commit");
+      expect(await application).toBe("23503");
+      expect(await api.db.query(`select 1 from public.organisers where display_name = 'Late Collective'`)).toEqual([]);
+    } finally {
+      await deleter.unsafe("rollback").catch(() => {});
+      await Promise.all([applier.end(), deleter.end()]);
+    }
+  });
+
+  it("a username claim racing the deletion: no deadlock, and no live name left behind", async () => {
+    for (let round = 0; round < 5; round++) {
+      const [claimer, deleter] = connections(2);
+      try {
+        const m = await member(api);
+        const [claim, deletion] = await Promise.all([
+          claimer.unsafe(`select result from private.claim_member_username($1, $2)`, [m.userId, `race_${round}`]).then(
+            ([r]) => r.result as string,
+            (err: { code?: string }) => err.code,
+          ),
+          deleter.unsafe(`select result from private.delete_account($1)`, [m.userId]).then(([r]) => r.result as string),
+        ]);
+        expect(deletion).toBe("deleted");
+        expect(["claimed", "user_unavailable", "23503"]).toContain(claim);
+        expect(await api.db.query(`select 1 from private.member_usernames where user_id = $1`, [m.userId])).toEqual([]);
+      } finally {
+        await Promise.all([claimer.end(), deleter.end()]);
+      }
+    }
+  });
+
+  it("an accept racing the deletion: one way or the other, never a holding left with the details shown", async () => {
+    for (let round = 0; round < 4; round++) {
+      const mia = await member(api);
+      const alexs = await paidOrder(api, world.eventId, `alex${round}@example.com`, 1);
+      const link = await mintToken(api, await offer(api, alexs, { name: "Mia", email: mia.email }));
+      const [accepted, deleted] = await Promise.all([accept(api, link, mia, "Mia Rossi"), del(mia.token)]);
+      expect([200, 401, 404, 409, 503]).toContain(accepted.status);
+      expect([204, 503]).toContain(deleted.status);
+      if (deleted.status === 204) {
+        expect(await accountExists(mia.userId)).toBe(false);
+        const shown = await api.db.query(
+          `select 1 from private.ticket_transfers where status = 'accepted' and lower(accepted_email) = lower($1)
+              and holder_details_withdrawn_at is null`,
+          [mia.email],
+        );
+        expect(shown).toEqual([]);
+      } else {
+        // Nothing partial: the account and its log are as they were.
+        expect(deleted.body.code).toBe("try_again");
+        expect(await accountExists(mia.userId)).toBe(true);
+        expect(await api.db.query(`select 1 from private.account_deletions where user_id = $1`, [mia.userId])).toEqual([]);
+      }
+    }
+  });
+
+  it("two deletions at once: one deletes, the other is a 204 too (or the token is already refused); one log row", async () => {
+    const m = await member(api);
+    const results = await Promise.all([del(m.token), del(m.token), del(m.token)]);
+    for (const res of results) expect([204, 401]).toContain(res.status);
+    expect(results.some((res) => res.status === 204)).toBe(true);
+    expect(await accountExists(m.userId)).toBe(false);
+    expect(await api.db.query(`select count(*)::int as n from private.account_deletions where user_id = $1`, [m.userId])).toEqual([{ n: 1 }]);
+  });
+
+  it("a lock held past the 5-second lock timeout: 503 `try_again`, and nothing changed", { timeout: 30_000 }, async () => {
+    const [holder] = connections(1);
+    try {
+      const m = await member(api);
+      await holder.unsafe("begin");
+      await holder.unsafe(`select 1 from auth.users where id = $1 for key share`, [m.userId]);
+      const res = await del(m.token);
+      expect([res.status, res.body.code, res.headers.get("retry-after")]).toEqual([503, "try_again", String(TRY_AGAIN_SECONDS)]);
+      await holder.unsafe("commit");
+      expect(await accountExists(m.userId)).toBe(true);
+      expect(await api.db.query(`select 1 from private.account_deletions`)).toEqual([]);
+      expect((await del(m.token)).status).toBe(204);
+    } finally {
+      await holder.unsafe("rollback").catch(() => {});
+      await holder.end();
+    }
   });
 });

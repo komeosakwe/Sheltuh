@@ -6,6 +6,8 @@
  * constants come through as types, for `typeof` checks that the app's own copies match).
  */
 export type {
+  AccountDeletionMode,
+  AccountDeletionState,
   AdminEventRecord,
   AustralianTimeZone,
   CheckInInput,
@@ -14,6 +16,8 @@ export type {
   CheckInResult,
   CheckInSummary,
   CheckInTicket,
+  DeleteAccountErrorCode,
+  DeleteAccountInput,
   ExternalGoingSummary,
   FavouriteEvent,
   FavouriteIds,
@@ -130,3 +134,16 @@ export {
   type ScenePricingFilter,
 } from "@/lib/event-filters";
 export { emailError, passwordError, PASSWORD_RULES } from "@/lib/auth/password-rules";
+export {
+  ACCOUNT_DELETION_LOG_DAYS,
+  CHECK_IN_LOG_MONTHS,
+  RESOLVED_REPORT_YEARS,
+  UNACCEPTED_TRANSFER_DAYS,
+  USERNAME_HOLD_DAYS,
+} from "@/lib/retention";
+export {
+  DELETE_ACCOUNT_CONFIRM,
+  DELETED_WITH_ACCOUNT,
+  KEPT_AFTER_DELETION,
+  RECENT_SIGN_IN_MINUTES,
+} from "@/lib/account-deletion";
