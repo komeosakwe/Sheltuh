@@ -1,5 +1,7 @@
 import type { EventListParams } from "~/api/events";
 import {
+  ALL_ZONES,
+  dateKeyPlusDays,
   EVENT_CATEGORIES,
   formatAud,
   formatEventDateKey,
@@ -13,7 +15,7 @@ import {
   matchesPricing,
   PLATFORM_TIME_ZONE,
   UNDER_PRICE_CENTS,
-  ZONES_BY_STATE,
+  zonedEndOfDay,
   type EventCategory,
   type SheltuhEvent,
 } from "~/shared";
@@ -47,17 +49,9 @@ export function filtersKey(filters: EventFilters): string {
   return `${when}|${filters.price}|${filters.category ?? ""}`;
 }
 
-/** Every zone an Australian event may use, once each. */
-const ALL_ZONES: readonly string[] = [...new Set<string>(Object.values(ZONES_BY_STATE).flat())];
-
-/** 23:59:59.999 on `dateKey` in `zone`. */
-function endOfDay(dateKey: string, zone: string): number {
-  return Date.parse(localToUtcIso(dateKey, "23:59", zone)) + 59_999;
-}
-
 /** The last instant any Australian zone is still on its own `dateKeyIn(zone)`. */
 function latestEndOfDay(dateKeyIn: (zone: string) => string): number {
-  return Math.max(...ALL_ZONES.map((zone) => endOfDay(dateKeyIn(zone), zone)));
+  return Math.max(...ALL_ZONES.map((zone) => zonedEndOfDay(dateKeyIn(zone), zone)));
 }
 
 /** The price under which "Under A$25" counts, as the shared filter has it ("A$25"). */
@@ -156,9 +150,8 @@ export interface StripDay {
 /** The DayStrip's days: `count` days from today, in the platform's calendar. */
 export function stripDays(now: Date, count = 14): StripDay[] {
   const today = formatEventDateKey(now.toISOString(), PLATFORM_TIME_ZONE);
-  const [year, month, day] = today.split("-").map(Number);
   return Array.from({ length: count }, (_, index) => {
-    const date = new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, (day ?? 1) + index)).toISOString().slice(0, 10);
+    const date = dateKeyPlusDays(today, index);
     const [weekday = "", dayNumber = ""] = dayLabel(date).split(" ");
     return { date, weekday: index === 0 ? "Today" : weekday, day: dayNumber, spoken: index === 0 ? `Today, ${daySpoken(date)}` : daySpoken(date) };
   });

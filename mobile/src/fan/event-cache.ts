@@ -1,6 +1,19 @@
 import type { SheltuhEvent } from "~/shared";
 
 /**
+ * `event` (a list's copy), with an older `detail`'s host bio and links: the only fields a list never sends. Everything
+ * else is the list's, so a field it leaves out (sold out, seating, last entry) is gone rather than kept stale.
+ */
+function withDetailExtras(event: SheltuhEvent, detail: SheltuhEvent): SheltuhEvent {
+  return {
+    ...event,
+    organiserBio: event.organiserBio ?? detail.organiserBio,
+    organiserWebsiteUrl: event.organiserWebsiteUrl ?? detail.organiserWebsiteUrl,
+    organiserSocialLinks: event.organiserSocialLinks ?? detail.organiserSocialLinks,
+  };
+}
+
+/**
  * Events the app has already read, by slug, in memory only (nothing on disk in B1), so an event page opens at once
  * from the feed's copy and then checks for a fresher one. A list's copy lacks the event page's extras (the host's
  * links and bio), so it always counts as stale there; a detail goes stale after REVALIDATE_AFTER_MS, the event
@@ -31,8 +44,9 @@ export class EventCache {
     for (const event of events) {
       const existing = this.entries.get(event.slug);
       if (existing && existing.fetchedAt > fetchedAt) continue;
-      // An older detail is replaced (the list's prices are fresher), but its extras are kept until the page reloads.
-      this.entries.set(event.slug, existing?.detail ? { event: { ...existing.event, ...event }, fetchedAt, detail: false } : { event, fetchedAt, detail: false });
+      // An older detail is replaced by the list's copy (fresher: sold out, prices, seating), keeping only the host's
+      // bio and links, which a list never has, until the page reads it again.
+      this.entries.set(event.slug, { event: existing?.detail ? withDetailExtras(event, existing.event) : event, fetchedAt, detail: false });
     }
   }
 

@@ -106,4 +106,16 @@ describe("the shared filters behave the same through both paths", () => {
     }
     expect(filters.latestWeekendEnd(now)).toBeGreaterThanOrEqual(Date.parse("2026-11-15T15:59:59.999Z"));
   });
+
+  it("the calendar and zone helpers the app's feed uses", () => {
+    expect(filters.dateKeyPlusDays("2026-12-31", 1)).toBe("2027-01-01");
+    // 5 Apr 2026: Melbourne's clocks go back, still one calendar day.
+    expect(filters.dateKeyPlusDays("2026-04-04", 2)).toBe("2026-04-06");
+    // 23:59:59.999 on Sat 14 Nov in Melbourne (AEDT, +11) and Perth (+8).
+    expect(filters.zonedEndOfDay("2026-11-14", "Australia/Melbourne")).toBe(Date.parse("2026-11-14T12:59:59.999Z"));
+    expect(filters.zonedEndOfDay("2026-11-14", "Australia/Perth")).toBe(Date.parse("2026-11-14T15:59:59.999Z"));
+    expect(filters.ALL_ZONES).toContain("Australia/Perth");
+    expect(new Set(filters.ALL_ZONES).size).toBe(filters.ALL_ZONES.length);
+    expect(filters.weekendWindow(now, "Australia/Perth").end).toBe(filters.zonedEndOfDay("2026-11-15", "Australia/Perth"));
+  });
 });

@@ -42,6 +42,28 @@ describe("the event cache", () => {
     expect(cache.get("event-1")).toMatchObject({ detail: false, event: { soldOut: true, organiserBio: "From the event's own page." } });
   });
 
+  it("lets a newer list replace an older detail's other fields, even ones the list leaves out", () => {
+    cache.setDetail(
+      adaptPublicEvent(
+        publicEvent(1, {
+          soldOut: true,
+          seating: { version: 1 },
+          lastEntryAt: "2026-11-14T09:00:00.000Z",
+          organiserWebsiteUrl: "https://here-and-now.example",
+          organiserSocialLinks: { instagram: "herenow" },
+        }),
+      ),
+      now,
+    );
+    expect(cache.get("event-1")?.event.soldOut).toBe(true);
+    cache.seedFromList([adaptPublicEvent(publicEvent(1, { soldOut: false }))], now + 60_000);
+    const event = cache.get("event-1")?.event;
+    expect(event?.soldOut).toBeFalsy();
+    expect(event?.seating).toBeUndefined();
+    expect(event?.lastEntryAt).toBeUndefined();
+    expect(event).toMatchObject({ organiserWebsiteUrl: "https://here-and-now.example", organiserSocialLinks: { instagram: "herenow" } });
+  });
+
   it("never lets an older detail replace a newer one", () => {
     cache.setDetail(adaptPublicEvent(publicEvent(1, { title: "Newer" })), now);
     cache.setDetail(adaptPublicEvent(publicEvent(1, { title: "Older" })), now - 1);
