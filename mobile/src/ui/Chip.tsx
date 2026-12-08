@@ -1,17 +1,16 @@
 import type { Ref } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityRole, type PressableInstance } from "react-native";
 import { usePalette } from "~/theme/palette";
-import { brand, fanLook, radius, space, strokeControl, TARGET_MIN, type Palette } from "~/theme/tokens";
+import { brand, fanLook, space, strokeControl, TARGET_MIN, type Palette } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { Dots } from "./Dots";
+import { chipRadius } from "./fan-look";
 import { Icon } from "./Icon";
 
-/** Chips' corners: radius 8, or the Figma's pill (fanLook.chipShape). */
-export const CHIP_RADIUS = fanLook.chipShape === "pill" ? 999 : radius.control;
-
 /**
- * A selected chip's fill, label colour and whether it shows the two dots (fanLook.selectedChip): white with black
- * words and the dots, or the Figma's orange fill with black words and no dots. Day cells and the filter button share it.
+ * A selected chip's fill, label colour and whether it shows the two dots (fanLook.selectedChip): the Figma's orange
+ * fill with black words and no dots, or `foreground` (white on the dark side, black on the light sheet) with
+ * `background` words and the dots. Day cells and the filter button share it.
  */
 export function selectedLook(palette: Palette, pressed: boolean): { fill: string; ink: string; dots: boolean; opacity: number } {
   return fanLook.selectedChip === "signal"
@@ -35,8 +34,8 @@ interface Props {
 }
 
 /**
- * A chip (docs/design/app-fan-b1.md §5.3): 48pt tall, radius 8, a 1.5 stroke when unselected; selected per
- * fanLook. Its label may wrap to 2 lines at large text; it never grows wider than its row.
+ * A chip (docs/design/app-fan-b1.md §5.3): 48pt tall, a 1.5 stroke when unselected; its corners and selected
+ * look per fanLook. Its label may wrap to 2 lines at large text; it never grows wider than its row.
  */
 export function Chip({ label, onPress, selected = false, kind, accessibilityLabel, hint, disabled = false, ref }: Props) {
   const palette = usePalette();
@@ -54,11 +53,11 @@ export function Chip({ label, onPress, selected = false, kind, accessibilityLabe
       style={({ pressed }) => {
         if (showSelected) {
           const look = selectedLook(palette, pressed);
-          return [styles.chip, { backgroundColor: look.fill, borderColor: look.fill, opacity: look.opacity }];
+          return [styles.chip, { borderRadius: chipRadius(), backgroundColor: look.fill, borderColor: look.fill, opacity: look.opacity }];
         }
         return [
           styles.chip,
-          { borderColor: disabled ? palette.disabled : palette.foreground },
+          { borderRadius: chipRadius(), borderColor: disabled ? palette.disabled : palette.foreground },
           pressed && !disabled && { backgroundColor: palette.hover },
         ];
       }}
@@ -85,7 +84,6 @@ const styles = StyleSheet.create({
   chip: {
     minHeight: TARGET_MIN,
     paddingHorizontal: space(2),
-    borderRadius: CHIP_RADIUS,
     borderWidth: strokeControl,
     justifyContent: "center",
     maxWidth: "100%",
