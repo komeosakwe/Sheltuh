@@ -67,6 +67,7 @@ export default function HomeEventSections() {
   const sections = ready?.sections ?? null;
   const [filters, setFilters] = useState<HomeFilters>(NO_HOME_FILTERS);
   const rootRef = useRef<HTMLDivElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
   const retried = useRef(false);
 
   // A failed retry re-mounts the alert, so it's announced again.
@@ -87,6 +88,17 @@ export default function HomeEventSections() {
     const root = rootRef.current;
     (root?.querySelector<HTMLElement>("[data-home-empty]") ?? root?.querySelector<HTMLElement>("[data-home-focus]"))?.focus();
   }, [state.status]);
+
+  // A chip filters the sections below it, so the page brings them up: the chips go to the top (under the sticky
+  // header: the root's scroll-padding-top keeps them clear of it) with what they narrowed straight beneath, as the owner asked. Smooth unless the visitor prefers reduced
+  // motion. All events' own dropdowns don't scroll: they sit in the section they filter.
+  function chooseFromChips(next: HomeFilters) {
+    setFilters(next);
+    const chips = chipsRef.current;
+    if (!chips || typeof chips.scrollIntoView !== "function") return;
+    const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    chips.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+  }
 
   function handleRetry() {
     retried.current = true;
@@ -112,7 +124,9 @@ export default function HomeEventSections() {
         </p>
 
         {(loading || anyUpcoming) && (
-          <CategoryRow filters={filters} onChange={setFilters} controls={HOME_ALL_EVENTS_ID} className="mt-4" />
+          <div ref={chipsRef} data-home-chips="">
+            <CategoryRow filters={filters} onChange={chooseFromChips} controls={HOME_ALL_EVENTS_ID} className="mt-4" />
+          </div>
         )}
 
         {state.status === "error" && (
