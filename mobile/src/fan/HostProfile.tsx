@@ -1,4 +1,5 @@
 import { Image } from "expo-image";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import type { HostProfile } from "~/api/events";
 import type { OrganiserSocialLinks, SheltuhEvent } from "~/shared";
@@ -115,6 +116,8 @@ interface Props {
   assetUrl: (path: string | undefined) => string | undefined;
   now: Date;
   onEvent: (event: SheltuhEvent) => void;
+  /** Follow and Share (HostActions), 24 under the bio (or the facts without one). */
+  actions?: ReactNode;
 }
 
 const LOGO_SIZE = 96;
@@ -124,9 +127,9 @@ const LOGO_RING = 4;
 /**
  * A host's page (docs/design/app-fan-b1.md §6.6, F5), lean for B1: the cover and logo, the name, one line of facts
  * and the bio, then their links and events as FanLook.hostSections says (HostSections: the Figma's Upcoming / Past /
- * About tabs, or stacked). No Follow (B2), Going stat, handle, tags or video.
+ * About tabs, or stacked). Follow and Share sit under the bio (`actions`). No Going stat, handle, tags or video.
  */
-export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
+export function HostProfileView({ profile, assetUrl, now, onEvent, actions }: Props) {
   const palette = usePalette();
   const look = useFanLook();
   const reducedMotion = useReducedMotion();
@@ -167,6 +170,7 @@ export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
           <AboutText text={profile.description} />
         </View>
       ) : null}
+      {actions ? <View style={styles.actions}>{actions}</View> : null}
       <HostSections
         links={hostLinks(profile)}
         upcoming={profile.upcomingEvents}
@@ -187,4 +191,5 @@ const styles = StyleSheet.create({
   name: { marginTop: space(2) },
   facts: { marginTop: space(1) },
   bio: { marginTop: space(2) },
+  actions: { marginTop: space(3) },
 });
