@@ -1,0 +1,172 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import * as WebBrowser from "expo-web-browser";
+import { Share } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
+import HostScreen from "~/app/(fan)/organisers/[organiserId]";
+import { eventCache } from "~/fan/event-cache";
+import { hostFacts, hostLinks, memberSinceLabel } from "~/fan/HostProfile";
+import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
+import type { PublicOrganiserProfile } from "~/shared";
+import { PaletteScope } from "~/theme/palette";
+import { dark } from "~/theme/tokens";
+import { siteUrl } from "~/ui/legal";
+import { fakeApi, HOST_ID, publicEvent, type Call } from "./fan-fixtures";
+
+const mockReplace = jest.fn();
+const mockPush = jest.fn();
+let mockParams: Record<string, string> = {};
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: mockReplace, canGoBack: () => true }),
+  useLocalSearchParams: () => mockParams,
+}));
+jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
+
+let mockApi: ApiClient & { calls: Call[] };
+jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+
+const openBrowser = jest.mocked(WebBrowser.openBrowserAsync);
+
+/** Wed 11 Nov 2026, noon in Melbourne. */
+const NOW = Date.parse("2026-11-11T01:00:00.000Z");
+
+function profile(overrides: Partial<PublicOrganiserProfile> = {}): PublicOrganiserProfile {
+  return {
+    organiserId: HOST_ID,
+    displayName: "Here & Now Collective",
+    description: "Phone-free live nights in Melbourne’s north.",
+    categories: ["live-music"],
+    socialLinks: {},
+    memberSince: "2026-03",
+    followerCount: null,
+    eventCount: 24,
+    upcomingEvents: [publicEvent(1, { slug: "here-and-now", title: "Here & Now" }), publicEvent(2, { title: "Here & Now: Summer", startsAt: "2026-12-05T08:00:00.000Z", endsAt: "2026-12-05T12:00:00.000Z" })],
+    recentEvents: [publicEvent(3, { title: "Spring", startsAt: "2026-10-03T08:00:00.000Z", endsAt: "2026-10-03T12:00:00.000Z" })],
+    ...overrides,
+  };
+}
+
+async function openHost(answer: PublicOrganiserProfile | (() => unknown), organiserId = HOST_ID) {
+  mockParams = { organiserId };
+  mockApi = fakeApi(() => (typeof answer === "function" ? answer() : answer));
+  await render(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+      <PaletteScope palette={dark}>
+        <HostScreen />
+      </PaletteScope>
+    </SafeAreaProvider>,
+  );
+}
+
+describe("the host page", () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
+    eventCache.clear();
+    mockReplace.mockClear();
+    mockPush.mockClear();
+    openBrowser.mockClear();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it("shows the profile, read with no token: name, one line of facts and the bio", async () => {
+    await openHost(profile());
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    expect(screen.getByText("24 events · Member since Mar 2026")).toBeTruthy();
+    expect(screen.getByText("Phone-free live nights in Melbourne’s north.")).toBeTruthy();
+    expect(mockApi.calls).toEqual([{ path: `/organisers/${HOST_ID}/profile`, options: expect.objectContaining({ auth: false }) }]);
+  });
+
+  it("shows followers only when the API sends a count", async () => {
+    expect(hostFacts({ eventCount: 24, followerCount: 1200, memberSince: "2026-03" })).toBe("24 events · 1,200 followers · Member since Mar 2026");
+    expect(hostFacts({ eventCount: 1, followerCount: null, memberSince: "2026-03" })).toBe("1 event · Member since Mar 2026");
+    expect(hostFacts({ eventCount: undefined, followerCount: undefined, memberSince: "2026-03" })).toBe("Member since Mar 2026");
+    expect(memberSinceLabel("2026-13")).toBe("2026-13");
+    await openHost(profile({ followerCount: 1200 }));
+    expect(await screen.findByText("24 events · 1,200 followers · Member since Mar 2026")).toBeTruthy();
+  });
+
+  it("links only https addresses, the website first, opening in the in-app browser", async () => {
+    const links = {
+      websiteUrl: "https://herenow.example",
+      socialLinks: { instagram: "https://instagram.com/herenow", tiktok: "http://tiktok.com/@herenow", x: "javascript:alert(1)" },
+    };
+    expect(hostLinks(links)).toEqual([
+      { label: "Website", url: "https://herenow.example" },
+      { label: "Instagram", url: "https://instagram.com/herenow" },
+    ]);
+    await openHost(profile(links));
+    const website = await screen.findByRole("link", { name: "Website" });
+    expect(website.props.accessibilityHint).toBe("Opens in a browser");
+    expect(screen.queryByRole("link", { name: "TikTok" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "X" })).toBeNull();
+    await fireEvent.press(screen.getByRole("link", { name: "Instagram" }));
+    expect(openBrowser).toHaveBeenCalledWith("https://instagram.com/herenow");
+  });
+
+  it("says so when a link won't open", async () => {
+    openBrowser.mockRejectedValueOnce(new Error("no browser"));
+    await openHost(profile({ websiteUrl: "https://herenow.example" }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Website" }));
+    expect(await screen.findByText(LINK_FAILED_MESSAGE)).toBeTruthy();
+  });
+
+  it("shares the host's page by organiserPageLink", async () => {
+    const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
+    await openHost(profile());
+    await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now Collective" }));
+    expect(JSON.stringify(share.mock.calls[0]?.[0])).toContain(siteUrl(`/organisers/${HOST_ID}`));
+    share.mockRestore();
+  });
+
+  it("stacks Upcoming and Past, each row opening its event (from the cache)", async () => {
+    await openHost(profile());
+    expect(await screen.findByRole("header", { name: "Upcoming, 2" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Past" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Here & Now, Sat 14 Nov/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Spring, .*, Ended$/ })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("link", { name: /^Here & Now, / }));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/events/[slug]", params: { slug: "here-and-now" } });
+    expect(eventCache.get("here-and-now")?.event.title).toBe("Here & Now");
+  });
+
+  it("says when there's nothing upcoming, and has no Past without past events", async () => {
+    await openHost(profile({ upcomingEvents: [], recentEvents: [] }));
+    expect(await screen.findByText("No upcoming events.")).toBeTruthy();
+    expect(screen.queryByRole("header", { name: "Past" })).toBeNull();
+  });
+
+  it("says the host isn't available on a 404, with no Share, and goes back to Scene", async () => {
+    await openHost(() => {
+      throw new ApiError(404, "Organiser not found.");
+    });
+    expect(await screen.findByRole("header", { name: "This host isn’t available" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Share/ })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Back to Scene" }));
+    expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("treats an id that isn't one as not found, with no request", async () => {
+    await openHost(profile(), "me");
+    expect(await screen.findByRole("header", { name: "This host isn’t available" })).toBeTruthy();
+    expect(mockApi.calls).toEqual([]);
+  });
+
+  it("says why it couldn't load, and Try again reads it", async () => {
+    let fail = true;
+    await openHost(() => {
+      if (fail) throw new ApiError(0, OFFLINE_MESSAGE);
+      return profile();
+    });
+    expect(await screen.findByRole("header", { name: "Couldn’t load this host" })).toBeTruthy();
+    expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+    fail = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+  });
+
+  it("shows placeholders while it loads", async () => {
+    await openHost(() => new Promise(() => undefined));
+    expect(screen.getByLabelText("Loading host").props.accessibilityState).toMatchObject({ busy: true });
+    await act(async () => undefined);
+  });
+});

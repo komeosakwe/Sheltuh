@@ -94,7 +94,9 @@ export {
 export { goesToSeatPage, quickBuyHref, quickBuyLabel, type QuickBuyLabel } from "@/lib/quick-buy";
 export { isSafeTicketUrl, organiserPageLink, publicEventUrl } from "@/lib/event-url";
 export { parseTrackingRef } from "@/lib/tracking-ref";
-export { refundPolicySummary, REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
+export { DEFAULT_REFUND_POLICY, refundPolicySummary, refundTermsLine, REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
+export { admitsOf, groupSavingLabel, groupTicketsLabel } from "@/lib/ticket-groups";
+export { isLow, opensWhenText, ownLimitHint } from "@/lib/ticket-limits";
 export { eventPlaceName, venueLines } from "@/lib/place";
 export { appleMapsHref, directionsHref, googlePlaceHref } from "@/lib/maps";
 export { formatRuns, type TextRun } from "@/lib/formatted-text";

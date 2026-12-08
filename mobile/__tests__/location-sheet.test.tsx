@@ -1,0 +1,150 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import * as Clipboard from "expo-clipboard";
+import { AccessibilityInfo, Linking } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { COPIED_MS, LocationCard, LocationSheet, OPEN_MAP_FAILED_MESSAGE, venueLocation, type VenueLocation } from "~/fan/LocationSheet";
+import { adaptPublicEvent, appleMapsHref, directionsHref, googlePlaceHref, type SheltuhEvent } from "~/shared";
+import { PaletteScope } from "~/theme/palette";
+import { dark } from "~/theme/tokens";
+import { publicEvent } from "./fan-fixtures";
+
+jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
+
+const setString = jest.mocked(Clipboard.setStringAsync);
+
+/** A venue linked to a Google place, with the host's own pin. */
+const PLACED: SheltuhEvent = adaptPublicEvent(
+  publicEvent(1, {
+    venueName: "Interconnect Studio",
+    venueAddress: "16 Catherine St",
+    suburb: "Coburg North",
+    location: { source: "places", placeId: "ChIJ3S-JXmauEmsRUcIaWtf4MzE", pin: { lat: -37.7281, lng: 144.9672 } },
+  }),
+);
+
+async function wrap(children: React.ReactNode) {
+  await render(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+      <PaletteScope palette={dark}>{children}</PaletteScope>
+    </SafeAreaProvider>,
+  );
+}
+
+/** The sheet's Modal, while it shows. */
+const modals = () => screen.container.queryAll((node) => typeof node.props.onRequestClose === "function");
+
+async function openSheet(location: VenueLocation) {
+  const onClose = jest.fn();
+  await wrap(<LocationSheet location={location} visible onClose={onClose} />);
+  return onClose;
+}
+
+describe("the location sheet", () => {
+  let openURL: jest.SpyInstance;
+  beforeEach(() => {
+    setString.mockClear();
+    openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("has every link from the web's lib/maps, Apple Maps on iOS only", () => {
+    const ios = venueLocation(PLACED, "ios");
+    expect(ios).toEqual({
+      title: "Interconnect Studio",
+      address: "16 Catherine St",
+      copyText: "Interconnect Studio, 16 Catherine St",
+      appleMaps: appleMapsHref(PLACED),
+      googleMaps: googlePlaceHref(PLACED),
+      directions: directionsHref(PLACED),
+    });
+    expect(ios?.appleMaps).toMatch(/^https:\/\/maps\.apple\.com\//);
+    expect(venueLocation(PLACED, "android")?.appleMaps).toBeNull();
+  });
+
+  it("is absent when there's nothing to route to", () => {
+    expect(venueLocation(adaptPublicEvent(publicEvent(1, { venueName: "", venueAddress: "", suburb: "" })), "ios")).toBeNull();
+  });
+
+  it("opens each map link as lib/maps makes it", async () => {
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await openSheet(location);
+    expect(screen.getByRole("header", { name: "Interconnect Studio" })).toBeTruthy();
+    expect(screen.getByText("16 Catherine St")).toBeTruthy();
+    // In reading order; the scrim behind the modal panel isn't read (its own test is below).
+    expect(screen.getAllByRole("button").map((button) => button.props.accessibilityLabel)).toEqual([
+      "Copy address",
+      "Open in Apple Maps",
+      "Open in Google Maps",
+      "Get directions",
+      "Close",
+    ]);
+    await fireEvent.press(screen.getByRole("button", { name: "Open in Apple Maps" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Open in Google Maps" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Get directions" }));
+    expect(openURL.mock.calls.map(([url]) => url)).toEqual([appleMapsHref(PLACED), googlePlaceHref(PLACED), directionsHref(PLACED)]);
+  });
+
+  it("leaves out Google Maps without a linked place", async () => {
+    const location = venueLocation(adaptPublicEvent(publicEvent(1)), "android");
+    if (!location) throw new Error("expected a location");
+    await openSheet(location);
+    expect(screen.queryByRole("button", { name: "Open in Google Maps" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open in Apple Maps" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Get directions" })).toBeTruthy();
+  });
+
+  it("copies the venue's lines, says so, then goes back to Copy address", async () => {
+    jest.useFakeTimers();
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await openSheet(location);
+    await fireEvent.press(screen.getByRole("button", { name: "Copy address" }));
+    expect(setString).toHaveBeenCalledWith("Interconnect Studio, 16 Catherine St");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("Address copied");
+    await act(async () => jest.advanceTimersByTime(COPIED_MS));
+    expect(screen.getByRole("button", { name: "Copy address" })).toBeTruthy();
+    jest.useRealTimers();
+  });
+
+  it("says so when maps won't open", async () => {
+    openURL.mockRejectedValueOnce(new Error("no handler"));
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await openSheet(location);
+    await fireEvent.press(screen.getByRole("button", { name: "Get directions" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText(OPEN_MAP_FAILED_MESSAGE)).toBeTruthy();
+  });
+
+  it("is modal, and closes on the scrim, the Close button and Android's back button", async () => {
+    const location = venueLocation(PLACED, "android");
+    if (!location) throw new Error("expected a location");
+    const onClose = await openSheet(location);
+    const [modal] = modals();
+    expect(modal?.props.transparent).toBe(true);
+    expect(screen.container.queryAll((node) => node.props.accessibilityViewIsModal === true)).toHaveLength(1);
+    // No close button in the header: Close is at the foot, and the scrim closes it too.
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    const [scrim, footer] = screen.getAllByRole("button", { name: "Close", includeHiddenElements: true });
+    await fireEvent.press(scrim);
+    await fireEvent.press(footer);
+    await act(async () => modal?.props.onRequestClose());
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it("opens from the Location card", async () => {
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await wrap(<LocationCard location={location} />);
+    const card = screen.getByRole("button", { name: "Location, Interconnect Studio, 16 Catherine St" });
+    expect(card.props.accessibilityHint).toBe("Opens location options");
+    expect(modals()).toHaveLength(0);
+    await fireEvent.press(card);
+    expect(modals()).toHaveLength(1);
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(modals()).toHaveLength(0);
+  });
+});

@@ -6,39 +6,25 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { recordOutbound } from "~/api/events";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/door/useDoorEvents";
+import { viewBeacons } from "~/fan/beacons";
 import { BUY_BAR_HEIGHT, BuyBar } from "~/fan/BuyBar";
-import { EventTags } from "~/fan/CategoryTag";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
-import { EventImage } from "~/fan/EventImage";
-import { factColor } from "~/fan/fact-tone";
+import { EventDetails } from "~/fan/EventDetails";
 import { FanHeader } from "~/fan/FanHeader";
 import { RefreshNotice } from "~/fan/FeedParts";
+import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { useEvent } from "~/fan/useEvent";
-import {
-  eventZone,
-  externalProviderLabel,
-  formatEventPageLastEntry,
-  formatEventPageWhen,
-  formatFeedPriceParts,
-  hasEnded,
-  parseTrackingRef,
-  venueLines,
-  zoneLabel,
-  type SheltuhEvent,
-} from "~/shared";
+import { useGoing } from "~/fan/useGoing";
+import { parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
-import { AppText } from "~/ui/AppText";
 import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 
-/** The web's fallback names the organiser; the app says "host" (docs/design/app-fan-b1.md §8). */
-const ORGANISER_SITE = "the organiser's site";
-
 /**
- * An event (docs/design/app-fan-b1.md §6.3), lite for B1.1: the photo, tags, title, when and where, the
- * all-inclusive price and Get tickets, which opens the web's checkout in an in-app browser (no in-app payment
- * before B4). Shown at once from the feed's copy, then read again. B1.2 adds the rest of the page.
+ * An event (docs/design/app-fan-b1.md §6.3, frames B1 and F1): shown at once from the feed's copy, then read again.
+ * Get tickets opens the web's checkout in an in-app browser (no in-app payment before B4); Share sends the page's
+ * public address. A view is counted once per event per run of the app, crediting a tracking link's code.
  */
 export default function EventScreen() {
   const router = useRouter();
@@ -47,12 +33,15 @@ export default function EventScreen() {
   const palette = usePalette();
   const params = useLocalSearchParams<{ slug: string; ref?: string }>();
   const slug = typeof params.slug === "string" ? params.slug : "";
-  // A tracking link's code the app was opened with, if it's well formed: passed on to checkout.
+  // A tracking link's code the app was opened with, if it's well formed: passed on to checkout and the view count.
   const ref = parseTrackingRef(params.ref);
   const { state, reload } = useEvent(api, slug);
   const nowMs = useNow();
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [scrolled, setScrolled] = useState(false);
+  const [shareFailed, setShareFailed] = useState(false);
+  const event = state.status === "ready" ? state.event : null;
+  const going = useGoing(api, event);
 
   // Back from checkout on Android (Custom Tabs put the app in the background): read the event again, quietly.
   useEffect(() => {
@@ -62,8 +51,13 @@ export default function EventScreen() {
     return () => subscription.remove();
   }, [reload]);
 
+  // The view, once per event per run of the app (beacons.ts).
+  const eventId = event?.id ?? null;
+  useEffect(() => {
+    if (api && eventId) viewBeacons.record(api, eventId, ref);
+  }, [api, eventId, ref]);
+
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
-  const event = state.status === "ready" ? state.event : null;
   const target = event ? ticketTarget(event, siteUrl(""), ref, now) : null;
 
   const open = async (chosen: TicketTarget) => {
@@ -74,9 +68,20 @@ export default function EventScreen() {
     reload({ silent: true });
   };
 
+  // No Share until there's an event to share (not while loading, nor for one that isn't available).
+  const share = event
+    ? {
+        label: `Share ${event.title}`,
+        onPress: () => {
+          setShareFailed(false);
+          openShareSheet(eventShareContent(event, siteUrl(""))).catch(() => setShareFailed(true));
+        },
+      }
+    : undefined;
+
   return (
     <View style={[styles.fill, { backgroundColor: palette.background }]}>
-      <FanHeader onBack={back} divided={scrolled} />
+      <FanHeader onBack={back} share={share} divided={scrolled} />
       {state.status === "ready" && event ? (
         <>
           <ScrollView
@@ -93,7 +98,14 @@ export default function EventScreen() {
           >
             <View style={styles.column}>
               {state.refreshError ? <RefreshNotice /> : null}
-              <EventDetails event={event} imageUri={api?.assetUrl(event.imageUrl)} now={now} />
+              {shareFailed ? <RefreshNotice text={SHARE_FAILED_MESSAGE} /> : null}
+              <EventDetails
+                event={event}
+                assetUrl={(path) => api?.assetUrl(path)}
+                now={now}
+                going={going}
+                onHost={(organiserId) => router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } })}
+              />
             </View>
           </ScrollView>
           {target ? <BuyBar target={target} onOpen={open} /> : null}
@@ -142,75 +154,9 @@ function Status({
   );
 }
 
-/** The page's lite content: photo, tags, title, the facts and the price. */
-function EventDetails({ event, imageUri, now }: { event: SheltuhEvent; imageUri: string | undefined; now: Date }) {
-  const palette = usePalette();
-  const zone = eventZone(event.timeZone);
-  const ended = hasEnded(event, now);
-  const venue = venueLines(event);
-  const price = event.ticketingMode === "external" ? null : formatFeedPriceParts(event);
-  const provider = externalProviderLabel(event);
-  return (
-    <>
-      <EventImage event={event} uri={imageUri} aspect={4 / 3} radius={radius.card} dimmed={ended || event.soldOut === true} />
-      <View style={styles.tags}>
-        <EventTags event={event} now={now} />
-      </View>
-      <AppText variant="display" accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.title}>
-        {event.title}
-      </AppText>
-      <View style={styles.facts}>
-        <AppText variant="metaM" style={{ color: factColor(palette) }}>
-          {formatEventPageWhen(event.startsAt, event.endsAt, zone)}
-        </AppText>
-        <AppText variant="metaM" tone="muted">
-          {zoneLabel(zone, event.startsAt, event.state)}
-        </AppText>
-        {venue.first ? (
-          <AppText variant="metaM" tone="muted">
-            {venue.first}
-          </AppText>
-        ) : null}
-        {venue.second ? (
-          <AppText variant="metaM" tone="muted">
-            {venue.second}
-          </AppText>
-        ) : null}
-        {event.lastEntryAt ? (
-          <AppText variant="metaM" tone="muted">
-            {`Last entry ${formatEventPageLastEntry(event.lastEntryAt, event.startsAt, event.endsAt, zone)}`}
-          </AppText>
-        ) : null}
-      </View>
-      {ended ? null : event.ticketingMode === "external" ? (
-        <AppText variant="bodyS" tone="muted" style={styles.price}>
-          {`Tickets are sold on ${provider === ORGANISER_SITE ? "the host’s site" : provider}.`}
-        </AppText>
-      ) : price ? (
-        <View style={styles.price}>
-          <AppText variant="label">{price.amount}</AppText>
-          {price.note ? (
-            <AppText variant="metaS" tone="muted">
-              {price.note}
-            </AppText>
-          ) : null}
-        </View>
-      ) : (
-        <AppText variant="bodyS" tone="muted" style={styles.price}>
-          Tickets aren’t on sale yet.
-        </AppText>
-      )}
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { paddingHorizontal: space(2), paddingTop: space(1) },
   column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   placeholder: { rowGap: space(1.5) },
-  tags: { marginTop: space(3) },
-  title: { marginTop: space(1.5) },
-  facts: { marginTop: space(2), rowGap: space(0.5) },
-  price: { marginTop: space(3), rowGap: 2 },
 });

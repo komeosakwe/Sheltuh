@@ -1,0 +1,383 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import * as WebBrowser from "expo-web-browser";
+import { Share } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
+import EventScreen from "~/app/(fan)/events/[slug]";
+import { viewBeacons } from "~/fan/beacons";
+import { OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
+import { eventCache } from "~/fan/event-cache";
+import { SHARE_FAILED_MESSAGE } from "~/fan/share";
+import { FEE_INCLUDED_NOTE } from "~/fan/TicketList";
+import { REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent } from "~/shared";
+import { PaletteScope } from "~/theme/palette";
+import { dark } from "~/theme/tokens";
+import { siteUrl } from "~/ui/legal";
+import { eventId, fakeApi, HOST_ID, publicEvent, ticket, type Call } from "./fan-fixtures";
+
+const mockReplace = jest.fn();
+const mockPush = jest.fn();
+let mockParams: Record<string, string> = {};
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: mockReplace, canGoBack: () => true }),
+  useLocalSearchParams: () => mockParams,
+}));
+jest.mock("expo-web-browser", () => ({
+  openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })),
+  WebBrowserResultType: { DISMISS: "dismiss" },
+}));
+jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
+
+let mockApi: ApiClient & { calls: Call[] };
+jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+
+const openBrowser = jest.mocked(WebBrowser.openBrowserAsync);
+
+/** Wed 11 Nov 2026, noon in Melbourne: before the fixture's Sat 14 Nov. */
+const NOW = Date.parse("2026-11-11T01:00:00.000Z");
+
+const OPEN_GOING: GoingSummary = { count: 113, closed: false, countHidden: false };
+
+interface Answers {
+  /** The event, or a function (throw to fail; never resolve to stay loading). */
+  event: PublicEvent | (() => unknown);
+  going?: GoingSummary | (() => unknown);
+}
+
+function route({ event, going = OPEN_GOING }: Answers) {
+  return (path: string) => {
+    if (path.startsWith("/events/slug/")) return typeof event === "function" ? event() : event;
+    if (path.endsWith("/going") || path.endsWith("/external-going")) return typeof going === "function" ? going() : going;
+    if (path.endsWith("/view") || path.endsWith("/outbound")) return undefined;
+    throw new Error(`unexpected ${path}`);
+  };
+}
+
+const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
+
+/** The event page for `event`, opened with `params` (a tracking link's ?ref=, say). */
+async function openEvent(event: Answers["event"], params: Record<string, string> = {}, answers: Omit<Answers, "event"> = {}) {
+  mockParams = { slug: typeof event === "function" ? "here-and-now" : event.slug, ...params };
+  mockApi = fakeApi(route({ event, ...answers }));
+  await render(
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <PaletteScope palette={dark}>
+        <EventScreen />
+      </PaletteScope>
+    </SafeAreaProvider>,
+  );
+}
+
+const paths = () => mockApi.calls.map((call) => call.path);
+const buyButton = (name: RegExp | string = /^(Buy tickets|Choose seats|Free tickets)/) => screen.findByRole("button", { name });
+
+describe("the event page", () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
+    eventCache.clear();
+    viewBeacons.clear();
+    mockReplace.mockClear();
+    mockPush.mockClear();
+    openBrowser.mockClear();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it("shows the event, read with no token", async () => {
+    await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
+    expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+    expect(screen.getAllByText("Interconnect Studio").length).toBeGreaterThan(0);
+    expect(mockApi.calls[0]?.path).toBe("/events/slug/here-and-now");
+    expect(mockApi.calls.every((call) => call.options.auth === false)).toBe(true);
+  });
+
+  describe("Hosted by", () => {
+    it("names the host and opens their page", async () => {
+      await openEvent(publicEvent(1, { organiserName: "Here & Now Collective" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
+      expect(mockPush).toHaveBeenCalledWith({ pathname: "/organisers/[organiserId]", params: { organiserId: HOST_ID } });
+    });
+
+    it("isn't there without a host id", async () => {
+      await openEvent(publicEvent(1, { title: "No host", organiserId: "" }));
+      await screen.findByRole("header", { name: "No host" });
+      expect(screen.queryByRole("link", { name: /^Hosted by/ })).toBeNull();
+    });
+  });
+
+  describe("the going count", () => {
+    it("shows the public count for a Sheltüh-ticketed event", async () => {
+      await openEvent(publicEvent(1));
+      expect(await screen.findByText("113 going")).toBeTruthy();
+      expect(paths()).toContain(`/events/${eventId(1)}/going`);
+    });
+
+    it("reads the external count for an event sold elsewhere", async () => {
+      await openEvent(
+        publicEvent(1, { ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" }),
+        {},
+        { going: { count: 12, closed: false, countHidden: false } },
+      );
+      expect(await screen.findByText("12 going")).toBeTruthy();
+      expect(paths()).toContain(`/events/${eventId(1)}/external-going`);
+      expect(paths()).not.toContain(`/events/${eventId(1)}/going`);
+    });
+
+    it.each([
+      ["closed", { count: 0, closed: true, countHidden: false }],
+      ["withheld below 3", { count: 0, closed: false, countHidden: true }],
+    ])("shows nothing when %s", async (_, going) => {
+      await openEvent(publicEvent(1, { title: "Quiet" }), {}, { going });
+      await screen.findByRole("header", { name: "Quiet" });
+      await act(async () => undefined);
+      expect(paths()).toContain(`/events/${eventId(1)}/going`);
+      expect(screen.queryByText(/ going$/)).toBeNull();
+    });
+
+    it("shows nothing when the count can't be read", async () => {
+      const going = () => {
+        throw new ApiError(0, OFFLINE_MESSAGE);
+      };
+      await openEvent(publicEvent(1, { title: "Quiet" }), {}, { going });
+      await screen.findByRole("header", { name: "Quiet" });
+      await act(async () => undefined);
+      expect(screen.queryByText(/ going$/)).toBeNull();
+      expect(screen.queryByText(OFFLINE_MESSAGE)).toBeNull();
+    });
+  });
+
+  describe("About", () => {
+    it("shows the host's formatting, with only https links, opening in the in-app browser", async () => {
+      await openEvent(publicEvent(1, { description: "A **phone-free** night.\n\nMore at https://example.com/more. Old: http://example.com/old" }));
+      expect(await screen.findByRole("header", { name: "About" })).toBeTruthy();
+      expect(screen.getByText("phone-free").props.style).toEqual(expect.objectContaining({ fontFamily: "InstrumentSans-Bold" }));
+      await fireEvent.press(screen.getByRole("link", { name: "https://example.com/more" }));
+      expect(openBrowser).toHaveBeenCalledWith("https://example.com/more");
+      expect(screen.queryByRole("link", { name: /^http:/ })).toBeNull();
+      expect(screen.getByText(/Old: http:\/\/example\.com\/old$/)).toBeTruthy();
+    });
+
+    it("isn't there without a description", async () => {
+      await openEvent(publicEvent(1, { title: "Quiet", description: "  " }));
+      await screen.findByRole("header", { name: "Quiet" });
+      expect(screen.queryByRole("header", { name: "About" })).toBeNull();
+    });
+  });
+
+  describe("Good to know", () => {
+    it("shows the host's rows, the refund line and the consumer law statement", async () => {
+      await openEvent(publicEvent(1, { beforeYouGo: [{ label: "Age", value: "18+ · bring photo ID" }], refundPolicy: "days_before", refundDays: 2 }));
+      expect(await screen.findByRole("header", { name: "Good to know" })).toBeTruthy();
+      expect(screen.getByLabelText("Age: 18+ · bring photo ID")).toBeTruthy();
+      expect(screen.getByLabelText(/^Refunds: Refunds available until .* \(2 days before the event\)\.$/)).toBeTruthy();
+      expect(screen.getByText(REFUND_ACL_STATEMENT)).toBeTruthy();
+    });
+
+    it("says no refunds for change of mind by default", async () => {
+      await openEvent(publicEvent(1));
+      expect(await screen.findByLabelText("Refunds: No refunds for change of mind.")).toBeTruthy();
+    });
+
+    it("has no refund row for a free event, and no section without rows", async () => {
+      await openEvent(publicEvent(1, { title: "Free night", ticketTypes: [ticket({ priceCents: 0 })] }));
+      await screen.findByRole("header", { name: "Free night" });
+      expect(screen.queryByRole("header", { name: "Good to know" })).toBeNull();
+      expect(screen.queryByText(REFUND_ACL_STATEMENT)).toBeNull();
+    });
+  });
+
+  describe("Tickets", () => {
+    it("lists each tier at its all-inclusive price, never a fee figure", async () => {
+      await openEvent(
+        publicEvent(1, {
+          ticketTypes: [
+            ticket({ id: "a", name: "Early", priceCents: 2300, remaining: 3 }),
+            ticket({ id: "b", name: "Door", priceCents: 3000, soldOut: true }),
+            ticket({ id: "c", name: "Second release", priceCents: 2800, opensAfter: { ticketTypeId: "a", name: "Early" } }),
+          ],
+        }),
+      );
+      expect(await screen.findByRole("header", { name: "Tickets" })).toBeTruthy();
+      expect(screen.getByLabelText("Early, A$24.88, Only 3 left.")).toBeTruthy();
+      expect(screen.getByLabelText("Door, Sold out")).toBeTruthy();
+      expect(screen.getByLabelText(/^Second release, A\$\d+\.\d\d, Opens after Early$/)).toBeTruthy();
+      expect(screen.getByText(FEE_INCLUDED_NOTE)).toBeTruthy();
+      expect(screen.queryByText(/booking fee$/)).toBeNull();
+      expect(screen.queryByText(/\+ A\$/)).toBeNull();
+    });
+
+    it("says a free event's tickets are free, with no booking fee line", async () => {
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ priceCents: 0 })] }));
+      expect(await screen.findByLabelText("General admission, Free")).toBeTruthy();
+      expect(screen.queryByText(FEE_INCLUDED_NOTE)).toBeNull();
+    });
+
+    it("says tickets aren't on sale yet without ticket types", async () => {
+      await openEvent(publicEvent(1, { title: "Soon", ticketTypes: [] }));
+      expect(await screen.findByText("Tickets aren’t on sale yet.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /tickets/i })).toBeNull();
+    });
+  });
+
+  describe("Location", () => {
+    it("opens the location sheet from its card", async () => {
+      await openEvent(publicEvent(1));
+      await fireEvent.press(await screen.findByRole("button", { name: /^Location, Interconnect Studio/ }));
+      expect(await screen.findByRole("button", { name: "Copy address" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Get directions" })).toBeTruthy();
+    });
+
+    it("isn't there when there's nothing to route to", async () => {
+      await openEvent(publicEvent(1, { title: "Nowhere", venueName: "", venueAddress: "", suburb: "" }));
+      await screen.findByRole("header", { name: "Nowhere" });
+      expect(screen.queryByRole("header", { name: "Location" })).toBeNull();
+    });
+  });
+
+  describe("Share", () => {
+    it("shares the page's public address, never the tracking code", async () => {
+      const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
+      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }), { ref: "abc234" });
+      await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now" }));
+      const content = JSON.stringify(share.mock.calls[0]?.[0]);
+      expect(content).toContain(siteUrl("/events/here-and-now"));
+      expect(content).not.toContain("abc234");
+      share.mockRestore();
+    });
+
+    it("says so when the share sheet won't open", async () => {
+      const share = jest.spyOn(Share, "share").mockRejectedValue(new Error("no sheet"));
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now" }));
+      expect(await screen.findByLabelText(SHARE_FAILED_MESSAGE)).toBeTruthy();
+      share.mockRestore();
+    });
+  });
+
+  describe("the view count", () => {
+    const views = () => mockApi.calls.filter((call) => call.path === `/events/${eventId(1)}/view`);
+
+    it("counts a direct view once per event per run of the app", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await screen.findByRole("header", { name: "Here & Now" });
+      expect(views().map((call) => call.options.body)).toEqual([{ source: "direct" }]);
+
+      eventCache.clear();
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await screen.findByRole("header", { name: "Here & Now" });
+      expect(views()).toEqual([]);
+    });
+
+    it("credits a tracking link's valid code", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now" }), { ref: "ABC234" });
+      await screen.findByRole("header", { name: "Here & Now" });
+      expect(views().map((call) => call.options.body)).toEqual([{ source: "tracking", code: "abc234" }]);
+    });
+  });
+
+  describe("Get tickets", () => {
+    it("opens the web's ticket section in the in-app browser, then reads the event again", async () => {
+      await openEvent(publicEvent(1, { slug: "here-and-now" }));
+      await fireEvent.press(await buyButton("Buy tickets · From A$24.88"));
+      expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now#tickets"));
+      expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now", "/events/slug/here-and-now"]);
+    });
+
+    it("passes on a well-formed tracking code, and drops one that isn't", async () => {
+      await openEvent(publicEvent(1, { slug: "here-and-now" }), { ref: "ABC234" });
+      await fireEvent.press(await buyButton());
+      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/here-and-now?ref=abc234#tickets"));
+
+      eventCache.clear();
+      await openEvent(publicEvent(1, { slug: "here-and-now" }), { ref: "../door" });
+      await fireEvent.press(await buyButton());
+      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/here-and-now#tickets"));
+    });
+
+    it("opens the seat page for a seated event on sale", async () => {
+      await openEvent(publicEvent(1, { slug: "here-and-now", seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] }));
+      await fireEvent.press(await buyButton(/^Choose seats/));
+      expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats"));
+    });
+
+    it("says Free tickets for a free event", async () => {
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ priceCents: 0 })] }));
+      expect(await buyButton("Free tickets")).toBeTruthy();
+    });
+
+    it("has no Get tickets and no price once the event has ended", async () => {
+      jest.setSystemTime(Date.parse("2026-11-15T00:00:00.000Z"));
+      await openEvent(publicEvent(1, { title: "Last week" }));
+      expect(await screen.findByRole("header", { name: "Last week" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /tickets|seats/i })).toBeNull();
+      expect(screen.queryByText(/A\$/)).toBeNull();
+      expect(screen.getByText("This event has ended.")).toBeTruthy();
+    });
+
+    it("counts an external event's tap before opening its host's ticket site", async () => {
+      const order: string[] = [];
+      openBrowser.mockImplementationOnce(async () => {
+        order.push("browser");
+        return { type: WebBrowser.WebBrowserResultType.DISMISS };
+      });
+      await openEvent(publicEvent(1, { ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" }));
+      const request = mockApi.request;
+      mockApi.request = async (path, options) => {
+        if (path.endsWith("/outbound")) order.push("outbound");
+        return request(path, options);
+      };
+      expect(await screen.findByText("Tickets are sold on the host’s site.")).toBeTruthy();
+      await fireEvent.press(await buyButton("Buy tickets"));
+      expect(openBrowser).toHaveBeenCalledWith("https://tickets.example/x");
+      expect(order).toEqual(["outbound", "browser"]);
+      expect(paths()).toContain(`/events/${eventId(1)}/outbound`);
+    });
+
+    it("has no Get tickets for an external event whose ticket link isn't https", async () => {
+      await openEvent(publicEvent(1, { title: "Elsewhere", ticketingMode: "external", ticketTypes: [], externalTicketUrl: "http://tickets.example/x" }));
+      expect(await screen.findByRole("header", { name: "Elsewhere" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /tickets/i })).toBeNull();
+    });
+
+    it("says so when checkout can't open", async () => {
+      openBrowser.mockRejectedValueOnce(new Error("no browser"));
+      await openEvent(publicEvent(1));
+      await fireEvent.press(await buyButton());
+      expect(await screen.findByText(OPEN_FAILED_MESSAGE)).toBeTruthy();
+    });
+  });
+
+  it("says when the event isn't available, with no Share, and goes back to Scene", async () => {
+    await openEvent(() => {
+      throw new ApiError(404, "Event not found.");
+    });
+    expect(await screen.findByRole("header", { name: "This event isn’t available" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Share/ })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Back to Scene" }));
+    expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("treats a slug that isn't one as not found, with no request", async () => {
+    await openEvent(publicEvent(1), { slug: "../door" });
+    expect(await screen.findByRole("header", { name: "This event isn’t available" })).toBeTruthy();
+    expect(mockApi.calls).toEqual([]);
+  });
+
+  it("says why it couldn't load, and Try again reads it", async () => {
+    let fail = true;
+    await openEvent(() => {
+      if (fail) throw new ApiError(0, OFFLINE_MESSAGE);
+      return publicEvent(1, { slug: "here-and-now", title: "Here & Now" });
+    });
+    expect(await screen.findByRole("header", { name: "Couldn’t load this event" })).toBeTruthy();
+    expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+    fail = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+  });
+
+  it("shows placeholders while it loads", async () => {
+    await openEvent(() => new Promise(() => undefined));
+    expect(screen.getByLabelText("Loading event").props.accessibilityState).toMatchObject({ busy: true });
+    await act(async () => undefined);
+  });
+});
