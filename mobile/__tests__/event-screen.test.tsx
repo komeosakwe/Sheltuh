@@ -340,7 +340,7 @@ describe("the event page", () => {
     it("credits a tracking link's valid code", async () => {
       await openEvent(publicEvent(1, { title: "Here & Now" }), { ref: "ABC234" });
       await screen.findByRole("header", { name: "Here & Now" });
-      expect(views().map((call) => call.options.body)).toEqual([{ source: "tracking", code: "abc234" }]);
+      expect(views().map((call) => call.options.body)).toEqual([{ source: "direct", code: "abc234" }]);
     });
   });
 

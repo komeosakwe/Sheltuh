@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { StyleSheet, Text, View, type TextStyle } from "react-native";
 import { usePalette } from "~/theme/palette";
 import { fonts, space } from "~/theme/tokens";
@@ -25,11 +26,13 @@ function runStyle(segment: TextSegment): TextStyle {
 export function AboutText({ text }: { text: string }) {
   const palette = usePalette();
   const { open, error } = useOpenLink();
+  // Parsed once per text, not on every render (a failed link's message re-renders this).
+  const paragraphs = useMemo(() => paragraphsOf(text).map(paragraphSegments), [text]);
   return (
     <View style={styles.column}>
-      {paragraphsOf(text).map((paragraph, index) => (
+      {paragraphs.map((segments, index) => (
         <AppText key={index}>
-          {paragraphSegments(paragraph).map(({ href, ...segment }, at) =>
+          {segments.map(({ href, ...segment }, at) =>
             href ? (
               <Text
                 key={at}

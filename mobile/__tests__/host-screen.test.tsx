@@ -93,22 +93,56 @@ describe("the host page", () => {
       socialLinks: { instagram: "https://instagram.com/herenow", tiktok: "http://tiktok.com/@herenow", x: "javascript:alert(1)" },
     };
     expect(hostLinks(links)).toEqual([
-      { label: "Website", url: "https://herenow.example" },
-      { label: "Instagram", url: "https://instagram.com/herenow" },
+      { label: "Website", detail: "herenow.example", url: "https://herenow.example" },
+      { label: "Instagram", detail: "@herenow", url: "https://instagram.com/herenow" },
     ]);
     await openHost(profile(links));
-    const website = await screen.findByRole("link", { name: "Website" });
+    const website = await screen.findByRole("link", { name: "Website: herenow.example" });
     expect(website.props.accessibilityHint).toBe("Opens in a browser");
     expect(screen.queryByRole("link", { name: "TikTok" })).toBeNull();
     expect(screen.queryByRole("link", { name: "X" })).toBeNull();
-    await fireEvent.press(screen.getByRole("link", { name: "Instagram" }));
+    await fireEvent.press(screen.getByRole("link", { name: "Instagram: @herenow" }));
     expect(openBrowser).toHaveBeenCalledWith("https://instagram.com/herenow");
+  });
+
+  it("shows where each link goes beside its name, as the web does", async () => {
+    const socialLinks = {
+      instagram: "https://www.instagram.com/here.now/",
+      tiktok: "https://www.tiktok.com/@herenow",
+      spotify: "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb",
+      soundcloud: "https://soundcloud.com/herenow",
+      youtube: "https://www.youtube.com/channel/UC123",
+      facebook: "https://www.facebook.com/herenowcollective",
+      x: "https://x.com/herenow",
+      linkedin: "https://www.linkedin.com/company/here-now",
+    };
+    expect(hostLinks({ websiteUrl: "https://www.HereNow.example/about?x=1", socialLinks }).map(({ label, detail }) => [label, detail])).toEqual([
+      ["Website", "herenow.example"],
+      ["Instagram", "@here.now"],
+      ["TikTok", "@herenow"],
+      ["Spotify", null],
+      ["SoundCloud", "soundcloud.com/herenow"],
+      ["YouTube", null],
+      ["Facebook", "facebook.com/herenowcollective"],
+      ["X", "@herenow"],
+      ["LinkedIn", "linkedin.com/company/here-now"],
+    ]);
+    expect(hostLinks({ websiteUrl: undefined, socialLinks: { youtube: "https://youtube.com/@here%20now" } })[0]?.detail).toBe("@here now");
+    expect(hostLinks({ websiteUrl: undefined, socialLinks: { instagram: "https://instagram.com/%E0%A4%A" } })[0]?.detail).toBeNull();
+    // A website whose host could mislead (look-alike letters, a user name, a port, an IP address) isn't offered.
+    for (const websiteUrl of ["https://sh\u0435ltuh.com.au", "https://sheltuh.com.au@evil.example", "https://evil.example:8443", "https://10.0.0.1/"]) {
+      expect(hostLinks({ websiteUrl, socialLinks: {} })).toEqual([]);
+    }
+    await openHost(profile({ websiteUrl: "https://www.herenow.example/about", socialLinks: { spotify: socialLinks.spotify } }));
+    expect(await screen.findByText("herenow.example")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Website: herenow.example" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Spotify" })).toBeTruthy();
   });
 
   it("says so when a link won't open", async () => {
     openBrowser.mockRejectedValueOnce(new Error("no browser"));
     await openHost(profile({ websiteUrl: "https://herenow.example" }));
-    await fireEvent.press(await screen.findByRole("link", { name: "Website" }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Website: herenow.example" }));
     expect(await screen.findByText(LINK_FAILED_MESSAGE)).toBeTruthy();
   });
 

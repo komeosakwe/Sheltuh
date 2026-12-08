@@ -45,13 +45,13 @@ describe("the view beacon", () => {
     ]);
   });
 
-  it("is a tracking view with a valid code, a direct one otherwise", async () => {
+  it("is a direct view, with a tracking link's code when there is one (the server decides)", async () => {
     const { api, sent } = client();
     const beacons = new ViewBeacons();
     beacons.record(api, eventId(1), "abc234");
     beacons.record(api, eventId(2), null);
     await settle();
-    expect(sent.map((request) => request.body)).toEqual([{ source: "tracking", code: "abc234" }, { source: "direct" }]);
+    expect(sent.map((request) => request.body)).toEqual([{ source: "direct", code: "abc234" }, { source: "direct" }]);
   });
 
   it("is a JSON POST naming the app (never okhttp), with no token", async () => {

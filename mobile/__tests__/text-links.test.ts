@@ -70,6 +70,58 @@ describe("a host's text", () => {
     ]);
   });
 
+  it("links nothing in a paragraph with a direction control, and drops the controls from what's shown", () => {
+    // U+202E (right-to-left override) makes "https://attacker.example/ua.moc.hutlehs//:sptth" read as a sheltuh.com.au link.
+    const spoof = "Tickets: \u202Ehttps://attacker.example/ua.moc.hutlehs//:sptth";
+    expect(paragraphSegments(spoof)).toEqual([
+      { text: "Tickets: https://attacker.example/ua.moc.hutlehs//:sptth", bold: false, italic: false, underline: false },
+    ]);
+    expect(linkSegments(spoof)).toEqual([{ text: "Tickets: https://attacker.example/ua.moc.hutlehs//:sptth" }]);
+    // Isolates (LRI U+2066, RLI U+2067, PDI U+2069) and marks too, anywhere in the paragraph.
+    for (const control of ["\u2066", "\u2067", "\u2068", "\u2069", "\u200E", "\u200F", "\u202A", "\u202B", "\u202C", "\u202D"]) {
+      const segments = paragraphSegments(`Book ${control}now${control === "\u2069" ? "" : "\u2069"} at https://x.example/t`);
+      expect(segments.some((segment) => segment.href !== undefined)).toBe(false);
+      expect(segments.map((segment) => segment.text).join("")).toBe("Book now at https://x.example/t");
+    }
+  });
+
+  it("links only a plain ASCII host: no look-alike letters, IP address, port, backslash or invisible character", () => {
+    for (const address of [
+      "https://sh\u0435ltuh.com.au/tickets", // Cyrillic "е"
+      "https://sheltuh.com.au\\@evil.example/",
+      "https://evil.example\\sheltuh.com.au",
+      "https://192.168.0.1/tickets",
+      "https://0x7f000001/",
+      "https://sheltuh.com.au:8443/tickets",
+      "https://sheltuh.com.au\u200B.evil.example/tickets",
+      "https://evil.example/\u200Bpath",
+      "https://evil.example/a\u0007b",
+    ]) {
+      expect(linkSegments(`Go to ${address} now`)).toEqual([{ text: `Go to ${address} now` }]);
+      expect(paragraphSegments(`Go to ${address} now`).some((segment) => segment.href !== undefined)).toBe(false);
+    }
+  });
+
+  it("still links an ordinary https address", () => {
+    expect(linkSegments("Tickets at https://sheltuh.com.au/e/abc?x=1#top today")).toEqual([
+      { text: "Tickets at " },
+      { text: "https://sheltuh.com.au/e/abc?x=1#top", href: "https://sheltuh.com.au/e/abc?x=1#top" },
+      { text: " today" },
+    ]);
+    expect(linkSegments("https://My-Site.example/")).toEqual([{ text: "https://My-Site.example/", href: "https://My-Site.example/" }]);
+  });
+
+  it("trims many unmatched closing brackets quickly", () => {
+    const address = `https://x.example/a${")".repeat(50_000)}`;
+    const started = Date.now();
+    expect(linkSegments(address)[0]).toEqual({ text: "https://x.example/a", href: "https://x.example/a" });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(linkSegments("https://x.example/a_(b)])")).toEqual([
+      { text: "https://x.example/a_(b)", href: "https://x.example/a_(b)" },
+      { text: "])" },
+    ]);
+  });
+
   it("opens only https links", async () => {
     expect(isHttpsLink("https://example.com")).toBe(true);
     expect(isHttpsLink("http://example.com")).toBe(false);

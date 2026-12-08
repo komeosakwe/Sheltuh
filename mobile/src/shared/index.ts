@@ -91,6 +91,7 @@ export {
   isSoldOut,
   startingPrice,
 } from "@/lib/pricing";
+export { URL_DISALLOWED } from "@/lib/ticketing";
 export { goesToSeatPage, quickBuyHref, quickBuyLabel, type QuickBuyLabel } from "@/lib/quick-buy";
 export { isSafeTicketUrl, organiserPageLink, publicEventUrl } from "@/lib/event-url";
 export { parseTrackingRef } from "@/lib/tracking-ref";

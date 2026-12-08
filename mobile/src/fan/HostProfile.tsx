@@ -11,6 +11,7 @@ import { AboutText } from "./AboutText";
 import { EventRow } from "./EventRow";
 import { HostLogo } from "./HostLogo";
 import { isHttpsLink, useOpenLink } from "./open-link";
+import { isPlainHost } from "./text-links";
 
 /** The order and names of a host's links (the web's SOCIAL_NETWORKS, lib/organiser-profile.ts), named in words. */
 const SOCIAL_LABELS: readonly (readonly [keyof OrganiserSocialLinks, string])[] = [
@@ -44,13 +45,75 @@ export function hostFacts(profile: Pick<HostProfile, "eventCount" | "followerCou
   return facts.join(" · ");
 }
 
-/** The host's links that may open: https only, the website first, then each network in order. */
-export function hostLinks(profile: Pick<HostProfile, "websiteUrl" | "socialLinks">): { label: string; url: string }[] {
-  const links: { label: string; url: string }[] = [];
-  if (isHttpsLink(profile.websiteUrl)) links.push({ label: "Website", url: profile.websiteUrl });
+/** An https address's host (lower case, as written) and path, or null: read by hand, as React Native's URL can't. */
+function addressParts(url: string): { host: string; segments: string[] } | null {
+  const match = /^https:\/\/([^/?#]*)([^?#]*)/.exec(url);
+  if (!match) return null;
+  return { host: (match[1] ?? "").toLowerCase(), segments: (match[2] ?? "").split("/").filter(Boolean) };
+}
+
+/**
+ * The website's host as shown beside "Website" ("www." dropped, as the web's websiteHostname), or null when it isn't
+ * a plain ASCII host name (no user name, port, IP address or look-alike letters: see isPlainHost).
+ */
+export function websiteHost(url: string): string | null {
+  const parts = addressParts(url);
+  if (!parts || !isPlainHost(parts.host)) return null;
+  return parts.host.replace(/^www\./, "") || null;
+}
+
+/**
+ * The handle in a server-built profile link, as the web's socialHandleFromUrl and displayHandle
+ * (lib/organiser-profile.ts) show it: "@name", but "facebook.com/page", "soundcloud.com/name" and
+ * "linkedin.com/in/slug"; null for Spotify (an opaque id), a youtube.com/channel/… link, or anything unreadable.
+ */
+export function socialHandle(network: keyof OrganiserSocialLinks, url: string): string | null {
+  const parts = addressParts(url);
+  if (!parts) return null;
+  const host = parts.host.replace(/^www\./, "");
+  const { segments } = parts;
+  let handle: string | null;
+  try {
+    if (host === "open.spotify.com") handle = null;
+    else if (host === "youtube.com") handle = segments[0]?.startsWith("@") ? decodeURIComponent(segments[0]).slice(1) || null : null;
+    else if (host === "linkedin.com") handle = segments.length >= 2 ? `${decodeURIComponent(segments[0] ?? "")}/${decodeURIComponent(segments[1] ?? "")}` : null;
+    else handle = segments[0] ? decodeURIComponent(segments[0]).replace(/^@/, "") || null : null;
+  } catch {
+    return null;
+  }
+  if (!handle) return null;
+  switch (network) {
+    case "facebook":
+      return `facebook.com/${handle}`;
+    case "soundcloud":
+      return `soundcloud.com/${handle}`;
+    case "linkedin":
+      return `linkedin.com/${handle}`;
+    default:
+      return `@${handle}`;
+  }
+}
+
+/** A host's link: its name, where it goes (the website's host or the profile's handle, when readable), and the URL. */
+export interface HostLink {
+  label: string;
+  detail: string | null;
+  url: string;
+}
+
+/**
+ * The host's links that may open: https only, the website first, then each network in order. The website opens
+ * only with a plain ASCII host, so where it goes is always shown beside it.
+ */
+export function hostLinks(profile: Pick<HostProfile, "websiteUrl" | "socialLinks">): HostLink[] {
+  const links: HostLink[] = [];
+  if (isHttpsLink(profile.websiteUrl)) {
+    const host = websiteHost(profile.websiteUrl);
+    if (host) links.push({ label: "Website", detail: host, url: profile.websiteUrl });
+  }
   for (const [network, label] of SOCIAL_LABELS) {
     const url = profile.socialLinks?.[network];
-    if (isHttpsLink(url)) links.push({ label, url });
+    if (isHttpsLink(url)) links.push({ label, detail: socialHandle(network, url), url });
   }
   return links;
 }
@@ -110,12 +173,20 @@ export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
             <Pressable
               key={link.label}
               accessibilityRole="link"
-              accessibilityLabel={link.label}
+              // The whole name, as the web's aria-label: "Instagram: @name".
+              accessibilityLabel={link.detail ? `${link.label}: ${link.detail}` : link.label}
               accessibilityHint="Opens in a browser"
               onPress={() => open(link.url)}
               style={({ pressed }) => [styles.link, { borderBottomColor: palette.surfaceBorder }, pressed && { backgroundColor: palette.hover }]}
             >
-              <AppText style={styles.linkLabel}>{link.label}</AppText>
+              <View style={styles.linkText}>
+                <AppText>{link.label}</AppText>
+                {link.detail ? (
+                  <AppText tone="muted" style={styles.linkDetail}>
+                    {link.detail}
+                  </AppText>
+                ) : null}
+              </View>
               <Icon name="external" size={20} color={palette.foreground} />
             </Pressable>
           ))}
@@ -169,7 +240,8 @@ const styles = StyleSheet.create({
   bio: { marginTop: space(2) },
   links: { marginTop: space(2) },
   link: { minHeight: 48, flexDirection: "row", alignItems: "center", columnGap: space(1), borderBottomWidth: 1 },
-  linkLabel: { flex: 1 },
+  linkText: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space(1) },
+  linkDetail: { flexShrink: 1 },
   linkError: { marginTop: space(1) },
   section: { marginTop: space(4) },
   sectionHead: { flexDirection: "row", alignItems: "baseline", columnGap: space(1), marginBottom: space(1) },
