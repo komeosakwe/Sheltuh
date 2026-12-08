@@ -38,21 +38,21 @@ export interface EventFeed {
 const nextOf = (load: PagerLoad): FeedNext => (load.done ? "end" : load.capped ? "button" : "auto");
 
 /**
- * The feed for `filters` (state, as useDoorEvents: an explicit union, one AbortController per load). New filters
- * start again from the top and cancel what's in flight; every event read seeds the event cache, so an event page
- * opens at once.
+ * The feed for `filters`, and Search's results for `q` too (state, as useDoorEvents: an explicit union, one
+ * AbortController per load). New filters or words start again from the top and cancel what's in flight; every
+ * event read seeds the event cache, so an event page opens at once.
  */
-export function useEventFeed(api: ApiClient | null, filters: EventFilters): EventFeed {
+export function useEventFeed(api: ApiClient | null, filters: EventFilters, q = ""): EventFeed {
   const [state, setState] = useState<FeedState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const query = useRef<PagedQuery | null>(null);
   const position = useRef<PagerPosition>(START);
   const moreController = useRef<AbortController | null>(null);
 
-  // New filters (or another client): a fresh list, not a refresh of the old one.
-  const [scope, setScope] = useState({ api, filters });
-  if (scope.api !== api || scope.filters !== filters) {
-    setScope({ api, filters });
+  // New filters or words (or another client): a fresh list, not a refresh of the old one.
+  const [scope, setScope] = useState({ api, filters, q });
+  if (scope.api !== api || scope.filters !== filters || scope.q !== q) {
+    setScope({ api, filters, q });
     setState({ status: "loading" });
   }
 
@@ -61,7 +61,7 @@ export function useEventFeed(api: ApiClient | null, filters: EventFilters): Even
     const controller = new AbortController();
     moreController.current?.abort();
     const startedAt = Date.now();
-    const current = filterQuery(filters, new Date(startedAt));
+    const current = filterQuery(filters, new Date(startedAt), q);
     loadEventPages(api, current, START, controller.signal).then(
       (load) => {
         if (controller.signal.aborted) return;
@@ -88,7 +88,7 @@ export function useEventFeed(api: ApiClient | null, filters: EventFilters): Even
       },
     );
     return () => controller.abort();
-  }, [api, filters, attempt]);
+  }, [api, filters, q, attempt]);
 
   useEffect(() => () => moreController.current?.abort(), []);
 

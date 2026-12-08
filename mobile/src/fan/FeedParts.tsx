@@ -94,7 +94,7 @@ export function FeedFooter({
   return <View style={styles.footer}>{body}</View>;
 }
 
-/** Looks like the search field (its resting stroke: FanLook.fieldStroke) and opens Search (B1.3 focuses its field). */
+/** Looks like the search field (its resting stroke: FanLook.fieldStroke) and opens Search, its field focused (src/fan/search-focus.ts). */
 export function SearchEntry({ onPress }: { onPress: () => void }) {
   const palette = usePalette();
   const fanLook = useFanLook();

@@ -384,8 +384,9 @@ it. The thumbs never cross, and stay a stop apart except where the caller lets t
 
 ### 5.9 `SearchField` (`mobile/src/fan/SearchField.tsx`)
 
-- `minHeight` 48, radius 8, `card` fill, `fieldStroke(palette, focused)` (§9 #5, #19). Leading `search` 20 `muted`,
-  12 from the edge, 8 to the text. Text `body`; placeholder "Events, hosts, venues" in `muted`.
+- `minHeight` 48, radius 8, `card` fill, 1.5 `foreground` stroke; focused, 2pt in orange (`fieldStroke`, §9 #5 and
+  #19; `foreground` with the brand's `focusStroke`). Leading `search` 20
+  `muted`, 12 from the edge, 8 to the text. Text `body`; placeholder "Events, hosts, venues" in `muted`.
 - When it has text: a trailing clear button (`close` 20, 48 × 48 target, label "Clear search").
 - `returnKeyType="search"`, `autoCorrect={false}`, `autoCapitalize="none"`, `accessibilityLabel="Search events"`,
   `maxLength` 100.
@@ -625,7 +626,10 @@ After Copy: icon becomes `check`, label "Copied" for 2 s, announced "Address cop
 
 ### 6.5 Search (`(fan)/(tabs)/search.tsx`, G1 to G3)
 
-The brand guide's look rules the Search screens (owner, 8 Dec). Search rows get no Save (G3's bookmarks stay hidden).
+The whole screen, its Filters sheet included, is in the brand guide's look (`brandGuideLook`, §9, the owner's
+pick): selected chips, day cells and the filter button white with the two dots, chips radius 8, dates and prices
+white, the focused field's 2pt stroke white, Clear and Reset white and underlined, host logos and thumbnails radius
+8, the dark sheet with Reset in its header. The tab bar under it stays the Figma's floating bar.
 
 Top bar (fixed, `insets.top + 8`): `SearchField` (flex 1), 8 gap, filter button (48 × 48, radius 8, `filter` icon;
 outline when no filters, selected look when any are set; label "Filters", value "2 set" or "none"). While the field
@@ -634,14 +638,15 @@ dismisses the keyboard.
 
 Body by state:
 - **Empty field (or 1 character):** "Recent" group (only if any): group label row (`label` `muted`, with a "Clear"
-  text button right, label "Clear recent searches"); rows `minHeight` 56, `recent` icon 24 `muted`, text `body`.
-  "Scenes": the categories as option chips (wrap). "Coming up": the first 3 events as `EventRow`s.
+  text button right, label "Clear recent searches", in `textActionLook`: white and underlined in Search's look, §9 #4); rows
+  `minHeight` 56, `recent` icon 24 `muted`, text `body`. "Scenes": the categories as option chips (wrap). "Coming
+  up": the first 3 events as `EventRow`s.
 - **Typing (2+ characters):** groups in this order, each only when it has items, label `label` `muted` 24 above,
   8 below: Recent (matching), Scenes (row: `search` icon, label `itemTitle`, sub `metaS` `muted` "Scene"; sets the
-  category and shows results), Hosts (logo 40, name `itemTitle`, sub "Host"), Events (thumb 48, title `itemTitle` 1
-  line, `metaM` `muted` "{date} · {suburb}"; at most 5). Rows `minHeight` 56, dividers. While a request is out, the
-  previous suggestions stay on screen (no spinner) and the list is `accessibilityState={{ busy: true }}`. Each
-  group's label is a header; rows are links or buttons by what they do.
+  category and shows results), Hosts (logo 40, radius 8 in Search's look: `thumbRadius`, §9 #11; name `itemTitle`,
+  sub "Host"), Events (thumb 48, radius 8 likewise, title `itemTitle` 1 line, `metaM` `muted` "{date} · {suburb}"; at
+  most 5). Rows `minHeight` 56, dividers. While a request is out, the previous suggestions stay on screen (no spinner) and the list is
+  `accessibilityState={{ busy: true }}`. Each group's label is a header; rows are links or buttons by what they do.
 - **Results (G3)** after Search on the keyboard, a Scene pick or applied filters: the removable chips row, then 16
   gap, then `EventRow`s; footer as Scene's (Load more, end line, next-page error). No result counts.
 - **No results:** `StateMessage` "Nothing matches “{query}”" (or "Nothing matches these filters"), body "Try another
@@ -649,13 +654,17 @@ Body by state:
 - **Loading results:** three placeholder rows (80 box + bars), busy, label "Searching".
 - **Error/offline:** `StateMessage alert` "Couldn't search", body the error message, action "Try again".
 
-**Filter sheet (G2):** `Sheet` titled "Filters", with "Reset" (clears the draft) as the header action or, with
-`sheetFooter: "pair"`, as the outline half of the footer. Sections, 24 apart, each a `label` `muted` group label then
-option chips (radiogroup):
-- When: Any, Tonight, This weekend; then 12 gap and the `DayStrip`.
-- Price: Any, Free, Under A$25 (checked on the all-inclusive price).
-- Scenes: Any, then each `EVENT_CATEGORIES` label.
-Footer: "Show events" (applies and closes). Closing by scrim, back or escape discards the draft.
+**Filter sheet (G2):** `Sheet` titled "Filters", the dark `card` sheet in Search's look. Its clearing action and
+button follow §9 #13: in Search's look (`sheetFooter: "single"`), "Reset" at the header's right (label "Reset
+filters"; clears the draft, the sheet stays open) over the centred `solid` "Show events" below; under the Figma's
+`"pair"`, the close button at the header's right and a footer pair, outline "Clear" (label "Clear all filters")
+beside orange "Show events". Sections, 24 apart, each a `label` `muted` group label then its controls:
+- When: Any, Tonight, This weekend (option chips, a radiogroup); then 12 gap and the `DayStrip`.
+- Price: Scene's `PriceRange` (the `RangeSlider`, 5.7a, Free to A$100+ in A$5 stops, on the all-inclusive price,
+  §6.2), part of the draft like the rest; Clear or Reset puts it back to any price.
+- Scenes: Any, then each `EVENT_CATEGORIES` label (option chips, a radiogroup).
+"Show events" applies the draft and closes. Closing any other way (scrim, close button, back, escape) applies it too,
+as Scene's sheets apply each pick at once.
 
 **`DayStrip`:** horizontal scroll of 14 days from today, gap 8. Cell `minWidth` 48, `minHeight` 64, radius 8,
 padding 8, centred: weekday `metaS` `muted` ("Fri"; "Today" for today), date `itemTitle` tabular ("13"). Unselected:
@@ -915,7 +924,7 @@ everywhere. Rows marked **Spec** keep the brand rule or the law, and aren't swit
 | 12 | A6, A7, F2, G2 | White (light) sheets with a grabber | Dark `card` sheet, no grabber | Fan side is always dark | **Figma**: `sheet: "light"` (alt `"dark"`), including SignInPrompt and ConfirmEmailPrompt |
 | 13 | G2, F1 | Two-button footers (Clear / Show 18 events; Going / Get tickets) | One centred button; Reset in the header | Single centred buttons | **Figma** for sheets: `sheetFooter: "pair"` (alt `"single"`), no count (#14). F1's Going is out of scope: the buy bar keeps one button |
 | 14 | A6, A7, G2 | Counts on buttons ("This weekend · 64 events") | No counts | No facet counts (API gap 5) | **Spec**: the API has no counts |
-| 15 | A7 | Price range slider | Any / Free / Under A$25 chips | Plan 2.3 | **Figma**: Scene's Price sheet is A7's slider, Free to A$100+ on the all-inclusive price, with a full-width black "Free → A$30" button and Reset (§6.2, §5.7a); no count (#14) |
+| 15 | A7 | Price range slider | Any / Free / Under A$25 chips | Plan 2.3 | **Figma**: Scene's Price sheet is A7's slider, Free to A$100+ on the all-inclusive price, with a full-width black "Free → A$30" button and Reset (§6.2, §5.7a); no count (#14). Search's Filters sheet uses the same slider for its Price section (§6.5) |
 | 16 | B1 | Ticket panel: release name, "A$23 + A$2.94 fee · ends Fri", chevron, quantity stepper, "Get 2 tickets · A$51.88" | All-inclusive price, no stepper | All-inclusive pricing (ACL); checkout on the web | **Mixed** (§6.3, owner Dec 2026): the panel, release name and chevron as B1, in a dark `card` panel and Instrument Sans; the price is the all-inclusive total per ticket, with "Incl. A$1.88 booking fee" muted under it (buyer-pays only), never "A$23 + fee". No "ends Fri" (the API has no sales end). No stepper: the web's checkout takes no preselected type or quantity (it would need e.g. `?ticket={id}&qty={n}` read by `TicketSelector`) |
 | 17 | F1 | Ticket button "Get tickets · A$23" (face value) | `quickBuyLabel` + all-inclusive starting price | All-inclusive pricing | **Spec**: the law (ACL). The chevron's collapsed panel is F1's compact bar, with our label and price |
 | 18 | A3, B1, G1 | Monospace facts ("Coburg North · 2 km") | Instrument Sans with tabular figures | mono-m / mono-s rule, 13 Nov 2026 | **Spec**: the owner's decision |

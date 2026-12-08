@@ -8,6 +8,7 @@ import { EventCard } from "~/fan/EventCard";
 import { FeedFooter, FeedPlaceholder, RefreshNotice, SearchEntry } from "~/fan/FeedParts";
 import { feedHeading, hasFilters, NO_FILTERS, otherFiltersLine, type EventFilters } from "~/fan/filters";
 import { SceneFilters } from "~/fan/SceneFilters";
+import { requestSearchFocus } from "~/fan/search-focus";
 import { useEventFeed, type FeedState } from "~/fan/useEventFeed";
 import type { SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
@@ -54,7 +55,12 @@ export default function SceneScreen() {
   const header = (
     <View style={[styles.header, { paddingTop: insets.top + space(1) }]}>
       <View style={styles.inset}>
-        <SearchEntry onPress={() => router.navigate("/search")} />
+        <SearchEntry
+          onPress={() => {
+            requestSearchFocus();
+            router.navigate("/search");
+          }}
+        />
       </View>
       <View style={styles.filters}>
         <SceneFilters filters={filters} onChange={setFilters} now={now} />

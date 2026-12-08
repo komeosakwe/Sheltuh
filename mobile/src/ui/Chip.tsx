@@ -29,9 +29,10 @@ interface Props {
   selected?: boolean;
   /**
    * `option`: one of a single-select group (a radio). `menu`: opens a sheet (a trailing chevron). `remove`: removes
-   * an active filter (a trailing ✕, always selected-looking). `plain`: an outline action ("Clear").
+   * an active filter (a trailing ✕, always selected-looking). `plain`: an outline action ("Clear"). `shortcut`: looks
+   * like an option but goes somewhere (Search's scenes, which open results): a button, selected-looking when `selected`.
    */
-  kind: "option" | "menu" | "remove" | "plain";
+  kind: "option" | "menu" | "remove" | "plain" | "shortcut";
   accessibilityLabel?: string;
   hint?: string;
   disabled?: boolean;
@@ -54,7 +55,7 @@ export function Chip({ label, onPress, selected = false, kind, accessibilityLabe
       accessibilityRole={role}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={hint}
-      accessibilityState={kind === "option" ? { checked: selected, disabled } : { disabled }}
+      accessibilityState={kind === "option" ? { checked: selected, disabled } : kind === "shortcut" ? { selected, disabled } : { disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => {

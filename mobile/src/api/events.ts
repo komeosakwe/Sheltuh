@@ -10,6 +10,7 @@ import {
 } from "~/shared";
 import { ApiError, type ApiClient } from "./client";
 import { isUuid } from "./ids";
+import { capSearchWords } from "./search-words";
 
 /**
  * The fan side's public calls to Sheltüh's API: never a token (`auth: false`), whatever account the door has signed
@@ -57,8 +58,8 @@ export function eventListQuery(params: EventListParams): string {
   if (params.category) qs.set("category", params.category);
   if (params.onOrAfter) qs.set("onOrAfter", params.onOrAfter);
   if (params.pricing) qs.set("pricing", params.pricing);
-  const q = params.q?.trim();
-  if (q) qs.set("q", q.slice(0, 100));
+  const q = params.q === undefined ? "" : capSearchWords(params.q);
+  if (q) qs.set("q", q);
   if (params.limit !== undefined) qs.set("limit", String(params.limit));
   if (params.cursor) qs.set("cursor", params.cursor);
   return qs.toString();
