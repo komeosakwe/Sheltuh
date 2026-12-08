@@ -18,6 +18,7 @@
     "lib/fees.ts",
     "lib/pricing.ts",
     "lib/ticket-groups.ts",
+    "lib/ticket-limits.ts",
     "lib/ticketing.ts",
     "lib/refund-policy.ts",
     "lib/live/adapt.ts",

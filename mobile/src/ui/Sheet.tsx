@@ -17,10 +17,17 @@ export const sheetPalette = (): Palette => (fanLook.sheet === "light" ? light : 
 interface Props {
   visible: boolean;
   title: string;
+  /** A line under the title (the location sheet's address). */
+  subtitle?: string;
   /** The scrim, Android's back button, VoiceOver's escape and the close button all call it. */
   onClose: () => void;
   /** A text button at the header's right ("Reset") in place of the close button. */
   action?: { label: string; onPress: () => void; accessibilityLabel?: string };
+  /**
+   * The header's close button when there's no `action` (default). False for a sheet whose footer is its Close (the
+   * location sheet): the scrim, back and escape still close it.
+   */
+  headerClose?: boolean;
   /** One centred button under the content. */
   footer?: ReactNode;
   /** The control that opened it: screen-reader focus goes back to it on close. */
@@ -34,7 +41,7 @@ interface Props {
  * with focus moved to its title on open and back to the opener on close. No drag gesture, so no grabber (the
  * Figma's light sheet has one: fanLook.sheet).
  */
-export function Sheet({ visible, title, onClose, action, footer, returnFocusTo, children }: Props) {
+export function Sheet({ visible, title, subtitle, onClose, action, headerClose = true, footer, returnFocusTo, children }: Props) {
   const reducedMotion = useReducedMotion();
   const palette = sheetPalette();
   const insets = useSafeAreaInsets();
@@ -89,7 +96,7 @@ export function Sheet({ visible, title, onClose, action, footer, returnFocusTo, 
                     {action.label}
                   </AppText>
                 </Pressable>
-              ) : (
+              ) : headerClose ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Close"
@@ -98,8 +105,13 @@ export function Sheet({ visible, title, onClose, action, footer, returnFocusTo, 
                 >
                   <Icon name="close" color={palette.foreground} />
                 </Pressable>
-              )}
+              ) : null}
             </View>
+            {subtitle ? (
+              <AppText variant="metaM" tone="muted" style={styles.subtitle}>
+                {subtitle}
+              </AppText>
+            ) : null}
             <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               {children}
               {footer ? <View style={styles.footer}>{footer}</View> : null}
@@ -127,6 +139,7 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginTop: -space(1.5), marginBottom: space(1.5) },
   header: { minHeight: TARGET_MIN, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   title: { flex: 1 },
+  subtitle: { marginTop: space(0.5) },
   target: { minHeight: TARGET_MIN, minWidth: TARGET_MIN, justifyContent: "center", alignItems: "center", borderRadius: radius.control, paddingHorizontal: space(1) },
   iconTarget: { paddingHorizontal: 0 },
   underline: { textDecorationLine: "underline" },

@@ -381,7 +381,8 @@ States:
 - **Error/offline, nothing cached:** `StateMessage alert` "Couldn't load this event", body the error message,
   action "Try again".
 - **Refresh failed with content shown:** a notice row at the top of the content: `alert` icon 20 + `bodyS` `muted`
-  "Couldn't refresh. Pull down to try again." (`accessibilityLiveRegion="polite"`), cleared on the next success.
+  "Couldn't refresh." (`accessibilityLiveRegion="polite"`) and a 48pt "Try again" text button (pulling down still
+  works, but isn't the only way: WCAG 2.5.1), cleared on the next success. The host page's notice is the same.
 - **Ended:** "Ended" tag, image dimmed, no buy bar.
 
 Reading order equals visual order: Back, Share, (image hidden), tags, title, Hosted by, facts, going, About, Good

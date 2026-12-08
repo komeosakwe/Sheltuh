@@ -102,11 +102,11 @@ describe("the fan side's API calls", () => {
 
   it("sends the beacons as JSON, public, expecting no body", async () => {
     const api = fakeApi(() => undefined);
-    await recordView(api, eventId(1), { source: "tracking", code: "abc234" });
+    await recordView(api, eventId(1), { source: "direct", code: "abc234" });
     await recordView(api, eventId(1), { source: "direct" });
     await recordOutbound(api, eventId(1));
     expect(api.calls).toEqual([
-      { path: `/events/${eventId(1)}/view`, options: { method: "POST", body: { source: "tracking", code: "abc234" }, auth: false, noContent: true } },
+      { path: `/events/${eventId(1)}/view`, options: { method: "POST", body: { source: "direct", code: "abc234" }, auth: false, noContent: true } },
       { path: `/events/${eventId(1)}/view`, options: { method: "POST", body: { source: "direct" }, auth: false, noContent: true } },
       { path: `/events/${eventId(1)}/outbound`, options: { method: "POST", body: {}, auth: false, noContent: true } },
     ]);

@@ -16,6 +16,7 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: mockNavigate, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => mockParams,
   useScrollToTop: jest.fn(),
+  useNavigation: () => ({ getState: () => undefined }),
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 
@@ -228,6 +229,7 @@ describe("Scene", () => {
     await show(<EventScreen />);
     expect(screen.getByRole("header", { name: "Here & Now" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Buy tickets · From A$24.88" })).toBeTruthy();
-    expect(mockApi.calls.at(-1)?.path).toBe("/events/slug/here-and-now");
+    // ...and reads it again (alongside the page's going count and view beacon).
+    expect(mockApi.calls.map((call) => call.path)).toContain("/events/slug/here-and-now");
   });
 });

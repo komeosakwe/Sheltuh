@@ -10,12 +10,13 @@ import * as Scene from "~/app/(fan)/(tabs)/index";
 import * as Me from "~/app/(fan)/(tabs)/me";
 import * as Search from "~/app/(fan)/(tabs)/search";
 import * as EventPage from "~/app/(fan)/events/[slug]";
+import * as HostPage from "~/app/(fan)/organisers/[organiserId]";
 import * as HostLayout from "~/app/(host)/_layout";
 import * as DoorPicker from "~/app/(host)/door/index";
 import * as ResetPassword from "~/app/(host)/reset-password";
 import * as SignIn from "~/app/(host)/sign-in";
 import { eventCache } from "~/fan/event-cache";
-import { fakeApi, publicEvent } from "./fan-fixtures";
+import { fakeApi, HOST_ID, publicEvent } from "./fan-fixtures";
 
 // The fonts are there at once; the crypto polyfill needs no native module.
 jest.mock("expo-font", () => ({ useFonts: () => [true, null] }));
@@ -63,6 +64,7 @@ const APP = {
   "(fan)/(tabs)/search": Search,
   "(fan)/(tabs)/me": Me,
   "(fan)/events/[slug]": EventPage,
+  "(fan)/organisers/[organiserId]": HostPage,
   "(host)/_layout": HostLayout,
   "(host)/sign-in": SignIn,
   "(host)/reset-password": ResetPassword,
@@ -74,6 +76,12 @@ function api() {
   return fakeApi((path) => {
     if (path.startsWith("/events?")) return { items: [publicEvent(1, { title: "Here & Now" })] };
     if (path.startsWith("/organisers/me/events/summary")) return { items: [], counts: {} };
+    if (path === "/events/slug/event-1") return publicEvent(1, { title: "Here & Now" });
+    if (path.endsWith("/going")) return { count: 0, closed: false, countHidden: true };
+    if (path.endsWith("/view")) return undefined;
+    if (path === `/organisers/${HOST_ID}/profile`) {
+      return { organiserId: HOST_ID, displayName: "Here & Now Collective", description: "", categories: [], socialLinks: {}, memberSince: "2026-03", upcomingEvents: [publicEvent(1, { title: "Here & Now" })], recentEvents: [] };
+    }
     throw new Error(`unexpected ${path}`);
   });
 }
@@ -181,5 +189,43 @@ describe("the app's routes", () => {
     await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
     expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
     expect(app.getPathname()).toBe("/events/event-1");
+  });
+
+  it("opens the host from an event's Hosted by, and Back returns to the event", async () => {
+    const app = await openApp({ status: "signed-out" });
+    await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    expect(app.getPathname()).toBe(`/organisers/${HOST_ID}`);
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/events/event-1");
+  });
+
+  it("goes back, not deeper, from the host's page to the event it was opened from", async () => {
+    const app = await openApp({ status: "signed-out" });
+    await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    const rows = await screen.findAllByRole("link", { name: /^Here & Now, / });
+    await fireEvent.press(rows[rows.length - 1]!);
+    expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/events/event-1");
+    // One Back reaches Scene: the host's page was left, not stacked under a second copy of the event.
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/");
+  });
+
+  it("goes back, not deeper, from an event to the host's page it was opened from", async () => {
+    const app = await openApp({ status: "signed-out" }, `/organisers/${HOST_ID}`);
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
+    expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
+    expect(app.getPathname()).toBe(`/organisers/${HOST_ID}`);
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/");
   });
 });

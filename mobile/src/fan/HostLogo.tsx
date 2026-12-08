@@ -1,0 +1,46 @@
+import { Image } from "expo-image";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { initialsFor } from "~/shared";
+import { usePalette } from "~/theme/palette";
+import { radius } from "~/theme/tokens";
+import { AppText } from "~/ui/AppText";
+import { useReducedMotion } from "~/ui/useReducedMotion";
+
+/**
+ * A host's logo (docs/design/app-fan-b1.md §4.2): a radius-8 square, 96 on the host page and 40 in rows, or their
+ * initials on `surface` when there's none (or it won't load). Decorative: the host's name is always beside it.
+ */
+export function HostLogo({ name, uri, size }: { name: string; uri: string | undefined; size: 40 | 96 }) {
+  const palette = usePalette();
+  const reducedMotion = useReducedMotion();
+  const [failed, setFailed] = useState<string | null>(null);
+  const showLogo = uri !== undefined && failed !== uri;
+  return (
+    <View
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.box, { width: size, height: size, backgroundColor: palette.surface }]}
+    >
+      {showLogo ? (
+        <Image
+          source={{ uri }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          transition={reducedMotion ? 0 : 150}
+          cachePolicy="disk"
+          onError={() => setFailed(uri)}
+        />
+      ) : (
+        <AppText variant={size === 96 ? "heading" : "label"} maxFontSizeMultiplier={1.2}>
+          {initialsFor(name)}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  box: { borderRadius: radius.control, overflow: "hidden", alignItems: "center", justifyContent: "center" },
+});
