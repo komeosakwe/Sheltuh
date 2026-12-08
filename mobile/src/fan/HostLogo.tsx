@@ -2,6 +2,7 @@ import { Image } from "expo-image";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { initialsFor } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { AppText } from "~/ui/AppText";
 import { thumbRadius } from "~/ui/fan-look";
@@ -9,11 +10,12 @@ import { useReducedMotion } from "~/ui/useReducedMotion";
 
 /**
  * A host's logo (docs/design/app-fan-b1.md §4.2), 96 on the host page and 40 in "Hosted by": a circle (the Figma) or
- * a radius-8 square (tokens.ts fanLook.thumbShape), or their initials on `surface` when there's none (or it won't
- * load). Decorative: the host's name is always beside it.
+ * a radius-8 square (FanLook.thumbShape, in the look in scope), or their initials on `surface` when there's none (or
+ * it won't load). Decorative: the host's name is always beside it.
  */
 export function HostLogo({ name, uri, size }: { name: string; uri: string | undefined; size: 40 | 96 }) {
   const palette = usePalette();
+  const look = useFanLook();
   const reducedMotion = useReducedMotion();
   const [failed, setFailed] = useState<string | null>(null);
   const showLogo = uri !== undefined && failed !== uri;
@@ -23,7 +25,7 @@ export function HostLogo({ name, uri, size }: { name: string; uri: string | unde
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       testID="host-logo"
-      style={[styles.box, { width: size, height: size, borderRadius: thumbRadius(size), backgroundColor: palette.surface }]}
+      style={[styles.box, { width: size, height: size, borderRadius: thumbRadius(look, size), backgroundColor: palette.surface }]}
     >
       {showLogo ? (
         <Image

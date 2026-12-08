@@ -10,6 +10,7 @@ import {
   zoneLabel,
   type SheltuhEvent,
 } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -39,6 +40,7 @@ interface Props {
  */
 export function EventDetails({ event, assetUrl, now, going, onHost }: Props) {
   const palette = usePalette();
+  const look = useFanLook();
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
   const venue = venueLines(event);
@@ -60,7 +62,7 @@ export function EventDetails({ event, assetUrl, now, going, onHost }: Props) {
         </View>
       ) : null}
       <View style={styles.facts}>
-        <AppText variant="metaM" style={{ color: factColor(palette) }}>
+        <AppText variant="metaM" style={{ color: factColor(look, palette) }}>
           {formatEventPageWhen(event.startsAt, event.endsAt, zone)}
         </AppText>
         <AppText variant="metaM" tone="muted">

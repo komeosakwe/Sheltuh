@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { SheltuhEvent } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { brand, fanLook, space, TARGET_MIN } from "~/theme/tokens";
+import { brand, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 import { EventRow } from "./EventRow";
@@ -38,11 +39,12 @@ interface Props {
 }
 
 /**
- * The host page's links and events (docs/design/app-fan-b1.md §6.6, §9 #9), as tokens.ts fanLook.hostSections says:
+ * The host page's links and events (docs/design/app-fan-b1.md §6.6, §9 #9), as FanLook.hostSections in scope says:
  * the Figma's tabs (Upcoming, Past, About), or the links then Upcoming and Past stacked.
  */
 export function HostSections(props: Props) {
-  return fanLook.hostSections === "tabs" ? <HostTabs {...props} /> : <HostStacked {...props} />;
+  const look = useFanLook();
+  return look.hostSections === "tabs" ? <HostTabs {...props} /> : <HostStacked {...props} />;
 }
 
 function HostStacked({ links, upcoming, past, assetUrl, now, onEvent }: Props) {

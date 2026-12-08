@@ -253,7 +253,7 @@ Variants:
   `accessibilityRole="list"` and `accessibilityLabel` "Event categories"; each chip `accessibilityRole="checkbox"`,
   `accessibilityState={{ checked }}`. Looks as Option.
 - **Menu** (`kind="menu"`, Scene's filter row): trailing `chevronDown` 16. Label shows the section name when unset
-  ("When", "Price", "Scene") and the value when set ("This weekend", "Under A$25", "Live music"); selected when set.
+  ("When", "Price", "Scene") and the value when set ("This weekend", "Free – A$30", "Live music"); selected when set.
   `accessibilityRole="button"`, label "When, This weekend" or "When, any", hint "Opens when options".
 - **Removable** (`kind="remove"`, G3's active filters): always selected look, trailing `close` 16. The whole chip
   removes the filter. Label "Remove filter: This weekend".
@@ -357,6 +357,17 @@ RN `Modal`, `transparent`, `statusBarTranslucent`, `animationType="fade"` (`"non
 - `accessibilityViewIsModal` on the panel; `onRequestClose` (Android back) and `onAccessibilityEscape` (VoiceOver
   two-finger Z) close it. On open, accessibility focus moves to the title; on close it returns to the control that
   opened it.
+
+### 5.7a `RangeSlider` (`mobile/src/ui/RangeSlider.tsx`)
+
+Two thumbs over a row of stops, no dependency (RN's gesture responder). The slider is 48 tall and full width; the
+track is 4 thick, radius 2, `surfaceBorder`, with the chosen part between the thumbs in `foreground`; each thumb is
+a 24 circle in `foreground` (black on the light sheet, white on the dark one) centred in its own 48 × 48 target, the
+end thumbs' targets inside the slider (so the track runs 12 in from each side). A touch anywhere takes the nearer
+thumb: a tap moves it there, a drag slides it stop by stop. The sheet's scroll never takes a drag that started on it.
+Each thumb is `accessibilityRole="adjustable"`, named ("Minimum price", "Maximum price") and valued ("Free",
+"A$30", "A$100+"); a screen reader's swipe up or down moves it one stop. No text inside, so large text never crowds
+it. The thumbs never cross, and stay a stop apart except where the caller lets them meet.
 
 ### 5.8 Buttons (existing `Button`)
 
@@ -488,9 +499,27 @@ Top to bottom (the first three scroll away with the list as its header):
    after the 4-page cap; "That's everything for now." (`metaS`, `muted`, centred) at the end; or the next-page error
    (below).
 
-Filter sheets (tap a menu chip): `Sheet` titled "When", "Price" or "Scene", no footer, `close` icon at the right.
-Content is that section of the filter set (6.5); choosing an option applies it, closes the sheet and reloads the
+Filter sheets (tap a menu chip): `Sheet` titled "When", "Price" or "Scene"; When and Scene have no footer and the
+`close` icon at the right (Price: below). Content is that section of the filter set (6.5); choosing an option applies it, closes the sheet and reloads the
 feed from the top. Scene's filters and Search's filters are separate state.
+
+Price sheet (Figma A7, §9 #15): a `RangeSlider` (5.7a) from Free to "A$100+" in A$5 stops (Free, A$5 … A$100,
+A$100+), "Free" and "A$100+" under its two ends (`metaM` `muted`, hidden from screen readers: the thumbs say their
+values). The thumbs may meet only at Free (free events only). "Reset" in the header (a text action, per
+`textLink`: black and underlined on the white sheet, where orange fails 4.5:1) puts the slider back to Free to
+A$100+; one full-width `solid` (black) button under it says the chosen range as A7 writes it, "Free → A$30" ("A$10 →
+A$30", "A$10 → A$100+", "Free only", "Any price"; label "Show events, Free to A$30"), and applies it and closes.
+In the brand's look (`sheetFooter: "single"`) that button is centred instead. No count on it (§9 #14). Until it's
+applied, the range is a draft: the scrim, back or escape discard it. The menu chip then reads "Free – A$30",
+"A$10 – A$30", "A$10+" or "Free" (label "Price, Free to A$30"), and so does the line under the heading.
+
+Prices are compared on the event's all-inclusive "From" price (shared `lib/pricing` over `lib/fees.ts`, the
+price its card shows), both ends included; a free event is A$0. An event with no price to compare (no ticket types
+yet, or an external event's own price) matches no range, as it matched no Under A$25. The API has only
+`pricing=free|paid`: "Free only" is `pricing=free`, a range starting above Free asks for `pricing=paid` (only events
+with a paid ticket can be in it), and the range itself is checked on the phone as the When windows are (bigger
+pages, Load more after 4). An API `minPrice`/`maxPrice` on the buyer's total would save those reads (proposed, not
+built).
 
 States:
 - **Loading (first page):** two placeholder items, static (no shimmer): a host-row placeholder (a 32 `surface`
@@ -533,21 +562,42 @@ FanHeader (6.1) with **Share, then Save** at the right (B1's order). Then a `Scr
 9. 32 gap. **Tickets**: rows (`paddingVertical` 16, dividers): name `itemTitle` and description `bodyS` `muted` on
    the left; on the right the all-inclusive price (`label`, tabular) from shared `lib/pricing`, or "Sold out"
    (`label`, `muted`, name in `muted` too). Notes such as "Only 3 left." in `bodyS` `foreground` under the name (no
-   emoji). Under the list: "Prices include the booking fee." (`metaS`, `muted`). No steppers, no fee figure. No
-   ticket types yet: "Tickets aren't on sale yet." (`bodyS`, `muted`). External events: "Tickets are sold on {site}."
-   (`bodyS`, `muted`), where a null provider reads "the host's site" (not the web's "the organiser's site").
+   emoji). Under the list: "Prices include the booking fee." (`metaS`, `muted`). No steppers, no fee figure (the buy
+   panel's fee line is the page's only one). No ticket types yet: "Tickets aren't on sale yet." (`bodyS`, `muted`).
+   External events: "Tickets are sold on {site}." (`bodyS`, `muted`), where a null provider reads "the host's site"
+   (not the web's "the organiser's site").
 10. 32 gap. **Location**: Pressable card, `minHeight` 72, padding 16, radius 16, 1.5 `foreground` stroke: venue
     name `itemTitle`, address `metaM` `muted`, `chevronRight`. Label "Location, {venue lines}", hint "Opens
     location options". Opens the location sheet. Hidden when there's nothing to route to.
-11. Bottom padding: buy bar height + 24.
+11. Bottom padding 24: the buy panel is laid out below the `ScrollView`, never over it, so nothing hides behind
+    it at any height or text size.
 
-**Buy bar** (`BuyBar.tsx`): fixed at the bottom, `background` #000, 1pt `surfaceBorder` top line, padding 12 top,
-`insets.bottom + 12` bottom. One centred `signal` button: "{quickBuyLabel} · {startingPrice}" when a price applies
-("Buy tickets · From A$24.88", "Choose seats · From A$31.80"), the label alone for "Free tickets" and "Join
-waitlist". Hint "Opens checkout in a browser" (external: "Opens the ticket site"). Busy while opening: spinner,
-`busyLabel` "Opening…". If opening fails: `bodyS` `danger` "Couldn't open checkout. Try again." above the button,
-`accessibilityRole="alert"`. No label (null or ended): no bar at all, and the bottom padding drops to
-`insets.bottom + 48`. (The web checkout is replaced by native checkout in its own phase, §8.)
+**Buy panel** (`BuyBar.tsx`, `ticket-panel.ts`; Latte's B1 ticket section in the brand's type and dark palette):
+below the page on a `background` strip (padding 8 top, 16 sides, `insets.bottom + 12` bottom), a `card` panel with a
+1pt `surfaceBorder` stroke, radius 16, padding 16, at most 560 wide. Top to bottom:
+
+- **Details.** One ticket type: its name (`itemTitle`), the all-inclusive price per ticket (`metaM`, tabular:
+  `formatTicketHeadline` without "incl. booking fee", so "A$24.88", "A$85.30 for 4", "Free"), then, only when the
+  buyer pays a fee, "Incl. A$1.88 booking fee" (`metaS`, `muted`; `calculateOrderSummary` from `lib/fees.ts`, one
+  ticket). Free and host-absorbed tickets have no fee line. Several types: "Tickets" (`itemTitle`) and "Choose yours
+  at checkout" (`metaS`, `muted`; "Sold out" when every type is), then a row per type (12 vertical padding, 1pt
+  divider above): name and the fee line (or "Opens after Early") on the left, price on the right (stacked at large
+  text). Sold-out types read "Sold out" and waiting ones keep their price, both with the name in `muted`. Rows are
+  read-only: the web's checkout takes no preselected type or quantity, so nothing is picked here. The rows scroll
+  past 30% of the window's height, so the page always shows above the panel.
+- **Chevron** (right of the details): a 48pt round button, 1pt `surfaceBorder` stroke, `chevronDown` 24 (turned up
+  when collapsed). Label "Ticket details", `accessibilityState.expanded`. Collapsing leaves the button alone, with
+  the chevron to its right; no animation. External events have no chevron (nothing to collapse).
+- A 1pt `surfaceBorder` line across the panel, then the one centred `signal` button: "{quickBuyLabel} ·
+  {startingPrice}" when a price applies ("Buy tickets · From A$24.88", "Choose seats · From A$31.80"), the label
+  alone for "Free tickets", "Join waitlist" and a free tier on sale. No quantity stepper, so no "Get 2 tickets ·
+  A$51.88" (#16). Hint "Opens checkout in a browser" (external: "Opens the ticket site"). Busy while opening:
+  spinner, `busyLabel` "Opening…". If opening fails: `bodyS` `danger` "Couldn't open checkout. Try again." above the
+  button, `accessibilityRole="alert"`.
+
+External events: the panel is the button alone. No label (null or ended): no panel at all, and the bottom padding
+drops to `insets.bottom + 48`. (Native checkout replaces the web checkout in its own phase, §8, and brings the
+stepper.)
 
 States:
 - **Loading** (no cache): image box `surface`, then title bars as 6.2's placeholders. `busy`, label "Loading event".
@@ -839,12 +889,15 @@ Nothing loops, pulses or shimmers. No parallax on the event image.
 
 ## 9. Figma deviations: which look wins
 
-The owner's decision (Dec 2026): the fan side follows designer Latte's Figma (App v5) by default; on 8 Dec, Latte's
-look for Scene and its sheets, the event page and the host page, and the brand guide's look for the Search screens.
-Each look that differs is a switch in `fanLook` (`mobile/src/theme/tokens.ts`): the Figma's value is the default and
-the brand rule's ("This spec" below) is the alternative, so the owner can flip any one back. Where §5 or §6
-describes the brand look and a switch here defaults to the Figma, the switch wins. Rows marked **Spec** keep the
-brand rule or the law, and aren't switches.
+The owner's decision (Dec 2026): the fan side follows designer Latte's Figma (App v5) by default. Each look that
+differs is a switch in `fanLook` (`mobile/src/theme/tokens.ts`): the Figma's value is the default and the brand
+rule's ("This spec" below) is the alternative, so the owner can flip any one back. Where §5 or §6 describes the
+brand look and a switch here defaults to the Figma, the switch wins. The look is also scoped: a screen can take a
+whole other look with `<FanLookProvider value={…}>` (`mobile/src/theme/fan-look.tsx`; every reader uses
+`useFanLook()`, which reaches into sheets). The owner's pick per screen: Scene and its sheets, the event page and
+the host page keep the Figma's (`fanLook`); the whole Search screen (field, suggestions, results, its filter sheet)
+takes the brand guide's (`brandGuideLook`, every switch's alternative); the tab bar stays the floating bar
+everywhere. Rows marked **Spec** keep the brand rule or the law, and aren't switches.
 
 | # | Frame | Figma | This spec | Rule | Now |
 | --- | --- | --- | --- | --- | --- |
@@ -862,9 +915,9 @@ brand rule or the law, and aren't switches.
 | 12 | A6, A7, F2, G2 | White (light) sheets with a grabber | Dark `card` sheet, no grabber | Fan side is always dark | **Figma**: `sheet: "light"` (alt `"dark"`), including SignInPrompt and ConfirmEmailPrompt |
 | 13 | G2, F1 | Two-button footers (Clear / Show 18 events; Going / Get tickets) | One centred button; Reset in the header | Single centred buttons | **Figma** for sheets: `sheetFooter: "pair"` (alt `"single"`), no count (#14). F1's Going is out of scope: the buy bar keeps one button |
 | 14 | A6, A7, G2 | Counts on buttons ("This weekend · 64 events") | No counts | No facet counts (API gap 5) | **Spec**: the API has no counts |
-| 15 | A7 | Price range slider | Any / Free / Under A$25 chips | Plan 2.3 | **Spec**: out of scope. The owner's 8 Dec notes ask for the slider: open, it needs a price-ceiling API (gap 2) |
-| 16 | B1 | "A$23 + A$2.94 fee", quantity stepper, "Get 2 tickets · A$51.88" | One all-inclusive "From" price, no fee figure, no stepper | All-inclusive pricing (ACL) | **Spec**: the law (ACL) |
-| 17 | F1 | Ticket button "Get tickets · A$23" (face value) | `quickBuyLabel` + all-inclusive starting price | All-inclusive pricing | **Spec**: the law (ACL) |
+| 15 | A7 | Price range slider | Any / Free / Under A$25 chips | Plan 2.3 | **Figma**: Scene's Price sheet is A7's slider, Free to A$100+ on the all-inclusive price, with a full-width black "Free → A$30" button and Reset (§6.2, §5.7a); no count (#14) |
+| 16 | B1 | Ticket panel: release name, "A$23 + A$2.94 fee · ends Fri", chevron, quantity stepper, "Get 2 tickets · A$51.88" | All-inclusive price, no stepper | All-inclusive pricing (ACL); checkout on the web | **Mixed** (§6.3, owner Dec 2026): the panel, release name and chevron as B1, in a dark `card` panel and Instrument Sans; the price is the all-inclusive total per ticket, with "Incl. A$1.88 booking fee" muted under it (buyer-pays only), never "A$23 + fee". No "ends Fri" (the API has no sales end). No stepper: the web's checkout takes no preselected type or quantity (it would need e.g. `?ticket={id}&qty={n}` read by `TicketSelector`) |
+| 17 | F1 | Ticket button "Get tickets · A$23" (face value) | `quickBuyLabel` + all-inclusive starting price | All-inclusive pricing | **Spec**: the law (ACL). The chevron's collapsed panel is F1's compact bar, with our label and price |
 | 18 | A3, B1, G1 | Monospace facts ("Coburg North · 2 km") | Instrument Sans with tabular figures | mono-m / mono-s rule, 13 Nov 2026 | **Spec**: the owner's decision |
 | 19 | A3, G1 | Grey hairline on the search field | 1.5pt white stroke | Inputs carry the 1.5 foreground stroke | **Spec** by default: `fieldStroke: "foreground"`. The hairline is 1.66:1 on black and fails WCAG 1.4.11 |
 | 20 | A3, A8, crops 42, 43 | Host row with Follow above each card; faces, "Sam, Ivy and 111 going", going check, Save, Share under it | Web card content only | Privacy; B6 | **Figma** (B1.5) for the host row (logo, name, suburb, Follow), the count ("113 going", only when `goingCount` is sent, 3 or more), Save and Share, §5.5. **Spec** for names, faces and the going check: not now (owner, privacy), B6 |

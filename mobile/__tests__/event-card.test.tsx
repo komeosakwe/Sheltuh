@@ -103,7 +103,12 @@ describe("the app computes no price itself", () => {
     for (const file of files) {
       const name = path.relative(dir, path.join(file.parentPath, file.name));
       const source = readFileSync(path.join(dir, name), "utf8");
-      expect({ name, fee: /0\.06|\b50\b.*cents|calculate(BookingFee|OrderSummary)|BOOKING_FEE/.test(source) }).toEqual({ name, fee: false });
+      expect({ name, fee: /0\.06|\b50\b.*cents|calculateBookingFee|BOOKING_FEE/.test(source) }).toEqual({ name, fee: false });
+      // The buy panel's "Incl. A$1.88 booking fee" line (docs/design/app-fan-b1.md §6.3) is the one fee figure: lib/fees'
+      // own calculateOrderSummary, through the shared door, in ticket-panel.ts alone.
+      const orderSummary = /calculateOrderSummary/.test(source);
+      expect({ name, orderSummary }).toEqual({ name, orderSummary: name === "ticket-panel.ts" });
+      if (orderSummary) expect(source).toMatch(/import \{[^}]*\bcalculateOrderSummary\b[^}]*\} from "~\/shared";/);
     }
   });
 });

@@ -1,4 +1,5 @@
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space, strokeControl } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -8,10 +9,11 @@ import type { StripDay } from "./filters";
 
 /**
  * The When section's 14 days from today (docs/design/app-fan-b1.md §6.5): radios in the When group, each "Today"
- * or its weekday over its date; the chosen day selected as the chips are (fanLook.selectedChip).
+ * or its weekday over its date; the chosen day selected as the chips are (FanLook.selectedChip, from the look in scope).
  */
 export function DayStrip({ days, selected, onSelect }: { days: StripDay[]; selected: string | null; onSelect: (date: string) => void }) {
   const palette = usePalette();
+  const fanLook = useFanLook();
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
       {days.map((day) => {
@@ -25,14 +27,14 @@ export function DayStrip({ days, selected, onSelect }: { days: StripDay[]; selec
             onPress={() => onSelect(day.date)}
             style={({ pressed }) => {
               if (isSelected) {
-                const look = selectedLook(palette, pressed);
+                const look = selectedLook(fanLook, palette, pressed);
                 return [styles.cell, { backgroundColor: look.fill, borderColor: look.fill, opacity: look.opacity }];
               }
               return [styles.cell, { borderColor: palette.foreground }, pressed && { backgroundColor: palette.hover }];
             }}
           >
             {({ pressed }) => {
-              const look = selectedLook(palette, pressed);
+              const look = selectedLook(fanLook, palette, pressed);
               const ink = isSelected ? look.ink : palette.foreground;
               return (
                 <>
