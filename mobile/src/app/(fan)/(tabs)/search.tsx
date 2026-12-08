@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Keyboard, Pressable, ScrollView, StyleSheet, View, type PressableInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
-import { useNow } from "~/door/useDoorEvents";
+import { useNow } from "~/ui/useNow";
 import { activeFilterChips } from "~/fan/FilterChips";
 import { FilterButton } from "~/fan/FilterButton";
 import { hasFilters, NO_FILTERS, type EventFilters } from "~/fan/filters";

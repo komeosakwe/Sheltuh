@@ -123,6 +123,25 @@ describe("Scene", () => {
     expect(screen.getByLabelText("Couldn’t refresh. Pull down to try again.")).toBeTruthy();
   });
 
+  it("a pull that cancels the next page's read, then fails, leaves the next page readable again", async () => {
+    let tops = 0;
+    mockApi = fakeApi((path) => {
+      if (queryOf(path).cursor) return new Promise(() => undefined); // The next page never answers: the pull cancels it.
+      tops += 1;
+      if (tops === 2) throw new ApiError(0, OFFLINE_MESSAGE);
+      return { items: [publicEvent(1)], nextCursor: "20" };
+    });
+    await show(<SceneScreen />);
+    await screen.findByRole("link", { name: /^Event 1, / });
+    await act(async () => feed().props.onEndReached());
+    expect(mockApi.calls).toHaveLength(2);
+    await act(async () => feed().props.refreshControl.props.onRefresh());
+    expect(screen.getByLabelText("Couldn’t refresh. Pull down to try again.")).toBeTruthy();
+    await act(async () => feed().props.onEndReached());
+    expect(mockApi.calls).toHaveLength(4);
+    expect(queryOf(mockApi.calls[3]?.path ?? "").cursor).toBe("20");
+  });
+
   it("filters by When, Price and Scene through their sheets, and reloads from the top each time", async () => {
     mockApi = fakeApi((path) => {
       const query = queryOf(path);
@@ -158,6 +177,22 @@ describe("Scene", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Clear all filters" }));
     expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
     expect(queryOf(mockApi.calls.at(-1)?.path ?? "")).toEqual({ upcoming: "1", limit: "20" });
+  });
+
+  it("just closes the sheet when the option already chosen is picked again: no reload", async () => {
+    mockApi = fakeApi(() => ({ items: [publicEvent(1)] }));
+    await show(<SceneScreen />);
+    await screen.findByRole("link", { name: /^Event 1, / });
+    await fireEvent.press(screen.getByRole("button", { name: "Price, any" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await screen.findByRole("button", { name: "Price, Free" });
+    const reads = mockApi.calls.length;
+    await fireEvent.press(screen.getByRole("button", { name: "Price, Free" }));
+    expect(screen.getByRole("header", { name: "Price" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    expect(screen.queryByRole("header", { name: "Price" })).toBeNull();
+    expect(mockApi.calls).toHaveLength(reads);
+    expect(screen.getByRole("link", { name: /^Event 1, / })).toBeTruthy();
   });
 
   it("says when nothing matches the filters, and clears them", async () => {

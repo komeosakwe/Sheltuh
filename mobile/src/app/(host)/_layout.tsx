@@ -15,7 +15,7 @@ export default function HostLayout() {
   const { state } = useAuth();
   const palette = usePalette();
   if (state.status === "loading") return <Waiting />;
-  if (state.status === "offline") return <OfflineSession onBack={() => (router.canGoBack() ? router.back() : router.replace("/me"))} />;
+  if (state.status === "offline") return <OfflineSession onBack={() => router.dismissTo("/me")} />;
   const signedIn = state.status === "signed-in";
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: palette.background } }}>

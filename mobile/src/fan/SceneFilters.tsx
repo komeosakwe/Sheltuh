@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, type PressableInstance } from "react-native";
 import { space } from "~/theme/tokens";
 import { Chip } from "~/ui/Chip";
 import { Sheet } from "~/ui/Sheet";
-import { categoryName, hasFilters, NO_FILTERS, priceLabel, whenLabel, type EventFilters } from "./filters";
+import { categoryName, filtersKey, hasFilters, NO_FILTERS, priceLabel, whenLabel, type EventFilters } from "./filters";
 import { PriceOptions, SceneOptions, WhenOptions } from "./FilterOptions";
 
 type Section = "when" | "price" | "scene";
@@ -27,7 +27,8 @@ export function SceneFilters({ filters, onChange, now }: { filters: EventFilters
   };
   const apply = (next: EventFilters) => {
     setOpen(null);
-    onChange(next);
+    // Re-picking what's already chosen just closes the sheet: no reload.
+    if (filtersKey(next) !== filtersKey(filters)) onChange(next);
   };
   const close = () => setOpen(null);
 

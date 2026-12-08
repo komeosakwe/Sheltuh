@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
-import { useNow } from "~/door/useDoorEvents";
+import { useNow } from "~/ui/useNow";
 import { EventCard } from "~/fan/EventCard";
 import { FeedFooter, FeedPlaceholder, RefreshNotice, SearchEntry } from "~/fan/FeedParts";
 import { feedHeading, hasFilters, NO_FILTERS, otherFiltersLine, type EventFilters } from "~/fan/filters";

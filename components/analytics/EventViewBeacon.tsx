@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { recordEventView } from "@/lib/api/analytics";
 import { isApiConfigured } from "@/lib/api/client";
-import { parseTrackingRef, setTrackingRef } from "@/lib/tracking-ref";
+import { rememberTrackingRefFrom } from "@/lib/tracking-ref";
 import { viewSourceFrom } from "@/lib/view-source";
 
 /** sessionStorage: ids of events whose view was already sent this session. */
@@ -33,10 +33,8 @@ function claimView(eventId: string): boolean {
 }
 
 function send(eventId: string) {
-  const params = new URLSearchParams(window.location.search);
-  const code = parseTrackingRef(params.get("ref"));
   // Kept even when the view itself was already counted, so checkout can pass it on.
-  if (code) setTrackingRef(eventId, code);
+  const code = rememberTrackingRefFrom(eventId, window.location.search);
   if (!claimView(eventId)) return;
   const source = viewSourceFrom({
     referrer: document.referrer,

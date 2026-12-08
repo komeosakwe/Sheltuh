@@ -20,7 +20,7 @@ export const UNDER_PRICE_CENTS = 2500;
 const WEEKDAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
 /** The calendar date `days` after a yyyy-mm-dd (calendar arithmetic: a daylight-saving day is still one day). */
-function dateKeyPlusDays(dateKey: string, days: number): string {
+export function dateKeyPlusDays(dateKey: string, days: number): string {
   const [year, month, day] = dateKey.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
@@ -119,6 +119,11 @@ function zonedInstant(date: string, time: string, timeZone: string, ms = 0): num
   return Date.parse(localToUtcIso(date, time, timeZone)) + ms;
 }
 
+/** The last instant (ms) of `dateKey` (yyyy-mm-dd) in `timeZone`: 23:59:59.999 there. */
+export function zonedEndOfDay(dateKey: string, timeZone: string): number {
+  return zonedInstant(dateKey, "23:59", timeZone, 59_999);
+}
+
 /**
  * "This weekend" (docs/design/home.md §6.3) in `timeZone`'s wall clock
  * (the platform's, Melbourne, by default): the weekend the home's heading
@@ -135,14 +140,14 @@ function zonedInstant(date: string, time: string, timeZone: string, ms = 0): num
 export function weekendWindow(now: Date, timeZone: string = PLATFORM_TIME_ZONE): WeekendWindow {
   const nowMs = now.getTime();
   const sunday = platformSunday(nowMs);
-  const end = zonedInstant(sunday, "23:59", timeZone, 59_999);
+  const end = zonedEndOfDay(sunday, timeZone);
   const fridayEvening = zonedInstant(dateKeyPlusDays(sunday, -2), "17:00", timeZone);
   const during = nowMs >= fridayEvening;
   return { start: during ? nowMs : fridayEvening, end, during };
 }
 
 /** Every zone an Australian event may use (lib/time-zones.ts ZONES_BY_STATE), once each. */
-const ALL_ZONES: readonly string[] = [...new Set<string>(Object.values(ZONES_BY_STATE).flat())];
+export const ALL_ZONES: readonly string[] = [...new Set<string>(Object.values(ZONES_BY_STATE).flat())];
 
 /**
  * The latest end of this weekend in any zone an event may use: the Cocos

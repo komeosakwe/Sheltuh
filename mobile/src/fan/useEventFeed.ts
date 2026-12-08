@@ -77,10 +77,13 @@ export function useEventFeed(api: ApiClient | null, filters: EventFilters, q = "
       (error: unknown) => {
         if (controller.signal.aborted || isAbort(error)) return;
         const message = loadErrorMessage(error);
+        // This load cancelled any next-page read, so that read is no longer busy.
         setState((previous) =>
-          previous.status === "ready" || previous.status === "empty"
-            ? { ...previous, refreshing: false, refreshError: message }
-            : { status: "error", message },
+          previous.status === "ready"
+            ? { ...previous, refreshing: false, refreshError: message, loadingMore: false }
+            : previous.status === "empty"
+              ? { ...previous, refreshing: false, refreshError: message }
+              : { status: "error", message },
         );
       },
     );

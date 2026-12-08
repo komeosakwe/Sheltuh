@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
+import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import { OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { eventCache } from "~/fan/event-cache";
-import type { PublicEvent } from "~/shared";
+import { adaptPublicEvent, type PublicEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
@@ -49,7 +50,10 @@ describe("the event page (lite)", () => {
     mockReplace.mockClear();
     openBrowser.mockClear();
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
 
   it("shows the event with its all-inclusive price, read with no token", async () => {
     await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
@@ -64,6 +68,14 @@ describe("the event page (lite)", () => {
     await fireEvent.press(await buyButton("Buy tickets · From A$24.88"));
     expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now#tickets"));
     expect(mockApi.calls.map((call) => call.path)).toEqual(["/events/slug/here-and-now", "/events/slug/here-and-now"]);
+  });
+
+  it("on Android (the browser's promise settles as it opens) reads again only when the app is back in front", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    await openEvent(publicEvent(1, { slug: "here-and-now" }));
+    await fireEvent.press(await buyButton());
+    expect(openBrowser).toHaveBeenCalledTimes(1);
+    expect(mockApi.calls).toHaveLength(1);
   });
 
   it("passes on a well-formed tracking code, and drops one that isn't", async () => {
@@ -81,6 +93,24 @@ describe("the event page (lite)", () => {
     await openEvent(publicEvent(1, { slug: "here-and-now", seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] }));
     await fireEvent.press(await buyButton(/^Choose seats/));
     expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats"));
+  });
+
+  it("passes a tracking code on to a seated event's seat page", async () => {
+    await openEvent(publicEvent(1, { slug: "here-and-now", seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] }), { ref: "abc234" });
+    await fireEvent.press(await buyButton(/^Choose seats/));
+    expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats?ref=abc234"));
+  });
+
+  it("opens a cached event offline with no refresh notice: the first read behind the copy is quiet", async () => {
+    eventCache.seedFromList([adaptPublicEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }))], NOW - 60_000);
+    await openEvent(() => {
+      throw new ApiError(0, OFFLINE_MESSAGE);
+    });
+    expect(screen.getByRole("header", { name: "Here & Now" })).toBeTruthy();
+    await act(async () => undefined);
+    expect(mockApi.calls).toHaveLength(1);
+    expect(screen.queryByLabelText("Couldn’t refresh. Pull down to try again.")).toBeNull();
+    expect(screen.getByRole("header", { name: "Here & Now" })).toBeTruthy();
   });
 
   it("says Free tickets for a free event", async () => {
