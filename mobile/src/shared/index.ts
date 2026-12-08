@@ -79,6 +79,7 @@ export {
 export { localToUtcIso, PLATFORM_TIME_ZONE, zoneLabel } from "@/lib/time-zones";
 export { EVENT_CATEGORIES, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
 export { adaptPublicEvent } from "@/lib/live/adapt";
+export { calculateOrderSummary } from "@/lib/fees";
 export {
   EXTERNAL_NO_PRICE_LABEL,
   externalProviderLabel,

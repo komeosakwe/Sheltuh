@@ -357,21 +357,41 @@ FanHeader (6.1), then a `ScrollView` (16 margins, `RefreshControl`), then the bu
 9. 32 gap. **Tickets**: rows (`paddingVertical` 16, dividers): name `itemTitle` and description `bodyS` `muted` on
    the left; on the right the all-inclusive price (`label`, tabular) from shared `lib/pricing`, or "Sold out"
    (`label`, `muted`, name in `muted` too). Notes such as "Only 3 left." in `bodyS` `foreground` under the name (no
-   emoji). Under the list: "Prices include the booking fee." (`metaS`, `muted`). No steppers, no fee figure. No
-   ticket types yet: "Tickets aren't on sale yet." (`bodyS`, `muted`). External events: "Tickets are sold on {site}."
-   (`bodyS`, `muted`), where a null provider reads "the host's site" (not the web's "the organiser's site").
+   emoji). Under the list: "Prices include the booking fee." (`metaS`, `muted`). No steppers, no fee figure (the buy
+   panel's fee line is the page's only one). No ticket types yet: "Tickets aren't on sale yet." (`bodyS`, `muted`).
+   External events: "Tickets are sold on {site}." (`bodyS`, `muted`), where a null provider reads "the host's site"
+   (not the web's "the organiser's site").
 10. 32 gap. **Location**: Pressable card, `minHeight` 72, padding 16, radius 16, 1.5 `foreground` stroke: venue
     name `itemTitle`, address `metaM` `muted`, `chevronRight`. Label "Location, {venue lines}", hint "Opens
     location options". Opens the location sheet. Hidden when there's nothing to route to.
-11. Bottom padding: buy bar height + 24.
+11. Bottom padding 24: the buy panel is laid out below the `ScrollView`, never over it, so nothing hides behind
+    it at any height or text size.
 
-**Buy bar** (`BuyBar.tsx`): fixed at the bottom, `background` #000, 1pt `surfaceBorder` top line, padding 12 top,
-`insets.bottom + 12` bottom. One centred `signal` button: "{quickBuyLabel} · {startingPrice}" when a price applies
-("Buy tickets · From A$24.88", "Choose seats · From A$31.80"), the label alone for "Free tickets" and "Join
-waitlist". Hint "Opens checkout in a browser" (external: "Opens the ticket site"). Busy while opening: spinner,
-`busyLabel` "Opening…". If opening fails: `bodyS` `danger` "Couldn't open checkout. Try again." above the button,
-`accessibilityRole="alert"`. No label (null or ended): no bar at all, and the bottom padding drops to
-`insets.bottom + 48`.
+**Buy panel** (`BuyBar.tsx`, `ticket-panel.ts`; Latte's B1 ticket section in the brand's type and dark palette):
+below the page on a `background` strip (padding 8 top, 16 sides, `insets.bottom + 12` bottom), a `card` panel with a
+1pt `surfaceBorder` stroke, radius 16, padding 16, at most 560 wide. Top to bottom:
+
+- **Details.** One ticket type: its name (`itemTitle`), the all-inclusive price per ticket (`metaM`, tabular:
+  `formatTicketHeadline` without "incl. booking fee", so "A$24.88", "A$85.30 for 4", "Free"), then, only when the
+  buyer pays a fee, "Incl. A$1.88 booking fee" (`metaS`, `muted`; `calculateOrderSummary` from `lib/fees.ts`, one
+  ticket). Free and host-absorbed tickets have no fee line. Several types: "Tickets" (`itemTitle`) and "Choose yours
+  at checkout" (`metaS`, `muted`; "Sold out" when every type is), then a row per type (12 vertical padding, 1pt
+  divider above): name and the fee line (or "Opens after Early") on the left, price on the right (stacked at large
+  text). Sold-out types read "Sold out" and waiting ones keep their price, both with the name in `muted`. Rows are
+  read-only: the web's checkout takes no preselected type or quantity, so nothing is picked here. The rows scroll
+  past 30% of the window's height, so the page always shows above the panel.
+- **Chevron** (right of the details): a 48pt round button, 1pt `surfaceBorder` stroke, `chevronDown` 24 (turned up
+  when collapsed). Label "Ticket details", `accessibilityState.expanded`. Collapsing leaves the button alone, with
+  the chevron to its right; no animation. External events have no chevron (nothing to collapse).
+- A 1pt `surfaceBorder` line across the panel, then the one centred `signal` button: "{quickBuyLabel} ·
+  {startingPrice}" when a price applies ("Buy tickets · From A$24.88", "Choose seats · From A$31.80"), the label
+  alone for "Free tickets", "Join waitlist" and a free tier on sale. No quantity stepper, so no "Get 2 tickets ·
+  A$51.88" (#16). Hint "Opens checkout in a browser" (external: "Opens the ticket site"). Busy while opening:
+  spinner, `busyLabel` "Opening…". If opening fails: `bodyS` `danger` "Couldn't open checkout. Try again." above the
+  button, `accessibilityRole="alert"`.
+
+External events: the panel is the button alone. No label (null or ended): no panel at all, and the bottom padding
+drops to `insets.bottom + 48`.
 
 States:
 - **Loading** (no cache): image box `surface`, then title bars as 6.2's placeholders. `busy`, label "Loading event".
@@ -521,8 +541,8 @@ the law, and aren't switches.
 | 13 | G2, F1 | Two-button footers (Clear / Show 18 events; Going / Get tickets) | One centred button; Reset in the header | Single centred buttons | **Figma** for filter sheets: `sheetFooter: "pair"` (alt `"single"`): outline "Clear" + orange "Show events", no count (#14). F1's Going is out of scope: the buy bar keeps one button |
 | 14 | A6, A7, G2 | Counts on buttons ("This weekend · 64 events") | No counts | No facet counts (API gap 5) | **Spec**: the API has no counts |
 | 15 | A7 | Price range slider | Any / Free / Under A$25 chips | Plan 2.3 | **Spec**: out of scope |
-| 16 | B1 | "A$23 + A$2.94 fee", quantity stepper, "Get 2 tickets · A$51.88" | One all-inclusive "From" price, no fee figure, no stepper | All-inclusive pricing (ACL); checkout on the web | **Spec**: the law (ACL) |
-| 17 | F1 | Ticket button "Get tickets · A$23" (face value) | `quickBuyLabel` + all-inclusive starting price | All-inclusive pricing | **Spec**: the law (ACL) |
+| 16 | B1 | Ticket panel: release name, "A$23 + A$2.94 fee · ends Fri", chevron, quantity stepper, "Get 2 tickets · A$51.88" | All-inclusive price, no stepper | All-inclusive pricing (ACL); checkout on the web | **Mixed** (§6.3, owner Dec 2026): the panel, release name and chevron as B1, in a dark `card` panel and Instrument Sans; the price is the all-inclusive total per ticket, with "Incl. A$1.88 booking fee" muted under it (buyer-pays only), never "A$23 + fee". No "ends Fri" (the API has no sales end). No stepper: the web's checkout takes no preselected type or quantity (it would need e.g. `?ticket={id}&qty={n}` read by `TicketSelector`) |
+| 17 | F1 | Ticket button "Get tickets · A$23" (face value) | `quickBuyLabel` + all-inclusive starting price | All-inclusive pricing | **Spec**: the law (ACL). The chevron's collapsed panel is F1's compact bar, with our label and price |
 | 18 | A3, B1, G1 | Monospace facts ("Coburg North · 2 km") | Instrument Sans with tabular figures | mono-m / mono-s rule, 13 Nov 2026 | **Spec**: the owner's decision |
 | 19 | A3, G1 | Grey hairline on the search field | 1.5pt white stroke | Inputs carry the 1.5 foreground stroke | **Spec** by default: `fieldStroke: "foreground"`. The hairline (`"hairline"`, 1pt `surfaceBorder`) is 1.66:1 on black and fails WCAG 1.4.11 (3:1) |
 | 20 | A3, A8 | Host row with Follow above each card; faces, Going, Save, Share under it | Web card content only | Plan 2.2; Save and Follow are B2, faces B6 | **Spec**: out of scope |

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
 import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus, type RefreshControlProps } from "react-native";
@@ -7,10 +7,11 @@ import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
 import { viewBeacons } from "~/fan/beacons";
-import { OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
+import { DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { eventCache } from "~/fan/event-cache";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
+import { ALL_SOLD_OUT, CHOOSE_AT_CHECKOUT } from "~/fan/ticket-panel";
 import { FEE_INCLUDED_NOTE } from "~/fan/TicketList";
 import { trackingRefs } from "~/fan/tracking-refs";
 import { adaptPublicEvent, eventZone, formatAud, formatEventPageWhen, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
@@ -109,6 +110,10 @@ function pageWhen(event: PublicEvent): string {
 /** The looks as shipped: a test that flips one (fanLook) gets them back after it. */
 const LOOK: FanLook = { ...fanLook };
 const buyButton = (name: RegExp | string = /^(Buy tickets|Choose seats|Free tickets)/) => screen.findByRole("button", { name });
+/** The page's Tickets section (the buy panel below the page lists the tiers too). */
+const ticketList = async () => within(await screen.findByTestId("ticket-list"));
+/** The buy panel at the bottom. */
+const buyPanel = async () => within(await screen.findByTestId("buy-panel"));
 
 describe("the event page", () => {
   beforeEach(() => {
@@ -279,11 +284,12 @@ describe("the event page", () => {
         }),
       );
       expect(await screen.findByRole("header", { name: "Tickets" })).toBeTruthy();
-      expect(screen.getByLabelText("Early, A$24.88, Only 3 left.")).toBeTruthy();
-      expect(screen.getByLabelText("Door, Sold out")).toBeTruthy();
-      expect(screen.getByLabelText(/^Second release, A\$\d+\.\d\d, Opens after Early$/)).toBeTruthy();
-      expect(screen.getByText(FEE_INCLUDED_NOTE)).toBeTruthy();
-      expect(screen.queryByText(/booking fee$/)).toBeNull();
+      const list = await ticketList();
+      expect(list.getByLabelText("Early, A$24.88, Only 3 left.")).toBeTruthy();
+      expect(list.getByLabelText("Door, Sold out")).toBeTruthy();
+      expect(list.getByLabelText(/^Second release, A\$\d+\.\d\d, Opens after Early$/)).toBeTruthy();
+      expect(list.getByText(FEE_INCLUDED_NOTE)).toBeTruthy();
+      expect(list.queryByText(/booking fee$/)).toBeNull();
       expect(screen.queryByText(/\+ A\$/)).toBeNull();
     });
 
@@ -293,8 +299,9 @@ describe("the event page", () => {
       const [adapted] = adaptPublicEvent(publicEvent(1, { ticketTypes: [group] })).ticketTypes;
       if (!adapted) throw new Error("expected a ticket type");
       const total = formatAud(getTicketBuyerTotalCents(adapted));
-      expect(await screen.findByLabelText(`Group of 4, ${total} for 4, 4 tickets`)).toBeTruthy();
-      expect(screen.getByText(`${total} for 4`)).toBeTruthy();
+      const list = await ticketList();
+      expect(list.getByLabelText(`Group of 4, ${total} for 4, 4 tickets`)).toBeTruthy();
+      expect(list.getByText(`${total} for 4`)).toBeTruthy();
     });
 
     it("says how few are left and the per-booking limit when both bite", async () => {
@@ -304,13 +311,14 @@ describe("the event page", () => {
 
     it("shows the ticket price alone when the host pays the booking fee", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Absorbed", priceCents: 2300, feePolicy: "organiser-absorbs" })] }));
-      expect(await screen.findByLabelText(`Absorbed, ${formatAud(2300)}`)).toBeTruthy();
-      expect(screen.getByText(FEE_INCLUDED_NOTE)).toBeTruthy();
+      const list = await ticketList();
+      expect(list.getByLabelText(`Absorbed, ${formatAud(2300)}`)).toBeTruthy();
+      expect(list.getByText(FEE_INCLUDED_NOTE)).toBeTruthy();
     });
 
     it("says a free event's tickets are free, with no booking fee line", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ priceCents: 0 })] }));
-      expect(await screen.findByLabelText("General admission, Free")).toBeTruthy();
+      expect((await ticketList()).getByLabelText("General admission, Free")).toBeTruthy();
       expect(screen.queryByText(FEE_INCLUDED_NOTE)).toBeNull();
     });
 
@@ -392,6 +400,121 @@ describe("the event page", () => {
       await openEvent(publicEvent(1, { title: "Here & Now" }), { ref: "ABC234" });
       await screen.findByRole("header", { name: "Here & Now" });
       expect(views().map((call) => call.options.body)).toEqual([{ source: "direct", code: "abc234" }]);
+    });
+  });
+
+  describe("the buy panel", () => {
+    it("heads a lone ticket type with its all-inclusive price and the fee inside it, never price + fee", async () => {
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Second release", priceCents: 2300 })] }));
+      const panel = await buyPanel();
+      // A$23 + 6% (A$1.38) + A$0.50 = A$24.88, from lib/fees.ts.
+      expect(panel.getByLabelText("Second release, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
+      expect(panel.getByText("A$24.88")).toHaveStyle({ color: dark.foreground });
+      // The fee line is secondary: muted, never orange.
+      expect(panel.getByText("Incl. A$1.88 booking fee")).toHaveStyle({ color: dark.muted });
+      expect(panel.queryByText(/A\$23\b/)).toBeNull();
+      expect(screen.queryByText(/\+ A\$|fee ·/)).toBeNull();
+      expect(panel.getByRole("button", { name: "Buy tickets · From A$24.88" })).toBeTruthy();
+      expect(panel.queryByRole("button", { name: /fewer|more/i })).toBeNull();
+    });
+
+    it("says Free with no fee line for a free ticket", async () => {
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Entry", priceCents: 0 })] }));
+      const panel = await buyPanel();
+      expect(panel.getByLabelText("Entry, Free")).toBeTruthy();
+      expect(panel.queryByText(/booking fee/)).toBeNull();
+      expect(panel.getByRole("button", { name: "Free tickets" })).toBeTruthy();
+    });
+
+    it("has no fee line when the host pays the booking fee", async () => {
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Absorbed", priceCents: 2300, feePolicy: "organiser-absorbs" })] }));
+      const panel = await buyPanel();
+      expect(panel.getByLabelText("Absorbed, A$23")).toBeTruthy();
+      expect(panel.queryByText(/booking fee/)).toBeNull();
+      expect(panel.getByRole("button", { name: "Buy tickets · From A$23" })).toBeTruthy();
+    });
+
+    it("prices a group ticket as the whole group's, with the group's fee", async () => {
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Group of 4", priceCents: 8000, admits: 4, quantityAvailable: 40 })] }));
+      // A$80 + 6% (A$4.80) + A$0.50 = A$85.30 for the group.
+      expect((await buyPanel()).getByLabelText("Group of 4, A$85.30 for 4, Incl. A$5.30 booking fee")).toBeTruthy();
+    });
+
+    it("lists several ticket types, chosen at checkout, sold out and waiting ones muted", async () => {
+      await openEvent(
+        publicEvent(1, {
+          ticketTypes: [
+            ticket({ id: "a", name: "Early", priceCents: 2300 }),
+            ticket({ id: "b", name: "Door", priceCents: 3000, soldOut: true }),
+            ticket({ id: "c", name: "Second release", priceCents: 2800, opensAfter: { ticketTypeId: "a", name: "Early" } }),
+            ticket({ id: "d", name: "Absorbed", priceCents: 2000, feePolicy: "organiser-absorbs" }),
+            ticket({ id: "e", name: "Community", priceCents: 0 }),
+          ],
+        }),
+      );
+      const panel = await buyPanel();
+      expect(panel.getByLabelText(`Tickets, ${CHOOSE_AT_CHECKOUT}`)).toBeTruthy();
+      expect(panel.getByLabelText("Early, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
+      expect(panel.getByLabelText("Door, Sold out")).toBeTruthy();
+      expect(panel.getByText("Door")).toHaveStyle({ color: dark.muted });
+      expect(panel.getByText("Sold out")).toHaveStyle({ color: dark.muted });
+      // A$28 + A$1.68 + A$0.50.
+      expect(panel.getByLabelText("Second release, A$30.18, Opens after Early")).toBeTruthy();
+      expect(panel.getByText("Second release")).toHaveStyle({ color: dark.muted });
+      expect(panel.getByLabelText("Absorbed, A$20")).toBeTruthy();
+      expect(panel.getByLabelText("Community, Free")).toBeTruthy();
+      // Nothing to pick in the app: rows aren't buttons. The cheapest on sale is free, so the button names no price.
+      expect(panel.getAllByRole("button").map((button) => button.props.accessibilityLabel)).toEqual([DETAILS_TOGGLE_LABEL, "Buy tickets"]);
+    });
+
+    it("says sold out over the list and offers the waitlist when every type is sold out", async () => {
+      await openEvent(
+        publicEvent(1, {
+          soldOut: true,
+          ticketTypes: [ticket({ id: "a", name: "Early", soldOut: true }), ticket({ id: "b", name: "Door", priceCents: 3000, soldOut: true })],
+        }),
+      );
+      const panel = await buyPanel();
+      expect(panel.getByLabelText(`Tickets, ${ALL_SOLD_OUT}`)).toBeTruthy();
+      expect(panel.getByLabelText("Early, Sold out")).toBeTruthy();
+      expect(panel.getByLabelText("Door, Sold out")).toBeTruthy();
+      expect(panel.queryByText(/A\$/)).toBeNull();
+      await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
+      expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/event-1#tickets"));
+    });
+
+    it("collapses to the button alone and back, saying whether the details show", async () => {
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Second release" })] }));
+      const panel = await buyPanel();
+      const toggle = panel.getByRole("button", { name: DETAILS_TOGGLE_LABEL });
+      expect(toggle).toHaveProp("accessibilityState", { expanded: true });
+
+      await fireEvent.press(toggle);
+      expect(panel.queryByLabelText(/^Second release, /)).toBeNull();
+      expect(panel.getByRole("button", { name: DETAILS_TOGGLE_LABEL })).toHaveProp("accessibilityState", { expanded: false });
+      expect(panel.getByRole("button", { name: "Buy tickets · From A$24.88" })).toBeTruthy();
+
+      await fireEvent.press(panel.getByRole("button", { name: DETAILS_TOGGLE_LABEL }));
+      expect(panel.getByLabelText("Second release, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
+    });
+
+    it("is a dark card with the surface border, its tiers above a single orange button", async () => {
+      await openEvent(publicEvent(1));
+      expect(await screen.findByTestId("buy-panel")).toHaveStyle({ backgroundColor: dark.card, borderColor: dark.surfaceBorder });
+    });
+
+    it("is the button alone for an external event: no tiers of ours, no chevron", async () => {
+      await openEvent(publicEvent(1, { ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" }));
+      const panel = await buyPanel();
+      expect(panel.getAllByRole("button").map((button) => button.props.accessibilityLabel)).toEqual(["Buy tickets"]);
+    });
+
+    it("keeps a seated event's tiers and its Choose seats button", async () => {
+      await openEvent(publicEvent(1, { slug: "here-and-now", seating: { version: 1 }, ticketTypes: [ticket({ name: "Stalls", seated: true })] }));
+      const panel = await buyPanel();
+      expect(panel.getByLabelText("Stalls, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
+      await fireEvent.press(panel.getByRole("button", { name: "Choose seats · From A$24.88" }));
+      expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats"));
     });
   });
 
