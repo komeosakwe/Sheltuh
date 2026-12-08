@@ -487,32 +487,38 @@ Nothing loops, pulses or shimmers. No parallax on the event image.
   distance and area chip, "Pick dates on a calendar", friends filter, quantity selection, in-app checkout, event
   clip, host tags and featured video, light (white) pages.
 
-## 9. Figma deviations overridden (owner may reverse)
+## 9. Figma deviations: which look wins
 
-| # | Frame | Figma | This spec | Rule |
-| --- | --- | --- | --- | --- |
-| 1 | A3, A6, A8, G2, G3 | Selected chips and day cells filled orange | White fill, black label, two orange dots | Orange for the main action and dots only |
-| 2 | A3 | Price "From A$23" in orange text | `foreground` text | Never small orange text |
-| 3 | B1, F5, G3 | Dates in orange text | `foreground` `metaM` | Never small orange text |
-| 4 | A3, F5, G2, A6, A7 | "Follow", "Reset" as orange text links | Follow hidden; Reset white, underlined | Never small orange text |
-| 5 | G1 | Focused search field with an orange stroke | 2pt white stroke | No orange borders or focus rings |
-| 6 | A3, G3 | Selected tab: orange icon on a pill highlight | White icon + two dots, no pill | Orange limit; no pills |
-| 7 | A3, G3 | Floating, rounded (pill) tab bar | Full-width bar flush to the bottom | No pills |
-| 8 | A3, A8 | Pill-shaped filter chips; white pill "Map" button | Radius 8 chips; Map hidden (B3) | No pills; radius 8 for taps |
-| 9 | F5 | Orange underline on the selected tab (Upcoming, Past, About) | No tabs: stacked Upcoming and Past sections | Orange limit; less hidden content |
-| 10 | F5 | Orange Follow + outline Share side by side | Follow hidden; Share in the header | Single centred buttons; B2 |
-| 11 | G1, F5 | Round host logos and round event thumbnails | Radius 8 squares | Circles only for people; logos radius 8 (web) |
-| 12 | A6, A7, F2, G2 | White (light) sheets with a grabber | Dark `card` sheet, no grabber | Fan side is always dark; no drag gesture in B1 |
-| 13 | G2, F1 | Two-button footers (Clear / Show 18 events; Going / Get tickets) | One centred button; Reset in the header | Single centred buttons |
-| 14 | A6, A7, G2 | Counts on buttons ("This weekend · 64 events") | No counts | No facet counts (API gap 5) |
-| 15 | A7 | Price range slider | Any / Free / Under A$25 chips | Plan 2.3 |
-| 16 | B1 | "A$23 + A$2.94 fee", quantity stepper, "Get 2 tickets · A$51.88" | One all-inclusive "From" price, no fee figure, no stepper | All-inclusive pricing (ACL); checkout on the web |
-| 17 | F1 | Ticket button "Get tickets · A$23" (face value) | `quickBuyLabel` + all-inclusive starting price | All-inclusive pricing |
-| 18 | A3, B1, G1 | Monospace facts ("Coburg North · 2 km") | Instrument Sans with tabular figures | mono-m / mono-s rule, 13 Nov 2026 |
-| 19 | A3, G1 | Grey hairline on the search field | 1.5pt white stroke | Inputs carry the 1.5 foreground stroke |
-| 20 | A3, A8 | Host row with Follow above each card; faces, Going, Save, Share under it | Web card content only | Plan 2.2; Save and Follow are B2, faces B6 |
-| 21 | F5 | Stat trio (Events, Followers, Going) and "@handle" | One facts line; no Going, no handle | Data: followers only from 10, no Going or handle (API gap 9) |
-| 22 | F1 | "Alone?" row in Good to know | Only if the host wrote it | Content comes from the event's data |
-| 23 | A6 | "Pick dates on a calendar" | 14-day strip only | Plan 2.3 |
-| 24 | A3, A8 | Area chip ("Melbourne"), distances, bell | Hidden | B3, B7 |
-| 25 | B1 | Event title styled as Bootzy | Instrument Sans Bold 32/40 | Bootzy is web-licensed only |
+The owner's decision (Dec 2026): the fan side follows designer Latte's Figma (App v5) by default. Each look that
+differs is a switch in `fanLook` (`mobile/src/theme/tokens.ts`): the Figma's value is the default and the brand
+rule's ("This spec" below) is the alternative, so the owner can flip any one back. Where §5 or §6 describes the
+brand look and a switch here defaults to the Figma, the switch wins. Rows marked **Spec** keep the brand rule or
+the law, and aren't switches.
+
+| # | Frame | Figma | This spec | Rule | Now |
+| --- | --- | --- | --- | --- | --- |
+| 1 | A3, A6, A8, G2, G3 | Selected chips and day cells filled orange | White fill, black label, two orange dots | Orange for the main action and dots only | **Figma**: `selectedChip: "signal"` (alt `"mark"`) |
+| 2 | A3 | Price "From A$23" in orange text | `foreground` text | Never small orange text | **Figma**: `factTone: "signal"` (6.18:1 on black; never on the light sheet) |
+| 3 | B1, F5, G3 | Dates in orange text | `foreground` `metaM` | Never small orange text | **Figma**: `factTone: "signal"` |
+| 4 | A3, F5, G2, A6, A7 | "Follow", "Reset" as orange text links | Follow hidden; Reset white, underlined | Never small orange text | **Figma** for Reset/Clear: `textLink: "signal"` (alt `"underline"`). Orange only where it reads at 4.5:1 (black 6.18, dark card 5.42); on the light sheet it would be 3.40:1, so there it's black and underlined. Follow stays hidden (B2) |
+| 5 | G1 | Focused search field with an orange stroke | 2pt white stroke | No orange borders or focus rings | **Figma**: `focusStroke: "signal"` (2pt; helper `fieldStroke`, for B1.3's search field) |
+| 6 | A3, G3 | Selected tab: orange icon on a pill highlight | White icon + two dots, no pill | Orange limit; no pills | **Figma**: `tabBar: "floating"` (alt `"bar"`) |
+| 7 | A3, G3 | Floating, rounded (pill) tab bar | Full-width bar flush to the bottom | No pills | **Figma**: `tabBar: "floating"`. The bar is laid out below the screen on a black strip down to the safe area, so no content hides behind it |
+| 8 | A3, A8 | Pill-shaped filter chips; white pill "Map" button | Radius 8 chips; Map hidden (B3) | No pills; radius 8 for taps | **Figma** for chips: `chipShape: "pill"` (alt `"control"`). Day cells stay radius 8, as A6 draws them. Map stays hidden (B3) |
+| 9 | F5 | Orange underline on the selected tab (Upcoming, Past, About) | No tabs: stacked Upcoming and Past sections | Orange limit; less hidden content | **Spec** for now: the host page is B1.2; the owner to decide there |
+| 10 | F5 | Orange Follow + outline Share side by side | Follow hidden; Share in the header | Single centred buttons; B2 | **Spec**: Follow is B2 |
+| 11 | G1, F5 | Round host logos and round event thumbnails | Radius 8 squares | Circles only for people; logos radius 8 (web) | **Figma**: `thumbShape: "round"` (alt `"control"`; helper `thumbRadius`) for host logos and search suggestions' thumbnails. Event rows keep radius 8, as G3 and F5 draw them |
+| 12 | A6, A7, F2, G2 | White (light) sheets with a grabber | Dark `card` sheet, no grabber | Fan side is always dark; no drag gesture in B1 | **Figma**: `sheet: "light"` (alt `"dark"`): the light palette inside, orange buttons with black labels |
+| 13 | G2, F1 | Two-button footers (Clear / Show 18 events; Going / Get tickets) | One centred button; Reset in the header | Single centred buttons | **Figma** for filter sheets: `sheetFooter: "pair"` (alt `"single"`): outline "Clear" + orange "Show events", no count (#14). F1's Going is out of scope: the buy bar keeps one button |
+| 14 | A6, A7, G2 | Counts on buttons ("This weekend · 64 events") | No counts | No facet counts (API gap 5) | **Spec**: the API has no counts |
+| 15 | A7 | Price range slider | Any / Free / Under A$25 chips | Plan 2.3 | **Spec**: out of scope |
+| 16 | B1 | "A$23 + A$2.94 fee", quantity stepper, "Get 2 tickets · A$51.88" | One all-inclusive "From" price, no fee figure, no stepper | All-inclusive pricing (ACL); checkout on the web | **Spec**: the law (ACL) |
+| 17 | F1 | Ticket button "Get tickets · A$23" (face value) | `quickBuyLabel` + all-inclusive starting price | All-inclusive pricing | **Spec**: the law (ACL) |
+| 18 | A3, B1, G1 | Monospace facts ("Coburg North · 2 km") | Instrument Sans with tabular figures | mono-m / mono-s rule, 13 Nov 2026 | **Spec**: the owner's decision |
+| 19 | A3, G1 | Grey hairline on the search field | 1.5pt white stroke | Inputs carry the 1.5 foreground stroke | **Spec** by default: `fieldStroke: "foreground"`. The hairline (`"hairline"`, 1pt `surfaceBorder`) is 1.66:1 on black and fails WCAG 1.4.11 (3:1) |
+| 20 | A3, A8 | Host row with Follow above each card; faces, Going, Save, Share under it | Web card content only | Plan 2.2; Save and Follow are B2, faces B6 | **Spec**: out of scope |
+| 21 | F5 | Stat trio (Events, Followers, Going) and "@handle" | One facts line; no Going, no handle | Data: followers only from 10, no Going or handle (API gap 9) | **Spec**: no data |
+| 22 | F1 | "Alone?" row in Good to know | Only if the host wrote it | Content comes from the event's data | **Spec**: content from the data |
+| 23 | A6 | "Pick dates on a calendar" | 14-day strip only | Plan 2.3 | **Spec**: out of scope |
+| 24 | A3, A8 | Area chip ("Melbourne"), distances, bell | Hidden | B3, B7 | **Spec**: out of scope |
+| 25 | B1 | Event title styled as Bootzy | Instrument Sans Bold 32/40 | Bootzy is web-licensed only | **Spec**: the font's licence |

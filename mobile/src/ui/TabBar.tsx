@@ -28,9 +28,11 @@ function useKeyboardShown(): boolean {
 
 /**
  * The fan side's tab bar (docs/design/app-fan-b1.md §5.2): icon-only tabs at least 48pt, each a "tab" with its
- * name and selected state; the selected one white with the two dots. `fanLook.tabBar` switches to the Figma's
- * floating pill bar with an orange icon on a highlight. Re-tapping the selected tab scrolls its list to the top
- * (the screen listens for `tabPress`).
+ * name and selected state. `fanLook.tabBar`: the Figma's floating pill bar, the selected tab an orange icon on a
+ * highlight; or a full-width bar, the selected tab white with the two dots. Either way the bar sits below the
+ * screen, not over it (the tabs lay it out after the screen), so nothing scrolls behind it; the floating pill
+ * keeps its own black strip around it down to the bottom safe area. Re-tapping the selected tab scrolls its list to
+ * the top (the screen listens for `tabPress`).
  */
 export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const keyboardShown = useKeyboardShown();
@@ -38,13 +40,14 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
   const floating = fanLook.tabBar === "floating";
   return (
     <View
-      style={[
-        floating ? styles.floatingBar : styles.bar,
-        floating ? { marginBottom: insets.bottom + space(1) } : { paddingBottom: insets.bottom },
-        { paddingLeft: insets.left, paddingRight: insets.right },
-      ]}
+      testID="tab-bar"
+      style={
+        floating
+          ? [styles.floatingStrip, { paddingBottom: insets.bottom + space(1), paddingLeft: insets.left + space(2), paddingRight: insets.right + space(2) }]
+          : [styles.bar, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]
+      }
     >
-      <View accessibilityRole="tablist" style={styles.row}>
+      <View testID="tab-list" accessibilityRole="tablist" style={[styles.row, floating && styles.floatingBar]}>
         {state.routes.map((route, index) => {
           const selected = index === state.index;
           const options = descriptors[route.key]?.options;
@@ -88,12 +91,12 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
 
 const styles = StyleSheet.create({
   bar: { backgroundColor: dark.background, borderTopWidth: 1, borderTopColor: dark.surfaceBorder },
+  floatingStrip: { backgroundColor: dark.background, paddingTop: space(1) },
   floatingBar: {
     backgroundColor: dark.card,
     borderWidth: 1,
     borderColor: dark.surfaceBorder,
     borderRadius: 999,
-    marginHorizontal: space(2),
     paddingHorizontal: space(1),
     overflow: "hidden",
   },
