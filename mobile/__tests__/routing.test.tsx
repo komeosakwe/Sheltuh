@@ -1,6 +1,8 @@
 import { router, Stack } from "expo-router";
-import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
-import type { ApiClient } from "~/api/client";
+import { act, fireEvent, renderRouter, screen, within } from "expo-router/testing-library";
+import { StyleSheet } from "react-native";
+import { dark } from "~/theme/tokens";
+import { ApiError, type ApiClient } from "~/api/client";
 import type { AuthState } from "~/auth/AuthProvider";
 import * as RootLayout from "~/app/_layout";
 import * as Acknowledgements from "~/app/acknowledgements";
@@ -8,6 +10,8 @@ import * as FanLayout from "~/app/(fan)/_layout";
 import * as TabsLayout from "~/app/(fan)/(tabs)/_layout";
 import * as Scene from "~/app/(fan)/(tabs)/index";
 import * as Me from "~/app/(fan)/(tabs)/me";
+import * as Post from "~/app/(fan)/(tabs)/post";
+import * as Saved from "~/app/(fan)/(tabs)/saved";
 import * as Search from "~/app/(fan)/(tabs)/search";
 import * as FanResetPassword from "~/app/(fan)/account/reset-password";
 import * as FanSignIn from "~/app/(fan)/account/sign-in";
@@ -68,6 +72,8 @@ const APP = {
   "(fan)/(tabs)/_layout": TabsLayout,
   "(fan)/(tabs)/index": Scene,
   "(fan)/(tabs)/search": Search,
+  "(fan)/(tabs)/post": Post,
+  "(fan)/(tabs)/saved": Saved,
   "(fan)/(tabs)/me": Me,
   "(fan)/events/[slug]": EventPage,
   "(fan)/organisers/[organiserId]": HostPage,
@@ -91,6 +97,8 @@ function api() {
     if (path.endsWith("/view")) return undefined;
     if (path === "/favourites/ids") return { eventIds: [] };
     if (path === "/me/following/ids") return { organiserIds: [] };
+    if (path === "/organisers/me") throw new ApiError(404, "Not found.");
+    if (path.startsWith("/favourites")) return { items: [] };
     if (path === `/organisers/${HOST_ID}/profile`) {
       return { organiserId: HOST_ID, displayName: "Here & Now Collective", description: "", categories: [], socialLinks: {}, memberSince: "2026-03", upcomingEvents: [publicEvent(1, { title: "Here & Now" })], recentEvents: [] };
     }
@@ -120,6 +128,37 @@ describe("the app's routes", () => {
     expect(await screen.findByRole("link", { name: /^Here & Now, / })).toBeTruthy();
     expect(app.getPathname()).toBe("/");
     expect(screen.getByRole("tab", { name: "Scene" }).props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it("has five tabs in order, Post said as Post an event, each opening its screen", async () => {
+    const app = await openApp({ status: "signed-out" });
+    await screen.findByRole("header", { name: "For you" });
+    const tabs = within(screen.getByTestId("tab-list")).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.props.accessibilityLabel)).toEqual(["Scene", "Search", "Post an event", "Saved", "Me"]);
+    // A long press at large text shows the tab's short name.
+    expect(tabs[2]?.props.accessibilityLargeContentTitle).toBe("Post");
+    await fireEvent.press(screen.getByRole("tab", { name: "Post an event" }));
+    expect(await screen.findByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/post");
+    expect(screen.getByRole("tab", { name: "Post an event" }).props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
+    expect(await screen.findByRole("header", { name: "Sign in to see your saved events" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/saved");
+  });
+
+  it("fits five tabs on a 320pt phone: each at least 48 wide, the selected highlight min(64, cell − 8)", async () => {
+    await openApp({ status: "signed-out" });
+    await screen.findByRole("header", { name: "For you" });
+    const list = screen.getByTestId("tab-list");
+    // 320 less the strip's 16 + 16: a 288 bar, 272 inside its padding (less its 1pt border), five 54 cells.
+    await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 56 } } }));
+    const tabs = within(list).getAllByRole("tab");
+    expect(tabs).toHaveLength(5);
+    for (const tab of tabs) expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ flex: 1, minHeight: 48 });
+    expect((288 - 2 - 16) / 5).toBeGreaterThanOrEqual(48);
+    expect(StyleSheet.flatten(screen.getByTestId("tab-mark-index").props.style)).toMatchObject({ width: 46, backgroundColor: dark.hover });
+    // Unselected tabs have no highlight.
+    expect(StyleSheet.flatten(screen.getByTestId("tab-mark-saved").props.style).backgroundColor).toBeUndefined();
   });
 
   it("takes Me → Door check-in to sign-in when signed out", async () => {
@@ -267,7 +306,7 @@ describe("the app's routes", () => {
     it("from Me: signs in and lands back on Me (never the door), showing the account", async () => {
       const app = await openApp({ status: "signed-out" });
       await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Sign in, Save events and follow hosts" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
       expect(app.getPathname()).toBe("/account/sign-in");
       await signIn();
       expect(await screen.findByText("door@example.com")).toBeTruthy();
@@ -277,7 +316,7 @@ describe("the app's routes", () => {
     it("creates an account in the app: sign-up, the emailed code, then back to where the fan was", async () => {
       const app = await openApp({ status: "signed-out" });
       await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Sign in, Save events and follow hosts" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
       await fireEvent.press(await screen.findByRole("link", { name: "New to Sheltüh? Create an account" }));
       expect(await screen.findByRole("header", { name: "Create an account" })).toBeTruthy();
       expect(app.getPathname()).toBe("/account/sign-up");
@@ -297,7 +336,7 @@ describe("the app's routes", () => {
     it("resets a password back to the fan sign-in, with its notice, then signs in back to Me", async () => {
       const app = await openApp({ status: "signed-out" });
       await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Sign in, Save events and follow hosts" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
       await fireEvent.press(await screen.findByRole("link", { name: "Forgot password?" }));
       expect(await screen.findByRole("header", { name: "Reset your password" })).toBeTruthy();
       expect(app.getPathname()).toBe("/account/reset-password");
@@ -311,6 +350,19 @@ describe("the app's routes", () => {
       await signIn();
       expect(await screen.findByText("door@example.com")).toBeTruthy();
       expect(app.getPathname()).toBe("/me");
+    });
+
+    it("lets a signed-in account confirm its email from Saved's or Post's Send code, then goes back", async () => {
+      const app = await openApp(SIGNED_IN);
+      await fireEvent.press(await screen.findByRole("tab", { name: "Saved" }));
+      await act(async () => router.push({ pathname: "/account/verify-email", params: { email: "door@example.com", confirming: "1" } }));
+      // Signed in, but it stays: the account opened it on purpose.
+      expect(await screen.findByRole("header", { name: "Confirm your email" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/account/verify-email");
+      await fireEvent.changeText(screen.getByLabelText("Code"), "123456");
+      await fireEvent.press(screen.getByRole("button", { name: "Confirm email" }));
+      expect(await screen.findByRole("header", { name: "Saved" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/saved");
     });
 
     it("leaves the fan sign-in at once when already signed in; /sign-in is still the door's", async () => {

@@ -6,8 +6,23 @@ import { brand, dark, radius, space, TARGET_MIN } from "~/theme/tokens";
 import { Dots } from "./Dots";
 import { Icon, type IconName } from "./Icon";
 
-/** Each tab route's icon (its label is the screen's `title`). */
-const ICONS: Record<string, IconName> = { index: "scene", search: "search", me: "me" };
+/** Each tab route's icon (its label is the screen's `tabBarAccessibilityLabel`, else its `title`). */
+const ICONS: Record<string, IconName> = { index: "scene", search: "search", post: "post", saved: "saved", me: "me" };
+
+/** The floating bar's own side padding (inside its 1pt border). */
+const BAR_PADDING = space(1);
+/** The selected highlight's widest. */
+const HIGHLIGHT_MAX = 64;
+
+/**
+ * The selected highlight's width in a floating bar `barWidth` wide holding `tabs` tabs: `min(64, cell − 8)`, so it
+ * fits five tabs at 320 (a 54.4 cell: 46). Before the bar is measured: 64.
+ */
+export function highlightWidth(barWidth: number | null, tabs: number): number {
+  if (barWidth === null || tabs <= 0) return HIGHLIGHT_MAX;
+  const cell = (barWidth - 2 - 2 * BAR_PADDING) / tabs;
+  return Math.max(0, Math.min(HIGHLIGHT_MAX, Math.floor(cell - space(1))));
+}
 
 /** The bar's row height, above the bottom safe area. */
 export const TAB_BAR_HEIGHT = 56;
@@ -38,7 +53,9 @@ function useKeyboardShown(): boolean {
 export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const keyboardShown = useKeyboardShown();
   const floating = useFanLook().tabBar === "floating";
+  const [barWidth, setBarWidth] = useState<number | null>(null);
   if (keyboardShown) return null;
+  const pillWidth = highlightWidth(barWidth, state.routes.length);
   return (
     <View
       testID="tab-bar"
@@ -48,11 +65,17 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
           : [styles.bar, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]
       }
     >
-      <View testID="tab-list" accessibilityRole="tablist" style={[styles.row, floating && styles.floatingBar]}>
+      <View
+        testID="tab-list"
+        accessibilityRole="tablist"
+        style={[styles.row, floating && styles.floatingBar]}
+        onLayout={(layout) => setBarWidth(layout.nativeEvent.layout.width)}
+      >
         {state.routes.map((route, index) => {
           const selected = index === state.index;
           const options = descriptors[route.key]?.options;
-          const label = options?.title ?? route.name;
+          const title = options?.title ?? route.name;
+          const label = options?.tabBarAccessibilityLabel ?? title;
           const onPress = () => {
             const event = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
             if (!selected && !event.defaultPrevented) navigateToTab(route.key);
@@ -65,16 +88,17 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
               accessibilityLabel={label}
               accessibilityState={{ selected }}
               accessibilityShowsLargeContentViewer
-              accessibilityLargeContentTitle={label}
+              accessibilityLargeContentTitle={title}
               onPress={onPress}
               onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
               style={styles.tab}
             >
               {({ pressed }) => (
                 <View
+                  testID={`tab-mark-${route.name}`}
                   style={[
                     styles.mark,
-                    floating && selected && styles.pill,
+                    floating && selected && [styles.pill, { width: pillWidth }],
                     (pressed || (floating && selected)) && { backgroundColor: dark.hover },
                   ]}
                 >
@@ -98,12 +122,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: dark.surfaceBorder,
     borderRadius: 999,
-    paddingHorizontal: space(1),
+    paddingHorizontal: BAR_PADDING,
     overflow: "hidden",
   },
   row: { flexDirection: "row", minHeight: TAB_BAR_HEIGHT },
   tab: { flex: 1, minHeight: TARGET_MIN, alignItems: "center", justifyContent: "center" },
   mark: { width: 48, minHeight: 40, alignItems: "center", justifyContent: "center", borderRadius: radius.control, paddingTop: space(0.5) },
-  pill: { width: 64, borderRadius: 999, paddingTop: 0 },
+  pill: { borderRadius: 999, paddingTop: 0 },
   dotSlot: { width: 12, height: 4, marginTop: 6, alignItems: "center" },
 });

@@ -13,7 +13,16 @@ import {
 } from "react";
 import { Alert, AppState, type HostInstance } from "react-native";
 import type { ApiClient } from "~/api/client";
-import { followOrganiser, getFollowingIds, getSavedIds, MemberError, saveEvent, unfollowOrganiser, unsaveEvent } from "~/api/member";
+import {
+  followOrganiser,
+  getFollowingIds,
+  getMyOrganiser,
+  getSavedIds,
+  MemberError,
+  saveEvent,
+  unfollowOrganiser,
+  unsaveEvent,
+} from "~/api/member";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { MemberStore, type MemberCalls, type MemberFailure, type MemberSnapshot } from "./member-store";
@@ -22,10 +31,18 @@ import { SignInPrompt } from "./SignInPrompt";
 
 /** Where the prompt's Sign in goes: the fan side's own sign-in, which comes back to where the fan was. */
 export const FAN_SIGN_IN = "/account/sign-in";
+/** Where "Create an account" goes: the fan side's own sign-up (then the emailed code), which comes back too. */
+export const FAN_SIGN_UP = "/account/sign-up";
 
 export interface MemberContextValue {
   /** A fan account is signed in (the door's sign-in is the same account). */
   signedIn: boolean;
+  /** The saved and followed ids have been read since the account signed in (until then, Save and Follow are busy). */
+  loaded: boolean;
+  /** The account's own host's id (GET /organisers/me, any status), once read; null signed out, unread or none. */
+  ownOrganiserId: string | null;
+  /** Reads the saved and followed ids again (a pull to refresh). Never rejects. */
+  refresh(): void;
   isSaved(eventId: string): boolean;
   /** Saves or unsaves, shown at once; signed out, it opens the sign-in prompt instead. Ignored while one is out. */
   toggleSave(eventId: string, opener?: RefObject<HostInstance | null>): void;
@@ -110,6 +127,22 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
     };
   }, [store]);
 
+  // The account's own host, so its Follow can be hidden (you can't follow yourself). Read once per sign-in; a failed
+  // read leaves Follow shown, and the API's 400 says it.
+  const [own, setOwn] = useState<{ store: MemberStore; organiserId: string } | null>(null);
+  useEffect(() => {
+    if (!store || !api) return;
+    const controller = new AbortController();
+    getMyOrganiser(api, controller.signal).then(
+      (record) => {
+        if (!controller.signal.aborted && record && typeof record.organiserId === "string") setOwn({ store, organiserId: record.organiserId });
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [store, api]);
+  const ownOrganiserId = own && own.store === store ? own.organiserId : null;
+
   const snapshot = useSyncExternalStore(store?.subscribe ?? noSubscribe, store?.getSnapshot ?? emptySnapshot);
 
   const [prompt, setPrompt] = useState<{ visible: boolean; reason: MemberReason; opener?: RefObject<HostInstance | null> }>({
@@ -135,6 +168,13 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
   const value = useMemo<MemberContextValue>(
     () => ({
       signedIn,
+      loaded: snapshot.loaded,
+      ownOrganiserId,
+      refresh: () => {
+        store?.refresh().catch((error: unknown) => {
+          if (error instanceof MemberError && error.kind === "signed-out") void recheck.current().catch(() => undefined);
+        });
+      },
       isSaved: (eventId) => snapshot.saved.has(eventId),
       isFollowing: (organiserId) => snapshot.following.has(organiserId),
       isPending: (action, id) => snapshot.pending.has(`${action}:${id}`),
@@ -146,7 +186,7 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
       },
       requireMember,
     }),
-    [signedIn, snapshot, store, requireMember],
+    [signedIn, snapshot, store, requireMember, ownOrganiserId],
   );
 
   return (

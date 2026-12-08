@@ -1,0 +1,196 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { ApiError, OFFLINE_MESSAGE } from "~/api/client";
+import PostScreen from "~/app/(fan)/(tabs)/post";
+import type { AuthContextValue } from "~/auth/AuthProvider";
+import type { OrganiserRecord } from "~/shared";
+import { brand } from "~/theme/tokens";
+import { fakeApi } from "./fan-fixtures";
+import { fakeAuth } from "./fake-auth";
+import { FanProviders, SIGNED_IN, SIGNED_OUT } from "./member-harness";
+
+const mockPush = jest.fn();
+let mockFocused = true;
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
+  useIsFocused: () => mockFocused,
+}));
+jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
+
+let mockApi: ReturnType<typeof fakeApi>;
+jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+
+function host(overrides: Partial<OrganiserRecord> = {}): OrganiserRecord {
+  return {
+    organiserId: "11111111-1111-4111-8111-111111111111",
+    displayName: "Here & Now Collective",
+    contactEmail: "hello@example.com",
+    description: "",
+    categories: ["live-music"],
+    status: "approved",
+    createdAt: "2026-03-01T00:00:00.000Z",
+    updatedAt: "2026-03-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** The API, with GET /organisers/me answered by `me` (throw for an error). */
+function api(me: () => unknown) {
+  return fakeApi((path) => {
+    if (path === "/organisers/me") return me();
+    if (path === "/favourites/ids") return { eventIds: [] };
+    if (path === "/me/following/ids") return { organiserIds: [] };
+    throw new Error(`unexpected ${path}`);
+  });
+}
+
+const meReads = () => mockApi.calls.filter((call) => call.path === "/organisers/me").length;
+
+async function openPost(auth: AuthContextValue = fakeAuth(SIGNED_IN)) {
+  const view = await render(
+    <FanProviders auth={auth}>
+      <PostScreen />
+    </FanProviders>,
+  );
+  return { auth, view };
+}
+
+const openBrowser = jest.requireMock<{ openBrowserAsync: jest.Mock }>("expo-web-browser").openBrowserAsync;
+
+describe("Post, the + tab", () => {
+  beforeEach(() => {
+    mockPush.mockClear();
+    mockFocused = true;
+    openBrowser.mockClear();
+  });
+  afterEach(() => {
+    // Nothing on this tab ever leaves the app.
+    expect(openBrowser).not.toHaveBeenCalled();
+  });
+
+  it("signed out: Become a host creates an account, Sign in signs in, and nothing is read", async () => {
+    mockApi = api(() => host());
+    await openPost(fakeAuth(SIGNED_OUT));
+    expect(screen.getByRole("header", { name: "Post" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
+    expect(screen.getByText("Post your events, sell tickets and check people in at the door.")).toBeTruthy();
+    const become = screen.getByRole("button", { name: "Become a host" });
+    expect(StyleSheet.flatten(become.props.style)).toMatchObject({ backgroundColor: brand.signal });
+    await fireEvent.press(become);
+    expect(mockPush).toHaveBeenCalledWith("/account/sign-up");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    expect(mockPush).toHaveBeenCalledWith("/account/sign-in");
+    expect(mockApi.calls).toEqual([]);
+  });
+
+  it("shows placeholders while the account's host is read", async () => {
+    // The tab's read and the account's own (for Follow) both wait.
+    const answers: ((value: unknown) => void)[] = [];
+    mockApi = api(() => new Promise((resolve) => answers.push(resolve)));
+    await openPost();
+    expect(screen.getByLabelText("Loading").props.accessibilityState).toMatchObject({ busy: true });
+    await act(async () => answers.forEach((answer) => answer(host())));
+    expect(screen.queryByLabelText("Loading")).toBeNull();
+  });
+
+  it("with no application, invites them to become a host (the application ships next: no dead button)", async () => {
+    mockApi = api(() => {
+      throw new ApiError(404, "Not found.");
+    });
+    await openPost();
+    expect(await screen.findByRole("header", { name: "Become a host" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply to host" })).toBeNull();
+  });
+
+  it("says a pending application is being reviewed, and the name it was made as", async () => {
+    mockApi = api(() => host({ status: "pending" }));
+    await openPost();
+    expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
+    expect(screen.getByText("We’ll let you know once it’s decided.")).toBeTruthy();
+    expect(screen.getByText("Applied as Here & Now Collective")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("says an application wasn't approved, with the reviewer's note when there is one", async () => {
+    mockApi = api(() => host({ status: "rejected", rejectionReason: "Tell us more about your events." }));
+    await openPost();
+    expect(await screen.findByRole("header", { name: "Application not approved" })).toBeTruthy();
+    expect(screen.getByText("Reviewer note: Tell us more about your events.")).toBeTruthy();
+  });
+
+  it("an approved host gets their name and Door check-in, and no posting entry until the native poster ships", async () => {
+    mockApi = api(() => host());
+    await openPost();
+    expect(await screen.findByRole("header", { name: "Post an event" })).toBeTruthy();
+    expect(screen.getByText("Here & Now Collective")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create an event" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Your events/ })).toBeNull();
+    await fireEvent.press(screen.getByRole("link", { name: "Door check-in, For hosts and their door staff" }));
+    expect(mockPush).toHaveBeenCalledWith("/door");
+  });
+
+  it("asks to confirm the email on a 403, with Send code", async () => {
+    mockApi = api(() => {
+      throw new ApiError(403, "Confirm your email first.");
+    });
+    const { auth } = await openPost();
+    expect(await screen.findByRole("header", { name: "Confirm your email" })).toBeTruthy();
+    expect(screen.getByText("Confirm fan@example.com to apply.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Send code" }));
+    expect(auth.resendSignUpCode).toHaveBeenCalledWith("fan@example.com");
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/account/verify-email", params: { email: "fan@example.com", confirming: "1" } });
+  });
+
+  it("says why it couldn't load, and Try again reads it", async () => {
+    let fail = true;
+    mockApi = api(() => {
+      if (fail) throw new ApiError(0, OFFLINE_MESSAGE);
+      return host({ status: "pending" });
+    });
+    await openPost();
+    expect(await screen.findByRole("header", { name: "Couldn’t load your host account" })).toBeTruthy();
+    expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+    fail = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
+  });
+
+  it("reads the host again each time the tab is opened: a decision made meanwhile shows", async () => {
+    let record = host({ status: "pending" });
+    mockApi = api(() => record);
+    const { view } = await openPost();
+    expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
+    const reads = meReads();
+    mockFocused = false;
+    await view.rerender(
+      <FanProviders auth={fakeAuth(SIGNED_IN)}>
+        <PostScreen />
+      </FanProviders>,
+    );
+    record = host();
+    mockFocused = true;
+    await view.rerender(
+      <FanProviders auth={fakeAuth(SIGNED_IN)}>
+        <PostScreen />
+      </FanProviders>,
+    );
+    expect(await screen.findByRole("header", { name: "Post an event" })).toBeTruthy();
+    expect(meReads()).toBe(reads + 1);
+  });
+
+  it("keeps what's shown when a read again fails", async () => {
+    let fail = false;
+    mockApi = api(() => {
+      if (fail) throw new ApiError(0, OFFLINE_MESSAGE);
+      return host({ status: "pending" });
+    });
+    const { view } = await openPost();
+    expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
+    fail = true;
+    const refresh = screen.getByTestId("post-screen").props.refreshControl;
+    await act(async () => refresh.props.onRefresh());
+    await waitFor(() => expect(meReads()).toBeGreaterThanOrEqual(2));
+    expect(screen.getByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
+    view.unmount();
+  });
+});

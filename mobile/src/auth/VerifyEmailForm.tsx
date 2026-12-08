@@ -16,6 +16,10 @@ interface Props {
   /** The address the code went to (sign-up's, or a sign-in refused for an unconfirmed email). */
   initialEmail?: string;
   onBack: () => void;
+  /** The code was accepted (a signed-in account confirming its email: the screen closes itself). */
+  onConfirmed?: () => void;
+  /** The way back's words ("Back to sign in"). */
+  backLabel?: string;
 }
 
 const NEW_CODE_SENT = "New code sent.";
@@ -25,7 +29,7 @@ const NEW_CODE_SENT = "New code sent.";
  * the code confirms the address and signs the account in (the screen then takes the fan back). "Send a new code"
  * emails another to the address in the field.
  */
-export function VerifyEmailForm({ initialEmail = "", onBack }: Props) {
+export function VerifyEmailForm({ initialEmail = "", onBack, onConfirmed, backLabel = "Back to sign in" }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
@@ -72,6 +76,7 @@ export function VerifyEmailForm({ initialEmail = "", onBack }: Props) {
     try {
       // Confirming also signs the account in: the screen goes back once it has.
       await auth.confirmSignUp(email.trim(), code.trim());
+      onConfirmed?.();
     } catch (err) {
       const copy = confirmSignUpErrorCopy(err);
       showError(copy.fields, copy.message);
@@ -148,7 +153,7 @@ export function VerifyEmailForm({ initialEmail = "", onBack }: Props) {
       ) : null}
       <Button label="Confirm email" busyLabel="Confirming…" variant="signal" busy={busy} onPress={() => void confirm()} />
       <TextLink label={resending ? "Sending…" : "Send a new code"} role="button" disabled={resending} onPress={() => void resend()} />
-      <TextLink label="Back to sign in" onPress={onBack} />
+      <TextLink label={backLabel} onPress={onBack} />
     </View>
   );
 }

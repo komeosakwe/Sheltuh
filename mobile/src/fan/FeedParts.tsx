@@ -30,6 +30,26 @@ export function FeedPlaceholder() {
   );
 }
 
+/** Three static placeholder rows (an 80 box and bars) while a list of EventRows loads: "Searching", "Loading saved events". */
+export function RowPlaceholders({ label }: { label: string }) {
+  const palette = usePalette();
+  const bar = (height: number, width: `${number}%`) => <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />;
+  return (
+    <View accessible accessibilityLabel={label} accessibilityState={{ busy: true }}>
+      {[0, 1, 2].map((key) => (
+        <View key={key} style={styles.rowPlaceholder}>
+          <View style={[styles.rowPlaceholderImage, { backgroundColor: palette.surface }]} />
+          <View style={styles.rowPlaceholderText}>
+            {bar(14, "40%")}
+            {bar(20, "80%")}
+            {bar(14, "60%")}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /**
  * A refresh that failed, above content that stays: said politely, cleared by the next success. `alert`: something the
  * person just did failed (Share), so it's said at once, as the app's other failures are (iOS has no live regions).
@@ -119,6 +139,9 @@ export function SearchEntry({ onPress }: { onPress: () => void }) {
 
 const styles = StyleSheet.create({
   placeholders: { rowGap: space(3) },
+  rowPlaceholder: { flexDirection: "row", columnGap: space(2), paddingVertical: space(2), minHeight: 112 },
+  rowPlaceholderImage: { width: 80, height: 80, borderRadius: radius.control },
+  rowPlaceholderText: { flex: 1, rowGap: space(1) },
   placeholder: { padding: space(1), rowGap: space(1) },
   notice: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
   noticeLine: { flex: 1, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingVertical: space(1) },

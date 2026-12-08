@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View, type PressableInstance 
 import { usePalette } from "~/theme/palette";
 import { brand, radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "./AppText";
+import { Icon, type IconName } from "./Icon";
 
 interface Props {
   label: string;
@@ -21,12 +22,32 @@ interface Props {
   accessibilityLabel?: string;
   /** For moving VoiceOver's focus to it (`focusOn`). */
   ref?: Ref<PressableInstance>;
-  /** Centred and as wide as its label (at least 160), never wider than the column: a screen's single button. */
-  hug?: boolean;
+  /**
+   * As wide as its label (at least 160), never wider than the column: centred (a screen's single button), or at the
+   * start ("start": Me's Sign out).
+   */
+  hug?: boolean | "start";
+  /** One of a pair (ButtonPair): grows to share the row, 136 at least before the pair stacks. */
+  paired?: boolean;
+  /** A 20pt icon before the label, in the label's colour ("Share", "Following"). */
+  icon?: IconName;
 }
 
 /** A 48pt button, its label free to wrap at large text sizes. */
-export function Button({ label, onPress, variant = "solid", busy = false, busyLabel, disabled = false, hint, accessibilityLabel, ref, hug = false }: Props) {
+export function Button({
+  label,
+  onPress,
+  variant = "solid",
+  busy = false,
+  busyLabel,
+  disabled = false,
+  hint,
+  accessibilityLabel,
+  ref,
+  hug = false,
+  paired = false,
+  icon,
+}: Props) {
   const palette = usePalette();
   const fill =
     variant === "signal" ? brand.signal : variant === "solid" ? palette.accent : "transparent";
@@ -45,14 +66,16 @@ export function Button({ label, onPress, variant = "solid", busy = false, busyLa
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        hug && styles.hug,
+        hug === true && styles.hug,
+        hug === "start" && styles.hugStart,
+        paired && styles.paired,
         { backgroundColor: disabled ? palette.surface : fill },
         variant === "outline" && { borderWidth: strokeControl, borderColor: palette.foreground },
         pressed && styles.pressed,
       ]}
     >
       <View style={styles.inner}>
-        {busy ? <ActivityIndicator color={ink} /> : null}
+        {busy ? <ActivityIndicator color={ink} /> : icon ? <Icon name={icon} size={20} color={disabled ? palette.disabled : ink} /> : null}
         <AppText variant="button" style={[styles.label, { color: disabled ? palette.disabled : ink }]}>
           {shown}
         </AppText>
@@ -70,6 +93,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   hug: { alignSelf: "center", minWidth: 160, maxWidth: "100%" },
+  hugStart: { alignSelf: "flex-start", minWidth: 160, maxWidth: "100%" },
+  paired: { flexGrow: 1, flexBasis: 136 },
   inner: { flexDirection: "row", alignItems: "center", justifyContent: "center", columnGap: space(1) },
   // Shrinks beside the spinner, so a long label wraps at large text instead of overflowing.
   label: { flexShrink: 1, textAlign: "center" },

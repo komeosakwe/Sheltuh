@@ -18,14 +18,15 @@ export function accountScreensOnTop(routes: readonly { name: string }[]): number
 /**
  * On an account screen: once an account is signed in (a sign-in, or a confirmed email), every account screen closes
  * and the fan is back where they came from. Only the screen on show does it. With nothing under them (these screens
- * are never a link's target, src/fan/deep-link.ts), Scene.
+ * are never a link's target, src/fan/deep-link.ts), Scene. `enabled` false: a screen a signed-in account opens on
+ * purpose (confirming its email from Saved or Post) stays, and closes itself.
  */
-export function useLeaveWhenSignedIn(): void {
+export function useLeaveWhenSignedIn(enabled = true): void {
   const { state } = useAuth();
   const navigation = useNavigation();
   const router = useRouter();
   const focused = useIsFocused();
-  const signedIn = state.status === "signed-in";
+  const signedIn = enabled && state.status === "signed-in";
   useEffect(() => {
     if (!signedIn || !focused) return;
     const stack = navigation.getState();

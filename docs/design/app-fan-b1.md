@@ -761,6 +761,9 @@ its body `body` `muted` 8 below, its actions 24 below. At most one `signal` butt
 
 The approved state's two B5 entries ("Create an event", "Your events") ship with B5. If this increment ships first,
 the approved state shows the heading, the name and the "Door check-in" row only (hidden, not dead).
+Likewise "Apply to host" (no application) and "Edit and resubmit" (rejected) open 6.13: until it ships those states
+show their heading and line with no button, and the rejected state's line is the reviewer note only (no "You can edit
+it and send it again."). Signed out, "Become a host" opens 6.11 alone, back to this tab.
 
 ### 6.10 Sign in (`(fan)/account/sign-in.tsx`, new)
 
