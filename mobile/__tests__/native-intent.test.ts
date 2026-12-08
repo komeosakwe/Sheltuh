@@ -246,6 +246,17 @@ describe("resolveDeepLink and redirectSystemPath", () => {
       }
     });
 
+    it("never opens an encoded path in the browser: Android's filters match it decoded, so it may be one they took", () => {
+      for (const input of [
+        `${SITE}/%65vents/x`,
+        `${SITE}/events%2Fx`,
+        `${SITE}/organisers/%30b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b`,
+        `${SITE}/organisers/%6Aoin/abc-abcd-abcd-abcd-abcdefghijkl`,
+      ]) {
+        expect(resolveDeepLink(input)).toEqual({ path: "/", openInBrowser: null });
+      }
+    });
+
     it("opens it once the app is mounted when it launched the app, and at once while the app runs", async () => {
       const url = `${SITE}/tickets/accept?token=abc`;
       expect(redirectSystemPath({ path: url, initial: true })).toBe("/");

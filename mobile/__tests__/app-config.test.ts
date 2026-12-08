@@ -119,7 +119,9 @@ describe("app.config.ts", () => {
     const ORGANISERS = { scheme: "https", host: "sheltuh.com.au", pathPattern: "/organisers/........-....-....-....-............" };
 
     /** Android's matching of one data entry against a path (pathPattern: `.` is any character, the whole path). */
-    function matches(entry: { pathPrefix?: string; pathPattern?: string }, path: string): boolean {
+    function matches(entry: { pathPrefix?: string; pathPattern?: string }, rawPath: string): boolean {
+      // Android matches the decoded path (Uri.getPath()).
+      const path = decodeURIComponent(rawPath);
       if (entry.pathPrefix !== undefined) return path.startsWith(entry.pathPrefix);
       if (entry.pathPattern !== undefined) return new RegExp(`^${entry.pathPattern}$`).test(path);
       return true;
@@ -160,6 +162,9 @@ describe("app.config.ts", () => {
       "/events/rooftop-jazz/seats",
       "/events/rooftop-jazz/calendar.ics",
       "/organisers/0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b",
+      // Android decodes before matching.
+      "/%65vents/x",
+      "/organisers/%6Aoin/abc-abcd-abcd-abcd-abcdefghijkl",
     ])("opens the app for %s (the native intent decides what it shows)", (path) => {
       expect(opensApp(path)).toBe(true);
     });

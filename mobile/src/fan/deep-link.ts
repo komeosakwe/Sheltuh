@@ -115,7 +115,9 @@ export function resolveDeepLink(input: unknown): DeepLinkTarget {
     if (!parsed) return HOME;
     const path = appPath(parsed.path, parsed.query);
     if (path) return { path, openInBrowser: null };
-    if (parsed.source === "site" && parsed.path !== "/" && !CAPTURED_BY_APP.test(parsed.path)) {
+    // Android matches its filters against the decoded path, so an encoded path (`/%65vents/x`) may be one it handed
+    // over: never opened in the browser.
+    if (parsed.source === "site" && parsed.path !== "/" && !parsed.path.includes("%") && !CAPTURED_BY_APP.test(parsed.path)) {
       return { path: "/", openInBrowser: input };
     }
     return HOME;
