@@ -5,7 +5,7 @@ import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson, tooMa
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { EVENT_SELECT, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
-import type { FollowedOrganiser, FollowStatus, UnsubscribeFollowResult } from "../types";
+import type { FollowedOrganiser, FollowingIds, FollowStatus, UnsubscribeFollowResult } from "../types";
 import { fail } from "../validation";
 
 /**
@@ -151,6 +151,29 @@ export const listMyFollowing: Handler = async (req, _params, { db, verifyAccessT
     followedAt: new Date(r.created_at).toISOString(),
   }));
   return okPrivate(toPage(items, offset, limit));
+};
+
+/**
+ * GET /api/me/following/ids — signed in: ids only (for the Follow buttons),
+ * the approved organisers the caller follows, most recently followed first
+ * (as GET /me/following), at most FOLLOW_LIMITS.maxFollows. Ownership is the
+ * token's: the query is pinned to the caller. One query over the
+ * (user_id, organiser_id) unique index; the sort is over at most the
+ * account's follows (capped at 500 by private.follow_organiser).
+ */
+export const listMyFollowingIds: Handler = async (req, _params, { db, verifyAccessToken }) => {
+  const caller = await requireCaller(req, verifyAccessToken);
+  const rows = await db.query<{ organiser_id: string }>(
+    `select f.organiser_id
+       from public.organiser_follows f
+       join public.organisers o on o.id = f.organiser_id and o.status = 'approved'
+      where f.user_id = $1
+      order by f.created_at desc, f.organiser_id
+      limit $2`,
+    [caller.userId, FOLLOW_LIMITS.maxFollows],
+  );
+  const body: FollowingIds = { organiserIds: rows.map((r) => r.organiser_id) };
+  return okPrivate(body);
 };
 
 /**

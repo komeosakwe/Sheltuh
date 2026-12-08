@@ -3347,6 +3347,14 @@ export interface FollowedOrganiser {
   followedAt: string;
 }
 
+/**
+ * GET /api/me/following/ids: ids of the approved organisers the caller
+ * follows, most recently followed first (as GET /me/following), at most 500.
+ */
+export interface FollowingIds {
+  organiserIds: string[];
+}
+
 /** POST /api/follows/unsubscribe {token}: the emailed link's token is the credential. */
 export interface UnsubscribeFollowResult {
   status: "unsubscribed";
