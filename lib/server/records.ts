@@ -58,6 +58,7 @@ import { tagsForEventCategories, type OrganiserTag } from "@/lib/api/organiser-t
 import { admitsOf, withGroupPositions } from "@/lib/ticket-groups";
 import { ticketProviderName, type TicketingMode } from "@/lib/ticketing";
 import { DEFAULT_REFUND_POLICY, type RefundPolicy } from "@/lib/refund-policy";
+import { stripDirectionControls } from "@/lib/text-direction";
 import { PLATFORM_TIME_ZONE, type AustralianTimeZone, type StateCode } from "@/lib/time-zones";
 import { maskEmail } from "./email-address";
 import { orderReference } from "./order-reference";
@@ -320,8 +321,8 @@ export function toPublicOrganiserProfile(
 ): PublicOrganiserProfile {
   return {
     organiserId: row.id as string,
-    displayName: row.display_name as string,
-    description: row.description as string,
+    displayName: shownText(row.display_name),
+    description: shownText(row.description),
     categories: row.categories as PublicOrganiserProfile["categories"],
     // Until the organiser chooses, their reviewed event categories, mapped to the list.
     profileTags: (row.profile_tags as OrganiserTag[] | null) ?? tagsForEventCategories(row.categories as string[]),
@@ -567,7 +568,7 @@ export function bioExcerpt(bio: string, max = ORGANISER_BIO_EXCERPT_LENGTH): str
 export function toPublicEventDetailFromRow(row: Row): PublicEvent {
   const websiteUrl = opt<string>(row.host_website_url);
   const links = socialLinksOf(row);
-  const bio = bioExcerpt(opt<string>(row.host_description) ?? "");
+  const bio = bioExcerpt(shownText(opt<string>(row.host_description) ?? ""));
   return {
     ...toPublicEventFromRow(row),
     ...(websiteUrl ? { organiserWebsiteUrl: websiteUrl } : {}),
@@ -701,6 +702,27 @@ function lastEntryOf(row: Row): { lastEntryAt?: string } {
   return row.last_entry_at ? { lastEntryAt: iso(row.last_entry_at) } : {};
 }
 
+/**
+ * Stored organiser text as it's shown: without text-direction control
+ * characters (lib/text-direction.ts). The API removes them as event text is
+ * saved (parseEventInput) and refuses them in an organiser's name and bio, so
+ * this only changes rows saved before that. The moderation log keeps the
+ * text as it was saved.
+ */
+function shownText(value: unknown): string {
+  return stripDirectionControls(value as string);
+}
+
+/** A row's ticket types, their names and descriptions as shown (shownText). */
+function ticketTypesOf(row: Row): TicketTypeInput[] {
+  return (row.ticket_types as TicketTypeInput[]).map((ticket) => {
+    const shown = { ...ticket, name: shownText(ticket.name) };
+    if (typeof ticket.description === "string") shown.description = shownText(ticket.description);
+    if (ticket.opensAfter) shown.opensAfter = { ...ticket.opensAfter, name: shownText(ticket.opensAfter.name) };
+    return shown;
+  });
+}
+
 function mapEvent(row: Row, audience: LogAudience): EventRecord {
   const log = row.moderation_log as StoredLogEntry[];
   const ticketingMode = (row.ticketing_mode ?? "sheltuh") as TicketingMode;
@@ -709,22 +731,22 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
     organiserId: row.organiser_id as string,
     eventId: row.id as string,
     slug: row.slug as string,
-    title: row.title as string,
-    description: row.description as string,
+    title: shownText(row.title),
+    description: shownText(row.description),
     category: row.category as EventRecord["category"],
-    venueName: row.venue_name as string,
-    venueAddress: row.venue_address as string,
-    suburb: row.suburb as string,
+    venueName: shownText(row.venue_name),
+    venueAddress: shownText(row.venue_address),
+    suburb: shownText(row.suburb),
     ...placeOf(row),
     startsAt: iso(row.starts_at),
     endsAt: iso(row.ends_at),
-    organiserName: row.organiser_name as string,
+    organiserName: shownText(row.organiser_name),
     imageUrl: opt(row.image_url),
     ...imageFocusOf(row),
     ...bannerFitOf(row),
     ...clipOf(row),
     ...organiserLogoThumbOf(row),
-    ticketTypes: row.ticket_types as TicketTypeInput[],
+    ticketTypes: ticketTypesOf(row),
     ticketsSold: ticketsSoldOf(row),
     ticketingMode,
     externalTicketUrl,

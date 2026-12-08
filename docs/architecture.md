@@ -4632,6 +4632,39 @@ server):
   page itself. The organiser application and admin-created organiser forms
   have no toolbar, but what they save is shown formatted the same way.
 
+### Text direction in event text
+
+Text-direction (bidi) controls change the order text is shown in without
+being seen, so a title or description could read differently from what it is
+("Trojan Source"). `lib/text-direction.ts` (pure) defines them once: U+061C,
+U+200E, U+200F, U+202A–U+202E and U+2066–U+2069. Not the zero-width joiners
+U+200C / U+200D (emoji sequences and several scripts need them), nor U+200B
+(a word break in Thai, Khmer, Lao and Burmese) or U+FEFF: neither reorders
+text.
+
+- **Saving**: `parseEventInput` removes them from the title, description,
+  venue name and address, suburb, and each ticket type's name and description
+  (`requireTicketTypes`) before the other checks, so every event write
+  (organiser create and edit, admin create and edit) saves text without them.
+  Removed, not refused: event text is often pasted from elsewhere, and none of
+  these fields refused anything before. A field of nothing else is blank (the
+  usual required error); lengths count the text without them. Organiser names
+  and bios, custom tags, clip descriptions, "Before you go" and the line on
+  the ticket keep their own, stricter rule: control, invisible and
+  text-direction characters are refused (400).
+- **Reading**: `mapEvent` and `toPublicOrganiserProfile`
+  (`lib/server/records.ts`) remove them too (event text, ticket types, the
+  organiser's name and bio, the Host card's excerpt), so a row saved before
+  this shows safely in every API response built from `EVENT_SELECT` (public
+  list and page, organiser profile, favourites, trending, the organiser's and
+  admin's views, follower emails). The stored row isn't changed until it's
+  next saved, and the moderation log keeps what was saved. **Not covered** for
+  such older rows: reads that select event text themselves, such as the
+  calendar file (`handlers/event-calendar.ts`), share metadata
+  (`share-metadata.ts`), the story card (`story-card-data.ts`), the wallet
+  pass and an order's `event_title` snapshot; email subjects (and the
+  reminder's title and venue) are cleaned anyway (`subjectLine`).
+
 ## Following organisers
 
 Members follow organisers (owner request, 21 Oct 2026;
@@ -6461,6 +6494,11 @@ What that means:
   `lib/server/records.ts`, schema
   `supabase/migrations/20261204000000_event_before_you_go.sql`; tests
   `tests/server/before-you-go.test.ts`.
+- Text direction in event text: `lib/text-direction.ts` (the bidi controls,
+  pure), `parseEventInput` in `lib/server/event-input.ts`,
+  `requireTicketTypes` in `lib/server/validation.ts`, `shownText` in
+  `lib/server/records.ts`; tests `tests/text-direction.test.ts`,
+  `tests/server/event-text-direction.test.ts`.
 - Support Sheltüh: `lib/support.ts` (amounts, label and copy, client-safe),
   `parseSupportCents` in `lib/server/order-input.ts`, the session line in
   `lib/server/checkout-attempts.ts`; tests
