@@ -20,6 +20,7 @@ import { buildHolderMessageEmail } from "./holder-message-email";
 import { CHECKOUT_LIMITS } from "./checkout-attempts";
 import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWelcomeEmail } from "./onboarding-email";
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "./ops-alert-email";
+import { changeLogMissing } from "./order-email-view";
 import { orderReference } from "./order-reference";
 import { EVENT_SELECT, ORDER_SELECT, paymentExceptionDetails, paymentExceptionUrgent, toEvent, toOrder } from "./records";
 import { buildTicketEmail } from "./ticket-email";
@@ -211,6 +212,31 @@ export const TICKET_EMAIL_TAKEN_BACK = "the job was taken back or the order's em
  */
 export const TICKET_EMAIL_TAKEN_BACK_RETRY_SECONDS = 60;
 
+/**
+ * The buyer's checkout name for a ticket email's other-ticket rows, as the
+ * ticket page's rule (withBuyerName, ./handlers/orders.ts): null once support
+ * has changed the order's email (any `changed_by = 'admin'` entry in
+ * private.order_email_changes, by order_email_changes_order_idx), since the
+ * email may now go to someone else, who mustn't see the original buyer's
+ * name; a buyer's own change keeps it. Null too before the change log's
+ * migration (changeLogMissing, as the ticket page): no name, never a failed
+ * email. One primary-key query.
+ */
+async function ticketEmailBuyerName(deps: Deps, orderId: string): Promise<string | null> {
+  try {
+    const [row] = await deps.db.query<{ buyer_name: string | null; by_support: boolean }>(
+      `select o.buyer_name,
+              exists (select 1 from private.order_email_changes c where c.order_id = o.id and c.changed_by = 'admin') as by_support
+         from public.orders o where o.id = $1`,
+      [orderId],
+    );
+    return row && !row.by_support ? row.buyer_name : null;
+  } catch (err) {
+    if (await changeLogMissing(deps.db, err)) return null;
+    throw err;
+  }
+}
+
 /** Builds and sends one order's ticket email (`job`'s), only while stillToSend. Never throws. */
 async function deliverTicketEmail(deps: Deps, job: ClaimedJob, orderId: string): Promise<Outcome> {
   try {
@@ -224,11 +250,8 @@ async function deliverTicketEmail(deps: Deps, job: ClaimedJob, orderId: string):
     // Which wallets' passes are on, for the per-ticket "Add to … Wallet" links (neither call throws: off is undefined).
     const wallet = { google: !!deps.googleWallet(), apple: !!(await deps.appleWallet()) };
     // An order with several tickets names the buyer on the other tickets' rows (the name they gave at checkout, if any).
-    const [named] =
-      order.tickets.length > 1
-        ? await deps.db.query<{ buyer_name: string | null }>(`select buyer_name from public.orders where id = $1`, [orderId])
-        : [];
-    const message = buildTicketEmail(order, event, deps.siteUrl(), new Date(), wallet, { buyerName: named?.buyer_name ?? null });
+    const buyerName = order.tickets.length > 1 ? await ticketEmailBuyerName(deps, orderId) : null;
+    const message = buildTicketEmail(order, event, deps.siteUrl(), new Date(), wallet, { buyerName });
     // Retried later if it's still due: the job is pending again after a change, and goes to the new address then.
     if (!(await stillToSend(deps, job, message.to))) {
       return { sent: false, error: TICKET_EMAIL_TAKEN_BACK, permanent: false, deferSeconds: TICKET_EMAIL_TAKEN_BACK_RETRY_SECONDS };
