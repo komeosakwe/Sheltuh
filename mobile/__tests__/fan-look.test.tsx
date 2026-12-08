@@ -47,6 +47,7 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
       textLink: "signal",
       focusStroke: "signal",
       thumbShape: "round",
+      hostSections: "tabs",
       sheetFooter: "pair",
       fieldStroke: "foreground",
     });

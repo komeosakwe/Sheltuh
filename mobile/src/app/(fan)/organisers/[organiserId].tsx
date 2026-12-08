@@ -12,6 +12,7 @@ import { hostShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/sh
 import { useOrganiserProfile, type HostState } from "~/fan/useOrganiserProfile";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
+import { thumbRadius } from "~/ui/fan-look";
 import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 
@@ -100,7 +101,7 @@ function Status({ state, onRetry, onBackToScene }: { state: Exclude<HostState, {
   const bar = (height: number, width: `${number}%`) => <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />;
   return (
     <View accessible accessibilityLabel="Loading host" accessibilityState={{ busy: true }} style={styles.placeholder}>
-      <View style={{ width: 96, height: 96, borderRadius: radius.control, backgroundColor: palette.surface }} />
+      <View style={{ width: 96, height: 96, borderRadius: thumbRadius(96), backgroundColor: palette.surface }} />
       {bar(32, "70%")}
       {bar(14, "50%")}
       {bar(14, "90%")}

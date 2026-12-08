@@ -11,7 +11,7 @@ import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import type { PublicOrganiserProfile } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
-import { dark } from "~/theme/tokens";
+import { brand, dark, fanLook, radius, TARGET_MIN, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { fakeApi, HOST_ID, publicEvent, type Call } from "./fan-fixtures";
 
@@ -61,6 +61,14 @@ async function openHost(answer: PublicOrganiserProfile | (() => unknown), organi
   );
 }
 
+/** The host's links, behind the About tab by default (fanLook.hostSections "tabs"). */
+async function openAbout() {
+  await fireEvent.press(await screen.findByRole("tab", { name: "About" }));
+}
+
+/** The looks as shipped: a test that flips one (fanLook) gets them back after it. */
+const LOOK: FanLook = { ...fanLook };
+
 describe("the host page", () => {
   beforeEach(() => {
     jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
@@ -69,7 +77,10 @@ describe("the host page", () => {
     mockPush.mockClear();
     openBrowser.mockClear();
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    Object.assign(fanLook, LOOK);
+  });
 
   it("shows the profile, read with no token: name, one line of facts and the bio", async () => {
     await openHost(profile());
@@ -98,6 +109,7 @@ describe("the host page", () => {
       { label: "Instagram", detail: "@herenow", url: "https://instagram.com/herenow" },
     ]);
     await openHost(profile(links));
+    await openAbout();
     const website = await screen.findByRole("link", { name: "Website: herenow.example" });
     expect(website.props.accessibilityHint).toBe("Opens in a browser");
     expect(screen.queryByRole("link", { name: "TikTok" })).toBeNull();
@@ -135,6 +147,7 @@ describe("the host page", () => {
       expect(hostLinks({ websiteUrl, socialLinks: {} })).toEqual([]);
     }
     await openHost(profile({ websiteUrl: "https://www.herenow.example/about", socialLinks: { spotify: socialLinks.spotify } }));
+    await openAbout();
     expect(await screen.findByText("herenow.example")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Website: herenow.example" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Spotify" })).toBeTruthy();
@@ -144,6 +157,7 @@ describe("the host page", () => {
     openBrowser.mockRejectedValueOnce(new Error("no browser")).mockRejectedValueOnce(new Error("no browser"));
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     await openHost(profile({ websiteUrl: "https://herenow.example" }));
+    await openAbout();
     await fireEvent.press(await screen.findByRole("link", { name: "Website: herenow.example" }));
     expect(await screen.findByText(LINK_FAILED_MESSAGE)).toBeTruthy();
     expect(announce).toHaveBeenCalledWith(LINK_FAILED_MESSAGE);
@@ -155,6 +169,7 @@ describe("the host page", () => {
 
   it("keeps the pressed fill of a link row off its words", async () => {
     await openHost(profile({ websiteUrl: "https://herenow.example" }));
+    await openAbout();
     const row = await screen.findByRole("link", { name: "Website: herenow.example" });
     expect(StyleSheet.flatten(row.props.style).paddingHorizontal).toBeGreaterThan(0);
   });
@@ -204,21 +219,114 @@ describe("the host page", () => {
     expect(screen.queryByLabelText("Couldn’t refresh.")).toBeNull();
   });
 
-  it("stacks Upcoming and Past, each row opening its event (from the cache)", async () => {
-    await openHost(profile());
-    expect(await screen.findByRole("header", { name: "Upcoming, 2 events" })).toBeTruthy();
-    expect(screen.getByRole("header", { name: "Past, 1 event" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /^Here & Now, Sat 14 Nov/ })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /^Spring, .*, Ended$/ })).toBeTruthy();
-    await fireEvent.press(screen.getByRole("link", { name: /^Here & Now, / }));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: "/events/[slug]", params: { slug: "here-and-now" } });
-    expect(eventCache.get("here-and-now")?.event.title).toBe("Here & Now");
+  describe("hostSections tabs (the default, F5)", () => {
+    const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
+
+    it("shows Upcoming, Past and About as tabs, Upcoming selected with the orange underline", async () => {
+      await openHost(profile({ websiteUrl: "https://herenow.example" }));
+      expect((await screen.findByTestId("host-tabs")).props.accessibilityRole).toBe("tablist");
+      expect(screen.getAllByRole("tab").map((node) => node.props.accessibilityLabel)).toEqual(["Upcoming, 2 events", "Past, 1 event", "About"]);
+      expect(tab("Upcoming, 2 events").props.accessibilityState).toEqual({ selected: true });
+      expect(tab("Past, 1 event").props.accessibilityState).toEqual({ selected: false });
+      expect(tab("About").props.accessibilityState).toEqual({ selected: false });
+      // F5's names, the count after a dot; the selected one white, the others muted.
+      expect(screen.getByText("Upcoming · 2")).toHaveStyle({ color: dark.foreground });
+      expect(screen.getByText("Past · 1")).toHaveStyle({ color: dark.muted });
+      // One underline, in orange (a mark, 3:1 needed: 6.18:1 on black), under the selected tab.
+      const underlines = screen.getAllByTestId("host-tab-underline");
+      expect(underlines).toHaveLength(1);
+      expect(underlines[0]).toHaveStyle({ backgroundColor: brand.signal, height: 2 });
+      expect(tab("Upcoming, 2 events")).toContainElement(underlines[0] ?? null);
+      for (const node of screen.getAllByRole("tab")) expect(StyleSheet.flatten(node.props.style).minHeight).toBeGreaterThanOrEqual(TARGET_MIN);
+      // Upcoming's rows only; no section headings, and the links wait under About.
+      expect(screen.getByRole("link", { name: /^Here & Now, Sat 14 Nov/ })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /^Spring, / })).toBeNull();
+      expect(screen.queryByRole("header", { name: /^Upcoming|^Past/ })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Website: herenow.example" })).toBeNull();
+    });
+
+    it("shows the chosen tab's content, each row opening its event (from the cache)", async () => {
+      await openHost(profile({ websiteUrl: "https://herenow.example" }));
+      await fireEvent.press(await screen.findByRole("tab", { name: "Past, 1 event" }));
+      expect(tab("Past, 1 event").props.accessibilityState).toEqual({ selected: true });
+      expect(tab("Upcoming, 2 events").props.accessibilityState).toEqual({ selected: false });
+      expect(tab("Past, 1 event")).toContainElement(screen.getByTestId("host-tab-underline"));
+      expect(screen.getByRole("link", { name: /^Spring, .*, Ended$/ })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /^Here & Now, / })).toBeNull();
+      await openAbout();
+      expect(tab("About").props.accessibilityState).toEqual({ selected: true });
+      expect(screen.getByRole("link", { name: "Website: herenow.example" })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /^Spring, / })).toBeNull();
+      await fireEvent.press(tab("Upcoming, 2 events"));
+      await fireEvent.press(screen.getByRole("link", { name: /^Here & Now, / }));
+      expect(mockPush).toHaveBeenCalledWith({ pathname: "/events/[slug]", params: { slug: "here-and-now" } });
+      expect(eventCache.get("here-and-now")?.event.title).toBe("Here & Now");
+    });
+
+    it("says when a tab is empty, and has no About without links", async () => {
+      await openHost(profile({ upcomingEvents: [], recentEvents: [] }));
+      expect(await screen.findByText("No upcoming events.")).toBeTruthy();
+      expect(screen.getAllByRole("tab").map((node) => node.props.accessibilityLabel)).toEqual(["Upcoming", "Past"]);
+      expect(screen.getByText("Upcoming")).toBeTruthy();
+      await fireEvent.press(tab("Past"));
+      expect(screen.getByText("No past events.")).toBeTruthy();
+      expect(screen.queryByText("No upcoming events.")).toBeNull();
+    });
   });
 
-  it("says when there's nothing upcoming, and has no Past without past events", async () => {
-    await openHost(profile({ upcomingEvents: [], recentEvents: [] }));
-    expect(await screen.findByText("No upcoming events.")).toBeTruthy();
-    expect(screen.queryByRole("header", { name: "Past" })).toBeNull();
+  describe("hostSections stacked (the brand's)", () => {
+    beforeEach(() => {
+      fanLook.hostSections = "stacked";
+    });
+
+    it("stacks the links, Upcoming and Past, with no tabs, each row opening its event", async () => {
+      await openHost(profile({ websiteUrl: "https://herenow.example" }));
+      expect(await screen.findByRole("header", { name: "Upcoming, 2 events" })).toBeTruthy();
+      expect(screen.getByRole("header", { name: "Past, 1 event" })).toBeTruthy();
+      expect(screen.queryByTestId("host-tabs")).toBeNull();
+      expect(screen.queryAllByRole("tab")).toHaveLength(0);
+      expect(screen.getByRole("link", { name: "Website: herenow.example" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: /^Here & Now, Sat 14 Nov/ })).toBeTruthy();
+      expect(screen.getByRole("link", { name: /^Spring, .*, Ended$/ })).toBeTruthy();
+      await fireEvent.press(screen.getByRole("link", { name: /^Here & Now, / }));
+      expect(mockPush).toHaveBeenCalledWith({ pathname: "/events/[slug]", params: { slug: "here-and-now" } });
+    });
+
+    it("says when there's nothing upcoming, and has no Past without past events", async () => {
+      await openHost(profile({ upcomingEvents: [], recentEvents: [] }));
+      expect(await screen.findByText("No upcoming events.")).toBeTruthy();
+      expect(screen.queryByRole("header", { name: "Past" })).toBeNull();
+      expect(screen.queryByText("No past events.")).toBeNull();
+    });
+  });
+
+  describe("the logo (fanLook.thumbShape)", () => {
+    const withCover = () => profile({ logoUrl: "/assets/logo.png", coverSmallUrl: "/assets/cover.png" });
+
+    it("is a circle by default (the Figma), its black ring round too over the cover", async () => {
+      await openHost(withCover());
+      await screen.findByRole("header", { name: "Here & Now Collective" });
+      const logo = screen.getByTestId("host-logo", { includeHiddenElements: true });
+      expect(logo).toHaveStyle({ width: 96, height: 96, borderRadius: 48 });
+      expect(logo.parent).toHaveStyle({ borderRadius: 52, borderWidth: 4, borderColor: dark.background });
+    });
+
+    it("is radius 8 the brand's way (thumbShape control)", async () => {
+      fanLook.thumbShape = "control";
+      await openHost(withCover());
+      await screen.findByRole("header", { name: "Here & Now Collective" });
+      const logo = screen.getByTestId("host-logo", { includeHiddenElements: true });
+      expect(logo).toHaveStyle({ borderRadius: radius.control });
+      expect(logo.parent).toHaveStyle({ borderRadius: radius.control + 4 });
+    });
+
+    it("keeps the event rows' photos radius 8 either way, as F5 draws them", async () => {
+      await openHost(profile());
+      await screen.findByRole("header", { name: "Here & Now Collective" });
+      const photos = screen.container.queryAll((node) => typeof node.type === "string" && StyleSheet.flatten(node.props.style)?.width === 80);
+      expect(photos).toHaveLength(2);
+      for (const photo of photos) expect(photo).toHaveStyle({ height: 80, borderRadius: radius.control });
+    });
   });
 
   it("says the host isn't available on a 404, with no Share, and goes back to Scene", async () => {

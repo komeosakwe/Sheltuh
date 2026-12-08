@@ -250,8 +250,18 @@ export interface FanLook {
   textLink: "underline" | "signal";
   /** A focused text field's 2pt stroke (§9 #5). `signal` (Figma): orange. `foreground` (brand rule): white. */
   focusStroke: "foreground" | "signal";
-  /** Host logos and small event thumbnails in suggestions (§9 #11). `round` (Figma): circles. `control` (brand rule): radius 8. */
+  /**
+   * Host logos (the host page's and "Hosted by") and small event thumbnails in suggestions (§9 #11). `round`
+   * (Figma): circles. `control` (brand rule): radius 8. Event rows' photos stay radius 8 either way, as G3 and F5
+   * draw them.
+   */
   thumbShape: "control" | "round";
+  /**
+   * The host page's events and links (§9 #9). `tabs` (Figma, F5): Upcoming, Past and About (the links) as tabs, the
+   * selected one white with an orange underline (a non-text mark, 6.18:1 on black). `stacked` (brand rule): the links,
+   * then Upcoming and Past as sections one under the other, nothing hidden.
+   */
+  hostSections: "stacked" | "tabs";
   /**
    * A filter sheet's footer (§9 #13). `pair` (Figma): "Clear" (outline) and the orange main button side by side.
    * `single` (brand rule): one centred button, with Reset as a text action in the header.
@@ -273,6 +283,7 @@ export const fanLook: FanLook = {
   textLink: "signal",
   focusStroke: "signal",
   thumbShape: "round",
+  hostSections: "tabs",
   sheetFooter: "pair",
   fieldStroke: "foreground",
 };

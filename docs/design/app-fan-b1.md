@@ -141,8 +141,8 @@ Props: `event`, `aspect`, `radius`, `dimmed?`. Decorative: `accessible={false}`,
 
 - Cover (`coverSmallUrl`): column width, height = width × 2/7, at least 176; `cover`, centred; radius 16. Absent:
   no cover box at all.
-- Logo (`logoUrl`): 96 × 96 on the host page, 40 × 40 in rows; radius 8; `cover`. Absent: `initials` in `heading`
-  (96) or `label` (40), `foreground` on `surface`, centred.
+- Logo (`logoUrl`): 96 × 96 on the host page, 40 × 40 in rows; radius 8, or a circle by default (`thumbShape`,
+  §9 #11); `cover`. Absent: `initials` in `heading` (96) or `label` (40), `foreground` on `surface`, centred.
 
 ## 5. Components
 
@@ -436,8 +436,8 @@ the When group; label "Friday 13 November". Picking a day unselects Tonight / Th
 ### 6.6 Host page (`(fan)/organisers/[organiserId].tsx`, F5)
 
 FanHeader (share label "Share {name}"), then one scrolling column:
-1. Cover (4.2) if present. The logo (96, radius 8, 4pt `background` ring) overlaps the cover's bottom-left by 48,
-   16 in from the left. Without a cover, the logo is in the flow.
+1. Cover (4.2) if present. The logo (96, radius 8 or round as 4.2, 4pt `background` ring of the same shape)
+   overlaps the cover's bottom-left by 48, 16 in from the left. Without a cover, the logo is in the flow.
 2. 16 gap. Name `display` 32/40, header role.
 3. 8 gap. Facts line `metaM` `muted`, joined by " · ": "{n} events", "{n} followers" (only when sent), "Member since
    {Mon YYYY}".
@@ -447,6 +447,14 @@ FanHeader (share label "Share {name}"), then one scrolling column:
 6. 32 gap. "Upcoming" (`heading`) with `metaM` `muted` count beside it; `EventRow`s (at most 24). None: `bodyS`
    `muted` "No upcoming events."
 7. 32 gap. "Past" (`heading`); `EventRow`s, dimmed (at most 12). Hidden when none.
+
+Items 5 to 7 are `hostSections: "stacked"` (§9 #9). The default, `"tabs"` (F5), replaces them with:
+- 24 gap. A `tablist` of equal-width tabs, each a `tab` (`minHeight` 48, `label` 14/20) with its selected state:
+  "Upcoming · {n}" and "Past · {n}" (just the name when empty), and "About" only when there are links. Said as
+  "Upcoming, 3 events", "Past, 1 event", "About". Selected: `foreground` text over a 2pt `brand.signal` underline;
+  others `muted`. A 1pt `surfaceBorder` line under the list. Upcoming is selected at first.
+- 8 gap. The selected tab's content: Upcoming's or Past's `EventRow`s (none: `bodyS` `muted` "No upcoming events."
+  or "No past events."), or About's links as item 5.
 
 States: loading (logo and bars as placeholders, busy, "Loading host"); not found ("This host isn't available",
 action "Back to Scene"); error/offline (`StateMessage alert` "Couldn't load this host", "Try again").
@@ -506,9 +514,9 @@ the law, and aren't switches.
 | 6 | A3, G3 | Selected tab: orange icon on a pill highlight | White icon + two dots, no pill | Orange limit; no pills | **Figma**: `tabBar: "floating"` (alt `"bar"`) |
 | 7 | A3, G3 | Floating, rounded (pill) tab bar | Full-width bar flush to the bottom | No pills | **Figma**: `tabBar: "floating"`. The bar is laid out below the screen on a black strip down to the safe area, so no content hides behind it |
 | 8 | A3, A8 | Pill-shaped filter chips; white pill "Map" button | Radius 8 chips; Map hidden (B3) | No pills; radius 8 for taps | **Figma** for chips: `chipShape: "pill"` (alt `"control"`). Day cells stay radius 8, as A6 draws them. Map stays hidden (B3) |
-| 9 | F5 | Orange underline on the selected tab (Upcoming, Past, About) | No tabs: stacked Upcoming and Past sections | Orange limit; less hidden content | **Spec** for now: the host page is B1.2; the owner to decide there |
+| 9 | F5 | Orange underline on the selected tab (Upcoming, Past, About) | No tabs: stacked Upcoming and Past sections | Orange limit; less hidden content | **Figma**: `hostSections: "tabs"` (alt `"stacked"`), §6.6. The underline is a mark, not text (6.18:1 on black); the selected tab is also white and announced selected. The bio stays above the tabs, as F5; About holds the links and shows only when there are some |
 | 10 | F5 | Orange Follow + outline Share side by side | Follow hidden; Share in the header | Single centred buttons; B2 | **Spec**: Follow is B2 |
-| 11 | G1, F5 | Round host logos and round event thumbnails | Radius 8 squares | Circles only for people; logos radius 8 (web) | **Figma**: `thumbShape: "round"` (alt `"control"`; helper `thumbRadius`) for host logos and search suggestions' thumbnails. Event rows keep radius 8, as G3 and F5 draw them |
+| 11 | G1, F5 | Round host logos and round event thumbnails | Radius 8 squares | Circles only for people; logos radius 8 (web) | **Figma**: `thumbShape: "round"` (alt `"control"`; helper `thumbRadius`) for host logos (the host page's, its loading placeholder, and "Hosted by") and search suggestions' thumbnails. Event rows keep radius 8, as G3 and F5 draw them |
 | 12 | A6, A7, F2, G2 | White (light) sheets with a grabber | Dark `card` sheet, no grabber | Fan side is always dark; no drag gesture in B1 | **Figma**: `sheet: "light"` (alt `"dark"`): the light palette inside, orange buttons with black labels |
 | 13 | G2, F1 | Two-button footers (Clear / Show 18 events; Going / Get tickets) | One centred button; Reset in the header | Single centred buttons | **Figma** for filter sheets: `sheetFooter: "pair"` (alt `"single"`): outline "Clear" + orange "Show events", no count (#14). F1's Going is out of scope: the buy bar keeps one button |
 | 14 | A6, A7, G2 | Counts on buttons ("This weekend · 64 events") | No counts | No facet counts (API gap 5) | **Spec**: the API has no counts |

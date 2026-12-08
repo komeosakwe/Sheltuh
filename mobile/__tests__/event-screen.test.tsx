@@ -13,9 +13,9 @@ import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
 import { FEE_INCLUDED_NOTE } from "~/fan/TicketList";
 import { trackingRefs } from "~/fan/tracking-refs";
-import { adaptPublicEvent, formatAud, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
+import { adaptPublicEvent, eventZone, formatAud, formatEventPageWhen, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
-import { dark } from "~/theme/tokens";
+import { brand, dark, fanLook, radius, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { eventId, fakeApi, HOST_ID, publicEvent, ticket, type Call } from "./fan-fixtures";
 
@@ -99,6 +99,15 @@ async function openHostWith(events: PublicEvent[]) {
 }
 
 const paths = () => mockApi.calls.map((call) => call.path);
+
+/** The event page's date line for `event`, as formatEventPageWhen writes it. */
+function pageWhen(event: PublicEvent): string {
+  const adapted = adaptPublicEvent(event);
+  return formatEventPageWhen(adapted.startsAt, adapted.endsAt, eventZone(adapted.timeZone));
+}
+
+/** The looks as shipped: a test that flips one (fanLook) gets them back after it. */
+const LOOK: FanLook = { ...fanLook };
 const buyButton = (name: RegExp | string = /^(Buy tickets|Choose seats|Free tickets)/) => screen.findByRole("button", { name });
 
 describe("the event page", () => {
@@ -114,6 +123,7 @@ describe("the event page", () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+    Object.assign(fanLook, LOOK);
   });
 
   it("shows the event, read with no token", async () => {
@@ -124,11 +134,37 @@ describe("the event page", () => {
     expect(mockApi.calls.every((call) => call.options.auth === false)).toBe(true);
   });
 
+  it("shows the date in orange (fanLook.factTone, as B1)", async () => {
+    await openEvent(publicEvent(1, { title: "Here & Now" }));
+    await screen.findByRole("header", { name: "Here & Now" });
+    expect(screen.getByText(pageWhen(publicEvent(1)))).toHaveStyle({ color: brand.signal });
+  });
+
+  it("shows the date in white the brand's way (factTone foreground)", async () => {
+    fanLook.factTone = "foreground";
+    await openEvent(publicEvent(1, { title: "Here & Now" }));
+    await screen.findByRole("header", { name: "Here & Now" });
+    expect(screen.getByText(pageWhen(publicEvent(1)))).toHaveStyle({ color: dark.foreground });
+  });
+
   describe("Hosted by", () => {
     it("names the host and opens their page", async () => {
       await openEvent(publicEvent(1, { organiserName: "Here & Now Collective" }));
       await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
       expect(mockPush).toHaveBeenCalledWith({ pathname: "/organisers/[organiserId]", params: { organiserId: HOST_ID } });
+    });
+
+    it("draws the host's logo as a circle (fanLook.thumbShape, the Figma)", async () => {
+      await openEvent(publicEvent(1, { organiserName: "Here & Now Collective" }));
+      await screen.findByRole("link", { name: "Hosted by Here & Now Collective" });
+      expect(screen.getByTestId("host-logo", { includeHiddenElements: true })).toHaveStyle({ width: 40, height: 40, borderRadius: 20 });
+    });
+
+    it("draws it radius 8 the brand's way (thumbShape control)", async () => {
+      fanLook.thumbShape = "control";
+      await openEvent(publicEvent(1, { organiserName: "Here & Now Collective" }));
+      await screen.findByRole("link", { name: "Hosted by Here & Now Collective" });
+      expect(screen.getByTestId("host-logo", { includeHiddenElements: true })).toHaveStyle({ borderRadius: radius.control });
     });
 
     it("isn't there without a host id", async () => {
