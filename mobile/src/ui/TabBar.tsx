@@ -1,7 +1,8 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { useEffect, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
-import { brand, dark, fanLook, radius, space, TARGET_MIN } from "~/theme/tokens";
+import { useFanLook } from "~/theme/fan-look";
+import { brand, dark, radius, space, TARGET_MIN } from "~/theme/tokens";
 import { Dots } from "./Dots";
 import { Icon, type IconName } from "./Icon";
 
@@ -28,7 +29,7 @@ function useKeyboardShown(): boolean {
 
 /**
  * The fan side's tab bar (docs/design/app-fan-b1.md §5.2): icon-only tabs at least 48pt, each a "tab" with its
- * name and selected state. `fanLook.tabBar`: the Figma's floating pill bar, the selected tab an orange icon on a
+ * name and selected state. `FanLook.tabBar` (the look in scope; the owner keeps the floating bar everywhere): the Figma's floating pill bar, the selected tab an orange icon on a
  * highlight; or a full-width bar, the selected tab white with the two dots. Either way the bar sits below the
  * screen, not over it (the tabs lay it out after the screen), so nothing scrolls behind it; the floating pill
  * keeps its own black strip around it down to the bottom safe area. Re-tapping the selected tab scrolls its list to
@@ -36,8 +37,8 @@ function useKeyboardShown(): boolean {
  */
 export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const keyboardShown = useKeyboardShown();
+  const floating = useFanLook().tabBar === "floating";
   if (keyboardShown) return null;
-  const floating = fanLook.tabBar === "floating";
   return (
     <View
       testID="tab-bar"
