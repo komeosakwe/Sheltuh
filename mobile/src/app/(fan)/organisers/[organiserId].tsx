@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
-import { useNow } from "~/door/useDoorEvents";
+import { useNow } from "~/ui/useNow";
 import { FanHeader } from "~/fan/FanHeader";
 import { RefreshNotice } from "~/fan/FeedParts";
 import { HostProfileView } from "~/fan/HostProfile";

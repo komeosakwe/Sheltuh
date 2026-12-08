@@ -4,10 +4,12 @@ import type { SheltuhEvent } from "~/shared";
 
 /**
  * Reading `GET /events?upcoming=1` page by page (events under way first, then by soonest start; `nextCursor` is
- * an offset). Pure apart from the API call: no React. Pages are de-duplicated by id, because an event that ends
- * between two page loads shifts the offset. With an on-device check (a When window, Under A$25), pages are bigger
- * and one load reads on until it has a page's worth of matches, the window is over, or MAX_PAGES_PER_LOAD pages
- * have been read (then the screen offers Load more rather than scrolling on by itself).
+ * an offset). Pure apart from the API call: no React. The offset shifts when the list changes between two page
+ * loads: an event that ends moves later ones up (one is skipped, which a pull to refresh recovers), and one that is
+ * published, or moved to start sooner, pushes them down (one is read again), so pages are de-duplicated by id.
+ * With an on-device check (a When window, Under A$25), pages are bigger and one load reads on until it has a
+ * page's worth of matches, the window is over, or MAX_PAGES_PER_LOAD pages have been read (then the screen offers
+ * Load more rather than scrolling on by itself).
  */
 
 export const PAGE_SIZE = 20;

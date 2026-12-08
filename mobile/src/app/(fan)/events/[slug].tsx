@@ -1,11 +1,11 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useMemo, useState } from "react";
-import { AppState, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { AppState, Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { recordOutbound } from "~/api/events";
 import { useApiClient } from "~/api/useApiClient";
-import { useNow } from "~/door/useDoorEvents";
+import { useNow } from "~/ui/useNow";
 import { viewBeacons } from "~/fan/beacons";
 import { BUY_BAR_HEIGHT, BuyBar } from "~/fan/BuyBar";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
@@ -64,8 +64,9 @@ export default function EventScreen() {
     // An external event's tap is counted before its ticket site opens (never waited on, never shown if it fails).
     if (chosen.kind === "external" && api && event) recordOutbound(api, event.id).catch(() => undefined);
     await WebBrowser.openBrowserAsync(chosen.url);
-    // iOS: the browser has closed. The event (what's left, sold out) may have changed.
-    reload({ silent: true });
+    // iOS: the browser has closed, and the event (what's left, sold out) may have changed. Android resolves as the
+    // browser opens: the AppState listener above reads it again on the way back.
+    if (Platform.OS !== "android") reload({ silent: true });
   };
 
   // No Share until there's an event to share (not while loading, nor for one that isn't available).

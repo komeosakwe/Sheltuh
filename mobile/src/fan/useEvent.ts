@@ -35,8 +35,8 @@ export interface EventLoad {
 }
 
 /**
- * One event by slug: shown at once from the cache (the feed's copy), then read again when that copy is stale
- * (event-cache.ts); a fresh detail isn't read twice.
+ * One event by slug: shown at once from the cache (the feed's copy), then read again, quietly, when that copy is
+ * stale (event-cache.ts); a fresh detail isn't read twice. With nothing cached, a failed first read is the error.
  */
 export function useEvent(api: ApiClient | null, slug: string): EventLoad {
   const [state, setState] = useState<EventState>(() => initialState(slug));
@@ -47,6 +47,7 @@ export function useEvent(api: ApiClient | null, slug: string): EventLoad {
   if (scope.api !== api || scope.slug !== slug) {
     setScope({ api, slug });
     setState(initialState(slug));
+    setAttempt(0);
   }
 
   useEffect(() => {
@@ -55,7 +56,8 @@ export function useEvent(api: ApiClient | null, slug: string): EventLoad {
     if (attempt === 0 && cached && !eventCache.isStale(cached)) return;
     const controller = new AbortController();
     const startedAt = Date.now();
-    const silent = silentRead.current;
+    // The first read behind a cached copy is quiet (spec §6.3): offline, the copy just stays, with no notice.
+    const silent = attempt === 0 || silentRead.current;
     getEventBySlug(api, slug, controller.signal).then(
       (event) => {
         if (controller.signal.aborted) return;

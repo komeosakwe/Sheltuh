@@ -10,7 +10,7 @@ export default function SignInScreen() {
   const router = useRouter();
   const { reset } = useLocalSearchParams<{ reset?: string }>();
   const { state } = useAuth();
-  const backToMe = () => (router.canGoBack() ? router.back() : router.replace("/me"));
+  const backToMe = () => router.dismissTo("/me");
   // A sign-out (or an ended session) whose storage wipe failed: said here, where the app lands.
   const cleanupFailed = state.status === "signed-out" && state.cleanupFailed === true;
   // A reset whose code's session Supabase didn't end.

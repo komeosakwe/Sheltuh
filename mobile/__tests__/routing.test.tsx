@@ -146,6 +146,22 @@ describe("the app's routes", () => {
     expect(app.getPathname()).toBe("/sign-in");
   });
 
+  it("takes the door's Back to Me even when the app was opened at the door", async () => {
+    const app = await openApp(SIGNED_IN, "/door");
+    expect(await screen.findByRole("header", { name: "Door check-in" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Me" }));
+    expect(await screen.findByRole("link", { name: "About and legal" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/me");
+  });
+
+  it("takes sign-in's Back to Me even when the app was opened there", async () => {
+    const app = await openApp({ status: "signed-out" }, "/sign-in");
+    expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Me" }));
+    expect(await screen.findByRole("link", { name: "About and legal" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/me");
+  });
+
   it("never reaches the door signed out, even by its address", async () => {
     const app = await openApp({ status: "signed-out" }, "/door");
     expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();

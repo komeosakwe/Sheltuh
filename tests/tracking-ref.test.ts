@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getTrackingRef, parseTrackingRef, setTrackingRef, TRACKING_REF_KEY } from "@/lib/tracking-ref";
+import { getTrackingRef, parseTrackingRef, rememberTrackingRefFrom, setTrackingRef, TRACKING_REF_KEY } from "@/lib/tracking-ref";
 
 afterEach(() => {
   sessionStorage.clear();
@@ -8,6 +8,14 @@ afterEach(() => {
 });
 
 describe("tracking-ref", () => {
+  it("remembers a page's ?ref= for the event, with the same checks, and returns it", () => {
+    expect(rememberTrackingRefFrom("evt-1", "?ref=AB3DEF7H&utm_source=x")).toBe("ab3def7h");
+    expect(getTrackingRef("evt-1")).toBe("ab3def7h");
+    expect(rememberTrackingRefFrom("evt-2", "?ref=abc0efgh")).toBeNull();
+    expect(rememberTrackingRefFrom("evt-2", "")).toBeNull();
+    expect(getTrackingRef("evt-2")).toBeUndefined();
+  });
+
   it("accepts only well-formed codes (the server's alphabet), normalised", () => {
     expect(parseTrackingRef("  AB3DEF7H ")).toBe("ab3def7h");
     expect(parseTrackingRef("abc0efgh")).toBeNull(); // 0 isn't in the alphabet

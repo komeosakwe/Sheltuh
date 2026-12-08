@@ -10,7 +10,8 @@ import { SessionCheck } from "~/door/SessionCheck";
 import { NeedsReviewEvents } from "~/door/NeedsReviewEvents";
 import { groupDoorEvents, type DoorEvent } from "~/door/picker";
 import { useDoorSignOut } from "~/door/sign-out";
-import { useDoorEvents, useNow, type DoorEventsState } from "~/door/useDoorEvents";
+import { useDoorEvents, type DoorEventsState } from "~/door/useDoorEvents";
+import { useNow } from "~/ui/useNow";
 import { formatDayTime, PLATFORM_TIME_ZONE } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { AppHeader } from "~/ui/AppHeader";
@@ -56,7 +57,7 @@ export default function DoorPickerScreen() {
     <>
       <AppHeader
         title="Door check-in"
-        back={{ label: "Me", onPress: () => (router.canGoBack() ? router.back() : router.replace("/me")) }}
+        back={{ label: "Me", onPress: () => router.dismissTo("/me") }}
         action={signOutReady ? { label: "Sign out", onPress: signOut } : undefined}
       />
       <Screen

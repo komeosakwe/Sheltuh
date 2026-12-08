@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import TrackingRefFromUrl from "@/components/analytics/TrackingRefFromUrl";
 import NotFoundMessage from "@/components/NotFoundMessage";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
@@ -152,13 +153,17 @@ export default function LiveSeatPage({ slug }: { slug: string }) {
     );
   }
   return (
-    <SeatPicker
-      event={state.event}
-      map={state.map}
-      mode="live"
-      initialUnavailable={state.unavailable}
-      poll={{}}
-      onMapStale={reloadMap}
-    />
+    <>
+      {/* A tracking link (or the app) can open the seat page directly: keep its ?ref= for checkout. */}
+      <TrackingRefFromUrl eventId={state.event.id} />
+      <SeatPicker
+        event={state.event}
+        map={state.map}
+        mode="live"
+        initialUnavailable={state.unavailable}
+        poll={{}}
+        onMapStale={reloadMap}
+      />
+    </>
   );
 }

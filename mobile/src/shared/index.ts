@@ -76,7 +76,7 @@ export {
   formatMessageTime,
   zoneSuffix,
 } from "@/lib/format";
-export { localToUtcIso, PLATFORM_TIME_ZONE, wallClockParts, ZONES_BY_STATE, zoneLabel } from "@/lib/time-zones";
+export { localToUtcIso, PLATFORM_TIME_ZONE, zoneLabel } from "@/lib/time-zones";
 export { EVENT_CATEGORIES, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
 export { adaptPublicEvent } from "@/lib/live/adapt";
 export {
@@ -110,12 +110,15 @@ export {
   type CardState,
 } from "@/lib/event-labels";
 export {
+  ALL_ZONES,
+  dateKeyPlusDays,
   isOnDate,
   isOpenThisWeekend,
   isTonight,
   latestWeekendEnd,
   matchesPricing,
   UNDER_PRICE_CENTS,
+  zonedEndOfDay,
   type ScenePricingFilter,
 } from "@/lib/event-filters";
 export { emailError, passwordError, PASSWORD_RULES } from "@/lib/auth/password-rules";
