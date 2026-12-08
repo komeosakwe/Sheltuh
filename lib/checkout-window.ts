@@ -1,8 +1,9 @@
 /**
- * Checkout limits shared by the web app, the server and the native app
- * (mobile/, through its shared modules): plain constants with no imports, so
- * any bundle can take them. lib/api/types.ts re-exports both, so existing
- * imports from there keep working.
+ * Checkout limits for the web app and the server: plain constants with no
+ * imports, so any bundle can take them. lib/api/types.ts re-exports both, so
+ * existing imports from there keep working. The native app doesn't use this
+ * file yet (it isn't in mobile/shared-modules.json): it's kept import-free so
+ * the app's checkout screens can share it once they're built.
  */
 
 /** Most tickets one free order can have (POST …/checkout is a 400 beyond it). */

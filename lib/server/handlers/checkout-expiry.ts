@@ -1,5 +1,5 @@
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
-import { stripeErrorLabel } from "../checkout-attempts";
+import { isPaymentIntentId, stripeErrorLabel } from "../checkout-attempts";
 import { requireCronSecret } from "../cron-auth";
 import type { Deps } from "../deps";
 import { okPrivate } from "../http";
@@ -28,6 +28,12 @@ import { closeStripeSession, isStripeNotFound, type StripeSessionClose } from ".
  *   says doesn't exist (404 resource_missing: say, the wrong Stripe account
  *   or mode on this deploy) is never released for it either, and is given
  *   up after CHECKOUT_EXPIRY_MAX_MISSING tries, with a warning.
+ * - A payment intent (the app's) Stripe reports `processing` (complete, not
+ *   yet paid) is rechecked instead (recorded as an `error`, so with the same
+ *   back-off): its payment can still fail, and Stripe then makes it payable
+ *   again (`requires_payment_method`) with no event we act on, so a later run
+ *   cancels it and releases the order. A Checkout Session's delayed payment
+ *   is settled by its own checkout.session.async_payment_* events instead.
  * - Each run also warns (counts only) about sessions Stripe reported
  *   complete whose order is still pending an hour after it was made: their
  *   webhook may have been lost (see Stripe's dashboard, Webhooks).
@@ -61,7 +67,7 @@ export interface CheckoutExpirySummary {
   complete: number;
   /** Settled meanwhile (paid, refunded, or failed by something else): nothing changed. */
   settled: number;
-  /** Stripe couldn't be asked, or the session wouldn't expire: retried by a later run. */
+  /** Stripe couldn't be asked, the session wouldn't expire, or the app's payment intent is processing: retried by a later run. */
   failed: number;
   /** Another run had taken the order's lease by the time the outcome was recorded. */
   leaseLost: number;
@@ -104,6 +110,11 @@ async function closeOne(deps: Deps, job: ClaimedCheckout): Promise<Counted> {
     }
   }
   if (closed.state === "complete") {
+    // The app's payment intent still processing: not settled either way, so looked at again (backing off as for an
+    // error) until it succeeds (complete, left to the webhook) or fails (cancelled then, and released).
+    if (!closed.paid && job.claimed_session_id && isPaymentIntentId(job.claimed_session_id)) {
+      return (await finish(deps, job, "error")) === "lost" ? "leaseLost" : "failed";
+    }
     return (await finish(deps, job, "complete")) === "lost" ? "leaseLost" : "complete";
   }
   // Stripe has closed the session (or there was none): release it, whoever holds the lease now.

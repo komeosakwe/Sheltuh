@@ -587,6 +587,75 @@ describe("the transfer", () => {
   });
 });
 
+describe("an app checkout (the native app's payment intent, paymentUi payment_sheet)", () => {
+  /** An app checkout paid through payment_intent.succeeded, as Stripe would send it for the fake's own intent. */
+  async function paidAppOrder(options: { delayed: boolean; support?: number }) {
+    api.delayedPayouts = options.delayed;
+    const res = await api.call(createCheckout, {
+      params: { eventId: event.eventId },
+      body: {
+        lineItems: [{ ticketTypeId: "ga", quantity: 2 }],
+        ...(options.support ? { supportCents: options.support } : {}),
+        paymentUi: "payment_sheet",
+        buyerEmail: "buyer@example.com",
+        buyerName: "Ada Buyer",
+      },
+    });
+    expect(res.status).toBe(201);
+    const orderId = res.body.orderId as string;
+    const [{ pi }] = await api.db.query<{ pi: string }>(`select stripe_checkout_session_id as pi from public.orders where id = $1`, [orderId]);
+    const intent = api.stripe.payments.intents.get(pi)!;
+    intent.status = "succeeded";
+    intent.amount_received = intent.amount;
+    const paid = await api.send(
+      stripeWebhook,
+      stripeWebhookRequest({
+        id: `evt_paid_${pi}`,
+        type: "payment_intent.succeeded",
+        data: { object: { ...intent, latest_charge: intent.latest_charge.id } },
+      }),
+    );
+    expect({ status: paid.status, body: paid.body }).toEqual({ status: 200, body: { received: true } });
+    api.deferred.length = 0;
+    const row = await orderRow(orderId);
+    expect(row.status).toBe("paid");
+    return { orderId, pi, intent, row };
+  }
+
+  it("a transfer order (DELAYED_PAYOUTS) paid in the app passes checkCharge against its own payment intent and is sent", async () => {
+    const { orderId, pi, intent, row } = await paidAppOrder({ delayed: true, support: 700 });
+    expect(row.payout_method).toBe("transfer");
+    // What Stripe's charge for it carries: a plain platform charge in the order's group, naming the order.
+    expect(intent).toMatchObject({ transfer_group: orderId, transfer_data: null, application_fee_amount: null, metadata: { orderId } });
+    expect(intent.latest_charge).toMatchObject({ transfer_data: null, on_behalf_of: null, amount: row.total_cents });
+    await endedHoursAgo(49);
+
+    expect(await run()).toEqual({ claimed: 1, sent: 1, retrying: 0, held: 0, failed: 0, leaseLost: 0 });
+    expect(api.stripe.paymentIntents.retrieve).toHaveBeenCalledWith(pi, { expand: ["latest_charge"] }, { timeout: 10_000, maxNetworkRetries: 0 });
+    const [params] = api.stripe.transfers.create.mock.calls[0];
+    expect(params).toStrictEqual({
+      amount: row.total_cents - row.support_cents - row.application_fee_cents,
+      currency: "aud",
+      destination: ACCOUNT,
+      source_transaction: `ch_${pi}`,
+      transfer_group: orderId,
+      metadata: { orderId, eventId: event.eventId },
+    });
+    expect(await transferOf(orderId)).toMatchObject({ status: "sent", stripe_transfer_id: "tr_test_1" });
+  });
+
+  it("a destination order paid in the app carries its organiser's transfer on the charge, and is never queued for a transfer", async () => {
+    const { orderId, intent, row } = await paidAppOrder({ delayed: false });
+    expect(row.payout_method).toBe("destination");
+    expect(intent).toMatchObject({ application_fee_amount: row.application_fee_cents, transfer_data: { destination: ACCOUNT } });
+    expect(intent.latest_charge).toMatchObject({ transfer_data: { destination: ACCOUNT }, application_fee_amount: row.application_fee_cents });
+    await endedHoursAgo(49);
+    expect(await run()).toMatchObject({ claimed: 0, sent: 0 });
+    expect(await transferOf(orderId)).toBeUndefined();
+    expect(api.stripe.transfers.create).not.toHaveBeenCalled();
+  });
+});
+
 describe("Stripe is asked about the payment first", () => {
   async function dueOrder() {
     const order = await makeOrder();

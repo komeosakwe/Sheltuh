@@ -47,15 +47,17 @@ export function expectSessionPaymentOptions(params: Record<string, unknown>) {
 
 /**
  * What the native app's payment intent must (and must never) carry
- * (checkout-attempts.ts paymentIntentParams): A$ only, the Dashboard's
- * methods that complete in the sheet (no redirects), nothing saved, no
- * customer, no Stripe receipt, and no method list or configuration of ours.
+ * (checkout-attempts.ts paymentIntentParams): A$ only, cards only (Apple Pay
+ * and Google Pay are card wallets; never the Dashboard's automatic methods,
+ * which admit delayed ones), nothing saved, no customer, no Stripe receipt,
+ * and no method configuration or options of ours.
  */
 export function expectIntentPaymentOptions(params: Record<string, unknown>) {
   expect(params.currency).toBe("aud");
-  expect(params.automatic_payment_methods).toStrictEqual({ enabled: true, allow_redirects: "never" });
+  expect(params.payment_method_types).toStrictEqual(["card"]);
   for (const key of [
-    "payment_method_types",
+    "automatic_payment_methods",
+    "excluded_payment_method_types",
     "payment_method_configuration",
     "payment_method_options",
     "payment_method",
@@ -131,7 +133,20 @@ export type FakeIntent = ReturnType<typeof fakePaymentIntent> & {
   amount_received?: number;
   currency?: string;
   client_secret?: string | null;
+  payment_method_types?: string[];
+  application_fee_amount?: number | null;
+  transfer_data?: { destination: string } | null;
+  transfer_group?: string | null;
 };
+
+/** Stripe's answer to an idempotency key reused with different parameters (HTTP 400, type idempotency_error). */
+function idempotencyKeyReused(key: string) {
+  return new Stripe.errors.StripeIdempotencyError({
+    message: `Keys for idempotent requests can only be used with the same parameters they were first used with. (${key})`,
+    type: "idempotency_error",
+    statusCode: 400,
+  });
+}
 
 /** Stripe's refusal to cancel a payment intent that has succeeded, is processing or is already cancelled. */
 function cannotCancel(status: string) {
@@ -156,7 +171,8 @@ export function createFakeStripe() {
   // Payment intents the payouts job can read (set with payments.set) or the app's checkout made (paymentIntents.create),
   // and the transfers Stripe has made.
   const intents = new Map<string, FakeIntent>();
-  const intentsByKey = new Map<string, string>();
+  // Each idempotency key's payment intent, and the parameters it was first sent with (Stripe compares them).
+  const intentsByKey = new Map<string, { id: string; params: string }>();
   let intentsMade = 0;
   const madeTransfers: FakeTransfer[] = [];
   const byIdempotencyKey = new Map<string, FakeTransfer>();
@@ -180,27 +196,45 @@ export function createFakeStripe() {
         return JSON.parse(JSON.stringify(intent)) as typeof intent;
       }),
       /**
-       * The native app's checkout: one payment intent per idempotency key (a key's later calls get the first one's),
-       * awaiting a payment method, with a client secret. `payments.intents` holds it; a test moves its status on.
+       * The native app's checkout: one payment intent per idempotency key (a key's later calls with the same
+       * parameters get the first one's; with different ones, Stripe's 400 idempotency_error), awaiting a payment
+       * method, with a client secret. It carries the destination charge's application fee and transfer_data (on
+       * its charge too, as Stripe's charge for it would), or a transfer order's transfer group. `payments.intents`
+       * holds it; a test moves its status on.
        */
       create: vi.fn(async (params: Record<string, unknown>, options?: { idempotencyKey?: string }) => {
         const key = options?.idempotencyKey;
+        const sent = JSON.stringify(params);
         const existing = key ? intentsByKey.get(key) : undefined;
-        if (existing) return JSON.parse(JSON.stringify(intents.get(existing))) as FakeIntent;
+        if (key && existing) {
+          if (existing.params !== sent) throw idempotencyKeyReused(key);
+          return JSON.parse(JSON.stringify(intents.get(existing.id))) as FakeIntent;
+        }
         const id = `pi_test_app_${++intentsMade}`;
+        const transferData = (params.transfer_data as { destination: string } | undefined) ?? null;
+        const applicationFee = (params.application_fee_amount as number | undefined) ?? null;
         const intent: FakeIntent = {
           ...fakePaymentIntent(id, {
             amount: params.amount as number,
             status: "requires_payment_method",
             metadata: (params.metadata as Record<string, string> | undefined) ?? {},
+            charge: {
+              transfer_data: transferData ? { amount: null, destination: transferData.destination } : null,
+              application_fee_amount: applicationFee,
+              transfer_group: (params.transfer_group as string | undefined) ?? null,
+            },
           }),
           amount: params.amount as number,
           amount_received: 0,
           currency: params.currency as string,
           client_secret: `${id}_secret_test`,
+          payment_method_types: (params.payment_method_types as string[] | undefined) ?? [],
+          application_fee_amount: applicationFee,
+          transfer_data: transferData,
+          transfer_group: (params.transfer_group as string | undefined) ?? null,
         };
         intents.set(id, intent);
-        if (key) intentsByKey.set(key, id);
+        if (key) intentsByKey.set(key, { id, params: sent });
         return JSON.parse(JSON.stringify(intent)) as FakeIntent;
       }),
       /** Stripe's rules: only a payment intent that can still be paid can be cancelled. */

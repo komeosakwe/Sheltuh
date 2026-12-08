@@ -110,12 +110,14 @@ export const CHECKOUT_LIMITS = {
 } as const;
 
 /**
- * Stripe request options for creating a Checkout Session. The idempotency
- * key is per order, so the SDK's own retry and any retry of ours for the same
- * order get the session Stripe already made (Stripe keeps keys for at least
- * 24 hours). A duplicate session wouldn't charge anyone by itself (a buyer
- * pays only on a session's page, and only the URL we return reaches them),
- * but it's an orphan we'd rather not make.
+ * Stripe request options for creating a Checkout Session (or the app's
+ * payment intent). The idempotency key is per order
+ * (`checkout-session-<orderId>`, `payment-intent-<orderId>`), so the SDK's
+ * own retry and any retry of ours for the same order get the object Stripe
+ * already made (Stripe keeps keys for at least 24 hours). A duplicate
+ * wouldn't charge anyone by itself (a buyer pays only on a session's page or
+ * with a payment intent's client secret, and only what's recorded on the
+ * order reaches them), but it's an orphan we'd rather not make.
  */
 export const STRIPE_SESSION_REQUEST = { timeout: 15_000, maxNetworkRetries: 1 } as const;
 
@@ -608,9 +610,13 @@ function sessionParams(
  * - `amount`: the order's stored total (support included), in AUD. The caller
  *   first checks it's what lib/fees.ts prices the order at today (the fee
  *   change guard, as for a session).
- * - `automatic_payment_methods` with `allow_redirects: "never"`: the
- *   Dashboard's methods (cards, Apple Pay, Google Pay) that complete in the
- *   sheet, never one that leaves the app for a bank's page.
+ * - `payment_method_types: ["card"]` (APP_INTENT_PAYMENT_METHODS): cards only,
+ *   which is what Apple Pay and Google Pay are to Stripe (card wallets the
+ *   sheet offers on top). Pinned, not the Dashboard's automatic methods: those
+ *   admit delayed methods that need no redirect (BECS Direct Debit, PayTo)
+ *   once switched on there, and a payment intent sitting in `processing` for
+ *   days, then failing, would outlive the pay deadline. A card payment
+ *   settles in seconds, and never leaves the app for a bank's page.
  * - The organiser's share as for a session: a destination charge
  *   (`application_fee_amount` = booking fee + support, `transfer_data`), or for
  *   a 'transfer' order a plain platform charge in the order's transfer group.
@@ -625,7 +631,7 @@ function paymentIntentParams(order: SessionOrder, checkout: PaidCheckout, orderI
   return {
     amount: order.total_cents,
     currency: "aud",
-    automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+    payment_method_types: [...APP_INTENT_PAYMENT_METHODS],
     metadata,
     ...(order.payout_method === "transfer"
       ? { transfer_group: orderId }
@@ -634,6 +640,41 @@ function paymentIntentParams(order: SessionOrder, checkout: PaidCheckout, orderI
           transfer_data: { destination: checkout.stripeAccountId },
         }),
   };
+}
+
+/**
+ * The only payment method the app's payment intent takes (paymentIntentParams):
+ * cards, Apple Pay and Google Pay included. Never the Dashboard's automatic
+ * methods, so a delayed method can never be offered.
+ */
+export const APP_INTENT_PAYMENT_METHODS = ["card"] as const;
+
+/**
+ * Bounds the best-effort cancel of a payment intent nobody was given
+ * (cancelUnusedPaymentIntent): 10 seconds and no retry, so with the create
+ * call's own worst case (about 33 seconds) the request still ends inside the
+ * route's 60-second maxDuration.
+ */
+export const UNUSED_INTENT_CANCEL_REQUEST = { timeout: 10_000, maxNetworkRetries: 0 } as const;
+
+/**
+ * A payment intent this checkout made but never handed out (its order closed
+ * meanwhile, or Stripe gave no client secret): cancelled so it can't linger
+ * payable in Stripe. Best effort only: nobody holds its client secret (only
+ * GET …/payment gives one out, for the intent recorded on a pending order),
+ * and were it paid anyway the webhook raises manual_refund_required (it isn't
+ * the payment intent recorded on its order: handlePaymentIntentEvent,
+ * handlers/orders.ts). Errors are logged by type and code with the order's short
+ * reference, never thrown: the caller's own answer stands.
+ */
+async function cancelUnusedPaymentIntent(deps: Deps, intentId: string, orderId: string) {
+  try {
+    await deps.stripe().paymentIntents.cancel(intentId, { cancellation_reason: "abandoned" }, UNUSED_INTENT_CANCEL_REQUEST);
+  } catch (err) {
+    console.warn(
+      `Checkout for order ${orderReference(orderId)}: couldn't cancel its unused payment intent (${stripeErrorLabel(err)}); nobody was given it.`,
+    );
+  }
 }
 
 /** What runPaidCheckout needs of the Stripe object it made: a session's or a payment intent's. */
@@ -851,9 +892,11 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
       // idempotency key then returns the session if this call made one. Seated: release the order and its
       // holds now. The client never got the order id, so nothing else could release them before they lapse
       // (SEAT_HOLD.holdMinutes), and a retry with the same key holds the seats again under a new order. A session
-      // Stripe may have made for the released order is never shown to anyone (the payment page needs a
-      // session recorded on a pending order), and a payment for a failed order is refunded in full by the
-      // webhook (refundPaymentForFailedOrder, orders.ts).
+      // or payment intent Stripe may have made for the released order is never shown to anyone (the payment page
+      // needs one recorded on a pending order). Its id is unknown here, so it can't be cancelled: it stays unpaid
+      // in Stripe (docs/architecture.md, "Accepted risks (app checkout)"). Were it somehow paid, the webhook
+      // refunds a session's payment in full (refundPaymentForFailedOrder, orders.ts) and raises
+      // manual_refund_required for a payment intent never recorded on its order (handlePaymentIntentEvent).
       const release = checkout.kind === "seated";
       await failAttempt(db, checkout, lease, release);
       console.warn(
@@ -869,13 +912,15 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     }
     // Nobody can pay for this order: release it (and its seats) now, so a retry makes a new one.
     await failAttempt(db, checkout, lease, true);
-    // Not Stripe's message: it can quote our idempotency key (checkout-session-<order id>). Type and code only.
+    // Not Stripe's message: it can quote our idempotency key (checkout-session-<order id> or
+    // payment-intent-<order id>, and with it the order id). Type and code only.
     throw new Error(`Stripe refused the ${kindLabel} (${stripeErrorLabel(err)}).`);
   }
   if (!made.clientSecret) {
     // Nobody could mount (so pay) it: the same as a Stripe error. The order fails (seats released) now, not
-    // when the session expires (or, a payment intent, the sweeper closes it).
+    // when the session expires. A payment intent never expires: cancelled now, best effort.
     await failAttempt(db, checkout, lease, true);
+    if (stripeParams.kind === "intent") await cancelUnusedPaymentIntent(deps, made.id, orderId);
     throw new Error(`Stripe did not return the ${kindLabel}'s client secret.`);
   }
   // What the client gets (now and on a replay): our payment page, never Stripe's client secret (the page reads
@@ -892,7 +937,13 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     `select private.finish_checkout_attempt($1, $2::uuid, $3::uuid, $4, $5, to_timestamp($6::float8), $7::timestamptz) as result`,
     [checkout.event.eventId, checkout.key, lease, made.id, url, expiresAt, order.hold_expires_at],
   );
-  if (finished.result === "order_closed") throw CHECKOUT_EXPIRED();
+  if (finished.result === "order_closed") {
+    // The order closed (Back, the deadline or the webhook) while the Stripe object was being made: nobody was given
+    // it. A session expires on its own; a payment intent never does, so it's cancelled, best effort. Not on `lost`:
+    // another request holds the attempt now, and gets this very payment intent back (the same idempotency key).
+    if (stripeParams.kind === "intent") await cancelUnusedPaymentIntent(deps, made.id, orderId);
+    throw CHECKOUT_EXPIRED();
+  }
   if (finished.result !== "open") throw inProgress(null);
   // The order id goes back only to the client that made the order (it's in the payment page's URL and Stripe's
   // return URL anyway), so the page can cancel it if the buyer goes Back: never cached.

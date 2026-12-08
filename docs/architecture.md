@@ -588,7 +588,8 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      app's checkout only, acted on only for the payment intent recorded on
      the order its `metadata.orderId` names (see "App checkout"); every web
      Checkout Session's own payment intent is ignored there.
-     `payment_intent.payment_failed` is ignored.
+     `payment_intent.payment_failed` isn't subscribed to (ignored if sent): a
+     payment intent left payable is cancelled at the pay deadline.
    - `charge.refunded` → `record_payment_refund` (see "Refunds made in
      Stripe").
    - `refund.updated`, `refund.failed`, `charge.refund.updated` →
@@ -1815,9 +1816,12 @@ intent in place of the Checkout Session, and no migration.
   `lib/server/checkout-attempts.ts`), made after the order, from the stored
   order, so a retry for the same order sends the same parameters:
   `amount` = the order's `total_cents` (support included), `currency:
-  "aud"`, `automatic_payment_methods: {enabled: true, allow_redirects:
-  "never"}` (the Dashboard's cards and wallets that complete in the sheet,
-  never a bank redirect), `metadata: {orderId, eventId}`; a destination
+  "aud"`, `payment_method_types: ["card"]` (`APP_INTENT_PAYMENT_METHODS`:
+  cards, which Apple Pay and Google Pay are to Stripe; never the
+  Dashboard's automatic methods, which would admit delayed methods that
+  need no redirect, such as BECS Direct Debit or PayTo, once switched on
+  there: a payment `processing` for days, then failing, would outlive the
+  pay deadline), `metadata: {orderId, eventId}`; a destination
   order gets `application_fee_amount` (booking fee + support) and
   `transfer_data.destination`, a `transfer` order (`DELAYED_PAYOUTS`)
   `transfer_group: orderId` instead, as for a session. No `customer`,
@@ -1830,6 +1834,13 @@ intent in place of the Checkout Session, and no migration.
   total no longer matches is ended (409 `checkout_expired`). Stripe errors
   are handled as for a session (503 and the order kept, or released for
   seats; 500 and released; 500 and released without a client secret).
+  A payment intent that was made but never handed out, with its id known
+  (Stripe gave no client secret, or `finish_checkout_attempt` found the
+  order closed meanwhile: 409 `checkout_expired`), is cancelled, best
+  effort (`cancelUnusedPaymentIntent`, `UNUSED_INTENT_CANCEL_REQUEST`: 10
+  seconds, no retry; a failure is logged by type, code and short
+  reference, never thrown). Not on `lost` (another request holds the
+  attempt and gets the same payment intent back).
   Tests: `expectIntentPaymentOptions` (`tests/server/helpers/api.ts`).
 - **One column.** The payment intent's id is recorded where a session's is,
   `orders.stripe_checkout_session_id`, by `finish_checkout_attempt`. So the
@@ -1858,13 +1869,20 @@ intent in place of the Checkout Session, and no migration.
   for either kind): a payment intent is cancelled
   (`cancellation_reason: "abandoned"`); when Stripe refuses, it's read
   back: `canceled` counts as expired (released), `succeeded` as complete
-  and paid, `processing` as complete and not yet paid (both left to the
-  webhook, nothing released); anything else (a payment under way, 3D
-  Secure open) or no answer throws, so nothing is released. The cancel
-  route (Back), the deadline read (`unconfirmed` on a throw) and the
-  sweeper (`lib/server/handlers/checkout-expiry.ts`: its outcomes and
-  back-off unchanged, a missing payment intent counts as `missing`) all
-  use it.
+  and paid (left to the webhook), `processing` as complete and not yet
+  paid (nothing released); anything else (a payment under way, 3D Secure
+  open) or no answer throws, so nothing is released. The cancel route
+  (Back), the deadline read (`unconfirmed` on a throw) and the sweeper
+  (`lib/server/handlers/checkout-expiry.ts`) all use it. The sweeper's
+  outcomes and back-off are as for sessions (a missing payment intent
+  counts as `missing`), except that a payment intent still `processing` is
+  recorded as an `error` (counted `failed`), not `complete`: it's looked at
+  again with the same back-off (2 minutes, doubling to an hour) until it
+  succeeds (then `complete`, left to the webhook) or fails, when Stripe
+  makes it payable again (`requires_payment_method`) and the next run
+  cancels it and releases the order. The deadline read and Back ask again
+  on their next call too. Cards rarely sit in `processing` at all; this
+  covers the few that do.
 - **The webhook.** `payment_intent.succeeded` and
   `payment_intent.canceled` (`handlePaymentIntentEvent`) are acted on only
   when the payment intent is the one recorded on the order its
@@ -1880,10 +1898,33 @@ intent in place of the Checkout Session, and no migration.
   `fail_mismatched_order` and a full refund. The order's own email is
   used (the app always sends one). `canceled` fails a pending order and
   releases a seated order's holds (`failPendingOrder`, shared with
-  `checkout.session.expired`). `payment_intent.payment_failed` is ignored:
-  the buyer can try again in the same sheet, and the deadline closes it.
-  `charge.refunded` and the refund events need nothing new: fulfilment
-  records the payment intent on the order as for a session.
+  `checkout.session.expired`). `payment_intent.payment_failed` isn't
+  subscribed to (and is ignored if sent): the buyer can try again in the
+  same sheet, and a payment intent that is still payable at the pay
+  deadline is cancelled by the deadline read, Back or the sweeper (which
+  rechecks one it found `processing`, above). `charge.refunded` and the
+  refund events need nothing new: fulfilment records the payment intent on
+  the order as for a session.
+  - **An outer bound.** A payment intent has no expiry of its own, so a
+    pending order whose payment succeeded later than a web Checkout
+    Session could have been paid (`APP_PAYMENT_LATEST_MINUTES` from the
+    order's creation: `GA_CHECKOUT_SESSION_MINUTES`, 33, for general
+    admission, `SEAT_HOLD_LIMITS.stripeSessionMinutes`, 31, seated) is
+    failed (seats released) and refunded in full
+    (`refundPaymentForFailedOrder`, reason `paid_after_order_failed`)
+    instead of fulfilled: our cancel at the deadline never landed (Stripe
+    unreachable, no sweeper). "When" is the Stripe event's own `created`,
+    so a redelivery days later is judged by when the payment happened.
+    Between the pay deadline and this bound a payment is fulfilled, as a
+    session's would be.
+  - **Not the order's payment intent.** One whose `metadata.orderId` names
+    an order that records no Stripe object, or another payment intent, is
+    logged by short reference (never its id) and, when it succeeded, a
+    `manual_refund_required` payment exception is raised (one open per
+    order, with the payment intent's id and `details.reason`
+    `unrecorded_payment_intent`) with an ops alert; nothing is fulfilled
+    or refunded automatically. An order that records a Checkout Session
+    (`cs_…`) is the web's: its payment intent is ignored silently.
 - **Deploy order:** the server, then the Stripe webhook endpoint's
   `payment_intent.succeeded` and `payment_intent.canceled` events (test
   and live mode, `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`), then
@@ -1896,10 +1937,17 @@ intent in place of the Checkout Session, and no migration.
   cross-mode 422, the 503s; Stripe errors, the kept order's retry and the
   fee guard; each payment intent status on `…/payment`; the deadline, Back
   and the sweeper; the webhook's paths, a web payment intent ignored,
-  `charge.refunded`; logs; and, with `TEST_DATABASE_URL`, the webhook
+  `charge.refunded`; the card-only method list; an unused payment intent
+  cancelled; Stripe's `idempotency_error` for a kept order retried with
+  different parameters; a `processing` payment intent rechecked by the
+  sweeper until it fails (cancelled, released) or succeeds; the outer
+  bound; a payment intent that isn't the order's; logs; and, with
+  `TEST_DATABASE_URL`, the webhook
   racing the sweeper, the payment page and Back, a double press, two
   deliveries at once, and a seated release race), plus cases in
-  `checkout-attempts`, `checkout-expiry` and `payment-refunds`.
+  `checkout-attempts`, `checkout-expiry`, `payment-refunds` and
+  `order-transfers` (an app transfer order through the payouts job's
+  charge check).
 
 ### Accepted risks (app checkout)
 
@@ -1907,7 +1955,9 @@ intent in place of the Checkout Session, and no migration.
   minutes whatever we do; a payment intent never does. Its bound is our
   own cancel: the deadline read, Back, and the sweeper every 2 minutes
   (without `CRON_SECRET` or Vercel Pro, only the first two). A payment
-  taken on an order we've failed is refunded in full automatically.
+  taken on an order we've failed is refunded in full automatically, and so
+  is one on a still-pending order past the webhook's outer bound
+  (`APP_PAYMENT_LATEST_MINUTES`, above).
 - **Cancelling mid-3D Secure** (a payment intent in `requires_action`
   when the deadline passes): Stripe refuses or accepts the cancel; we
   release nothing on a refusal (`unconfirmed`, retried). What Stripe does
@@ -1915,6 +1965,18 @@ intent in place of the Checkout Session, and no migration.
   sandbox run on an EAS build covers it.
 - **The order id is the credential**, as on the web: whoever holds it can
   load the sheet (never a saved card) and pay for the order, nothing more.
+- **Orphan payment intents whose id we never learnt.** When Stripe didn't
+  answer the create call (timeout, connection error, 409, rate limit), it
+  may still have made the payment intent. A general admission order is
+  kept and its retry gets that same payment intent back (same idempotency
+  key); a seated order is released at once, and an order nobody retries is
+  closed by the sweeper with nothing to cancel. Either way the payment
+  intent stays in Stripe awaiting a payment method, uncancelled: we have no
+  id to cancel, and repeating the create to learn it would make one where
+  none exists. Nobody holds its client secret (only `GET …/payment` hands
+  one out, for the payment intent recorded on a pending order), so nobody
+  can pay it; were it somehow paid, the webhook raises
+  `manual_refund_required` (above). Ones whose id we know are cancelled.
 
 ## Buyer email checks
 

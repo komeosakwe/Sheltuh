@@ -1342,8 +1342,9 @@ behaviours aren't covered by the automated tests):
      **and** live mode, after the server that handles them is deployed and
      before any app build that sends `paymentUi` is released. Don't add
      `payment_intent.payment_failed` (ignored: the buyer retries in the
-     sheet). Web checkouts' own payment intents also send these events;
-     the webhook ignores them.
+     sheet, and a payment intent still payable at the pay deadline is
+     cancelled). Web checkouts' own payment intents also send these
+     events; the webhook ignores them.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`
@@ -1355,7 +1356,9 @@ behaviours aren't covered by the automated tests):
    white as the icon (`docs/design/checkout-pay.md` §2). Test and live mode
    may each need it set; check both.
 5. **Payment methods, wallets and Link** (no code: the Checkout Sessions
-   never send `payment_method_types`, so these Dashboard settings apply).
+   never send `payment_method_types`, so these Dashboard settings apply;
+   the native app's payment intents are pinned to cards, Apple Pay and
+   Google Pay included, whatever is switched on here).
    - Settings → Payment methods (the platform's default configuration):
      **on**: Cards, Apple Pay, Google Pay, Link. **Off**: Afterpay/Clearpay,
      Klarna, Zip, PayPal and other buy-now-pay-later or redirect methods

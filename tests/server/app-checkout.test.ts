@@ -2,9 +2,10 @@ import Stripe from "stripe";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { calculateBookingFeeCents } from "@/lib/fees";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
-import { STRIPE_SESSION_REQUEST } from "@/lib/server/checkout-attempts";
+import { STRIPE_SESSION_REQUEST, UNUSED_INTENT_CANCEL_REQUEST } from "@/lib/server/checkout-attempts";
 import { CHECKOUT_EXPIRY_STRIPE_REQUEST, runCheckoutExpiry } from "@/lib/server/handlers/checkout-expiry";
 import {
+  APP_PAYMENT_LATEST_MINUTES,
   BUYER_STRIPE_REQUEST,
   cancelPendingOrder,
   createCheckout,
@@ -156,6 +157,7 @@ async function intentEvent(
   orderId: string,
   overrides: Record<string, unknown> = {},
   eventId = "evt_pi_1",
+  created?: number,
 ) {
   const intent = await intentOf(orderId);
   if (type === "payment_intent.succeeded") {
@@ -166,7 +168,7 @@ async function intentEvent(
   }
   // As Stripe sends it: the latest charge by id, not expanded.
   const object = { ...intent, latest_charge: intent.latest_charge.id };
-  return stripeWebhookRequest({ type, id: eventId, data: { object: { ...object, ...overrides } } });
+  return stripeWebhookRequest({ type, id: eventId, ...(created !== undefined ? { created } : {}), data: { object: { ...object, ...overrides } } });
 }
 
 const webhook = (req: Request | Promise<Request>) => api.send(stripeWebhook, req);
@@ -197,7 +199,7 @@ describe("POST …/checkout with paymentUi: payment_sheet", () => {
     expect(params).toStrictEqual({
       amount: BASKET_TOTAL,
       currency: "aud",
-      automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+      payment_method_types: ["card"],
       metadata: { orderId, eventId: event.eventId },
       application_fee_amount: BASKET_FEE,
       transfer_data: { destination: "acct_test_1" },
@@ -231,7 +233,7 @@ describe("POST …/checkout with paymentUi: payment_sheet", () => {
     expect(params).toStrictEqual({
       amount: BASKET_TOTAL,
       currency: "aud",
-      automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+      payment_method_types: ["card"],
       metadata: { orderId, eventId: event.eventId },
       transfer_group: orderId,
     });
@@ -356,6 +358,7 @@ describe("POST …/checkout with paymentUi: payment_sheet", () => {
 
   it("Stripe refused (or answered without a client secret): 500, the order failed; logged without Stripe's message or the order id", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     api.stripe.paymentIntents.create.mockRejectedValueOnce(
       new Stripe.errors.StripeInvalidRequestError({ message: "Keys for idempotent requests: payment-intent-ord_x", type: "invalid_request_error", code: "parameter_invalid_integer", statusCode: 400 }),
     );
@@ -368,6 +371,62 @@ describe("POST …/checkout with paymentUi: payment_sheet", () => {
     expect(logged).toContain("Stripe did not return the payment intent's client secret");
     expect(logged).not.toMatch(/ord_[0-9a-f]{32}/);
     expect(logged).not.toContain("Keys for idempotent requests");
+    // The one made without a secret was never handed out: cancelled, best effort (the fake doesn't know it, so the
+    // cancel fails, and that's only logged).
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledTimes(1);
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_test_nosecret", { cancellation_reason: "abandoned" }, UNUSED_INTENT_CANCEL_REQUEST);
+    const warned = warn.mock.calls.flat().map(String).join("\n");
+    expect(warned).toContain("couldn't cancel its unused payment intent (StripeInvalidRequestError/resource_missing/404)");
+    expect(warned).not.toMatch(/ord_[0-9a-f]{32}/);
+  });
+
+  it("the order closed while its payment intent was being made: 409 checkout_expired, and the payment intent is cancelled", async () => {
+    const made = api.stripe.paymentIntents.create.getMockImplementation()!;
+    // Back (or the deadline) closed the order while Stripe was making the payment intent.
+    api.stripe.paymentIntents.create.mockImplementationOnce(async (params, options) => {
+      await api.db.query(`update public.orders set status = 'failed' where event_id = $1 and status = 'pending'`, [event.eventId]);
+      return made(params, options);
+    });
+    const res = await checkout();
+    expect([res.status, res.body.code]).toEqual([409, "checkout_expired"]);
+    const [order] = await allOrders();
+    expect((await orderRow(order.id)).stripe_checkout_session_id).toBeNull();
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_test_app_1", { cancellation_reason: "abandoned" }, UNUSED_INTENT_CANCEL_REQUEST);
+    expect(api.stripe.payments.intents.get("pi_test_app_1")!.status).toBe("canceled");
+  });
+
+  it("the order closed meanwhile and the cancel fails: still 409 checkout_expired, the failure only logged by reference", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const made = api.stripe.paymentIntents.create.getMockImplementation()!;
+    api.stripe.paymentIntents.create.mockImplementationOnce(async (params, options) => {
+      await api.db.query(`update public.orders set status = 'failed' where event_id = $1 and status = 'pending'`, [event.eventId]);
+      return made(params, options);
+    });
+    api.stripe.paymentIntents.cancel.mockRejectedValueOnce(stripeDown());
+    const res = await checkout();
+    expect([res.status, res.body.code]).toEqual([409, "checkout_expired"]);
+    const warned = warn.mock.calls.flat().map(String).join("\n");
+    expect(warned).toContain("couldn't cancel its unused payment intent (StripeConnectionError)");
+    expect(warned).not.toMatch(/ord_[0-9a-f]{32}/);
+    expect(warned).not.toContain("pi_test_app_1");
+  });
+
+  it("a kept order retried with different parameters (the organiser's account changed): Stripe's idempotency_error, 500 and released", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const made = api.stripe.paymentIntents.create.getMockImplementation()!;
+    api.stripe.paymentIntents.create.mockImplementationOnce(async (params, options) => {
+      await made(params, options);
+      throw stripeDown();
+    });
+    expect((await checkout()).status).toBe(503);
+    await api.db.query(`update public.organisers set stripe_account_id = 'acct_test_2' where id = $1`, [organiser.organiserId]);
+    const retry = await checkout();
+    expect(retry.status).toBe(500);
+    await expect(api.stripe.paymentIntents.create.mock.results[1].value).rejects.toMatchObject({ type: "StripeIdempotencyError", statusCode: 400 });
+    expect((await allOrders()).map((o) => o.status)).toEqual(["failed"]);
+    expect(api.stripe.payments.intents.size).toBe(1);
+    expect(error.mock.calls.flat().map(String).join("\n")).toContain("Stripe refused the payment intent (StripeIdempotencyError/400)");
   });
 
   it("a kept order priced at an older booking fee: the retry ends it (409 checkout_expired) without asking Stripe again", async () => {
@@ -581,7 +640,8 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
     });
 
     const summary = await runCheckoutExpiry(api.deps);
-    expect(summary).toMatchObject({ claimed: 6, released: 2, complete: 2, failed: 2, settled: 0, leaseLost: 0 });
+    // A processing payment intent isn't settled either way: rechecked later, as a failure is.
+    expect(summary).toMatchObject({ claimed: 6, released: 2, complete: 1, failed: 3, settled: 0, leaseLost: 0 });
     for (const call of api.stripe.paymentIntents.cancel.mock.calls) {
       expect(call.slice(1)).toEqual([{ cancellation_reason: "abandoned" }, CHECKOUT_EXPIRY_STRIPE_REQUEST]);
     }
@@ -603,6 +663,50 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
       fresh: "pending",
     });
     expect(api.stripe.checkout.sessions.expire).not.toHaveBeenCalled();
+    const checks = await api.db.query<{ order_id: string; last_outcome: string; rechecked: boolean }>(
+      `select order_id, last_outcome, next_check_at is not null as rechecked from private.checkout_expiry_checks`,
+    );
+    expect(checks.find((c) => c.order_id === paid)).toMatchObject({ last_outcome: "complete", rechecked: false });
+    expect(checks.find((c) => c.order_id === processing)).toMatchObject({ last_outcome: "error", rechecked: true });
+  });
+
+  it("a payment intent processing at the sweep that then fails is cancelled and released by a later run", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
+    const orderId = await appOrder({ seats: { mapVersion: seated.seating!.version, seatIds: ["A1"] }, ...APP }, seated);
+    await age(orderId, CHECKOUT_PAY_MINUTES + 1);
+    const intent = await intentOf(orderId);
+    intent.status = "processing";
+
+    expect(await runCheckoutExpiry(api.deps)).toMatchObject({ claimed: 1, failed: 1, complete: 0, released: 0 });
+    expect((await orderRow(orderId)).status).toBe("pending");
+    // Not due again until its back-off passes: the next run straight away claims nothing.
+    expect(await runCheckoutExpiry(api.deps)).toMatchObject({ claimed: 0 });
+
+    // The payment failed: Stripe makes the payment intent payable again (payment_intent.payment_failed, ignored).
+    intent.status = "requires_payment_method";
+    expect((await webhook(intentEvent("payment_intent.payment_failed", orderId))).status).toBe(200);
+    await api.db.query(`update private.checkout_expiry_checks set next_check_at = now() - interval '1 second' where order_id = $1`, [orderId]);
+    expect(await runCheckoutExpiry(api.deps)).toMatchObject({ claimed: 1, released: 1 });
+    expect(intent.status).toBe("canceled");
+    expect((await orderRow(orderId)).status).toBe("failed");
+    expect((await seatStates(api, seated.eventId)).A1).toBe("free");
+  });
+
+  it("a payment intent processing at the sweep that then succeeds is left to the webhook (complete, never released)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const orderId = await appOrder();
+    await age(orderId, CHECKOUT_PAY_MINUTES + 1);
+    const intent = await intentOf(orderId);
+    intent.status = "processing";
+    expect(await runCheckoutExpiry(api.deps)).toMatchObject({ claimed: 1, failed: 1 });
+    intent.status = "succeeded";
+    await api.db.query(`update private.checkout_expiry_checks set next_check_at = now() - interval '1 second' where order_id = $1`, [orderId]);
+    expect(await runCheckoutExpiry(api.deps)).toMatchObject({ claimed: 1, complete: 1, released: 0 });
+    expect((await webhook(intentEvent("payment_intent.succeeded", orderId))).status).toBe(200);
+    expect(await orderRow(orderId)).toMatchObject({ status: "paid", tickets: 2 });
   });
 });
 
@@ -701,6 +805,7 @@ describe("payment_intent.succeeded / payment_intent.canceled", () => {
   });
 
   it("ignored unless it's the payment intent recorded on the order its metadata names (a web checkout's, an unknown order, none)", async () => {
+    // (A payment intent naming an app order that records another one, or none: its own test below.)
     // A web transfer order's payment intent carries the same metadata as an app one.
     api.delayedPayouts = true;
     const web = WEB_BASKET;
@@ -712,7 +817,6 @@ describe("payment_intent.succeeded / payment_intent.canceled", () => {
     const paid = { object: "payment_intent", status: "succeeded", amount: BASKET_TOTAL, amount_received: BASKET_TOTAL, currency: "aud" };
     for (const object of [
       { ...paid, id: "pi_web_1", metadata: { orderId: webOrder, eventId: event.eventId } },
-      { ...paid, id: "pi_other", metadata: { orderId: appOrderId } },
       { ...paid, id: intent.id, metadata: { orderId: `ord_${"0".repeat(32)}` } },
       { ...paid, id: intent.id, metadata: { orderId: "not-an-order" } },
       { ...paid, id: intent.id, metadata: {} },
@@ -723,6 +827,105 @@ describe("payment_intent.succeeded / payment_intent.canceled", () => {
     }
     expect((await orderRow(webOrder)).status).toBe("pending");
     expect((await orderRow(appOrderId)).status).toBe("pending");
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+  });
+
+  it("naming our order but not the payment intent recorded on it (another one, or none): logged by reference, manual_refund_required when it succeeded", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const other = await appOrder();
+    // A kept order whose payment intent Stripe made but whose answer was lost: none recorded.
+    const made = api.stripe.paymentIntents.create.getMockImplementation()!;
+    api.stripe.paymentIntents.create.mockImplementationOnce(async (params, options) => {
+      await made(params, options);
+      throw stripeDown();
+    });
+    expect((await checkout(BASKET, { key: OTHER_KEY })).status).toBe(503);
+    const unrecorded = (await allOrders()).find((o) => o.id !== other)!.id;
+    expect((await orderRow(unrecorded)).stripe_checkout_session_id).toBeNull();
+    const send = (object: Record<string, unknown>, type: string, id: string) =>
+      webhook(stripeWebhookRequest({ type, id, data: { object } }));
+    const paid = { object: "payment_intent", status: "succeeded", amount: BASKET_TOTAL, amount_received: BASKET_TOTAL, currency: "aud" };
+
+    // Cancelled: logged and ignored.
+    expect((await send({ ...paid, status: "canceled", id: "pi_other", metadata: { orderId: other } }, "payment_intent.canceled", "evt_c1")).status).toBe(200);
+    expect(await exceptions()).toEqual([]);
+    // Succeeded: nothing issued or refunded, one manual_refund_required exception per order (a redelivery adds none).
+    for (const eventId of ["evt_s1", "evt_s1_again"]) {
+      expect((await send({ ...paid, id: "pi_other", metadata: { orderId: other } }, "payment_intent.succeeded", eventId)).status).toBe(200);
+    }
+    expect((await send({ ...paid, id: "pi_test_app_2", metadata: { orderId: unrecorded } }, "payment_intent.succeeded", "evt_s2")).status).toBe(200);
+
+    expect(await orderRow(other)).toMatchObject({ status: "pending", tickets: 0, stripe_checkout_session_id: "pi_test_app_1" });
+    expect(await orderRow(unrecorded)).toMatchObject({ status: "pending", tickets: 0, stripe_checkout_session_id: null });
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+    const raised = await api.db.query<{ kind: string; order_id: string; payment_intent_id: string; details: Record<string, unknown> }>(
+      `select kind, order_id, payment_intent_id, details from private.payment_exceptions order by payment_intent_id`,
+    );
+    expect(raised).toEqual([
+      { kind: "manual_refund_required", order_id: other, payment_intent_id: "pi_other", details: expect.objectContaining({ reason: "unrecorded_payment_intent", totalCents: BASKET_TOTAL }) },
+      { kind: "manual_refund_required", order_id: unrecorded, payment_intent_id: "pi_test_app_2", details: expect.objectContaining({ reason: "unrecorded_payment_intent" }) },
+    ]);
+    const [{ alerts }] = await api.db.query<{ alerts: number }>(`select count(*)::int as alerts from private.email_outbox where kind = 'ops_alert'`);
+    expect(alerts).toBe(2);
+
+    const logged = [...error.mock.calls, ...warn.mock.calls].flat().map(String).join("\n");
+    expect(logged).toContain("but another payment intent is recorded on it");
+    expect(logged).toContain("but none is recorded on it");
+    expect(logged).toContain("was cancelled, but another payment intent is recorded on it: ignored");
+    expect(logged).not.toMatch(/ord_[0-9a-f]{32}/);
+    expect(logged).not.toContain("pi_other");
+    expect(logged).not.toContain("_secret_");
+  });
+
+  it("paid after its outer bound (later than a web session could have been): failed and refunded in full, never fulfilled", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(APP_PAYMENT_LATEST_MINUTES).toEqual({ generalAdmission: 33, seated: 31 });
+    const orderId = await appOrder();
+    // Nobody closed it (Stripe unreachable at the deadline, no sweeper): still pending, its payment intent payable.
+    await age(orderId, APP_PAYMENT_LATEST_MINUTES.generalAdmission + 1);
+    expect((await webhook(intentEvent("payment_intent.succeeded", orderId))).status).toBe(200);
+    expect(await orderRow(orderId)).toMatchObject({ status: "failed", tickets: 0, stripe_payment_intent_id: "pi_test_app_1", stripe_refund_id: "re_test_1" });
+    expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
+    expect(api.stripe.refunds.create).toHaveBeenCalledWith(
+      { payment_intent: "pi_test_app_1", reverse_transfer: true, refund_application_fee: true, metadata: { orderId, reason: "paid_after_order_failed" } },
+      { idempotencyKey: `failed-order-refund-${orderId}` },
+    );
+    const [{ sold }] = await api.db.query<{ sold: number }>(`select quantity_sold as sold from public.ticket_types where event_id = $1 and id = 'ga'`, [event.eventId]);
+    expect(sold).toBe(0);
+    // A redelivery takes the failed-order path, which sees the refund on record.
+    await webhook(intentEvent("payment_intent.succeeded", orderId, {}, "evt_pi_again"));
+    expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
+    const logged = warn.mock.calls.flat().map(String).join("\n");
+    expect(logged).toContain("was paid in the app after its checkout closed");
+    expect(logged).not.toContain(orderId);
+  });
+
+  it("seated, paid after its outer bound: the seats are released and the payment refunded", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
+    const orderId = await appOrder({ seats: { mapVersion: seated.seating!.version, seatIds: ["A1"] }, ...APP }, seated);
+    await age(orderId, APP_PAYMENT_LATEST_MINUTES.seated + 1);
+    await webhook(intentEvent("payment_intent.succeeded", orderId));
+    expect(await orderRow(orderId)).toMatchObject({ status: "failed", tickets: 0, stripe_refund_id: "re_test_1" });
+    expect((await seatStates(api, seated.eventId)).A1).toBe("free");
+  });
+
+  it("paid past the pay deadline but within the outer bound, or in time and delivered late: fulfilled, as a session's would be", async () => {
+    const withinGrace = await appOrder();
+    await age(withinGrace, CHECKOUT_PAY_MINUTES + 5);
+    await webhook(intentEvent("payment_intent.succeeded", withinGrace));
+    expect(await orderRow(withinGrace)).toMatchObject({ status: "paid", tickets: 2 });
+
+    // Judged by the event's own time (when Stripe took the payment), not by when the webhook arrives.
+    const late = await appOrder({ ...BASKET, lineItems: [{ ticketTypeId: "vip", quantity: 1 }] });
+    await age(late, 120);
+    const [{ created }] = await api.db.query<{ created: number }>(
+      `select extract(epoch from created_at)::bigint::int as created from public.orders where id = $1`,
+      [late],
+    );
+    await webhook(intentEvent("payment_intent.succeeded", late, {}, "evt_pi_late", created + 10 * 60));
+    expect(await orderRow(late)).toMatchObject({ status: "paid", tickets: 1 });
     expect(api.stripe.refunds.create).not.toHaveBeenCalled();
   });
 

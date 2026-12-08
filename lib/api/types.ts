@@ -1885,7 +1885,10 @@ export interface EmailOutboxHealth {
  *   dashboard.
  * - `partial_refund`: a paid order was partly refunded; its tickets stand.
  * - `manual_refund_required`: an automatic refund couldn't be requested (no
- *   payment on record): refund it in the Stripe dashboard.
+ *   payment on record, `details.reason` `no_payment_intent`), or the app's
+ *   payment intent succeeded for one of our orders without being the one
+ *   recorded on it (`unrecorded_payment_intent`, its id on the exception):
+ *   refund it in the Stripe dashboard.
  * - `amount_mismatch`: Stripe reported a paid Checkout Session whose amount
  *   or currency isn't the order's stored total in AUD. No tickets were
  *   issued, the order was marked `failed` and the payment refunded in full
