@@ -4,6 +4,7 @@ import appConfig, {
   assertReleaseEnv,
   CAMERA_PERMISSION,
   DEV_APP_ID,
+  INTENT_FILTERS,
   PRIVACY_MANIFEST,
   PRODUCTION_API_ORIGIN,
   SECRET_PATTERNS,
@@ -112,6 +113,85 @@ describe("app.config.ts", () => {
       });
     },
   );
+
+  describe("app links (docs/architecture.md, \"App links\")", () => {
+    const EVENTS = { scheme: "https", host: "sheltuh.com.au", pathPrefix: "/events/" };
+    const ORGANISERS = { scheme: "https", host: "sheltuh.com.au", pathPattern: "/organisers/........-....-....-....-............" };
+
+    /** Android's matching of one data entry against a path (pathPattern: `.` is any character, the whole path). */
+    function matches(entry: { pathPrefix?: string; pathPattern?: string }, path: string): boolean {
+      if (entry.pathPrefix !== undefined) return path.startsWith(entry.pathPrefix);
+      if (entry.pathPattern !== undefined) return new RegExp(`^${entry.pathPattern}$`).test(path);
+      return true;
+    }
+    const opensApp = (path: string) => INTENT_FILTERS.some((filter) => filter.data.some((entry) => matches(entry, path)));
+
+    it.each([[{}], [{ APP_PROFILE: "preview" }], [{ EAS_BUILD_PROFILE: "preview" }], [{ APP_PROFILE: "production" }], [{ EAS_BUILD_PROFILE: "production" }]])(
+      "a store or preview build claims sheltuh.com.au's event and organiser links, exactly (%j)",
+      (profile) => {
+        const config = configFor(profile);
+        expect(config.ios?.associatedDomains).toEqual(["applinks:sheltuh.com.au"]);
+        expect(config.android?.intentFilters).toEqual([
+          { action: "VIEW", autoVerify: true, data: [EVENTS, ORGANISERS], category: ["BROWSABLE", "DEFAULT"] },
+        ]);
+      },
+    );
+
+    it.each([[{ APP_PROFILE: "development" }], [{ EAS_BUILD_PROFILE: "development" }]])("a development build claims no links (%j)", (profile) => {
+      const config = configFor(profile);
+      expect(config.ios?.associatedDomains).toBeUndefined();
+      expect(config.android?.intentFilters).toBeUndefined();
+      expect(config.ios).not.toHaveProperty("associatedDomains");
+      expect(config.android).not.toHaveProperty("intentFilters");
+    });
+
+    it("never takes every /organisers/ path, only a UUID-shaped one, and only https on sheltuh.com.au", () => {
+      const data = INTENT_FILTERS.flatMap((filter) => filter.data);
+      for (const entry of data) {
+        expect(entry).toMatchObject({ scheme: "https", host: "sheltuh.com.au" });
+        if ("pathPrefix" in entry) expect(entry.pathPrefix).not.toMatch(/^\/organisers/);
+      }
+      expect(INTENT_FILTERS.every((filter) => filter.autoVerify === true)).toBe(true);
+      expect(ORGANISERS.pathPattern.slice("/organisers/".length).split("-").map((part) => part.length)).toEqual([8, 4, 4, 4, 12]);
+    });
+
+    it.each([
+      "/events/rooftop-jazz",
+      "/events/rooftop-jazz/seats",
+      "/events/rooftop-jazz/calendar.ics",
+      "/organisers/0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b",
+    ])("opens the app for %s (the native intent decides what it shows)", (path) => {
+      expect(opensApp(path)).toBe(true);
+    });
+
+    it.each([
+      "/",
+      "/auth/callback",
+      "/checkout/pay",
+      "/checkout/success",
+      "/tickets/accept",
+      "/invite",
+      "/organisers",
+      "/organisers/join",
+      "/organisers/apply",
+      "/organisers/submit",
+      "/organisers/0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b/events",
+      "/waitlist/abc",
+      "/following/unsubscribe",
+      "/holder-messages/stop",
+      "/account",
+      "/admin",
+      "/dashboard",
+      "/door",
+      "/door/0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b",
+      "/sign-in",
+      "/reset-password",
+      "/api/events",
+      "/events",
+    ])("leaves %s on the web", (path) => {
+      expect(opensApp(path)).toBe(false);
+    });
+  });
 
   it("refuses a build that's both production and development", () => {
     expect(() => assertReleaseEnv({ ...PUBLIC, EAS_BUILD_PROFILE: "development", APP_PROFILE: "production" })).toThrow(/disagree/);
