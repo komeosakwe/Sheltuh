@@ -6658,6 +6658,10 @@ What that means:
   `outputFileTracingIncludes`, previews `scripts/preview-story-cards.ts`;
   tests `tests/story-card.test.ts`, `tests/server/story-card-render.test.ts`,
   `tests/server/story-card.test.ts`.
+- App links ("App links"): handlers `lib/server/handlers/app-links.ts`
+  (`appleAppSiteAssociationRoute`, `assetLinksRoute`), routes
+  `app/.well-known/apple-app-site-association/route.ts` and
+  `app/.well-known/assetlinks.json/route.ts`; tests `tests/app-links.test.ts`.
 
 ## Event clips
 
@@ -7683,6 +7687,43 @@ lock-out warning: `supabase-setup.md`, "Human check on email sign-in".
   never self-hosted or proxied (Cloudflare requires the live URL), and it
   loads only on the guarded forms (and on `/verify` only after "Resend
   code"), never site-wide.
+
+## App links
+
+The store app (`mobile/`, bundle id and package `au.com.sheltuh.app`) opens
+sheltuh.com.au event and organiser links itself, through two files the web
+serves (`lib/server/handlers/app-links.ts`; owner setup
+`docs/DEPLOYMENT.md`, Vercel step 1):
+
+- `GET /.well-known/apple-app-site-association` (iOS universal links; no
+  extension, `application/json`, no redirect, as Apple's CDN requires) lists
+  `{APPLE_TEAM_ID}.au.com.sheltuh.app` with these components, in order
+  (first match wins): `/events/*/*` excluded, so an event's subpaths
+  (`calendar.ics`, `seats`, `story-card`) stay on the web; `/events/*`;
+  `/organisers/` followed by a UUID-shaped id only, so `/organisers/apply`,
+  `/join` and `/submit` stay on the web. No `webcredentials` yet.
+- `GET /.well-known/assetlinks.json` (Android App Links) lists the package
+  `au.com.sheltuh.app` with every valid fingerprint in
+  `ANDROID_APP_CERT_SHA256` (comma-separated, each 32 hex pairs joined by
+  colons, served upper case without duplicates: the EAS upload key and Play
+  App Signing's). Android can't exclude subpaths, so there an event's
+  subpath opens the app too, which is to show the event page instead (the
+  app's own link handling, B1.4's app half).
+
+Only the store id, never the development build's (`…app.dev`). No database
+and no caller: the same file for everyone, in demo and live mode, as the
+bare GET export (like `eventCalendarRoute`). **Off by configuration**: until
+its variable is set and valid each answers 404 `private, no-store`, so no CDN
+(Apple's included) keeps a half-configured answer; then a 200 with `public,
+max-age=3600`. A malformed `APPLE_TEAM_ID`, or a fingerprint entry in any
+other shape (left out; with none left, the 404), is logged once per
+instance by the variable's name, never a value. Neither value is a secret,
+but both are server-only (never `NEXT_PUBLIC_`). Next's trailing-slash
+handling leaves `.well-known/` alone, and `proxy.ts` matches neither path.
+The paths are fixed in code: adding app paths later needs a web deploy and
+an app update (Apple's CDN refreshes the file when the app is installed or
+updated). Tests: `tests/app-links.test.ts`; `tests/server/private-gets.test.ts`
+lists both as public.
 
 ## Wallet passes
 
