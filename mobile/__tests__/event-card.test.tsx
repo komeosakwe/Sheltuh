@@ -97,7 +97,11 @@ describe("the app computes no price itself", () => {
   // Prices come only from the web's shared lib/pricing and lib/fees: no fee rate or flat fee in the app's own code.
   it("has no booking-fee figure or fee maths in src/fan", () => {
     const dir = path.resolve(__dirname, "../src/fan");
-    for (const name of readdirSync(dir)) {
+    // Every file, in its folders too (src/fan/member/).
+    const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const name = path.relative(dir, path.join(file.parentPath, file.name));
       const source = readFileSync(path.join(dir, name), "utf8");
       expect({ name, fee: /0\.06|\b50\b.*cents|calculate(BookingFee|OrderSummary)|BOOKING_FEE/.test(source) }).toEqual({ name, fee: false });
     }

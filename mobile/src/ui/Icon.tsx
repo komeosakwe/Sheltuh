@@ -17,7 +17,10 @@ export type IconName =
   | "directions"
   | "external"
   | "check"
-  | "alert";
+  | "alert"
+  | "bookmark"
+  | "bookmarkFilled"
+  | "plus";
 
 /** Each icon's drawing on the 24-unit grid (a 20-unit live area, 2 in from each edge). */
 function drawing(name: IconName, color: string, os: string) {
@@ -100,6 +103,13 @@ function drawing(name: IconName, color: string, os: string) {
           <Circle cx={12} cy={17} r={1} fill={color} />
         </>
       );
+    case "bookmark":
+      return <Path d="M6 3h12v18l-6-4.5L6 21z" {...line} />;
+    case "bookmarkFilled":
+      // The same outline, filled: saved.
+      return <Path d="M6 3h12v18l-6-4.5L6 21z" {...line} fill={color} />;
+    case "plus":
+      return <Path d="M12 4v16M4 12h16" {...line} />;
   }
 }
 

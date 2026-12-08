@@ -4,12 +4,21 @@ import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 
-/** A row that goes somewhere (Me's): a title, an optional line under it, and a chevron. */
-export function MenuRow({ title, detail, onPress, last = false }: { title: string; detail?: string; onPress: () => void; last?: boolean }) {
+interface Props {
+  title: string;
+  detail?: string;
+  onPress: () => void;
+  last?: boolean;
+  /** "link" goes somewhere (a chevron); "button" acts here (Sign out), with no chevron. */
+  role?: "link" | "button";
+}
+
+/** A row of Me's: a title, an optional line under it, and a chevron when it goes somewhere. */
+export function MenuRow({ title, detail, onPress, last = false, role = "link" }: Props) {
   const palette = usePalette();
   return (
     <Pressable
-      accessibilityRole="link"
+      accessibilityRole={role}
       accessibilityLabel={detail ? `${title}, ${detail}` : title}
       onPress={onPress}
       style={({ pressed }) => [
@@ -26,7 +35,7 @@ export function MenuRow({ title, detail, onPress, last = false }: { title: strin
           </AppText>
         ) : null}
       </View>
-      <Icon name="chevronRight" color={palette.muted} />
+      {role === "link" ? <Icon name="chevronRight" color={palette.muted} /> : null}
     </Pressable>
   );
 }

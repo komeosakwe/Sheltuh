@@ -64,6 +64,15 @@ export type SessionCheck = "signed-in" | "signed-out" | "offline";
 export interface AuthContextValue {
   state: AuthState;
   signIn(email: string, password: string): Promise<void>;
+  /**
+   * Makes an account, as the web's sign-up does (Supabase's signUp): Supabase emails a code that confirms the address
+   * (confirmSignUp). It signs in only once confirmed (unless the project doesn't ask for confirmation).
+   */
+  signUp(email: string, password: string): Promise<void>;
+  /** Confirms a new account's email with the emailed code, which also signs it in (the web's /verify). */
+  confirmSignUp(email: string, code: string): Promise<void>;
+  /** Emails a new confirmation code (the web's "Resend code"). */
+  resendSignUpCode(email: string): Promise<void>;
   /** Emails a reset code (no link: the code is typed into the app, as on the web). */
   requestPasswordReset(email: string): Promise<void>;
   /**
@@ -277,6 +286,37 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     [inTurn, requireClient],
   );
 
+  // A sign-up, and the code that confirms it, can sign in: in turn, as a sign-in is.
+  const signUp = useCallback(
+    (email: string, password: string) =>
+      inTurn(async () => {
+        generation.current += 1;
+        const { error } = await requireClient().auth.signUp({ email, password });
+        throwIfError(error);
+      }),
+    [inTurn, requireClient],
+  );
+
+  const confirmSignUp = useCallback(
+    (email: string, code: string) =>
+      inTurn(async () => {
+        generation.current += 1;
+        const auth = requireClient().auth;
+        const { error } = await auth.verifyOtp({ email, token: code.trim(), type: "signup" });
+        throwIfError(error);
+        if (AppState.currentState === "active") void auth.startAutoRefresh();
+      }),
+    [inTurn, requireClient],
+  );
+
+  const resendSignUpCode = useCallback(
+    async (email: string) => {
+      const { error } = await requireClient().auth.resend({ type: "signup", email });
+      throwIfError(error);
+    },
+    [requireClient],
+  );
+
   const requestPasswordReset = useCallback(
     async (email: string) => {
       const { error } = await requireClient().auth.resetPasswordForEmail(email);
@@ -436,6 +476,9 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     () => ({
       state,
       signIn,
+      signUp,
+      confirmSignUp,
+      resendSignUpCode,
       requestPasswordReset,
       confirmPasswordReset,
       endPasswordReset,
@@ -444,7 +487,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       retrySession,
       getAccessToken,
     }),
-    [state, signIn, requestPasswordReset, confirmPasswordReset, endPasswordReset, signOut, recheckSession, retrySession, getAccessToken],
+    [state, signIn, signUp, confirmSignUp, resendSignUpCode, requestPasswordReset, confirmPasswordReset, endPasswordReset, signOut, recheckSession, retrySession, getAccessToken],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -1,4 +1,4 @@
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import { act, fireEvent, renderRouter, screen } from "expo-router/testing-library";
 import type { ApiClient } from "~/api/client";
 import type { AuthState } from "~/auth/AuthProvider";
@@ -9,6 +9,10 @@ import * as TabsLayout from "~/app/(fan)/(tabs)/_layout";
 import * as Scene from "~/app/(fan)/(tabs)/index";
 import * as Me from "~/app/(fan)/(tabs)/me";
 import * as Search from "~/app/(fan)/(tabs)/search";
+import * as FanResetPassword from "~/app/(fan)/account/reset-password";
+import * as FanSignIn from "~/app/(fan)/account/sign-in";
+import * as FanSignUp from "~/app/(fan)/account/sign-up";
+import * as FanVerifyEmail from "~/app/(fan)/account/verify-email";
 import * as EventPage from "~/app/(fan)/events/[slug]";
 import * as HostPage from "~/app/(fan)/organisers/[organiserId]";
 import * as HostLayout from "~/app/(host)/_layout";
@@ -42,6 +46,8 @@ jest.mock("~/auth/AuthProvider", () => {
       () =>
         fakeAuth(state, {
           signIn: async () => setState({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false }),
+          // A confirmed sign-up code signs the new account in.
+          confirmSignUp: async () => setState({ status: "signed-in", userId: "new", email: "new@example.com", isAdmin: false }),
         }),
       [state],
     );
@@ -65,6 +71,10 @@ const APP = {
   "(fan)/(tabs)/me": Me,
   "(fan)/events/[slug]": EventPage,
   "(fan)/organisers/[organiserId]": HostPage,
+  "(fan)/account/sign-in": FanSignIn,
+  "(fan)/account/sign-up": FanSignUp,
+  "(fan)/account/verify-email": FanVerifyEmail,
+  "(fan)/account/reset-password": FanResetPassword,
   "(host)/_layout": HostLayout,
   "(host)/sign-in": SignIn,
   "(host)/reset-password": ResetPassword,
@@ -79,6 +89,8 @@ function api() {
     if (path === "/events/slug/event-1") return publicEvent(1, { title: "Here & Now" });
     if (path.endsWith("/going")) return { count: 0, closed: false, countHidden: true };
     if (path.endsWith("/view")) return undefined;
+    if (path === "/favourites/ids") return { eventIds: [] };
+    if (path === "/me/following/ids") return { organiserIds: [] };
     if (path === `/organisers/${HOST_ID}/profile`) {
       return { organiserId: HOST_ID, displayName: "Here & Now Collective", description: "", categories: [], socialLinks: {}, memberSince: "2026-03", upcomingEvents: [publicEvent(1, { title: "Here & Now" })], recentEvents: [] };
     }
@@ -227,5 +239,87 @@ describe("the app's routes", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
     expect(app.getPathname()).toBe("/");
+  });
+
+  describe("the fan's own sign-in (account/)", () => {
+    async function signIn() {
+      await fireEvent.changeText(await screen.findByLabelText("Email"), "fan@example.com");
+      await fireEvent.changeText(screen.getByLabelText("Password"), "Correct-horse-1");
+      await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    }
+
+    it("goes back to the event the fan came from after signing in, with no account screen left behind", async () => {
+      const app = await openApp({ status: "signed-out" });
+      await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
+      expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+      // As the Save or Follow prompt's Sign in does.
+      await act(async () => router.push("/account/sign-in"));
+      expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/account/sign-in");
+      await signIn();
+      expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/events/event-1");
+      await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+      expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/");
+    });
+
+    it("from Me: signs in and lands back on Me (never the door), showing the account", async () => {
+      const app = await openApp({ status: "signed-out" });
+      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Sign in, Save events and follow hosts" }));
+      expect(app.getPathname()).toBe("/account/sign-in");
+      await signIn();
+      expect(await screen.findByText("door@example.com")).toBeTruthy();
+      expect(app.getPathname()).toBe("/me");
+    });
+
+    it("creates an account in the app: sign-up, the emailed code, then back to where the fan was", async () => {
+      const app = await openApp({ status: "signed-out" });
+      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Sign in, Save events and follow hosts" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "New to Sheltüh? Create an account" }));
+      expect(await screen.findByRole("header", { name: "Create an account" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/account/sign-up");
+      await fireEvent.changeText(screen.getByLabelText("Email"), "new@example.com");
+      await fireEvent.changeText(screen.getByLabelText("Password"), "Correct-horse-1");
+      await fireEvent.press(screen.getByRole("button", { name: "Create account" }));
+      expect(await screen.findByRole("header", { name: "Confirm your email" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/account/verify-email");
+      // The address came along.
+      expect(screen.getByDisplayValue("new@example.com")).toBeTruthy();
+      await fireEvent.changeText(screen.getByLabelText("Code"), "123456");
+      await fireEvent.press(screen.getByRole("button", { name: "Confirm email" }));
+      expect(await screen.findByText("new@example.com")).toBeTruthy();
+      expect(app.getPathname()).toBe("/me");
+    });
+
+    it("resets a password back to the fan sign-in, with its notice, then signs in back to Me", async () => {
+      const app = await openApp({ status: "signed-out" });
+      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Sign in, Save events and follow hosts" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Forgot password?" }));
+      expect(await screen.findByRole("header", { name: "Reset your password" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/account/reset-password");
+      await fireEvent.changeText(screen.getByLabelText("Email"), "fan@example.com");
+      await fireEvent.press(screen.getByRole("button", { name: "Send reset code" }));
+      await fireEvent.changeText(await screen.findByLabelText("Reset code"), "123456");
+      await fireEvent.changeText(screen.getByLabelText(/^New password/), "Correct-horse-2");
+      await fireEvent.press(screen.getByRole("button", { name: "Reset password" }));
+      expect(await screen.findByText("Your password has been changed. Sign in with your new password.")).toBeTruthy();
+      expect(app.getPathname()).toBe("/account/sign-in");
+      await signIn();
+      expect(await screen.findByText("door@example.com")).toBeTruthy();
+      expect(app.getPathname()).toBe("/me");
+    });
+
+    it("leaves the fan sign-in at once when already signed in; /sign-in is still the door's", async () => {
+      const app = await openApp(SIGNED_IN, "/account/sign-in");
+      expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/");
+      await act(async () => router.push("/sign-in"));
+      expect(await screen.findByRole("header", { name: "Door check-in" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/door");
+    });
   });
 });

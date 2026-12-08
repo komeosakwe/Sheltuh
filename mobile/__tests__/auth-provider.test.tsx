@@ -59,6 +59,9 @@ function fakeBackend() {
       return { error: null };
     }),
     resetPasswordForEmail: jest.fn(ok),
+    // With email confirmation on, as the project has it: no session until the code is confirmed.
+    signUp: jest.fn(ok),
+    resend: jest.fn(ok),
     verifyOtp: jest.fn(async (): Promise<Result> => {
       stored.set(SESSION_KEY, "the reset code's session");
       emit("SIGNED_IN", session());
@@ -303,6 +306,42 @@ describe("AuthProvider", () => {
       // The next sign-in is a clean start.
       await act(() => auth.signIn("door@example.com", "Secret123"));
       expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+  });
+
+  describe("sign-up", () => {
+    it("makes the account without signing in, then the emailed code confirms it and signs it in", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signUp("fan@example.com", "Correct-horse-1"));
+      expect(fake.auth.signUp).toHaveBeenCalledWith({ email: "fan@example.com", password: "Correct-horse-1" });
+      expect(screen.getByText("signed-out")).toBeTruthy();
+
+      await act(() => auth.confirmSignUp("fan@example.com", " 123456 "));
+      expect(fake.auth.verifyOtp).toHaveBeenCalledWith({ email: "fan@example.com", token: "123456", type: "signup" });
+      expect(await screen.findByText("in:organiser")).toBeTruthy();
+    });
+
+    it("sends a new sign-up code", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.resendSignUpCode("fan@example.com"));
+      expect(fake.auth.resend).toHaveBeenCalledWith({ type: "signup", email: "fan@example.com" });
+    });
+
+    it("passes Supabase's refusals on, signed out still", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      const exists = new AuthApiError("User already registered", 422, "user_already_exists");
+      fake.auth.signUp.mockImplementationOnce(async () => ({ data: {}, error: exists }));
+      await expect(inAct(() => auth.signUp("fan@example.com", "Correct-horse-1"))).rejects.toBe(exists);
+      const expired = new AuthApiError("Token has expired or is invalid", 403, "otp_expired");
+      fake.auth.verifyOtp.mockImplementationOnce(async () => ({ data: {}, error: expired }));
+      await expect(inAct(() => auth.confirmSignUp("fan@example.com", "000000"))).rejects.toBe(expired);
+      const rate = new AuthApiError("Email rate limit exceeded", 429, "over_email_send_rate_limit");
+      fake.auth.resend.mockImplementationOnce(async () => ({ data: {}, error: rate }));
+      await expect(inAct(() => auth.resendSignUpCode("fan@example.com"))).rejects.toBe(rate);
+      expect(screen.getByText("signed-out")).toBeTruthy();
     });
   });
 

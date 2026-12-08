@@ -3,8 +3,8 @@ import { parseTrackingRef } from "~/shared";
 
 /**
  * Every link that opens the app goes through here (src/app/+native-intent.tsx): an allowlist, so only an event page
- * or an organiser's page is ever reached from outside, never the door, sign-in or anything else (docs/architecture.md,
- * "App links"). Pure, no React, and it never throws.
+ * or an organiser's page is ever reached from outside, never the door, sign-in, the fan's account/ screens or anything
+ * else (docs/architecture.md, "App links"). Pure, no React, and it never throws.
  *
  * Accepted sources: `https://sheltuh.com.au` exactly (no port, user, other host or case), the app's own scheme (the
  * store's or the development build's, app.config.ts APP_ID and DEV_APP_ID), and a bare path. Accepted paths:
