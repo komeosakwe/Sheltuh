@@ -466,12 +466,16 @@ describe("avatar menu (from lg)", () => {
     expect(within(panel).queryByRole("button", { name: "Sign out of this device only", hidden: true })).toBeNull();
   });
 
-  it("marks the current page's row with aria-current and the dots on its label", () => {
+  it("marks the current page's row with aria-current and the dots left of its label (umlaut-side), and no other row's", () => {
     pathname = "/saved";
     const panel = requirePanel(renderNav().panel);
     const row = within(panel).getByRole("link", { name: "Saved, 12 saved", hidden: true });
     expect(row).toHaveAttribute("aria-current", "page");
     expect(row.querySelector(".umlaut")).toHaveAttribute("data-current", "");
+    // Left of the word, the label indented past them (Latte, Dec 2026), as the phone drawer's places: never over it.
+    expect(row.querySelector(".umlaut")).toHaveClass("umlaut-side", "pl-10");
+    expect(row.querySelector(".umlaut")).toHaveTextContent(/^Saved$/);
+    expect(panel.querySelectorAll(".umlaut")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Account" })).toHaveAttribute("data-current", "");
   });
 

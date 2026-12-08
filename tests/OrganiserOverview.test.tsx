@@ -254,37 +254,16 @@ describe("Overview — the drawn page, from the API's numbers", () => {
     expect(document.querySelector("[data-drafts-bar]")).toBeNull();
   });
 
-  it("Performance: new followers as a count only (no names or See all), and each live event's sales with ↑/↓ on the week before", async () => {
+  it("no Performance column (Latte's FINAL frame 807:11407): the page is one column, with nothing past the drafts bar", async () => {
     getOrganiserOverview.mockResolvedValue(overview());
     renderOverview();
-    const panel = await screen.findByRole("region", { name: "Performance" });
-    // A line, not a heading.
-    expect(within(panel).getByText("New followers (21)").tagName).toBe("P");
-    expect(within(panel).queryByRole("heading", { name: /New followers/ })).toBeNull();
-    expect(within(panel).queryByText("See all")).toBeNull();
-    expect(within(panel).queryByText(/Mia T\./)).toBeNull();
-    const cards = within(panel).getAllByRole("listitem");
-    expect(cards.map((card) => within(card).getByRole("heading", { level: 4 }).textContent)).toEqual(["Here & Now", "Open Studio", "Zine Fair"]);
-    // Each title goes to its event.
-    expect(within(cards[0]).getByRole("link", { name: "Here & Now" })).toHaveAttribute("href", "/dashboard/evt-here");
-
-    const [here, open, zine] = cards;
-    expect(here).toHaveTextContent("A$2,230");
-    expect(here).toHaveTextContent("86 / 120 sold");
-    const up = here.querySelector("[data-status-pill]");
-    expect(up).toHaveAttribute("data-tag", "pop-up");
-    expect(up).toHaveTextContent("↑ 15%Up 15% on the week before");
-    expect(within(here).getByText("↑ 15%")).toHaveAttribute("aria-hidden", "true");
-
-    expect(open).toHaveTextContent("A$0 · free");
-    const down = open.querySelector("[data-status-pill]");
-    expect(down).toHaveAttribute("data-tag", "theatre");
-    expect(down).toHaveTextContent("↓ 10%Down 10% on the week before");
-
-    // Nothing sold the week before: no percentage means anything, so no pill.
-    expect(zine).toHaveTextContent("A$3,080");
-    expect(zine).toHaveTextContent("140 / 140 sold");
-    expect(zine.querySelector("[data-status-pill]")).toBeNull();
+    await loaded();
+    expect(screen.queryByRole("region", { name: "Performance" })).toBeNull();
+    expect(screen.queryByText("Performance")).toBeNull();
+    expect(screen.queryByText(/New followers \(/)).toBeNull();
+    expect(document.querySelector("[data-performance]")).toBeNull();
+    const page = document.querySelector("[data-overview]");
+    expect(page?.lastElementChild).toHaveAttribute("data-drafts-bar");
   });
 
   it("a card's \"—\" (nothing taken yet) is read as words", async () => {
@@ -298,15 +277,15 @@ describe("Overview — the drawn page, from the API's numbers", () => {
   });
 
   it("money keeps its cents when there are some", async () => {
-    getOrganiserOverview.mockResolvedValue(overview({ performance: [performance({ grossCents: 123_456 })] }));
+    getOrganiserOverview.mockResolvedValue(overview({ upcoming: [summary({ grossCents: 123_456 })] }));
     renderOverview();
-    const panel = await screen.findByRole("region", { name: "Performance" });
-    expect(panel).toHaveTextContent("A$1,234.56");
+    await loaded();
+    expect(document.querySelector("[data-org-event-card]")).toHaveTextContent("86 / 120 sold · A$1,234.56");
   });
 });
 
 describe("Overview — a new organiser, loading and errors (not drawn)", () => {
-  it("nothing yet: zeros, no banner or drafts bar, an Upcoming card to create an event, and what Performance will show", async () => {
+  it("nothing yet: zeros, no banner or drafts bar, and an Upcoming card to create an event", async () => {
     getOrganiserOverview.mockResolvedValue(
       overview({
         thisWeek: { ...overview().thisWeek, ticketsSold: 0, views: 0, newFollowers: 0 },
@@ -323,9 +302,6 @@ describe("Overview — a new organiser, loading and errors (not drawn)", () => {
     expect(document.querySelector("[data-drafts-bar]")).toBeNull();
     expect(screen.getByText("No upcoming events")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
-    const panel = screen.getByRole("region", { name: "Performance" });
-    expect(within(panel).getByText("New followers (0)")).toBeInTheDocument();
-    expect(within(panel).getByText("Your live events show here, with their sales this week.")).toBeInTheDocument();
   });
 
   it("loading: the greeting, then the loader in place of the numbers", () => {
@@ -333,7 +309,7 @@ describe("Overview — a new organiser, loading and errors (not drawn)", () => {
     renderOverview();
     expect(screen.getByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Loading your overview" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Performance" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "This week" })).toBeNull();
   });
 
   it("an error is shown (never swallowed), with Try again, which stays (busy) while it loads, then focus goes to the heading", async () => {
@@ -451,13 +427,14 @@ describe("Overview — anyone who isn't an approved organiser", () => {
 });
 
 describe("Overview — in the frame", () => {
-  it("takes back the frame's padding so Performance reaches the panel's edges, and gives it back to its own column", async () => {
+  it("keeps to the frame's padding: one column the panel's full width, no column of its own beside it", async () => {
     getOrganiserOverview.mockResolvedValue(overview());
     renderOverview(fakeAuthValue(), true);
     await loaded();
     const page = document.querySelector("[data-overview]");
-    expect(page).toHaveClass("-mx-4", "md:-mx-6", "-mb-6", "col-lg:flex-row", "col-lg:-mt-14");
-    expect(screen.getByRole("region", { name: "Performance" })).toHaveClass("bg-hover", "col-lg:w-100");
+    expect(page).toHaveClass("flex", "flex-col", "gap-8");
+    expect(page?.className).not.toMatch(/-mx-|-mb-|-mt-|flex-row/);
+    expect(screen.queryByRole("region", { name: "Performance" })).toBeNull();
   });
 });
 

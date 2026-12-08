@@ -391,10 +391,12 @@ describe("current page in the nav", () => {
     expect(button).not.toContain("translate:");
     expect(button).toContain("border: var(--stroke-control) solid var(--foreground);");
     expect(button).toContain("border-radius: var(--radius-control);");
-    // The header's dots (two 4px squares, 12px across), 8px above the button, inside the 64px row.
-    expect(button).toContain("--umlaut-w: 12px;");
-    expect(button).toContain("--umlaut-h: 4px;");
-    expect(button).toContain("--umlaut-top: -0.5rem;");
+    // The header's dots (two 6px squares, 20px across: Latte's FINAL header 912:58917), 10px above the button's
+    // outer edge (placed from inside the 1.5px stroke), on the avatar's row inside the 64px header.
+    expect(button).toContain("--umlaut-w: 20px;");
+    expect(button).toContain("--umlaut-h: 6px;");
+    expect(button).toContain("--umlaut-top: calc(-0.625rem - var(--stroke-control));");
+    expect(button).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
     expect(button).toContain("--umlaut-line: none;");
     expect(button).toMatch(/&\[aria-current="page"\] \{\s*background: var\(--foreground\);\s*color: var\(--background\);/);
     // Messages (Latte's 1201 frames): outlined, not filled. The nav button's 40px and 16/1.3 Medium label, 24px sides,
@@ -416,7 +418,10 @@ describe("current page in the nav", () => {
     expect(outline).not.toContain("color: var(--background);");
     expect(outline).not.toContain("translate:");
     expect(outline).toMatch(/& > \[data-unread-badge\] \{\s*font-weight: 500;\s*border-radius: var\(--radius-control\);/);
-    expect(outline).toContain("--umlaut-top: -0.5rem;");
+    expect(outline).toContain("--umlaut-w: 20px;");
+    expect(outline).toContain("--umlaut-h: 6px;");
+    expect(outline).toContain("--umlaut-top: calc(-0.625rem - var(--stroke-control));");
+    expect(outline).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
     // The avatar (the 1201 frames): 40px with no padding, fill, initial or caret (round in the markup: rounded-full); its dots two 6px squares,
     // 20px across, 10px above it (the frames' 14px would leave the 64px row).
     const avatar = block("nav-avatar");
@@ -427,13 +432,18 @@ describe("current page in the nav", () => {
     expect(avatar).toContain("--umlaut-w: 20px;");
     expect(avatar).toContain("--umlaut-h: 6px;");
     expect(avatar).toContain("--umlaut-top: -0.625rem;");
-    expect(avatar).toContain("viewBox='0 0 20 6'%3E%3Crect width='6' height='6'/%3E%3Crect x='14' width='6' height='6'/%3E");
-    // The nav items: the same 12×4 dots at the item's top, and no underline (the 1203 frames draw none: the pair's
-    // shape and aria-current carry the state).
+    expect(avatar).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
+    // One pair for the whole header: two 6px squares, 14px apart, 20px across.
+    expect(css).toContain(
+      "--umlaut-mask-nav: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 6'%3E%3Crect width='6' height='6'/%3E%3Crect x='14' width='6' height='6'/%3E%3C/svg%3E\");",
+    );
+    expect(css).not.toContain("viewBox='0 0 12 4'");
+    // The nav items: the same 20×6 dots, 10px above the 40px item (the avatar's row), and no underline (the frames
+    // draw none: the pair's shape and aria-current carry the state).
     const item = block("umlaut-nav");
-    expect(item).toContain("--umlaut-w: 12px;");
-    expect(item).toContain("--umlaut-h: 4px;");
-    expect(item).toContain("--umlaut-top: 0;");
+    expect(item).toContain("--umlaut-w: 20px;");
+    expect(item).toContain("--umlaut-h: 6px;");
+    expect(item).toContain("--umlaut-top: -0.625rem;");
     expect(item).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
     // The header's items, button, Messages and avatar, and the phone drawer's places (umlaut-side, navigation-search.md
     // §5.3), show the dots alone; everywhere else (sub-navs, tabs) the current page is underlined too.

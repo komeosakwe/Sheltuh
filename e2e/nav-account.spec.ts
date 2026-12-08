@@ -229,6 +229,65 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+// Latte (Dec 2026): the current row's dots sit left of its label, not over the middle of the word: the phone
+// drawer's pair (umlaut-side, two round 8px dots 24px across) at the row's 16px padding, centred on the line, with
+// the label 40px in past them. The other rows' labels stay 16px in.
+for (const width of [1024, 1440]) {
+  test.describe(`avatar menu at ${width}px, on My tickets`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test("My tickets is current, its dots left of the word and clear of it", async ({ page }) => {
+      await as(page, "member");
+      await page.goto("/tickets");
+      const avatar = page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Account" });
+      await expect(avatar).toBeVisible({ timeout: 30_000 });
+      await avatar.click();
+      // The avatar menu's own nav (the /tickets page's account sidebar is a nav named Account too).
+      const menu = page.locator("#account-menu").getByRole("navigation", { name: "Account" });
+      const tickets = menu.getByRole("link", { name: "My tickets" });
+      await expect(tickets).toHaveAttribute("aria-current", "page");
+      const geometry = await tickets.evaluate((row) => {
+        const label = row.querySelector<HTMLElement>(".umlaut");
+        if (!label) return null;
+        const before = getComputedStyle(label, "::before");
+        const rowBox = row.getBoundingClientRect();
+        const labelBox = label.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const text = range.getBoundingClientRect();
+        const dotsLeft = labelBox.left + parseFloat(before.left);
+        const dotsTop = labelBox.top + parseFloat(before.top);
+        return {
+          opacity: before.opacity,
+          colour: before.backgroundColor,
+          size: [before.width, before.height],
+          underline: getComputedStyle(label).textDecorationLine,
+          dotsFromRow: Math.round(dotsLeft - rowBox.left),
+          gapToWord: Math.round(text.left - (dotsLeft + parseFloat(before.width))),
+          offMiddle: Math.abs(dotsTop + parseFloat(before.height) / 2 - (text.top + text.height / 2)),
+        };
+      });
+      expect(geometry).not.toBeNull();
+      expect(geometry?.opacity).toBe("1");
+      expect(geometry?.colour).toBe("rgb(255, 72, 0)");
+      expect(geometry?.size).toEqual(["24px", "8px"]);
+      expect(geometry?.underline).toBe("none");
+      expect(geometry?.dotsFromRow).toBe(16);
+      expect(geometry?.gapToWord).toBe(16);
+      expect(geometry?.offMiddle ?? Infinity).toBeLessThanOrEqual(1);
+      // The other rows: no dots, the label 16px in.
+      const profile = menu.getByRole("link", { name: "Profile" });
+      await expect(profile.locator(".umlaut")).toHaveCount(0);
+      const profileLabel = await profile.evaluate((row) => {
+        const range = document.createRange();
+        range.selectNodeContents(row.querySelector("span") ?? row);
+        return Math.round(range.getBoundingClientRect().left - row.getBoundingClientRect().left);
+      });
+      expect(profileLabel).toBe(16);
+    });
+  });
+}
+
 test.describe("avatar menu at 1280px, scrolled", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 

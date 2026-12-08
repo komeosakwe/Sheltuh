@@ -541,6 +541,17 @@ the Navigation board), apart from the differences listed at the end.
 > with none), no initial or caret; its dots two 6px squares 20px across, 10px above it (the frames' 14px is for
 > their 100px header and would leave the 64px row). The same in Light and Dark.
 
+> **Superseded for every header item's dots (Dec 2026, Latte's FINAL header 912:58917):** each "Selected dots" is the
+> same pair, two 6 × 6 squares 14px apart (20px across; `--umlaut-mask-nav`). Discover, Nearby, Community, Sign in and
+> Admin (`umlaut-nav`), For organisers (`nav-button`), Messages (`nav-outline`) and the avatar (`nav-avatar`) all draw
+> it, centred over the item, on one row 2px under the 64px header's top (10px above each 40px item; from inside the
+> buttons' stroke). The places' and Sign in's 12 × 4 pair is gone.
+>
+> **Superseded for the avatar menu's current row (Dec 2026, Latte):** its dots sit left of the label, not over the
+> middle of the word: the drawer places' pair (`umlaut-side`, two round 8px dots 24px across) at the row's 16px
+> padding, centred on the line, the label 40px in past them, no underline (`aria-current` stays). Only the current
+> row has dots; the other rows' labels stay 16px in.
+
 **Phone bar and drawer** (`components/Nav.tsx`, `MenuAccount`):
 
 | Part | As built (= the board) |
