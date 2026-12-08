@@ -5,23 +5,39 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PaletteScope } from "~/theme/palette";
 import { dark, fanLook, light, radius, space, TARGET_MIN, type Palette } from "~/theme/tokens";
 import { AppText } from "./AppText";
+import { Button } from "./Button";
+import { textActionLook } from "./fan-look";
 import { Icon } from "./Icon";
 import { useReducedMotion } from "./useReducedMotion";
 
 /** Behind the sheet: the web dialog's backdrop (black at 80%). */
 const SCRIM = "rgba(0, 0, 0, 0.8)";
 
-/** The sheet's colours: the fan side's dark `card`, or the Figma's white sheet (tokens.ts fanLook.sheet). */
+/** The sheet's colours: the Figma's white sheet, or the fan side's dark `card` (tokens.ts fanLook.sheet). */
 export const sheetPalette = (): Palette => (fanLook.sheet === "light" ? light : dark);
+
+interface SheetAction {
+  label: string;
+  onPress: () => void;
+  accessibilityLabel?: string;
+}
 
 interface Props {
   visible: boolean;
   title: string;
   /** The scrim, Android's back button, VoiceOver's escape and the close button all call it. */
   onClose: () => void;
-  /** A text button at the header's right ("Reset") in place of the close button. */
-  action?: { label: string; onPress: () => void; accessibilityLabel?: string };
-  /** One centred button under the content. */
+  /**
+   * The sheet's secondary action ("Reset", "Clear"). With `primary` and fanLook.sheetFooter `pair`, an outline
+   * button beside it; otherwise a text action at the header's right, in place of the close button.
+   */
+  action?: SheetAction;
+  /**
+   * A filter sheet's main button ("Show events"): beside `action` in an orange pair (fanLook.sheetFooter `pair`),
+   * or one centred button with `action` in the header (`single`). No counts on it: the API gives none.
+   */
+  primary?: SheetAction;
+  /** Anything else under the content, centred (a location sheet's Close). */
   footer?: ReactNode;
   /** The control that opened it: screen-reader focus goes back to it on close. */
   returnFocusTo?: RefObject<HostInstance | null>;
@@ -31,12 +47,15 @@ interface Props {
 /**
  * A bottom sheet (docs/design/app-fan-b1.md §5.7) on RN's Modal, as the door's UndoSheet builds it: a scrim that
  * closes it, a panel anchored to the bottom that scrolls inside at 90% of the screen, modal to screen readers,
- * with focus moved to its title on open and back to the opener on close. No drag gesture, so no grabber (the
- * Figma's light sheet has one: fanLook.sheet).
+ * with focus moved to its title on open and back to the opener on close. The Figma's light sheet has a grabber
+ * (fanLook.sheet); the dark one has none, as there's no drag gesture.
  */
-export function Sheet({ visible, title, onClose, action, footer, returnFocusTo, children }: Props) {
+export function Sheet({ visible, title, onClose, action, primary, footer, returnFocusTo, children }: Props) {
   const reducedMotion = useReducedMotion();
   const palette = sheetPalette();
+  const pair = primary !== undefined && fanLook.sheetFooter === "pair";
+  const headerAction = pair ? undefined : action;
+  const actionLook = textActionLook(palette, palette.card);
   const insets = useSafeAreaInsets();
   const titleRef = useRef<TextInstance>(null);
   const wasVisible = useRef(visible);
@@ -66,6 +85,7 @@ export function Sheet({ visible, title, onClose, action, footer, returnFocusTo, 
         <View style={styles.scrim}>
           <Pressable style={styles.dismiss} accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} />
           <View
+            testID="sheet-panel"
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
             style={[
@@ -73,20 +93,20 @@ export function Sheet({ visible, title, onClose, action, footer, returnFocusTo, 
               { backgroundColor: palette.card, borderColor: palette.surfaceBorder, paddingBottom: insets.bottom + space(2) },
             ]}
           >
-            {fanLook.sheet === "light" ? <View style={[styles.grabber, { backgroundColor: palette.surfaceBorder }]} /> : null}
+            {fanLook.sheet === "light" ? <View testID="sheet-grabber" style={[styles.grabber, { backgroundColor: palette.surfaceBorder }]} /> : null}
             <View style={styles.header}>
               <AppText ref={titleRef} variant="heading" accessibilityRole="header" style={styles.title}>
                 {title}
               </AppText>
-              {action ? (
+              {headerAction ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={action.accessibilityLabel ?? action.label}
-                  onPress={action.onPress}
+                  accessibilityLabel={headerAction.accessibilityLabel ?? headerAction.label}
+                  onPress={headerAction.onPress}
                   style={({ pressed }) => [styles.target, pressed && { backgroundColor: palette.hover }]}
                 >
-                  <AppText variant="button" style={styles.underline}>
-                    {action.label}
+                  <AppText variant="button" style={[{ color: actionLook.color }, actionLook.underline && styles.underline]}>
+                    {headerAction.label}
                   </AppText>
                 </Pressable>
               ) : (
@@ -102,6 +122,24 @@ export function Sheet({ visible, title, onClose, action, footer, returnFocusTo, 
             </View>
             <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               {children}
+              {primary ? (
+                pair ? (
+                  <View style={styles.pair}>
+                    {action ? (
+                      <View style={styles.half}>
+                        <Button variant="outline" label={action.label} accessibilityLabel={action.accessibilityLabel} onPress={action.onPress} />
+                      </View>
+                    ) : null}
+                    <View style={styles.half}>
+                      <Button variant="signal" label={primary.label} accessibilityLabel={primary.accessibilityLabel} onPress={primary.onPress} />
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.footer}>
+                    <Button hug label={primary.label} accessibilityLabel={primary.accessibilityLabel} onPress={primary.onPress} />
+                  </View>
+                )
+              ) : null}
               {footer ? <View style={styles.footer}>{footer}</View> : null}
             </ScrollView>
           </View>
@@ -133,4 +171,7 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0 },
   content: { paddingTop: space(2), rowGap: space(3) },
   footer: { alignItems: "center", paddingTop: space(3) },
+  // Half each, side by side (a 320pt phone's column fits two 136s); stacked only on a narrower column. Labels wrap.
+  pair: { flexDirection: "row", flexWrap: "wrap", gap: space(1), paddingTop: space(3) },
+  half: { flexGrow: 1, flexBasis: 136 },
 });
