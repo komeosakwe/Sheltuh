@@ -3782,10 +3782,11 @@ scanner at `/dashboard/[eventId]/check-in` (`components/check-in/*`,
     (synced let-ins, reviewed ones, and the guard's record of the server's
     answers), so the guard can forget the oldest codes it saw at a very
     large event.
-  - **Unsynced let-ins exist only on that phone.** Signing out (after a
-    warning with the number) or another account signing in deletes them,
-    and Sheltüh never checks them. A session that simply expires keeps
-    them, encrypted, for the same account.
+  - **Unsynced let-ins exist only on that phone.** Signing out on
+    purpose, from the door or from the app's Me tab (the same account and
+    session; both warn with the number first), or another account signing
+    in deletes them, and Sheltüh never checks them. A session that simply
+    expires keeps them, encrypted, for the same account.
   - **At most 2,000 per event per phone** are kept; when every one of
     them is still waiting to sync or needs review, the phone refuses new
     offline let-ins rather than drop any.

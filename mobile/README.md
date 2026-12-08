@@ -136,7 +136,7 @@ https only. The location sheet copies the address with expo-clipboard. Host page
 `(fan)/organisers/[organiserId]`.
 
 Search: suggestions after a 300 ms pause from 2 characters; recent searches are stored only on the phone, in the
-cache directory.
+cache directory, and a sign-out on purpose (Me's or the door's) clears them.
 
 ## Fan accounts
 
@@ -144,16 +144,25 @@ The same Sheltüh accounts as the web, email and password only, all in the app: 
 rules for the password, then the code Supabase emails to confirm the address, which signs it in), and reset the
 password by emailed code. They live at `(fan)/account/`, never the door's `/sign-in` (whose guard sends a signed-in
 account to the door); signing in closes them and lands back where the fan was. One session for the app: the door and
-the fan side share it, so Me's Sign out signs the door out too (a plain sign-out: an Offline door's unsynced let-ins
-stay, encrypted, for the same account, as when a session ends by itself).
+the fan side share it, so Me's Sign out signs the door out too, and is the door's own sign-out
+(`useAccountSignOut`, `src/door/sign-out.ts`): it warns with the number when Offline door let-ins haven't synced
+(counted from the phone's door store for this account), then wipes the door's store and recent searches as part of
+sign-out's cleanup. Only a session that ends by itself keeps unsynced let-ins, encrypted, for the same account.
 
 `MemberProvider` (in `(fan)/_layout.tsx`) holds the account's saved event ids and followed host ids (`src/api/member.ts`:
 `/favourites/ids`, `/me/following/ids`), read on sign-in and again on coming back to the app (at most once a minute).
-`useMember()` gives `signedIn`, `isSaved`/`toggleSave`, `isFollowing`/`toggleFollow`, `isPending` and
-`requireMember(reason)`. A toggle shows at once, with one request per id; a failure is undone and said in an alert
-(403 "Confirm your email to follow hosts", 409 the limit, 429 too many tries); a 401 re-checks the session first.
-Signed out, Save and Follow open the sign-in prompt. A follow never sends `notifyNewEvents`: a new follow's emails stay
-off (Spam Act). Everything clears on sign-out or another account.
+`useMember()` gives `signedIn`, `status`, `loaded`, `ownOrganiserId`, `refresh`, `isSaved`/`toggleSave`,
+`isFollowing`/`toggleFollow`, `isPending` and `requireMember(reason)`. A toggle shows at once, with one request per
+id; a failure is undone and said in an alert, one at a time (403 "Confirm your email to follow hosts", 409 the limit,
+429 too many tries); a 401 re-checks the session first. Signed out, Save and Follow open the sign-in prompt; with a
+stored session that can't be refreshed (offline) they say so instead, and while the session loads they're busy. A
+follow never sends `notifyNewEvents`: a new follow's emails stay off (Spam Act). Everything clears on sign-out or
+another account.
+
+Tabs: Scene, Search, Post ("+"), Saved and Me. Scene's items are a host row (Follow), the card and an action row (the
+going count only when the API sends it, Save, Share). Saved lists `GET /favourites` (an unsaved row stays until the
+tab is left). Post shows the account's host state from `GET /organisers/me`; the host application and B5's poster
+aren't in the app yet, so their entries are hidden (never a web hand-off).
 
 ## Links
 

@@ -20,6 +20,11 @@ interface Props {
   onConfirmed?: () => void;
   /** The way back's words ("Back to sign in"). */
   backLabel?: string;
+  /**
+   * A code was emailed just now (sign-up, or Send code). Otherwise (a sign-in refused for an unconfirmed email) the
+   * screen doesn't claim one was: it asks for the code already emailed, or a new one.
+   */
+  codeJustSent?: boolean;
 }
 
 const NEW_CODE_SENT = "New code sent.";
@@ -29,7 +34,7 @@ const NEW_CODE_SENT = "New code sent.";
  * the code confirms the address and signs the account in (the screen then takes the fan back). "Send a new code"
  * emails another to the address in the field.
  */
-export function VerifyEmailForm({ initialEmail = "", onBack, onConfirmed, backLabel = "Back to sign in" }: Props) {
+export function VerifyEmailForm({ initialEmail = "", onBack, onConfirmed, backLabel = "Back to sign in", codeJustSent = false }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
@@ -110,7 +115,9 @@ export function VerifyEmailForm({ initialEmail = "", onBack, onConfirmed, backLa
 
   return (
     <View style={styles.form}>
-      <AppText tone="muted">We’ve emailed you a code. Enter it here to confirm your email.</AppText>
+      <AppText tone="muted">
+        {codeJustSent ? "We’ve emailed you a code. Enter it here to confirm your email." : "Enter the code we emailed you, or send a new one."}
+      </AppText>
       <TextField
         ref={emailRef}
         label="Email"

@@ -8,7 +8,7 @@ import { AuthContext, type AuthContextValue, type AuthState, type SessionCheck }
 import type { MemberCalls } from "~/fan/member/member-store";
 import { REFRESH_AFTER_MS } from "~/fan/member/member-store";
 import { CONFIRM_EMAIL_TO_FOLLOW, SESSION_ENDED } from "~/fan/member/member-words";
-import { MemberProvider, useMember } from "~/fan/member/MemberProvider";
+import { MemberProvider, OFFLINE_MESSAGE, OFFLINE_TITLE, useMember } from "~/fan/member/MemberProvider";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { eventId, fakeApi, HOST_ID } from "./fan-fixtures";
@@ -107,6 +107,12 @@ async function renderProvider(calls: MemberCalls, initial: AuthState = SIGNED_IN
   );
 }
 
+/** Taps OK on the last alert shown (the mocked Alert stays up until then). */
+async function dismissLastAlert() {
+  const buttons = jest.mocked(Alert.alert).mock.lastCall?.[2] ?? [];
+  await act(async () => buttons[0]?.onPress?.());
+}
+
 const shown = () => JSON.parse(String(screen.getByTestId("state").props.children)) as Record<string, boolean>;
 
 describe("MemberProvider", () => {
@@ -171,7 +177,7 @@ describe("MemberProvider", () => {
     expect(shown().following).toBe(true);
     await act(async () => held.follow[0]?.reject(error));
     expect(shown().following).toBe(false);
-    await waitFor(() => expect(alert).toHaveBeenCalledWith(title, message));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(title, message, expect.any(Array), expect.any(Object)));
     // Undone, the next tap tries again.
     await fireEvent.press(screen.getByRole("button", { name: "Follow" }));
     expect(calls.follow).toHaveBeenCalledTimes(2);
@@ -184,7 +190,9 @@ describe("MemberProvider", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Save" }));
     await act(async () => held.save[0]?.reject(new MemberError("limit", "You've saved 500 events, the most you can. Remove some to save more.", 409)));
     expect(shown().saved).toBe(false);
-    await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn’t save the event", "You've saved 500 events, the most you can. Remove some to save more."));
+    await waitFor(() =>
+      expect(alert).toHaveBeenCalledWith("Couldn’t save the event", "You've saved 500 events, the most you can. Remove some to save more.", expect.any(Array), expect.any(Object)),
+    );
   });
 
   it("undoes an unsave that fails: it's saved again", async () => {
@@ -196,7 +204,7 @@ describe("MemberProvider", () => {
     expect(shown().saved).toBe(false);
     await act(async () => held.unsave[0]?.reject(new MemberError("rate-limited", "Slow down.", 429)));
     expect(shown().saved).toBe(true);
-    await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn’t remove the event", expect.any(String)));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn’t remove the event", expect.any(String), expect.any(Array), expect.any(Object)));
   });
 
   it("a 401 undoes it and re-checks the session; it says signed out only when the session is really over", async () => {
@@ -208,12 +216,15 @@ describe("MemberProvider", () => {
     await act(async () => held.save[0]?.reject(new MemberError("signed-out", "Signed out.", 401)));
     expect(shown().saved).toBe(false);
     expect(recheckSession).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn’t save the event", SESSION_ENDED));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Couldn’t save the event", SESSION_ENDED, expect.any(Array), expect.any(Object)));
+    await dismissLastAlert();
 
     recheckSession.mockResolvedValueOnce("offline");
     await fireEvent.press(screen.getByRole("button", { name: "Save" }));
     await act(async () => held.save[1]?.reject(new MemberError("signed-out", "Signed out.", 401)));
-    await waitFor(() => expect(alert).toHaveBeenLastCalledWith("Couldn’t save the event", "Sheltüh couldn’t check your sign-in. Try again."));
+    await waitFor(() =>
+      expect(alert).toHaveBeenLastCalledWith("Couldn’t save the event", "Sheltüh couldn’t check your sign-in. Try again.", expect.any(Array), expect.any(Object)),
+    );
   });
 
   it("clears everything on sign-out, and a request from before never lands", async () => {
@@ -248,13 +259,17 @@ describe("MemberProvider", () => {
 
   it("a read that began before a toggle doesn't undo it", async () => {
     const { calls, held } = heldCalls();
+    // The store reads the clock it was made with: mocked before it's made.
+    const start = Date.now();
+    const now = jest.spyOn(Date, "now").mockReturnValue(start);
     await renderProvider(calls);
     await waitFor(() => expect(shown().otherSaved).toBe(true));
     // Coming back to the app later reads again; the answer is held while the fan saves.
     const read = deferred<string[]>();
     calls.savedIds.mockReturnValueOnce(read.promise);
-    jest.spyOn(Date, "now").mockReturnValue(Date.now() + REFRESH_AFTER_MS + 1);
+    now.mockReturnValue(start + REFRESH_AFTER_MS + 1);
     await act(async () => appStateListener?.("active"));
+    expect(calls.savedIds).toHaveBeenCalledTimes(2);
     await fireEvent.press(screen.getByRole("button", { name: "Save" }));
     await act(async () => held.save[0]?.resolve(true));
     await act(async () => read.resolve([OTHER_EVENT]));
@@ -320,5 +335,79 @@ describe("MemberProvider", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
     expect(mockPush).toHaveBeenCalledWith("/account/sign-in");
     expect(calls.follow).not.toHaveBeenCalled();
+  });
+
+  it("shows one alert at a time: failures while one is up aren't stacked on it", async () => {
+    const { calls, held } = heldCalls();
+    await renderProvider(calls);
+    await waitFor(() => expect(shown().otherSaved).toBe(true));
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Follow" }));
+    await act(async () => held.save[0]?.reject(new MemberError("failed", "No answer.", 0)));
+    await act(async () => held.follow[0]?.reject(new MemberError("failed", "No answer.", 0)));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    expect(alert).toHaveBeenCalledWith("Couldn’t save the event", "No answer.", expect.any(Array), expect.any(Object));
+
+    // Dismissed, the next failure is said.
+    await dismissLastAlert();
+    await fireEvent.press(screen.getByRole("button", { name: "Follow" }));
+    await act(async () => held.follow[1]?.reject(new MemberError("failed", "No answer.", 0)));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
+  });
+
+  it("follows then unfollows: each answer settles it (an unfollow's empty answer is not following)", async () => {
+    const { calls, held } = heldCalls();
+    await renderProvider(calls);
+    await waitFor(() => expect(calls.followingIds).toHaveBeenCalled());
+    await fireEvent.press(screen.getByRole("button", { name: "Follow" }));
+    expect(shown().following).toBe(true);
+    await act(async () => held.follow[0]?.resolve(true));
+    expect(shown().following).toBe(true);
+    await fireEvent.press(screen.getByRole("button", { name: "Follow" }));
+    expect(shown().following).toBe(false);
+    expect(calls.unfollow).toHaveBeenCalledTimes(1);
+    await act(async () => held.unfollow[0]?.resolve());
+    expect(shown().following).toBe(false);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("a read that starts while a save is out, and answers first, doesn't undo it", async () => {
+    const { calls, held } = heldCalls();
+    const start = Date.now();
+    const now = jest.spyOn(Date, "now").mockReturnValue(start);
+    await renderProvider(calls);
+    await waitFor(() => expect(shown().otherSaved).toBe(true));
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(shown()).toMatchObject({ saved: true, pending: true });
+    // Back in the app while the save is out: the read doesn't know of it yet, and answers first.
+    calls.savedIds.mockResolvedValueOnce([OTHER_EVENT]);
+    now.mockReturnValue(start + REFRESH_AFTER_MS + 1);
+    await act(async () => appStateListener?.("active"));
+    await waitFor(() => expect(calls.savedIds).toHaveBeenCalledTimes(2));
+    expect(shown()).toMatchObject({ saved: true, pending: true });
+    await act(async () => held.save[0]?.resolve(true));
+    expect(shown()).toMatchObject({ saved: true, pending: false });
+  });
+
+  it("with a stored session it can't refresh (offline), says so instead of asking to sign in", async () => {
+    const { calls } = heldCalls();
+    await renderProvider(calls, { status: "offline" });
+    expect(shown().signedIn).toBe(false);
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByRole("header", { name: "Sign in to save events" })).toBeNull();
+    expect(alert).toHaveBeenCalledWith(OFFLINE_TITLE, OFFLINE_MESSAGE, expect.any(Array), expect.any(Object));
+    // Not stacked on a second tap.
+    await fireEvent.press(screen.getByRole("button", { name: "Follow" }));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(calls.save).not.toHaveBeenCalled();
+  });
+
+  it("while the session is still loading, ignores the taps: no prompt, no alert", async () => {
+    const { calls } = heldCalls();
+    await renderProvider(calls, { status: "loading" });
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByRole("header", { name: "Sign in to save events" })).toBeNull();
+    expect(alert).not.toHaveBeenCalled();
+    expect(calls.save).not.toHaveBeenCalled();
   });
 });

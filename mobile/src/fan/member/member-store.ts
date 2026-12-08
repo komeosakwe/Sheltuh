@@ -149,11 +149,15 @@ export class MemberStore {
     return read;
   }
 
-  /** The server's list, but each id toggled since the read began keeps what the toggle made it. */
+  /**
+   * The server's list, but each id toggled since the read began, or with a toggle still out (sent before the read
+   * began, so the read may not see it), keeps what's shown: the toggle's own answer settles it.
+   */
   private merge(action: MemberAction, ids: readonly string[], from: number): Set<string> {
     const next = new Set(ids);
     for (const [touchedKey, at] of this.touched) {
-      if (at <= from || !touchedKey.startsWith(`${action}:`)) continue;
+      if (!touchedKey.startsWith(`${action}:`)) continue;
+      if (at <= from && !this.snapshot.pending.has(touchedKey)) continue;
       const id = touchedKey.slice(action.length + 1);
       if (this.isOn(action, id)) next.add(id);
       else next.delete(id);

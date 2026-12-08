@@ -8,7 +8,7 @@ export default function FanSignUpScreen() {
   return (
     <AccountScreen title="Create an account">
       <SignUpForm
-        onCodeSent={(email) => router.push({ pathname: "/account/verify-email", params: { email } })}
+        onCodeSent={(email) => router.push({ pathname: "/account/verify-email", params: { email, sent: "1" } })}
         onSignIn={() => router.dismissTo("/account/sign-in")}
       />
     </AccountScreen>

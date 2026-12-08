@@ -2,7 +2,7 @@ import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { Platform, StyleSheet, View } from "react-native";
 import { useAuth } from "~/auth/AuthProvider";
-import { useSignOutPrompt } from "~/auth/useSignOutPrompt";
+import { useAccountSignOut } from "~/door/sign-out";
 import { MenuRow } from "~/fan/MenuRow";
 import { FAN_SIGN_IN, FAN_SIGN_UP } from "~/fan/member/MemberProvider";
 import { TabState } from "~/fan/member/TabState";
@@ -16,12 +16,13 @@ import { versionLine } from "~/ui/version";
 /**
  * Me (docs/design/app-fan-b1.md §6.7): the fan's account (signed in, its email and Sign out; signed out, Sign in or
  * Create an account), the door for hosts and their staff (its own sign-in), About and legal, and the app's
- * version. One Sheltüh account for both: signing out here signs the door out too.
+ * version. One Sheltüh account for both: signing out here signs the door out too, with the door's own warning about
+ * unsynced let-ins and its wipe (src/door/sign-out.ts).
  */
 export default function MeScreen() {
   const router = useRouter();
   const { state } = useAuth();
-  const signOut = useSignOutPrompt();
+  const signOut = useAccountSignOut();
   const version = versionLine(Constants.expoConfig, Platform.OS);
   return (
     <TabScreen title="Me">

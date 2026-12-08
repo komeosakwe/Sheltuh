@@ -81,6 +81,22 @@ describe("confirming the email", () => {
     return auth;
   }
 
+  it("doesn't claim a code was just emailed unless one was (from sign-in it may be an older one)", async () => {
+    await renderForm();
+    expect(screen.getByText("Enter the code we emailed you, or send a new one.")).toBeTruthy();
+    expect(screen.queryByText(/We’ve emailed you a code/)).toBeNull();
+    await render(withAuth({}, <VerifyEmailForm initialEmail="fan@example.com" onBack={jest.fn()} codeJustSent />).tree);
+    expect(screen.getByText("We’ve emailed you a code. Enter it here to confirm your email.")).toBeTruthy();
+  });
+
+  it("calls onConfirmed once the code is accepted", async () => {
+    const onConfirmed = jest.fn();
+    await render(withAuth({}, <VerifyEmailForm initialEmail="fan@example.com" onBack={jest.fn()} onConfirmed={onConfirmed} />).tree);
+    await fireEvent.changeText(screen.getByLabelText("Code"), "123456");
+    await fireEvent.press(screen.getByRole("button", { name: "Confirm email" }));
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
+  });
+
   it("confirms with the address and the trimmed code", async () => {
     const auth = await renderForm();
     expect(screen.getByDisplayValue("fan@example.com")).toBeTruthy();

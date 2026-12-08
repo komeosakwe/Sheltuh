@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Alert, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import MeScreen from "~/app/(fan)/(tabs)/me";
@@ -12,6 +12,12 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useScrollToTop: jest.fn(),
 }));
+
+// The phone's Offline door store and recent searches (SQLite, the keychain and files aren't in Jest).
+const mockDoor = { pendingCount: jest.fn(async (_account: string) => 0), wipe: jest.fn(async () => undefined) };
+jest.mock("~/door/offline/device", () => ({ deviceDoorStore: () => mockDoor }));
+const mockRecent = { clear: jest.fn(async () => undefined) };
+jest.mock("~/fan/recent-searches-file", () => ({ deviceRecentSearches: () => mockRecent }));
 
 const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "fan@example.com", isAdmin: false };
 
@@ -29,7 +35,12 @@ async function renderMe(auth: AuthContextValue = fakeAuth({ status: "signed-out"
 }
 
 describe("Me", () => {
-  beforeEach(() => mockPush.mockClear());
+  beforeEach(() => {
+    mockPush.mockClear();
+    mockDoor.pendingCount.mockReset().mockResolvedValue(0);
+    mockDoor.wipe.mockClear();
+    mockRecent.clear.mockClear();
+  });
   afterEach(() => jest.restoreAllMocks());
 
   it("is titled Me; signed out, it offers the fan sign-in and sign-up, neither orange (Me has no primary action)", async () => {
@@ -61,11 +72,38 @@ describe("Me", () => {
     expect(screen.getByRole("link", { name: "About and legal" })).toBeTruthy();
 
     await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-    expect(alert).toHaveBeenCalledWith("Sign out of Sheltüh?", expect.any(String), expect.any(Array));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Sign out of Sheltüh?", expect.any(String), expect.any(Array)));
+    // Nothing unsynced for this account at the door.
+    expect(mockDoor.pendingCount).toHaveBeenCalledWith("u");
     expect(auth.signOut).not.toHaveBeenCalled();
     const buttons = alert.mock.calls[0]?.[2] ?? [];
     buttons.find((button) => button.text === "Sign out")?.onPress?.();
     expect(auth.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns with the number when door let-ins haven't synced, and signs out wiping the door's store and recent searches", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockDoor.pendingCount.mockResolvedValue(2);
+    const auth = await renderMe(fakeAuth(SIGNED_IN));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("2 offline let-ins haven’t synced", expect.any(String), expect.any(Array)));
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    buttons.find((button) => button.text === "Sign out and delete")?.onPress?.();
+    expect(auth.signOut).toHaveBeenCalledWith({ alsoWipe: expect.any(Function) });
+    // The wipe runs inside sign-out's own cleanup, once the session is really gone.
+    expect(mockDoor.wipe).not.toHaveBeenCalled();
+    const options = jest.mocked(auth.signOut).mock.calls[0]?.[0];
+    await options?.alsoWipe?.();
+    expect(mockDoor.wipe).toHaveBeenCalledTimes(1);
+    expect(mockRecent.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns as if let-ins might be lost when the door's store can't be read", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockDoor.pendingCount.mockRejectedValue(new Error("locked"));
+    await renderMe(fakeAuth(SIGNED_IN));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Offline let-ins may not have synced", expect.any(String), expect.any(Array)));
   });
 
   it("shows no account row while the session is loading or offline", async () => {

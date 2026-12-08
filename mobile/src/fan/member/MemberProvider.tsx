@@ -24,7 +24,7 @@ import {
   unsaveEvent,
 } from "~/api/member";
 import { useApiClient } from "~/api/useApiClient";
-import { useAuth } from "~/auth/AuthProvider";
+import { useAuth, type SessionCheck } from "~/auth/AuthProvider";
 import { MemberStore, type MemberCalls, type MemberFailure, type MemberSnapshot } from "./member-store";
 import { failureWords, type MemberReason } from "./member-words";
 import { SignInPrompt } from "./SignInPrompt";
@@ -34,9 +34,20 @@ export const FAN_SIGN_IN = "/account/sign-in";
 /** Where "Create an account" goes: the fan side's own sign-up (then the emailed code), which comes back too. */
 export const FAN_SIGN_UP = "/account/sign-up";
 
+/**
+ * Where the account stands: signed in, signed out, a stored session that couldn't be refreshed ("offline": Save and
+ * Follow say so rather than ask to sign in), or not known yet ("loading": taps are ignored, the buttons busy).
+ */
+export type MemberStatus = "signed-in" | "signed-out" | "offline" | "loading";
+
+/** Said when Save or Follow is tapped while the stored session can't be refreshed. */
+export const OFFLINE_TITLE = "You’re offline";
+export const OFFLINE_MESSAGE = "Sheltüh couldn’t check your sign-in. Check your connection, then try again.";
+
 export interface MemberContextValue {
   /** A fan account is signed in (the door's sign-in is the same account). */
   signedIn: boolean;
+  status: MemberStatus;
   /** The saved and followed ids have been read since the account signed in (until then, Save and Follow are busy). */
   loaded: boolean;
   /** The account's own host's id (GET /organisers/me, any status), once read; null signed out, unread or none. */
@@ -52,8 +63,8 @@ export interface MemberContextValue {
   /** A save or follow for this id is out (for a button's busy state). */
   isPending(action: MemberReason, id: string): boolean;
   /**
-   * True when signed in; otherwise opens the sign-in prompt ("Sign in to save events" / "… follow hosts") and
-   * returns false. `opener` gets focus back when the prompt closes.
+   * True when signed in. Otherwise false: signed out, it opens the sign-in prompt ("Sign in to save events" /
+   * "… follow hosts"; `opener` gets focus back when it closes); offline, it says so; loading, nothing.
    */
   requireMember(reason: MemberReason, opener?: RefObject<HostInstance | null>): boolean;
 }
@@ -88,7 +99,8 @@ const emptySnapshot = () => EMPTY;
  * cancelled) on sign-out or another account, so nothing of one account's shows for another. It reads the ids on
  * sign-in, and again when the app comes back to the front (at most once a minute). A save or follow that fails is
  * undone and said in an alert; a 401 re-checks the session first (the app never signs out on a session that might
- * still be good). Signed out, Save and Follow open the sign-in prompt.
+ * still be good); one alert at a time. Signed out, Save and Follow open the sign-in prompt; with a stored session
+ * that can't be refreshed (offline) they say so instead.
  */
 export function MemberProvider({ children, calls: givenCalls }: { children: ReactNode; calls?: (api: ApiClient) => MemberCalls }) {
   const router = useRouter();
@@ -99,15 +111,18 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
   // A store per account (and API client): nothing of one account's ever shows for another.
   const store = useMemo(() => (api && account ? new MemberStore(makeCalls(api)) : null), [api, account, makeCalls]);
 
-  // Failures are said with the latest session check (set apart from the store, so it isn't remade for it).
-  useEffect(() => {
-    if (!store) return;
-    return store.onFailure((failure) => void tellFailure(failure, recheckSession));
-  }, [store, recheckSession]);
+  // The latest session check, for failures and refused reads (a ref: the store isn't remade for it).
   const recheck = useRef(recheckSession);
   useEffect(() => {
     recheck.current = recheckSession;
   }, [recheckSession]);
+
+  // One alert at a time: failures that land while one is up (several taps offline) aren't stacked on it.
+  const alerts = useRef(new AlertGate());
+  useEffect(() => {
+    if (!store) return;
+    return store.onFailure((failure) => void tellFailure(failure, () => recheck.current(), alerts.current));
+  }, [store]);
 
   useEffect(() => {
     if (!store) return;
@@ -156,18 +171,23 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
   }, [closePrompt, router]);
 
   const signedIn = store !== null;
+  const status: MemberStatus = signedIn ? "signed-in" : state.status === "signed-out" ? "signed-out" : state.status === "offline" ? "offline" : "loading";
   const requireMember = useCallback(
     (reason: MemberReason, opener?: RefObject<HostInstance | null>) => {
-      if (signedIn) return true;
-      setPrompt({ visible: true, reason, opener });
+      if (status === "signed-in") return true;
+      // Only a fan who is really signed out is asked to sign in. A stored session that couldn't be refreshed
+      // (offline) says so; one still loading ignores the tap (the buttons show busy).
+      if (status === "signed-out") setPrompt({ visible: true, reason, opener });
+      else if (status === "offline") alerts.current.show(OFFLINE_TITLE, OFFLINE_MESSAGE);
       return false;
     },
-    [signedIn],
+    [status],
   );
 
   const value = useMemo<MemberContextValue>(
     () => ({
       signedIn,
+      status,
       loaded: snapshot.loaded,
       ownOrganiserId,
       refresh: () => {
@@ -186,7 +206,7 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
       },
       requireMember,
     }),
-    [signedIn, snapshot, store, requireMember, ownOrganiserId],
+    [signedIn, status, snapshot, store, requireMember, ownOrganiserId],
   );
 
   return (
@@ -197,12 +217,26 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
   );
 }
 
+/** Shows an alert unless one of its own is still up (then the new one is dropped, not stacked). */
+class AlertGate {
+  private open = false;
+
+  show(title: string, message: string): void {
+    if (this.open) return;
+    this.open = true;
+    const close = () => {
+      this.open = false;
+    };
+    Alert.alert(title, message, [{ text: "OK", onPress: close }], { onDismiss: close });
+  }
+}
+
 /** Says an undone save or follow (an alert, which screen readers say too). A 401 checks the session first. */
-async function tellFailure(failure: MemberFailure, recheckSession: () => Promise<"signed-in" | "signed-out" | "offline">): Promise<void> {
+async function tellFailure(failure: MemberFailure, recheckSession: () => Promise<SessionCheck>, alerts: AlertGate): Promise<void> {
   let signedOut = false;
   if (failure.error.kind === "signed-out") {
     signedOut = (await recheckSession().catch(() => "offline" as const)) === "signed-out";
   }
   const words = failureWords(failure.action, failure.on, failure.error.kind, failure.error.message, signedOut);
-  Alert.alert(words.title, words.message);
+  alerts.show(words.title, words.message);
 }

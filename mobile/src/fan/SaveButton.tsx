@@ -22,7 +22,7 @@ export function SaveButton({ eventId, title, onPress }: { eventId: string; title
       icon={saved ? "savedFilled" : "saved"}
       label={`Save ${title}`}
       selected={saved}
-      busy={pending || (member.signedIn && !member.loaded)}
+      busy={pending || member.status === "loading" || (member.signedIn && !member.loaded)}
       onPress={() => {
         onPress?.();
         member.toggleSave(eventId, self);

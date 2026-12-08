@@ -36,7 +36,7 @@ export function FollowButton({ organiserId, hostName, variant, onPress }: Props)
   useSettledAnnouncement(pending, following, following ? `Following ${hostName}` : `Unfollowed ${hostName}`);
   if (member.ownOrganiserId === organiserId) return null;
 
-  const busy = pending || (member.signedIn && !member.loaded);
+  const busy = pending || member.status === "loading" || (member.signedIn && !member.loaded);
   const label = following ? `Following ${hostName}` : `Follow ${hostName}`;
   const hint = following ? "Unfollows" : undefined;
   const press = () => {
