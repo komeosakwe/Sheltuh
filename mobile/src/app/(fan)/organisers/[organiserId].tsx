@@ -10,6 +10,7 @@ import { RefreshNotice } from "~/fan/FeedParts";
 import { HostProfileView } from "~/fan/HostProfile";
 import { hostShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { useOrganiserProfile, type HostState } from "~/fan/useOrganiserProfile";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { thumbRadius } from "~/ui/fan-look";
@@ -86,6 +87,7 @@ export default function HostScreen() {
 
 function Status({ state, onRetry, onBackToScene }: { state: Exclude<HostState, { status: "ready" }>; onRetry: () => void; onBackToScene: () => void }) {
   const palette = usePalette();
+  const look = useFanLook();
   if (state.status === "not-found") {
     return (
       <StateMessage
@@ -101,7 +103,7 @@ function Status({ state, onRetry, onBackToScene }: { state: Exclude<HostState, {
   const bar = (height: number, width: `${number}%`) => <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />;
   return (
     <View accessible accessibilityLabel="Loading host" accessibilityState={{ busy: true }} style={styles.placeholder}>
-      <View style={{ width: 96, height: 96, borderRadius: thumbRadius(96), backgroundColor: palette.surface }} />
+      <View style={{ width: 96, height: 96, borderRadius: thumbRadius(look, 96), backgroundColor: palette.surface }} />
       {bar(32, "70%")}
       {bar(14, "50%")}
       {bar(14, "90%")}

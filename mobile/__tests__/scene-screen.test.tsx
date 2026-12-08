@@ -5,6 +5,7 @@ import { ApiError, OFFLINE_MESSAGE } from "~/api/client";
 import SceneScreen from "~/app/(fan)/(tabs)/index";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import { eventCache } from "~/fan/event-cache";
+import { PRICE_OPEN_STOP } from "~/fan/filters";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { fakeApi, publicEvent, queryOf, ticket } from "./fan-fixtures";
@@ -35,6 +36,19 @@ async function show(element: ReactElement) {
 }
 
 const feed = () => screen.getByTestId("scene-feed");
+
+/** Moves a price thumb `times` stops, as a screen reader's swipes do. */
+async function slide(name: "Minimum price" | "Maximum price", actionName: "increment" | "decrement", times: number) {
+  for (let step = 0; step < times; step += 1) {
+    await fireEvent(screen.getByRole("adjustable", { name }), "accessibilityAction", { nativeEvent: { actionName } });
+  }
+}
+
+/** On the open Price sheet: the maximum all the way down to Free, then the button. */
+async function applyFreeOnly() {
+  await slide("Maximum price", "decrement", PRICE_OPEN_STOP);
+  await fireEvent.press(screen.getByRole("button", { name: "Show events, Free" }));
+}
 
 describe("Scene", () => {
   beforeEach(() => {
@@ -165,7 +179,7 @@ describe("Scene", () => {
     await fireEvent.press(screen.getByRole("button", { name: "When, Tonight" }));
     await fireEvent.press(screen.getByRole("radio", { name: "Any" }));
     await fireEvent.press(await screen.findByRole("button", { name: "Price, any" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await applyFreeOnly();
     expect(await screen.findByRole("link", { name: /^Zine Fair, / })).toBeTruthy();
     expect(queryOf(mockApi.calls.at(-1)?.path ?? "").pricing).toBe("free");
     expect(screen.getByRole("button", { name: "Price, Free" })).toBeTruthy();
@@ -180,20 +194,68 @@ describe("Scene", () => {
     expect(queryOf(mockApi.calls.at(-1)?.path ?? "")).toEqual({ upcoming: "1", limit: "20" });
   });
 
-  it("just closes the sheet when the option already chosen is picked again: no reload", async () => {
+  it("just closes the sheet when what's already chosen is applied again: no reload", async () => {
     mockApi = fakeApi(() => ({ items: [publicEvent(1)] }));
     await show(<SceneScreen />);
     await screen.findByRole("link", { name: /^Event 1, / });
     await fireEvent.press(screen.getByRole("button", { name: "Price, any" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await applyFreeOnly();
     await screen.findByRole("button", { name: "Price, Free" });
     const reads = mockApi.calls.length;
     await fireEvent.press(screen.getByRole("button", { name: "Price, Free" }));
     expect(screen.getByRole("header", { name: "Price" })).toBeTruthy();
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Show events, Free" }));
     expect(screen.queryByRole("header", { name: "Price" })).toBeNull();
     expect(mockApi.calls).toHaveLength(reads);
     expect(screen.getByRole("link", { name: /^Event 1, / })).toBeTruthy();
+  });
+
+  it("filters by a price range from the Price sheet's slider, on the all-inclusive price", async () => {
+    // A$23 is A$24.88 all in; A$40 is A$42.90.
+    mockApi = fakeApi(() => ({ items: [publicEvent(1), publicEvent(2, { title: "Big Night", ticketTypes: [ticket({ priceCents: 4000 })] })] }));
+    await show(<SceneScreen />);
+    await screen.findByRole("link", { name: /^Big Night, / });
+    await fireEvent.press(screen.getByRole("button", { name: "Price, any" }));
+    expect(screen.getByRole("header", { name: "Price" })).toBeTruthy();
+    expect(screen.getByRole("adjustable", { name: "Minimum price" }).props.accessibilityValue).toEqual({ text: "Free" });
+    expect(screen.getByRole("adjustable", { name: "Maximum price" }).props.accessibilityValue).toEqual({ text: "A$100+" });
+    expect(screen.getByText("Any price")).toBeTruthy();
+
+    // Down to A$30: the button says the chosen range, and applying it reloads from the top.
+    await slide("Maximum price", "decrement", PRICE_OPEN_STOP - 6);
+    expect(screen.getByRole("adjustable", { name: "Maximum price" }).props.accessibilityValue).toEqual({ text: "A$30" });
+    expect(screen.getByText("Free → A$30")).toBeTruthy();
+    const reads = mockApi.calls.length;
+    await fireEvent.press(screen.getByRole("button", { name: "Show events, Free to A$30" }));
+    expect(screen.queryByRole("header", { name: "Price" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Price, Free to A$30" })).toBeTruthy();
+    // The chip and the line under the heading.
+    expect(screen.getAllByText("Free – A$30")).toHaveLength(2);
+    // Checked on the phone: no pricing param, the checked page size, and A$42.90 is out.
+    const query = queryOf(mockApi.calls[reads]?.path ?? "");
+    expect(query.pricing).toBeUndefined();
+    expect(query.limit).toBe("50");
+    expect(screen.getByRole("link", { name: /^Event 1, / })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Big Night, / })).toBeNull();
+
+    // Reset puts the draft back to any price; closing without applying keeps what was applied.
+    await fireEvent.press(screen.getByRole("button", { name: "Price, Free to A$30" }));
+    expect(screen.getByText("Free → A$30")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Reset price" }));
+    expect(screen.getByText("Any price")).toBeTruthy();
+    expect(screen.getByRole("adjustable", { name: "Maximum price" }).props.accessibilityValue).toEqual({ text: "A$100+" });
+    // VoiceOver's escape (the scrim and Android's back close it the same way).
+    await fireEvent(screen.getByTestId("sheet-panel"), "accessibilityEscape");
+    expect(screen.getByRole("button", { name: "Price, Free to A$30" })).toBeTruthy();
+    expect(mockApi.calls.length).toBe(reads + 1);
+
+    // Above Free: the API is asked for paid events only.
+    await fireEvent.press(screen.getByRole("button", { name: "Price, Free to A$30" }));
+    expect(screen.getByText("Free → A$30")).toBeTruthy();
+    await slide("Minimum price", "increment", 2);
+    await fireEvent.press(screen.getByRole("button", { name: "Show events, A$10 to A$30" }));
+    expect(await screen.findByRole("button", { name: "Price, A$10 to A$30" })).toBeTruthy();
+    expect(queryOf(mockApi.calls.at(-1)?.path ?? "").pricing).toBe("paid");
   });
 
   it("says when nothing matches the filters, and clears them", async () => {
@@ -201,7 +263,7 @@ describe("Scene", () => {
     await show(<SceneScreen />);
     await screen.findByRole("link", { name: /^Event 1, / });
     await fireEvent.press(screen.getByRole("button", { name: "Price, any" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Free" }));
+    await applyFreeOnly();
     expect(await screen.findByRole("header", { name: "Nothing matches these filters" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Clear all filters" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Clear filters" }));

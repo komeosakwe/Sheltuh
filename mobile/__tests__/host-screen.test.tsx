@@ -10,8 +10,9 @@ import { hostFacts, hostLinks, memberSinceLabel } from "~/fan/HostProfile";
 import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import type { PublicOrganiserProfile } from "~/shared";
+import { FanLookProvider } from "~/theme/fan-look";
 import { PaletteScope } from "~/theme/palette";
-import { brand, dark, fanLook, radius, TARGET_MIN, type FanLook } from "~/theme/tokens";
+import { brand, brandGuideLook, dark, fanLook, radius, TARGET_MIN, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { fakeApi, HOST_ID, publicEvent, type Call } from "./fan-fixtures";
 
@@ -49,13 +50,19 @@ function profile(overrides: Partial<PublicOrganiserProfile> = {}): PublicOrganis
   };
 }
 
-async function openHost(answer: PublicOrganiserProfile | (() => unknown), organiserId = HOST_ID) {
+async function openHost(answer: PublicOrganiserProfile | (() => unknown), organiserId = HOST_ID, look?: FanLook) {
   mockParams = { organiserId };
   mockApi = fakeApi(() => (typeof answer === "function" ? answer() : answer));
   await render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
       <PaletteScope palette={dark}>
-        <HostScreen />
+        {look ? (
+          <FanLookProvider value={look}>
+            <HostScreen />
+          </FanLookProvider>
+        ) : (
+          <HostScreen />
+        )}
       </PaletteScope>
     </SafeAreaProvider>,
   );
@@ -318,6 +325,14 @@ describe("the host page", () => {
       const logo = screen.getByTestId("host-logo", { includeHiddenElements: true });
       expect(logo).toHaveStyle({ borderRadius: radius.control });
       expect(logo.parent).toHaveStyle({ borderRadius: radius.control + 4 });
+    });
+
+    it("follows the look in scope: under brandGuideLook, stacked sections and a radius-8 logo", async () => {
+      await openHost(profile({ logoUrl: "/assets/logo.png", websiteUrl: "https://herenow.example" }), HOST_ID, brandGuideLook);
+      expect(await screen.findByRole("header", { name: "Upcoming, 2 events" })).toBeTruthy();
+      expect(screen.queryAllByRole("tab")).toHaveLength(0);
+      expect(screen.getByRole("link", { name: "Website: herenow.example" })).toBeTruthy();
+      expect(screen.getByTestId("host-logo", { includeHiddenElements: true })).toHaveStyle({ borderRadius: radius.control });
     });
 
     it("keeps the event rows' photos radius 8 either way, as F5 draws them", async () => {

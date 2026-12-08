@@ -2,6 +2,7 @@ import { Image } from "expo-image";
 import { StyleSheet, View } from "react-native";
 import type { HostProfile } from "~/api/events";
 import type { OrganiserSocialLinks, SheltuhEvent } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -122,11 +123,12 @@ const LOGO_RING = 4;
 
 /**
  * A host's page (docs/design/app-fan-b1.md §6.6, F5), lean for B1: the cover and logo, the name, one line of facts
- * and the bio, then their links and events as fanLook.hostSections says (HostSections: the Figma's Upcoming / Past /
+ * and the bio, then their links and events as FanLook.hostSections says (HostSections: the Figma's Upcoming / Past /
  * About tabs, or stacked). No Follow (B2), Going stat, handle, tags or video.
  */
 export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
   const palette = usePalette();
+  const look = useFanLook();
   const reducedMotion = useReducedMotion();
   const cover = assetUrl(profile.coverSmallUrl);
   const facts = hostFacts(profile);
@@ -146,7 +148,7 @@ export function HostProfileView({ profile, assetUrl, now, onEvent }: Props) {
       <View
         style={[
           styles.logo,
-          cover ? [styles.logoOverCover, { borderRadius: thumbRadius(LOGO_SIZE) + LOGO_RING }] : null,
+          cover ? [styles.logoOverCover, { borderRadius: thumbRadius(look, LOGO_SIZE) + LOGO_RING }] : null,
           { borderColor: palette.background, backgroundColor: palette.background },
         ]}
       >
