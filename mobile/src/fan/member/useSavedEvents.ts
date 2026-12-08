@@ -100,8 +100,9 @@ export function useSavedEvents(api: ApiClient | null, account: string | null, on
 
   const reload = useCallback(() => {
     if (!api || !account) return;
+    // From the top: a next page in flight is abandoned (restart aborts it), so the list isn't left loading more.
     const mine = restart();
-    setState((current) => (current.status === "ready" ? { ...current, refreshing: true, refreshError: null } : { status: "loading" }));
+    setState((current) => (current.status === "ready" ? { ...current, refreshing: true, refreshError: null, loadingMore: false, moreError: null } : { status: "loading" }));
     readFirst(mine);
   }, [api, account, readFirst, restart]);
 

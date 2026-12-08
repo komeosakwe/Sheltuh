@@ -30,6 +30,7 @@ export function useMyHost(
   if (scope.api !== api || scope.account !== account) {
     setScope({ api, account });
     setState({ status: "loading" });
+    setRefreshing(false);
   }
   const controller = useRef<AbortController | null>(null);
   const signedOut = useRef(onSignedOut);
@@ -63,7 +64,8 @@ export function useMyHost(
     );
   }, [api, account]);
 
-  useEffect(() => () => controller.current?.abort(), []);
+  // A read in flight belongs to its account: another account (or leaving) abandons it, so its answer can't land here.
+  useEffect(() => () => controller.current?.abort(), [api, account]);
 
   return { state, refreshing, reload };
 }
