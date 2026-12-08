@@ -332,6 +332,15 @@ select version, file, coalesce(applied, false) as applied
                    and pg_get_constraintdef(oid) like '%last_entry_at%')
       and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%lastEntryAt%')
       and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%lastEntryAt%')
-      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%'))
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%')),
+    ('20261209000000', 'account_deletion',
+      to_regclass('private.account_deletions') is not null
+      and exists (select 1 from fn where proname = 'delete_account')
+      and exists (select 1 from fn where proname = 'withdraw_buyer_details')
+      and exists (select 1 from fn where proname = 'purge_account_deletions')
+      and to_regclass('public.orders_named_email_idx') is not null
+      and to_regclass('private.ticket_transfers_withdrawable_email_idx') is not null
+      and to_regclass('public.ticket_check_ins_actor_idx') is not null
+      and to_regclass('public.event_moderation_log_actor_idx') is not null)
   ) as m(version, file, applied)
  order by version;

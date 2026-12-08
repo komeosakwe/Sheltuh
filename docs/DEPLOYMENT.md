@@ -678,6 +678,50 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           uses it, so applying it early is safe. A plain `create index` holds a SHARE lock on `orders`
           (order writes wait) while it builds: immediate pre-launch, outside
           peak sales after. Reversible, not destructive: drop the index.
+      64. `20261209000000_account_deletion.sql` (members deleting their own
+          account, docs/architecture.md "Account deletion": table
+          `private.account_deletions` (the deletion log, 35 days); functions
+          `private.delete_account`, `private.withdraw_buyer_details` (support's
+          withdrawal runbook, now one call: `docs/supabase-setup.md`) and
+          `private.purge_account_deletions`; indexes `orders_named_email_idx`,
+          `ticket_transfers_withdrawable_email_idx`,
+          `ticket_check_ins_actor_idx` and `event_moderation_log_actor_idx`).
+          Sorts after `20261208000000_ticket_note_last_entry.sql`; needs
+          file 62 (`ticket_transfers`) before it. RLS on, no grants,
+          search_path pinned, execute revoked from clients, not security
+          definer. Additive: the previous app calls none of it, so it can be
+          applied before the app. **Apply it before deploying the app** (its
+          `DELETE /api/me` and `GET /api/me/account-deletion` call the
+          functions). Then schedule the log's purge (`docs/supabase-setup.md`,
+          "Account deletion"). The four plain `create index` statements hold
+          a SHARE lock on their tables while they build: immediate
+          pre-launch, outside peak sales after. Reversible, not destructive
+          to anything that existed before: drop the three functions, the
+          purge's cron job, the table and the four indexes (deletions already
+          made stay made).
+
+          **Pre-deploy checks (run in the SQL editor first).** The deletion
+          runs as the app's database role (`postgres`, through the pooler)
+          and ends with `delete from auth.users`, so that role needs DELETE
+          on it, and every foreign key into it must cascade or set null,
+          except ours from `public.organisers` (which the function deletes
+          itself first):
+
+          ```sql
+          select has_table_privilege('postgres', 'auth.users', 'DELETE');
+          -- expect true
+          select conrelid::regclass, conname from pg_constraint
+           where confrelid = 'auth.users'::regclass and contype = 'f' and confdeltype in ('r', 'a');
+          -- expect exactly one row: public.organisers, organisers_owner_user_id_fkey
+          ```
+
+          `false`, or any other row (an older project's
+          `storage.objects.owner`, say): don't deploy the deletion yet (every
+          `DELETE /api/me` would fail and roll back, changing nothing); raise
+          it. The fallback (the function does the data steps and bans the
+          account, then Supabase Auth's admin API deletes it) needs a new
+          plan. It also needs the UPDATE privilege on `auth.users`, as files
+          59 and 62 do (the same check, already done).
 
       **Files 33 to 37 can be applied ahead of this deploy, with the
       previous app still live.** "The previous app" here is the build of

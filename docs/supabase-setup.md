@@ -656,33 +656,34 @@ where v.event_id = '<event id>' order by v.day desc, v.rows_served desc limit 50
 
 **Withdrawing someone's details (one procedure for an address).** Someone
 who asks (by email to support) for their name and email to stop being shown
-to organisers: verify the request comes from that address, then run **both**
-statements below, in one go, with their address. The same person can be a
-buyer on some orders and, on others, the holder of a ticket someone sent
-them ("Ticket transfers" below), so clearing only one would leave them
-showing on the other. The first clears the name and the notice stamp on every
-order bought with the address (the Orders view then shows "—", as for an
-order made before the feature); the second stamps every ticket they accepted
-with it (the order keeps the entry as "1 ticket sent to someone else
-(details not shared)"; set once, the guard trigger refuses any other
-change). Either finding nothing is fine. The rows stay. Both hide the person
-from the Orders view, its search and its CSV
-(`tests/server/event-orders.test.ts` runs these exact statements). This does
-**not** recall a CSV the organiser already exported (the privacy policy says
-so); tell them.
+to organisers: verify the request comes from that address, then run the one
+call below with their address. The same person can be a buyer on some
+orders and, on others, the holder of a ticket someone sent them ("Ticket
+transfers" below), so `private.withdraw_buyer_details` does both, in one
+transaction (`20261209000000_account_deletion.sql`): it clears the name and
+the notice stamp on every order bought with the address that has them (the
+Orders view then shows "—", as for an order made before the feature), then
+stamps every ticket they accepted with it (the order keeps the entry as "1
+ticket sent to someone else (details not shared)"; set once, the guard
+trigger refuses any other change). It answers how many of each it changed;
+either being 0 is fine. The rows stay. Both hide the person from the Orders
+view, its search and its CSV (`tests/server/event-orders.test.ts` runs this
+exact call). The address is matched exactly, ignoring case: never a Gmail
+dot or `+tag` variant, which is someone else's. Deleting an account runs the
+same function for the account's confirmed email (docs/architecture.md,
+"Account deletion"), so a deleted member needs no separate request. This
+does **not** recall a CSV the organiser already exported (the privacy
+policy says so); tell them.
 
 ```sql
-update public.orders set buyer_name = null, details_notice_at = null
-where lower(buyer_email) = lower('<address>');
-update private.ticket_transfers set holder_details_withdrawn_at = now()
-where status = 'accepted' and lower(accepted_email) = lower('<address>') and holder_details_withdrawn_at is null;
+select * from private.withdraw_buyer_details('<address>');
 ```
 
-The two columns are set and cleared together (`orders_details_notice_pair`),
-so clearing only one fails, and once set they can't be changed or set later,
-only cleared (the `orders_details_immutable` trigger). A paid guest's `buyer_email` is the address Stripe's
-form collected; a name given for an order whose email differs is cleared only
-by the order's own address.
+The two order columns are set and cleared together
+(`orders_details_notice_pair`), and once set they can't be changed or set
+later, only cleared (the `orders_details_immutable` trigger). A paid guest's
+`buyer_email` is the address Stripe's form collected; a name given for an
+order whose email differs is cleared only by the order's own address.
 
 ### Buyer email changes
 
@@ -785,8 +786,8 @@ including ones its buyer sent on (the recipient isn't told in v1).
 **Withdrawing a holder's details.** A recipient who asks for their name and
 email to stop being shown to the organiser: use **"Withdrawing someone's
 details (one procedure for an address)"** under "Organiser orders" above, with
-the address they accepted with. It runs both statements, so the same address
-is also cleared on any order they bought themselves. The ticket keeps working.
+the address they accepted with. It does both, so the same address is also
+cleared on any order they bought themselves. The ticket keeps working.
 
 **Blanking typed details.** A sender or recipient who asks for the names
 and address typed into an offer to be removed (the sender's name, the
@@ -1208,6 +1209,64 @@ To review them (optional):
 select id, display_name, website_url from public.organisers
 where website_url ~* '^http://' or website_url ~ '^[A-Za-z]+://[^/?#]*@';
 ```
+
+### Account deletion
+
+Members delete their own accounts (docs/architecture.md, "Account
+deletion"): `private.delete_account` deletes the `auth.users` row in SQL,
+after withdrawing the account's confirmed email from organisers
+(`withdraw_buyer_details`, above) and logging the account id in
+`private.account_deletions`. Hosts (an organiser with a Stripe account or any
+event) and admins can't: they ask support. Closing a host is a support task
+with no function yet (their events, orders and payouts stay; it's decided
+case by case), after which `delete_account` can run.
+
+**The deletion log (daily job).** Rows are kept 35 days (the account id and
+time only), then deleted by `private.purge_account_deletions()`:
+
+```sql
+select cron.schedule('purge-account-deletions', '47 3 * * *', $$select private.purge_account_deletions()$$);
+```
+
+It's safe to run by hand and returns how many rows it deleted.
+
+**PostHog (weekly, by hand).** PostHog's person for an account is the
+Supabase user id (`distinct_id`). Once a week, list the accounts deleted in
+the last 8 days and delete each person in PostHog, People, Delete (with
+"delete events"):
+
+```sql
+select user_id, deleted_at from private.account_deletions
+where deleted_at > now() - interval '8 days' order by deleted_at;
+```
+
+**After restoring a backup.** A restore brings back the accounts deleted
+since the backup was taken, and rolls the log back with them. So first save
+the ids from the live database (the log covers the last 35 days, so restore
+from a backup no older than that):
+
+```sql
+select user_id from private.account_deletions order by deleted_at;
+```
+
+Then, on the restored database, before the app serves traffic again, delete
+each of them again (paste the saved ids into the array):
+
+```sql
+select d.user_id, r.result
+from unnest(array['<id>', '<id>']::uuid[]) as d(user_id),
+     lateral private.delete_account(d.user_id) r;
+```
+
+`gone` means it's already deleted. `host` or `admin` means the account was
+one at the backup's time and needs a person (support's host closure, or
+removing the admin role), then the call again.
+
+**Supabase's auth audit log.** Supabase Auth keeps its own log of sign-ins
+and account changes (`auth.audit_log_entries`), which contains the email and
+isn't touched by a deletion. Check the project's Auth settings for the
+option not to store it in the database (unverified at the time of writing)
+and its retention; the privacy policy's wording should match.
 
 ### Event clips (optional)
 

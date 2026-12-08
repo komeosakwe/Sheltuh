@@ -1,0 +1,38 @@
+/**
+ * How long Sheltüh keeps things, as the public pages say it (/privacy, /account/delete). Each figure is the
+ * database's own: change it here only together with the purge that enforces it, in a new migration.
+ */
+
+/**
+ * The door's check-in log (who checked each ticket in, when, undo reasons) and tickets' check-in times are
+ * deleted this many months after their event ends: private.purge_analytics, last defined in
+ * supabase/migrations/20261022000000_external_ticketing.sql (`e.ends_at < now() - interval '25 months'`).
+ */
+export const CHECK_IN_LOG_MONTHS = 25;
+
+/**
+ * A resolved report about a message keeps its copy of the evidence this many years after it was resolved:
+ * private.purge_social_data, last defined in supabase/migrations/20261201000100_member_usernames.sql.
+ */
+export const RESOLVED_REPORT_YEARS = 2;
+
+/**
+ * A released username (the account's deletion included) is held, with no account, this many days before anyone
+ * can claim it: private.member_usernames_hold, supabase/migrations/20261201000100_member_usernames.sql.
+ */
+export const USERNAME_HOLD_DAYS = 30;
+
+/**
+ * Ticket transfer offers that were declined, cancelled or expired (the typed names and email of someone who never
+ * accepted) are deleted this many days after their event ends: private.purge_operational_data, last defined in
+ * supabase/migrations/20261203000000_ticket_transfers.sql. Accepted ones are kept, as orders are.
+ */
+export const UNACCEPTED_TRANSFER_DAYS = 30;
+
+/**
+ * The account deletion log (an account's id and when it was deleted; nothing else about the person) is deleted this
+ * many days after the deletion: private.purge_account_deletions,
+ * supabase/migrations/20261209000000_account_deletion.sql. Long enough for the owner's weekly PostHog erase and to
+ * re-apply deletions after a backup restore (docs/supabase-setup.md, "Account deletion").
+ */
+export const ACCOUNT_DELETION_LOG_DAYS = 35;

@@ -147,6 +147,7 @@ iframe served by Stripe), with the publishable key
 | `private.organiser_invite_links` | `id` | Organiser links (see "Organiser links"): `token_hash` (SHA-256 of the link's token, never the token; unique), `status` active → used / cancelled (an active link past `expires_at` reads as expired), who created, used and cancelled it (each `on delete set null`; cancelled with no canceller: its creator stopped being an admin), `expires_at` (7 days from creation, after `created_at`: check), `used_at`, `organiser_id` (the organiser it created or approved, `on delete set null`), `cancelled_at`. Check constraints tie `used_at` / `cancelled_at` to their statuses. `organiser_invite_links_created_idx` (created_at desc, id desc) serves the admin list. Deleted 90 days after it was used or cancelled, or expired (`purge_operational_data`). |
 | `private.report_photos` | `sha256` | Profile reports' photo copies, once per distinct image (`sha256 = sha256(image)`, check constraint), however many reports take it. `last_used_at` is bumped whenever a report takes it. Deleted by `purge_social_data` once no report references it and it's been unused for a day. |
 | `private.ticket_transfers` | `id` | One offer of a ticket to someone (see "Ticket transfers"): the ticket (`ticket_code`, its identity; never changes), its order and event, who sent it (`sender_kind` `buyer` or `holder`; `sender_user_id` when signed in), the typed names (`sender_name`, `recipient_name`, `person_name_ok`) and address (`recipient_email`), `status` pending → accepted / declined / cancelled / expired, `expires_at`; once accepted the account (`accepted_user_id`), its verified email then (`accepted_email`), the confirmed `holder_name`, `holder_notice_at` (the organiser notice shown), and the recipient's own door credential `issued_code` and pass id `wallet_serial`. Checks tie every status to its columns; `ticket_transfers_guard` allows only a decision from pending, `superseded_at` and `holder_details_withdrawn_at` set once, and the foreign keys' set-null. Partial unique indexes: one pending offer and one current holding per ticket, issued codes and serials unique. Declined, cancelled and expired offers are deleted 30 days after their event; accepted ones are kept. |
+| `private.account_deletions` | `id` (identity) | One row per account deleted by `delete_account` (`20261209000000_account_deletion.sql`; see "Account deletion"): the account's id (`user_id`, no foreign key: the row outlives the account) and `deleted_at`. Nothing else about the person. Read by hand: the owner erases those people from PostHog, and re-applies the deletions after a backup restore (`docs/supabase-setup.md`). Deleted 35 days after the deletion (`purge_account_deletions`; `lib/retention.ts` `ACCOUNT_DELETION_LOG_DAYS`). RLS on, no grants. |
 | `private.ticket_transfer_tokens` | `token_hash` | SHA-256 hashes of an offer link's tokens (32 random bytes, base64url), one per offer email sent (PR-2), never the tokens. Deleted with the offer, and 30 days after it was decided. |
 
 Timestamps are `timestamptz`. Organisers enter an event's times as local
@@ -280,6 +281,9 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `cancel_ticket_transfer` | The buyer's (with the order it must belong to, a buyer's offer only, and the signed-in account or null for the paying browser) or support's (with a reason) cancel of a pending, unexpired offer: order (share; `owner_only` as the send's), ticket (update), transfer (update). `cancelled`, `not_pending`, `not_found`, `owner_only`. No email. |
 | `accept_ticket_transfer` | The accept, by the link token's hash, for any verified account: first an advisory lock on the account (its accepts one at a time, so `held_cap` is exact), then event, order, ticket, transfer locked in that order; an overdue offer is expired then (its email queued) and `unavailable`; `closed`, `ticket_unavailable`, `own_ticket`, `held_cap`, `user_unavailable`, `code_taken`; the account's allowance last (`rate_limited`, nothing written). Then the new code and serial, the notice time, a re-send's previous holding superseded, the giver's Who's Going opt-in removed unless they still hold a ticket for the event, and the `transfer_accepted` and `transfer_ticket` jobs. `already_accepted` for the same account again. |
 | `decline_ticket_transfer` | Declines a pending, unexpired offer by the link token's hash (no sign-in), queuing `transfer_declined`; else `unavailable`. |
+| `withdraw_buyer_details` | Support's withdrawal of one address (`20261209000000_account_deletion.sql`; `docs/supabase-setup.md`, "Withdrawing someone's details"), also run by `delete_account`: clears `buyer_name` and `details_notice_at` on every order with that `buyer_email` (exact address, ignoring case; only orders that have a name: `orders_named_email_idx`), then stamps `holder_details_withdrawn_at` on every accepted transfer with that `accepted_email` (`ticket_transfers_withdrawable_email_idx`), in that order (orders before transfers, as everywhere). Returns `orders_cleared` and `holdings_withdrawn`. Idempotent. A null or blank address raises 22023. Not security definer; search_path pinned. |
+| `delete_account` | A member's own account deletion, in one statement (`DELETE /me`; `20261209000000_account_deletion.sql`; see "Account deletion"): `lock_timeout` 5 seconds for the transaction; locks the `auth.users` row `for update` (`gone` when there's none); `admin` for an admin (`app_metadata.role`), nothing written; locks the account's organiser (`for update`) and answers `host` when it has a Stripe account or any event, nothing written, else deletes it; for a confirmed email only, `withdraw_buyer_details` and the waitlist rows of that exact address; stamps `holder_details_withdrawn_at` on tickets the account accepted; logs the deletion (`account_deletions`); then `delete from auth.users`, which cascades or sets null everything else. Returns `deleted` and the email (only if confirmed; for a confirmation message, never stored). No exception block: an unexpected restrict foreign key rolls it all back. Not security definer; search_path pinned. |
+| `purge_account_deletions` | Retention: deletes `account_deletions` rows 35 days after the deletion. Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`). |
 | `expire_ticket_transfers` | The email cron's sweep: up to `p_limit` overdue pending offers (past `expires_at` or the event's cut-off), soonest first, become `expired` with their `transfer_expired` job. One run at a time (advisory lock), `skip locked`, so it never waits on an accept, cancel or decline. |
 
 ## Payment flow
@@ -3344,16 +3348,17 @@ name and email under the buyers' rules).
   what an organiser does with a file is theirs to answer for (the organiser
   agreement, still to be drafted, and the Spam Act: no marketing email
   without consent). Sheltüh cannot recall an exported file.
-- **Withdrawing someone.** Self-serve withdrawal is not built: the person
-  asks support, and an admin runs the one procedure for their address in
-  `docs/supabase-setup.md` ("Withdrawing someone's details"), whose two
-  statements clear the name on every order bought with it (the order then
-  reads like a pre-release one) and stamp every ticket accepted with it
-  (`holder_details_withdrawn_at`, once; the entry stays without details), so a
-  buyer who is also a holder elsewhere is hidden everywhere.
-  `tests/server/event-orders.test.ts` runs the runbook's statements and checks
-  the list, the search and the CSV. This doesn't recall files already
-  exported.
+- **Withdrawing someone.** Deleting an account withdraws its confirmed
+  email's details automatically (see "Account deletion"). Otherwise the
+  person asks support, and an admin runs the one procedure for their address
+  in `docs/supabase-setup.md` ("Withdrawing someone's details"):
+  `private.withdraw_buyer_details`, which clears the name on every order
+  bought with it (the order then reads like a pre-release one) and stamps
+  every ticket accepted with it (`holder_details_withdrawn_at`, once; the
+  entry stays without details), so a buyer who is also a holder elsewhere is
+  hidden everywhere. `tests/server/event-orders.test.ts` runs the runbook's
+  call and checks the list, the search and the CSV. This doesn't recall files
+  already exported.
 - **Accepted limits.** The name stays in `orders` after the 12 months (only
   hidden from the API; there is no purge yet, so the privacy policy's
   retention wording should match). An organiser's account that is compromised
@@ -5681,8 +5686,9 @@ one, and two sends.
   same instant** is possible (the deletion locks the account, then its
   profile, then sets the transfer's `sender_user_id` to null; the accept
   locks the transfer, then the buyer's profile, to serialise with
-  `set_going`, and removes their Who's Going row): Postgres aborts one, which
-  is retried.
+  `set_going`, and removes their Who's Going row): Postgres aborts one. An
+  aborted deletion is a 503 `try_again` with `Retry-After` (`DELETE /me`, see
+  "Account deletion"), with nothing changed; the member tries again.
 - **Typed details** (the sender's and recipient's names, the recipient's
   address) are kept on accepted offers; support can blank them on any decided
   offer on request (`details_redacted_at`, placeholders only, once;
@@ -6136,6 +6142,66 @@ unchanged.
   otherwise it's refunded automatically. (A session Stripe reports
   complete is never closed by the pay deadline: Stripe already has that
   payment.)
+
+## Account deletion
+
+A member deletes their own account straight away, in one database call
+(`private.delete_account`, `20261209000000_account_deletion.sql`), which
+ends with `delete from auth.users`: our foreign keys and Supabase Auth's
+cascade or set null the rest, in the same transaction. There is no Supabase
+Auth admin call, so there is no partial state and no new secret. Other
+devices' sessions stop working on their next API call (`verifyAccessToken`
+asks Supabase Auth, which no longer knows the user).
+
+- **What goes.** The sign-in record (Supabase's identities, sessions and
+  refresh tokens cascade), the profile, its photos, the username-change
+  clock and the profile moderation log; Who's Going opt-ins, conversations
+  and messages (the other member loses the thread too), conversation pairs,
+  blocks both ways; favourites, follows (their unsubscribe tokens and queued
+  emails), external "going" taps, onboarding records, rate limits and any
+  suspension; waitlist entries by account and, for a confirmed email, by
+  that exact address (never a Gmail dot or `+tag` variant, which is someone
+  else's); an organiser application or page with no events and no Stripe
+  account (its logo, cover, follows, profile log and queued review email
+  cascade; invite and link references are set null).
+- **What stays.** Orders (financial records: tax, refunds, chargebacks,
+  ACL) keep their email and amounts; for a confirmed email their
+  `buyer_name` and `details_notice_at` are cleared (`withdraw_buyer_details`,
+  as support's runbook), so the organiser's Orders view, search and CSV no
+  longer show the person. Tickets bought, and tickets received through
+  accepted transfers, stay valid (the QR codes are in the email); received
+  ones get `holder_details_withdrawn_at` and lose `accepted_user_id`.
+  Pending offers they sent stay acceptable (`sender_user_id` null, a
+  supported state). Reports by or about them keep their evidence with the
+  ids nulled, until 2 years after resolution. Audit actor columns (check-ins,
+  moderation, profile edits, admin columns) keep their rows with the id
+  nulled. Holder-message opt-outs (hashed) are kept, so an unsubscribe is
+  still honoured. The username is held for 30 days with no account
+  (`member_usernames_hold`), against impersonation.
+- **Who can't.** An admin (`admin`), and a host whose organiser has a Stripe
+  account or any event, drafts included (`host`): nothing is written; those
+  go through support.
+- **Order of work** (`delete_account`): `lock_timeout` 5 seconds; the
+  account row `for update` (first, as every function that touches an
+  account; writes that reference it wait, then fail their foreign key
+  instead of leaving orphans); the admin check; the organiser row `for
+  update`, then the host check or its deletion; the confirmed-email steps;
+  the accepted-ticket stamp by account; the log row
+  (`private.account_deletions`); the delete. No exception block.
+  `tests/server/account-deletion.test.ts` checks that every foreign key into
+  `auth.users`, and into every table the deletion cascades to, is cascade or
+  set null, except `organisers.owner_user_id` (restrict: the function
+  deletes the organiser itself, after the host check).
+- **The log.** `private.account_deletions` keeps the account id and time for
+  35 days (`purge_account_deletions`): the owner erases those people from
+  PostHog by hand and, after a backup restore, deletes them again
+  (`docs/supabase-setup.md`, "Account deletion").
+- **Accepted limits.** A CSV an organiser already exported can't be
+  recalled, and backups roll off on Supabase's schedule (the privacy policy
+  says so). Suspensions and blocks don't follow a person who deletes and
+  signs up again. Supabase's own auth audit log keeps the email until its
+  retention. Deletion needs the `postgres` role's DELETE on `auth.users`
+  (`docs/DEPLOYMENT.md`).
 
 ## API
 
@@ -8234,6 +8300,11 @@ ad pixels: it is PostHog (above) with campaign tags on links.
 
 ## Not built yet
 
+- Account deletion, later: a host's request queue and a host-closure
+  function (support closes a host by hand meanwhile), a confirmation email,
+  an automated PostHog erase, a purge of Supabase's auth audit log, and
+  de-identifying old orders once their retention ends (APP 11.2; the
+  retention period is the owner's decision).
 - Buyer email checks, later: requiring a paid checkout's `buyerEmail` on the
   API (optional for one release, for cached pages); re-issuing an order's
   QR codes on an email change (decision 8: they stay valid); updating
