@@ -14,6 +14,7 @@ import {
   endProviderSession,
   getProviderToken,
   isAppleSignInAvailable,
+  PROVIDER_SIGN_OUT_TIMEOUT_MS,
   SocialSignInError,
   tokenOriginIsSafe,
 } from "~/auth/social-sign-in";
@@ -178,6 +179,27 @@ describe("Google", () => {
     google.signOut.mockClear();
     await endProviderSession("apple");
     expect(google.signOut).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting for a Google sign-out that hangs, after PROVIDER_SIGN_OUT_TIMEOUT_MS", async () => {
+    google.signIn.mockResolvedValueOnce(googleUser(idToken({ email: "fan@example.com" })));
+    await getProviderToken("google", BOTH);
+    jest.useFakeTimers();
+    try {
+      google.signOut.mockImplementationOnce(() => new Promise<null>(() => undefined));
+      let done = false;
+      const ending = endProviderSession("google").then(() => {
+        done = true;
+      });
+      await jest.advanceTimersByTimeAsync(PROVIDER_SIGN_OUT_TIMEOUT_MS - 1);
+      expect(done).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await ending;
+      expect(done).toBe(true);
+      expect(PROVIDER_SIGN_OUT_TIMEOUT_MS).toBeLessThanOrEqual(5000);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("is cancelled when the person closes Google's chooser, or a sign-in is already showing", async () => {

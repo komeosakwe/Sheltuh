@@ -1111,27 +1111,90 @@ describe("AuthProvider", () => {
       expect(screen.getByText("signed-out")).toBeTruthy();
     });
 
-    it("wipes the phone and says so when the emailless session can't be ended at all, still never showing it", async () => {
+    /** The app in the foreground for this test (the test environment's AppState has no state), put back after. */
+    function inForeground(): () => void {
+      const original = Object.getOwnPropertyDescriptor(AppState, "currentState");
+      Object.defineProperty(AppState, "currentState", { value: "active", configurable: true, writable: true });
+      return () => {
+        if (original) Object.defineProperty(AppState, "currentState", original);
+      };
+    }
+
+    it("wipes the phone when the emailless session can't be ended at all, never restarting its refresh or showing it", async () => {
+      const restore = inForeground();
+      try {
+        const fake = fakeBackend();
+        await mount(fake);
+        emaillessExchange(fake);
+        fake.auth.signOut.mockImplementation(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
+        fake.auth.startAutoRefresh.mockClear();
+        await act(() => expect(auth.signInWithProvider("apple")).rejects.toMatchObject({ reason: "no-email" }));
+        expect(fake.auth.signOut).toHaveBeenCalledTimes(2);
+        expect(fake.auth.startAutoRefresh).not.toHaveBeenCalled();
+        expect(fake.wipe).toHaveBeenCalled();
+        expect(seen).not.toContain("signed-in");
+        // The wipe worked: this phone is clear, so it's plainly signed out.
+        expect(screen.getByText("signed-out")).toBeTruthy();
+      } finally {
+        restore();
+      }
+    });
+
+    it("says Restart the app when the wipe fails too, and a later refresh of that session never shows it", async () => {
       const fake = fakeBackend();
       await mount(fake);
       emaillessExchange(fake);
       fake.auth.signOut.mockImplementation(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
+      fake.wipe.mockRejectedValue(new Error("keychain locked"));
       await act(() => expect(auth.signInWithProvider("apple")).rejects.toMatchObject({ reason: "no-email" }));
-      expect(fake.auth.signOut).toHaveBeenCalledTimes(2);
-      expect(fake.wipe).toHaveBeenCalled();
-      expect(fake.auth.stopAutoRefresh).toHaveBeenCalled();
-      expect(fake.auth.stopAutoRefresh.mock.invocationCallOrder.at(-1)).toBeGreaterThan(fake.auth.signOut.mock.invocationCallOrder.at(-1) ?? Infinity);
-      expect(seen).not.toContain("signed-in");
       expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
+      // Supabase refreshes the session it still holds: refused again, and this phone's copy is wiped again.
+      fake.wipe.mockClear();
+      await act(async () => fake.emit("TOKEN_REFRESHED", providerSession(undefined, ["apple"])));
+      await waitFor(() => expect(fake.wipe).toHaveBeenCalled());
+      expect(seen).not.toContain("signed-in");
+      expect(auth.state.status).toBe("signed-out");
     });
 
-    it("shows the session only once its email is checked", async () => {
+    it("never shows an emailless session found at launch, and wipes it", async () => {
+      const fake = fakeBackend();
+      fake.stored.set(SESSION_KEY, "an emailless session");
+      fake.emit("SIGNED_IN", providerSession(undefined, ["apple"]));
+      await render(
+        <AuthProvider backend={fake.backend}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await waitFor(() => expect(fake.wipe).toHaveBeenCalled());
+      expect(seen).not.toContain("signed-in");
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("shows the session only once its email is checked: never while Supabase is still answering", async () => {
       const fake = fakeBackend();
       await mount(fake);
-      expect(await inAct(() => auth.signInWithProvider("google"))).toBe("signed-in");
-      // Supabase's SIGNED_IN came during the exchange: the state was set after it, from the checked session.
-      expect(seen.filter((status) => status === "signed-in").length).toBeGreaterThan(0);
-      expect(auth.state).toMatchObject({ status: "signed-in", email: "fan@example.com", providers: ["apple"] });
+      const answer = deferred<void>();
+      fake.auth.signInWithIdToken.mockImplementationOnce(async () => {
+        const next = providerSession("fan@example.com", ["google"]);
+        fake.stored.set(SESSION_KEY, "the provider's session");
+        // Supabase tells its listeners before the call returns, as the real one does.
+        fake.emit("SIGNED_IN", next);
+        await answer.promise;
+        return { data: { session: next }, error: null };
+      });
+      let signingIn: Promise<string> = Promise.resolve("");
+      await act(async () => {
+        signingIn = auth.signInWithProvider("google");
+      });
+      await waitFor(() => expect(fake.auth.signInWithIdToken).toHaveBeenCalled());
+      await act(async () => undefined);
+      expect(seen).not.toContain("signed-in");
+      expect(screen.getByText("signed-out")).toBeTruthy();
+      await act(async () => {
+        answer.resolve();
+        await expect(signingIn).resolves.toBe("signed-in");
+      });
+      expect(auth.state).toMatchObject({ status: "signed-in", email: "fan@example.com", providers: ["google"] });
     });
 
     it("fails as no connection, opening no sheet, when whether it's signed in can't be read", async () => {

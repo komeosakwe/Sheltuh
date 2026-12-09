@@ -238,11 +238,27 @@ export async function getProviderToken(provider: OAuthProvider, env: SocialSignI
   return provider === "apple" ? appleToken() : googleToken(env);
 }
 
+/** How long a provider sign-out may take before the app stops waiting for it (it carries on by itself). */
+export const PROVIDER_SIGN_OUT_TIMEOUT_MS = 3000;
+
 /**
  * After a sign-in (whatever its outcome): signs out of the provider's SDK, so the app keeps no Google session of its
- * own (Supabase's session is the app's). Apple keeps none. Never rejects.
+ * own (Supabase's session is the app's). Apple keeps none. Never rejects, and never waits longer than
+ * PROVIDER_SIGN_OUT_TIMEOUT_MS: a hung SDK call mustn't hold up the next sign-in (AuthProvider waits for this).
  */
 export async function endProviderSession(provider: OAuthProvider): Promise<void> {
   if (provider !== "google" || !googleModule) return;
-  await googleModule.GoogleSignin.signOut().catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, PROVIDER_SIGN_OUT_TIMEOUT_MS);
+  });
+  try {
+    const signedOut = googleModule.GoogleSignin.signOut().then(
+      () => undefined,
+      () => undefined,
+    );
+    await Promise.race([signedOut, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -137,8 +137,16 @@ function providersOf(session: Session): string[] | undefined {
   return providers.filter((provider): provider is string => typeof provider === "string");
 }
 
+/**
+ * A session for an account with no email (an Apple account that shared none): the API needs a confirmed email and
+ * there's no code to send, so it's never shown as signed in, wherever it comes from (an exchange, a refresh, launch).
+ */
+function isEmailless(session: Session | null): boolean {
+  return session !== null && !session.user.email;
+}
+
 function stateOf(session: Session | null): AuthState {
-  if (!session) return { status: "signed-out" };
+  if (!session || isEmailless(session)) return { status: "signed-out" };
   const providers = providersOf(session);
   return {
     status: "signed-in",
@@ -263,6 +271,9 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
         return;
       }
       setState(stateOf(session));
+      // An emailless session (say, one whose ending failed, refreshed or read at launch) shows as signed out, and
+      // the session is read again, which wipes this phone's copy of it (retrySession).
+      if (isEmailless(session)) setTimeout(() => void retrySession(), 0);
     });
     return () => data.subscription.unsubscribe();
   }, [client, retrySession]);
@@ -362,12 +373,14 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   /**
    * Ends this phone's session with `scope`, wipes the storage, and shows signed out, unless it's been superseded.
    * `remaining` is the session still there (undefined when unknown or superseded); `cleanupFailed`, a failed wipe.
+   * A session still there gets its token refresh back (while in the foreground), unless `keepRefreshStopped`.
    */
   const endSession = useCallback(
     async (
       scope: "local" | "global",
       mine: number,
       alsoWipe?: () => Promise<void>,
+      keepRefreshStopped = false,
     ): Promise<{ remaining: Session | null | undefined; cleanupFailed: boolean }> => {
       const auth = requireClient().auth;
       await auth.stopAutoRefresh().catch(() => undefined);
@@ -386,7 +399,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
         if (generation.current === mine) setState(cleanupFailed ? { status: "signed-out", cleanupFailed } : { status: "signed-out" });
         return { remaining, cleanupFailed };
       }
-      if (AppState.currentState === "active") void auth.startAutoRefresh();
+      if (!keepRefreshStopped && AppState.currentState === "active") void auth.startAutoRefresh();
       return { remaining, cleanupFailed: false };
     },
     [readSession, requireClient, wipeStorage],
@@ -410,17 +423,19 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
 
   /**
    * An emailless session a provider sign-in landed: ended on this phone, as a sign-out ends one, and tried once more
-   * if that failed. Never shown: if it's still there after both, the token refresh stops, the storage is wiped (its
-   * key goes, so it can't be read back) and the phone shows signed out with "Restart the app". In turn only.
+   * if that failed, its token refresh kept stopped throughout. Never shown (stateOf refuses it anywhere). If it's
+   * still there after both, the storage is wiped anyway (the key goes, so it can't be read back): signed out, or,
+   * when the wipe failed too, signed out with "Restart the app" (a restart reads it, refuses it and wipes again).
+   * In turn only.
    */
   const endEmaillessSession = useCallback(async () => {
-    let ended = await endSession("local", ++generation.current);
-    if (ended.remaining !== null) ended = await endSession("local", ++generation.current);
+    let ended = await endSession("local", ++generation.current, undefined, true);
+    if (ended.remaining !== null) ended = await endSession("local", ++generation.current, undefined, true);
     if (ended.remaining === null) return;
-    await requireClient().auth.stopAutoRefresh().catch(() => undefined);
-    await wipeStorage();
-    setState({ status: "signed-out", cleanupFailed: true });
-  }, [endSession, requireClient, wipeStorage]);
+    const mine = generation.current;
+    const wiped = await wipeStorage();
+    if (generation.current === mine) setState(wiped ? { status: "signed-out" } : { status: "signed-out", cleanupFailed: true });
+  }, [endSession, wipeStorage]);
 
   /**
    * The provider's sheet runs outside the queue, so an open sheet never holds up a sign-out or the 401 re-check;
