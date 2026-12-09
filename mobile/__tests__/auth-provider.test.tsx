@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
-import { AuthApiError, AuthRetryableFetchError, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError, type Session, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { useEffect } from "react";
@@ -120,6 +120,11 @@ function fakeBackend() {
       data: { session: current },
       error: null,
     })),
+    // As Supabase's with a token: the account behind it (no refresh, nothing stored).
+    getUser: jest.fn(async (_jwt?: string): Promise<{ data: { user: User | null }; error: Error | null }> => ({
+      data: { user: current?.user ?? null },
+      error: null,
+    })),
   };
   const wipe = jest.fn(async (): Promise<void> => {
     stored.clear();
@@ -224,6 +229,58 @@ describe("AuthProvider", () => {
       expect(fake.wipe).not.toHaveBeenCalled();
       await expect(fake.storage.getItem(SESSION_KEY)).resolves.toBe("the new session");
       expect(screen.getByText("in:admin")).toBeTruthy();
+    });
+
+    it("after a deletion, wipes this phone and shows signed out even when Supabase's sign-out leaves the session", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      const alsoWipe = jest.fn(async () => undefined);
+      fake.auth.signOut.mockImplementationOnce(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
+      fake.auth.startAutoRefresh.mockClear();
+      await act(() => auth.signOut({ alsoWipe, accountDeleted: true }));
+      expect(fake.wipe).toHaveBeenCalledTimes(1);
+      expect(alsoWipe).toHaveBeenCalledTimes(1);
+      expect(fake.stored.has(SESSION_KEY)).toBe(false);
+      // Never shown signed in again, nor refreshed.
+      expect(screen.getByText("signed-out")).toBeTruthy();
+      expect(fake.auth.startAutoRefresh).not.toHaveBeenCalled();
+    });
+
+    it("after a deletion, a wipe that fails is still said, and it shows signed out", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.auth.signOut.mockImplementationOnce(async () => ({ error: new AuthRetryableFetchError("Failed to fetch", 0) }));
+      const alsoWipe = jest.fn(async () => {
+        throw new Error("sqlite");
+      });
+      await act(() => expect(auth.signOut({ alsoWipe, accountDeleted: true })).rejects.toBeInstanceOf(CleanupFailedError));
+      expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
+    });
+
+    it("checks the account with the app's own token: a refused session is ended here, a deleted account left to signOut", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(await inAct(() => auth.checkAccount())).toBe("exists");
+      expect(fake.auth.getUser).toHaveBeenLastCalledWith("access");
+
+      fake.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: new AuthApiError("User from sub claim in JWT does not exist", 403, "user_not_found") });
+      expect(await inAct(() => auth.checkAccount())).toBe("deleted");
+      fake.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: new AuthRetryableFetchError("Failed to fetch", 0) });
+      expect(await inAct(() => auth.checkAccount())).toBe("unknown");
+      expect(fake.auth.signOut).not.toHaveBeenCalled();
+      expect(screen.getByText("in:admin")).toBeTruthy();
+
+      fake.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: new AuthSessionMissingError() });
+      expect(await inAct(() => auth.checkAccount())).toBe("signed-out");
+      expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+      expect(screen.getByText("signed-out")).toBeTruthy();
+      // No session at all: signed out, Supabase not asked.
+      fake.auth.getUser.mockClear();
+      expect(await inAct(() => auth.checkAccount())).toBe("signed-out");
+      expect(fake.auth.getUser).not.toHaveBeenCalled();
     });
 
     it("makes a sign-in asked for during a slow sign-out wait for it, wipe and all", async () => {
@@ -1337,7 +1394,7 @@ describe("AuthProvider", () => {
   });
 
   describe("re-authenticating in a throwaway session (the delete screen's Confirm it's you)", () => {
-    const GOOGLE_TOKEN = idToken({ sub: "google-user", email: "Door@Example.com" });
+    const GOOGLE_TOKEN = idToken({ sub: "google-user", email: "Door@Example.com", email_verified: true });
     const APPLE_TOKEN = idToken({ sub: "apple-user", email: "door@example.com" });
 
     /** A throwaway client: its own sign-ins land a session for `userId`, kept in its memory only. */
@@ -1362,6 +1419,10 @@ describe("AuthProvider", () => {
           current = null;
           return { error: null };
         }),
+        getUser: jest.fn(async (_jwt?: string): Promise<{ data: { user: User | null }; error: Error | null }> => ({
+          data: { user: landed().user },
+          error: null,
+        })),
       };
       return { auth, client: { auth } as unknown as SupabaseClient };
     }
@@ -1505,7 +1566,7 @@ describe("AuthProvider", () => {
         data: {
           user: { id: "g2", name: null, email: "other@example.com", photo: null, familyName: null, givenName: null },
           scopes: [],
-          idToken: idToken({ sub: "google-other", email: "other@example.com" }),
+          idToken: idToken({ sub: "google-other", email: "other@example.com", email_verified: true }),
           serverAuthCode: null,
         },
       });
@@ -1546,6 +1607,95 @@ describe("AuthProvider", () => {
       google.signIn.mockResolvedValueOnce({ type: "cancelled", data: null });
       expect(await inAct(() => auth.reauthenticateWithProvider("google"))).toBe("cancelled");
       expect(made).not.toHaveBeenCalled();
+    });
+
+    it("asks Supabase Auth about the account with the token it landed with, and only user_not_found is deleted", async () => {
+      const throwaway = throwawayClient();
+      await signedInWith(throwaway);
+      const reauth = await inAct(() => auth.reauthenticate("Secret123"));
+      await expect(reauth?.checkAccount()).resolves.toBe("exists");
+      expect(throwaway.auth.getUser).toHaveBeenLastCalledWith("fresh-user-1");
+      const answers: [{ data: { user: User | null }; error: Error | null }, string][] = [
+        [{ data: { user: null }, error: new AuthApiError("User from sub claim in JWT does not exist", 403, "user_not_found") }, "deleted"],
+        [{ data: { user: null }, error: new AuthSessionMissingError() }, "signed-out"],
+        [{ data: { user: null }, error: new AuthApiError("Session from session_id claim in JWT does not exist", 403, "session_not_found") }, "signed-out"],
+        [{ data: { user: null }, error: new AuthApiError("Too many requests", 429, "over_request_rate_limit") }, "unknown"],
+        [{ data: { user: null }, error: new AuthApiError("Something broke", 500, "unexpected_failure") }, "unknown"],
+        [{ data: { user: null }, error: new AuthRetryableFetchError("Failed to fetch", 0) }, "unknown"],
+      ];
+      for (const [answer, check] of answers) {
+        throwaway.auth.getUser.mockResolvedValueOnce(answer);
+        await expect(reauth?.checkAccount()).resolves.toBe(check);
+      }
+      throwaway.auth.getUser.mockRejectedValueOnce(new Error("network"));
+      await expect(reauth?.checkAccount()).resolves.toBe("unknown");
+    });
+
+    /** The app's session now has `identities` (as Supabase lists them on the user), for the token checks. */
+    function withIdentities(fake: ReturnType<typeof fakeBackend>, identities: { provider: string; sub: string }[]) {
+      const base = session("admin");
+      const user = {
+        ...base.user,
+        identities: identities.map(({ provider, sub }) => ({
+          id: sub,
+          identity_id: `identity-${sub}`,
+          user_id: "user-1",
+          provider,
+          identity_data: { sub },
+        })),
+      };
+      fake.auth.getSession.mockResolvedValue({ data: { session: { ...base, user } }, error: null });
+    }
+
+    function googleSignsIn(token: string, email = "door@example.com") {
+      google.signIn.mockResolvedValueOnce({
+        type: "success",
+        data: { user: { id: "g", name: null, email, photo: null, familyName: null, givenName: null }, scopes: [], idToken: token, serverAuthCode: null },
+      });
+    }
+
+    it("refuses a Google account whose email Google hasn't verified, before Supabase is asked", async () => {
+      const throwaway = throwawayClient();
+      const { made } = await signedInWith(throwaway);
+      for (const claims of [{}, { email_verified: false }, { email_verified: "false" }]) {
+        googleSignsIn(idToken({ sub: "google-user", email: "door@example.com", ...claims }));
+        await act(() => expect(auth.reauthenticateWithProvider("google")).rejects.toMatchObject({ reason: "unverified-email" }));
+      }
+      // Google's older tokens say it as a string.
+      googleSignsIn(idToken({ sub: "google-user", email: "door@example.com", email_verified: "true" }));
+      expect(await inAct(() => auth.reauthenticateWithProvider("google"))).toMatchObject({ userId: "user-1" });
+      expect(made).toHaveBeenCalledTimes(1);
+    });
+
+    it("matches the token's sub with the account's identity for that provider when it has one, whatever the email", async () => {
+      const throwaway = throwawayClient();
+      const { fake, made } = await signedInWith(throwaway);
+      withIdentities(fake, [
+        { provider: "email", sub: "user-1" },
+        { provider: "google", sub: "google-user" },
+        { provider: "apple", sub: "apple-user" },
+      ]);
+      // Same email, another Google account: refused on its sub, Supabase never asked.
+      googleSignsIn(idToken({ sub: "google-other", email: "door@example.com", email_verified: true }));
+      await act(() => expect(auth.reauthenticateWithProvider("google")).rejects.toMatchObject({ reason: "different-account" }));
+      apple.signInAsync.mockResolvedValueOnce(appleCredential(idToken({ sub: "apple-other", email: "door@example.com" })));
+      await act(() => expect(auth.reauthenticateWithProvider("apple")).rejects.toMatchObject({ reason: "different-account" }));
+      expect(made).not.toHaveBeenCalled();
+      // The linked Apple ID, its email hidden behind Apple's relay: its sub is what counts.
+      apple.signInAsync.mockResolvedValueOnce(appleCredential(idToken({ sub: "apple-user", email: "abc@privaterelay.appleid.com" })));
+      expect(await inAct(() => auth.reauthenticateWithProvider("apple"))).toMatchObject({ userId: "user-1" });
+      expect(made).toHaveBeenCalledTimes(1);
+    });
+
+    it("falls back to the email when the account has no identity for that provider yet", async () => {
+      const throwaway = throwawayClient();
+      const { fake, made } = await signedInWith(throwaway);
+      withIdentities(fake, [{ provider: "email", sub: "user-1" }]);
+      googleSignsIn(idToken({ sub: "google-new", email: "other@example.com", email_verified: true }), "other@example.com");
+      await act(() => expect(auth.reauthenticateWithProvider("google")).rejects.toMatchObject({ reason: "different-account" }));
+      expect(made).not.toHaveBeenCalled();
+      googleSignsIn(idToken({ sub: "google-new", email: "Door@Example.com", email_verified: true }));
+      expect(await inAct(() => auth.reauthenticateWithProvider("google"))).toMatchObject({ userId: "user-1" });
     });
 
     it("refuses a token when the app's account signed out while the sheet was open", async () => {

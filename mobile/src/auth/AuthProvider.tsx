@@ -4,12 +4,12 @@ import { AppState } from "react-native";
 import { appEnv, envProblems } from "~/config/env";
 import { deviceSessionStorage } from "./device-storage";
 import type { EncryptedStorage } from "./encrypted-storage";
-import { confirmedAs, ReauthError, sameEmail, type Reauthentication } from "./reauth";
+import { checkAccountWith, checkProviderToken, confirmedAs, ReauthError, type AccountCheck, type Reauthentication } from "./reauth";
 import { createAccessTokenReader } from "./session-token";
 import { endProviderSession, getProviderToken, SocialSignInError, type OAuthProvider } from "./social-sign-in";
 import { createAuthClient, createReauthClient } from "./supabase";
 
-export { ReauthError, type ReauthFailure, type Reauthentication } from "./reauth";
+export { ReauthError, type AccountCheck, type ReauthFailure, type Reauthentication } from "./reauth";
 
 export type AuthState =
   /** The build is missing its public env: nothing can sign in. */
@@ -61,6 +61,12 @@ export class CleanupFailedError extends Error {
 
 export interface SignOutOptions {
   alsoWipe?: () => Promise<void>;
+  /**
+   * The account has just been deleted (DELETE /api/me's 204): whatever Supabase's sign-out does, this phone's
+   * storage and `alsoWipe` are wiped and it shows signed out, never the deleted account (its session is useless
+   * everywhere). Rejects only with CleanupFailedError.
+   */
+  accountDeleted?: boolean;
 }
 
 /** The reset screen closed while the reset was still out: its session has been ended, the password not set. */
@@ -123,6 +129,12 @@ export interface AuthContextValue {
   retrySession(): Promise<void>;
   /** A currently valid access token, read fresh per request (src/auth/session-token.ts). */
   getAccessToken(): Promise<string>;
+  /**
+   * After DELETE /api/me got no clear answer (none, or a 401) with the app's own session: asks Supabase Auth about
+   * the account with the session's token (AccountCheck), in turn. A session Supabase refuses (`signed-out`) is ended
+   * on this phone, as recheckSession ends one; `deleted` is left to the caller's signOut({ accountDeleted }).
+   */
+  checkAccount(): Promise<AccountCheck>;
   /**
    * "Confirm it's you" with the password (the delete screen): signs the signed-in account's email in again in a
    * throwaway session, in turn, never replacing the app's session. The password goes only to Supabase Auth. Rejects
@@ -434,15 +446,23 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       inTurn(async () => {
         const mine = ++generation.current;
         // The door's wipe runs here, in the same queued operation, only once the session is confirmed gone.
-        const { remaining, cleanupFailed } = await endSession("local", mine, options?.alsoWipe);
+        const { remaining, cleanupFailed } = await endSession("local", mine, options?.alsoWipe, options?.accountDeleted === true);
         if (cleanupFailed) throw new CleanupFailedError();
+        if (options?.accountDeleted && remaining !== null && generation.current === mine) {
+          // A deleted account's session that wouldn't go: its storage is wiped anyway (the key goes, so it can't be
+          // read back), with the rest, and it's never shown again.
+          const wiped = await wipeStorage(options.alsoWipe);
+          if (generation.current === mine) setState(wiped ? { status: "signed-out" } : { status: "signed-out", cleanupFailed: true });
+          if (!wiped) throw new CleanupFailedError();
+          return;
+        }
         if (remaining !== null && generation.current === mine) {
           // Still signed in (or unknown): the screen shows the session that's there, and the person is told.
           if (remaining) setState(stateOf(remaining));
           throw new SignOutFailedError();
         }
       }),
-    [endSession, inTurn],
+    [endSession, inTurn, wipeStorage],
   );
 
   /**
@@ -660,7 +680,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
         const { token } = result;
         // Another address can't be this account (Supabase would sign it up, or in, as someone else): refused here,
         // before Supabase is asked. An Apple ID that shared no email can't be this account either.
-        if (!sameEmail(token.email, email)) throw new ReauthError("different-account");
+        checkProviderToken(token, provider, { email, identities: expected.user.identities });
         options?.onToken?.();
         return await inTurn(async () => {
           // The app's account changed (or signed out) while the sheet was open: this token isn't for it any more.
@@ -686,6 +706,19 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     [inTurn, requireReauthClient, signedInSession],
   );
 
+  const checkAccount = useCallback(
+    () =>
+      inTurn(async (): Promise<AccountCheck> => {
+        const current = await readSession();
+        if (current === undefined) return "unknown";
+        if (current === null) return "signed-out";
+        const check = await checkAccountWith(requireClient(), current.access_token);
+        if (check === "signed-out") await endSession("local", ++generation.current);
+        return check;
+      }),
+    [endSession, inTurn, readSession, requireClient],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       state,
@@ -703,6 +736,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       getAccessToken,
       reauthenticate,
       reauthenticateWithProvider,
+      checkAccount,
     }),
     [
       state,
@@ -720,6 +754,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       getAccessToken,
       reauthenticate,
       reauthenticateWithProvider,
+      checkAccount,
     ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

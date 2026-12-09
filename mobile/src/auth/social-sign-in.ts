@@ -147,21 +147,29 @@ function decodeBase64Url(input: string): string {
   return decodeURIComponent(encoded);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /**
- * A JWT's `email` claim, when it's a non-empty string. Only read (no signature check: Supabase verifies the token),
- * to refuse an emailless Apple account before Supabase makes one.
+ * A JWT's payload, when it's a JSON object. Only read (no signature check: Supabase verifies the token), to refuse
+ * a token before Supabase is asked about it.
  */
-export function emailClaimOf(idToken: string): string | undefined {
+export function idTokenClaims(idToken: string): Record<string, unknown> | null {
   const payloadPart = idToken.split(".")[1];
-  if (!payloadPart) return undefined;
+  if (!payloadPart) return null;
   try {
     const payload: unknown = JSON.parse(decodeBase64Url(payloadPart));
-    if (typeof payload !== "object" || payload === null || !("email" in payload)) return undefined;
-    const { email } = payload;
-    return typeof email === "string" && email.trim() !== "" ? email : undefined;
+    return isRecord(payload) ? payload : null;
   } catch {
-    return undefined;
+    return null;
   }
+}
+
+/** A JWT's `email` claim, when it's a non-empty string (to refuse an emailless Apple account before Supabase makes one). */
+export function emailClaimOf(idToken: string): string | undefined {
+  const email = idTokenClaims(idToken)?.email;
+  return typeof email === "string" && email.trim() !== "" ? email : undefined;
 }
 
 function toHex(bytes: Uint8Array): string {
