@@ -167,6 +167,7 @@ export function createFakeStripe() {
     accounts: {
       create: vi.fn().mockResolvedValue({ id: "acct_test_1" }),
       retrieve: vi.fn().mockResolvedValue({ id: "acct_test_1", charges_enabled: true, payouts_enabled: true }),
+      del: vi.fn(async (id: string) => ({ id, object: "account", deleted: true })),
     },
     accountLinks: { create: vi.fn().mockResolvedValue({ url: "https://connect.stripe.test/onboard" }) },
     checkout: {

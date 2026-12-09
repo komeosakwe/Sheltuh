@@ -65,6 +65,10 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         each row turns true with its file and not before). The rows should be
         true up to some file and false after it; anything else (a false
         between trues) means a file was skipped, so stop and investigate.
+        `missing_cron_job` names the function of a Supabase Cron job an
+        applied file needs and no active job runs yet (today only
+        `private.purge_account_deletions`, file 64): schedule it
+        (`docs/supabase-setup.md`).
 
       Then run every file that's missing, in filename order, one SQL Editor
       query per file (or `npx supabase db push`), up to and including the
@@ -707,18 +711,37 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           except ours from `public.organisers` (which the function deletes
           itself first):
 
+          The foreign key check follows the cascades: a key that blocks a
+          delete of a table `auth.users` cascades to (Supabase's own
+          `auth.*` tables included) blocks the deletion just the same. It
+          is the query `tests/server/account-deletion.test.ts` runs; run it
+          for `auth.users`, then again with `'public.organisers'` in its
+          place:
+
           ```sql
           select has_table_privilege('postgres', 'auth.users', 'DELETE');
           -- expect true
-          select conrelid::regclass, conname from pg_constraint
-           where confrelid = 'auth.users'::regclass and contype = 'f' and confdeltype in ('r', 'a');
-          -- expect exactly one row: public.organisers, organisers_owner_user_id_fkey
+          with recursive fks as (
+            select c.conrelid, c.confrelid, c.conname, c.confdeltype::text as action from pg_constraint c where c.contype = 'f'
+          ),
+          reach(tbl) as (
+            select 'auth.users'::regclass::oid
+            union
+            select f.conrelid from fks f join reach r on f.confrelid = r.tbl where f.action = 'c'
+          )
+          select f.conrelid::regclass::text as child, f.confrelid::regclass::text as parent, f.conname, f.action
+            from fks f join reach r on f.confrelid = r.tbl
+           where f.action not in ('c', 'n', 'd')
+           order by 1, 3;
+          -- auth.users: expect exactly one row: organisers, auth.users, organisers_owner_user_id_fkey, r
+          -- public.organisers: expect exactly two: events (events_organiser_id_fkey, r), orders (orders_organiser_id_fkey, r)
           ```
 
           `false`, or any other row (an older project's
-          `storage.objects.owner`, say): don't deploy the deletion yet (every
-          `DELETE /api/me` would fail and roll back, changing nothing); raise
-          it. The fallback (the function does the data steps and bans the
+          `storage.objects.owner`, or a key between Supabase's own `auth`
+          tables that doesn't cascade, say): don't deploy the deletion yet
+          (every `DELETE /api/me` that reached such a row would fail and roll
+          back, changing nothing); raise it. The fallback (the function does the data steps and bans the
           account, then Supabase Auth's admin API deletes it) needs a new
           plan. It also needs the UPDATE privilege on `auth.users`, as files
           59 and 62 do (the same check, already done).
@@ -1672,6 +1695,49 @@ from an email.
       Google Wallet on an Android phone and to Apple Wallet on an iPhone,
       scan the pass's QR at `/dashboard/{event}/check-in`, and check a
       refunded order's ticket page shows no wallet buttons.
+
+- [ ] **Account deletion: the token's sign-in time (BLOCKING: don't launch
+      account deletion until every line passes).** `DELETE /api/me` needs
+      this session to have signed in within 10 minutes, read from the
+      access token's `amr` (docs/architecture.md, "Account deletion"); the
+      tests only use tokens shaped the way we expect Supabase's to be.
+  - [ ] Auth settings (`docs/supabase-setup.md`, "Auth settings"):
+        Multi-Factor has every factor disabled (enrolling and verifying),
+        and "Secure password change" is on.
+  - [ ] From **each sign-in path** the project has on (email and password;
+        the sign-up code; the password-reset code; an account invite link;
+        Google; Apple; and the native app's sign-ins), sign in, copy the
+        access token (the browser's network panel, an `authorization`
+        header), and decode its payload **locally** (it's a credential:
+        never an online decoder), without echoing it or leaving it in your
+        shell history:
+
+        ```sh
+        read -rs TOKEN   # paste the token, then Enter
+        node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{const p=JSON.parse(Buffer.from(t.trim().split(".")[1],"base64url"));console.log(JSON.stringify({sub:p.sub,amr:p.amr,iat:p.iat}))})' <<<"$TOKEN"
+        unset TOKEN
+        ```
+
+        Expect `amr` to be a list of `{method, timestamp}` objects, the
+        `method` one of `lib/server/token-claims.ts`'s
+        `SIGN_IN_AMR_METHODS`, and its `timestamp` the sign-in's time (Unix
+        seconds, within a few seconds of `iat`). Record each path's method
+        here. A path whose method isn't in the list can never delete (always
+        403 `recent_sign_in_required`): raise it rather than widen the list
+        for anything that isn't a real sign-in.
+  - [ ] **After a refresh.** Keep a signed-in tab open past the access
+        token's expiry (Auth settings, "JWT expiry", 3600 seconds by
+        default; lowering it on the test project shortens the wait, then
+        set it back), so supabase-js refreshes it, and decode the new
+        token the same way: `iat` is new, but `amr` must still carry the
+        **original** sign-in's `timestamp` (a refresh must not restart the
+        10 minutes, and no `token_refresh` entry may be all there is). If
+        the timestamp moves on refresh, the check is broken: don't launch.
+  - [ ] Then, on `/account/delete` (or the app's screen) with a throwaway
+        account: within 10 minutes of signing in the deletion works; after
+        11 minutes `GET /api/me/account-deletion` answers
+        `recentSignIn: false` and `DELETE /api/me` 403 until you sign in
+        again.
 
 ## Needs your decision or sign-off before launch
 

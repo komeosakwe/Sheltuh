@@ -144,6 +144,8 @@ export {
 export {
   DELETE_ACCOUNT_CONFIRM,
   DELETED_WITH_ACCOUNT,
+  deletedWithAccount,
   KEPT_AFTER_DELETION,
+  keptAfterDeletion,
   RECENT_SIGN_IN_MINUTES,
 } from "@/lib/account-deletion";

@@ -17,12 +17,13 @@ import { followOrganiser } from "@/lib/server/handlers/follows";
 import { putMyGoing } from "@/lib/server/handlers/going";
 import { getMe } from "@/lib/server/handlers/me";
 import { startConversation } from "@/lib/server/handlers/messages";
+import { createCheckout, stripeWebhook } from "@/lib/server/handlers/orders";
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { createReport } from "@/lib/server/handlers/reports";
 import { runHandler } from "@/lib/server/route";
 import { ACCOUNT_DELETION_LOG_DAYS, USERNAME_HOLD_DAYS } from "@/lib/retention";
-import { SITE_URL, TestApi } from "./helpers/api";
-import { application, draftEvent } from "./helpers/fixtures";
+import { SITE_URL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
+import { application, approvedOrganiser, draftEvent } from "./helpers/fixtures";
 import { goingMember, member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 import { accept, checkIn, codesOf, mintToken, offer, paidOrder, send, transferRow, transferWorld, type TransferWorld } from "./helpers/ticket-transfers";
@@ -396,6 +397,67 @@ describe("private.delete_account", () => {
     expect(await waitlistEmails()).toEqual(["sam@example.com"]);
   });
 
+  it("a pending order's name is cleared, and stays clear when the order is paid later", async () => {
+    // Mia starts a card checkout with her name, deletes her account before paying, then the payment lands.
+    const mia = await member(api, { email: "mia.rossi@example.com" });
+    const checkout = await api.call(createCheckout, {
+      params: { eventId: world.eventId },
+      body: { lineItems: [{ ticketTypeId: "ga", quantity: 1 }], buyerEmail: mia.email, buyerName: "Mia Rossi" },
+    });
+    expect(checkout.status, JSON.stringify(checkout.body)).toBe(201);
+    const orderId = checkout.body.orderId as string;
+    const details = () =>
+      api.db.query<{ status: string; buyer_name: string | null; details_notice_at: Date | null }>(
+        `select status, buyer_name, details_notice_at from public.orders where id = $1`,
+        [orderId],
+      );
+    expect((await details())[0]).toMatchObject({ status: "pending", buyer_name: "Mia Rossi" });
+
+    expect((await deleteAccount(mia.userId)).result).toBe("deleted");
+    expect(await details()).toEqual([{ status: "pending", buyer_name: null, details_notice_at: null }]);
+
+    const paid = await api.send(
+      stripeWebhook,
+      stripeWebhookRequest({
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: `cs_paid_${orderId}`,
+            object: "checkout.session",
+            client_reference_id: orderId,
+            ...(await sessionAmount(api.db, orderId)),
+            payment_status: "paid",
+            payment_intent: `pi_${orderId}`,
+            customer_details: { email: mia.email },
+          },
+        },
+      }),
+    );
+    expect(paid.status).toBe(200);
+    await api.runDeferred();
+    // Paid, and orders_details_immutable keeps the cleared pair cleared: nothing sets the name or notice again.
+    expect(await details()).toEqual([{ status: "paid", buyer_name: null, details_notice_at: null }]);
+    await expect(
+      api.db.query(`update public.orders set buyer_name = 'Mia Rossi', details_notice_at = now() where id = $1`, [orderId]),
+    ).rejects.toThrow(/can only be cleared/);
+  });
+
+  it("withdraws only the account's own address: an order bought with another one keeps its name (support's job)", async () => {
+    const mia = await member(api, { email: "mia.rossi@example.com" });
+    const own = await paidOrder(api, world.eventId, mia.email, 1, "Mia Rossi");
+    const other = await paidOrder(api, world.eventId, "mia.work@example.com", 1, "Mia Rossi");
+    expect((await deleteAccount(mia.userId)).result).toBe("deleted");
+    const rows = await api.db.query<{ id: string; buyer_name: string | null }>(
+      `select id, buyer_name from public.orders where id = any($1::text[])`,
+      [[own.orderId, other.orderId]],
+    );
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.buyer_name]))).toEqual({ [own.orderId]: null, [other.orderId]: "Mia Rossi" });
+    // Support withdraws the other address on request.
+    expect(await api.db.query(`select * from private.withdraw_buyer_details('mia.work@example.com')`)).toEqual([
+      { orders_cleared: 1, holdings_withdrawn: 0 },
+    ]);
+  });
+
   it("a second deletion of the same account is `gone`", async () => {
     const m = await member(api);
     expect((await deleteAccount(m.userId)).result).toBe("deleted");
@@ -418,9 +480,30 @@ describe("private.withdraw_buyer_details", () => {
     expect(Object.fromEntries(rows.map((r) => [r.id, r.buyer_name]))).toEqual({ [named.orderId]: null, [variant.orderId]: "Jo Bloggs" });
   });
 
-  it("refuses a missing address", async () => {
-    await expect(api.db.query(`select * from private.withdraw_buyer_details(null)`)).rejects.toThrow(/address is required/);
-    await expect(api.db.query(`select * from private.withdraw_buyer_details('  ')`)).rejects.toThrow(/address is required/);
+  it("ignores spaces around the address (and case), for orders and accepted tickets alike", async () => {
+    const order = await paidOrder(api, world.eventId, "jo@example.com", 1, "Jo Bloggs");
+    const alexs = await paidOrder(api, world.eventId, "alex@example.com", 1, "Alex Chen");
+    const jo = await member(api, { email: "jo@example.com" });
+    const holding = await offer(api, alexs, { name: "Jo", email: jo.email });
+    expect((await accept(api, await mintToken(api, holding), jo, "Jo Bloggs")).status).toBe(200);
+
+    expect(await api.db.query(`select * from private.withdraw_buyer_details($1)`, ["  JO@example.com   "])).toEqual([
+      { orders_cleared: 1, holdings_withdrawn: 1 },
+    ]);
+    const [cleared] = await api.db.query<{ buyer_name: string | null }>(`select buyer_name from public.orders where id = $1`, [order.orderId]);
+    expect(cleared.buyer_name).toBeNull();
+    // Again: nothing left to change.
+    expect(await api.db.query(`select * from private.withdraw_buyer_details('jo@example.com')`)).toEqual([
+      { orders_cleared: 0, holdings_withdrawn: 0 },
+    ]);
+  });
+
+  it("refuses a missing address, or one that's blank once trimmed", async () => {
+    for (const blank of [null, "", "  ", "     "]) {
+      await expect(api.db.query(`select * from private.withdraw_buyer_details($1)`, [blank]), JSON.stringify(blank)).rejects.toThrow(
+        /address is required/,
+      );
+    }
   });
 });
 
@@ -507,13 +590,30 @@ describe("GET /api/me/account-deletion", () => {
     const res = await preview(mia.token);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.body).toEqual({ mode: "delete", recentSignIn: true, upcoming: { bought: 1, received: 1 } });
+    expect(res.body).toEqual({ mode: "delete", recentSignIn: true, withdrawsBuyerDetails: true, upcoming: { bought: 1, received: 1 } });
   });
 
-  it("an unverified email counts no bought tickets (only the account's received ones could count)", async () => {
+  it("an unverified email counts no bought tickets (only the account's received ones could count) and withdraws nothing", async () => {
     const sam = await api.signUp({ email: "sam@example.com", emailVerified: false });
     await paidOrder(api, world.eventId, sam.email, 1);
-    expect((await preview(sam.token)).body).toEqual({ mode: "delete", recentSignIn: true, upcoming: { bought: 0, received: 0 } });
+    expect((await preview(sam.token)).body).toEqual({
+      mode: "delete",
+      recentSignIn: true,
+      withdrawsBuyerDetails: false,
+      upcoming: { bought: 0, received: 0 },
+    });
+  });
+
+  it("withdrawsBuyerDetails is what the deletion does: a confirmed email's orders are withdrawn, an unconfirmed one's aren't", async () => {
+    for (const confirmed of [true, false]) {
+      const email = `buyer-${confirmed}@example.com`;
+      const order = await paidOrder(api, world.eventId, email, 1, "Pat Buyer");
+      const u = await api.signUp({ email, emailVerified: confirmed });
+      expect((await preview(u.token)).body.withdrawsBuyerDetails).toBe(confirmed);
+      expect((await del(u.token)).status).toBe(204);
+      const [row] = await api.db.query<{ buyer_name: string | null }>(`select buyer_name from public.orders where id = $1`, [order.orderId]);
+      expect([confirmed, row.buyer_name]).toEqual([confirmed, confirmed ? null : "Pat Buyer"]);
+    }
   });
 
   it("a stale or missing sign-in time is not recent", async () => {
@@ -528,6 +628,7 @@ describe("GET /api/me/account-deletion", () => {
     expect(res.body).toEqual({
       mode: "host",
       recentSignIn: true,
+      withdrawsBuyerDetails: true,
       upcoming: { bought: 0, received: 0 },
       host: { name: application.displayName, requestedAt: null },
     });
@@ -610,6 +711,61 @@ describe("DELETE /api/me", () => {
 
     const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
     for (const secret of [m.email, "jo.bloggs", m.token, m.userId]) expect(logged).not.toContain(secret);
+  });
+
+  it("a demoted ex-admin with audit rows (others' organisers, email changes, moderation, reviews, check-ins): 204, actors nulled", async () => {
+    const ex = await api.signUp({ admin: true, email: "ex.admin@example.com" });
+    // As an admin: approves someone's application (organisers.reviewed_by), edits the world's organiser's profile,
+    // moderates the world's event, changes a buyer's email.
+    const reviewed = await approvedOrganiser(api, ex);
+    const [{ reviewed_by }] = await api.db.query<{ reviewed_by: string | null }>(`select reviewed_by from public.organisers where id = $1`, [
+      reviewed.organiserId,
+    ]);
+    expect(reviewed_by).toBe(ex.userId);
+    await api.db.query(
+      `insert into private.organiser_profile_edits (organiser_id, actor_id, kind, changed_fields)
+       values ($1, $2, 'profile_edit', '{"description": {"old": "a", "new": "b"}}'::jsonb)`,
+      [world.organiser.organiserId, ex.userId],
+    );
+    await api.db.query(`insert into public.event_moderation_log (event_id, action, actor_id, reason) values ($1, 'curated', $2, 'Featured')`, [
+      world.eventId,
+      ex.userId,
+    ]);
+    const order = await paidOrder(api, world.eventId, "buyer@example.com", 1);
+    await api.db.query(
+      `insert into private.order_email_changes (order_id, changed_by, admin_id, reason, old_email_masked, new_email_masked)
+       values ($1, 'admin', $2, 'Typo fixed by support', 'b***@example.com', 'b***@example.org')`,
+      [order.orderId, ex.userId],
+    );
+    // Demoted; then scans at the door of the world's organiser's event (the guard lets a non-admin actor through).
+    await api.db.query(`update auth.users set raw_app_meta_data = '{}'::jsonb where id = $1`, [ex.userId]);
+    await api.db.query(
+      `insert into public.ticket_check_ins (event_id, ticket_code, actor_user_id, request_id, result) values ($1, null, $2, gen_random_uuid(), 'invalid')`,
+      [world.eventId, ex.userId],
+    );
+
+    const token = api.tokenFor({ userId: ex.userId, email: ex.email, emailVerified: true, isAdmin: false, authenticatedAt: nowSeconds() });
+    const res = await del(token);
+    expect(res.status, JSON.stringify(res.body)).toBe(204);
+    expect(await accountExists(ex.userId)).toBe(false);
+    expect(await rowsReferencing(ex.userId)).toEqual([]);
+
+    // Every row kept, its actor nulled (the append-only triggers allow exactly that).
+    expect(await api.db.query(`select actor_id from private.organiser_profile_edits where organiser_id = $1`, [world.organiser.organiserId])).toEqual([
+      { actor_id: null },
+    ]);
+    expect(await api.db.query(`select actor_id from public.event_moderation_log where action = 'curated' and event_id = $1`, [world.eventId])).toEqual([
+      { actor_id: null },
+    ]);
+    expect(await api.db.query(`select admin_id, reason from private.order_email_changes where order_id = $1`, [order.orderId])).toEqual([
+      { admin_id: null, reason: "Typo fixed by support" },
+    ]);
+    expect(await api.db.query(`select reviewed_by, status from public.organisers where id = $1`, [reviewed.organiserId])).toEqual([
+      { reviewed_by: null, status: "approved" },
+    ]);
+    expect(await api.db.query(`select actor_user_id, result from public.ticket_check_ins where event_id = $1`, [world.eventId])).toEqual([
+      { actor_user_id: null, result: "invalid" },
+    ]);
   });
 
   it("an unverified account can delete itself too", async () => {

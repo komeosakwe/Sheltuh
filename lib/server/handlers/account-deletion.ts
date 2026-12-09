@@ -67,7 +67,9 @@ function retryable(err: unknown): unknown {
  * ended (in progress included, whatever their status: the tickets still
  * work) the caller holds a ticket for, by private.member_held_tickets, split
  * into bought (by the verified email only; an unverified one counts none)
- * and received (accepted transfers).
+ * and received (accepted transfers). `withdrawsBuyerDetails`: the email is
+ * verified (Supabase Auth's email_confirmed_at, the same column
+ * private.delete_account reads), so the deletion withdraws it from orders.
  */
 export const getAccountDeletion: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
@@ -92,6 +94,7 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
   const state: AccountDeletionState = {
     mode,
     recentSignIn: isRecentSignIn(caller),
+    withdrawsBuyerDetails: email !== null,
     upcoming: { bought: row.bought, received: row.received },
     // No deletion requests yet: support takes them by email (the request queue is a later step).
     ...(mode === "host" && row.host_name !== null ? { host: { name: row.host_name, requestedAt: null } } : {}),

@@ -11,8 +11,9 @@
  * Not the user's `last_sign_in_at` either: that's the whole account's (any
  * device), not this session's.
  *
- * Fails closed: anything missing or of an unexpected shape is `undefined`,
- * which the callers treat as "not signed in recently".
+ * Fails closed: anything missing or of an unexpected shape, and any `amr`
+ * method that isn't a sign-in (SIGN_IN_AMR_METHODS), is `undefined` (or
+ * skipped), which the callers treat as "not signed in recently".
  */
 
 /** How far ahead of our clock a sign-in time may be (Supabase Auth's clock against ours) and still count. */
@@ -36,13 +37,40 @@ function payloadOf(token: string): Record<string, unknown> | undefined {
 }
 
 /**
- * When this session last authenticated, in Unix seconds: the latest
- * `amr[].timestamp` of the token's payload (Supabase Auth writes one
- * `{method, timestamp}` entry per sign-in method used, e.g. password or
- * OAuth, and keeps them when the token is refreshed). `undefined` when the
- * payload isn't for `userId` (`sub`), has no `amr` list, or no entry has a
- * whole positive timestamp (RFC 8176's plain-string form carries no time),
- * or when the latest is more than MAX_FUTURE_SKEW_SECONDS ahead of
+ * The `amr` methods that are a sign-in: the person proved they hold the
+ * password, the email (or phone) or the OAuth / SSO identity just then.
+ * Supabase Auth's names (auth-js `AMRMethod`, GoTrue's AuthenticationMethod):
+ * `password`; `otp` (an emailed or texted code); `magiclink`; `oauth`;
+ * `sso/saml`; `recovery` (a password-reset link); `invite` (an invite link);
+ * `email/signup` (the sign-up confirmation link).
+ *
+ * Everything else is skipped, so an entry of it never makes a session
+ * "recently signed in", and an unknown or future name fails closed:
+ * `totp` and `mfa/*` (a second factor: verifying a newly enrolled TOTP
+ * factor adds a fresh entry without the password), `oauth_provider/*`
+ * (Supabase acting as an OAuth server for another app), `anonymous`,
+ * `token_refresh`, `email_change` and `web3` (not a sign-in path of ours).
+ */
+export const SIGN_IN_AMR_METHODS: ReadonlySet<string> = new Set([
+  "password",
+  "otp",
+  "magiclink",
+  "oauth",
+  "sso/saml",
+  "recovery",
+  "invite",
+  "email/signup",
+]);
+
+/**
+ * When this session last signed in, in Unix seconds: the latest
+ * `amr[].timestamp` of the token's payload among SIGN_IN_AMR_METHODS
+ * entries (Supabase Auth writes one `{method, timestamp}` entry per method
+ * used, e.g. password or OAuth, and keeps them when the token is refreshed).
+ * `undefined` when the payload isn't for `userId` (`sub`), has no `amr`
+ * list, or no sign-in entry has a whole positive timestamp (RFC 8176's
+ * plain-string form carries no time), or when the latest of any entry with a
+ * time (sign-in or not) is more than MAX_FUTURE_SKEW_SECONDS ahead of
  * `nowSeconds`.
  */
 export function authenticatedAtFromToken(
@@ -55,10 +83,12 @@ export function authenticatedAtFromToken(
   let latest: number | undefined;
   for (const entry of payload.amr as unknown[]) {
     if (!entry || typeof entry !== "object") continue;
-    const timestamp = (entry as { timestamp?: unknown }).timestamp;
+    const { method, timestamp } = entry as { method?: unknown; timestamp?: unknown };
     if (typeof timestamp !== "number" || !Number.isSafeInteger(timestamp) || timestamp <= 0) continue;
+    // Any entry from the future spoils the token's answer, sign-in or not: a clock that far off can't be trusted.
+    if (timestamp > nowSeconds + MAX_FUTURE_SKEW_SECONDS) return undefined;
+    if (typeof method !== "string" || !SIGN_IN_AMR_METHODS.has(method)) continue;
     if (latest === undefined || timestamp > latest) latest = timestamp;
   }
-  if (latest === undefined || latest > nowSeconds + MAX_FUTURE_SKEW_SECONDS) return undefined;
   return latest;
 }

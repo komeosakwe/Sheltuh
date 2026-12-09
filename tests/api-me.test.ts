@@ -117,7 +117,7 @@ describe("usernames", () => {
 });
 
 describe("getAccountDeletion", () => {
-  const state = { mode: "delete", recentSignIn: false, upcoming: { bought: 1, received: 0 } };
+  const state = { mode: "delete", recentSignIn: false, withdrawsBuyerDetails: true, upcoming: { bought: 1, received: 0 } };
 
   it("GETs /api/me/account-deletion with the bearer token and returns the state", async () => {
     const fetch = stub(state);

@@ -138,6 +138,13 @@ bar and a dot, `stroke="currentColor"`, 1.5 stroke, `aria-hidden="true"`), only 
 The web page, the app screen and `app/privacy/page.tsx` all render these arrays as written. Placeholders are filled
 from §2.5.
 
+**Engineering note (overrides the wording below where they differ).** A deletion withdraws buyer details only for
+orders and waitlist places under the account's **confirmed** email, that exact address. `lib/account-deletion.ts`
+words this (`deletedWithAccount(withdrawsBuyerDetails)`, `keptAfterDeletion(withdrawsBuyerDetails)`, from
+`AccountDeletionState.withdrawsBuyerDetails`): "orders bought with this account's email", a line that support can
+withdraw other addresses, and, for an unconfirmed email, "confirm your email first, or ask support". Never promise
+that organisers stop seeing the person on every order.
+
 **`DELETED_ITEMS`**, headed "What's deleted straight away":
 
 1. "Your sign-in: your email, password and any Google or Apple sign-in. You're signed out on every device."

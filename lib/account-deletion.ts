@@ -16,21 +16,45 @@ export const RECENT_SIGN_IN_MINUTES = 10;
 /** What DELETE /api/me must be sent as `confirm`: `{"confirm": "DELETE"}`. */
 export const DELETE_ACCOUNT_CONFIRM = "DELETE";
 
-/** What goes, straight away, when a member deletes their account. */
-export const DELETED_WITH_ACCOUNT: readonly string[] = [
-  "Your sign-in, on every device.",
-  "Your profile, profile photo and other photos.",
-  "Your messages and conversations (the other person loses them too), and your blocks.",
-  "Your saved events, follows, Who's Going and \"I'm going\" taps.",
-  "Your waitlist places.",
-  "An organiser application with no events.",
-];
+/**
+ * What goes, straight away, when a member deletes their account.
+ * `withdrawsBuyerDetails` is AccountDeletionState's: whether the account's
+ * email is confirmed, so that the deletion also reaches what was done with
+ * that exact address (not a Gmail dot or +tag variant of it, nor any other
+ * address the person uses).
+ */
+export function deletedWithAccount(withdrawsBuyerDetails: boolean): readonly string[] {
+  return [
+    "Your sign-in, on every device.",
+    "Your profile, profile photo and other photos.",
+    "Your messages and conversations (the other person loses them too), and your blocks.",
+    "Your saved events, follows, Who's Going and \"I'm going\" taps.",
+    withdrawsBuyerDetails ? "Waitlist places joined with this account or its email." : "Waitlist places joined with this account.",
+    "An organiser application with no events.",
+  ];
+}
 
-/** What's kept after a deletion, and for how long. */
-export const KEPT_AFTER_DELETION: readonly string[] = [
-  "Your orders, with your email and the amounts, as financial records. Organisers no longer see your name or email.",
-  "Your tickets still work: their QR codes are in your email.",
-  "Your username is held for 30 days so no one else can take it straight away.",
-  "Reports by or about you are kept for safety until 2 years after they're resolved, without your account.",
-  "A record that the account was deleted (its id and the time, nothing else) for 35 days.",
-];
+/** What's kept after a deletion, and for how long (`withdrawsBuyerDetails`: as deletedWithAccount). */
+export function keptAfterDeletion(withdrawsBuyerDetails: boolean): readonly string[] {
+  return [
+    ...(withdrawsBuyerDetails
+      ? [
+          "Orders bought with this account's email, with the email and the amounts, as financial records. Organisers no longer see your name or email on them.",
+          "Orders bought with another email address keep your name and email for their organisers. Our support team can withdraw them for each address you ask about.",
+        ]
+      : [
+          "Your orders, with the email and the amounts, as financial records.",
+          "Your email isn't confirmed, so organisers still see your name and email on orders bought with it. Confirm your email before deleting your account, or ask our support team to withdraw them.",
+        ]),
+    "Your tickets still work: their QR codes are in your email.",
+    "Your username is held for 30 days so no one else can take it straight away.",
+    "Reports by or about you are kept for safety until 2 years after they're resolved, without your account.",
+    "A record that the account was deleted (its id and the time, nothing else) for 35 days.",
+  ];
+}
+
+/** deletedWithAccount for a confirmed email, the usual case (the privacy policy's wording). */
+export const DELETED_WITH_ACCOUNT: readonly string[] = deletedWithAccount(true);
+
+/** keptAfterDeletion for a confirmed email, the usual case (the privacy policy's wording). */
+export const KEPT_AFTER_DELETION: readonly string[] = keptAfterDeletion(true);

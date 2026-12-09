@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authenticatedAtFromToken, MAX_FUTURE_SKEW_SECONDS } from "@/lib/server/token-claims";
+import { authenticatedAtFromToken, MAX_FUTURE_SKEW_SECONDS, SIGN_IN_AMR_METHODS } from "@/lib/server/token-claims";
 
 // lib/server/token-claims.ts: the session's sign-in time from an access token Supabase Auth already accepted.
 
@@ -27,6 +27,76 @@ describe("authenticatedAtFromToken", () => {
       { method: "otp", timestamp: NOW - 20 },
     ];
     expect(read(token({ sub: USER, amr }))).toBe(NOW - 20);
+  });
+
+  it.each(["password", "otp", "magiclink", "oauth", "sso/saml", "recovery", "invite", "email/signup"])(
+    "reads a sign-in by %s",
+    (method) => {
+      expect(read(token({ sub: USER, amr: [{ method, timestamp: NOW - 30 }] }))).toBe(NOW - 30);
+    },
+  );
+
+  it("allows exactly those sign-in methods", () => {
+    expect([...SIGN_IN_AMR_METHODS].sort()).toEqual(
+      ["email/signup", "invite", "magiclink", "oauth", "otp", "password", "recovery", "sso/saml"],
+    );
+  });
+
+  // Not a sign-in: a second factor (verifying a newly enrolled TOTP factor adds a fresh entry, no password needed),
+  // Supabase as another app's OAuth server, an anonymous session, a refresh, an email change, an unknown name.
+  it.each([
+    "totp",
+    "mfa/totp",
+    "mfa/phone",
+    "mfa/webauthn",
+    "mfa/recovery_code",
+    "oauth_provider/authorization_code",
+    "anonymous",
+    "token_refresh",
+    "email_change",
+    "web3",
+    "Password",
+    "pwd",
+    "something_new",
+    "",
+  ])("skips a %j entry: on its own the token says nothing", (method) => {
+    expect(read(token({ sub: USER, amr: [{ method, timestamp: NOW - 5 }] }))).toBeUndefined();
+  });
+
+  it("skips entries with no method, or a method that isn't a string", () => {
+    for (const method of [undefined, null, 1, ["password"], { method: "password" }]) {
+      expect(read(token({ sub: USER, amr: [{ method, timestamp: NOW - 5 }] })), JSON.stringify(method)).toBeUndefined();
+    }
+  });
+
+  it("in a mixed list, a fresh second factor never stands in for a stale sign-in", () => {
+    // A stale-session holder enrols and verifies a TOTP factor: the token's freshest entry is the factor.
+    const stale = NOW - 3600;
+    expect(read(token({ sub: USER, amr: [{ method: "password", timestamp: stale }, { method: "totp", timestamp: NOW - 5 }] }))).toBe(stale);
+    expect(
+      read(
+        token({
+          sub: USER,
+          amr: [
+            { method: "mfa/totp", timestamp: NOW - 1 },
+            { method: "oauth", timestamp: stale },
+            { method: "token_refresh", timestamp: NOW - 2 },
+            { method: "anonymous", timestamp: NOW - 3 },
+            { method: "oauth_provider/authorization_code", timestamp: NOW - 4 },
+          ],
+        }),
+      ),
+    ).toBe(stale);
+    // A real sign-in after the factor still counts.
+    expect(read(token({ sub: USER, amr: [{ method: "totp", timestamp: NOW - 50 }, { method: "otp", timestamp: NOW - 10 }] }))).toBe(NOW - 10);
+    // Only non-sign-in entries: nothing.
+    expect(read(token({ sub: USER, amr: [{ method: "anonymous", timestamp: NOW - 1 }, { method: "totp", timestamp: NOW - 1 }] }))).toBeUndefined();
+  });
+
+  it("a non-sign-in entry from the future still spoils the answer (fails closed)", () => {
+    expect(
+      read(token({ sub: USER, amr: [{ method: "password", timestamp: NOW - 10 }, { method: "totp", timestamp: NOW + 3600 }] })),
+    ).toBeUndefined();
   });
 
   it("skips entries without a usable time and keeps the rest", () => {

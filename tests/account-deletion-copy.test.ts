@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DELETE_ACCOUNT_CONFIRM, DELETED_WITH_ACCOUNT, KEPT_AFTER_DELETION, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
+import {
+  DELETE_ACCOUNT_CONFIRM,
+  DELETED_WITH_ACCOUNT,
+  deletedWithAccount,
+  KEPT_AFTER_DELETION,
+  keptAfterDeletion,
+  RECENT_SIGN_IN_MINUTES,
+} from "@/lib/account-deletion";
 import { ACCOUNT_DELETION_LOG_DAYS, RESOLVED_REPORT_YEARS, USERNAME_HOLD_DAYS } from "@/lib/retention";
 
 /**
@@ -9,17 +16,44 @@ import { ACCOUNT_DELETION_LOG_DAYS, RESOLVED_REPORT_YEARS, USERNAME_HOLD_DAYS } 
 describe("account deletion copy", () => {
   const kept = KEPT_AFTER_DELETION.join("\n");
 
-  it("states the retention periods lib/retention.ts holds", () => {
-    expect(kept).toContain(`held for ${USERNAME_HOLD_DAYS} days`);
-    expect(kept).toContain(`until ${RESOLVED_REPORT_YEARS} years after`);
-    expect(kept).toContain(`for ${ACCOUNT_DELETION_LOG_DAYS} days`);
+  it("states the retention periods lib/retention.ts holds, whether the email is confirmed or not", () => {
+    for (const confirmed of [true, false]) {
+      const text = keptAfterDeletion(confirmed).join("\n");
+      expect(text).toContain(`held for ${USERNAME_HOLD_DAYS} days`);
+      expect(text).toContain(`until ${RESOLVED_REPORT_YEARS} years after`);
+      expect(text).toContain(`for ${ACCOUNT_DELETION_LOG_DAYS} days`);
+    }
   });
 
   it("says what goes and what stays, and what the API needs", () => {
     expect(DELETED_WITH_ACCOUNT.length).toBeGreaterThan(0);
     expect(kept).toMatch(/tickets still work/i);
-    expect(kept).toMatch(/Organisers no longer see your name or email/);
     expect(DELETE_ACCOUNT_CONFIRM).toBe("DELETE");
     expect(RECENT_SIGN_IN_MINUTES).toBe(10);
+  });
+
+  it("the constants are the confirmed-email wording", () => {
+    expect(DELETED_WITH_ACCOUNT).toEqual(deletedWithAccount(true));
+    expect(KEPT_AFTER_DELETION).toEqual(keptAfterDeletion(true));
+  });
+
+  // private.delete_account withdraws by the account's confirmed email only, that exact address: the copy claims no more.
+  it("a confirmed email: withdrawal is claimed only for that address's orders and waitlist places, and support does the rest", () => {
+    expect(kept).toContain("Orders bought with this account's email");
+    expect(kept).toMatch(/Organisers no longer see your name or email on them/);
+    expect(kept).toMatch(/Orders bought with another email address .* support team can withdraw them/);
+    expect(DELETED_WITH_ACCOUNT).toContain("Waitlist places joined with this account or its email.");
+    // Never an unqualified promise about every order or every waitlist place.
+    expect(kept).not.toMatch(/^Your orders/m);
+    expect(DELETED_WITH_ACCOUNT).not.toContain("Your waitlist places.");
+  });
+
+  it("an unconfirmed email: nothing is claimed by address; confirm first or ask support", () => {
+    const text = keptAfterDeletion(false).join("\n");
+    expect(text).not.toMatch(/no longer see/i);
+    expect(text).toMatch(/Your email isn't confirmed, so organisers still see your name and email on orders bought with it/);
+    expect(text).toMatch(/Confirm your email before deleting your account, or ask our support team to withdraw them/);
+    expect(deletedWithAccount(false)).toContain("Waitlist places joined with this account.");
+    expect(deletedWithAccount(false).join("\n")).not.toMatch(/its email/);
   });
 });

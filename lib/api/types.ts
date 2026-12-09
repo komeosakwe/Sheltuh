@@ -3349,12 +3349,18 @@ export interface UsernameCheck {
  * `recent_sign_in_required` for that reason. `upcoming`: distinct events
  * not ended yet they hold tickets for, bought (by their verified email) and
  * received (accepted transfers): those tickets keep working after a
- * deletion, and their QR codes are in that email. `host` only in host mode:
- * the organiser's name, and when a deletion request was made (null: none).
+ * deletion, and their QR codes are in that email. `withdrawsBuyerDetails`:
+ * the account's email is confirmed, so a deletion also withdraws the name and
+ * email from orders bought with that exact address and the waitlist places
+ * joined with it (private.delete_account's rule); false, it reaches nothing
+ * by address (lib/account-deletion.ts keptAfterDeletion words both). `host`
+ * only in host mode: the organiser's name, and when a deletion request was
+ * made (null: none).
  */
 export interface AccountDeletionState {
   mode: AccountDeletionMode;
   recentSignIn: boolean;
+  withdrawsBuyerDetails: boolean;
   upcoming: { bought: number; received: number };
   host?: { name: string; requestedAt: string | null };
 }

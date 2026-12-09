@@ -121,6 +121,23 @@ email, rather than click a link. Supabase sends links by default, so:
 - **Policies / Passwords:** minimum length 8, and require lowercase,
   uppercase and digits. This matches what the sign-up form already tells
   people.
+- **Multi-Factor:** every factor (TOTP / app authenticator, phone,
+  WebAuthn) **disabled**, for enrolling and for verifying. The app has no
+  MFA screens, and account deletion's "signed in within 10 minutes" check
+  (docs/architecture.md, "Account deletion") counts only sign-in methods in
+  the access token's `amr`: verifying a newly enrolled factor adds a fresh
+  `totp` / `mfa/*` entry without the password. The check ignores those
+  entries anyway; keeping MFA off means there's nothing to enrol in the
+  first place. Turning MFA on later needs the deletion's check reviewed
+  first (and MFA screens).
+- **Sign In / Providers → Email → "Secure password change": on.**
+  Changing the password then needs a session that signed in within the
+  last 24 hours, or a code sent to the email. Someone holding an old,
+  stolen session can't change the password and sign in afresh, which would
+  pass the deletion's 10-minute check: against a stolen session, the
+  deletion is only as safe as this rule (a session less than 24 hours old
+  still can). The app only ever sets a password on a fresh session (the
+  reset code and the invite link sign in first), so this costs nothing.
 - **URL Configuration:** set the Site URL to your real domain: the exact
   origin people use: `https://sheltuh.com.au` (Google and Apple
   sign-in rely on it; see the next section).
@@ -668,8 +685,9 @@ ticket sent to someone else (details not shared)"; set once, the guard
 trigger refuses any other change). It answers how many of each it changed;
 either being 0 is fine. The rows stay. Both hide the person from the Orders
 view, its search and its CSV (`tests/server/event-orders.test.ts` runs this
-exact call). The address is matched exactly, ignoring case: never a Gmail
-dot or `+tag` variant, which is someone else's. Deleting an account runs the
+exact call). The address is matched exactly, ignoring case and spaces
+around it (a blank one is refused): never a Gmail dot or `+tag` variant,
+which is someone else's. Deleting an account runs the
 same function for the account's confirmed email (docs/architecture.md,
 "Account deletion"), so a deleted member needs no separate request. This
 does **not** recall a CSV the organiser already exported (the privacy
@@ -1167,7 +1185,9 @@ resolution; open ones are never deleted), by
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);
 ```
 
-It's safe to run by hand and returns how many rows it deleted. Paid orders
+It's safe to run by hand and returns how many rows it deleted.
+`scripts/check-applied-migrations.sql` reports it in `missing_cron_job`
+until an active job calls it. Paid orders
 are financial records and are never purged. To see how often free bookings
 are refused (no personal data is kept):
 
@@ -1216,7 +1236,10 @@ Members delete their own accounts (docs/architecture.md, "Account
 deletion"): `private.delete_account` deletes the `auth.users` row in SQL,
 after withdrawing the account's confirmed email from organisers
 (`withdraw_buyer_details`, above) and logging the account id in
-`private.account_deletions`. Hosts (an organiser with a Stripe account or any
+`private.account_deletions`. Only that exact confirmed address is withdrawn:
+a deleted member's orders bought with another address keep their name until
+they ask (the deletion page says so), and an unconfirmed account withdraws
+nothing by address. Hosts (an organiser with a Stripe account or any
 event) and admins can't: they ask support. Closing a host is a support task
 with no function yet (their events, orders and payouts stay; it's decided
 case by case), after which `delete_account` can run.
@@ -1229,6 +1252,8 @@ select cron.schedule('purge-account-deletions', '47 3 * * *', $$select private.p
 ```
 
 It's safe to run by hand and returns how many rows it deleted.
+`scripts/check-applied-migrations.sql` reports it in `missing_cron_job`
+until an active job calls it.
 
 **PostHog (weekly, by hand).** PostHog's person for an account is the
 Supabase user id (`distinct_id`). Once a week, list the accounts deleted in

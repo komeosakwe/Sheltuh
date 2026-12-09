@@ -19,16 +19,21 @@
 --     every order bought with the address (only orders that have them, so
 --     nothing is rewritten for nothing), then holder_details_withdrawn_at
 --     stamped on every ticket accepted with it. Exact address, ignoring case
---     (never private.email_key's folding of Gmail dots and +tags, which would
---     reach other people's rows). Returns how many of each it changed.
---     Orders, then transfers: the order every other writer locks them in.
+--     and surrounding spaces (lower(btrim(p_email)); never
+--     private.email_key's folding of Gmail dots and +tags, which would reach
+--     other people's rows); a blank one after trimming is refused (22023).
+--     Returns how many of each it changed. Orders, then transfers.
 --   * private.delete_account(p_user_id): the deletion, in this order:
 --       1. lock_timeout 5 seconds, for this transaction only, so a lock that
 --          isn't coming is a 55P03 the API answers 503 `try_again`.
---       2. The auth.users row, for update (the account first, as every
---          function here that touches an account locks it). Writes that
---          reference the account wait on it, then fail their foreign key
---          (23503) once it's gone, instead of leaving orphans. No row: 'gone'.
+--       2. The auth.users row, for update (the account before anything
+--          else this function locks). Writes that reference the account wait
+--          on it, then fail their foreign key (23503) once it's gone, instead
+--          of leaving orphans. No row: 'gone'. Not every writer takes the
+--          account first: one that has locked an order or a ticket transfer
+--          and then waits on the account can deadlock with this function
+--          (40P01); Postgres cancels one of the two, and the API answers a
+--          cancelled deletion 503 `try_again` with nothing changed.
 --       3. app_metadata role 'admin': 'admin', nothing written (the API's
 --          admin rule, lib/server/deps.ts).
 --       4. The account's organiser row, for update. A Stripe account or any
@@ -137,19 +142,22 @@ create function private.withdraw_buyer_details(
 language plpgsql
 set search_path = ''
 as $$
+declare
+  -- Lower-cased, as the two indexes below hold the stored addresses; spaces pasted around it don't count.
+  v_email text := lower(btrim(p_email));
 begin
-  if p_email is null or btrim(p_email) = '' then
+  if v_email is null or v_email = '' then
     raise exception 'withdraw_buyer_details: an address is required' using errcode = '22023';
   end if;
 
   -- orders_details_immutable allows exactly this: both columns cleared together.
   update public.orders o set buyer_name = null, details_notice_at = null
-   where lower(o.buyer_email) = lower(p_email) and o.buyer_name is not null;
+   where lower(o.buyer_email) = v_email and o.buyer_name is not null;
   get diagnostics orders_cleared = row_count;
 
   -- ticket_transfers_guard allows exactly this: the stamp set once, nothing else.
   update private.ticket_transfers x set holder_details_withdrawn_at = now()
-   where x.status = 'accepted' and lower(x.accepted_email) = lower(p_email) and x.holder_details_withdrawn_at is null;
+   where x.status = 'accepted' and lower(x.accepted_email) = v_email and x.holder_details_withdrawn_at is null;
   get diagnostics holdings_withdrawn = row_count;
 end;
 $$;
