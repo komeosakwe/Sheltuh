@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { expect, vi } from "vitest";
+import type { AppleSignIn } from "@/lib/server/apple-sign-in";
 import type { Caller } from "@/lib/server/auth";
 import { AuthAdminError, type AuthAdmin } from "@/lib/server/auth-admin";
 import { ClipStorageError, type ClipStorage } from "@/lib/server/clip-storage";
@@ -474,6 +475,12 @@ export class TestApi {
   /** EMAIL_DOMAIN_CHECKS as Deps reports it: on unless a test turns it off. */
   emailDomainChecks = true;
   /**
+   * Sign in with Apple's revocation (lib/server/apple-sign-in.ts); undefined
+   * (the default) to simulate the APPLE_SIGN_IN_APP_* variables unset. Tests
+   * set a real client over a stubbed fetch.
+   */
+  appleSignIn: AppleSignIn | undefined;
+  /**
    * What the fake DNS says about a domain (Deps.mailDomain): `accepts` for
    * every domain not listed here, so test addresses (@example.com) pass.
    */
@@ -524,6 +531,7 @@ export class TestApi {
         this.mailDomainLookups.push(domain);
         return this.mailDomainAnswers.get(domain) ?? "accepts";
       },
+      appleSignIn: () => this.appleSignIn,
     };
   }
 

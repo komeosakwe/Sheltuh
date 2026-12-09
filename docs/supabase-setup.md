@@ -1244,6 +1244,23 @@ event) and admins can't: they ask support. Closing a host is a support task
 with no function yet (their events, orders and payouts stay; it's decided
 case by case), after which `delete_account` can run.
 
+**Sign in with Apple revocation (the iOS app).** Apple requires an app
+that offers Sign in with Apple to revoke its authorisation when the account
+is deleted, and Supabase doesn't. The app's delete screen sends a fresh
+Apple authorisation code with `DELETE /api/me`; after the deletion the
+server exchanges it with Apple and revokes the token, best effort (a
+failure never stops the deletion; it's logged as a short code, never the
+code or a token). The code must be Apple's for the same Apple ID as the
+account's Apple sign-in, or nothing is revoked. It needs two server-only
+Vercel variables (`.env.example`): `APPLE_SIGN_IN_APP_CLIENT_ID` =
+`au.com.sheltuh.app` and `APPLE_SIGN_IN_APP_CLIENT_SECRET` = a client
+secret made as in "Sign in with Google and Apple" step 5, but with
+`--services-id au.com.sheltuh.app` (the bundle ID: a native code's client).
+Rotate it with Supabase's (same reminder). Without them, deletions work and
+nothing is revoked. Accounts deleted on the website or Android aren't
+revoked (no native code): the person can remove Sheltüh under Apple ID →
+Sign in with Apple.
+
 **The deletion log (daily job).** Rows are kept 35 days (the account id and
 time only), then deleted by `private.purge_account_deletions()`:
 

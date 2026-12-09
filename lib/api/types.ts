@@ -3367,18 +3367,34 @@ export interface AccountDeletionState {
 
 export type AccountDeletionMode = "delete" | "host" | "admin";
 
-/** DELETE /api/me's body: the word lib/account-deletion.ts DELETE_ACCOUNT_CONFIRM, exactly. */
+/**
+ * DELETE /api/me's body: the word lib/account-deletion.ts DELETE_ACCOUNT_CONFIRM, exactly.
+ * `appleAuthorizationCode` (optional, the app on iOS for an account that signs in with
+ * Apple): the `authorizationCode` of a fresh Sign in with Apple, sent as Apple gave it
+ * (single use, good for 5 minutes). After the deletion the server revokes the app's Apple
+ * authorisation with it, best effort: it never changes a deletion's answer, except
+ * that a malformed one is a 400 `invalid_apple_authorization_code`. Omit it otherwise
+ * (never null).
+ */
 export interface DeleteAccountInput {
   confirm: "DELETE";
+  appleAuthorizationCode?: string;
 }
 
 /**
- * DELETE /api/me's error `code`s: 400 `confirm_required`; 403
+ * DELETE /api/me's error `code`s: 400 `confirm_required`, or
+ * `invalid_apple_authorization_code` (fieldErrors.appleAuthorizationCode); 403
  * `recent_sign_in_required` (sign in again on this device first); 409
  * `host_account` / `admin_account`; 503 `try_again` (with Retry-After:
  * nothing was changed).
  */
-export type DeleteAccountErrorCode = "confirm_required" | "recent_sign_in_required" | "host_account" | "admin_account" | "try_again";
+export type DeleteAccountErrorCode =
+  | "confirm_required"
+  | "invalid_apple_authorization_code"
+  | "recent_sign_in_required"
+  | "host_account"
+  | "admin_account"
+  | "try_again";
 
 /** One entry of GET /api/me/following. */
 export interface FollowedOrganiser {

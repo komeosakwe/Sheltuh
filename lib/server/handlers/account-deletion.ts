@@ -1,6 +1,8 @@
 import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
+import { APPLE_AUTHORIZATION_CODE_PATTERN, type AppleSignIn } from "../apple-sign-in";
 import { requireCaller, type Caller } from "../auth";
-import { PG_FOREIGN_KEY_VIOLATION, pgErrorCode } from "../db";
+import { PG_FOREIGN_KEY_VIOLATION, pgErrorCode, type Db } from "../db";
+import type { Deps } from "../deps";
 import { HttpError, noContentPrivate, okPrivate, readJson, retryAfterHeader, tooManyRequests, windowSeconds, type RateWindow } from "../http";
 import type { Handler } from "../route";
 import { MAX_FUTURE_SKEW_SECONDS } from "../token-claims";
@@ -36,6 +38,7 @@ const TRY_AGAIN_CODES = new Set(["40P01", "40001", "55P03"]);
 export const TRY_AGAIN_SECONDS = 5;
 
 const CONFIRM_REQUIRED = `Type ${DELETE_ACCOUNT_CONFIRM} to confirm.`;
+const INVALID_APPLE_CODE = "That Sign in with Apple confirmation isn't valid. Try again.";
 const RECENT_SIGN_IN_REQUIRED = "To delete your account, sign in again on this device first.";
 const HOST_ACCOUNT = "Accounts that host events are deleted by our support team. Ask us to delete it.";
 const ADMIN_ACCOUNT = "Admin accounts can't be deleted here.";
@@ -103,7 +106,69 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
 };
 
 /**
- * DELETE /api/me {"confirm": "DELETE"} — signed in (not verified-only:
+ * The body's optional `appleAuthorizationCode`: undefined when absent, the
+ * code when it's a string of APPLE_AUTHORIZATION_CODE_PATTERN, else a 400
+ * `invalid_apple_authorization_code` (null too: only a missing field means none).
+ */
+function appleAuthorizationCodeOf(body: Record<string, unknown>): string | undefined {
+  const code = body.appleAuthorizationCode;
+  if (code === undefined) return undefined;
+  if (typeof code === "string" && APPLE_AUTHORIZATION_CODE_PATTERN.test(code)) return code;
+  throw new HttpError(400, INVALID_APPLE_CODE, { appleAuthorizationCode: INVALID_APPLE_CODE }, { code: "invalid_apple_authorization_code" });
+}
+
+/**
+ * The account's Apple subjects (Supabase Auth's identities with provider
+ * 'apple': provider_id is Apple's `sub`), read before the deletion, whose
+ * cascade removes them. Indexed by Supabase's identities_user_id_idx.
+ * Undefined when the read fails (logged, its error code only): it never
+ * stands in the way of the deletion, which then just isn't followed by a
+ * revocation.
+ */
+async function appleSubjectsOf(db: Db, userId: string): Promise<string[] | undefined> {
+  try {
+    const rows = await db.query<{ provider_id: string }>(
+      `select provider_id from auth.identities where user_id = $1 and provider = 'apple' and provider_id is not null`,
+      [userId],
+    );
+    return rows.map((r) => r.provider_id);
+  } catch (err) {
+    console.error(`Account deletion: couldn't read the account's Apple sign-in (${pgErrorCode(err) ?? "unknown error"}); it won't be revoked.`);
+    return undefined;
+  }
+}
+
+/**
+ * After a deletion, best effort and after the response (Deps.defer): revoke
+ * Sheltüh's Sign in with Apple authorisation with the code the app sent
+ * (lib/server/apple-sign-in.ts). Logs one short outcome, never the code, a
+ * token or who it was.
+ */
+function revokeAppleAfterDeletion(
+  defer: Deps["defer"],
+  apple: AppleSignIn | undefined,
+  code: string,
+  appleSubjects: readonly string[] | undefined,
+): void {
+  if (!apple) {
+    console.warn("Account deletion: an Apple sign-in code was sent, but Sign in with Apple revocation isn't configured (APPLE_SIGN_IN_APP_*); not revoked.");
+    return;
+  }
+  if (appleSubjects === undefined) return; // Couldn't be read: logged by appleSubjectsOf.
+  if (appleSubjects.length === 0) {
+    // The account has no Apple sign-in (e.g. an email account): nothing of ours to revoke, and Apple isn't asked.
+    console.info("Account deletion: an Apple sign-in code was sent for an account without Apple sign-in; ignored.");
+    return;
+  }
+  defer(async () => {
+    const outcome = await apple.revokeAuthorization(code, appleSubjects);
+    if (outcome === "revoked") console.info("Account deletion: Sign in with Apple revoked.");
+    else console.warn(`Account deletion: Sign in with Apple not revoked (${outcome}).`);
+  });
+}
+
+/**
+ * DELETE /api/me {"confirm": "DELETE", "appleAuthorizationCode"?: "…"} — signed in (not verified-only:
  * deleting your own account is never gated on verification). Deletes the
  * caller's account at once (private.delete_account, one statement and so one
  * transaction). 204, `private, no-store`: deleted, or already gone (a
@@ -113,13 +178,38 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
  * changed); 429 past ACCOUNT_DELETION_RATE_LIMIT; 503 `try_again` with
  * Retry-After on a deadlock, serialization failure or lock timeout (nothing
  * changed). In that order: the body, then recency, then the allowance.
+ *
+ * `appleAuthorizationCode` (optional; the app's iOS delete screen sends a
+ * fresh one from Apple's sheet): 400 `invalid_apple_authorization_code`
+ * (fieldErrors.appleAuthorizationCode) when it's there but not a string of
+ * APPLE_AUTHORIZATION_CODE_PATTERN, checked with the body. Otherwise it never
+ * changes the answer: when this call deletes the account (`deleted`, not
+ * `gone`, a refusal or an error), and the account had an Apple sign-in and
+ * Deps.appleSignIn is configured, Sheltüh's Apple authorisation is revoked
+ * after the response, best effort.
+ *
+ * Why delete first and revoke after, not the other way round:
+ *   - a refused or failed deletion (403, 409, 429, 503) must leave the
+ *     account as it was, Apple sign-in included: revoking first would cut
+ *     off an account that still exists;
+ *   - the deletion never waits on, or fails because of, Apple (an outage, a
+ *     timeout, an expired client secret): 204 either way;
+ *   - Apple is called at most once per deleted account, however often the
+ *     endpoint is called;
+ *   - the code is good for 5 minutes and the deletion takes seconds at most
+ *     (its 5-second lock timeout), so it's still fresh.
+ * The cost: a revocation that fails can't be retried (the code is single
+ * use, and the account is gone); it's logged, and the person can remove
+ * Sheltüh under Apple ID, Sign in with Apple. The Apple subjects are read
+ * before the deletion, whose cascade removes them.
  */
-export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken }) => {
+export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken, appleSignIn, defer }) => {
   const caller = await requireCaller(req, verifyAccessToken);
   const body = await readJson(req);
   if (body.confirm !== DELETE_ACCOUNT_CONFIRM) {
     throw new HttpError(400, CONFIRM_REQUIRED, { confirm: CONFIRM_REQUIRED }, { code: "confirm_required" });
   }
+  const appleCode = appleAuthorizationCodeOf(body);
   if (!isRecentSignIn(caller)) {
     throw new HttpError(403, RECENT_SIGN_IN_REQUIRED, undefined, { code: "recent_sign_in_required" });
   }
@@ -141,6 +231,9 @@ export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken })
   }
   if (!allowed) throw tooManyRequests("Too many attempts to delete this account. Try again later.", windowSeconds(limit.window));
 
+  const apple = appleCode === undefined ? undefined : appleSignIn();
+  const appleSubjects = apple ? await appleSubjectsOf(db, caller.userId) : undefined;
+
   let result: string;
   try {
     [{ result }] = await db.query<{ result: string }>(`select result from private.delete_account($1)`, [caller.userId]);
@@ -150,7 +243,10 @@ export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken })
 
   switch (result) {
     case "deleted":
+      if (appleCode !== undefined) revokeAppleAfterDeletion(defer, apple, appleCode, appleSubjects);
+      return noContentPrivate();
     case "gone":
+      // Deleted by another call meanwhile: that call owns any revocation.
       return noContentPrivate();
     case "host":
       throw new HttpError(409, HOST_ACCOUNT, undefined, { code: "host_account" });

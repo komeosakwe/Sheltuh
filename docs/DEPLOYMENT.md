@@ -1738,6 +1738,17 @@ from an email.
         11 minutes `GET /api/me/account-deletion` answers
         `recentSignIn: false` and `DELETE /api/me` 403 until you sign in
         again.
+- [ ] **Sign in with Apple revocation (BLOCKING for an iOS release with
+      Apple sign-in).** In Vercel, Production only, server-only:
+      `APPLE_SIGN_IN_APP_CLIENT_ID=au.com.sheltuh.app` and
+      `APPLE_SIGN_IN_APP_CLIENT_SECRET` = a client secret made with
+      `--services-id au.com.sheltuh.app` (`supabase-setup.md`, "Account
+      deletion"), then redeploy. Rotation reminder with Supabase's secret.
+      On an iPhone, delete a throwaway Apple account from the app: the
+      function log shows "Sign in with Apple revoked" (anything else is a
+      short reason, e.g. `exchange_http_400 invalid_client` for a wrong or
+      expired secret), and Sheltüh is gone from Settings → Apple ID → Sign
+      in with Apple.
 
 ## Needs your decision or sign-off before launch
 

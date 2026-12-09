@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
+import { APPLE_REVOKE_URL, APPLE_TOKEN_URL } from "@/lib/server/apple-sign-in";
 import type { Caller } from "@/lib/server/auth";
 import type { Db } from "@/lib/server/db";
 import {
@@ -23,6 +24,19 @@ import { createReport } from "@/lib/server/handlers/reports";
 import { runHandler } from "@/lib/server/route";
 import { ACCOUNT_DELETION_LOG_DAYS, USERNAME_HOLD_DAYS } from "@/lib/retention";
 import { SITE_URL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
+import {
+  APPLE_ACCESS_TOKEN,
+  APPLE_CLIENT_ID,
+  APPLE_CLIENT_SECRET,
+  APPLE_CODE,
+  APPLE_REFRESH_TOKEN,
+  APPLE_SUB,
+  APPLE_TOKENS,
+  appleAnswering,
+  fakeApple,
+  hangingResponse,
+  jsonResponse,
+} from "./helpers/apple";
 import { application, approvedOrganiser, draftEvent } from "./helpers/fixtures";
 import { goingMember, member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
@@ -645,6 +659,17 @@ describe("GET /api/me/account-deletion", () => {
   });
 });
 
+/** A TestApi over the same database whose queries run `before` first when they match `pattern`. */
+function apiWithHook(pattern: string, before: () => Promise<void>): TestApi {
+  const hooked: Db = {
+    query: async (text, params) => {
+      if (text.includes(pattern)) await before();
+      return api.db.query(text, params);
+    },
+  };
+  return new TestApi(hooked);
+}
+
 describe("DELETE /api/me", () => {
   it("401 signed out", async () => {
     expect((await del(undefined)).status).toBe(401);
@@ -774,17 +799,6 @@ describe("DELETE /api/me", () => {
     expect(await accountExists(u.userId)).toBe(false);
   });
 
-  /** A TestApi over the same database whose queries run `before` first when they match `pattern`. */
-  function apiWithHook(pattern: string, before: () => Promise<void>): TestApi {
-    const hooked: Db = {
-      query: async (text, params) => {
-        if (text.includes(pattern)) await before();
-        return api.db.query(text, params);
-      },
-    };
-    return new TestApi(hooked);
-  }
-
   it("204 when a concurrent deletion got there first: at the allowance (its foreign key) or at the deletion (`gone`)", async () => {
     for (const pattern of ["private.take_rate_limit", "private.delete_account"]) {
       const m = await member(api);
@@ -821,6 +835,216 @@ describe("DELETE /api/me", () => {
       }
     }
     expect(await accountExists(m.userId)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// DELETE /api/me with a Sign in with Apple code (lib/server/apple-sign-in.ts, stubbed Apple)
+// ---------------------------------------------------------------------------
+
+describe("DELETE /api/me: Sign in with Apple revocation", () => {
+  /** A member who signs in with Apple: an 'apple' identity (provider_id Apple's `sub`) beside the email one. */
+  async function appleMember(sub = APPLE_SUB) {
+    const m = await member(api, { email: "apple.person@privaterelay.appleid.com" });
+    // Supabase's 'email' identity has the user id as its provider_id.
+    await api.db.query(`insert into auth.identities (user_id, provider, provider_id) values ($1, 'email', $3), ($1, 'apple', $2)`, [
+      m.userId,
+      sub,
+      m.userId,
+    ]);
+    return m;
+  }
+
+  const withCode = (code: unknown = APPLE_CODE) => ({ confirm: DELETE_ACCOUNT_CONFIRM, appleAuthorizationCode: code });
+
+  /** Every console line so far, as one string, and the spies. */
+  function captureLogs() {
+    const spies = (["log", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    return { text: () => JSON.stringify(spies.flatMap((spy) => spy.mock.calls)) };
+  }
+
+  it("204, then after the response: the code exchanged, then the refresh token revoked, with the app's client id and secret", async () => {
+    const m = await appleMember();
+    const apple = fakeApple();
+    api.appleSignIn = apple.apple;
+    const logs = captureLogs();
+
+    const res = await del(m.token, withCode());
+    expect(res.status, JSON.stringify(res.body)).toBe(204);
+    expect(await accountExists(m.userId)).toBe(false);
+    // Apple isn't waited on: nothing is sent until the response has gone.
+    expect(apple.fetch).not.toHaveBeenCalled();
+
+    await api.runDeferred();
+    expect(apple.urls()).toEqual([APPLE_TOKEN_URL, APPLE_REVOKE_URL]);
+    expect(apple.form(0)).toEqual({ client_id: APPLE_CLIENT_ID, client_secret: APPLE_CLIENT_SECRET, code: APPLE_CODE, grant_type: "authorization_code" });
+    expect(apple.form(1)).toEqual({
+      client_id: APPLE_CLIENT_ID,
+      client_secret: APPLE_CLIENT_SECRET,
+      token: APPLE_REFRESH_TOKEN,
+      token_type_hint: "refresh_token",
+    });
+
+    const logged = logs.text();
+    expect(logged).toContain("Sign in with Apple revoked");
+    for (const secret of [APPLE_CODE, APPLE_CLIENT_SECRET, APPLE_REFRESH_TOKEN, APPLE_ACCESS_TOKEN, APPLE_SUB, m.email, m.userId, m.token]) {
+      expect(logged).not.toContain(secret);
+    }
+  });
+
+  it("another Apple ID's code (a `sub` mismatch): exchanged, never revoked; still 204", async () => {
+    const m = await appleMember("000999.someone.else.0001");
+    const apple = fakeApple();
+    api.appleSignIn = apple.apple;
+    const logs = captureLogs();
+
+    expect((await del(m.token, withCode())).status).toBe(204);
+    expect(await accountExists(m.userId)).toBe(false);
+    await api.runDeferred();
+    expect(apple.urls()).toEqual([APPLE_TOKEN_URL]);
+    expect(logs.text()).toContain("not revoked (subject_mismatch)");
+  });
+
+  it("Apple failing, refusing or timing out: still 204, the account deleted, the outcome logged without the code or a token", async () => {
+    const answers: [string, (url: string, init: RequestInit) => Response | Promise<Response>, string][] = [
+      ["exchange 500", appleAnswering(() => new Response("down", { status: 500 })), "exchange_http_500"],
+      ["exchange refused", appleAnswering(() => jsonResponse({ error: "invalid_grant" }, 400)), "exchange_http_400 invalid_grant"],
+      ["exchange unreachable", () => Promise.reject(new TypeError("fetch failed")), "exchange_network"],
+      ["exchange timeout", hangingResponse, "exchange_timeout"],
+      ["revoke timeout", (url, init) => (url === APPLE_TOKEN_URL ? jsonResponse(APPLE_TOKENS) : hangingResponse(url, init)), "revoke_timeout"],
+      ["revoke 503", appleAnswering(undefined, () => new Response(null, { status: 503 })), "revoke_http_503"],
+    ];
+    for (const [name, respond, outcome] of answers) {
+      const m = await appleMember();
+      api.appleSignIn = fakeApple(respond, { timeoutMs: 20 }).apple;
+      const logs = captureLogs();
+      const res = await del(m.token, withCode());
+      expect([name, res.status]).toEqual([name, 204]);
+      expect(await accountExists(m.userId)).toBe(false);
+      await api.runDeferred();
+      const logged = logs.text();
+      expect(logged, name).toContain(`not revoked (${outcome})`);
+      for (const secret of [APPLE_CODE, APPLE_CLIENT_SECRET, APPLE_REFRESH_TOKEN, APPLE_SUB]) expect(logged, name).not.toContain(secret);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("APPLE_SIGN_IN_APP_* unset: 204, Apple never called, a warning that names no one", async () => {
+    const m = await appleMember();
+    api.appleSignIn = undefined;
+    // Never reaches the network, whatever happens.
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network in tests"));
+    const logs = captureLogs();
+
+    expect((await del(m.token, withCode())).status).toBe(204);
+    expect(await accountExists(m.userId)).toBe(false);
+    await api.runDeferred();
+    expect(fetch).not.toHaveBeenCalled();
+    const logged = logs.text();
+    expect(logged).toContain("isn't configured");
+    for (const secret of [APPLE_CODE, m.email, m.userId]) expect(logged).not.toContain(secret);
+  });
+
+  it("an account without Apple sign-in ignores the code: 204, Apple never called", async () => {
+    const m = await member(api);
+    const apple = fakeApple();
+    api.appleSignIn = apple.apple;
+    expect((await del(m.token, withCode())).status).toBe(204);
+    expect(await accountExists(m.userId)).toBe(false);
+    await api.runDeferred();
+    expect(apple.fetch).not.toHaveBeenCalled();
+  });
+
+  it("no code: unchanged, 204 and Apple never called, even for an Apple account", async () => {
+    const m = await appleMember();
+    const apple = fakeApple();
+    api.appleSignIn = apple.apple;
+    const identityReads: string[] = [];
+    const watching = new TestApi({
+      query: async (text, params) => {
+        if (text.includes("auth.identities")) identityReads.push(text);
+        return api.db.query(text, params);
+      },
+    });
+    watching.appleSignIn = apple.apple;
+    const token = watching.tokenFor({ userId: m.userId, email: m.email, emailVerified: true, isAdmin: false, authenticatedAt: nowSeconds() });
+
+    expect((await del(token, { confirm: DELETE_ACCOUNT_CONFIRM }, watching)).status).toBe(204);
+    expect(await accountExists(m.userId)).toBe(false);
+    await watching.runDeferred();
+    expect(apple.fetch).not.toHaveBeenCalled();
+    expect(identityReads).toEqual([]);
+  });
+
+  it("400 `invalid_apple_authorization_code` for a malformed code, before recency and the allowance; nothing changes, Apple never called", async () => {
+    const m = await appleMember();
+    const apple = fakeApple();
+    api.appleSignIn = apple.apple;
+    for (const code of ["", "a b", `${APPLE_CODE}\n`, 'a"b', "x".repeat(1025), null, 42, true, { code: APPLE_CODE }, [APPLE_CODE]]) {
+      const res = await del(m.token, withCode(code));
+      expect([JSON.stringify(code).slice(0, 40), res.status, res.body.code, Object.keys(res.body.fieldErrors ?? {})]).toEqual([
+        JSON.stringify(code).slice(0, 40),
+        400,
+        "invalid_apple_authorization_code",
+        ["appleAuthorizationCode"],
+      ]);
+    }
+    // A stale session with a malformed code: the body is checked first.
+    const stale = await del(tokenSignedIn(m, RECENT_SIGN_IN_MINUTES * 60 + 5), withCode("a b"));
+    expect([stale.status, stale.body.code]).toEqual([400, "invalid_apple_authorization_code"]);
+    // The confirmation word is still checked before the code.
+    const unconfirmed = await del(m.token, { confirm: "nope", appleAuthorizationCode: "a b" });
+    expect([unconfirmed.status, unconfirmed.body.code]).toEqual([400, "confirm_required"]);
+
+    expect(await accountExists(m.userId)).toBe(true);
+    expect(await api.db.query(`select 1 from private.rate_limits where user_id = $1`, [m.userId])).toEqual([]);
+    await api.runDeferred();
+    expect(apple.fetch).not.toHaveBeenCalled();
+  });
+
+  it("a deletion refused (403, 409 host or admin) or already done by another call (`gone`, the allowance's foreign key) never revokes", async () => {
+    const apple = fakeApple();
+    api.appleSignIn = apple.apple;
+    for (const u of [world.organiser, world.admin]) {
+      await api.db.query(`insert into auth.identities (user_id, provider, provider_id) values ($1, 'apple', $2)`, [u.userId, `${APPLE_SUB}-${u.userId}`]);
+    }
+    expect((await del(world.organiser.token, withCode())).status).toBe(409);
+    expect((await del(world.admin.token, withCode())).status).toBe(409);
+    const stale = await appleMember();
+    expect((await del(tokenSignedIn(stale, RECENT_SIGN_IN_MINUTES * 60 + 5), withCode())).status).toBe(403);
+
+    for (const pattern of ["private.take_rate_limit", "private.delete_account"]) {
+      const m = await appleMember(`${APPLE_SUB}-${pattern}`);
+      const racing = apiWithHook(pattern, async () => {
+        await api.db.query(`select * from private.delete_account($1)`, [m.userId]);
+      });
+      racing.appleSignIn = apple.apple;
+      const token = racing.tokenFor({ userId: m.userId, email: m.email, emailVerified: true, isAdmin: false, authenticatedAt: nowSeconds() });
+      expect([pattern, (await del(token, withCode(), racing)).status]).toEqual([pattern, 204]);
+      await racing.runDeferred();
+    }
+    await api.runDeferred();
+    expect(apple.fetch).not.toHaveBeenCalled();
+  });
+
+  it("the account's Apple sign-in can't be read: the deletion still happens (204), with no revocation", async () => {
+    const m = await appleMember();
+    const apple = fakeApple();
+    const failing = new TestApi({
+      query: async (text, params) => {
+        if (text.includes("auth.identities")) throw Object.assign(new Error("simulated"), { code: "42501" });
+        return api.db.query(text, params);
+      },
+    });
+    failing.appleSignIn = apple.apple;
+    const logs = captureLogs();
+    const token = failing.tokenFor({ userId: m.userId, email: m.email, emailVerified: true, isAdmin: false, authenticatedAt: nowSeconds() });
+
+    expect((await del(token, withCode(), failing)).status).toBe(204);
+    expect(await accountExists(m.userId)).toBe(false);
+    await failing.runDeferred();
+    expect(apple.fetch).not.toHaveBeenCalled();
+    expect(logs.text()).toContain("couldn't read the account's Apple sign-in (42501)");
   });
 });
 

@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import Stripe from "stripe";
 import { parseAdminNotifyEmails } from "./admin-review-email";
+import { createAppleSignIn, type AppleSignIn } from "./apple-sign-in";
 import type { VerifyAccessToken } from "./auth";
 import { createAuthAdmin, type AuthAdmin } from "./auth-admin";
 import { createClipStorage, type ClipStorage } from "./clip-storage";
@@ -124,6 +125,14 @@ export interface Deps {
    * throws; only the domain is looked up and nothing is logged.
    */
   mailDomain(domain: string): Promise<MailDomainAnswer>;
+  /**
+   * Sign in with Apple's token exchange and revocation, for account deletion
+   * (lib/server/apple-sign-in.ts), created on first use; undefined when
+   * APPLE_SIGN_IN_APP_CLIENT_ID or APPLE_SIGN_IN_APP_CLIENT_SECRET is unset
+   * or unusable (logged once, by variable name): a deletion then skips the
+   * revocation and still happens.
+   */
+  appleSignIn(): AppleSignIn | undefined;
 }
 
 /**
@@ -155,6 +164,7 @@ export function getDeps(): Deps {
   let adminNotifyEmails: string[] | undefined;
   let googleWallet: GoogleWalletConfig | null | undefined;
   let places: Places | null | undefined;
+  let appleSignIn: AppleSignIn | null | undefined;
   const smtp = createSmtpSender();
   const appleWallet = appleWalletGetter(async () =>
     hasAppleWalletVariables() ? (await import("./wallet/apple")).loadAppleWallet() : undefined,
@@ -241,6 +251,10 @@ export function getDeps(): Deps {
     },
     emailDomainChecks: () => process.env.EMAIL_DOMAIN_CHECKS?.trim().toLowerCase() !== "off",
     mailDomain: createMailDomainLookup(),
+    appleSignIn() {
+      if (appleSignIn === undefined) appleSignIn = createAppleSignIn() ?? null;
+      return appleSignIn ?? undefined;
+    },
   };
   return cached;
 }
