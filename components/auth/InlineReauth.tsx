@@ -65,6 +65,11 @@ interface Props {
    * `expectedAccount`.
    */
   differentAccountText?: string;
+  /**
+   * The account signs in with Google or Apple only (no password): "Sign in in a new tab" comes first, above the
+   * password form. Off (the default), it's last.
+   */
+  socialFirst?: boolean;
   onSignedIn: () => void;
 }
 
@@ -94,7 +99,7 @@ interface Props {
  * signs out this browser only (`"local"`). Not in the iOS home-screen app:
  * its new tabs open in Safari, which has its own storage, so it says so.
  */
-export default function InlineReauth({ expectedAccount, differentAccountText, onSignedIn }: Props) {
+export default function InlineReauth({ expectedAccount, differentAccountText, socialFirst = false, onSignedIn }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState(expectedAccount?.email ?? "");
   const [password, setPassword] = useState("");
@@ -213,8 +218,46 @@ export default function InlineReauth({ expectedAccount, differentAccountText, on
 
   const invalidBy = (field: AuthErrorField) => (errorFields.includes(field) ? FORM_ERROR_ID : undefined);
 
+  // Google or Apple in a new tab (when offered): after the password form, or first with `socialFirst`.
+  const socialSignIn =
+    providers.length > 0 &&
+    (iosApp ? (
+      <p className="text-xs leading-4 text-muted">
+        Signed in with {oauthProviderNames(providers, ["google", "apple"])}? In the home-screen app, that sign-in
+        can&rsquo;t reach this page. Copy anything you want to keep, then sign in again with Sign in, at the top of the
+        page or in the menu.
+      </p>
+    ) : (
+      // No gap: the live line is empty (but present, so it's announced) until the link is used.
+      <div className="flex flex-col">
+        <p className="text-xs leading-4 text-muted">
+          Signed in with {oauthProviderNames(providers, ["google", "apple"])}?{" "}
+          <Link
+            href={NEW_TAB_SIGN_IN_HREF}
+            target="_blank"
+            rel="noopener"
+            onClick={openedNewTab}
+            onAuxClick={(event) => {
+              if (event.button === 1) openedNewTab();
+            }}
+            // Its menu may open the link in a new tab (or window): a sign-in there counts too.
+            onContextMenu={() => {
+              newTabUsed.current = true;
+            }}
+            className="inline-flex min-h-11 items-center text-foreground underline underline-offset-4"
+          >
+            Sign in in a new tab
+          </Link>
+        </p>
+        <p aria-live="polite" className="text-xs text-muted">
+          {waiting ? "Waiting for you to sign in in the other tab." : null}
+        </p>
+      </div>
+    ));
+
   return (
     <div className="mt-3 flex flex-col gap-2 border-t border-danger/20 pt-3">
+      {socialFirst && socialSignIn}
       <AuthField
         ref={emailRef}
         id="reauth-email"
@@ -262,40 +305,7 @@ export default function InlineReauth({ expectedAccount, differentAccountText, on
         {loading ? "Signing in…" : "Sign in"}
       </Button>
       <HumanCheckField check={humanCheck} compact />
-      {providers.length > 0 &&
-        (iosApp ? (
-          <p className="text-xs leading-4 text-muted">
-            Signed in with {oauthProviderNames(providers, ["google", "apple"])}? In the home-screen app, that sign-in
-            can&rsquo;t reach this page. Copy anything you want to keep, then sign in again with Sign in, at the top of the
-            page or in the menu.
-          </p>
-        ) : (
-          // No gap: the live line is empty (but present, so it's announced) until the link is used.
-          <div className="flex flex-col">
-            <p className="text-xs leading-4 text-muted">
-              Signed in with {oauthProviderNames(providers, ["google", "apple"])}?{" "}
-              <Link
-                href={NEW_TAB_SIGN_IN_HREF}
-                target="_blank"
-                rel="noopener"
-                onClick={openedNewTab}
-                onAuxClick={(event) => {
-                  if (event.button === 1) openedNewTab();
-                }}
-                // Its menu may open the link in a new tab (or window): a sign-in there counts too.
-                onContextMenu={() => {
-                  newTabUsed.current = true;
-                }}
-                className="inline-flex min-h-11 items-center text-foreground underline underline-offset-4"
-              >
-                Sign in in a new tab
-              </Link>
-            </p>
-            <p aria-live="polite" className="text-xs text-muted">
-              {waiting ? "Waiting for you to sign in in the other tab." : null}
-            </p>
-          </div>
-        ))}
+      {!socialFirst && socialSignIn}
     </div>
   );
 }

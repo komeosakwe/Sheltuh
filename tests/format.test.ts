@@ -3,6 +3,7 @@ import {
   formatAudExact,
   formatDayWithYear,
   formatLongDate,
+  formatLongDateAfterDays,
   formatShortAgo,
   formatDayTime,
   formatMessageTime,
@@ -404,5 +405,18 @@ describe("formatLongDate", () => {
     // 11:30 pm UTC on 7 Dec is already 8 Dec in Melbourne (AEDT, +11).
     expect(formatLongDate("2026-12-07T23:30:00.000Z")).toBe("8 December 2026");
     expect(formatLongDate("2026-12-07T23:30:00.000Z", "UTC")).toBe("7 December 2026");
+  });
+});
+
+describe("formatLongDateAfterDays", () => {
+  it("counts Melbourne calendar days, across the October daylight-saving change (4 Oct 2026)", () => {
+    // 11:30 pm on 20 Sep in Melbourne (AEST, +10). 30 × 24 hours later is 12:30 am on 21 Oct (AEDT, +11): one day too far.
+    expect(formatLongDateAfterDays("2026-09-20T13:30:00.000Z", 30)).toBe("20 October 2026");
+    // Just after midnight on 21 Sep in Melbourne: still 21 Oct.
+    expect(formatLongDateAfterDays("2026-09-20T14:30:00.000Z", 30)).toBe("21 October 2026");
+    // 12:30 am on 21 Mar (AEDT). Across the April change back (5 Apr 2026), 30 × 24 hours lands on 11:30 pm on 19 Apr.
+    expect(formatLongDateAfterDays("2026-03-20T13:30:00.000Z", 30)).toBe("20 April 2026");
+    // And the year end.
+    expect(formatLongDateAfterDays("2026-12-08T03:00:00.000Z", 30)).toBe("7 January 2027");
   });
 });

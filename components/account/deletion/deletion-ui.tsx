@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useReducer, useRef, type ReactNode, type Ref } from "react";
-import type { ApiError } from "@/lib/api/client";
+import { useCallback, useEffect, useReducer, useRef, type ReactNode, type Ref, type RefObject } from "react";
+import { oauthProviderNames, type OAuthProvider } from "@/lib/auth/oauth";
 
 /**
  * Small parts the delete-account page (/account/delete, components/account/AccountDeletion.tsx) shares between its
@@ -87,28 +87,41 @@ export function DeletionSection({
 }
 
 /**
- * Moves focus to the element with an id once it's on screen: after the render that swaps it in (a step of the
- * flow), not before. The request re-renders the caller, so it's applied even when nothing else changed.
+ * Moves focus to an element (by id, or a ref) once it's on screen: after the render that swaps it in (a step of
+ * the flow), not before. The request re-renders the caller, so it's applied even when nothing else changed.
  */
-export function useFocusById(): (id: string) => void {
-  const pending = useRef<string | null>(null);
+export function useFocusById(): (target: string | RefObject<HTMLElement | null>) => void {
+  const pending = useRef<string | RefObject<HTMLElement | null> | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
-    const id = pending.current;
-    if (!id) return;
-    const element = document.getElementById(id);
+    const target = pending.current;
+    if (!target) return;
+    const element = typeof target === "string" ? document.getElementById(target) : target.current;
     if (!element) return;
     pending.current = null;
     element.focus();
   });
-  return useCallback((id: string) => {
-    pending.current = id;
+  return useCallback((target: string | RefObject<HTMLElement | null>) => {
+    pending.current = target;
     rerender();
   }, []);
 }
 
-/** An error answer's `code` (lib/api/types.ts DeleteAccountErrorCode, AccountDeletionRequestErrorCode), if any. */
-export function apiErrorCode(err: ApiError): string | undefined {
-  const code = err.body?.code;
-  return typeof code === "string" ? code : undefined;
+/** The account the page is for (pinned when it opened: components/account/AccountDeletion.tsx). */
+export interface DeletionAccount {
+  userId?: string;
+  email?: string;
+  /** How it signs in (Supabase's app_metadata.providers), display only. */
+  providers?: string[];
+}
+
+/**
+ * How this account confirms it's you here: `social`, the Google or Apple names it can use in a new tab when it has
+ * no password (`email` provider) and the site offers them; null, it has a password (or nothing else is offered).
+ */
+export function socialOnlyReauth(account: DeletionAccount, offered: readonly OAuthProvider[]): string | null {
+  const providers = account.providers;
+  if (!providers || providers.includes("email")) return null;
+  const usable = offered.filter((provider) => providers.includes(provider));
+  return usable.length > 0 ? oauthProviderNames(usable, ["google", "apple"]) : null;
 }
