@@ -182,8 +182,10 @@ its Google tokens must be ones only the test Supabase project accepts:
   `au.com.sheltuh.app`. The production project never registers `au.com.sheltuh.app.dev`, and the production Supabase
   project lists only production's client IDs.
 - Set `GOOGLE_PRODUCTION_WEB_CLIENT_ID` (production's web client ID; not `EXPO_PUBLIC_`) in the `development`
-  environment: `app.config.ts` then refuses a development build whose Google client IDs are from production's
-  project.
+  environment and in `.env.local`: `app.config.ts` then refuses a development build whose Google client IDs are from
+  production's project. The check runs only when the config is a development build's: EAS's `development` profile,
+  or locally `APP_PROFILE=development npx expo start` (a plain `npx expo start` builds the store app's config, so
+  it isn't checked).
 
 A build that offers Google declares the name in Apple's privacy manifest (Google's token carries it); the store
 answers are in `docs/app-store-setup.md` §4.
