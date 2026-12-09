@@ -197,6 +197,25 @@ describe("resolveDeepLink and redirectSystemPath", () => {
     expect(redirectSystemPath(hostile)).toBe("/");
   });
 
+  it.each([
+    // The fan side's account screens: only ever pushed from inside the app (the Save or Follow prompt, Me).
+    "/account/sign-in",
+    "/account/sign-up",
+    "/account/verify-email?email=fan%40example.com",
+    "/account/reset-password",
+    "/account",
+    `${APP_ID}://account/sign-in`,
+    `${APP_ID}:///account/sign-up`,
+    `${APP_ID}://account/verify-email?email=fan%40example.com`,
+    `${DEV_APP_ID}://account/reset-password`,
+    `${SITE}/account/sign-in`,
+    `${SITE}/account/verify-email?email=fan%40example.com`,
+    "/(fan)/account/sign-in",
+  ])("never opens the fan's account screen %s: it lands on Scene", (url) => {
+    expect(redirect(url)).toBe("/");
+    expect(resolveDeepLink(url).path).toBe("/");
+  });
+
   describe("a sheltuh.com.au page the app doesn't show", () => {
     it.each([
       `${SITE}/checkout/success?session_id=cs_123`,

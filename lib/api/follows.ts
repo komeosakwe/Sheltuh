@@ -1,6 +1,6 @@
 import { apiFetch, type GetToken } from "./client";
 import type { PublicEvent } from "./public-events";
-import type { FollowedOrganiser, FollowInput, FollowStatus, Paginated, UnsubscribeFollowResult } from "./types";
+import type { FollowedOrganiser, FollowingIds, FollowInput, FollowStatus, Paginated, UnsubscribeFollowResult } from "./types";
 
 /**
  * Following organisers (docs/architecture.md, "Following organisers").
@@ -37,6 +37,12 @@ export async function listFollowing(getToken: GetToken, cursor?: string) {
   const token = await getToken();
   const suffix = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
   return apiFetch<Paginated<FollowedOrganiser>>(`/me/following${suffix}`, { token });
+}
+
+/** Ids of the approved organisers the caller follows (at most 500, newest follow first), with one request. */
+export async function listFollowingIds(getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<FollowingIds>("/me/following/ids", { token });
 }
 
 /** Upcoming events from organisers the caller follows, soonest first (the home's rail). */

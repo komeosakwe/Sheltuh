@@ -94,7 +94,8 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
 ## Layout
 
 - `src/app/`: the screens (Expo Router), in two groups that keep their URLs. `(fan)/` needs no sign-in:
-  `(tabs)/` (Scene `index.tsx`, `search.tsx`, `me.tsx`, with the app's own tab bar) and `events/[slug].tsx`.
+  `(tabs)/` (Scene `index.tsx`, `search.tsx`, `me.tsx`, with the app's own tab bar), `events/[slug].tsx`, and
+  `account/` (a fan's own sign-in, create an account, confirm the email, reset the password; see Fan accounts).
   `(host)/` is the door's side: sign in, reset password, `door/` (the picker) and `door/[eventId]/` (the event's
   counters and the scanner), behind `Stack.Protected` (signed out, `/door` goes to `/sign-in`; signed in,
   `/sign-in` goes to `/door`). An offline session's retry shows only there, so Scene still works offline.
@@ -104,7 +105,8 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
   in-memory copy an event page shows at once), `filters.ts` (When, Price and Scene: what the API filters and what
   the phone checks), `useEventFeed`, `useEvent`, `checkout-link.ts` (where Get tickets goes, with a tracking
   link's `?ref=`), and the components: `EventCard`, `EventRow`, `SceneFilters`, `DayStrip`, `BuyBar`,
-  `EventImage`, `CategoryTag`. Prices come only from the web's `lib/pricing` and `lib/fees` (through
+  `EventImage`, `CategoryTag`. `member/`: a signed-in fan's saved events and followed hosts (`MemberProvider`,
+  `useMember`, the sign-in prompt). Prices come only from the web's `lib/pricing` and `lib/fees` (through
   `src/shared`); `__tests__/event-card.test.tsx` fails on fee maths in this folder.
 - `src/ui/`: shared components: `AppText`, `Button`, `Chip`, `Sheet`, `TabBar`, `Icon`, `StateMessage`, ….
 - `src/auth/`: Supabase auth, the encrypted session storage (AES-GCM, its key in the keychain) and the provider.
@@ -134,7 +136,33 @@ https only. The location sheet copies the address with expo-clipboard. Host page
 `(fan)/organisers/[organiserId]`.
 
 Search: suggestions after a 300 ms pause from 2 characters; recent searches are stored only on the phone, in the
-cache directory.
+cache directory, and a sign-out on purpose (Me's or the door's) clears them.
+
+## Fan accounts
+
+The same Sheltüh accounts as the web, email and password only, all in the app: sign in, create an account (the web's
+rules for the password, then the code Supabase emails to confirm the address, which signs it in), and reset the
+password by emailed code. They live at `(fan)/account/`, never the door's `/sign-in` (whose guard sends a signed-in
+account to the door); signing in closes them and lands back where the fan was. One session for the app: the door and
+the fan side share it, so Me's Sign out signs the door out too, and is the door's own sign-out
+(`useAccountSignOut`, `src/door/sign-out.ts`): it warns with the number when Offline door let-ins haven't synced
+(counted from the phone's door store for this account), then wipes the door's store and recent searches as part of
+sign-out's cleanup. Only a session that ends by itself keeps unsynced let-ins, encrypted, for the same account.
+
+`MemberProvider` (in `(fan)/_layout.tsx`) holds the account's saved event ids and followed host ids (`src/api/member.ts`:
+`/favourites/ids`, `/me/following/ids`), read on sign-in and again on coming back to the app (at most once a minute).
+`useMember()` gives `signedIn`, `status`, `loaded`, `ownOrganiserId`, `refresh`, `isSaved`/`toggleSave`,
+`isFollowing`/`toggleFollow`, `isPending` and `requireMember(reason)`. A toggle shows at once, with one request per
+id; a failure is undone and said in an alert, one at a time (403 "Confirm your email to follow hosts", 409 the limit,
+429 too many tries); a 401 re-checks the session first. Signed out, Save and Follow open the sign-in prompt; with a
+stored session that can't be refreshed (offline) they say so instead, and while the session loads they're busy. A
+follow never sends `notifyNewEvents`: a new follow's emails stay off (Spam Act). Everything clears on sign-out or
+another account.
+
+Tabs: Scene, Search, Post ("+"), Saved and Me. Scene's items are a host row (Follow), the card and an action row (the
+going count only when the API sends it, Save, Share). Saved lists `GET /favourites` (an unsaved row stays until the
+tab is left). Post shows the account's host state from `GET /organisers/me`; the host application and B5's poster
+aren't in the app yet, so their entries are hidden (never a web hand-off).
 
 ## Links
 
@@ -147,7 +175,8 @@ one allowlist (`src/fan/deep-link.ts`, from `src/app/+native-intent.tsx`):
   On Android an event's subpaths (`/seats`, `/calendar.ics`, `/story-card`) open the event page too: App Links
   can't leave them out. On iOS they, and `?ref=` tracking links, stay on the web.
 - `/organisers/{uuid}` opens the host page.
-- Anything else lands on Scene: never the door, sign-in or reset password, and never another site. A
+- Anything else lands on Scene: never the door, sign-in, reset password or the fan's `account/` screens, and never
+  another site. A
   sheltuh.com.au page the app doesn't show that still reaches it also opens in the in-app browser.
 
 Everything else (checkout, tickets, invites, `/organisers/apply`, account, dashboard) stays on the web. Links
@@ -190,7 +219,7 @@ connection when the stored session needs a refresh gives "Couldn’t reach Shelt
   flagged at sync; the counts leave out unsynced let-ins) are in docs/architecture.md, "Accepted limits
   (check-in)". A 401 at the door is "Check again", as in the picker: let-ins wait for the same account.
 - **The project's CAPTCHA must stay off while the app exists.** The app has no human check, so with Supabase's
-  CAPTCHA protection on, sign-in and password reset from the app fail (it says so, and points to sheltuh.com.au).
+  CAPTCHA protection on, sign-in, sign-up, a new sign-up code and password reset from the app fail (they say so).
   Turning it on needs a human-check bridge in the app first.
 - **A reset code's session can outlive a crash.** Checking a reset code signs in for a moment; the app ends that
   session when the new password is set, on "Send a new code" and when the screen closes, but not if the app is

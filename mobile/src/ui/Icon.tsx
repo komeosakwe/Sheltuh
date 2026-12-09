@@ -4,6 +4,9 @@ import Svg, { Circle, Path, Rect } from "react-native-svg";
 export type IconName =
   | "scene"
   | "search"
+  | "post"
+  | "saved"
+  | "savedFilled"
   | "me"
   | "back"
   | "chevronRight"
@@ -37,6 +40,20 @@ function drawing(name: IconName, color: string, os: string) {
           <Path d="M15.75 15.75 21 21" {...line} />
         </>
       );
+    case "post":
+      // The set's one rounded drawing (§9 #27): a plus in a rounded square.
+      return (
+        <>
+          <Rect x={3} y={3} width={18} height={18} rx={4} {...line} />
+          <Path d="M12 7v10M7 12h10" {...line} />
+        </>
+      );
+    case "saved":
+      // A bookmark, its bottom edge notched 5 up at the centre.
+      return <Path d="M6 3h12v18l-6-5-6 5z" {...line} />;
+    case "savedFilled":
+      // The same bookmark, filled: saved (never orange; the shape and the announced state carry it).
+      return <Path d="M6 3h12v18l-6-5-6 5z" {...line} fill={color} />;
     case "me":
       return (
         <>

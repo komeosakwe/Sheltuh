@@ -7,6 +7,8 @@ export type AuthField = "email" | "password" | "code" | "newPassword";
 export interface AuthErrorCopy {
   message: string;
   fields: AuthField[];
+  /** The account's email isn't confirmed yet: a form that can offer the code step does. */
+  confirmEmail?: true;
 }
 
 const OFFLINE = "Couldn’t reach Sheltüh. Check your connection, then try again.";
@@ -59,7 +61,7 @@ export function signInErrorCopy(error: unknown): AuthErrorCopy {
     return { message: "That email and password don’t match.", fields: ["email", "password"] };
   }
   if (code === "email_not_confirmed" || /not confirmed/.test(text)) {
-    return { message: "Confirm your email address first, with the code we emailed you, on sheltuh.com.au.", fields: ["email"] };
+    return { message: "Confirm your email address first, with the code we emailed you, on sheltuh.com.au.", fields: ["email"], confirmEmail: true };
   }
   if (code === "user_banned") return { message: "This account can’t sign in. Contact Sheltüh support.", fields: [] };
   return { message: "Couldn’t sign in. Try again.", fields: [] };
@@ -87,4 +89,47 @@ export function resetConfirmErrorCopy(error: unknown): AuthErrorCopy {
     return { message: "That code is wrong or has expired. Check it, or ask for a new one.", fields: ["code"] };
   }
   return { message: "Couldn’t reset your password. Try again, or ask for a new code.", fields: [] };
+}
+
+/** What a fan sign-in says for an account whose email isn't confirmed: the app has the code step itself. */
+export const CONFIRM_EMAIL_FIRST = "Confirm your email address first, with the code we emailed you.";
+
+const SIGN_UP_UNAVAILABLE = "Creating an account in the app isn’t available right now. Try again later.";
+
+/** What a failed "Create account" says (the web's sign-up, through Supabase's signUp). */
+export function signUpErrorCopy(error: unknown): AuthErrorCopy {
+  if (isCaptchaFailure(error)) return { message: SIGN_UP_UNAVAILABLE, fields: [] };
+  const shared = common(error);
+  if (shared) return shared;
+  const code = codeOf(error);
+  const text = messageOf(error).toLowerCase();
+  if (code === "user_already_exists" || code === "email_exists" || /already (been )?registered|already exists/.test(text)) {
+    return { message: "There’s already an account with this email. Sign in instead.", fields: ["email"] };
+  }
+  if (code === "weak_password" || /password/.test(text)) {
+    return { message: `Choose a stronger password: ${PASSWORD_RULES_LINE}, and not a common one.`, fields: ["password"] };
+  }
+  if (code === "email_address_invalid" || code === "validation_failed" || /email/.test(text)) {
+    return { message: "Check the email address, then try again.", fields: ["email"] };
+  }
+  if (code === "signup_disabled") return { message: SIGN_UP_UNAVAILABLE, fields: [] };
+  return { message: "Couldn’t create your account. Try again.", fields: [] };
+}
+
+/** What a failed "Confirm email" says: a wrong or expired code, or another failure. */
+export function confirmSignUpErrorCopy(error: unknown): AuthErrorCopy {
+  const shared = common(error);
+  if (shared) return shared;
+  const code = codeOf(error);
+  const text = messageOf(error).toLowerCase();
+  if (code === "otp_expired" || /token|otp|code|expired/.test(text)) {
+    return { message: "That code is wrong or has expired. Check it, or send a new one.", fields: ["code"] };
+  }
+  return { message: "Couldn’t confirm your email. Try again, or send a new code.", fields: [] };
+}
+
+/** What a failed "Send a new code" says. */
+export function resendSignUpCodeErrorCopy(error: unknown): AuthErrorCopy {
+  if (isCaptchaFailure(error)) return { message: "Sending a new code from the app isn’t available right now. Try again later.", fields: [] };
+  return common(error) ?? { message: "Couldn’t send a new code. Check the email address, then try again.", fields: ["email"] };
 }

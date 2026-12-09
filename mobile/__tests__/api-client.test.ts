@@ -257,4 +257,47 @@ describe("the API client", () => {
     const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
     await expect(api.request("/events/x/view", { method: "POST", body: {}, auth: false, noContent: true })).rejects.toMatchObject({ status: 429, message: "Slow down." });
   });
+
+  it("sends PUT and DELETE with the token, a PUT's JSON body, and no body or content-type when there's none", async () => {
+    const { calls, fetch } = fakeFetch(async (_url, init) =>
+      init.method === "DELETE" ? new Response(null, { status: 204 }) : json(200, { eventId: "e", favourited: true }),
+    );
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "member-token", fetch });
+
+    await expect(api.request("/events/e/favourite", { method: "PUT" })).resolves.toEqual({ eventId: "e", favourited: true });
+    await expect(api.request("/me/thing", { method: "PUT", body: { on: true } })).resolves.toEqual({ eventId: "e", favourited: true });
+    await expect(api.request<void>("/organisers/o/follow", { method: "DELETE", noContent: true })).resolves.toBeUndefined();
+
+    expect(calls.map((call) => call.init.method)).toEqual(["PUT", "PUT", "DELETE"]);
+    expect(calls[0]?.init.body).toBeUndefined();
+    expect(headerOf(calls, 0, "content-type")).toBeUndefined();
+    expect(calls[1]?.init.body).toBe('{"on":true}');
+    expect(headerOf(calls, 1, "content-type")).toBe("application/json");
+    expect(headerOf(calls, 2, "authorization")).toBe("Bearer member-token");
+    expect(calls[2]?.init.body).toBeUndefined();
+  });
+
+  it("resolves a DELETE's 204 only with noContent; one whose route answers JSON is INCOMPLETE on a 204", async () => {
+    const { fetch } = fakeFetch(async () => new Response(null, { status: 204 }));
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    await expect(api.request<void>("/organisers/o/follow", { method: "DELETE", noContent: true })).resolves.toBeUndefined();
+    await expect(api.request("/events/e/favourite", { method: "DELETE" })).rejects.toMatchObject({ status: 0, message: INCOMPLETE_MESSAGE });
+  });
+
+  it("keeps a PUT's or DELETE's HTTP errors, with a 429's Retry-After", async () => {
+    const { fetch } = fakeFetch(async (_url, init) =>
+      init.method === "PUT" ? json(409, { error: "You've saved 500 events." }) : json(429, { error: "Slow down." }, { "retry-after": "30" }),
+    );
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    await expect(api.request("/events/e/favourite", { method: "PUT" })).rejects.toMatchObject({ status: 409, message: "You've saved 500 events." });
+    await expect(api.request("/organisers/o/follow", { method: "DELETE", noContent: true })).rejects.toMatchObject({ status: 429, retryAfterMs: 30_000 });
+  });
+
+  it("sends a PUT or DELETE that needs a token as a 401, without calling the API, when signed out", async () => {
+    const { calls, fetch } = fakeFetch(async () => json(200, {}));
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => Promise.reject(new SignedOutError()), fetch });
+    await expect(api.request("/events/e/favourite", { method: "PUT" })).rejects.toMatchObject({ status: 401, message: SIGNED_OUT_MESSAGE });
+    await expect(api.request("/organisers/o/follow", { method: "DELETE", noContent: true })).rejects.toMatchObject({ status: 401 });
+    expect(calls).toHaveLength(0);
+  });
 });

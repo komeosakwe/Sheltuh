@@ -19,7 +19,7 @@ import { getEventOrders, getEventOrdersCsv } from "@/lib/server/handlers/event-o
 import { getMyEvent, listMyEvents } from "@/lib/server/handlers/events";
 import { adminListHolderMessages, getHolderMessages } from "@/lib/server/handlers/holder-messages";
 import { listFavouriteIds, listFavourites } from "@/lib/server/handlers/favourites";
-import { getFollow, listFollowingEvents, listMyFollowing } from "@/lib/server/handlers/follows";
+import { getFollow, listFollowingEvents, listMyFollowing, listMyFollowingIds } from "@/lib/server/handlers/follows";
 import { getMyExternalGoing } from "@/lib/server/handlers/external-going";
 import { getGoingSummary, getMyGoing, listGoingAttendees } from "@/lib/server/handlers/going";
 import { adminListInvites } from "@/lib/server/handlers/invites";
@@ -117,6 +117,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "listFavouriteIds", handler: h(listFavouriteIds), as: asMember },
   { name: "listMyFollowing", handler: h(listMyFollowing), as: asMember },
   { name: "listFollowingEvents", handler: h(listFollowingEvents), as: asMember },
+  { name: "listMyFollowingIds", handler: h(listMyFollowingIds), as: asMember },
   { name: "getFollow", handler: h(getFollow), as: asMember, params: () => ({ organiserId: organiser.organiserId }) },
   { name: "getMe", handler: h(getMe), as: asMember },
   { name: "listMyTickets", handler: h(listMyTickets), as: asMember },

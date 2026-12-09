@@ -1,22 +1,26 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePalette } from "~/theme/palette";
-import { radius, space, TARGET_MIN } from "~/theme/tokens";
-import { Icon } from "~/ui/Icon";
+import { space } from "~/theme/tokens";
+import { IconButton } from "~/ui/IconButton";
 
 interface Props {
   onBack: () => void;
-  /** The header's one action at the right (Share, B1.2). */
-  share?: { label: string; onPress: () => void };
+  /**
+   * Up to two 48pt icon buttons at the right, no gap, in the order given (the event page: Share, then Save). None
+   * on the host page (its Share is in the page) or the account screens.
+   */
+  actions?: ReactNode;
   /** The content has scrolled under it: a 1pt line shows. */
   divided?: boolean;
 }
 
 /**
- * A fan stack screen's header (docs/design/app-fan-b1.md §6.1): Back at the left, at most Share at the right, no
+ * A fan stack screen's header (docs/design/app-fan-b1.md §6.1): Back at the left, its actions at the right, no
  * title (the screen's own heading follows).
  */
-export function FanHeader({ onBack, share, divided = false }: Props) {
+export function FanHeader({ onBack, actions, divided = false }: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   return (
@@ -27,24 +31,8 @@ export function FanHeader({ onBack, share, divided = false }: Props) {
       ]}
     >
       <View style={[styles.row, { paddingLeft: space(1) + insets.left, paddingRight: space(1) + insets.right }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={onBack}
-          style={({ pressed }) => [styles.target, pressed && { backgroundColor: palette.hover }]}
-        >
-          <Icon name="back" color={palette.foreground} />
-        </Pressable>
-        {share ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={share.label}
-            onPress={share.onPress}
-            style={({ pressed }) => [styles.target, pressed && { backgroundColor: palette.hover }]}
-          >
-            <Icon name="share" color={palette.foreground} />
-          </Pressable>
-        ) : null}
+        <IconButton icon="back" label="Back" onPress={onBack} />
+        {actions ? <View style={styles.actions}>{actions}</View> : null}
       </View>
     </View>
   );
@@ -53,5 +41,5 @@ export function FanHeader({ onBack, share, divided = false }: Props) {
 const styles = StyleSheet.create({
   bar: { borderBottomWidth: 1 },
   row: { minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  target: { width: TARGET_MIN, height: TARGET_MIN, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
+  actions: { flexDirection: "row" },
 });

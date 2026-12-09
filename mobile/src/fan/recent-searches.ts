@@ -55,6 +55,8 @@ export interface RecentSearches {
   add(query: string): Promise<string[]>;
   /** Empties the list and removes the saved copy. */
   clear(): Promise<void>;
+  /** Tells `listener` each time the list is cleared (a sign-out clears it under a Search screen that's open). */
+  onClear(listener: () => void): () => void;
 }
 
 /**
@@ -63,6 +65,7 @@ export interface RecentSearches {
  */
 export function createRecentSearches(store: TextStore): RecentSearches {
   let memory: string[] | null = null;
+  const clearListeners = new Set<() => void>();
   const load = async (): Promise<string[]> => {
     if (memory) return memory;
     let text: string | null = null;
@@ -102,6 +105,11 @@ export function createRecentSearches(store: TextStore): RecentSearches {
           throw error;
         }
       }
+      for (const listener of clearListeners) listener();
+    },
+    onClear(listener) {
+      clearListeners.add(listener);
+      return () => clearListeners.delete(listener);
     },
   };
 }
