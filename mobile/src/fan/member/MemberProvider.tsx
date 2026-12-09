@@ -26,8 +26,7 @@ import {
 import { useApiClient } from "~/api/useApiClient";
 import { resendSignUpCodeErrorCopy } from "~/auth/auth-errors";
 import { useAuth, type SessionCheck } from "~/auth/AuthProvider";
-import type { ProviderOutcome } from "~/auth/ProviderButtons";
-import type { OAuthProvider } from "~/auth/social-sign-in";
+import type { ProviderOutcome, ProviderTap } from "~/auth/ProviderButtons";
 import { announceQueued } from "~/ui/announce";
 import { SIGNED_IN_ANNOUNCEMENT } from "./leave-account";
 import { MemberStore, type MemberAction, type MemberCalls, type MemberFailure, type MemberSnapshot } from "./member-store";
@@ -287,57 +286,67 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
     opener?: RefObject<HostInstance | null>;
     target?: { id: string; name?: string };
   }>({ visible: false, reason: "save" });
-  // A Continue with Apple or Google from the prompt that's under way, what it recorded, and whether the prompt has
-  // been closed meanwhile (its error line has gone with it). Null once it has settled, or once the fan left the
-  // prompt for Sign in or Create an account (that flow is theirs now).
-  const providerTap = useRef<{ pending: PendingAction | null; closed: boolean } | null>(null);
-  /** Drops the pending save or follow if it's still the one the provider tap recorded. */
-  const dropProviderPending = useCallback(() => {
-    const recorded = providerTap.current?.pending;
+  // The Continue with Apple or Google taps from the prompt that are under way (one tap object each, from
+  // ProviderButtons): what each recorded, and whether the prompt has been closed since (its error line has gone with
+  // it). Several at once only when the prompt was closed and opened again while one still signed in (the newer tap
+  // then ends at once as "cancelled": one sign-in at a time). Emptied when the fan leaves the prompt for Sign in or
+  // Create an account (that flow is theirs now).
+  const providerTaps = useRef(new Map<ProviderTap, { pending: PendingAction | null; closed: boolean }>());
+  /** Drops the pending save or follow if it's still the one a provider tap recorded. */
+  const dropTapPending = useCallback((recorded: PendingAction | null) => {
     const current = pendingAction.current;
     if (recorded && current && current.kind === recorded.kind && current.id === recorded.id) pendingAction.current = null;
   }, []);
   const closePrompt = useCallback(() => {
     // Closed while it signs in: the sign-in still completes and is said, but what the prompt was opened for isn't
     // done (doing it anyway is the spec's open proposal 6, §8).
-    dropProviderPending();
-    if (providerTap.current) providerTap.current.closed = true;
+    for (const tap of providerTaps.current.values()) {
+      dropTapPending(tap.pending);
+      tap.closed = true;
+    }
     setPrompt((current) => ({ ...current, visible: false }));
-  }, [dropProviderPending]);
+  }, [dropTapPending]);
   // Continue with Apple or Google, from the prompt: what it was opened for is kept, to do once signed in. The sheet
   // stays open (busy) under the provider's own.
-  const startProvider = useCallback(() => {
-    const pending = prompt.target ? { kind: prompt.reason, id: prompt.target.id, name: prompt.target.name, account: null } : null;
-    pendingAction.current = pending;
-    providerTap.current = { pending, closed: false };
-  }, [prompt.reason, prompt.target]);
-  // Signed in: the sheet closes (focus back to the Save or Follow), it's said, then the pending action runs once (the
-  // effect above). Cancelled or failed: the sheet stays (a failure is said in it; closed meanwhile, in an alert) and
-  // the pending action is dropped; a new tap records it again. Another sign-in won: the sheet closes and nothing is
-  // done. Left for Sign in or Create an account meanwhile: nothing here (those screens close on a sign-in).
+  const startProvider = useCallback(
+    (tap: ProviderTap) => {
+      const pending = prompt.target ? { kind: prompt.reason, id: prompt.target.id, name: prompt.target.name, account: null } : null;
+      pendingAction.current = pending;
+      providerTaps.current.set(tap, { pending, closed: false });
+    },
+    [prompt.reason, prompt.target],
+  );
+  // Signed in: the sheet closes (focus back to the Save or Follow; also a sheet opened again since), it's said, then
+  // the pending action runs once (the effect above). Cancelled or failed: the sheet stays and the pending action is
+  // dropped; a new tap records it again. A failure is said in the sheet, or in an alert when the sheet was closed
+  // after the tap (true: the sheet's own line stays empty). Another sign-in won: the sheet closes and nothing is done.
+  // Left for Sign in or Create an account meanwhile: nothing here (those screens close on a sign-in and say it).
   const settleProvider = useCallback(
-    (_provider: OAuthProvider, outcome: ProviderOutcome, error?: string) => {
-      const tap = providerTap.current;
-      if (!tap) return;
+    (tap: ProviderTap, outcome: ProviderOutcome, error?: string): boolean => {
+      const record = providerTaps.current.get(tap);
+      if (!record) return false;
+      providerTaps.current.delete(tap);
       if (outcome === "signed-in") {
-        providerTap.current = null;
         setPrompt((current) => ({ ...current, visible: false }));
         announceQueued(SIGNED_IN_ANNOUNCEMENT);
-        return;
+        return false;
       }
-      dropProviderPending();
-      providerTap.current = null;
+      dropTapPending(record.pending);
       if (outcome === "already-signed-in") setPrompt((current) => ({ ...current, visible: false }));
-      if (outcome === "failed" && tap.closed && error) alerts.current.show(PROVIDER_FAILED_TITLE, error);
+      if (outcome === "failed" && record.closed && error) {
+        alerts.current.show(PROVIDER_FAILED_TITLE, error);
+        return true;
+      }
+      return false;
     },
-    [dropProviderPending],
+    [dropTapPending],
   );
   // Sign in or Create an account: what the prompt was opened for is kept, to do once signed in. The sheet closes
   // without handing focus back to its opener (the account screen takes it).
   const leavePromptFor = useCallback(
     (route: typeof FAN_SIGN_IN | typeof FAN_SIGN_UP) => {
       // A provider sign-in still under way is no longer the prompt's: its outcome changes nothing here.
-      providerTap.current = null;
+      providerTaps.current.clear();
       pendingAction.current = prompt.target ? { kind: prompt.reason, id: prompt.target.id, name: prompt.target.name, account: null } : null;
       setPrompt((current) => ({ ...current, visible: false, opener: undefined }));
       router.push(route);

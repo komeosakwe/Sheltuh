@@ -1,5 +1,5 @@
 import * as AppleAuthentication from "expo-apple-authentication";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet, View, type LayoutChangeEvent, type PressableInstance } from "react-native";
 import { useLargeText } from "~/fan/large-text";
 import { usePalette } from "~/theme/palette";
@@ -16,18 +16,25 @@ import { PROVIDER_NAMES, type OAuthProvider } from "./social-sign-in";
 /** How a tap on a provider ended: its sign-in's result, or a failure (said here, in the error line). */
 export type ProviderOutcome = ProviderSignInResult | "failed";
 
+/** One tap on a provider: the same object goes to onStart and onSettled, so a caller can tell overlapping taps apart. */
+export interface ProviderTap {
+  readonly provider: OAuthProvider;
+}
+
 interface Props {
   /** The providers offered (useOfferedProviders), in button order. None: nothing renders. */
   providers: readonly OAuthProvider[];
   /** `screen`: Sign in and Create an account, with a note under the pair. `sheet`: the sign-in prompt, with its privacy line. */
   placement: "screen" | "sheet";
   /** A provider was tapped (the prompt records what it was opened for). */
-  onStart?: (provider: OAuthProvider) => void;
+  onStart?: (tap: ProviderTap) => void;
   /**
-   * The tap's sign-in ended; `error` is a failure's words, as the error line shows them. Called even if this block
-   * has gone meanwhile (its sheet was closed), so the caller can say a failure nobody saw.
+   * The tap's sign-in ended; `error` is a failure's words. Called even if this block has gone meanwhile (its sheet
+   * was closed), so the caller can say a failure nobody saw: it returns true when it has said the failure itself
+   * (an alert), and the error line then stays empty, so it's never said twice (iOS keeps a closing sheet's content
+   * mounted while it fades).
    */
-  onSettled?: (provider: OAuthProvider, outcome: ProviderOutcome, error?: string) => void;
+  onSettled?: (tap: ProviderTap, outcome: ProviderOutcome, error?: string) => boolean | void;
   /** How many times the email form beside it has been submitted: a new submit clears the error line. */
   formSubmits?: number;
 }
@@ -50,6 +57,11 @@ export function ProviderButtons({ providers, placement, onStart, onSettled, form
   // A failure's words, and the email form's submit count when it failed: shown until either form is used again.
   const [failure, setFailure] = useState<{ message: string; formSubmits: number } | null>(null);
   const error = failure && failure.formSubmits === formSubmits ? failure.message : null;
+  // The submit count now, for a failure that lands after a submit made while it signed in.
+  const latestFormSubmits = useRef(formSubmits);
+  useEffect(() => {
+    latestFormSubmits.current = formSubmits;
+  }, [formSubmits]);
   // Google's measured height: Apple's is never less (it grows with Google's title at large text sizes, HIG).
   const [googleHeight, setGoogleHeight] = useState(0);
   // Taps while one is under way are ignored at once (before the busy state has rendered).
@@ -70,7 +82,8 @@ export function ProviderButtons({ providers, placement, onStart, onSettled, form
     underWay.current = true;
     setFailure(null);
     setBusy({ provider, phase: "opening" });
-    onStart?.(provider);
+    const tap: ProviderTap = { provider };
+    onStart?.(tap);
     let outcome: ProviderOutcome;
     let message: string | undefined;
     try {
@@ -78,7 +91,6 @@ export function ProviderButtons({ providers, placement, onStart, onSettled, form
     } catch (err) {
       outcome = "failed";
       message = socialSignInErrorCopy(err, provider, providers).message;
-      setFailure({ message, formSubmits });
     } finally {
       underWay.current = false;
       setBusy(null);
@@ -86,7 +98,8 @@ export function ProviderButtons({ providers, placement, onStart, onSettled, form
     // iOS gives focus back to the tapped button as its sheet closes (Apple's and Google's alike); Android's picker
     // doesn't, so ours is given it.
     if (outcome === "cancelled" && provider === "google" && Platform.OS === "android") focusOn(googleRef);
-    onSettled?.(provider, outcome, message);
+    const saidElsewhere = onSettled?.(tap, outcome, message) === true;
+    if (message !== undefined && !saidElsewhere) setFailure({ message, formSubmits: latestFormSubmits.current });
   }
 
   const onGoogleLayout = (event: LayoutChangeEvent) => setGoogleHeight(event.nativeEvent.layout.height);

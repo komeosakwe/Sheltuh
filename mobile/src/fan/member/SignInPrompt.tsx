@@ -1,7 +1,6 @@
 import type { RefObject } from "react";
 import { StyleSheet, View, type HostInstance } from "react-native";
-import { ProviderButtons, type ProviderOutcome } from "~/auth/ProviderButtons";
-import type { OAuthProvider } from "~/auth/social-sign-in";
+import { ProviderButtons, type ProviderOutcome, type ProviderTap } from "~/auth/ProviderButtons";
 import { useOfferedProviders } from "~/auth/useOfferedProviders";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -17,9 +16,12 @@ interface Props {
   /** Create an account (the fan side's own sign-up, then the emailed code). */
   onSignUp: () => void;
   /** Continue with Apple or Google was tapped: the sheet stays open, busy, under the provider's own sheet. */
-  onProviderStart: (provider: OAuthProvider) => void;
-  /** That sign-in ended (even if the sheet was closed meanwhile); `error`, a failure's words. */
-  onProviderSettled: (provider: OAuthProvider, outcome: ProviderOutcome, error?: string) => void;
+  onProviderStart: (tap: ProviderTap) => void;
+  /**
+   * That sign-in ended (even if the sheet was closed meanwhile); `error`, a failure's words. True when the failure
+   * was said elsewhere (an alert), so the sheet's error line stays empty.
+   */
+  onProviderSettled: (tap: ProviderTap, outcome: ProviderOutcome, error?: string) => boolean;
   onClose: () => void;
   /** The control that opened it (a Save or Follow button): focus goes back to it on close. */
   returnFocusTo?: RefObject<HostInstance | null>;

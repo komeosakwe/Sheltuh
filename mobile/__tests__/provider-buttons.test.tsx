@@ -337,6 +337,21 @@ describe("a tap: busy, cancelled, failed", () => {
     expect(signInWithProvider).toHaveBeenCalledTimes(2);
   });
 
+  it("failed, but said by the caller (a closed sheet's alert): no error line and nothing said here, so never twice", async () => {
+    const { signInWithProvider, held } = heldSignIn();
+    const onSettled = jest.fn(() => true);
+    await renderBlock(
+      fakeAuth(SIGNED_OUT, { signInWithProvider }),
+      dark,
+      <ProviderButtons providers={["apple", "google"]} placement="sheet" onSettled={onSettled} />,
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    await act(async () => held[0]?.result.reject(new SocialSignInError("google", "failed")));
+    expect(onSettled).toHaveBeenCalledWith({ provider: "google" }, "failed", "Couldn’t sign in with Google. Try again, or use email.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(queued()).not.toContain("Couldn’t sign in with Google. Try again, or use email.");
+  });
+
   it("cancelled on Android: focus goes back to Google (its picker doesn't give it back)", async () => {
     jest.replaceProperty(Platform, "OS", "android");
     const { signInWithProvider, held } = heldSignIn();
@@ -420,6 +435,13 @@ describe("the fan sign-in form beside them (§5.10a)", () => {
     expect(screen.queryByText("Couldn’t sign in with Google. Try again, or use email.")).toBeNull();
     // Only the email form's own error shows now.
     expect(await screen.findByRole("alert")).toHaveTextContent(/^That email and password don’t match\./);
+
+    // A provider failure that lands after a submit made while it signed in is shown, and said.
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    await act(async () => held[1]?.result.reject(new SocialSignInError("google", "failed")));
+    expect(screen.getByText("Couldn’t sign in with Google. Try again, or use email.")).toBeTruthy();
+    expect(queued().filter((said) => said === "Couldn’t sign in with Google. Try again, or use email.")).toHaveLength(2);
   });
 
   it("without providers, exactly as before", async () => {
@@ -588,6 +610,54 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
     await act(async () => held[0]?.result.reject(new AuthApiError("Banned", 403, "user_banned")));
     expect(alert).toHaveBeenCalledTimes(1);
     expect(alert).toHaveBeenCalledWith("Couldn’t sign in", "This account can’t sign in. Contact Sheltüh support.", expect.anything(), expect.anything());
+    // Said once: not in the fading sheet's error line too (iOS keeps a closing Modal's content mounted).
+    expect(screen.queryByText("This account can’t sign in. Contact Sheltüh support.", { includeHiddenElements: true })).toBeNull();
+    expect(queued()).not.toContain("This account can’t sign in. Contact Sheltüh support.");
+  });
+
+  /** Taps Google in the prompt, closes it, opens it again from Save and taps Google again (refused: one at a time). */
+  async function closeReopenTapAgain(signInWithProvider: AuthContextValue["signInWithProvider"]) {
+    const calls = await renderPrompt(signInWithProvider);
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    const closes = screen.getAllByRole("button", { name: "Close" });
+    await fireEvent.press(closes[closes.length - 1]!);
+    await waitFor(() => expect(promptOpen()).toBe(false));
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(promptOpen()).toBe(true));
+    await fireEvent.press(screen.getAllByRole("button", { name: "Continue with Google" }).at(-1)!);
+    return calls;
+  }
+
+  it("closed, opened again and tapped again while the first still signs in: its success still closes the sheet and is said", async () => {
+    const first = deferred<ProviderSignInResult>();
+    const signInWithProvider = jest
+      .fn<Promise<ProviderSignInResult>, [OAuthProvider, ProviderSignInOptions?]>()
+      .mockImplementationOnce(() => first.promise)
+      // One sign-in at a time: AuthProvider refuses the second as cancelled.
+      .mockImplementationOnce(async () => "cancelled");
+    await closeReopenTapAgain(signInWithProvider);
+    expect(signInWithProvider).toHaveBeenCalledTimes(2);
+    expect(promptOpen()).toBe(true);
+    await act(async () => {
+      setAuth(SIGNED_IN);
+      first.resolve("signed-in");
+    });
+    await waitFor(() => expect(promptOpen()).toBe(false));
+    expect(queued().filter((message) => message === "You’re signed in.")).toHaveLength(1);
+  });
+
+  it("closed, opened again and tapped again while the first still signs in: its failure is still said", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const first = deferred<ProviderSignInResult>();
+    const signInWithProvider = jest
+      .fn<Promise<ProviderSignInResult>, [OAuthProvider, ProviderSignInOptions?]>()
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(async () => "cancelled");
+    await closeReopenTapAgain(signInWithProvider);
+    await act(async () => first.reject(new AuthApiError("Banned", 403, "user_banned")));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith("Couldn’t sign in", "This account can’t sign in. Contact Sheltüh support.", expect.anything(), expect.anything());
+    expect(promptOpen()).toBe(true);
   });
 
   it("open, then failed: the sheet's error line says it, and there's no alert as well", async () => {
