@@ -150,3 +150,4 @@ export {
   keptAfterDeletion,
   RECENT_SIGN_IN_MINUTES,
 } from "@/lib/account-deletion";
+export { SUPPORT_EMAIL } from "@/lib/contact";

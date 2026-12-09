@@ -35,7 +35,8 @@
     "lib/event-labels.ts",
     "lib/event-filters.ts",
     "lib/retention.ts",
-    "lib/account-deletion.ts"
+    "lib/account-deletion.ts",
+    "lib/contact.ts"
   ],
   "typeOnly": ["lib/api/types.ts", "lib/api/public-events.ts"]
 }
