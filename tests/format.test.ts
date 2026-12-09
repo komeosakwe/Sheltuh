@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   formatAudExact,
   formatDayWithYear,
+  formatLongDate,
   formatShortAgo,
   formatDayTime,
   formatMessageTime,
@@ -394,5 +395,14 @@ describe("formatEventPageLastEntry (the event page's last entry, in the event's 
     const sunday = "2026-09-27T13:00:00.000Z";
     expect(formatEventPageLastEntry("2026-09-25T11:00:00.000Z", start, sunday, "Australia/Melbourne")).toMatch(/^Fri 25 Sept?, 9:00 pm$/);
     expect(formatEventPageLastEntry("2026-09-27T11:00:00.000Z", start, sunday, "Australia/Melbourne")).toMatch(/^Sun 27 Sept?, 9:00 pm$/);
+  });
+});
+
+describe("formatLongDate", () => {
+  it("is the day in full in Melbourne, whatever the UTC date", () => {
+    expect(formatLongDate("2026-12-08T03:00:00.000Z")).toBe("8 December 2026");
+    // 11:30 pm UTC on 7 Dec is already 8 Dec in Melbourne (AEDT, +11).
+    expect(formatLongDate("2026-12-07T23:30:00.000Z")).toBe("8 December 2026");
+    expect(formatLongDate("2026-12-07T23:30:00.000Z", "UTC")).toBe("7 December 2026");
   });
 });

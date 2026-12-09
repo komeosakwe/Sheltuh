@@ -7,8 +7,11 @@ import AccountSidebar from "./AccountSidebar";
 import AccountTabs from "./AccountTabs";
 import { useAccountNav } from "./useAccountNav";
 
-/** The Accept ticket page: signed out, the panel has no sidebar or tabs (Latte's 1201 "Accept 1 not signed in"). */
-const ACCEPT_PATH = "/tickets/accept";
+/**
+ * Pages that, signed out, have the panel without the sidebar or tabs: the Accept ticket page (Latte's 1201 "Accept
+ * 1 not signed in") and Delete your account (its public explainer, and once the account is deleted).
+ */
+const NO_WAY_ROUND_SIGNED_OUT = new Set(["/tickets/accept", "/account/delete"]);
 
 /**
  * The customer account area's frame (Latte's 1120 and 1201 frames; docs/design/account-dashboard.md): the shared
@@ -17,14 +20,14 @@ const ACCEPT_PATH = "/tickets/accept";
  * panel (AccountTabs).
  *
  * `bare`: no frame, just the page (DashFrame's `bare`): the ticket page (/checkout/success) asks for it for a visitor
- * who isn't signed in (only the order's link). The Accept page, signed out, keeps the panel without the account's
- * way round (no sidebar, no tabs): there's no account to go round yet.
+ * who isn't signed in (only the order's link). The Accept and Delete your account pages, signed out, keep the panel
+ * without the account's way round (no sidebar, no tabs): there's no account to go round.
  */
 export default function AccountShell({ children, bare }: { children: ReactNode; bare?: boolean }) {
   const pathname = usePathname() ?? "";
   const { account, items, summary } = useAccountNav(pathname);
   const signedIn = account.auth.configured && account.auth.status === "signed-in";
-  const noWayRound = pathname === ACCEPT_PATH && !signedIn;
+  const noWayRound = NO_WAY_ROUND_SIGNED_OUT.has(pathname) && !signedIn;
 
   return (
     <DashFrame

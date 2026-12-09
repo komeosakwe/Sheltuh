@@ -26,6 +26,25 @@ export const HOST_DELETION_DAYS = 30;
 export const DELETE_ACCOUNT_CONFIRM = "DELETE";
 
 /**
+ * deletedWithAccount's last line. A host's account (deleted by support, with its host page) leaves it out: what
+ * happens to the host page is HOST_KEPT_ITEM.
+ */
+export const ORGANISER_APPLICATION_ITEM = "An organiser application with no events.";
+
+/** Host mode only (AccountDeletionState.mode "host"), after keptAfterDeletion: what support does with the host page. */
+export const HOST_KEPT_ITEM =
+  "Your host page, events and payout account. We close them for you, and keep orders for your events as financial records.";
+
+/**
+ * Deleting the Who's Going profile is not deleting the account: Settings, the delete page and the app say which
+ * does what (docs/design/account-deletion.md §5.1).
+ */
+export const PROFILE_VS_ACCOUNT = {
+  profile: "Removes your Who's Going profile and conversations. Your account, tickets and saves stay.",
+  account: "Deletes your whole Sheltüh account and signs you out everywhere. Tickets you've bought still work from your emails.",
+} as const;
+
+/**
  * What goes, straight away, when a member deletes their account.
  * `withdrawsBuyerDetails` is AccountDeletionState's: whether the account's
  * email is confirmed, so that the deletion also reaches what was done with
@@ -39,7 +58,7 @@ export function deletedWithAccount(withdrawsBuyerDetails: boolean): readonly str
     "Your messages and conversations (the other person loses them too), and your blocks.",
     "Your saved events, follows, Who's Going and \"I'm going\" taps.",
     withdrawsBuyerDetails ? "Waitlist places joined with this account or its email." : "Waitlist places joined with this account.",
-    "An organiser application with no events.",
+    ORGANISER_APPLICATION_ITEM,
   ];
 }
 
