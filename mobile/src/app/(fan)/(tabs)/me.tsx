@@ -88,9 +88,9 @@ export default function MeScreen() {
           body={OFFLINE_MESSAGE}
           actions={
             <ButtonPair>
-              <Button paired={large ? "full" : true} variant="solid" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />
+              <Button paired={large ? "full" : 180} variant="solid" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />
               <Button
-                paired={large ? "full" : true}
+                paired={large ? "full" : 180}
                 variant="outline"
                 label="Sign out"
                 busy={signingOut}

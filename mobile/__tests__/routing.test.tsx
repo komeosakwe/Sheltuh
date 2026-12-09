@@ -143,7 +143,7 @@ describe("the app's routes", () => {
     expect(app.getPathname()).toBe("/post");
     expect(screen.getByRole("tab", { name: "Post an event" }).props.accessibilityState).toMatchObject({ selected: true });
     await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
-    expect(await screen.findByRole("header", { name: "Sign in to see what you’ve saved" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Sign in to see what you’ve saved" })).toBeTruthy();
     expect(app.getPathname()).toBe("/saved");
   });
 

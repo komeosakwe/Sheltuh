@@ -78,7 +78,7 @@ describe("Saved", () => {
     mockApi = api({});
     await openSaved(fakeAuth(SIGNED_OUT));
     expect(screen.getByRole("header", { name: "Saved" })).toBeTruthy();
-    expect(screen.getByRole("header", { name: "Sign in to see what you’ve saved" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Sign in to see what you’ve saved" })).toBeTruthy();
     expect(screen.getByText("Save events from Scene and they’ll show up here.")).toBeTruthy();
     const signIn = screen.getByRole("button", { name: "Sign in" });
     expect(StyleSheet.flatten(signIn.props.style)).toMatchObject({ backgroundColor: brand.signal, flexGrow: 1, flexBasis: 189 });
@@ -248,7 +248,7 @@ describe("Saved", () => {
       },
     });
     await openSaved();
-    expect(await screen.findByRole("header", { name: "Couldn’t load what you’ve saved" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Couldn’t load what you’ve saved" })).toBeTruthy();
     expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
     fail = false;
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
@@ -262,7 +262,7 @@ describe("Saved", () => {
       },
     });
     const { auth } = await openSaved();
-    await screen.findByRole("header", { name: "Couldn’t load what you’ve saved" });
+    await screen.findByRole("header", { name: "Couldn’t load what you’ve saved" });
     expect(auth.recheckSession).toHaveBeenCalled();
   });
 
@@ -316,8 +316,8 @@ describe("Saved", () => {
     mockApi = api({});
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined).mockClear();
     const { auth } = await openSaved(fakeAuth({ status: "offline" }));
-    expect(screen.getByRole("header", { name: "Couldn’t load what you’ve saved" })).toBeTruthy();
-    expect(announce).toHaveBeenCalledWith(`Couldn’t load what you’ve saved. ${OFFLINE_MESSAGE}`);
+    expect(screen.getByRole("header", { name: "Couldn’t load what you’ve saved" })).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith(`Couldn’t load what you’ve saved. ${OFFLINE_MESSAGE}`);
     expect(screen.getByRole("button", { name: "Try again" })).toHaveStyle({ alignSelf: "flex-start" });
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(auth.retrySession).toHaveBeenCalled();

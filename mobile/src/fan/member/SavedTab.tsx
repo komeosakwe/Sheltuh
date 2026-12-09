@@ -86,7 +86,7 @@ export function SavedTab() {
   if (auth.status === "signed-out") {
     body = (
       <TabState
-        title="Sign in to see what you’ve saved"
+        title="Sign in to see what you’ve saved"
         body="Save events from Scene and they’ll show up here."
         actions={
           // "Create an account" needs 189 to stay on one line: the pair stacks on phones.
@@ -101,7 +101,7 @@ export function SavedTab() {
     body = (
       <TabState
         alert
-        title="Couldn’t load what you’ve saved"
+        title="Couldn’t load what you’ve saved"
         body={OFFLINE_MESSAGE}
         actions={<Button hug="start" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />}
       />
@@ -154,7 +154,7 @@ function Body({ state, onRetry, onBrowse }: { state: SavedState; onRetry: () => 
   if (state.status === "error") {
     if (state.unverified) return <ConfirmEmailState purpose="to see your saved events" />;
     return (
-      <TabState alert title="Couldn’t load what you’ve saved" body={state.message} actions={<Button hug="start" label="Try again" onPress={onRetry} />} />
+      <TabState alert title="Couldn’t load what you’ve saved" body={state.message} actions={<Button hug="start" label="Try again" onPress={onRetry} />} />
     );
   }
   return (
