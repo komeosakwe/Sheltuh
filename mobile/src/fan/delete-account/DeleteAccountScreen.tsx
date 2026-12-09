@@ -1,11 +1,10 @@
-import { useNavigation, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState, BackHandler, Linking, Platform, StyleSheet, View, type PressableInstance, type TextInstance } from "react-native";
-import { AccountDeletionError, deleteAccount } from "~/api/account";
+import { Alert, Linking, Platform, StyleSheet, View, type PressableInstance, type TextInstance } from "react-native";
+import type { AccountDeletionError } from "~/api/account";
 import { OFFLINE_MESSAGE } from "~/api/client";
 import { useApiClient } from "~/api/useApiClient";
-import { providerReauthErrorCopy } from "~/auth/auth-errors";
-import { CLEANUP_FAILED_MESSAGE, CleanupFailedError, useAuth, type AccountCheck, type Reauthentication } from "~/auth/AuthProvider";
+import { CLEANUP_FAILED_MESSAGE, CleanupFailedError, useAuth } from "~/auth/AuthProvider";
 import { useOfferedProviders } from "~/auth/useOfferedProviders";
 import { wipeDeviceAccountData } from "~/door/sign-out";
 import { FanHeader } from "~/fan/FanHeader";
@@ -16,7 +15,6 @@ import {
   HOST_KEPT_ITEM,
   keptAfterDeletion,
   KEPT_AFTER_DELETION,
-  RECENT_SIGN_IN_MINUTES,
   type AccountDeletionRequestState,
   type AccountDeletionState,
 } from "~/shared";
@@ -33,6 +31,7 @@ import { ConfirmStep } from "./ConfirmStep";
 import { HostSection, type HostRefusal } from "./HostSection";
 import { BulletList, ErrorLine, RuledBlock, Section, UpcomingTickets } from "./parts";
 import { useAccountDeletion } from "./useAccountDeletion";
+import { useDeleteFlow, type FocusRequest } from "./useDeleteFlow";
 import {
   ADMIN_BODY,
   ADMIN_HEADING,
@@ -42,10 +41,8 @@ import {
   CANT_UNDO,
   CONFIRM_HEADING,
   CONFIRM_REFUSED,
-  CONFIRMED_ANNOUNCEMENT,
   confirmMethodFor,
   DELETE_HEADING,
-  DELETE_QUESTION,
   DELETED_ANNOUNCEMENT,
   DELETED_APPLE,
   DELETED_APPLE_ASKED,
@@ -53,7 +50,6 @@ import {
   DELETED_HEADING,
   DELETED_TICKETS,
   DELETED_TITLE,
-  DELETING_ANNOUNCEMENT,
   deleteFailureLine,
   FORGOT_HINT,
   HOST_DELETED_HEADING,
@@ -63,11 +59,9 @@ import {
   LEFT_APP_LINE,
   LOAD_FAILED,
   LOAD_SERVER_FAILED,
-  MAYBE_DELETED,
   NO_EMAIL,
   NO_MAIL_APP,
   noMethodLine,
-  NOT_DELETED,
   passwordFallback,
   RESET_QUESTION,
   SCREEN_TITLE,
@@ -81,56 +75,6 @@ import {
   type ConfirmMethod,
 } from "./words";
 
-/** Deleted: kept by the screen once it's happened, whatever the auth state does next. */
-interface Deleted {
-  /**
-   * The account had Apple: `asked`, Apple's code went with the deletion (the API asks Apple to revoke it after
-   * answering, so whether Apple did can't be told); `not-asked`, it didn't (deleted another way).
-   */
-  apple: "asked" | "not-asked" | null;
-  /** Signed out, but this phone couldn't clear all its saved data. */
-  cleanupFailed: boolean;
-}
-
-/** Where the person's re-authentication came from, for what a failed deletion does with it. */
-interface HeldReauth {
-  reauth: Reauthentication;
-  /** Apple's code is single use: a failed deletion ends it, and the next try opens Apple's sheet again. */
-  apple: boolean;
-}
-
-/** Why step 5 is back, said above its intro: a 403, a refused confirmation (401), or the app left with one held. */
-type ConfirmNotice = "stale" | "refused" | "left";
-
-/** The steps' state for one account (`account`: whose). */
-interface Flow {
-  account: string | null;
-  /** Confirmed it's you (a re-authentication is held): step 6. */
-  confirmed: boolean;
-  /** Step 5 again, and why. */
-  notice: ConfirmNotice | null;
-  /** A deletion was refused because the account hosts: host mode says why. */
-  hostRefused: boolean;
-  /** A host request was refused because the account doesn't host any more: delete mode says so. */
-  hostGone: boolean;
-  /** The Apple path failed and the person chose their password instead (step 5 replaces 6A). */
-  passwordInstead: boolean;
-  /** The deletion's error line. */
-  error: string | null;
-}
-
-function freshFlow(account: string | null): Flow {
-  return { account, confirmed: false, notice: null, hostRefused: false, hostGone: false, passwordInstead: false, error: null };
-}
-
-type FocusTarget = "title" | "confirm" | "mode" | "delete" | "notice";
-
-/** Where focus goes once a step change has rendered, and what's said after (a new object per request). */
-interface FocusRequest {
-  target: FocusTarget;
-  say?: string;
-}
-
 /** Opens a support email (subject "Delete my account"); with no email app, an Alert gives the address instead. */
 function openSupportEmail() {
   Linking.openURL(SUPPORT_MAILTO).catch(() => Alert.alert(NO_MAIL_APP.title, NO_MAIL_APP.message));
@@ -139,7 +83,8 @@ function openSupportEmail() {
 /** A failed load's words: Sheltüh's own when it said why, plain ones when it didn't (a 5xx, a page that isn't JSON). */
 function loadFailureBody(error: AccountDeletionError): string {
   if (error.kind === "rate-limited") return deleteFailureLine(error);
-  if (error.status >= 500 || /^Request failed \(\d+\)\.$/.test(error.message)) return LOAD_SERVER_FAILED;
+  // The client's own words for an answer that wasn't the API's ("Request failed (502).") aren't for people.
+  if (error.status >= 500 || error.bodyMissing) return LOAD_SERVER_FAILED;
   return error.message;
 }
 
@@ -150,16 +95,11 @@ function loadFailureBody(error: AccountDeletionError): string {
  * deletion request (HostSection); an admin, why support does it. Reached from Me and from About; outside account/, so
  * a signed-in account isn't sent away from it (src/fan/member/leave-account.ts).
  *
- * A re-authentication lives in a throwaway session (AuthProvider.reauthenticate…), held here until the deletion
- * uses it; it's ended when the person leaves, the account changes, the app goes to the background, its
- * RECENT_SIGN_IN_MINUTES are up, or the deletion is refused for good.
- *
- * A deletion without a clear answer (none, or a 401) is never taken as one: Supabase Auth is asked about the account
- * with the token that sent it (AccountCheck), and only its "no such user" is a deletion.
+ * The deletion itself (the held re-authentication, DELETE /api/me and its answers) is useDeleteFlow's; this screen
+ * shows where it is, reads the account's state (useAccountDeletion) and moves focus as steps change.
  */
 export function DeleteAccountScreen() {
   const router = useRouter();
-  const navigation = useNavigation();
   const auth = useAuth();
   const { state } = auth;
   const api = useApiClient();
@@ -170,7 +110,6 @@ export function DeleteAccountScreen() {
   const shownEmail = email || NO_EMAIL;
   const providers = state.status === "signed-in" ? state.providers : undefined;
 
-  const [deleted, setDeleted] = useState<Deleted | null>(null);
   const [signedOutByServer, setSignedOutByServer] = useState(false);
   // Where focus goes once a step change has rendered.
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
@@ -181,81 +120,23 @@ export function DeleteAccountScreen() {
     setFocusRequest({ target: "title" });
   }, []);
   const { load, reload, update } = useAccountDeletion(api, userId, { recheck: auth.recheckSession, onSignedOut: signedOutNow });
-
-  // The steps' state, for one account: another account (or none) starts afresh.
-  const [flowState, setFlowState] = useState<Flow>(() => freshFlow(userId));
-  const flow = flowState.account === userId ? flowState : freshFlow(userId);
+  const { flow, setFlow, deleting, deleted, askToDelete, deleteWithApple, onConfirmed, providerGate } = useDeleteFlow({
+    api,
+    userId,
+    email: shownEmail,
+    providers,
+    reload,
+    onSignedOut: signedOutNow,
+    requestFocus: setFocusRequest,
+  });
   const { confirmed, notice, hostRefused, hostGone, passwordInstead, error: deleteError } = flow;
-  const setFlow = useCallback(
-    (patch: Partial<Omit<Flow, "account">>) =>
-      setFlowState((previous) => ({ ...(previous.account === userId ? previous : freshFlow(userId)), ...patch })),
-    [userId],
-  );
-  const setDeleteError = useCallback((error: string | null) => setFlow({ error }), [setFlow]);
-  const [deleting, setDeleting] = useState(false);
-  const held = useRef<HeldReauth | null>(null);
-  const deletingNow = useRef(false);
-  const mounted = useRef(true);
-  // The signed-in account now, for a deletion asked for before a change (its Alert was open).
-  const currentUser = useRef(userId);
+
   const titleRef = useRef<TextInstance>(null);
   const deleteButtonRef = useRef<PressableInstance>(null);
   const confirmHeadingRef = useRef<TextInstance>(null);
   const modeHeadingRef = useRef<TextInstance>(null);
   const noticeRef = useRef<TextInstance>(null);
   const deletedTitleRef = useRef<TextInstance>(null);
-
-  useEffect(() => {
-    currentUser.current = userId;
-  }, [userId]);
-
-  /** Ends the held re-authentication (its throwaway session), if there is one. */
-  const dropReauth = useCallback(() => {
-    const current = held.current;
-    held.current = null;
-    if (current) void current.reauth.end();
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      // Leaving mid-deletion: the deletion's own ending deals with it (its token may still be in use).
-      if (!deletingNow.current) dropReauth();
-    };
-  }, [dropReauth]);
-
-  // Another account (or none): a re-authentication of the last one is no use (its steps start over: `flow`).
-  useEffect(() => {
-    if (!deletingNow.current) dropReauth();
-  }, [userId, dropReauth]);
-
-  // A held confirmation ends when the app goes to the background (whoever has the phone next isn't confirmed), and
-  // once its minutes are up (the deletion would be refused anyway): step 5 again, saying why.
-  useEffect(() => {
-    if (!confirmed) return;
-    const end = (why: ConfirmNotice) => {
-      if (deletingNow.current || !held.current) return;
-      dropReauth();
-      setFlow({ confirmed: false, notice: why, error: null });
-    };
-    const timer = setTimeout(() => end("stale"), RECENT_SIGN_IN_MINUTES * 60_000);
-    const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "background") end("left");
-    });
-    return () => {
-      clearTimeout(timer);
-      subscription.remove();
-    };
-  }, [confirmed, dropReauth, setFlow]);
-
-  // While deleting, Back (the header's, Android's, the iOS swipe) does nothing: the person sees how it ends.
-  useEffect(() => {
-    navigation.setOptions({ gestureEnabled: !deleting });
-    if (!deleting) return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
-    return () => subscription.remove();
-  }, [deleting, navigation]);
 
   // Focus goes where a step change sends it, once that step has rendered, then anything it says is said.
   useEffect(() => {
@@ -282,213 +163,9 @@ export function DeleteAccountScreen() {
   }, [arrivedDeleted]);
 
   const back = () => {
-    if (deletingNow.current) return;
+    if (deleting) return;
     if (router.canGoBack()) router.back();
     else router.replace("/");
-  };
-
-  /**
-   * Deleted (a 204, or Supabase Auth says the account is gone): signed out here with this phone's wipe, which runs
-   * whatever Supabase's sign-out does (`accountDeleted`), so the deleted account is never shown signed in again.
-   */
-  const finishDeleted = useCallback(
-    async (appleCodeSent: boolean) => {
-      // The account and its sessions are gone: the re-authentication goes with them (nothing to end).
-      held.current = null;
-      const hadApple = providers?.includes("apple") ?? false;
-      const shown: Deleted = { apple: !hadApple ? null : appleCodeSent ? "asked" : "not-asked", cleanupFailed: false };
-      setDeleted(shown);
-      try {
-        await auth.signOut({ alsoWipe: wipeDeviceAccountData, accountDeleted: true });
-      } catch (error) {
-        // Only a failed wipe is said: nothing else changes what's shown (the account is gone either way).
-        if (error instanceof CleanupFailedError && mounted.current) setDeleted({ ...shown, cleanupFailed: true });
-      }
-    },
-    [auth, providers],
-  );
-
-  /** Step 5 again, saying why (focus to its heading, then the line); on the Apple path, its error line. */
-  const confirmAgain = useCallback(
-    (why: "stale" | "refused", method: ConfirmMethod) => {
-      if (method.kind === "apple") {
-        setFlow({ confirmed: false, error: NOT_DELETED });
-        return;
-      }
-      setFlow({ confirmed: false, notice: why, error: null });
-      const say = why === "stale" ? staleLine({ google: method.kind === "confirm" && method.google }) : CONFIRM_REFUSED;
-      setFocusRequest({ target: "confirm", say });
-    },
-    [setFlow],
-  );
-
-  /**
-   * After no answer or a 401: what Supabase Auth says about the account, asked with the token that sent the deletion
-   * (the held re-authentication's, else the app's). Only "no such user" is a deletion.
-   */
-  const unclear = useCallback(
-    async (kind: "no-answer" | "signed-out", sender: Reauthentication | undefined, method: ConfirmMethod, appleCodeSent: boolean) => {
-      const check: AccountCheck = sender ? await sender.checkAccount() : await auth.checkAccount();
-      if (check === "deleted") {
-        await finishDeleted(appleCodeSent);
-        return;
-      }
-      // Apple's code is spent; leaving (mid-deletion) ends any re-authentication too.
-      if (held.current?.apple || !mounted.current) dropReauth();
-      if (check === "unknown" || (check === "exists" && kind === "no-answer")) {
-        // No answer either, or still there just now with the deletion perhaps still going through.
-        setDeleteError(MAYBE_DELETED);
-        return;
-      }
-      dropReauth();
-      if (check === "exists") {
-        // A 401 while the session is good: the confirmation was refused.
-        confirmAgain("refused", method);
-        return;
-      }
-      // The session that sent it was refused: it's over, which isn't a deletion. The app's own (ended by
-      // checkAccount when it was the sender) may still be good, and then it's step 5 again.
-      const session = sender ? await auth.recheckSession() : "signed-out";
-      if (session === "signed-out") signedOutNow();
-      else if (session === "signed-in") confirmAgain("refused", method);
-      else setDeleteError(NOT_DELETED);
-    },
-    [auth, confirmAgain, dropReauth, finishDeleted, setDeleteError, signedOutNow],
-  );
-
-  /** A deletion that didn't happen (or may have): what it said, and what's done with the re-authentication. */
-  const refused = useCallback(
-    async (error: unknown, sender: Reauthentication | undefined, method: ConfirmMethod, appleCodeSent: boolean) => {
-      const failure = error instanceof AccountDeletionError ? error : new AccountDeletionError("failed", String(error), 0);
-      if (failure.kind === "no-answer" || failure.kind === "signed-out") {
-        // Asked before anything is ended: ending the throwaway session would make its token useless for the check.
-        await unclear(failure.kind, sender, method, appleCodeSent);
-        return;
-      }
-      if (held.current?.apple || !mounted.current) dropReauth();
-      switch (failure.kind) {
-        case "recent-sign-in":
-          dropReauth();
-          confirmAgain("stale", method);
-          return;
-        case "host":
-        case "admin": {
-          dropReauth();
-          setFlow({ confirmed: false, hostRefused: failure.kind === "host", error: null });
-          const next = await reload();
-          if (next) setFocusRequest({ target: "mode", say: next.mode === "admin" ? ADMIN_REFUSED : HOST_REFUSED });
-          return;
-        }
-        default:
-          setDeleteError(deleteFailureLine(failure));
-      }
-    },
-    [confirmAgain, dropReauth, reload, setDeleteError, setFlow, unclear],
-  );
-
-  /**
-   * DELETE /api/me for `forUser`, with the held re-authentication's session when there is one (else the app's). Not
-   * sent when the account changed since it was asked for, or the confirmation it was asked with has gone or isn't
-   * this account's (that one is ended, and step 5 is back).
-   */
-  const runDelete = useCallback(
-    async (method: ConfirmMethod, forUser: string, expected: HeldReauth | null) => {
-      if (deletingNow.current) return;
-      const holding = held.current;
-      if (currentUser.current !== forUser || holding !== expected || (holding !== null && holding.reauth.userId !== forUser)) {
-        if (holding && holding.reauth.userId !== currentUser.current) dropReauth();
-        if (mounted.current && currentUser.current === forUser) setFlow({ confirmed: false, error: null });
-        return;
-      }
-      deletingNow.current = true;
-      setDeleting(true);
-      setDeleteError(null);
-      announceQueued(DELETING_ANNOUNCEMENT);
-      const reauth = holding?.reauth;
-      const appleAuthorizationCode = reauth?.appleAuthorizationCode;
-      try {
-        if (!api) throw new AccountDeletionError("failed", OFFLINE_MESSAGE, 0);
-        await deleteAccount(api, {
-          ...(reauth ? { getToken: () => reauth.getAccessToken() } : {}),
-          ...(appleAuthorizationCode ? { appleAuthorizationCode } : {}),
-        });
-        await finishDeleted(appleAuthorizationCode !== undefined);
-      } catch (error) {
-        await refused(error, reauth, method, appleAuthorizationCode !== undefined);
-      } finally {
-        deletingNow.current = false;
-        if (mounted.current) setDeleting(false);
-      }
-    },
-    [api, dropReauth, finishDeleted, refused, setDeleteError, setFlow],
-  );
-
-  /** Step 6: asks first (Cancel / Delete), then deletes, for the account (and confirmation) it asked about. */
-  const askToDelete = (method: ConfirmMethod) => {
-    if (deletingNow.current || !userId) return;
-    const forUser = userId;
-    const expected = held.current;
-    Alert.alert(
-      DELETE_QUESTION.title,
-      DELETE_QUESTION.message,
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Delete", style: "destructive", onPress: () => void runDelete(method, forUser, expected) },
-      ],
-      { cancelable: true },
-    );
-  };
-
-  /** Step 6A: Apple's sheet is the confirmation; its token and code go straight to the deletion. */
-  const appleUnderWay = useRef(false);
-  const deleteWithApple = async (method: ConfirmMethod) => {
-    if (deletingNow.current || appleUnderWay.current || !userId) return;
-    const forUser = userId;
-    appleUnderWay.current = true;
-    setDeleteError(null);
-    let ranDelete = false;
-    try {
-      const result = await auth.reauthenticateWithProvider("apple", {
-        // Apple handed back: from here it's deleting (busy, and Back does nothing).
-        onToken: () => {
-          deletingNow.current = true;
-          setDeleting(true);
-        },
-      });
-      // Closed: nothing happened, nothing is said, and iOS gives focus back to the button.
-      if (result === "cancelled") return;
-      if (!mounted.current || result.userId !== forUser || currentUser.current !== forUser) {
-        void result.end();
-        return;
-      }
-      dropReauth();
-      const holding: HeldReauth = { reauth: result, apple: true };
-      held.current = holding;
-      ranDelete = true;
-      // runDelete takes the busy state over (it refuses to start while one is under way).
-      deletingNow.current = false;
-      await runDelete(method, forUser, holding);
-    } catch (error) {
-      setDeleteError(providerReauthErrorCopy(error, "apple", { email: shownEmail }));
-    } finally {
-      appleUnderWay.current = false;
-      // runDelete ends its own busy state; a sheet or exchange that didn't reach it ends it here.
-      if (!ranDelete) {
-        deletingNow.current = false;
-        if (mounted.current) setDeleting(false);
-      }
-    }
-  };
-
-  const onConfirmed = (reauth: Reauthentication) => {
-    dropReauth();
-    if (reauth.userId !== currentUser.current) {
-      void reauth.end();
-      return;
-    }
-    held.current = { reauth, apple: false };
-    setFlow({ notice: null, confirmed: true, error: null });
-    setFocusRequest({ target: "delete", say: CONFIRMED_ANNOUNCEMENT });
   };
 
   /** A host request refused in a way that changes the screen (HostSection's onRefused). */
@@ -753,6 +430,7 @@ export function DeleteAccountScreen() {
               headingRef={confirmHeadingRef}
               onConfirmed={onConfirmed}
               onForgotPassword={forgotPassword}
+              beforeProvider={providerGate}
             />
           ) : step === "none" && method.kind === "none" ? (
             <Section title={CONFIRM_HEADING} titleRef={confirmHeadingRef}>

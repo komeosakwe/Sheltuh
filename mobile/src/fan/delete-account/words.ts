@@ -17,11 +17,16 @@ export type ConfirmMethod =
   | { kind: "none"; appleOnAndroid: boolean };
 
 /**
- * The method for an account's `providers` (Supabase's app_metadata.providers; an account without the list is an
- * email account, as every account was before Google and Apple) and what this phone offers (useOfferedProviders).
+ * How an account can sign in, from Supabase's app_metadata.providers: an account without the list is an email
+ * (password) account, as every account was before Google and Apple.
  */
+export function accountProviders(providers: readonly string[] | undefined): readonly string[] {
+  return providers && providers.length > 0 ? providers : ["email"];
+}
+
+/** The method for an account's `providers` (accountProviders) and what this phone offers (useOfferedProviders). */
 export function confirmMethodFor(providers: readonly string[] | undefined, offered: readonly OAuthProvider[], platform: string): ConfirmMethod {
-  const has = providers && providers.length > 0 ? providers : ["email"];
+  const has = accountProviders(providers);
   if (has.includes("apple") && offered.includes("apple")) return { kind: "apple" };
   const google = has.includes("google") && offered.includes("google");
   const password = has.includes("email");
@@ -209,7 +214,7 @@ export function passwordFallback(
   providers: readonly string[] | undefined,
   offered: readonly OAuthProvider[],
 ): { kind: "confirm"; google: boolean; password: true } | null {
-  const has = providers && providers.length > 0 ? providers : ["email"];
+  const has = accountProviders(providers);
   if (!has.includes("email")) return null;
   return { kind: "confirm", google: has.includes("google") && offered.includes("google"), password: true };
 }

@@ -12,6 +12,7 @@ import { Button } from "~/ui/Button";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
 import { ErrorLine, Section } from "./parts";
+import type { ProviderGate } from "./useDeleteFlow";
 import { CONFIRM_HEADING, confirmIntro, FORGOT_HINT } from "./words";
 
 interface Props {
@@ -30,6 +31,8 @@ interface Props {
   onConfirmed: (reauth: Reauthentication) => void;
   /** "Forgot password?" (the screen asks before signing out). */
   onForgotPassword: () => void;
+  /** Asked before Google's sheet opens (useDeleteFlow's providerGate): not after a deletion that may have happened. */
+  beforeProvider?: () => Promise<ProviderGate>;
 }
 
 type GoogleBusy = "opening" | "checking" | null;
@@ -40,7 +43,7 @@ type GoogleBusy = "opening" | "checking" | null;
  * in again in a throwaway session (AuthProvider.reauthenticate, reauthenticateWithProvider), never replacing the
  * app's. A cancelled Google sheet says nothing; each failure is said once, under what failed.
  */
-export function ConfirmStep({ method, email, notice, headingRef, onConfirmed, onForgotPassword }: Props) {
+export function ConfirmStep({ method, email, notice, headingRef, onConfirmed, onForgotPassword, beforeProvider }: Props) {
   const auth = useAuth();
   const palette = usePalette();
   const [password, setPassword] = useState("");
@@ -80,6 +83,11 @@ export function ConfirmStep({ method, email, notice, headingRef, onConfirmed, on
     setPasswordError(null);
     setGoogleBusy("opening");
     try {
+      const gate = beforeProvider ? await beforeProvider() : { go: true as const };
+      if (!gate.go) {
+        if (gate.error && live.current) setGoogleError(gate.error);
+        return;
+      }
       const result = await auth.reauthenticateWithProvider("google", { onToken: () => setGoogleBusy("checking") });
       if (result === "cancelled") {
         // iOS gives focus back to the button as Google's sheet closes; Android's picker doesn't.

@@ -28,6 +28,7 @@ export interface AccountDeletionOptions {
  * `onSignedOut` (never an error with Try again); still good, the error. `reload` reads it again and resolves to what
  * it found (null on a failure, which shows), for a screen that moves focus once the new state is there; `update`
  * replaces what's shown (a host's request, made or cancelled). An older answer never lands over a newer read.
+ * Every reload resolves, however its read ends (dropped, superseded, signed out, unmounted): null when it found nothing.
  */
 export function useAccountDeletion(
   api: ApiClient | null,
@@ -51,32 +52,49 @@ export function useAccountDeletion(
   }, [recheck, onSignedOut]);
 
   useEffect(() => {
-    if (!key || !api) return;
+    if (!key || !api) {
+      // No read to wait for (signed out, or no API): a reload asked for meanwhile is answered now.
+      answerWaiting(waiting, null);
+      return;
+    }
     const controller = new AbortController();
+    // This read answers the reloads asked for before it started (each is answered once, on every way it ends).
+    const mine = waiting.current;
+    waiting.current = [];
+    let answered = false;
+    const answerMine = (state: AccountDeletionState | null) => {
+      if (answered) return;
+      answered = true;
+      for (const resolve of mine) resolve(state);
+    };
     const settle = (load: AccountDeletionLoad) => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return answerMine(null);
       setAnswer({ key, load });
-      const waiters = waiting.current;
-      waiting.current = [];
-      for (const resolve of waiters) resolve(load.status === "ready" ? load.state : null);
+      answerMine(load.status === "ready" ? load.state : null);
     };
     const failed = async (error: unknown) => {
-      if (error instanceof RequestAbortedError) return;
+      if (error instanceof RequestAbortedError) return answerMine(null);
       const failure = error instanceof AccountDeletionError ? error : new AccountDeletionError("failed", String(error), 0);
       if (failure.kind === "signed-out") {
         const check = await callbacks.current.recheck().catch((): SessionCheck => "offline");
         // Said even though this read has been dropped meanwhile: the session ending is what dropped it.
         if (check === "signed-out") {
+          answerMine(null);
           callbacks.current.onSignedOut();
           return;
         }
-        if (controller.signal.aborted) return;
       }
       settle({ status: "error", error: failure });
     };
     getAccountDeletion(api, controller.signal).then((state) => settle({ status: "ready", state }), failed);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      answerMine(null);
+    };
   }, [api, key]);
+
+  // Unmounted: nothing more will be read.
+  useEffect(() => () => answerWaiting(waiting, null), []);
 
   const reload = useCallback((): Promise<AccountDeletionState | null> => {
     if (!userId || !api) return Promise.resolve(null);
@@ -95,4 +113,11 @@ export function useAccountDeletion(
 
   const load = !key ? IDLE : !api ? NO_API_LOAD : answer?.key === key ? answer.load : LOADING;
   return { load, reload, update };
+}
+
+/** Answers (and forgets) every reload still waiting. */
+function answerWaiting(waiting: { current: ((state: AccountDeletionState | null) => void)[] }, state: AccountDeletionState | null) {
+  const waiters = waiting.current;
+  waiting.current = [];
+  for (const resolve of waiters) resolve(state);
 }

@@ -1072,4 +1072,231 @@ describe("Delete account", () => {
       expect(await screen.findByText(DELETED_APPLE)).toBeTruthy();
     });
   });
+
+  describe("the deletion's edges", () => {
+    /** Confirms with the password (the test's reauthenticate hands its confirmation over), to Delete account. */
+    async function confirmWithPassword() {
+      await fireEvent.changeText(await screen.findByLabelText(/^Password/), "Secret123");
+      await press("Confirm");
+      await screen.findByRole("button", { name: "Delete account" });
+    }
+
+    /** Captures AppState's change listeners, to send the app to the background. */
+    function appStateListeners() {
+      const listeners: ((state: AppStateStatus) => void)[] = [];
+      jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+        listeners.push(listener as (state: AppStateStatus) => void);
+        return { remove: jest.fn() };
+      });
+      return (state: AppStateStatus) => act(async () => listeners.forEach((listener) => listener(state)));
+    }
+
+    it("isn't left busy when the 409's reload ends in a 401: signed out, and Back works", async () => {
+      let refused = false;
+      api(
+        () => {
+          if (refused) throw new ApiError(401, "Signed out.");
+          return deletionState({ recentSignIn: true });
+        },
+        () => {
+          refused = true;
+          throw new ApiError(409, "Host.", undefined, { code: "host_account" });
+        },
+      );
+      const recheckSession = jest.fn(async () => {
+        handle.setState({ status: "signed-out" });
+        return "signed-out" as const;
+      });
+      const handle = await renderScreen(signedIn(), { recheckSession });
+      await screen.findByRole("button", { name: "Delete account" });
+      await deleteAndConfirm(alert);
+      expect(await screen.findByText(SIGNED_OUT_BY_SERVER)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Deleting…" })).toBeNull();
+      expect(mockNavigation.setOptions).toHaveBeenLastCalledWith({ gestureEnabled: true });
+      expect(screen.getByRole("button", { name: "Back" }).props.accessibilityState).toMatchObject({ disabled: false });
+      await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+      expect(mockRouter.back).toHaveBeenCalled();
+    });
+
+    it.each([502, 504, 524])("asks Supabase Auth after a gateway's %i, never saying nothing was deleted", async (status) => {
+      api(deletionState({ recentSignIn: true }), () => {
+        throw new ApiError(status, `Request failed (${status}).`, undefined, undefined, null, true);
+      });
+      const handle = await renderScreen(signedIn());
+      await screen.findByRole("button", { name: "Delete account" });
+      await deleteAndConfirm(alert);
+      expect(await screen.findByText(MAYBE_DELETED)).toBeTruthy();
+      expect(handle.auth.checkAccount).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(NOT_DELETED)).toBeNull();
+    });
+
+    it("says a load that wasn't the API's answer in plain words", async () => {
+      api(() => {
+        throw new ApiError(404, "Request failed (404).", undefined, undefined, null, true);
+      });
+      await renderScreen(signedIn());
+      expect(await screen.findByText(LOAD_SERVER_FAILED)).toBeTruthy();
+      expect(screen.queryByText("Request failed (404).")).toBeNull();
+    });
+
+    it("ends the confirmation once a deletion the app was sent to the background during is refused", async () => {
+      const background = appStateListeners();
+      const answer = deferred<undefined>();
+      const reauth = fakeReauth("fresh-token");
+      api(deletionState(), () => answer.promise);
+      await renderScreen(signedIn(), { reauthenticate: jest.fn(async () => reauth) });
+      await confirmWithPassword();
+      await deleteAndConfirm(alert);
+      await background("background");
+      // Still in use by the deletion.
+      expect(reauth.end).not.toHaveBeenCalled();
+      await act(async () => answer.reject(new ApiError(503, "Busy.", undefined, { code: "try_again" })));
+      expect(await screen.findByText(LEFT_APP_LINE)).toBeTruthy();
+      expect(reauth.end).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull();
+    });
+
+    it("doesn't end a confirmation the deletion used, when it went through", async () => {
+      const background = appStateListeners();
+      const answer = deferred<undefined>();
+      const reauth = fakeReauth("fresh-token");
+      api(deletionState(), () => answer.promise);
+      const handle = await renderScreen(signedIn(), { reauthenticate: jest.fn(async () => reauth) });
+      await confirmWithPassword();
+      await deleteAndConfirm(alert);
+      await background("background");
+      await act(async () => answer.resolve(undefined));
+      expect(await screen.findByRole("header", { name: DELETED_TITLE })).toBeTruthy();
+      expect(reauth.end).not.toHaveBeenCalled();
+      expect(handle.auth.signOut).toHaveBeenCalledWith({ alsoWipe: expect.any(Function), accountDeleted: true });
+    });
+
+    it.each(["background", "timer"] as const)("sends nothing when the %s ends the confirmation while the Alert is open", async (cause) => {
+      const background = appStateListeners();
+      const timeouts = jest.spyOn(global, "setTimeout");
+      const reauth = fakeReauth("fresh-token");
+      const client = api(deletionState());
+      await renderScreen(signedIn(), { reauthenticate: jest.fn(async () => reauth) });
+      await confirmWithPassword();
+      await press("Delete account");
+      if (cause === "background") await background("background");
+      else await act(async () => (timeouts.mock.calls.find((call) => call[1] === 10 * 60_000)?.[0] as () => void)());
+      await act(async () => alertButtons(alert).find((button) => button.text === "Delete")?.onPress?.());
+      expect(deletes(client)).toHaveLength(0);
+      expect(reauth.end).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole("header", { name: "Confirm it’s you" })).toBeTruthy();
+    });
+
+    it("coming back to an account after another never finds it confirmed (its confirmation was ended)", async () => {
+      const reauth = fakeReauth("fresh-token");
+      const client = api(deletionState());
+      const handle = await renderScreen(signedIn(), { reauthenticate: jest.fn(async () => reauth) });
+      await confirmWithPassword();
+      await act(async () => handle.setState({ status: "signed-in", userId: "someone-else", email: "else@example.com", isAdmin: false }));
+      expect(reauth.end).toHaveBeenCalledTimes(1);
+      await act(async () => handle.setState(signedIn()));
+      expect(await screen.findByRole("header", { name: "Confirm it’s you" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull();
+      expect(deletes(client)).toHaveLength(0);
+    });
+
+    it.each(["leaves the screen", "changes account"] as const)(
+      "when the person %s mid-deletion, the confirmation isn't ended and the 204's wipe still runs",
+      async (what) => {
+        const answer = deferred<undefined>();
+        const reauth = fakeReauth("fresh-token");
+        api(deletionState(), () => answer.promise);
+        const handle = await renderScreen(signedIn(), { reauthenticate: jest.fn(async () => reauth) });
+        const signOut = handle.auth.signOut;
+        await confirmWithPassword();
+        await deleteAndConfirm(alert);
+        if (what === "leaves the screen") await act(async () => handle.unmount());
+        else await act(async () => handle.setState({ status: "signed-in", userId: "someone-else", email: "else@example.com", isAdmin: false }));
+        expect(reauth.end).not.toHaveBeenCalled();
+        await act(async () => answer.resolve(undefined));
+        await waitFor(() => expect(signOut).toHaveBeenCalledWith({ alsoWipe: expect.any(Function), accountDeleted: true }));
+        expect(reauth.end).not.toHaveBeenCalled();
+      },
+    );
+
+    it("ends Apple's session, sending nothing, when the screen goes during Apple's exchange", async () => {
+      mockOffered = ["apple"];
+      const exchange = deferred<Reauthentication>();
+      const reauth = fakeReauth("apple-token", { appleAuthorizationCode: "apple-code" });
+      const client = api(deletionState());
+      const handle = await renderScreen(signedIn(["apple"]), { reauthenticateWithProvider: jest.fn(() => exchange.promise) });
+      await press("Delete account");
+      await act(async () => handle.unmount());
+      await act(async () => exchange.resolve(reauth));
+      expect(reauth.end).toHaveBeenCalledTimes(1);
+      expect(deletes(client)).toHaveLength(0);
+    });
+
+    describe("after a deletion that may have happened, a provider's sheet waits for Supabase Auth", () => {
+      beforeEach(() => {
+        mockOffered = ["apple", "google"];
+      });
+
+      /** The Apple path, its deletion unanswered and the account still there just after: the maybe line. */
+      async function appleMaybeDeleted(checkAccount: jest.Mock) {
+        const first = fakeReauth("apple-1", { appleAuthorizationCode: "code-1" });
+        const reauthenticateWithProvider = jest.fn(async () => first);
+        const client = api(deletionState(), () => {
+          throw new ApiError(0, OFFLINE_MESSAGE);
+        });
+        const handle = await renderScreen(signedIn(["apple"]), { reauthenticateWithProvider, checkAccount });
+        await press("Delete account");
+        expect(await screen.findByText(MAYBE_DELETED)).toBeTruthy();
+        expect(first.checkAccount).toHaveBeenCalledTimes(1);
+        return { reauthenticateWithProvider, client, handle };
+      }
+
+      it("gone: Deleted, without opening Apple's sheet again (Apple was asked, with the first code)", async () => {
+        const checkAccount = jest.fn(async (): Promise<AccountCheck> => "deleted");
+        const { reauthenticateWithProvider, handle } = await appleMaybeDeleted(checkAccount);
+        await press("Delete account");
+        expect(await screen.findByRole("header", { name: DELETED_TITLE })).toBeTruthy();
+        expect(reauthenticateWithProvider).toHaveBeenCalledTimes(1);
+        expect(screen.getByText(DELETED_APPLE_ASKED)).toBeTruthy();
+        expect(handle.auth.signOut).toHaveBeenCalledWith({ alsoWipe: expect.any(Function), accountDeleted: true });
+      });
+
+      it("no answer: the sheet stays shut, and the line stays", async () => {
+        const checkAccount = jest.fn(async (): Promise<AccountCheck> => "unknown");
+        const { reauthenticateWithProvider } = await appleMaybeDeleted(checkAccount);
+        await press("Delete account");
+        await waitFor(() => expect(checkAccount).toHaveBeenCalledTimes(1));
+        expect(reauthenticateWithProvider).toHaveBeenCalledTimes(1);
+        expect(screen.getByText(MAYBE_DELETED)).toBeTruthy();
+      });
+
+      it("still there: Apple's sheet opens again", async () => {
+        const checkAccount = jest.fn(async (): Promise<AccountCheck> => "exists");
+        const { reauthenticateWithProvider } = await appleMaybeDeleted(checkAccount);
+        await press("Delete account");
+        await waitFor(() => expect(reauthenticateWithProvider).toHaveBeenCalledTimes(2));
+        expect(checkAccount).toHaveBeenCalledTimes(1);
+      });
+
+      it("Google's too: gone means Deleted, not another sign-in", async () => {
+        mockOffered = ["google"];
+        const background = appStateListeners();
+        const reauth = fakeReauth("google-token");
+        const reauthenticateWithProvider = jest.fn(async () => reauth);
+        const checkAccount = jest.fn(async (): Promise<AccountCheck> => "deleted");
+        api(deletionState(), () => {
+          throw new ApiError(0, OFFLINE_MESSAGE);
+        });
+        await renderScreen(signedIn(["google"]), { reauthenticateWithProvider, checkAccount });
+        await press("Continue with Google");
+        await deleteAndConfirm(alert);
+        expect(await screen.findByText(MAYBE_DELETED)).toBeTruthy();
+        // The app goes to the background: the confirmation ends, and step 5 (Google) is back.
+        await background("background");
+        await press("Continue with Google");
+        expect(await screen.findByRole("header", { name: DELETED_TITLE })).toBeTruthy();
+        expect(reauthenticateWithProvider).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
 });
