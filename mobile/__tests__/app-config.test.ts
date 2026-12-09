@@ -6,6 +6,7 @@ import appConfig, {
   DEV_APP_ID,
   INTENT_FILTERS,
   PRIVACY_MANIFEST,
+  privacyManifest,
   PRODUCTION_API_ORIGIN,
   SECRET_PATTERNS,
   signInPlugins,
@@ -36,6 +37,8 @@ const SAMPLES: Record<string, string> = {
   "URL with a password": join("postgres", "://admin:", "hunter2@db.example:5432/app"),
   "Google API key": join("AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw"),
   "Google OAuth client secret": join("GOC", "SPX-", "Abc123def"),
+  "EC private key's base64 body (an Apple .p8 key without its PEM lines)": join("MIGTAgEAMBMG", "ByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg"),
+  "Base64-encoded PEM block": join("LS0tLS1CRUdJ", "TiBQUklWQVRFIEtFWS0tLS0t"),
 };
 
 const SET_NAMES = ["EAS_BUILD_PROFILE", "APP_PROFILE", "EXPO_PUBLIC_API_ORIGIN"] as const;
@@ -411,6 +414,68 @@ describe("app.config.ts", () => {
       expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production", ...googleOnly })).toThrow(/must offer Apple too/);
       expect(() => assertReleaseEnv({ ...PUBLIC, EAS_BUILD_PROFILE: "production", ...googleOnly })).toThrow(/must offer Apple too/);
       expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "preview", ...googleOnly })).not.toThrow();
+    });
+
+    it("declares the name in Apple's privacy manifest when Google is offered (Google's token carries it)", () => {
+      const name = {
+        NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeName",
+        NSPrivacyCollectedDataTypeLinked: true,
+        NSPrivacyCollectedDataTypeTracking: false,
+        NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+      };
+      const withGoogle = privacyManifest(SOCIAL);
+      expect(withGoogle.NSPrivacyCollectedDataTypes).toEqual([...PRIVACY_MANIFEST.NSPrivacyCollectedDataTypes, name]);
+      expect(withGoogle.NSPrivacyTracking).toBe(false);
+      expect(privacyManifest({ ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: " Google " }).NSPrivacyCollectedDataTypes).toContainEqual(name);
+      // Apple alone asks for the email only; no flag, nothing new.
+      expect(privacyManifest({ ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: "apple" })).toBe(PRIVACY_MANIFEST);
+      expect(privacyManifest({})).toBe(PRIVACY_MANIFEST);
+
+      // The config itself, built with the three social values set.
+      const saved = Object.entries(SOCIAL).map(([key]) => [key, process.env[key]] as const);
+      Object.assign(process.env, SOCIAL);
+      try {
+        expect(configFor({}).ios?.privacyManifests?.NSPrivacyCollectedDataTypes).toContainEqual(name);
+      } finally {
+        for (const [key, value] of saved) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+
+    describe("a development build never uses production's Google project", () => {
+      const PROD_WEB_ID = "999999999999-prodweb0abc.apps.googleusercontent.com";
+      const PROD_IOS_ID = "999999999999-prodios0def.apps.googleusercontent.com";
+
+      it("refuses a development build with production's client IDs, or any client from its project", () => {
+        const guarded = { ...PUBLIC, APP_PROFILE: "development", GOOGLE_PRODUCTION_WEB_CLIENT_ID: PROD_WEB_ID };
+        expect(() => assertReleaseEnv({ ...guarded, ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: PROD_WEB_ID })).toThrow(
+          /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID is from production's Google project/,
+        );
+        expect(() => assertReleaseEnv({ ...guarded, ...SOCIAL, EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: PROD_IOS_ID })).toThrow(
+          /EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID is from production's Google project/,
+        );
+        expect(() => assertReleaseEnv({ ...guarded, EAS_BUILD_PROFILE: "development", APP_PROFILE: undefined, ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: PROD_WEB_ID })).toThrow(
+          /production's Google project/,
+        );
+        // The test project's own clients build.
+        expect(() => assertReleaseEnv({ ...guarded, ...SOCIAL })).not.toThrow();
+      });
+
+      it("leaves preview and production builds, and a development build without the value, alone", () => {
+        const prodClients = { ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: PROD_WEB_ID, EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: PROD_IOS_ID };
+        for (const profile of ["preview", "production"]) {
+          expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: profile, GOOGLE_PRODUCTION_WEB_CLIENT_ID: PROD_WEB_ID, ...prodClients })).not.toThrow();
+        }
+        expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "development", ...prodClients })).not.toThrow();
+      });
+
+      it("refuses a production web client ID that isn't one (a typo would turn the check off)", () => {
+        expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "development", GOOGLE_PRODUCTION_WEB_CLIENT_ID: "prod-web-id" })).toThrow(
+          /GOOGLE_PRODUCTION_WEB_CLIENT_ID must be a Google OAuth client ID/,
+        );
+      });
     });
 
     it("refuses Google's web client secret in a public value", () => {

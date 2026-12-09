@@ -1,14 +1,23 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-import { googleIosUrlScheme, parseApiOrigin, parseSupabaseUrl, publishableKeyProblem, socialSignInProblem } from "./src/config/env.ts";
+import {
+  googleIosUrlScheme,
+  googleProjectNumber,
+  listedAuthProviders,
+  parseApiOrigin,
+  parseSupabaseUrl,
+  publishableKeyProblem,
+  socialSignInProblem,
+} from "./src/config/env.ts";
 import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
 
 /**
  * The app's config (mobile/README.md). Env per EAS profile is the three public values:
  * EXPO_PUBLIC_API_ORIGIN, EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY (EAS environment
  * variables), plus APP_PROFILE from eas.json; and, for native Google and Apple sign-in (off when unset),
- * EXPO_PUBLIC_AUTH_PROVIDERS, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID. Every
- * EXPO_PUBLIC_ value is baked into the JavaScript bundle, so none may be a secret.
+ * EXPO_PUBLIC_AUTH_PROVIDERS, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID (with, in the
+ * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem). Every EXPO_PUBLIC_ value is
+ * baked into the JavaScript bundle, so none may be a secret.
  */
 
 /** The only API origin a production build may talk to. */
@@ -68,7 +77,8 @@ const originRule = (production: boolean) =>
  * above; a best-effort check, not proof a value is safe); an API or Supabase address that isn't a bare origin; a
  * Supabase key that isn't a publishable one; social sign-in values that are wrong (src/config/env.ts
  * socialSignInProblem). A production build must also use the production API, and https only, and may offer Google
- * only beside Apple. (Plain http is for development builds only, checked again at run time: src/config/env.ts.)
+ * only beside Apple. A development build may not use production's Google project (googleProjectProblem). (Plain http
+ * is for development builds only, checked again at run time: src/config/env.ts.)
  */
 export function assertReleaseEnv(env: Env): void {
   const production = isProductionBuild(env);
@@ -94,9 +104,32 @@ export function assertReleaseEnv(env: Env): void {
   if (keyProblem) throw new Error(keyProblem);
   const socialProblem = socialSignInProblem(socialSignInEnvOf(env), production);
   if (socialProblem) throw new Error(socialProblem);
+  const projectProblem = googleProjectProblem(env);
+  if (projectProblem) throw new Error(projectProblem);
   if (production && parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
     throw new Error(`A production build must use EXPO_PUBLIC_API_ORIGIN=${PRODUCTION_API_ORIGIN}.`);
   }
+}
+
+/**
+ * A development build signs in to the test Supabase project with the test Google Cloud project's clients, so its
+ * Google ID tokens are never ones production's Supabase accepts (mobile/README.md, "Continue with Apple and Google").
+ * The production web client's ID isn't in the repo, so the development environment names it: with
+ * GOOGLE_PRODUCTION_WEB_CLIENT_ID set (not EXPO_PUBLIC_: only this check reads it, never the bundle), a development
+ * build whose Google client IDs are from that ID's project is refused. Unset, nothing is checked.
+ */
+function googleProjectProblem(env: Env): string | null {
+  const productionId = env.GOOGLE_PRODUCTION_WEB_CLIENT_ID?.trim();
+  if (!productionId) return null;
+  const productionProject = googleProjectNumber(productionId);
+  if (!productionProject) return "GOOGLE_PRODUCTION_WEB_CLIENT_ID must be a Google OAuth client ID (<number>-<id>.apps.googleusercontent.com).";
+  if (!isDevelopmentBuild(env)) return null;
+  for (const name of ["EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID", "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID"] as const) {
+    if (googleProjectNumber(env[name]) === productionProject) {
+      return `${name} is from production's Google project: a development build uses the test Google project's clients.`;
+    }
+  }
+  return null;
 }
 
 function socialSignInEnvOf(env: Env) {
@@ -158,7 +191,8 @@ const collected = (type: string) => ({
  * Expo modules use: file timestamps of the app's own files (C617.1), the app's own user defaults (CA92.1), time
  * since boot to measure elapsed time (35F9.1). Disk space isn't declared here: the app's own code never reads it, and
  * expo-file-system declares its own use in its bundled PrivacyInfo.xcprivacy. Collected: the account's email and user id (sign-in), what organisers enter at the door
- * (ticket codes, undo reasons), and each check-in's acting account and time (other usage data).
+ * (ticket codes, undo reasons), and each check-in's acting account and time (other usage data). A build that offers
+ * Google adds the name (privacyManifest).
  */
 export const PRIVACY_MANIFEST = {
   NSPrivacyTracking: false,
@@ -175,6 +209,18 @@ export const PRIVACY_MANIFEST = {
     collected("NSPrivacyCollectedDataTypeOtherUsageData"),
   ],
 } satisfies NonNullable<NonNullable<ExpoConfig["ios"]>["privacyManifests"]>;
+
+/**
+ * The manifest for this build: with Google sign-in listed, the name too. Google's ID token carries the account's name
+ * (and photo URL), and Supabase keeps what the token carries; Apple is asked for the email only.
+ */
+export function privacyManifest(env: Env) {
+  if (!listedAuthProviders(env.EXPO_PUBLIC_AUTH_PROVIDERS).includes("google")) return PRIVACY_MANIFEST;
+  return {
+    ...PRIVACY_MANIFEST,
+    NSPrivacyCollectedDataTypes: [...PRIVACY_MANIFEST.NSPrivacyCollectedDataTypes, collected("NSPrivacyCollectedDataTypeName")],
+  } satisfies NonNullable<NonNullable<ExpoConfig["ios"]>["privacyManifests"]>;
+}
 
 /** The site whose links the store app opens itself (the web serves the matching files: docs/architecture.md, "App links"). */
 export const APP_LINK_HOST = "sheltuh.com.au";
@@ -221,7 +267,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       bundleIdentifier: id,
       supportsTablet: false,
       config: { usesNonExemptEncryption: false },
-      privacyManifests: PRIVACY_MANIFEST,
+      privacyManifests: privacyManifest(process.env),
       // Store and preview builds only: the site lists only the store id, so a development build never claims links.
       ...(development ? {} : { associatedDomains: ASSOCIATED_DOMAINS }),
     },

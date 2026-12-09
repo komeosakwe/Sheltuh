@@ -2,6 +2,8 @@ import {
   AUTH_PROVIDER_NAMES,
   envProblems,
   googleIosUrlScheme,
+  googleProjectNumber,
+  listedAuthProviders,
   parseApiOrigin,
   parseSupabaseUrl,
   publishableKeyProblem,
@@ -113,5 +115,14 @@ describe("native Google and Apple sign-in's values", () => {
   it("refuse Google without Apple in a production build only (App Store guideline 4.8)", () => {
     expect(socialSignInProblem({ ...BOTH, authProviders: "google" }, false)).toBeNull();
     expect(socialSignInProblem({ ...BOTH, authProviders: "google" }, true)).toMatch(/must offer Apple too/);
+  });
+
+  it("list the flag's names trimmed and lower case, and read a client ID's Google project number", () => {
+    expect(listedAuthProviders(" Google ,APPLE,, github ")).toEqual(["google", "apple", "github"]);
+    expect(listedAuthProviders(undefined)).toEqual([]);
+    expect(googleProjectNumber("123456789012-webclient0abc.apps.googleusercontent.com")).toBe("123456789012");
+    expect(googleProjectNumber(" 123456789012-webclient0abc.apps.googleusercontent.com ")).toBe("123456789012");
+    expect(googleProjectNumber("not-a-client-id")).toBeNull();
+    expect(googleProjectNumber(undefined)).toBeNull();
   });
 });
