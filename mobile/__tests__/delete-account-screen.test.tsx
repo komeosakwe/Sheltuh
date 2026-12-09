@@ -11,6 +11,7 @@ import {
   ADMIN_HEADING,
   ADMIN_REFUSED,
   CANCEL_FAILED,
+  CANCEL_TRY_AGAIN,
   CONFIRM_REFUSED,
   CONFIRMED_ANNOUNCEMENT,
   DELETED_ANNOUNCEMENT,
@@ -24,9 +25,12 @@ import {
   MAYBE_DELETED,
   NO_MAIL_APP,
   NOT_DELETED,
+  OPEN_REQUEST_HEADING,
+  OPEN_REQUEST_NOTE,
   REQUEST_CANCELLED,
   REQUEST_FAILED,
   REQUEST_SENT,
+  REQUEST_TRY_AGAIN,
   SIGNED_OUT_BY_SERVER,
   UNCONFIGURED_LINE,
 } from "~/fan/delete-account/words";
@@ -601,7 +605,7 @@ describe("Delete account", () => {
 
     it.each([
       [new ApiError(429, "Too many.", undefined, {}, 120_000), "Too many tries. Try again in 2 minutes."],
-      [new ApiError(503, "Busy.", undefined, { code: "try_again" }, 5000), REQUEST_FAILED],
+      [new ApiError(503, "Busy.", undefined, { code: "try_again" }, 5000), REQUEST_TRY_AGAIN],
       [new ApiError(0, OFFLINE_MESSAGE), REQUEST_FAILED],
       [new ApiError(500, "Boom."), REQUEST_FAILED],
     ])("says a failed request (%s) under the button", async (error, line) => {
@@ -616,14 +620,57 @@ describe("Delete account", () => {
       expect(screen.getByRole("button", { name: "Request deletion" })).toBeTruthy();
     });
 
-    it("says a failed cancel under its button", async () => {
+    it.each([
+      [new ApiError(503, "Busy.", undefined, { code: "try_again" }, 5000), CANCEL_TRY_AGAIN],
+      [new ApiError(500, "Boom."), CANCEL_FAILED],
+    ])("says a failed cancel (%s) under its button", async (error, line) => {
       api(deletionState({ mode: "host", host: { name: "Night Owls", requestedAt: "2026-12-09T03:00:00.000Z" } }), undefined, () => {
-        throw new ApiError(503, "Busy.", undefined, { code: "try_again" });
+        throw error;
       });
       await renderScreen(signedIn());
       await press("Cancel request");
-      expect(await screen.findByText(CANCEL_FAILED)).toBeTruthy();
+      expect(await screen.findByText(line)).toBeTruthy();
       expect(screen.getByRole("button", { name: "Cancel request" })).toBeTruthy();
+    });
+
+    it("in delete mode with a request still open (the host page closed), shows it above the deletion, and cancels it", async () => {
+      const requestedAt = "2026-12-09T03:00:00.000Z";
+      const client = api(deletionState({ requestedAt }), undefined, () => ({ requestedAt: null }));
+      await renderScreen(signedIn());
+      expect(await screen.findByRole("header", { name: OPEN_REQUEST_HEADING })).toBeTruthy();
+      expect(screen.getByText(OPEN_REQUEST_NOTE)).toBeTruthy();
+      expect(screen.getByText("Deletion requested on 9 December 2026")).toBeTruthy();
+      expect(screen.getByText("We’ll finish by 8 January 2027. Until then your account works as normal.")).toBeTruthy();
+      // The usual deletion is there too, below it.
+      expect(screen.getByRole("header", { name: "Confirm it’s you" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Request deletion" })).toBeNull();
+      focus.mockClear();
+      await press("Cancel request");
+      await waitFor(() => expect(screen.queryByRole("header", { name: OPEN_REQUEST_HEADING })).toBeNull());
+      expect(client.calls.filter((call) => call.options.method === "POST").map((call) => call.path)).toEqual(["/me/account-deletion/cancel"]);
+      await waitFor(() => expect(announceQueued).toHaveBeenCalledWith(REQUEST_CANCELLED, { queue: true }));
+      expect(focusedWords()).toContain("Delete account");
+      expect(screen.getByRole("header", { name: "Confirm it’s you" })).toBeTruthy();
+    });
+
+    it("in delete mode, a cancel that gets a 503 says try again in a few seconds, and the request stays", async () => {
+      api(deletionState({ requestedAt: "2026-12-09T03:00:00.000Z" }), undefined, () => {
+        throw new ApiError(503, "Busy.", undefined, { code: "try_again" }, 5000);
+      });
+      await renderScreen(signedIn());
+      await press("Cancel request");
+      expect(await screen.findByText(CANCEL_TRY_AGAIN)).toBeTruthy();
+      expect(screen.getByTestId("open-request-error").props.accessibilityRole).toBe("alert");
+      expect(announceQueued).toHaveBeenCalledWith(CANCEL_TRY_AGAIN, { queue: true });
+      expect(screen.getByRole("header", { name: OPEN_REQUEST_HEADING })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Cancel request" })).toBeTruthy();
+    });
+
+    it("shows no request block in delete mode when none is open", async () => {
+      api(deletionState({ requestedAt: null }));
+      await renderScreen(signedIn());
+      await screen.findByRole("header", { name: "Confirm it’s you" });
+      expect(screen.queryByRole("header", { name: OPEN_REQUEST_HEADING })).toBeNull();
     });
 
     it("a request refused because the account no longer hosts reads it again: delete mode, saying so", async () => {

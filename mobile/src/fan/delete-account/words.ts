@@ -146,19 +146,29 @@ export const REQUEST_SENT = "Request sent.";
 export const REQUEST_CANCELLED = "Request cancelled.";
 export const REQUEST_FAILED = "Couldn’t send your request. Try again.";
 export const CANCEL_FAILED = "Couldn’t cancel your request. Try again.";
+/** A 503 `try_again` (support is working on the request right now; nothing changed). */
+export const REQUEST_TRY_AGAIN = "Couldn’t send your request just now. Try again in a few seconds.";
+export const CANCEL_TRY_AGAIN = "Couldn’t cancel your request just now. Try again in a few seconds.";
+/** Delete mode with a request still open (support has closed the host page, not yet the account). */
+export const OPEN_REQUEST_HEADING = "Your deletion request";
+export const OPEN_REQUEST_NOTE = "Your host page is closed, so you can also delete your account yourself, below.";
 
 /** A day, in Melbourne: "9 December 2026". */
 function longDate(at: Date): string {
   return new Intl.DateTimeFormat("en-AU", { timeZone: PLATFORM_TIME_ZONE, day: "numeric", month: "long", year: "numeric" }).format(at);
 }
 
-/** The requested block's two lines, from `requestedAt` (ISO 8601): when it was made, and when it'll be done by. */
-export function requestedLines(requestedAt: string): { title: string; body: string } {
+/**
+ * The requested block's two lines, from `requestedAt` (ISO 8601): when it was made, and when it'll be done by.
+ * `hostPage` false: support has closed it already, so only the account is left.
+ */
+export function requestedLines(requestedAt: string, hostPage = true): { title: string; body: string } {
   const at = new Date(requestedAt);
   const by = new Date(at.getTime() + HOST_DELETION_DAYS * 24 * 60 * 60 * 1000);
+  const meanwhile = hostPage ? "Until then your account and host page work as normal." : "Until then your account works as normal.";
   return {
     title: `Deletion requested on ${longDate(at)}`,
-    body: `We’ll finish by ${longDate(by)}. Until then your account and host page work as normal.`,
+    body: `We’ll finish by ${longDate(by)}. ${meanwhile}`,
   };
 }
 

@@ -28,7 +28,7 @@ import { Screen } from "~/ui/Screen";
 import { StateMessage } from "~/ui/StateMessage";
 import { TextLink } from "~/ui/TextLink";
 import { ConfirmStep } from "./ConfirmStep";
-import { HostSection, type HostRefusal } from "./HostSection";
+import { HostSection, OpenRequest, type HostRefusal } from "./HostSection";
 import { BulletList, ErrorLine, RuledBlock, Section, UpcomingTickets } from "./parts";
 import { useAccountDeletion } from "./useAccountDeletion";
 import { useDeleteFlow, type FocusRequest } from "./useDeleteFlow";
@@ -63,6 +63,7 @@ import {
   NO_MAIL_APP,
   noMethodLine,
   passwordFallback,
+  REQUEST_CANCELLED,
   RESET_QUESTION,
   SCREEN_TITLE,
   SIGNED_OUT_BY_SERVER,
@@ -329,9 +330,18 @@ export function DeleteAccountScreen() {
     </View>
   );
 
+  // The open request (any mode: a host whose page support has closed is in delete mode); an older server only says it
+  // in `host`.
+  const requestedAt = deletion.requestedAt !== undefined ? deletion.requestedAt : (deletion.host?.requestedAt ?? null);
+  /** A request made or cancelled: shown at once (both places the state keeps it). */
+  const changed = (request: AccountDeletionRequestState) =>
+    update({
+      ...deletion,
+      requestedAt: request.requestedAt,
+      ...(deletion.mode === "host" ? { host: { name: deletion.host?.name ?? "", requestedAt: request.requestedAt } } : {}),
+    });
+
   if (deletion.mode === "host") {
-    const changed = (request: AccountDeletionRequestState) =>
-      update({ ...deletion, host: { name: deletion.host?.name ?? "", requestedAt: request.requestedAt } });
     return (
       <>
         {header}
@@ -348,6 +358,7 @@ export function DeleteAccountScreen() {
             <HostSection
               api={api}
               host={deletion.host}
+              requestedAt={requestedAt}
               email={email}
               headingRef={modeHeadingRef}
               onChanged={changed}
@@ -418,6 +429,17 @@ export function DeleteAccountScreen() {
           <RuledBlock>
             <AppText ref={noticeRef}>{HOST_NO_LONGER}</AppText>
           </RuledBlock>
+        ) : null}
+        {requestedAt !== null ? (
+          <View style={styles.section}>
+            <OpenRequest
+              api={api}
+              requestedAt={requestedAt}
+              onChanged={changed}
+              onRefused={hostRefusal}
+              onCancelled={() => setFocusRequest({ target: "title", say: REQUEST_CANCELLED })}
+            />
+          </View>
         ) : null}
         <UpcomingTickets upcoming={deletion.upcoming} email={email} />
         {lists}

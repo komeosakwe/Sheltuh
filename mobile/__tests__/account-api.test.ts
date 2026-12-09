@@ -49,6 +49,15 @@ describe("the account deletion API", () => {
     }
   });
 
+  it("reads the open request's time in every mode, leaving it out when an older server doesn't send it", () => {
+    const at = "2026-12-09T03:00:00.000Z";
+    expect(parseAccountDeletionState({ ...STATE, requestedAt: at })).toEqual({ ...STATE, requestedAt: at });
+    expect(parseAccountDeletionState({ ...STATE, requestedAt: null })).toEqual({ ...STATE, requestedAt: null });
+    expect(parseAccountDeletionState({ ...STATE, requestedAt: "soon" })).toEqual({ ...STATE, requestedAt: null });
+    expect(parseAccountDeletionState(STATE)).toEqual(STATE);
+    expect(parseAccountDeletionState(STATE)).not.toHaveProperty("requestedAt");
+  });
+
   it("says a garbled answer didn't come through, as no answer", async () => {
     const { api } = client(async () => json(200, { mode: "nope" }));
     await expect(getAccountDeletion(api)).rejects.toMatchObject({ name: "AccountDeletionError", kind: "no-answer", message: INCOMPLETE_MESSAGE });
@@ -119,6 +128,9 @@ describe("the account deletion API", () => {
       const { api } = client(async () => json(status, { error: "No.", ...extra }));
       await expect(requestAccountDeletion(api)).rejects.toMatchObject({ name: "AccountDeletionError", kind, status });
     }
+    // A cancel can be busy too (support is closing the account right now): try again, with Retry-After.
+    const busy = client(async () => json(503, { error: "We couldn't cancel your request just now.", code: "try_again" }, { "retry-after": "5" }));
+    await expect(cancelAccountDeletion(busy.api)).rejects.toMatchObject({ kind: "try-again", status: 503, retryAfterMs: 5000 });
     for (const garbled of [{}, { requestedAt: "soon" }, { requestedAt: 12 }]) {
       const { api } = client(async () => json(200, garbled));
       await expect(cancelAccountDeletion(api)).rejects.toMatchObject({ kind: "no-answer", message: INCOMPLETE_MESSAGE });

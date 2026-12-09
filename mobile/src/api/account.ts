@@ -115,6 +115,11 @@ function isMode(value: unknown): value is AccountDeletionMode {
   return MODES.some((known) => known === value);
 }
 
+/** An ISO 8601 time the app can read. */
+function isTime(value: unknown): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
 function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
@@ -133,8 +138,10 @@ export function parseAccountDeletionState(data: unknown): AccountDeletionState |
     upcoming: { bought: upcoming.bought, received: upcoming.received },
   };
   if (isRecord(host) && typeof host.name === "string") {
-    state.host = { name: host.name, requestedAt: typeof host.requestedAt === "string" ? host.requestedAt : null };
+    state.host = { name: host.name, requestedAt: isTime(host.requestedAt) ? host.requestedAt : null };
   }
+  // In every mode (an older server sends it only in `host`): absent stays absent.
+  if ("requestedAt" in data) state.requestedAt = isTime(data.requestedAt) ? data.requestedAt : null;
   return state;
 }
 
@@ -181,7 +188,7 @@ function parseRequestState(data: unknown): AccountDeletionRequestState | null {
   if (!isRecord(data)) return null;
   const { requestedAt } = data;
   if (requestedAt === null) return { requestedAt: null };
-  return typeof requestedAt === "string" && Number.isFinite(Date.parse(requestedAt)) ? { requestedAt } : null;
+  return isTime(requestedAt) ? { requestedAt } : null;
 }
 
 async function requestCall(api: ApiClient, path: string): Promise<AccountDeletionRequestState> {

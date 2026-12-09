@@ -558,7 +558,14 @@ screen doesn't leave on its own.
 `HOST_KEPT_ITEM`, then `Button danger` "Request deletion" (busy "Sending…", success announces "Request sent."), or,
 once requested, a left-ruled block (as the tickets block) with `itemTitle` "Deletion requested on {date}" and `body`
 "We'll finish by {date}. Until then your account and host page work as normal.", then `Button outline` "Cancel
-request" (busy "Cancelling…", announces "Request cancelled."). Errors as web.
+request" (busy "Cancelling…", announces "Request cancelled."). Errors as web. A 503 `try_again` says "Couldn't send (or cancel) your
+request just now. Try again in a few seconds."
+
+**Delete mode with a request still open** (`requestedAt` set: support has closed the host page, not yet the
+account). Under "Signed in as", above the rest: h2 "Your deletion request", `body` "Your host page is closed, so you
+can also delete your account yourself, below.", then the requested block as host mode's (its line "…Until then your
+account works as normal.") and `Button outline` "Cancel request", errors under it as host mode's. Cancelled: the
+section goes, focus to the title, "Request cancelled." said. The usual deletion follows unchanged.
 
 **Admin mode.** "Admin account" heading and the web's State H words, with a `TextLink` "Email {SUPPORT_EMAIL}". No
 button.
