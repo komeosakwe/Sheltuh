@@ -128,7 +128,7 @@ async function waitlistEntry(email: string, userId: string | null = null, eventI
 }
 
 async function waitlistEmails(): Promise<string[]> {
-  const rows = await api.db.query<{ email: string }>(`select email from private.event_waitlist order by email`);
+  const rows = await api.db.query<{ email: string }>(`select email from private.event_waitlist order by email collate "C"`);
   return rows.map((r) => r.email);
 }
 
