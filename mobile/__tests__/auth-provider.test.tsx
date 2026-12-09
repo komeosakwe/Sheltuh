@@ -9,30 +9,14 @@ import { AuthProvider, CleanupFailedError, ResetEndedError, SignOutFailedError, 
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
 import { SocialSignInError } from "~/auth/social-sign-in";
 import { createAuthClient } from "~/auth/supabase";
+import { appleCredential, coded, idToken } from "./social-mocks";
 
 // Native Google and Apple sign-in: the providers' SDKs mocked per call (__tests__/social-sign-in.test.ts covers them
 // in detail), the build set up for both.
-jest.mock("expo-apple-authentication", () => ({
-  isAvailableAsync: jest.fn(async () => true),
-  signInAsync: jest.fn(),
-  AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
-}));
-jest.mock("expo-crypto", () => {
-  const crypto: typeof import("node:crypto") = jest.requireActual("node:crypto");
-  return {
-    CryptoDigestAlgorithm: { SHA256: "SHA-256" },
-    getRandomBytes: (count: number) => new Uint8Array(crypto.randomBytes(count)),
-    digestStringAsync: async (_algorithm: string, data: string) => crypto.createHash("sha256").update(data).digest("hex"),
-  };
-});
-jest.mock("@react-native-google-signin/google-signin", () => ({
-  statusCodes: { SIGN_IN_CANCELLED: "SIGN_IN_CANCELLED", IN_PROGRESS: "IN_PROGRESS", PLAY_SERVICES_NOT_AVAILABLE: "PLAY_SERVICES_NOT_AVAILABLE" },
-  isErrorWithCode: (error: unknown) => typeof error === "object" && error !== null && "code" in error,
-  GoogleSignin: { configure: jest.fn(), hasPlayServices: jest.fn(async () => true), signOut: jest.fn(async () => null), signIn: jest.fn() },
-}));
-jest.mock("~/auth/google-sign-in-module", () => ({
-  loadGoogleSignInModule: async () => jest.requireMock("@react-native-google-signin/google-signin"),
-}));
+jest.mock("expo-apple-authentication", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").appleAuthenticationMock());
+jest.mock("expo-crypto", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").expoCryptoMock());
+jest.mock("@react-native-google-signin/google-signin", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").googleSignInMock());
+jest.mock("~/auth/google-sign-in-module", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").googleLoaderMock());
 jest.mock("~/config/env", () => ({
   ...jest.requireActual("~/config/env"),
   socialSignInEnv: {
@@ -45,21 +29,6 @@ const apple = jest.mocked(AppleAuthentication);
 const google = jest.mocked(GoogleSignin);
 
 type Listener = (event: string, session: Session | null) => void;
-
-/** An ID token's shape with `payload` (Supabase, faked here, would verify it). */
-const idToken = (payload: object) =>
-  ["eyJhbGciOiJSUzI1NiJ9", Buffer.from(JSON.stringify(payload)).toString("base64url"), "c2lnbmF0dXJl"].join(".");
-
-/** Apple's credential for an ID token. */
-const appleCredential = (identityToken: string): AppleAuthentication.AppleAuthenticationCredential => ({
-  user: "apple-user",
-  state: null,
-  fullName: null,
-  email: null,
-  realUserStatus: 1,
-  identityToken,
-  authorizationCode: "code",
-});
 
 /** A session signed in through a provider: its email (none for an emailless account) and app_metadata.providers. */
 function providerSession(email: string | undefined, providers: string[]): Session {
@@ -1044,7 +1013,7 @@ describe("AuthProvider", () => {
     it("is cancelled, with nothing sent to Supabase, when the sheet is closed", async () => {
       const fake = fakeBackend();
       await mount(fake);
-      apple.signInAsync.mockRejectedValueOnce(Object.assign(new Error("The user canceled the authorization attempt"), { code: "ERR_REQUEST_CANCELED" }));
+      apple.signInAsync.mockRejectedValueOnce(coded("ERR_REQUEST_CANCELED"));
       expect(await inAct(() => auth.signInWithProvider("apple"))).toBe("cancelled");
       google.signIn.mockResolvedValueOnce({ type: "cancelled", data: null });
       expect(await inAct(() => auth.signInWithProvider("google"))).toBe("cancelled");
@@ -1057,7 +1026,7 @@ describe("AuthProvider", () => {
     it("passes the provider's failure on, with nothing sent to Supabase", async () => {
       const fake = fakeBackend();
       await mount(fake);
-      apple.signInAsync.mockRejectedValueOnce(Object.assign(new Error("failed"), { code: "ERR_REQUEST_UNKNOWN" }));
+      apple.signInAsync.mockRejectedValueOnce(coded("ERR_REQUEST_FAILED"));
       await act(() => expect(auth.signInWithProvider("apple")).rejects.toMatchObject({ name: "SocialSignInError", reason: "failed" }));
       google.signIn.mockRejectedValueOnce(Object.assign(new Error("developer error"), { code: "DEVELOPER_ERROR" }));
       await act(() => expect(auth.signInWithProvider("google")).rejects.toMatchObject({ provider: "google", reason: "failed" }));
@@ -1090,20 +1059,125 @@ describe("AuthProvider", () => {
       expect(screen.getByText("signed-out")).toBeTruthy();
     });
 
-    it("ends the session when Supabase signs in an account with no email after all", async () => {
-      const fake = fakeBackend();
-      await mount(fake);
+    /** Supabase signs in an older emailless account (found by its provider id), as the real one would: stored, then told. */
+    function emaillessExchange(fake: ReturnType<typeof fakeBackend>) {
       fake.auth.signInWithIdToken.mockImplementationOnce(async () => {
         const emailless = providerSession(undefined, ["apple"]);
         fake.stored.set(SESSION_KEY, "the emailless session");
         fake.emit("SIGNED_IN", emailless);
         return { data: { session: emailless }, error: null };
       });
-      await act(() => expect(auth.signInWithProvider("apple")).rejects.toMatchObject({ reason: "no-email" }));
+    }
+
+    it("ends a session Supabase signs in with no email after all, never showing it as signed in", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      emaillessExchange(fake);
+      // Ending it is held, so React renders whatever was set when Supabase told the listener it signed in.
+      const ending = deferred<void>();
+      const signOut = fake.auth.signOut.getMockImplementation();
+      fake.auth.signOut.mockImplementationOnce(async (options) => {
+        await ending.promise;
+        return signOut ? signOut(options) : { error: null };
+      });
+      let signingIn: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        signingIn = auth.signInWithProvider("apple").catch((error: unknown) => error);
+      });
+      await waitFor(() => expect(fake.auth.signOut).toHaveBeenCalled());
+      expect(screen.getByText("signed-out")).toBeTruthy();
+      await act(async () => {
+        ending.resolve();
+        await expect(signingIn).resolves.toMatchObject({ name: "SocialSignInError", reason: "no-email" });
+      });
+      expect(seen).not.toContain("signed-in");
       expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
       expect(fake.wipe).toHaveBeenCalled();
       expect(fake.stored.has(SESSION_KEY)).toBe(false);
       expect(screen.getByText("signed-out")).toBeTruthy();
+      // Nothing it set up keeps running for it.
+      expect(fake.auth.startAutoRefresh).not.toHaveBeenCalled();
+    });
+
+    it("tries once more when ending the emailless session fails, and never shows it", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      emaillessExchange(fake);
+      fake.auth.signOut.mockImplementationOnce(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
+      await act(() => expect(auth.signInWithProvider("apple")).rejects.toMatchObject({ reason: "no-email" }));
+      expect(fake.auth.signOut).toHaveBeenCalledTimes(2);
+      expect(seen).not.toContain("signed-in");
+      expect(fake.stored.has(SESSION_KEY)).toBe(false);
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("wipes the phone and says so when the emailless session can't be ended at all, still never showing it", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      emaillessExchange(fake);
+      fake.auth.signOut.mockImplementation(async () => ({ error: new AuthApiError("Something broke", 500, "unexpected_failure") }));
+      await act(() => expect(auth.signInWithProvider("apple")).rejects.toMatchObject({ reason: "no-email" }));
+      expect(fake.auth.signOut).toHaveBeenCalledTimes(2);
+      expect(fake.wipe).toHaveBeenCalled();
+      expect(fake.auth.stopAutoRefresh).toHaveBeenCalled();
+      expect(fake.auth.stopAutoRefresh.mock.invocationCallOrder.at(-1)).toBeGreaterThan(fake.auth.signOut.mock.invocationCallOrder.at(-1) ?? Infinity);
+      expect(seen).not.toContain("signed-in");
+      expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
+    });
+
+    it("shows the session only once its email is checked", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      expect(await inAct(() => auth.signInWithProvider("google"))).toBe("signed-in");
+      // Supabase's SIGNED_IN came during the exchange: the state was set after it, from the checked session.
+      expect(seen.filter((status) => status === "signed-in").length).toBeGreaterThan(0);
+      expect(auth.state).toMatchObject({ status: "signed-in", email: "fan@example.com", providers: ["apple"] });
+    });
+
+    it("fails as no connection, opening no sheet, when whether it's signed in can't be read", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      fake.auth.getSession.mockImplementationOnce(async () => ({ data: { session: null }, error: new AuthRetryableFetchError("Failed to fetch", 0) }));
+      await act(() => expect(auth.signInWithProvider("google")).rejects.toMatchObject({ name: "SocialSignInError", reason: "offline" }));
+      expect(google.signIn).not.toHaveBeenCalled();
+      expect(fake.auth.signInWithIdToken).not.toHaveBeenCalled();
+    });
+
+    it("drops the token as no connection when the session can't be read once the sheet hands back", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      google.signIn.mockImplementationOnce(async () => {
+        fake.auth.getSession.mockImplementationOnce(async () => ({ data: { session: null }, error: new AuthRetryableFetchError("Failed to fetch", 0) }));
+        return {
+          type: "success",
+          data: { user: { id: "g", name: null, email: "fan@example.com", photo: null, familyName: null, givenName: null }, scopes: [], idToken: GOOGLE_TOKEN, serverAuthCode: null },
+        };
+      });
+      await act(() => expect(auth.signInWithProvider("google")).rejects.toMatchObject({ reason: "offline" }));
+      expect(fake.auth.signInWithIdToken).not.toHaveBeenCalled();
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("takes no new tap until Google's SDK has been signed out of", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      const leaving = deferred<null>();
+      // The first signOut is before the sheet; the second, after the exchange, is held.
+      google.signOut.mockResolvedValueOnce(null).mockImplementationOnce(() => leaving.promise);
+      let first: Promise<string> = Promise.resolve("");
+      await act(async () => {
+        first = auth.signInWithProvider("google");
+      });
+      await waitFor(() => expect(google.signOut).toHaveBeenCalledTimes(2));
+      await act(() => auth.signOut());
+      expect(await inAct(() => auth.signInWithProvider("google"))).toBe("cancelled");
+      expect(google.signIn).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        leaving.resolve(null);
+        await expect(first).resolves.toBe("signed-in");
+      });
+      expect(await inAct(() => auth.signInWithProvider("google"))).toBe("signed-in");
+      expect(google.signIn).toHaveBeenCalledTimes(2);
     });
 
     it("opens no sheet when already signed in", async () => {

@@ -87,8 +87,9 @@ export interface AuthContextValue {
    * "Continue with Apple" or "Continue with Google" (src/auth/social-sign-in.ts): the provider's own sheet, then its
    * ID token is exchanged with Supabase, which signs in, makes the account, or links it to one with the same
    * verified email. Only while signed out: otherwise "already-signed-in", with no sheet. "cancelled" when the
-   * person closed the sheet (or one is already open). Rejects with a SocialSignInError (the provider's side, or
-   * `no-email`: the account shared no email, so it isn't used) or Supabase's AuthError (socialSignInErrorCopy).
+   * person closed the sheet (or one is already open). Rejects with a SocialSignInError (the provider's side;
+   * `no-email`: the account shared no email, so it isn't used, nor ever shown as signed in; `offline`: the stored
+   * session couldn't be read) or Supabase's AuthError (socialSignInErrorCopy).
    */
   signInWithProvider(provider: OAuthProvider, options?: ProviderSignInOptions): Promise<ProviderSignInResult>;
   /** Emails a reset code (no link: the code is typed into the app, as on the web). */
@@ -188,6 +189,9 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const resetOwner = useRef<object | null>(null);
   // A provider's sign-in sheet is open (or its token is being exchanged): a second tap opens no second sheet.
   const providerSignIn = useRef(false);
+  // A provider's token is being exchanged with Supabase: the session it lands isn't shown until its email has been
+  // checked (an emailless one is ended unseen, so "You're signed in." is never said for it).
+  const exchanging = useRef(false);
   // Bumped by every sign-in and sign-out: a slower sign-out that finishes after a newer sign-in began must not
   // wipe that sign-in's session or show it as signed out.
   const generation = useRef(0);
@@ -234,13 +238,14 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       // The stored session couldn't be read: as the access-token reader does, that's offline, not signed out.
       next = { status: "offline" };
     }
-    if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+    const stale = () => generation.current !== mine || authEvents.current !== events || resetting.current || exchanging.current;
+    if (stale()) return;
     setState(next);
     if (next.status !== "signed-out") return;
     await inTurn(async () => {
-      if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+      if (stale()) return;
       if (await wipeStorage()) return;
-      if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+      if (stale()) return;
       setState({ status: "signed-out", cleanupFailed: true });
     });
   }, [client, inTurn, wipeStorage]);
@@ -249,7 +254,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     if (!client) return;
     const { data } = client.auth.onAuthStateChange((event, session) => {
       authEvents.current += 1;
-      if (resetting.current) return;
+      if (resetting.current || exchanging.current) return;
       if (event === "INITIAL_SESSION" && !session) {
         // Supabase also starts with no session when it couldn't refresh an expired one for want of a connection,
         // though it keeps it stored: the session is read again to tell that from signed out. (Outside this
@@ -404,18 +409,38 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   );
 
   /**
+   * An emailless session a provider sign-in landed: ended on this phone, as a sign-out ends one, and tried once more
+   * if that failed. Never shown: if it's still there after both, the token refresh stops, the storage is wiped (its
+   * key goes, so it can't be read back) and the phone shows signed out with "Restart the app". In turn only.
+   */
+  const endEmaillessSession = useCallback(async () => {
+    let ended = await endSession("local", ++generation.current);
+    if (ended.remaining !== null) ended = await endSession("local", ++generation.current);
+    if (ended.remaining === null) return;
+    await requireClient().auth.stopAutoRefresh().catch(() => undefined);
+    await wipeStorage();
+    setState({ status: "signed-out", cleanupFailed: true });
+  }, [endSession, requireClient, wipeStorage]);
+
+  /**
    * The provider's sheet runs outside the queue, so an open sheet never holds up a sign-out or the 401 re-check;
-   * the exchange with Supabase runs in turn, as a password sign-in does. The SDK is signed out of after, however it
-   * went (social-sign-in.ts endProviderSession).
+   * the exchange with Supabase runs in turn, as a password sign-in does. The session it lands is shown only once its
+   * email has been checked. The SDK is signed out of after, however it went (social-sign-in.ts endProviderSession).
    */
   const signInWithProvider = useCallback(
     async (provider: OAuthProvider, options?: ProviderSignInOptions): Promise<ProviderSignInResult> => {
       const auth = requireClient().auth;
       if (providerSignIn.current) return "cancelled";
       providerSignIn.current = true;
+      /** Signed in, mid-reset, or not known (a stored session that couldn't be refreshed: said as no connection). */
+      const signedIn = async (): Promise<boolean> => {
+        if (resetting.current) return true;
+        const existing = await readSession();
+        if (existing === undefined) throw new SocialSignInError(provider, "offline");
+        return existing !== null;
+      };
       try {
-        // Signed in, offline with a stored session, or mid-reset: no sheet.
-        if (resetting.current || (await readSession()) !== null) return "already-signed-in";
+        if (await signedIn()) return "already-signed-in";
         const result = await getProviderToken(provider);
         if (result.type === "cancelled") return "cancelled";
         const { token } = result;
@@ -425,28 +450,38 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
         options?.onToken?.();
         return await inTurn(async (): Promise<ProviderSignInResult> => {
           // Another sign-in finished while the sheet was open: it stays, and this token is dropped.
-          if (resetting.current || (await readSession()) !== null) return "already-signed-in";
+          if (await signedIn()) return "already-signed-in";
           generation.current += 1;
-          const { data, error } = await auth.signInWithIdToken({
-            provider,
-            token: token.idToken,
-            ...(token.nonce ? { nonce: token.nonce } : {}),
-          });
-          throwIfError(error);
-          if (AppState.currentState === "active") void auth.startAutoRefresh();
-          if (!data.session?.user.email) {
-            // An older emailless account, found by its provider id: ended on this phone, as a sign-out ends one.
-            await endSession("local", ++generation.current);
-            throw new SocialSignInError(provider, "no-email");
+          exchanging.current = true;
+          try {
+            const { data, error } = await auth.signInWithIdToken({
+              provider,
+              token: token.idToken,
+              ...(token.nonce ? { nonce: token.nonce } : {}),
+            });
+            throwIfError(error);
+            if (!data.session?.user.email) {
+              // An older emailless account, found by its provider id: ended before it's ever shown.
+              await endEmaillessSession();
+              throw new SocialSignInError(provider, "no-email");
+            }
+            setState(stateOf(data.session));
+          } finally {
+            exchanging.current = false;
           }
+          if (AppState.currentState === "active") void auth.startAutoRefresh();
           return "signed-in";
         });
       } finally {
-        providerSignIn.current = false;
-        await endProviderSession(provider);
+        try {
+          await endProviderSession(provider);
+        } finally {
+          // Only now: a new tap can't start while the SDK is still being signed out of.
+          providerSignIn.current = false;
+        }
       }
     },
-    [endSession, inTurn, readSession, requireClient],
+    [endEmaillessSession, inTurn, readSession, requireClient],
   );
 
   /** Ends a checked reset code's session, if there is one: run only in turn (inside a queued operation). */

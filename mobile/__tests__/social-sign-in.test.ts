@@ -15,41 +15,16 @@ import {
   getProviderToken,
   isAppleSignInAvailable,
   SocialSignInError,
+  tokenOriginIsSafe,
 } from "~/auth/social-sign-in";
 import type { SocialSignInEnv } from "~/config/env";
+import { appleCredential, coded, idToken } from "./social-mocks";
 
 // The native modules, mocked per call (never the library's global mock), so each test says how the sheet ends.
-jest.mock("expo-apple-authentication", () => ({
-  isAvailableAsync: jest.fn(async () => true),
-  signInAsync: jest.fn(),
-  AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
-}));
-jest.mock("expo-crypto", () => {
-  const crypto: typeof import("node:crypto") = jest.requireActual("node:crypto");
-  return {
-    CryptoDigestAlgorithm: { SHA256: "SHA-256" },
-    getRandomBytes: (count: number) => new Uint8Array(crypto.randomBytes(count)),
-    digestStringAsync: jest.fn(async (_algorithm: string, data: string) => crypto.createHash("sha256").update(data).digest("hex")),
-  };
-});
-jest.mock("@react-native-google-signin/google-signin", () => {
-  const statusCodes = { SIGN_IN_CANCELLED: "SIGN_IN_CANCELLED", IN_PROGRESS: "IN_PROGRESS", PLAY_SERVICES_NOT_AVAILABLE: "PLAY_SERVICES_NOT_AVAILABLE" };
-  return {
-    statusCodes,
-    isErrorWithCode: (error: unknown) => typeof error === "object" && error !== null && "code" in error,
-    GoogleSignin: {
-      configure: jest.fn(),
-      hasPlayServices: jest.fn(async () => true),
-      signOut: jest.fn(async () => null),
-      signIn: jest.fn(),
-    },
-  };
-});
-
-// Jest's Babel doesn't run `import()`: the loader hands over the mocked module (the app's is a dynamic import).
-jest.mock("~/auth/google-sign-in-module", () => ({
-  loadGoogleSignInModule: jest.fn(async () => jest.requireMock("@react-native-google-signin/google-signin")),
-}));
+jest.mock("expo-apple-authentication", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").appleAuthenticationMock());
+jest.mock("expo-crypto", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").expoCryptoMock());
+jest.mock("@react-native-google-signin/google-signin", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").googleSignInMock());
+jest.mock("~/auth/google-sign-in-module", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").googleLoaderMock());
 
 const apple = jest.mocked(AppleAuthentication);
 const google = jest.mocked(GoogleSignin);
@@ -57,22 +32,6 @@ const google = jest.mocked(GoogleSignin);
 const WEB_ID = "123456789012-webclient0abc.apps.googleusercontent.com";
 const IOS_ID = "123456789012-iosclient0def.apps.googleusercontent.com";
 const BOTH: SocialSignInEnv = { authProviders: "google,apple", googleWebClientId: WEB_ID, googleIosClientId: IOS_ID };
-
-/** An ID token's shape with `payload` (the signature is never checked here: Supabase checks it). */
-const idToken = (payload: object) =>
-  ["eyJhbGciOiJSUzI1NiJ9", Buffer.from(JSON.stringify(payload)).toString("base64url"), "c2lnbmF0dXJl"].join(".");
-
-function appleCredential(identityToken: string | null): AppleAuthentication.AppleAuthenticationCredential {
-  return {
-    user: "apple-user",
-    state: null,
-    fullName: null,
-    email: null,
-    realUserStatus: 1,
-    identityToken,
-    authorizationCode: "code",
-  };
-}
 
 function googleUser(token: string | null) {
   return {
@@ -85,8 +44,6 @@ function googleUser(token: string | null) {
     },
   };
 }
-
-const coded = (code: string) => Object.assign(new Error(code), { code });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -116,6 +73,17 @@ describe("which providers a build offers", () => {
     expect(configuredProviders({ ...BOTH, googleIosClientId: undefined }, "ios", false)).toEqual(["apple"]);
     expect(configuredProviders({ ...BOTH, googleWebClientId: "" }, "android", false)).toEqual([]);
     expect(configuredProviders({ ...BOTH, googleWebClientId: "not-a-client-id" }, "ios", false)).toEqual(["apple"]);
+  });
+
+  it("offers nothing when the token would go to Supabase over plain http outside a development build", () => {
+    expect(configuredProviders(BOTH, "ios", false, false)).toEqual([]);
+    expect(tokenOriginIsSafe("https://project.supabase.co", false)).toBe(true);
+    expect(tokenOriginIsSafe("http://project.supabase.co", false)).toBe(false);
+    expect(tokenOriginIsSafe("http://192.168.1.20:54321", false)).toBe(false);
+    // A development build may use a local Supabase on this computer or the local network, never a remote http one.
+    expect(tokenOriginIsSafe("http://192.168.1.20:54321", true)).toBe(true);
+    expect(tokenOriginIsSafe("http://project.supabase.co", true)).toBe(false);
+    expect(tokenOriginIsSafe("", true)).toBe(false);
   });
 
   it("offers nothing in Expo Go", () => {
@@ -312,6 +280,7 @@ describe("socialSignInErrorCopy", () => {
     [new SocialSignInError("google", "play-services"), "google", [], "Google sign-in needs Google Play services. Update it, or use email."],
     [new SocialSignInError("apple", "unavailable"), "apple", [], "Signing in with Apple isn’t available in this version of the app. Use email instead."],
     [new SocialSignInError("google", "no-token"), "google", [], "Couldn’t sign in with Google. Try again, or use email."],
+    [new SocialSignInError("apple", "offline"), "apple", [], "Couldn’t reach Sheltüh. Check your connection, then try again."],
     [new SocialSignInError("apple", "failed"), "apple", [], "Couldn’t sign in with Apple. Try again, or use email."],
     [new AuthRetryableFetchError("Failed to fetch", 0), "google", [], "Couldn’t reach Sheltüh. Check your connection, then try again."],
     [new AuthApiError("Too many", 429, "over_request_rate_limit"), "google", [], "Too many tries in a few minutes. Wait a little, then try again."],

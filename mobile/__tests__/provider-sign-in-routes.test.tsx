@@ -33,19 +33,7 @@ import { fakeApi, HOST_ID, publicEvent } from "./fan-fixtures";
 jest.mock("expo-font", () => ({ useFonts: () => [true, null] }));
 jest.mock("expo-crypto", () => ({ getRandomValues: <T,>(array: T) => array, randomUUID: () => "00000000-0000-4000-8000-000000000000" }));
 // Apple's system button as VoiceOver meets it; this phone has Sign in with Apple.
-jest.mock("expo-apple-authentication", () => {
-  const React = jest.requireActual<typeof import("react")>("react");
-  const { Pressable } = jest.requireActual<typeof import("react-native")>("react-native");
-  return {
-    isAvailableAsync: jest.fn(async () => true),
-    signInAsync: jest.fn(),
-    AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
-    AppleAuthenticationButtonType: { SIGN_IN: 0, CONTINUE: 1, SIGN_UP: 2 },
-    AppleAuthenticationButtonStyle: { WHITE: 0, WHITE_OUTLINE: 1, BLACK: 2 },
-    AppleAuthenticationButton: ({ onPress, ...rest }: { onPress: () => void } & Record<string, unknown>) =>
-      React.createElement(Pressable, { ...rest, accessibilityRole: "button", accessibilityLabel: "Continue with Apple", onPress }),
-  };
-});
+jest.mock("expo-apple-authentication", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").appleAuthenticationMock());
 
 let mockApi: ApiClient;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));

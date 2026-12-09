@@ -2,7 +2,7 @@ import * as AppleAuthentication from "expo-apple-authentication";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { CryptoDigestAlgorithm, digestStringAsync, getRandomBytes } from "expo-crypto";
 import { Platform } from "react-native";
-import { GOOGLE_CLIENT_ID_PATTERN, socialSignInEnv, type SocialSignInEnv } from "~/config/env";
+import { appEnv, GOOGLE_CLIENT_ID_PATTERN, IS_DEV_BUILD, parseSupabaseUrl, socialSignInEnv, type SocialSignInEnv } from "~/config/env";
 import { parseAuthProviders, type OAuthProvider } from "~/shared";
 import { loadGoogleSignInModule, type GoogleSignInModule } from "./google-sign-in-module";
 
@@ -36,9 +36,10 @@ export const PROVIDER_NAMES: Record<OAuthProvider, string> = { apple: "Apple", g
  * - `play-services`: Android's Google Play services are missing or out of date;
  * - `no-token`: the provider answered without an ID token;
  * - `no-email`: the provider's account shared no email (an Apple account can), so no account is made or kept;
+ * - `offline`: whether this phone is already signed in couldn't be read (a stored session Supabase couldn't refresh);
  * - `failed`: anything else the provider's SDK said.
  */
-export type SocialSignInFailure = "unavailable" | "play-services" | "no-token" | "no-email" | "failed";
+export type SocialSignInFailure = "unavailable" | "play-services" | "no-token" | "no-email" | "offline" | "failed";
 
 export class SocialSignInError extends Error {
   readonly provider: OAuthProvider;
@@ -78,16 +79,27 @@ function googleClientIds(env: SocialSignInEnv): { webClientId: string; iosClient
 }
 
 /**
+ * Whether a provider's ID token may be sent to this Supabase address: https, or (a development build only) plain
+ * http to this computer or the local network. The build's own check (src/config/env.ts envProblems) already leaves
+ * auth unconfigured otherwise; this says it again where the token is sent.
+ */
+export function tokenOriginIsSafe(supabaseUrl: string | undefined = appEnv.supabaseUrl, allowHttp: boolean = IS_DEV_BUILD): boolean {
+  return parseSupabaseUrl(supabaseUrl, allowHttp) !== null;
+}
+
+/**
  * The providers this build may offer here, in button order: listed in EXPO_PUBLIC_AUTH_PROVIDERS (read as the web
- * reads its flag), with their config, on a platform that has them (Apple: iOS only), and never in Expo Go. Apple
- * still needs `isAppleSignInAvailable()` on the device. Empty with the flag unset (the default).
+ * reads its flag), with their config, on a platform that has them (Apple: iOS only), never in Expo Go, and never when
+ * the token would go to Supabase over plain http outside a development build. Apple still needs
+ * `isAppleSignInAvailable()` on the device. Empty with the flag unset (the default).
  */
 export function configuredProviders(
   env: SocialSignInEnv = socialSignInEnv,
   platform: string = Platform.OS,
   expoGo: boolean = isExpoGo(),
+  safeOrigin: boolean = tokenOriginIsSafe(),
 ): OAuthProvider[] {
-  if (expoGo) return [];
+  if (expoGo || !safeOrigin) return [];
   const listed = parseAuthProviders(env.authProviders);
   return BUTTON_ORDER.filter((provider) => listed.includes(provider)).filter((provider) =>
     provider === "apple" ? platform === "ios" : googleClientIds(env) !== null,
@@ -104,8 +116,9 @@ export async function isAppleSignInAvailable(): Promise<boolean> {
   }
 }
 
-function codeOf(error: unknown): unknown {
-  return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+/** An error's `code`, when it has a string one (the native modules' codes, Supabase's AuthError codes). */
+export function codeOf(error: unknown): string | undefined {
+  return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
 }
 
 const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -191,7 +204,8 @@ async function googleToken(env: SocialSignInEnv): Promise<ProviderTokenResult> {
   const { GoogleSignin, isErrorWithCode, statusCodes } = google;
   try {
     // The web client's ID makes Android's token for it (Supabase accepts it); iOS's token is for the iOS client.
-    // No offline access: the app wants no server code or refresh token from Google.
+    // No offline access, so Android sends no server auth code. iOS's SDK may still return one (serverAuthCode): the
+    // app never reads it, and keeps no refresh token from Google; only the ID token leaves this function.
     GoogleSignin.configure({ webClientId: ids.webClientId, iosClientId: ids.iosClientId });
     if (Platform.OS === "android" && !(await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true }))) {
       throw new SocialSignInError("google", "play-services");

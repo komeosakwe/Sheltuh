@@ -1,7 +1,7 @@
 import { isAuthApiError, isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { PASSWORD_RULES, type OAuthProvider } from "~/shared";
 import { wrongPasswordWithProviders } from "./provider-copy";
-import { PROVIDER_NAMES, SocialSignInError } from "./social-sign-in";
+import { codeOf as errorCodeOf, PROVIDER_NAMES, SocialSignInError } from "./social-sign-in";
 
 /** A form field an error belongs to: marked, described by the error, and focused first. */
 export type AuthField = "email" | "password" | "code" | "newPassword";
@@ -19,8 +19,9 @@ const TOO_MANY = "Too many tries in a few minutes. Wait a little, then try again
 /** The web's password rules (lib/auth/password-rules.ts), in a line: "8+ characters, uppercase letter, …". */
 export const PASSWORD_RULES_LINE = PASSWORD_RULES.map((rule, i) => (i === 0 ? rule.label : rule.label.toLowerCase())).join(", ");
 
+/** Supabase's error code (only an AuthError's: another error's `code` isn't Supabase's word). */
 function codeOf(error: unknown): string | undefined {
-  return isAuthError(error) && typeof error.code === "string" ? error.code : undefined;
+  return isAuthError(error) ? errorCodeOf(error) : undefined;
 }
 
 function messageOf(error: unknown): string {
@@ -158,6 +159,8 @@ export function socialSignInErrorCopy(error: unknown, provider: OAuthProvider, o
         return { message: "Google sign-in needs Google Play services. Update it, or use email.", fields: [] };
       case "unavailable":
         return { message: `Signing in with ${name} isn’t available in this version of the app. Use email instead.`, fields: [] };
+      case "offline":
+        return { message: OFFLINE, fields: [] };
       default:
         return { message: `Couldn’t sign in with ${name}. Try again, or use email.`, fields: [] };
     }
