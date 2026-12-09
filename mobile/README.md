@@ -10,8 +10,9 @@ from this folder, never from the repo root.
 Every module is an Expo SDK module that Expo Go includes (camera, secure-store, crypto, sqlite, haptics,
 keep-awake, NetInfo, image, web-browser, clipboard, at the versions in
 `node_modules/expo/bundledNativeModules.json`), so it still runs in Expo Go on an iPhone; `expo-dev-client` is
-only for the development build (see Builds). Don't add a library with its own native code without changing that
-plan first.
+only for the development build (see Builds). The exceptions are the two sign-in libraries (see Continue with Apple
+and Google), which only a development or store build has. Don't add another library with its own native code without
+changing that plan first.
 
 ## Run it on an iPhone with Expo Go
 
@@ -140,7 +141,7 @@ cache directory, and a sign-out on purpose (Me's or the door's) clears them.
 
 ## Fan accounts
 
-The same Sheltüh accounts as the web, email and password only, all in the app: sign in, create an account (the web's
+The same Sheltüh accounts as the web, by email and password or Continue with Apple or Google (below), all in the app: sign in, create an account (the web's
 rules for the password, then the code Supabase emails to confirm the address, which signs it in), and reset the
 password by emailed code. They live at `(fan)/account/`, never the door's `/sign-in` (whose guard sends a signed-in
 account to the door); signing in closes them and lands back where the fan was. One session for the app: the door and
@@ -163,6 +164,29 @@ Tabs: Scene, Search, Post ("+"), Saved and Me. Scene's items are a host row (Fol
 going count only when the API sends it, Save, Share). Saved lists `GET /favourites` (an unsaved row stays until the
 tab is left). Post shows the account's host state from `GET /organisers/me`; the host application and B5's poster
 aren't in the app yet, so their entries are hidden (never a web hand-off).
+
+## Continue with Apple and Google
+
+Native only (`src/auth/social-sign-in.ts`): Apple's sheet (iPhones), Google's account picker (Android) or Google's
+page in the iOS system sign-in sheet, then the ID token goes to Supabase (`signInWithIdToken`). Off unless the build's
+EAS environment sets `EXPO_PUBLIC_AUTH_PROVIDERS` (`google,apple`), with Google's two public client IDs
+(`.env.example`). Neither works in Expo Go: test them on a development build.
+
+**Development uses its own Google Cloud project.** A development build runs whatever project a link opens in it, so
+its Google tokens must be ones only the test Supabase project accepts:
+
+- The `development` environment (and `.env.local`) takes a **test** Google Cloud project's web client (the one the
+  test Supabase project's Google provider lists) and its iOS client for `au.com.sheltuh.app.dev`; Android's client
+  for `au.com.sheltuh.app.dev` (the development keystore's SHA-1) lives in that project too.
+- `preview` and `production` take the production Google Cloud project's web client and its iOS client for
+  `au.com.sheltuh.app`. The production project never registers `au.com.sheltuh.app.dev`, and the production Supabase
+  project lists only production's client IDs.
+- Set `GOOGLE_PRODUCTION_WEB_CLIENT_ID` (production's web client ID; not `EXPO_PUBLIC_`) in the `development`
+  environment: `app.config.ts` then refuses a development build whose Google client IDs are from production's
+  project.
+
+A build that offers Google declares the name in Apple's privacy manifest (Google's token carries it); the store
+answers are in `docs/app-store-setup.md` §4.
 
 ## Links
 
@@ -204,7 +228,10 @@ connection when the stored session needs a refresh gives "Couldn’t reach Shelt
   door phone can reach everything the account can on the website too, the Orders tab with buyers' names and
   emails included. Organisers should sign their door phones in themselves, and an admin account must never be
   used on a phone Sheltüh doesn't control. Per-event staff accounts are the real fix (docs/architecture.md,
-  "Accepted limits (check-in)").
+  "Accepted limits (check-in)"). The door's sign-in is email and password only: an organiser who signed up with
+  Apple or Google sets a password with "Forgot password?" for a shared phone. If they signed in with Google on a
+  shared phone anyway (from Me), they remove their Google account from it after the event (Android: Settings →
+  Accounts; iPhone: sign out of Google in Safari).
 - **A sign-out or a new password on the website signs out every door phone.** Signing out in the app ends only
   that phone's session, but the website's sign-out and a password reset end every session of the account. That's
   also the remedy for a lost phone.

@@ -155,9 +155,11 @@ The camera picture never leaves the phone: only the decoded ticket code is sent.
 | Identifiers → User ID | Your Sheltüh account id, saved with every check-in |
 | User Content → Other User Content | Ticket codes you scan or type, and reasons you give for an undo |
 | Usage Data → Other Usage Data | Which account checked each ticket in, and when |
+| Contact Info → Name | **Only when the build offers Continue with Google** (`EXPO_PUBLIC_AUTH_PROVIDERS` lists `google`): Google's sign-in gives Sheltüh the account's name, which Supabase keeps with the account |
 
-3. **Not collected:** name, phone, location, photos or videos, contacts, purchases, device ID, crash or performance data (the app has no crash or analytics tools), browsing and search history.
-4. Check that the app's built-in privacy manifest (`PRIVACY_MANIFEST` in `mobile/app.config.ts`) lists the same four types. Other Usage Data is added by the store fixes PR (#129), so merge that before you build.
+   Google's sign-in also gives the account's profile photo URL, which Supabase keeps too. The app never shows or uses it. Whether that's a photo "collected" for the label is a question for counsel (below); until answered, it isn't declared. Continue with Apple asks Apple for the email only, so it adds nothing.
+3. **Not collected:** name (unless Google sign-in is on), phone, location, photos or videos, contacts, purchases, device ID, crash or performance data (the app has no crash or analytics tools), browsing and search history.
+4. Check that the app's built-in privacy manifest (`privacyManifest` in `mobile/app.config.ts`) lists the same types: the four above, plus Name when Google sign-in is on (it's added automatically then). Other Usage Data is added by the store fixes PR (#129), so merge that before you build.
 
 ### Google Play Data safety *(form wording unverified)*
 
@@ -168,6 +170,7 @@ The camera picture never leaves the phone: only the decoded ticket code is sent.
    - Personal info → **User IDs**: app functionality, account management.
    - App activity → **Other user-generated content** (ticket codes, undo reasons): app functionality.
    - App activity → **Other actions** (check-in records linked to your account): app functionality.
+   - Personal info → **Name**, only when the build offers Continue with Google: app functionality, account management. Google's sign-in gives the account's name, and Supabase keeps it. The profile photo URL it also gives is a counsel question (below); until answered, it isn't declared.
 4. **Also collected, by Google's barcode reader (Android only).**
    - The Android app reads QR codes with Google's ML Kit, using the model built into the app.
    - Google's ML Kit data-disclosure page says ML Kit sends diagnostics to Google, even with the built-in model: device information, app package and version, performance and error metrics.
@@ -344,6 +347,7 @@ Use a production or TestFlight build, not Expo Go or the "Sheltüh Dev" build, a
 6. EU trader status under the Digital Services Act, or limit distribution to Australia?
 7. Is Apple's standard licence enough, or do we need app terms? Do our terms give us the right to show organisers' content in the app?
 8. What contact details must the support page publish?
+9. Google sign-in gives Sheltüh the account's profile photo URL (a link to an image Google hosts), which Supabase keeps with the account though the app never shows or uses it. Must the App Store label and Play's Data safety declare it as a photo, or should Sheltüh stop keeping it?
 
 ## Sources (checked 2 December 2026)
 

@@ -434,7 +434,11 @@ it. The thumbs never cross, and stay a stop apart except where the caller lets t
   - **Failure:** the error line in the sheet (5.10a copy; `light.danger` #b3261e on white, 6.5:1), role alert, said
     once. The pending action is dropped; Sign in and Create an account are still there.
   - **Closing the sheet while "Signing in…" shows** (scrim, back, escape, close): allowed. The sign-in completes and
-    "You’re signed in." is said. Whether the pending action still runs is a proposal (§8, proposal 6).
+    "You’re signed in." is said. Whether the pending action still runs is a proposal (§8, proposal 6). If it fails
+    instead, the error line has gone with the sheet, so the failure copy shows in an alert titled "Couldn’t sign in".
+  - **Sign in or Create an account tapped while a provider is busy:** the account screens take over. The provider
+    sign-in's outcome changes nothing in the prompt (no alert, no announcement here), and the pending action is the
+    account screens' to do.
 - Reading and focus order: title, Close, body, Continue with Apple, Continue with Google, the status or error line,
   the privacy line and its two links, "or", Sign in, Create an account. On open, focus goes to the title (5.7).
 - Fit, light sheet, both providers: at 320 × 568 (iPhone SE, first generation) the pair ends about 290 below the
@@ -537,7 +541,7 @@ means `marginTop` 8 on the block and `marginVertical` 8 on the divider.
 | --- | --- |
 | Rest | as above |
 | Pressed | an absolute-fill overlay in `text` at opacity 0.12 (radius 7, inside the border), applied instantly. Fill, stroke and G otherwise unchanged |
-| Keyboard focus | the house ring (§5): 2pt `foreground`, offset 2, radius 10 |
+| Keyboard focus | the house ring (§5): 2pt `foreground`, offset 2, radius 10, drawn on Android (a focused Pressable shows nothing there). On iOS, Full Keyboard Access draws its own |
 | Busy | colours unchanged (vendor colours are never greyed), `accessibilityState={{ busy: true }}`, still focusable, taps ignored. Not `disabled` |
 | Disabled | not used: a provider that isn't offered isn't rendered |
 
@@ -548,16 +552,18 @@ means `marginTop` 8 on the block and `marginVertical` 8 on the divider.
   The status line is a row, 8 gap: an `ActivityIndicator` (`small`, `muted`, hidden from screen readers), then
   `bodyS` `muted` "Opening Apple…" or "Opening Google…" until the provider's sheet hands back, then "Signing in…"
   during the exchange with Sheltüh. The slot is a `View` with `accessibilityLiveRegion="polite"` (Android); on iOS
-  each new line is said with `useAnnouncement`. It shows mostly before the provider's sheet appears (notably the
+  each new line is said queued (`useQueuedAnnouncement`), so it isn't cut off as the provider's sheet closes and
+  VoiceOver says where its focus went back to. It shows mostly before the provider's sheet appears (notably the
   iOS google.com alert) and while the exchange runs.
 - **Success:** the account screens close themselves and say "You’re signed in." (`useLeaveWhenSignedIn`,
   unchanged), then any pending action runs (5.10). The sheet behaves as 5.10 says.
 - **Cancelled** (closing Apple's sheet, Google's chooser, or Cancel on the iOS google.com alert): **silent.** Busy
   ends and the status line empties without being said. There's no error and no announcement. Focus goes back to the
-  button that was tapped (`focusOn` its ref when the system doesn't restore it).
+  button that was tapped: iOS restores it as its sheet closes; on Android, Google's is given it (`focusOn`).
 - **Failed:** busy ends and the error line shows, `bodyS` `danger` (#ff6b5e on #000; `light.danger` #b3261e in the
-  light sheet), with `accessibilityRole="alert"`. It's said once (`useAnnouncement`) and focus stays on the tapped
-  button. The line clears on the next tap on either button. It never quotes the provider's or Supabase's own text.
+  light sheet), with `accessibilityRole="alert"`. It's said once, queued (`useQueuedAnnouncement`), and focus stays
+  on the tapped button. The line clears on the next tap on either button, and when the email form below is
+  submitted. It never quotes the provider's or Supabase's own text.
 
 **Failure copy** (`socialSignInErrorCopy(error, provider)` in `mobile/src/auth/auth-errors.ts`, with curly
 apostrophes as that file uses; {Provider} is "Apple" or "Google"):
@@ -570,7 +576,7 @@ apostrophes as that file uses; {Provider} is "Apple" or "Google"):
 | `signup_disabled` | "We’re not taking new accounts right now. If you have one, sign in the way you did before." |
 | `provider_email_needs_verification` (Google) | "Your Google account’s email isn’t verified yet. Verify it with Google, then try again, or use email." |
 | `email_exists` | "There’s already an account with this email. Sign in with your email and password." |
-| **Apple shared no email** (plan D4: the app's check before the exchange, or the empty-email check after it) | "Apple didn’t share an email for this account. Use Google or email instead." Without Google offered: "Apple didn’t share an email for this account. Use email instead." No account is created, and the after-the-exchange case ends the session first |
+| **Apple shared no email** (plan D4: the app's check before the exchange, or the empty-email check after it) | "Apple didn’t share an email for this account. Use Continue with Google instead." Without Google offered: "Apple didn’t share an email for this account. Use email instead." No account is created, and the after-the-exchange case ends the session first |
 | Google Play services missing or out of date (Android) | "Google sign-in needs Google Play services. Update it, or use email." |
 | Anything else, a missing token included | "Couldn’t sign in with {Provider}. Try again, or use email." |
 
@@ -587,7 +593,7 @@ mono and no uppercase (§2.2).
 renders at least one provider; 6.10 only, not the door):
 - Password field `help` (TextField's existing slot: `bodyS` `muted` under the field, above an error):
   - iOS: "Signed up with Apple or Google? Use the button above." With one provider, name only that one.
-  - Android: "Signed up with Google? Use the button above. With Apple? Tap Forgot password? to set one." The second
+  - Android: "Signed up with Google? Use the button above. With Apple? Tap “Forgot password?” to set one." The second
     sentence shows only when the flag lists `apple`. It's for Apple accounts made on an iPhone or the website (plan D2).
 - Wrong password (`invalid_credentials` only; today's text is in `signInErrorCopy`): "That email and password don’t
   match. If you signed up with Apple or Google, use that button above." On Android, or with one provider: "…If you
@@ -605,8 +611,8 @@ the 48 Sign in button, so it's never smaller or less prominent than another sign
   though it doesn't follow Dynamic Type (check on a device). Google's `minHeight` is 56, with its title at up to 32pt
   (cap 1.6). At 390 it stays on one line (about 265 at 27pt, in 286). At 320 it wraps to two centred lines and the
   button grows, to about 89 at 1.35×. The G stays vertically centred. The status, error and note lines and "or"
-  wrap. Nothing truncates. At the largest sizes Google can be taller than Apple. Apple stays first and full width,
-  so it isn't less prominent, but the UX review should confirm this against the HIG's "no smaller" rule.
+  wrap. Nothing truncates. Apple is never shorter than Google (HIG, "no smaller"): Google's height is measured and
+  Apple takes the larger of its own 48 (56) and Google's, so when Google's title wraps, Apple grows with it.
 
 **Motion.** Nothing of ours animates. Pressed fills are instant. The provider sheets (Apple's sheet, Google's
 chooser, iOS's web sheet) present and dismiss with the system's motion, outside our reduced-motion handling. The
@@ -1001,12 +1007,15 @@ scrolls, and the keyboard rules (§3) are unchanged.
 **Door sign-in** (`(host)/sign-in.tsx`): **no provider buttons** (plan D9: door phones are often shared staff
 phones, and Google's picker can add an account to the device). When a provider is offered on this phone, one line in
 `bodyS` `muted`, 16 under the intro ("Sign in with your Sheltüh organiser account…"), above the form:
-- iOS: "Signed up with Apple or Google? Sign in from Me, then open Door check-in."
-- Android: "Signed up with Google? Sign in from Me, then open Door check-in."
+- iOS: "Signed up with Apple or Google? On a shared phone, set a password with “Forgot password?” and sign in with
+  email here."
+- Android: "Signed up with Google? On a shared phone, set a password with “Forgot password?” and sign in with email
+  here."
 
 It's plain text, not a link (a link is proposal 7, §8), and it's read in order between the intro and Email. It
-isn't shown when no provider is offered. One account and one session means a provider sign-in from Me reaches Door
-check-in (6.7).
+isn't shown when no provider is offered. One account and one session means a provider sign-in from Me still reaches
+Door check-in (6.7), but the line steers shared phones to a password (security review: a Google sign-in can leave the
+organiser's Google account on the phone).
 
 ### 6.11 Create an account (`(fan)/account/sign-up.tsx`, new; native, from the web's SignupForm)
 
