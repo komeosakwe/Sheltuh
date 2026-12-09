@@ -5,6 +5,7 @@ import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
 import { FollowButton } from "./FollowButton";
+import { useLargeText } from "./large-text";
 import { useMember } from "./member/MemberProvider";
 
 interface Props {
@@ -18,12 +19,13 @@ interface Props {
 
 /**
  * The host page's actions (docs/design/app-fan-b1.md §6.6, F5): the orange Follow and an outline Share side by side
- * (stacked when they don't fit), Follow first. On the account's own host page Follow is hidden and Share hugs the
+ * (stacked when they don't fit, and full width at large text), Follow first. On the account's own host page Follow is hidden and Share hugs the
  * left. A failure shows 8 under the pair.
  */
 export function HostActions({ organiserId, displayName, onShare, error, onAction }: Props) {
   const member = useMember();
   const own = member.ownOrganiserId === organiserId;
+  const large = useLargeText();
   useAnnouncement(error);
   const share = () => {
     onAction();
@@ -35,8 +37,8 @@ export function HostActions({ organiserId, displayName, onShare, error, onAction
         <Button hug="start" variant="outline" icon="share" label="Share" accessibilityLabel={`Share ${displayName}`} onPress={share} />
       ) : (
         <ButtonPair>
-          <FollowButton variant="button" organiserId={organiserId} hostName={displayName} onPress={onAction} />
-          <Button paired variant="outline" icon="share" label="Share" accessibilityLabel={`Share ${displayName}`} onPress={share} />
+          <FollowButton variant="button" stacked={large} organiserId={organiserId} hostName={displayName} onPress={onAction} />
+          <Button paired={large ? "full" : true} variant="outline" icon="share" label="Share" accessibilityLabel={`Share ${displayName}`} onPress={share} />
         </ButtonPair>
       )}
       {error ? (

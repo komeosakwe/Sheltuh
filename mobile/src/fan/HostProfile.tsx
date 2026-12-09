@@ -29,11 +29,14 @@ const SOCIAL_LABELS: readonly (readonly [keyof OrganiserSocialLinks, string])[] 
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "2026-03" → "Mar 2026"; anything that isn't a year and month is shown as it came, never invented. */
+/**
+ * "2026-03" → "Mar 2026", joined by a no-break space so the year never wraps alone; anything that isn't a year and
+ * month is shown as it came, never invented.
+ */
 export function memberSinceLabel(yearMonth: string): string {
   const match = /^(\d{4})-(\d{2})$/.exec(yearMonth);
   const month = match ? Number(match[2]) : 0;
-  return match && month >= 1 && month <= 12 ? `${MONTHS[month - 1]} ${match[1]}` : yearMonth;
+  return match && month >= 1 && month <= 12 ? `${MONTHS[month - 1]}\u00a0${match[1]}` : yearMonth;
 }
 
 /** The one line of facts: "{n} events · {n} followers · Member since Mar 2026", followers only when sent. */

@@ -2,12 +2,14 @@ import type { ReactNode, Ref } from "react";
 import { StyleSheet, View, type TextInstance } from "react-native";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
+import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 
 /**
  * A tab's state block (docs/design/app-fan-b1.md §6.8, §6.9): a `heading` with the header role, its line (`body`,
  * `muted`) 8 below, anything more under it, then its actions 24 below. `compact` (Me's account block): the line in
- * `bodyS` and the actions 16 below. `titleRef`: for moving screen-reader focus to the heading.
+ * `bodyS` and the actions 16 below. `titleRef`: for moving screen-reader focus to the heading. `alert` (an error): the
+ * heading and line are said as soon as it shows.
  */
 export function TabState({
   title,
@@ -16,6 +18,7 @@ export function TabState({
   actions,
   compact = false,
   titleRef,
+  alert = false,
 }: {
   title: string;
   body?: string;
@@ -23,9 +26,11 @@ export function TabState({
   actions?: ReactNode;
   compact?: boolean;
   titleRef?: Ref<TextInstance>;
+  alert?: boolean;
 }) {
+  useAnnouncement(alert ? [title, body].filter(Boolean).join(". ") : null);
   return (
-    <View>
+    <View accessibilityLiveRegion={alert ? "assertive" : undefined} accessibilityRole={alert ? "alert" : undefined}>
       <AppText ref={titleRef} variant="heading" accessibilityRole="header">
         {title}
       </AppText>

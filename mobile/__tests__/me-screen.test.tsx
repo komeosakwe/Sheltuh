@@ -21,6 +21,10 @@ jest.mock("~/door/offline/device", () => ({ deviceDoorStore: () => mockDoor }));
 const mockRecent = { clear: jest.fn(async () => undefined) };
 jest.mock("~/fan/recent-searches-file", () => ({ deviceRecentSearches: () => mockRecent }));
 
+// The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
+
 const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "fan@example.com", isAdmin: false };
 
 async function renderMe(auth: AuthContextValue = fakeAuth({ status: "signed-out" })) {
@@ -42,6 +46,7 @@ describe("Me", () => {
     mockDoor.pendingCount.mockReset().mockResolvedValue(0);
     mockDoor.wipe.mockClear();
     mockRecent.clear.mockClear();
+    mockLargeText = false;
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -110,10 +115,20 @@ describe("Me", () => {
 
   it("offline (a stored session it can't refresh): says so, Try again retries it, and Sign out is still there", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
-    const auth = await renderMe(fakeAuth({ status: "offline" }));
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined).mockClear();
+    const auth = await renderMe(fakeAuth({ status: "offline" }, { signOut: jest.fn(() => new Promise<void>(() => undefined)) }));
     expect(screen.getByRole("header", { name: "Couldn’t check your sign-in" })).toBeTruthy();
     expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+    // Said as soon as it shows.
+    expect(announce).toHaveBeenCalledWith(`Couldn’t check your sign-in. ${OFFLINE_MESSAGE}`);
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    // A pair: solid Try again, outline Sign out.
+    expect(StyleSheet.flatten(screen.getByRole("button", { name: "Try again" }).props.style)).toMatchObject({ backgroundColor: dark.accent, flexGrow: 1 });
+    expect(StyleSheet.flatten(screen.getByRole("button", { name: "Sign out" }).props.style)).toMatchObject({
+      backgroundColor: "transparent",
+      borderColor: dark.foreground,
+      flexGrow: 1,
+    });
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(auth.retrySession).toHaveBeenCalledTimes(1);
     // The account isn't known offline, so its door let-ins can't be counted: it warns as if some might be lost.
@@ -123,6 +138,22 @@ describe("Me", () => {
     const buttons = alert.mock.calls[0]?.[2] ?? [];
     await act(async () => buttons.find((button) => button.text === "Sign out and delete")?.onPress?.());
     expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Signing out…" }).props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+  });
+
+  it("at large text, stacks the account's pair full width", async () => {
+    mockLargeText = true;
+    await renderMe();
+    for (const name of ["Sign in", "Create an account"]) {
+      expect(StyleSheet.flatten(screen.getByRole("button", { name }).props.style)).toMatchObject({ flexGrow: 1, flexBasis: "100%" });
+    }
+  });
+
+  it("keeps a row's divider on the column, not under its pressed fill's overhang", async () => {
+    await renderMe();
+    const row = screen.getByRole("link", { name: "Door check-in, For hosts and their door staff" });
+    expect(row).not.toHaveStyle({ borderBottomWidth: 1 });
+    expect(row.parent).toHaveStyle({ borderBottomWidth: 1 });
   });
 
   it("while the session loads, shows a busy placeholder and no account buttons", async () => {

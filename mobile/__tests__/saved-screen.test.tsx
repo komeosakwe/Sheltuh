@@ -22,6 +22,10 @@ jest.mock("expo-router", () => ({
 let mockApi: ReturnType<typeof fakeApi>;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 
+// The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
+
 /** Wed 11 Nov 2026, noon in Melbourne. */
 const NOW = Date.parse("2026-11-11T01:00:00.000Z");
 
@@ -63,6 +67,7 @@ describe("Saved", () => {
     mockPush.mockClear();
     mockNavigate.mockClear();
     mockFocused = true;
+    mockLargeText = false;
   });
   afterEach(() => {
     jest.useRealTimers();
@@ -73,15 +78,24 @@ describe("Saved", () => {
     mockApi = api({});
     await openSaved(fakeAuth(SIGNED_OUT));
     expect(screen.getByRole("header", { name: "Saved" })).toBeTruthy();
-    expect(screen.getByRole("header", { name: "Sign in to see your saved events" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Sign in to see what you’ve saved" })).toBeTruthy();
     expect(screen.getByText("Save events from Scene and they’ll show up here.")).toBeTruthy();
     const signIn = screen.getByRole("button", { name: "Sign in" });
-    expect(StyleSheet.flatten(signIn.props.style)).toMatchObject({ backgroundColor: brand.signal, flexGrow: 1, flexBasis: 136 });
+    expect(StyleSheet.flatten(signIn.props.style)).toMatchObject({ backgroundColor: brand.signal, flexGrow: 1, flexBasis: 189 });
     await fireEvent.press(signIn);
     expect(mockPush).toHaveBeenCalledWith("/account/sign-in");
     await fireEvent.press(screen.getByRole("button", { name: "Create an account" }));
     expect(mockPush).toHaveBeenCalledWith("/account/sign-up");
     expect(mockApi.calls).toEqual([]);
+  });
+
+  it("signed out at large text, stacks Sign in and Create an account full width", async () => {
+    mockApi = api({});
+    mockLargeText = true;
+    await openSaved(fakeAuth(SIGNED_OUT));
+    for (const name of ["Sign in", "Create an account"]) {
+      expect(StyleSheet.flatten(screen.getByRole("button", { name }).props.style)).toMatchObject({ flexGrow: 1, flexBasis: "100%" });
+    }
   });
 
   it("shows placeholder rows while the first page loads", async () => {
@@ -219,6 +233,8 @@ describe("Saved", () => {
     await openSaved();
     expect(await screen.findByRole("header", { name: "Nothing saved yet" })).toBeTruthy();
     expect(screen.getByText("Tap the bookmark on any event to keep it here.")).toBeTruthy();
+    // A single action hugs the start of the column, never a full-width bar.
+    expect(screen.getByRole("button", { name: "Browse Scene" })).toHaveStyle({ alignSelf: "flex-start" });
     await fireEvent.press(screen.getByRole("button", { name: "Browse Scene" }));
     expect(mockNavigate).toHaveBeenCalledWith("/");
   });
@@ -232,7 +248,7 @@ describe("Saved", () => {
       },
     });
     await openSaved();
-    expect(await screen.findByRole("header", { name: "Couldn’t load your saved events" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Couldn’t load what you’ve saved" })).toBeTruthy();
     expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
     fail = false;
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
@@ -246,7 +262,7 @@ describe("Saved", () => {
       },
     });
     const { auth } = await openSaved();
-    await screen.findByRole("header", { name: "Couldn’t load your saved events" });
+    await screen.findByRole("header", { name: "Couldn’t load what you’ve saved" });
     expect(auth.recheckSession).toHaveBeenCalled();
   });
 
@@ -298,8 +314,11 @@ describe("Saved", () => {
 
   it("offline with a stored session: says so, and Try again retries the session", async () => {
     mockApi = api({});
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined).mockClear();
     const { auth } = await openSaved(fakeAuth({ status: "offline" }));
-    expect(screen.getByRole("header", { name: "Couldn’t load your saved events" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Couldn’t load what you’ve saved" })).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith(`Couldn’t load what you’ve saved. ${OFFLINE_MESSAGE}`);
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveStyle({ alignSelf: "flex-start" });
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(auth.retrySession).toHaveBeenCalled();
   });

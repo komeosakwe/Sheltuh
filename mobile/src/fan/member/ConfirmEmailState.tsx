@@ -36,7 +36,7 @@ export function ConfirmEmailState({ purpose }: { purpose: string }) {
   };
 
   return (
-    <View style={styles.box}>
+    <View>
       <AppText variant="heading" accessibilityRole="header">
         Confirm your email
       </AppText>
@@ -50,7 +50,7 @@ export function ConfirmEmailState({ purpose }: { purpose: string }) {
               {error}
             </AppText>
           ) : null}
-          <Button hug variant="signal" label="Send code" busy={sending} busyLabel="Sending…" onPress={() => void send()} />
+          <Button hug="start" variant="signal" label="Send code" busy={sending} busyLabel="Sending…" onPress={() => void send()} />
         </View>
       ) : null}
     </View>
@@ -58,7 +58,6 @@ export function ConfirmEmailState({ purpose }: { purpose: string }) {
 }
 
 const styles = StyleSheet.create({
-  box: { paddingVertical: space(2) },
   body: { marginTop: space(1) },
   actions: { marginTop: space(3), rowGap: space(1) },
 });

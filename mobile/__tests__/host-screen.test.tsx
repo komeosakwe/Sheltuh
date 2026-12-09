@@ -30,6 +30,10 @@ jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ 
 let mockApi: ApiClient & { calls: Call[] };
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 
+// The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
+
 const openBrowser = jest.mocked(WebBrowser.openBrowserAsync);
 
 /** Wed 11 Nov 2026, noon in Melbourne. */
@@ -98,6 +102,7 @@ describe("the host page", () => {
     mockReplace.mockClear();
     mockPush.mockClear();
     openBrowser.mockClear();
+    mockLargeText = false;
   });
   afterEach(() => {
     jest.useRealTimers();
@@ -108,13 +113,22 @@ describe("the host page", () => {
     it("pairs an orange Follow with an outline Share under the bio, and has no Share in the header", async () => {
       await openHost(profile());
       const follow = await screen.findByRole("button", { name: "Follow Here & Now Collective" });
-      expect(StyleSheet.flatten(follow.props.style)).toMatchObject({ backgroundColor: brand.signal, flexGrow: 1, flexBasis: 136 });
+      expect(StyleSheet.flatten(follow.props.style)).toMatchObject({ backgroundColor: brand.signal, flexGrow: 1, flexBasis: 144 });
       const shares = screen.getAllByRole("button", { name: /^Share/ });
       expect(shares).toHaveLength(1);
-      expect(StyleSheet.flatten(shares[0]?.props.style)).toMatchObject({ backgroundColor: "transparent", flexGrow: 1, flexBasis: 136 });
+      expect(StyleSheet.flatten(shares[0]?.props.style)).toMatchObject({ backgroundColor: "transparent", flexGrow: 1, flexBasis: 144 });
       // Reading order: Back, then (past the name, facts and bio) Follow, then Share.
       const buttons = screen.getAllByRole("button").map((button) => button.props.accessibilityLabel as string);
       expect(buttons.slice(0, 3)).toEqual(["Back", "Follow Here & Now Collective", "Share Here & Now Collective"]);
+    });
+
+    it("at large text, stacks Follow and Share full width", async () => {
+      mockLargeText = true;
+      await openHost(profile());
+      const follow = await screen.findByRole("button", { name: "Follow Here & Now Collective" });
+      expect(StyleSheet.flatten(follow.props.style)).toMatchObject({ flexGrow: 1, flexBasis: "100%" });
+      const share = screen.getByRole("button", { name: "Share Here & Now Collective" });
+      expect(StyleSheet.flatten(share.props.style)).toMatchObject({ flexGrow: 1, flexBasis: "100%" });
     });
 
     it("signed out, Follow opens the sign-in prompt", async () => {
@@ -165,12 +179,12 @@ describe("the host page", () => {
   });
 
   it("shows followers only when the API sends a count", async () => {
-    expect(hostFacts({ eventCount: 24, followerCount: 1200, memberSince: "2026-03" })).toBe("24 events · 1,200 followers · Member since Mar 2026");
-    expect(hostFacts({ eventCount: 1, followerCount: null, memberSince: "2026-03" })).toBe("1 event · Member since Mar 2026");
-    expect(hostFacts({ eventCount: undefined, followerCount: undefined, memberSince: "2026-03" })).toBe("Member since Mar 2026");
+    expect(hostFacts({ eventCount: 24, followerCount: 1200, memberSince: "2026-03" })).toBe("24 events · 1,200 followers · Member since Mar\u00a02026");
+    expect(hostFacts({ eventCount: 1, followerCount: null, memberSince: "2026-03" })).toBe("1 event · Member since Mar\u00a02026");
+    expect(hostFacts({ eventCount: undefined, followerCount: undefined, memberSince: "2026-03" })).toBe("Member since Mar\u00a02026");
     expect(memberSinceLabel("2026-13")).toBe("2026-13");
     await openHost(profile({ followerCount: 1200 }));
-    expect(await screen.findByText("24 events · 1,200 followers · Member since Mar 2026")).toBeTruthy();
+    expect(await screen.findByText("24 events · 1,200 followers · Member since Mar\u00a02026")).toBeTruthy();
   });
 
   it("links only https addresses, the website first, opening in the in-app browser", async () => {

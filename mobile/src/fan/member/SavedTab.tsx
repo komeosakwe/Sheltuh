@@ -11,10 +11,10 @@ import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
-import { StateMessage } from "~/ui/StateMessage";
 import { useNow } from "~/ui/useNow";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 import { EventRow } from "../EventRow";
+import { useLargeText } from "../large-text";
 import { FeedFooter, RefreshNotice, RowPlaceholders } from "../FeedParts";
 import { SaveButton } from "../SaveButton";
 import { ConfirmEmailState } from "./ConfirmEmailState";
@@ -35,6 +35,7 @@ export function SavedTab() {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
+  const large = useLargeText();
   const { state: auth, recheckSession, retrySession } = useAuth();
   const member = useMember();
   const nowMs = useNow();
@@ -72,7 +73,8 @@ export function SavedTab() {
   };
 
   const header = (
-    <View style={[styles.header, { paddingTop: insets.top + space(1) }]}>
+    // 24 to a state's heading; 8 to the first row, whose own 16 of padding makes it 24 to the photo.
+    <View style={[styles.header, { paddingTop: insets.top + space(1), paddingBottom: items.length > 0 ? space(1) : space(3) }]}>
       <AppText variant="title" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
         Saved
       </AppText>
@@ -84,23 +86,24 @@ export function SavedTab() {
   if (auth.status === "signed-out") {
     body = (
       <TabState
-        title="Sign in to see your saved events"
+        title="Sign in to see what you’ve saved"
         body="Save events from Scene and they’ll show up here."
         actions={
+          // "Create an account" needs 189 to stay on one line: the pair stacks on phones.
           <ButtonPair>
-            <Button paired variant="signal" label="Sign in" onPress={() => router.push(FAN_SIGN_IN)} />
-            <Button paired variant="outline" label="Create an account" onPress={() => router.push(FAN_SIGN_UP)} />
+            <Button paired={large ? "full" : 189} variant="signal" label="Sign in" onPress={() => router.push(FAN_SIGN_IN)} />
+            <Button paired={large ? "full" : 189} variant="outline" label="Create an account" onPress={() => router.push(FAN_SIGN_UP)} />
           </ButtonPair>
         }
       />
     );
   } else if (auth.status === "offline") {
     body = (
-      <StateMessage
+      <TabState
         alert
-        title="Couldn’t load your saved events"
+        title="Couldn’t load what you’ve saved"
         body={OFFLINE_MESSAGE}
-        action={{ label: "Try again", onPress: () => void retrySession().catch(() => undefined) }}
+        actions={<Button hug="start" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />}
       />
     );
   } else if (!account) {
@@ -150,12 +153,20 @@ function Body({ state, onRetry, onBrowse }: { state: SavedState; onRetry: () => 
   if (state.status === "loading") return <RowPlaceholders label="Loading saved events" />;
   if (state.status === "error") {
     if (state.unverified) return <ConfirmEmailState purpose="to see your saved events" />;
-    return <StateMessage alert title="Couldn’t load your saved events" body={state.message} action={{ label: "Try again", onPress: onRetry }} />;
+    return (
+      <TabState alert title="Couldn’t load what you’ve saved" body={state.message} actions={<Button hug="start" label="Try again" onPress={onRetry} />} />
+    );
   }
-  return <StateMessage title="Nothing saved yet" body="Tap the bookmark on any event to keep it here." action={{ label: "Browse Scene", onPress: onBrowse }} />;
+  return (
+    <TabState
+      title="Nothing saved yet"
+      body="Tap the bookmark on any event to keep it here."
+      actions={<Button hug="start" label="Browse Scene" onPress={onBrowse} />}
+    />
+  );
 }
 
 const styles = StyleSheet.create({
   content: { width: "100%", maxWidth: 560 + space(4), alignSelf: "center", paddingBottom: space(4) },
-  header: { paddingBottom: space(3), rowGap: space(1) },
+  header: { rowGap: space(1) },
 });

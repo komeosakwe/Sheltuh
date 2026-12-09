@@ -16,27 +16,26 @@ interface Props {
 /** A row of Me's: a title, an optional line under it, and a chevron when it goes somewhere. */
 export function MenuRow({ title, detail, onPress, last = false, role = "link" }: Props) {
   const palette = usePalette();
+  // The divider is on a wrapper, the column's width: the row's pressed fill overhangs it by 8 each side, the line doesn't.
   return (
-    <Pressable
-      accessibilityRole={role}
-      accessibilityLabel={detail ? `${title}, ${detail}` : title}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        !last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder },
-        pressed && { backgroundColor: palette.hover },
-      ]}
-    >
-      <View style={styles.text}>
-        <AppText variant="itemTitle">{title}</AppText>
-        {detail ? (
-          <AppText variant="bodyS" tone="muted">
-            {detail}
-          </AppText>
-        ) : null}
-      </View>
-      {role === "link" ? <Icon name="chevronRight" color={palette.muted} /> : null}
-    </Pressable>
+    <View style={!last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder }}>
+      <Pressable
+        accessibilityRole={role}
+        accessibilityLabel={detail ? `${title}, ${detail}` : title}
+        onPress={onPress}
+        style={({ pressed }) => [styles.row, pressed && { backgroundColor: palette.hover }]}
+      >
+        <View style={styles.text}>
+          <AppText variant="itemTitle">{title}</AppText>
+          {detail ? (
+            <AppText variant="bodyS" tone="muted">
+              {detail}
+            </AppText>
+          ) : null}
+        </View>
+        {role === "link" ? <Icon name="chevronRight" color={palette.muted} /> : null}
+      </Pressable>
+    </View>
   );
 }
 

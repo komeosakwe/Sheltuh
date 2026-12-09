@@ -217,7 +217,7 @@ icons `scene`, `search`, `post`, `saved` (outline when selected too: colour carr
   centred.
 - **Fit at 320:** bar 288, inside 272, cell 54.4. At 390: cell 68.4.
 - Selected: icon `brand.signal` on a highlight in `hover` #1a1a1a, 40 tall, fully rounded, `min(64, cellWidth - 8)`
-  wide (46 at 320, 64 at 390). Unselected: icon `muted` #a3a3a3, no highlight. Pressed: the same highlight.
+  wide (46 at 320; 60 at 390, where the bar's 1pt border and 8 padding leave a 68 cell). Unselected: icon `muted` #a3a3a3, no highlight. Pressed: the same highlight.
 
 **Bar look** (`tabBar: "bar"`): full width, flush to the bottom edge, `background` #000, 1pt top border
 `surfaceBorder`, row 56 plus `insets.bottom`. Below the icon, 6pt down, a 12pt-wide slot for the selected mark.
@@ -373,13 +373,16 @@ it. The thumbs never cross, and stay a stop apart except where the caller lets t
 
 - Variants: `signal` (orange, black label), `solid` (white, black label, in dark), `outline` (1.5 `foreground`).
   `minHeight` 48, radius 8, `paddingHorizontal` 24, `paddingVertical` 12, label `button` 16/20, wraps at large text.
-- Single buttons hug their label (`hug`: `alignSelf: "center"`, `minWidth` 160, never wider than the column). Form
-  submit buttons fill the column (as the door's Sign in).
-- **Pairs** (host page Follow + Share; sign-in prompt; Saved's and Post's signed-out states; Me signed out): a
-  wrapping row, gap 16 (8 inside sheets), each `flexGrow: 1`, `flexBasis` 136, so two sit side by side in a 288
-  column and stack only when narrower, or when a label wraps past its half at large text.
+- Single buttons hug their label (`hug`: `alignSelf: "center"`, `minWidth` 160, never wider than the column; a
+  tab state's single action, as "Browse Scene", "Try again" and "Send code", hugs the start: `alignSelf:
+  "flex-start"`). Form submit buttons fill the column (as the door's Sign in).
+- **Pairs** (host page Follow + Share; Saved's and Post's signed-out states; Me signed out and offline): a wrapping
+  row, gap 16 (8 inside sheets), each `flexGrow: 1`, `flexBasis` 144, so two sit side by side in a 358 column (390
+  wide) and stack in a 288 one (320). A pair with "Create an account" (it needs 189 on one line) has `flexBasis`
+  189: stacked on phones, side by side on tablets. At large text (§2.2) the host page's pair and the account pairs
+  always stack, each full width (`flexBasis` 100%).
 - **New optional `icon` prop**: a leading `Icon` 20 in the label's colour, 8 before the label ("Share",
-  "Following").
+  "Following"). The icon never shrinks: a label short of room wraps instead.
 - At most one `signal` button per screen (rule 3).
 
 ### 5.9 `SearchField` (`mobile/src/fan/SearchField.tsx`)
@@ -397,11 +400,12 @@ it. The thumbs never cross, and stay a stop apart except where the caller lets t
 
 | Reason | Title | Body (`body`, `muted`) |
 | --- | --- | --- |
-| `save` | "Sign in to save events" | "Keep events you like in Saved." |
-| `follow` | "Sign in to follow hosts" | "Keep up with the hosts you like." |
+| `save` | "Sign in to save events" | "Keep the events you like in Saved, on this phone and on sheltuh.com.au." |
+| `follow` | "Sign in to follow hosts" | "Follow hosts to keep up with what they put on next." |
 
-- Header: the title and the `close` icon button. 16 gap, the body. Footer pair: `primary` `signal` "Sign in",
-  `action` `outline` "Create an account" (in the light sheet: orange with a black label, 6.18:1; black outline).
+- Header: the title and the `close` icon button. 16 gap, the body. Then two buttons stacked full width, 12 apart (a
+  sheet's column is too narrow for "Create an account" beside another): `signal` "Sign in", then `outline` "Create
+  an account" (in the light sheet: orange with a black label, 6.18:1; black outline).
 - Sign in pushes 6.10; Create an account pushes 6.11. Both carry `returnTo` (the current route) and the **pending
   action** (`{ kind: "save", eventId }` or `{ kind: "follow", organiserId }`).
 - When the sign-in or the verified sign-up completes, the app returns to `returnTo` with its scroll position, then
@@ -679,12 +683,12 @@ column:
    cover's bottom-left by 48, 16 in from the left. Without a cover, the logo is in the flow.
 2. 16 gap. Name `display` 32/40, header role.
 3. 8 gap. Facts line `metaM` `muted`, joined by " · ": "{n} events", "{n} followers" (only when sent), "Member since
-   {Mon YYYY}".
+   {Mon YYYY}" (month and year joined by a no-break space, so the year never wraps alone).
 4. 16 gap. Bio `body` `foreground`, paragraphs 16 apart.
 5. **24 gap. Actions pair** (5.8, gap 16): `FollowButton` button variant on the left (`signal` "Follow"; Following:
    `outline` with `check` 20), and on the right `Button outline` with `share` 20 + "Share", label "Share {host
-   name}", opening the native share sheet with `organiserPageLink`. At 320 each half is 136 wide; at large text they
-   stack (Follow first). Without a bio, the pair follows the facts (24 gap). On your own host page Follow is hidden
+   name}", opening the native share sheet with `organiserPageLink`. At 390 each half is 171 wide; at 320 (a 288
+   column, under two 144 halves) and at large text they stack full width (Follow first). Without a bio, the pair follows the facts (24 gap). On your own host page Follow is hidden
    and Share hugs at the left (`flexGrow: 0`, `minWidth` 160).
 6. Action errors: `bodyS` `danger` 8 under the pair, role alert.
 7. 16 gap. Links (https only): rows `minHeight` 48, label `body` ("Website", "Instagram", "TikTok"...) + `external`
@@ -715,7 +719,10 @@ available", action "Back to Scene"); error/offline (`StateMessage alert` "Couldn
   under it, role alert.
 - **Signed out:** `heading` "Your account" (header role), 8 gap, `bodyS` `muted` "Sign in to save events and follow
   hosts.", 16 gap, pair: `solid` "Sign in", `outline` "Create an account" (`solid`, not `signal`: Me has no primary
-  action; `returnTo` Me, no pending action).
+  action; `returnTo` Me, no pending action). The pair's `flexBasis` is 189 (5.8): stacked on phones.
+- **Offline** (a stored session that can't be refreshed): `heading` "Couldn't check your sign-in" (header role, said
+  as it shows), 8 gap, `body` `muted` the offline message, 24 gap, pair: `solid` "Try again", `outline` "Sign out"
+  (busy "Signing out…").
 - 32 gap. Rows (`MenuRow`: `minHeight` 64, `paddingVertical` 12, dividers, `chevronRight`, role "link"):
   - "Door check-in" `itemTitle`, under it `bodyS` `muted` "For hosts and their door staff". Pushes `/door`.
   - "About and legal" `itemTitle`. Pushes `/acknowledgements`.
@@ -727,20 +734,22 @@ signs the door out (§8).
 ### 6.8 Saved (`(fan)/(tabs)/saved.tsx`, new)
 
 h1 `title` "Saved" (`insets.top + 8`), 24 gap, then by state:
-- **Signed out:** `heading` "Sign in to see your saved events" (header role), 8 gap, `body` `muted` "Save events from
-  Scene and they'll show up here.", 24 gap, pair: `signal` "Sign in", `outline` "Create an account" (`returnTo`
-  Saved, no pending action).
+- **Signed out:** `heading` "Sign in to see what you've saved" (header role), 8 gap, `body` `muted` "Save events from
+  Scene and they'll show up here.", 24 gap, pair: `signal` "Sign in", `outline` "Create an account" (`flexBasis`
+  189, 5.8: stacked on phones; `returnTo` Saved, no pending action).
 - **Loading:** three placeholder rows (80 box + bars, static), container label "Loading saved events", busy.
 - **List:** `GET /favourites` (20 a page, by `nextCursor`, newest saved first) as `EventRow`s with the trailing
   `SaveButton` (5.6). Infinite scroll; footer as Scene's. Ended events stay where they are, dimmed with the "Ended"
   tag. Unsaving here flips the icon but **keeps the row** until the tab is left or refreshed, so a mis-tap is undone
-  by tapping again. Pull to refresh.
-- **Empty:** `StateMessage` "Nothing saved yet", body "Tap the bookmark on any event to keep it here.", action
-  "Browse Scene" (switches to the Scene tab).
-- **Error/offline:** `StateMessage alert` "Couldn't load your saved events", body the error message, action "Try
+  by tapping again. Pull to refresh. The first row's photo sits 24 under the h1 (8 of header, the row's own 16).
+- Each state below is laid out as the signed-out one (heading, 8 gap, `body` `muted`, 24 gap, its action), its one
+  action `solid` hugging the start (5.8).
+- **Empty:** "Nothing saved yet", body "Tap the bookmark on any event to keep it here.", action "Browse Scene"
+  (switches to the Scene tab).
+- **Error/offline:** "Couldn't load what you've saved" (said as it shows), body the error message, action "Try
   again".
-- **403 (email not confirmed):** `StateMessage` "Confirm your email", body "Confirm {email} to see your saved
-  events.", action "Send code" (as ConfirmEmailPrompt, 5.10).
+- **403 (email not confirmed):** "Confirm your email", body "Confirm {email} to see your saved events.", action
+  `signal` "Send code" (as ConfirmEmailPrompt, 5.10).
 
 ### 6.9 Post, the "+" tab (`(fan)/(tabs)/post.tsx`, new)
 
@@ -750,20 +759,21 @@ its body `body` `muted` 8 below, its actions 24 below. At most one `signal` butt
 
 | State | Heading | Body | Actions |
 | --- | --- | --- | --- |
-| Signed out | "Host on Sheltüh" | "Post your events, sell tickets and check people in at the door." | pair: `signal` "Become a host" (→ 6.11, then 6.13: pending action `{ kind: "apply" }`), `outline` "Sign in" (→ 6.10, `returnTo` Post) |
+| Signed out | "Host on Sheltüh" | "Post your events, sell tickets and check people in at the door." | pair (`flexBasis` 189, 5.8: stacked on phones): `signal` "Create an account" (→ 6.11), `outline` "Sign in" (→ 6.10, `returnTo` Post) |
 | Loading | (two placeholder bars, busy, label "Loading") | | |
 | No application (404) | "Become a host" | "Tell us what you put on. Takes about five minutes." | `signal` hug "Apply to host" → 6.13 |
 | Pending | "Your application is being reviewed" | "We'll let you know once it's decided." 8 gap, `metaM` `muted` "Applied as {displayName}" | none |
 | Rejected | "Application not approved" | "Reviewer note: {rejectionReason}" in `body` `foreground` when there is one; otherwise "You can edit it and send it again." | `signal` hug "Edit and resubmit" → 6.13, prefilled |
-| Approved | "Post an event" | `metaM` `muted` "{displayName}" | `signal` hug "Create an event" → **native poster, see B5**; 24 gap, `MenuRow`s "Your events" (→ B5) and "Door check-in" (→ `/door`) |
-| 403 | "Confirm your email" | "Confirm {email} to apply." | `signal` hug "Send code" (as 5.10) |
-| Error/offline | `StateMessage alert` "Couldn't load your host account", the error message, "Try again" | | |
+| Approved | "You're a host" ("Post an event" once B5's poster ships) | `metaM` `muted` "{displayName}" | `signal` hug "Create an event" → **native poster, see B5**; 24 gap, `MenuRow`s "Your events" (→ B5) and "Door check-in" (→ `/door`) |
+| 403 | "Confirm your email" | "Confirm {email} to apply." | `signal` "Send code", hugging the start (as 5.10) |
+| Error/offline | "Couldn't load your host account" (said as it shows) | the error message | `solid` "Try again", hugging the start |
 
 The approved state's two B5 entries ("Create an event", "Your events") ship with B5. If this increment ships first,
-the approved state shows the heading, the name and the "Door check-in" row only (hidden, not dead).
+the approved state shows "You're a host", the name and the "Door check-in" row only (hidden, not dead).
 Likewise "Apply to host" (no application) and "Edit and resubmit" (rejected) open 6.13: until it ships those states
 show their heading and line with no button, and the rejected state's line is the reviewer note only (no "You can edit
-it and send it again."). Signed out, "Become a host" opens 6.11 alone, back to this tab.
+it and send it again."). Signed out, the primary is "Create an account" (not "Become a host", which would promise the application): it opens
+6.11 alone, back to this tab.
 
 ### 6.10 Sign in (`(fan)/account/sign-in.tsx`, new)
 

@@ -17,6 +17,8 @@ interface Props {
   variant: "text" | "button";
   /** Before the toggle (an item clears its last error). */
   onPress?: () => void;
+  /** "button" only: its pair stacked full width (large text, §5.8). */
+  stacked?: boolean;
 }
 
 /**
@@ -27,7 +29,7 @@ interface Props {
  * followed hosts are read, unless that read failed (taps still work: the API is idempotent). Hidden on the
  * account's own host.
  */
-export function FollowButton({ organiserId, hostName, variant, onPress }: Props) {
+export function FollowButton({ organiserId, hostName, variant, onPress, stacked = false }: Props) {
   const member = useMember();
   const palette = usePalette();
   const look = useFanLook();
@@ -48,7 +50,7 @@ export function FollowButton({ organiserId, hostName, variant, onPress }: Props)
     return (
       <Button
         ref={self}
-        paired
+        paired={stacked ? "full" : true}
         variant={following ? "outline" : "signal"}
         icon={following ? "check" : undefined}
         label={following ? "Following" : "Follow"}

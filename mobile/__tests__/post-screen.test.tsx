@@ -21,6 +21,10 @@ jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 let mockApi: ReturnType<typeof fakeApi>;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 
+// The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
+
 function host(overrides: Partial<OrganiserRecord> = {}): OrganiserRecord {
   return {
     organiserId: "11111111-1111-4111-8111-111111111111",
@@ -62,6 +66,7 @@ describe("Post, the + tab", () => {
   beforeEach(() => {
     mockPush.mockClear();
     mockFocused = true;
+    mockLargeText = false;
     openBrowser.mockClear();
   });
   afterEach(() => {
@@ -77,12 +82,22 @@ describe("Post, the + tab", () => {
     expect(screen.getByText("Post your events, sell tickets and check people in at the door.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Become a host" })).toBeNull();
     const create = screen.getByRole("button", { name: "Create an account" });
-    expect(StyleSheet.flatten(create.props.style)).toMatchObject({ backgroundColor: brand.signal });
+    // 189 keeps "Create an account" on one line: the pair stacks on phones.
+    expect(StyleSheet.flatten(create.props.style)).toMatchObject({ backgroundColor: brand.signal, flexBasis: 189 });
     await fireEvent.press(create);
     expect(mockPush).toHaveBeenCalledWith("/account/sign-up");
     await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
     expect(mockPush).toHaveBeenCalledWith("/account/sign-in");
     expect(mockApi.calls).toEqual([]);
+  });
+
+  it("signed out at large text, stacks Create an account and Sign in full width", async () => {
+    mockApi = api(() => host());
+    mockLargeText = true;
+    await openPost(fakeAuth(SIGNED_OUT));
+    for (const name of ["Create an account", "Sign in"]) {
+      expect(StyleSheet.flatten(screen.getByRole("button", { name }).props.style)).toMatchObject({ flexGrow: 1, flexBasis: "100%" });
+    }
   });
 
   it("shows placeholders while the account's host is read", async () => {
@@ -135,7 +150,7 @@ describe("Post, the + tab", () => {
   it("an approved host gets their name and Door check-in, and no posting entry until the native poster ships", async () => {
     mockApi = api(() => host());
     await openPost();
-    expect(await screen.findByRole("header", { name: "Post an event" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "You’re a host" })).toBeTruthy();
     expect(screen.getByText("Here & Now Collective")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Create an event" })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Your events/ })).toBeNull();
@@ -164,6 +179,7 @@ describe("Post, the + tab", () => {
     await openPost();
     expect(await screen.findByRole("header", { name: "Couldn’t load your host account" })).toBeTruthy();
     expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveStyle({ alignSelf: "flex-start" });
     fail = false;
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
@@ -188,7 +204,7 @@ describe("Post, the + tab", () => {
         <PostScreen />
       </FanProviders>,
     );
-    expect(await screen.findByRole("header", { name: "Post an event" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "You’re a host" })).toBeTruthy();
     expect(meReads()).toBe(reads + 1);
   });
 

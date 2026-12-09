@@ -27,13 +27,19 @@ interface Props {
    * start ("start": Me's Sign out).
    */
   hug?: boolean | "start";
-  /** One of a pair (ButtonPair): grows to share the row, 136 at least before the pair stacks. */
-  paired?: boolean;
+  /**
+   * One of a pair (ButtonPair): grows to share the row, 144 at least before the pair stacks (a number: that width
+   * instead, for a longer label; "full": always stacked full width, at large text, §5.8).
+   */
+  paired?: boolean | number | "full";
   /** A 20pt icon before the label, in the label's colour ("Share", "Following"). */
   icon?: IconName;
   /** Waiting on something, but still tappable (Follow before the followed hosts are read): said as busy. */
   pending?: boolean;
 }
+
+/** A paired button's width before its pair stacks: two sit side by side at 390, stack at 320. */
+const PAIRED_MIN = 144;
 
 /** A 48pt button, its label free to wrap at large text sizes. */
 export function Button({
@@ -71,14 +77,21 @@ export function Button({
         styles.button,
         hug === true && styles.hug,
         hug === "start" && styles.hugStart,
-        paired && styles.paired,
+        paired !== false && [styles.paired, { flexBasis: paired === "full" ? "100%" : typeof paired === "number" ? paired : PAIRED_MIN }],
         { backgroundColor: disabled ? palette.surface : fill },
         variant === "outline" && { borderWidth: strokeControl, borderColor: palette.foreground },
         pressed && styles.pressed,
       ]}
     >
       <View style={styles.inner}>
-        {busy ? <ActivityIndicator color={ink} /> : icon ? <Icon name={icon} size={20} color={disabled ? palette.disabled : ink} /> : null}
+        {busy ? (
+          <ActivityIndicator color={ink} />
+        ) : icon ? (
+          // Never squeezed by a label that's short of room: the label wraps instead.
+          <View style={styles.icon}>
+            <Icon name={icon} size={20} color={disabled ? palette.disabled : ink} />
+          </View>
+        ) : null}
         <AppText variant="button" style={[styles.label, { color: disabled ? palette.disabled : ink }]}>
           {shown}
         </AppText>
@@ -97,7 +110,8 @@ const styles = StyleSheet.create({
   },
   hug: { alignSelf: "center", minWidth: 160, maxWidth: "100%" },
   hugStart: { alignSelf: "flex-start", minWidth: 160, maxWidth: "100%" },
-  paired: { flexGrow: 1, flexBasis: 136 },
+  paired: { flexGrow: 1 },
+  icon: { flexShrink: 0 },
   inner: { flexDirection: "row", alignItems: "center", justifyContent: "center", columnGap: space(1) },
   // Shrinks beside the spinner, so a long label wraps at large text instead of overflowing.
   label: { flexShrink: 1, textAlign: "center" },

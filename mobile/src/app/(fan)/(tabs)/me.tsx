@@ -5,6 +5,7 @@ import { Platform, StyleSheet, View, type TextInstance } from "react-native";
 import { OFFLINE_MESSAGE } from "~/api/client";
 import { useAuth } from "~/auth/AuthProvider";
 import { useAccountSignOut } from "~/door/sign-out";
+import { useLargeText } from "~/fan/large-text";
 import { MenuRow } from "~/fan/MenuRow";
 import { FAN_SIGN_IN, FAN_SIGN_UP } from "~/fan/member/MemberProvider";
 import { TabPlaceholder, TabState } from "~/fan/member/TabState";
@@ -14,7 +15,6 @@ import { announceQueued, focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
-import { StateMessage } from "~/ui/StateMessage";
 import { versionLine } from "~/ui/version";
 
 /** Said once Sign out has signed out, with focus on "Your account". */
@@ -36,6 +36,9 @@ export default function MeScreen() {
   const { ask: signOut, signingOut } = useAccountSignOut(signedOut);
   const accountHeading = useRef<TextInstance>(null);
   const version = versionLine(Constants.expoConfig, Platform.OS);
+  const large = useLargeText();
+  // "Create an account" needs 189 to stay on one line: the pairs stack on phones, and full width at large text.
+  const paired = large ? "full" : 189;
 
   useEffect(() => {
     if (!justSignedOut || state.status !== "signed-out") return;
@@ -72,22 +75,31 @@ export default function MeScreen() {
           body="Sign in to save events and follow hosts."
           actions={
             <ButtonPair>
-              <Button paired variant="solid" label="Sign in" onPress={() => router.push(FAN_SIGN_IN)} />
-              <Button paired variant="outline" label="Create an account" onPress={() => router.push(FAN_SIGN_UP)} />
+              <Button paired={paired} variant="solid" label="Sign in" onPress={() => router.push(FAN_SIGN_IN)} />
+              <Button paired={paired} variant="outline" label="Create an account" onPress={() => router.push(FAN_SIGN_UP)} />
             </ButtonPair>
           }
         />
       ) : state.status === "offline" ? (
-        // A stored session that couldn't be refreshed: try again, or sign out without a connection.
-        <View>
-          <StateMessage
-            alert
-            title="Couldn’t check your sign-in"
-            body={OFFLINE_MESSAGE}
-            action={{ label: "Try again", onPress: () => void retrySession().catch(() => undefined) }}
-          />
-          {signOutButton}
-        </View>
+        // A stored session that couldn't be refreshed: try again, or sign out without a connection (said as it shows).
+        <TabState
+          alert
+          title="Couldn’t check your sign-in"
+          body={OFFLINE_MESSAGE}
+          actions={
+            <ButtonPair>
+              <Button paired={large ? "full" : true} variant="solid" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />
+              <Button
+                paired={large ? "full" : true}
+                variant="outline"
+                label="Sign out"
+                busy={signingOut}
+                busyLabel="Signing out…"
+                onPress={signOut}
+              />
+            </ButtonPair>
+          }
+        />
       ) : state.status === "loading" ? (
         <TabPlaceholder label="Loading your account" />
       ) : null}

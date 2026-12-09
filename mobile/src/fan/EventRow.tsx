@@ -43,7 +43,7 @@ export function EventRow({ event, imageUri, now, onPress, last = false, trailing
       accessibilityRole="link"
       accessibilityLabel={rowAccessibilityLabel(event, now)}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, trailing ? styles.linkBeside : divider, pressed && { backgroundColor: palette.hover }]}
+      style={({ pressed }) => [styles.row, trailing ? styles.linkBeside : null, pressed && { backgroundColor: palette.hover }]}
     >
       <EventImage event={event} uri={imageUri} size={80} radius={radius.control} dimmed={status !== null} />
       <View style={styles.text}>
@@ -70,7 +70,8 @@ export function EventRow({ event, imageUri, now, onPress, last = false, trailing
       </View>
     </Pressable>
   );
-  if (!trailing) return link;
+  // The divider is on a wrapper, the column's width: the link's pressed fill overhangs it by 8 each side, the line doesn't.
+  if (!trailing) return <View style={divider}>{link}</View>;
   return (
     <View style={[styles.withTrailing, divider]}>
       {link}

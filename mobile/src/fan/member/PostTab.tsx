@@ -9,7 +9,7 @@ import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
-import { StateMessage } from "~/ui/StateMessage";
+import { useLargeText } from "../large-text";
 import { MenuRow } from "../MenuRow";
 import { TabScreen } from "../TabScreen";
 import { ConfirmEmailState } from "./ConfirmEmailState";
@@ -29,13 +29,14 @@ export const REJECTED_NO_NOTE = "Email support@sheltuh.com.au if you’d like to
  * or sign in. Signed in, by the account's host (GET /organisers/me, read each time the tab
  * opens and on a pull): none yet, pending, not approved, approved, or the email to confirm first. Posting itself is
  * B5's native poster and the application form is §6.13: until they ship, their entries are hidden (never a web
- * hand-off), so the approved state is the heading, the host's name and Door check-in, and the states that would
+ * hand-off), so the approved state is "You’re a host", the host's name and Door check-in, and the states that would
  * offer the form say what's next instead.
  */
 export function PostTab() {
   const router = useRouter();
   const api = useApiClient();
   const palette = usePalette();
+  const large = useLargeText();
   const { state: auth, recheckSession, retrySession } = useAuth();
   const account = auth.status === "signed-in" ? auth.userId : null;
   const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);
@@ -54,20 +55,21 @@ export function PostTab() {
         title="Host on Sheltüh"
         body="Post your events, sell tickets and check people in at the door."
         actions={
+          // "Create an account" needs 189 to stay on one line: the pair stacks on phones.
           <ButtonPair>
-            <Button paired variant="signal" label="Create an account" onPress={() => router.push(FAN_SIGN_UP)} />
-            <Button paired variant="outline" label="Sign in" onPress={() => router.push(FAN_SIGN_IN)} />
+            <Button paired={large ? "full" : 189} variant="signal" label="Create an account" onPress={() => router.push(FAN_SIGN_UP)} />
+            <Button paired={large ? "full" : 189} variant="outline" label="Sign in" onPress={() => router.push(FAN_SIGN_IN)} />
           </ButtonPair>
         }
       />
     );
   } else if (auth.status === "offline") {
     body = (
-      <StateMessage
+      <TabState
         alert
         title="Couldn’t load your host account"
         body={OFFLINE_MESSAGE}
-        action={{ label: "Try again", onPress: () => void retrySession().catch(() => undefined) }}
+        actions={<Button hug="start" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />}
       />
     );
   } else if (!account) {
@@ -98,7 +100,9 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
     case "unverified":
       return <ConfirmEmailState purpose="to apply" />;
     case "error":
-      return <StateMessage alert title="Couldn’t load your host account" body={state.message} action={{ label: "Try again", onPress: onRetry }} />;
+      return (
+        <TabState alert title="Couldn’t load your host account" body={state.message} actions={<Button hug="start" label="Try again" onPress={onRetry} />} />
+      );
     case "none":
       // "Apply to host" opens the native application (§6.13), which ships next: hidden until then, and the line
       // says so rather than promise a form that isn't here.
@@ -137,11 +141,12 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
           />
         );
       }
-      // Approved. "Create an event" and "Your events" are B5's native poster: hidden until it ships.
+      // Approved. "Create an event" and "Your events" are B5's native poster: hidden until it ships, so the heading
+      // says what the account is rather than offer posting.
       return (
         <View>
           <TabState
-            title="Post an event"
+            title="You’re a host"
             extra={
               <AppText variant="metaM" tone="muted" style={styles.extra}>
                 {host.displayName}
