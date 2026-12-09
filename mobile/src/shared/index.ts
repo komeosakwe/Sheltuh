@@ -79,6 +79,7 @@ export {
 export { localToUtcIso, PLATFORM_TIME_ZONE, zoneLabel } from "@/lib/time-zones";
 export { EVENT_CATEGORIES, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
 export { adaptPublicEvent } from "@/lib/live/adapt";
+export { calculateOrderSummary } from "@/lib/fees";
 export {
   EXTERNAL_NO_PRICE_LABEL,
   externalProviderLabel,
@@ -91,10 +92,13 @@ export {
   isSoldOut,
   startingPrice,
 } from "@/lib/pricing";
+export { URL_DISALLOWED } from "@/lib/ticketing";
 export { goesToSeatPage, quickBuyHref, quickBuyLabel, type QuickBuyLabel } from "@/lib/quick-buy";
 export { isSafeTicketUrl, organiserPageLink, publicEventUrl } from "@/lib/event-url";
 export { parseTrackingRef } from "@/lib/tracking-ref";
-export { refundPolicySummary, REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
+export { DEFAULT_REFUND_POLICY, refundPolicySummary, refundTermsLine, REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
+export { admitsOf, groupSavingLabel, groupTicketsLabel } from "@/lib/ticket-groups";
+export { isLow, opensWhenText, ownLimitHint } from "@/lib/ticket-limits";
 export { eventPlaceName, venueLines } from "@/lib/place";
 export { appleMapsHref, directionsHref, googlePlaceHref } from "@/lib/maps";
 export { formatRuns, type TextRun } from "@/lib/formatted-text";

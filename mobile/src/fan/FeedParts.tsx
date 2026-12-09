@@ -2,10 +2,12 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { fieldStroke } from "~/ui/fan-look";
 import { Icon } from "~/ui/Icon";
+import { TextLink } from "~/ui/TextLink";
 import type { FeedNext } from "./useEventFeed";
 
 /** Two static placeholder cards while the first page loads: no shimmer. */
@@ -28,15 +30,31 @@ export function FeedPlaceholder() {
   );
 }
 
-/** A refresh that failed, above content that stays: said politely, cleared by the next success. */
-export function RefreshNotice({ text = "Couldn’t refresh. Pull down to try again." }: { text?: string }) {
+/**
+ * A refresh that failed, above content that stays: said politely, cleared by the next success. `alert`: something the
+ * person just did failed (Share), so it's said at once, as the app's other failures are (iOS has no live regions).
+ * `onRetry`: a 48pt Try again beside it, so pulling down (a path gesture, WCAG 2.5.1) isn't the only way to retry.
+ */
+export function RefreshNotice({ text, alert = false, onRetry }: { text?: string; alert?: boolean; onRetry?: () => void }) {
   const palette = usePalette();
+  const shown = text ?? (onRetry ? "Couldn’t refresh." : "Couldn’t refresh. Pull down to try again.");
+  useAnnouncement(alert ? shown : null);
   return (
-    <View style={styles.notice} accessibilityLiveRegion="polite" accessible accessibilityLabel={text}>
-      <Icon name="alert" size={20} color={palette.muted} />
-      <AppText variant="bodyS" tone="muted" style={styles.noticeText}>
-        {text}
-      </AppText>
+    <View style={styles.notice}>
+      {/* Its own element, so the button beside it stays reachable (an accessible parent would swallow it). */}
+      <View
+        style={styles.noticeLine}
+        accessibilityLiveRegion={alert ? "assertive" : "polite"}
+        accessibilityRole={alert ? "alert" : undefined}
+        accessible
+        accessibilityLabel={shown}
+      >
+        <Icon name="alert" size={20} color={palette.muted} />
+        <AppText variant="bodyS" tone="muted" style={styles.noticeText}>
+          {shown}
+        </AppText>
+      </View>
+      {onRetry ? <TextLink role="button" label="Try again" onPress={() => onRetry()} /> : null}
     </View>
   );
 }
@@ -102,7 +120,8 @@ export function SearchEntry({ onPress }: { onPress: () => void }) {
 const styles = StyleSheet.create({
   placeholders: { rowGap: space(3) },
   placeholder: { padding: space(1), rowGap: space(1) },
-  notice: { flexDirection: "row", alignItems: "center", columnGap: space(1), paddingVertical: space(1) },
+  notice: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
+  noticeLine: { flex: 1, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingVertical: space(1) },
   noticeText: { flex: 1 },
   footer: { paddingTop: space(4), alignItems: "stretch" },
   spinner: { height: 48 },
