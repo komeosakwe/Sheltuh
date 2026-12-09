@@ -78,6 +78,11 @@ export interface RequestOptions {
   /** Send the Bearer token (default). False for public routes. */
   auth?: boolean;
   /**
+   * Where this request's Bearer token comes from instead of the client's own reader (the signed-in account's): the
+   * delete screen's re-authenticated session (AuthProvider's Reauthentication). Same failures as the client's.
+   */
+  getToken?: GetToken;
+  /**
    * The route answers a success with no body (a 204: a beacon, an unfollow): a 2xx without JSON resolves to undefined
    * instead of the INCOMPLETE_MESSAGE error. Errors are still errors.
    */
@@ -157,7 +162,7 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
       if (options.auth !== false) {
         let token: string;
         try {
-          token = await Promise.race([getToken(), stopped]);
+          token = await Promise.race([(options.getToken ?? getToken)(), stopped]);
         } catch (error) {
           const stop = stopReason();
           if (stop) throw stop;

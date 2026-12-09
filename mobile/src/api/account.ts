@@ -1,0 +1,149 @@
+import { DELETE_ACCOUNT_CONFIRM, type AccountDeletionMode, type AccountDeletionState, type DeleteAccountErrorCode, type DeleteAccountInput } from "~/shared";
+import { ApiError, INCOMPLETE_MESSAGE, RequestAbortedError, type ApiClient, type GetToken } from "./client";
+
+/**
+ * The signed-in account's own deletion (docs/architecture.md, "Account deletion"; the web's lib/api/me.ts
+ * getAccountDeletion and deleteAccount): what deleting it would do, and the deletion itself. Every failure but the
+ * caller's own cancel (RequestAbortedError) comes back as an AccountDeletionError whose `kind` says what to tell
+ * the person.
+ */
+
+/**
+ * What went wrong:
+ * - `signed-out`: 401, the session is over (or the account is already gone);
+ * - `recent-sign-in`: 403 `recent_sign_in_required`, this session didn't sign in within the last 10 minutes;
+ * - `host` / `admin`: 409 `host_account` / `admin_account`, support deletes it (nothing changed);
+ * - `rate-limited`: 429, `retryAfterMs` when the server said;
+ * - `try-again`: 503 `try_again`, the account was busy (nothing changed);
+ * - `no-answer`: no answer (no connection, the timeout, a cut-off answer): it may or may not have happened;
+ * - `failed`: anything else (a 400, another 5xx): nothing changed.
+ */
+export type AccountDeletionErrorKind = "signed-out" | "recent-sign-in" | "host" | "admin" | "rate-limited" | "try-again" | "no-answer" | "failed";
+
+export class AccountDeletionError extends Error {
+  constructor(
+    public kind: AccountDeletionErrorKind,
+    message: string,
+    /** The HTTP status (0: no answer). */
+    public status: number,
+    /** How long the server asked us to wait (429, 503), in milliseconds; null when it didn't say. */
+    public retryAfterMs: number | null = null,
+  ) {
+    super(message);
+    this.name = "AccountDeletionError";
+  }
+}
+
+/** The error `code` DELETE /api/me sends, when it's one of its own. */
+function deleteCodeOf(error: ApiError): DeleteAccountErrorCode | undefined {
+  const code = error.body?.code;
+  switch (code) {
+    case "confirm_required":
+    case "invalid_apple_authorization_code":
+    case "recent_sign_in_required":
+    case "host_account":
+    case "admin_account":
+    case "try_again":
+      return code;
+    default:
+      return undefined;
+  }
+}
+
+/** The kind of an API error, from its status and DELETE /api/me's code. */
+export function accountDeletionErrorKind(error: ApiError): AccountDeletionErrorKind {
+  const code = deleteCodeOf(error);
+  switch (error.status) {
+    case 0:
+      return "no-answer";
+    case 401:
+      return "signed-out";
+    case 403:
+      return code === "recent_sign_in_required" ? "recent-sign-in" : "failed";
+    case 409:
+      return code === "admin_account" ? "admin" : code === "host_account" ? "host" : "failed";
+    case 429:
+      return "rate-limited";
+    case 503:
+      return code === "try_again" ? "try-again" : "failed";
+    default:
+      return "failed";
+  }
+}
+
+/** Any failure as an AccountDeletionError; the caller's own cancel goes on as it came. */
+export function toAccountDeletionError(error: unknown): AccountDeletionError | RequestAbortedError {
+  if (error instanceof AccountDeletionError || error instanceof RequestAbortedError) return error;
+  if (error instanceof ApiError) return new AccountDeletionError(accountDeletionErrorKind(error), error.message, error.status, error.retryAfterMs);
+  return new AccountDeletionError("failed", error instanceof Error ? error.message : "Something went wrong.", 0);
+}
+
+const MODES: readonly AccountDeletionMode[] = ["delete", "host", "admin"];
+
+function isMode(value: unknown): value is AccountDeletionMode {
+  return MODES.some((known) => known === value);
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** GET /api/me/account-deletion's answer, checked (it decides what the screen offers); null when it isn't one. */
+export function parseAccountDeletionState(data: unknown): AccountDeletionState | null {
+  if (!isRecord(data)) return null;
+  const { mode, recentSignIn, withdrawsBuyerDetails, upcoming, host } = data;
+  if (!isMode(mode)) return null;
+  if (typeof recentSignIn !== "boolean" || typeof withdrawsBuyerDetails !== "boolean") return null;
+  if (!isRecord(upcoming) || !isCount(upcoming.bought) || !isCount(upcoming.received)) return null;
+  const state: AccountDeletionState = {
+    mode,
+    recentSignIn,
+    withdrawsBuyerDetails,
+    upcoming: { bought: upcoming.bought, received: upcoming.received },
+  };
+  if (isRecord(host) && typeof host.name === "string") {
+    state.host = { name: host.name, requestedAt: typeof host.requestedAt === "string" ? host.requestedAt : null };
+  }
+  return state;
+}
+
+/**
+ * What deleting the signed-in account would do (GET /api/me/account-deletion): its mode, whether this session
+ * signed in recently enough to delete, and the upcoming events it holds tickets for.
+ */
+export async function getAccountDeletion(api: ApiClient, signal?: AbortSignal): Promise<AccountDeletionState> {
+  let data: unknown;
+  try {
+    data = await api.request<unknown>("/me/account-deletion", { signal });
+  } catch (error) {
+    throw toAccountDeletionError(error);
+  }
+  const state = parseAccountDeletionState(data);
+  if (!state) throw new AccountDeletionError("no-answer", INCOMPLETE_MESSAGE, 0);
+  return state;
+}
+
+export interface DeleteAccountOptions {
+  /** The re-authenticated session's token (AuthProvider's Reauthentication), instead of the app's session's. */
+  getToken?: GetToken;
+  /** Apple's single-use code from a fresh Sign in with Apple (iOS), so the server revokes Sheltüh's authorisation. */
+  appleAuthorizationCode?: string;
+}
+
+/**
+ * Deletes the signed-in account, at once (DELETE /api/me {"confirm": "DELETE"}). Resolves once it's deleted (or was
+ * already). Every session of it is then useless: sign this phone out next. A `no-answer` failure may or may not
+ * have deleted it: re-check the session before saying either.
+ */
+export async function deleteAccount(api: ApiClient, { getToken, appleAuthorizationCode }: DeleteAccountOptions = {}): Promise<void> {
+  const body: DeleteAccountInput = { confirm: DELETE_ACCOUNT_CONFIRM, ...(appleAuthorizationCode ? { appleAuthorizationCode } : {}) };
+  try {
+    await api.request<void>("/me", { method: "DELETE", body, noContent: true, ...(getToken ? { getToken } : {}) });
+  } catch (error) {
+    throw toAccountDeletionError(error);
+  }
+}
