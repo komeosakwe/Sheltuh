@@ -967,7 +967,7 @@ describe("Data API lock-out", () => {
   });
 
   it("the host deletion request functions and trigger pin search_path, aren't security definer or client-executable; the table has RLS, no policies and no grants", async () => {
-    const names = ["account_deletion_requests_guard", "request_account_deletion", "withdraw_account_deletion"];
+    const names = ["account_deletion_requests_guard", "complete_account_deletion", "request_account_deletion", "withdraw_account_deletion"];
     expect(await privateFunctions(names)).toEqual(locked(names));
     const definers = await db.query(
       `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,

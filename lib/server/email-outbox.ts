@@ -77,8 +77,9 @@ import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } fro
  *   sent by Sheltüh with no Reply-To. Leased by kind only, like the reminder
  *   (docs/architecture.md, "Messages to ticket holders").
  * - `account_deletion_request`: private.request_account_deletion queues one
- *   when a host asks for their account to be deleted; one email to each
- *   admin, the same way, and only leased by kind (docs/architecture.md,
+ *   when a host asks for their account to be deleted (not within 24 hours of
+ *   that account cancelling one, and at most 20 a day in all); one email to
+ *   each admin, the same way, and only leased by kind (docs/architecture.md,
  *   "Account deletion", "Host requests").
  * - `ops_alert`: private.raise_payment_exception queues one when a payment
  *   exception is opened or reopened (at most 20 a day), and
@@ -816,8 +817,8 @@ async function reviewEmailBuilder(
   }
   if (job.job_kind === "account_deletion_request") {
     // Keyed on account_deletion_request_id, which the lease doesn't return: read through the job.
-    const [row] = await deps.db.query<{ open: boolean; requested_at: Date | string; organiser_name: string | null }>(
-      `select r.status = 'open' as open, r.requested_at, o.display_name as organiser_name
+    const [row] = await deps.db.query<{ id: string; open: boolean; requested_at: Date | string; organiser_name: string | null }>(
+      `select r.id::text as id, r.status = 'open' as open, r.requested_at, o.display_name as organiser_name
          from private.email_outbox j
          join private.account_deletion_requests r on r.id = j.account_deletion_request_id
          left join public.organisers o on o.owner_user_id = r.user_id
@@ -832,6 +833,7 @@ async function reviewEmailBuilder(
       build: (to) =>
         buildAccountDeletionRequestEmail({
           to,
+          requestId: row.id,
           organiserName: row.organiser_name,
           requestedAt: requestedAt.toISOString(),
           dueBy,

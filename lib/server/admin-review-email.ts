@@ -315,7 +315,9 @@ const DELETION_REQUEST_PREHEADER = "Close their host page, then delete the accou
  * "Host asked to delete their account", to one admin: a host (an account
  * whose organiser has a Stripe account or events) asked for their account to
  * be deleted (POST /api/me/account-deletion; docs/architecture.md, "Account
- * deletion", "Host requests"). The organiser's name (labelled as theirs;
+ * deletion", "Host requests"). The request's number in the lead
+ * (`requestId`, private.account_deletion_requests.id: support finds it in
+ * the queue by it), the organiser's name (labelled as theirs;
  * null when the account has no organiser any more), when they asked, and the
  * date they were told it would be done by (`dueBy`: requestedAt +
  * lib/account-deletion.ts HOST_DELETION_DAYS), both as dates in Melbourne.
@@ -325,6 +327,7 @@ const DELETION_REQUEST_PREHEADER = "Close their host page, then delete the accou
  */
 export function buildAccountDeletionRequestEmail(input: {
   to: string;
+  requestId: string;
   organiserName: string | null;
   requestedAt: string;
   dueBy: string;
@@ -335,7 +338,7 @@ export function buildAccountDeletionRequestEmail(input: {
   const link = approvedOrganisersLink(siteUrl);
   const headline = "A host asked to delete their account";
   const lead =
-    `They asked on ${formatTicketDate(input.requestedAt)}, and we told them it would be done by ` +
+    `Request ${input.requestId}. They asked on ${formatTicketDate(input.requestedAt)}, and we told them it would be done by ` +
     `${formatTicketDate(input.dueBy)}. Close their host page, then delete the account: the steps are in ` +
     `docs/supabase-setup.md, “Host deletion requests”. If they cancel first, the request leaves the queue.`;
 

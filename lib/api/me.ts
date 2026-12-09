@@ -113,7 +113,8 @@ export async function requestAccountDeletion(getToken: GetToken): Promise<Accoun
 /**
  * Cancels the caller's open deletion request (POST
  * /api/me/account-deletion/cancel), before support carries it out.
- * Idempotent; resolves to `{requestedAt: null}`. ApiError 401.
+ * Idempotent; resolves to `{requestedAt: null}`. ApiError 401; 503
+ * `try_again` (Retry-After; nothing changed).
  */
 export async function cancelAccountDeletion(getToken: GetToken): Promise<AccountDeletionRequestState> {
   const token = await getToken();

@@ -607,7 +607,13 @@ describe("GET /api/me/account-deletion", () => {
     const res = await preview(mia.token);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.body).toEqual({ mode: "delete", recentSignIn: true, withdrawsBuyerDetails: true, upcoming: { bought: 1, received: 1 } });
+    expect(res.body).toEqual({
+      mode: "delete",
+      recentSignIn: true,
+      withdrawsBuyerDetails: true,
+      upcoming: { bought: 1, received: 1 },
+      requestedAt: null,
+    });
   });
 
   it("an unverified email counts no bought tickets (only the account's received ones could count) and withdraws nothing", async () => {
@@ -618,6 +624,7 @@ describe("GET /api/me/account-deletion", () => {
       recentSignIn: true,
       withdrawsBuyerDetails: false,
       upcoming: { bought: 0, received: 0 },
+      requestedAt: null,
     });
   });
 
@@ -648,6 +655,7 @@ describe("GET /api/me/account-deletion", () => {
       withdrawsBuyerDetails: true,
       upcoming: { bought: 0, received: 0 },
       host: { name: application.displayName, requestedAt: null },
+      requestedAt: null,
     });
   });
 
