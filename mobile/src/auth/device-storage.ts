@@ -15,7 +15,12 @@ export function keychainItem(name: string): KeyStore {
   return {
     get: () => SecureStore.getItemAsync(name, SECURE_OPTIONS),
     set: (key) => SecureStore.setItemAsync(name, key, SECURE_OPTIONS),
-    remove: () => SecureStore.deleteItemAsync(name, SECURE_OPTIONS),
+    async remove() {
+      // No keychain here (the web preview, `expo start --web`): nothing can be in one, as `set` fails too, so there's
+      // nothing to delete. On a phone a failed delete is a failed wipe (CleanupFailedError, "Restart the app").
+      if (!(await SecureStore.isAvailableAsync())) return;
+      await SecureStore.deleteItemAsync(name, SECURE_OPTIONS);
+    },
   };
 }
 
