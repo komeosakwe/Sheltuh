@@ -17,6 +17,7 @@ import * as FanResetPassword from "~/app/(fan)/account/reset-password";
 import * as FanSignIn from "~/app/(fan)/account/sign-in";
 import * as FanSignUp from "~/app/(fan)/account/sign-up";
 import * as FanVerifyEmail from "~/app/(fan)/account/verify-email";
+import * as DeleteAccount from "~/app/(fan)/delete-account";
 import * as EventPage from "~/app/(fan)/events/[slug]";
 import * as HostPage from "~/app/(fan)/organisers/[organiserId]";
 import * as HostLayout from "~/app/(host)/_layout";
@@ -81,6 +82,7 @@ const APP = {
   "(fan)/account/sign-up": FanSignUp,
   "(fan)/account/verify-email": FanVerifyEmail,
   "(fan)/account/reset-password": FanResetPassword,
+  "(fan)/delete-account": DeleteAccount,
   "(host)/_layout": HostLayout,
   "(host)/sign-in": SignIn,
   "(host)/reset-password": ResetPassword,
@@ -99,6 +101,7 @@ function api() {
     if (path === "/favourites/ids") return { eventIds: [] };
     if (path === "/me/following/ids") return { organiserIds: [] };
     if (path === "/organisers/me") throw new ApiError(404, "Not found.");
+    if (path === "/me/account-deletion") return { mode: "delete", recentSignIn: true, withdrawsBuyerDetails: true, upcoming: { bought: 0, received: 0 } };
     if (path.startsWith("/favourites")) return { items: [] };
     if (path === `/organisers/${HOST_ID}/profile`) {
       return { organiserId: HOST_ID, displayName: "Here & Now Collective", description: "", categories: [], socialLinks: {}, memberSince: "2026-03", upcomingEvents: [publicEvent(1, { title: "Here & Now" })], recentEvents: [] };
@@ -413,6 +416,29 @@ describe("the app's routes", () => {
       // It was signed in already: no "You're signed in."
       expect(announce).not.toHaveBeenCalledWith(expect.stringContaining("signed in"), { queue: true });
       announce.mockRestore();
+    });
+
+    it("opens Delete account from Me, signed in, and stays on it (it isn't an account screen)", async () => {
+      const app = await openApp(SIGNED_IN);
+      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Delete account, What’s deleted and what’s kept" }));
+      expect(await screen.findByRole("button", { name: "Delete account" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/delete-account");
+      await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+      expect(await screen.findByRole("header", { name: "Me" })).toBeTruthy();
+    });
+
+    it("signed out, Delete your account from About signs in and comes back to it", async () => {
+      const app = await openApp({ status: "signed-out" });
+      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "About and legal" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Delete your account" }));
+      expect(app.getPathname()).toBe("/delete-account");
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+      expect(app.getPathname()).toBe("/account/sign-in");
+      await signIn();
+      expect(await screen.findByRole("button", { name: "Delete account" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/delete-account");
     });
 
     it("leaves the fan sign-in at once when already signed in; /sign-in is still the door's", async () => {

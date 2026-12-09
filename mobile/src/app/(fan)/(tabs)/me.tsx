@@ -25,7 +25,7 @@ export const SIGNED_OUT_ANNOUNCEMENT = "Signed out";
  * Create an account; a stored session that can't be refreshed, Try again and still Sign out), the door for hosts
  * and their staff (its own sign-in), About and legal, and the app's version. One Sheltüh account for both: signing
  * out here signs the door out too, with the door's own warning about unsynced let-ins and its wipe
- * (src/door/sign-out.ts). Sign out is busy while it signs out; once it has, focus goes to "Your account" and
+ * (src/door/sign-out.ts). Signed in, Delete account opens the account's deletion (src/fan/delete-account). Sign out is busy while it signs out; once it has, focus goes to "Your account" and
  * "Signed out" is said.
  */
 export default function MeScreen() {
@@ -105,7 +105,10 @@ export default function MeScreen() {
       ) : null}
       <View style={styles.rows}>
         <MenuRow title="Door check-in" detail="For hosts and their door staff" onPress={() => router.push("/door")} />
-        <MenuRow title="About and legal" onPress={() => router.push("/acknowledgements")} last />
+        <MenuRow title="About and legal" onPress={() => router.push("/acknowledgements")} last={state.status !== "signed-in"} />
+        {state.status === "signed-in" ? (
+          <MenuRow title="Delete account" detail="What’s deleted and what’s kept" onPress={() => router.push("/delete-account")} last />
+        ) : null}
       </View>
       {version ? (
         <AppText variant="metaS" tone="muted" selectable style={styles.version}>
