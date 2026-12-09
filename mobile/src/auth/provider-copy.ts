@@ -31,7 +31,7 @@ export function appleListed(env: SocialSignInEnv = socialSignInEnv): boolean {
 
 /**
  * The fan sign-in's password help, when a provider is offered: an account made with one has no password. On Android
- * an Apple account (made on an iPhone or the website) can set one with Forgot password?.
+ * an Apple account (made on an iPhone or the website) can set one with “Forgot password?”.
  */
 export function providerPasswordHelp(
   offered: readonly OAuthProvider[],
@@ -40,7 +40,7 @@ export function providerPasswordHelp(
 ): string | undefined {
   if (offered.length === 0) return undefined;
   const help = `Signed up with ${providerNames(offered)}? Use the button above.`;
-  if (platform === "android" && listsApple && !offered.includes("apple")) return `${help} With Apple? Tap Forgot password? to set one.`;
+  if (platform === "android" && listsApple && !offered.includes("apple")) return `${help} With Apple? Tap “Forgot password?” to set one.`;
   return help;
 }
 
@@ -49,7 +49,10 @@ export function wrongPasswordWithProviders(offered: readonly OAuthProvider[]): s
   return `That email and password don’t match. If you signed up with ${providerNames(offered)}, use that button above.`;
 }
 
-/** The door's sign-in has no provider buttons (shared staff phones): one line says where those accounts sign in. */
+/**
+ * The door's sign-in has no provider buttons: door phones are often shared, and a Google sign-in can leave the
+ * organiser's Google account on the phone. One line steers those accounts to a password instead.
+ */
 export function doorProviderPointer(offered: readonly OAuthProvider[]): string {
-  return `Signed up with ${providerNames(offered)}? Sign in from Me, then open Door check-in.`;
+  return `Signed up with ${providerNames(offered)}? On a shared phone, set a password with “Forgot password?” and sign in with email here.`;
 }

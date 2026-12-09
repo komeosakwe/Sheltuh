@@ -274,7 +274,7 @@ describe("emailClaimOf", () => {
 
 describe("socialSignInErrorCopy", () => {
   it.each([
-    [new SocialSignInError("apple", "no-email"), "apple", ["apple", "google"], "Apple didn’t share an email for this account. Use Google or email instead."],
+    [new SocialSignInError("apple", "no-email"), "apple", ["apple", "google"], "Apple didn’t share an email for this account. Use Continue with Google instead."],
     [new SocialSignInError("apple", "no-email"), "apple", ["apple"], "Apple didn’t share an email for this account. Use email instead."],
     [new SocialSignInError("google", "no-email"), "google", ["google"], "Google didn’t share an email for this account. Use email instead."],
     [new SocialSignInError("google", "play-services"), "google", [], "Google sign-in needs Google Play services. Update it, or use email."],

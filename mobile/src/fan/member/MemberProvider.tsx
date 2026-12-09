@@ -49,6 +49,9 @@ export type MemberStatus = "signed-in" | "signed-out" | "offline" | "loading";
 export const OFFLINE_TITLE = "You’re offline";
 export const OFFLINE_MESSAGE = "Sheltüh couldn’t check your sign-in. Check your connection, then try again.";
 
+/** The alert's title for a Continue with Apple or Google that failed after the prompt was closed. */
+export const PROVIDER_FAILED_TITLE = "Couldn’t sign in";
+
 export interface MemberContextValue {
   /** A fan account is signed in (the door's sign-in is the same account). */
   signedIn: boolean;
@@ -284,9 +287,10 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
     opener?: RefObject<HostInstance | null>;
     target?: { id: string; name?: string };
   }>({ visible: false, reason: "save" });
-  // A Continue with Apple or Google from the prompt that's under way, and what it recorded (the prompt may have been
-  // closed meanwhile).
-  const providerTap = useRef<{ pending: PendingAction | null } | null>(null);
+  // A Continue with Apple or Google from the prompt that's under way, what it recorded, and whether the prompt has
+  // been closed meanwhile (its error line has gone with it). Null once it has settled, or once the fan left the
+  // prompt for Sign in or Create an account (that flow is theirs now).
+  const providerTap = useRef<{ pending: PendingAction | null; closed: boolean } | null>(null);
   /** Drops the pending save or follow if it's still the one the provider tap recorded. */
   const dropProviderPending = useCallback(() => {
     const recorded = providerTap.current?.pending;
@@ -297,6 +301,7 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
     // Closed while it signs in: the sign-in still completes and is said, but what the prompt was opened for isn't
     // done (doing it anyway is the spec's open proposal 6, §8).
     dropProviderPending();
+    if (providerTap.current) providerTap.current.closed = true;
     setPrompt((current) => ({ ...current, visible: false }));
   }, [dropProviderPending]);
   // Continue with Apple or Google, from the prompt: what it was opened for is kept, to do once signed in. The sheet
@@ -304,13 +309,16 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
   const startProvider = useCallback(() => {
     const pending = prompt.target ? { kind: prompt.reason, id: prompt.target.id, name: prompt.target.name, account: null } : null;
     pendingAction.current = pending;
-    providerTap.current = { pending };
+    providerTap.current = { pending, closed: false };
   }, [prompt.reason, prompt.target]);
   // Signed in: the sheet closes (focus back to the Save or Follow), it's said, then the pending action runs once (the
-  // effect above). Cancelled or failed: the sheet stays (a failure is said in it) and the pending action is dropped;
-  // a new tap records it again. Another sign-in won: the sheet closes and nothing is done.
+  // effect above). Cancelled or failed: the sheet stays (a failure is said in it; closed meanwhile, in an alert) and
+  // the pending action is dropped; a new tap records it again. Another sign-in won: the sheet closes and nothing is
+  // done. Left for Sign in or Create an account meanwhile: nothing here (those screens close on a sign-in).
   const settleProvider = useCallback(
-    (_provider: OAuthProvider, outcome: ProviderOutcome) => {
+    (_provider: OAuthProvider, outcome: ProviderOutcome, error?: string) => {
+      const tap = providerTap.current;
+      if (!tap) return;
       if (outcome === "signed-in") {
         providerTap.current = null;
         setPrompt((current) => ({ ...current, visible: false }));
@@ -320,6 +328,7 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
       dropProviderPending();
       providerTap.current = null;
       if (outcome === "already-signed-in") setPrompt((current) => ({ ...current, visible: false }));
+      if (outcome === "failed" && tap.closed && error) alerts.current.show(PROVIDER_FAILED_TITLE, error);
     },
     [dropProviderPending],
   );
@@ -327,6 +336,8 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
   // without handing focus back to its opener (the account screen takes it).
   const leavePromptFor = useCallback(
     (route: typeof FAN_SIGN_IN | typeof FAN_SIGN_UP) => {
+      // A provider sign-in still under way is no longer the prompt's: its outcome changes nothing here.
+      providerTap.current = null;
       pendingAction.current = prompt.target ? { kind: prompt.reason, id: prompt.target.id, name: prompt.target.name, account: null } : null;
       setPrompt((current) => ({ ...current, visible: false, opener: undefined }));
       router.push(route);

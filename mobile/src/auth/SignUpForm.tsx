@@ -17,6 +17,8 @@ interface Props {
   /** The account is made and its code emailed: on to the code step, with the address. */
   onCodeSent: (email: string) => void;
   onSignIn: () => void;
+  /** Create account was tapped (or the keyboard's go): the provider buttons above clear their error. */
+  onSubmit?: () => void;
 }
 
 /** The web's password rules (lib/auth/password-rules.ts), in a sentence. Stays under the field with an error. */
@@ -28,7 +30,7 @@ export const PASSWORD_HELP = "At least 8 characters, with an uppercase letter, a
  * confirms the address (VerifyEmailForm). The privacy line sits under the button, as on the web. On any error, focus
  * goes to the first marked field and the error is said.
  */
-export function SignUpForm({ onCodeSent, onSignIn }: Props) {
+export function SignUpForm({ onCodeSent, onSignIn, onSubmit }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -51,6 +53,7 @@ export function SignUpForm({ onCodeSent, onSignIn }: Props) {
 
   async function submit() {
     if (busy) return;
+    onSubmit?.();
     setError(null);
     setErrorFields([]);
     const invalid = { email: emailError(email), password: passwordError(password, "Enter a password") };

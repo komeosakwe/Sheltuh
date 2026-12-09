@@ -152,8 +152,10 @@ export function socialSignInErrorCopy(error: unknown, provider: OAuthProvider, o
   if (error instanceof SocialSignInError) {
     switch (error.reason) {
       case "no-email": {
-        const others = offered.filter((other) => other !== provider).map((other) => PROVIDER_NAMES[other]);
-        return { message: `${name} didn’t share an email for this account. Use ${[...others, "email"].join(" or ")} instead.`, fields: [] };
+        // The other provider's button by its name, when it's on the screen; email otherwise.
+        const others = offered.filter((other) => other !== provider).map((other) => `Continue with ${PROVIDER_NAMES[other]}`);
+        const instead = others.length > 0 ? others.join(" or ") : "email";
+        return { message: `${name} didn’t share an email for this account. Use ${instead} instead.`, fields: [] };
       }
       case "play-services":
         return { message: "Google sign-in needs Google Play services. Update it, or use email.", fields: [] };

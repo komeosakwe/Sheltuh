@@ -203,7 +203,9 @@ describe("Continue with Apple or Google on the fan side's screens", () => {
   it("the door's sign-in has no buttons, only the pointer line (and none with the flag off)", async () => {
     await openApp("/sign-in");
     expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
-    expect(await screen.findByText("Signed up with Apple or Google? Sign in from Me, then open Door check-in.")).toBeTruthy();
+    expect(
+      await screen.findByText("Signed up with Apple or Google? On a shared phone, set a password with “Forgot password?” and sign in with email here."),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Continue with Apple" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
     expect(screen.queryByText(/Use the button above/)).toBeNull();

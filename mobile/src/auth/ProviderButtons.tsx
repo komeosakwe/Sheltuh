@@ -1,10 +1,10 @@
 import * as AppleAuthentication from "expo-apple-authentication";
 import { useRef, useState } from "react";
-import { ActivityIndicator, Platform, StyleSheet, View, type PressableInstance } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, View, type LayoutChangeEvent, type PressableInstance } from "react-native";
 import { useLargeText } from "~/fan/large-text";
 import { usePalette } from "~/theme/palette";
 import { light, radius, space, TARGET_MIN } from "~/theme/tokens";
-import { focusOn, useAnnouncement } from "~/ui/announce";
+import { focusOn, useQueuedAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { LegalNote } from "~/ui/LegalNote";
 import { socialSignInErrorCopy } from "./auth-errors";
@@ -23,59 +23,74 @@ interface Props {
   placement: "screen" | "sheet";
   /** A provider was tapped (the prompt records what it was opened for). */
   onStart?: (provider: OAuthProvider) => void;
-  /** The tap's sign-in ended. Called even if this block has gone meanwhile (its sheet was closed). */
-  onSettled?: (provider: OAuthProvider, outcome: ProviderOutcome) => void;
+  /**
+   * The tap's sign-in ended; `error` is a failure's words, as the error line shows them. Called even if this block
+   * has gone meanwhile (its sheet was closed), so the caller can say a failure nobody saw.
+   */
+  onSettled?: (provider: OAuthProvider, outcome: ProviderOutcome, error?: string) => void;
+  /** How many times the email form beside it has been submitted: a new submit clears the error line. */
+  formSubmits?: number;
 }
 
 type Busy = { provider: OAuthProvider; phase: "opening" | "signing-in" };
 
 /**
  * "Continue with Apple" and "Continue with Google", the "or" under them (docs/design/app-fan-b1.md §5.10a): Apple's
- * own system button (iOS), then ours for Google, full width and stacked. A tap makes both busy until it ends
- * ("Opening Apple…", then "Signing in…" once the provider hands back); a cancelled sheet says nothing and focus goes
- * back to the button; a failure is said once in the error line. A success needs nothing here: the account screens
- * close themselves and say it (useLeaveWhenSignedIn), and the prompt closes (MemberProvider).
+ * own system button (iOS), then ours for Google, full width and stacked, Apple never shorter than Google. A tap makes
+ * both busy until it ends ("Opening Apple…", then "Signing in…" once the provider hands back); a cancelled sheet says
+ * nothing and focus goes back to the button; a failure is said once in the error line, until the next tap or the
+ * email form's next submit. A success needs nothing here: the account screens close themselves and say it
+ * (useLeaveWhenSignedIn), and the prompt closes (MemberProvider).
  */
-export function ProviderButtons({ providers, placement, onStart, onSettled }: Props) {
+export function ProviderButtons({ providers, placement, onStart, onSettled, formSubmits = 0 }: Props) {
   const auth = useAuth();
   const palette = usePalette();
   const large = useLargeText();
   const [busy, setBusy] = useState<Busy | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // A failure's words, and the email form's submit count when it failed: shown until either form is used again.
+  const [failure, setFailure] = useState<{ message: string; formSubmits: number } | null>(null);
+  const error = failure && failure.formSubmits === formSubmits ? failure.message : null;
+  // Google's measured height: Apple's is never less (it grows with Google's title at large text sizes, HIG).
+  const [googleHeight, setGoogleHeight] = useState(0);
   // Taps while one is under way are ignored at once (before the busy state has rendered).
   const underWay = useRef(false);
   const googleRef = useRef<PressableInstance>(null);
   const lightPalette = palette.foreground === light.foreground;
 
   const status = busy ? (busy.phase === "opening" ? `Opening ${PROVIDER_NAMES[busy.provider]}…` : "Signing in…") : null;
-  // iOS has no live regions: each new line is said. Android's slot is a polite live region instead.
-  useAnnouncement(Platform.OS === "ios" ? status : null);
-  useAnnouncement(error);
+  // iOS has no live regions: each new line is said, queued, as these land while the provider's sheet closes and
+  // VoiceOver says where its focus went back to. Android's slot is a polite live region instead.
+  useQueuedAnnouncement(Platform.OS === "ios" ? status : null);
+  useQueuedAnnouncement(error);
 
   if (providers.length === 0) return null;
 
   async function start(provider: OAuthProvider) {
     if (underWay.current) return;
     underWay.current = true;
-    setError(null);
+    setFailure(null);
     setBusy({ provider, phase: "opening" });
     onStart?.(provider);
     let outcome: ProviderOutcome;
+    let message: string | undefined;
     try {
       outcome = await auth.signInWithProvider(provider, { onToken: () => setBusy({ provider, phase: "signing-in" }) });
     } catch (err) {
       outcome = "failed";
-      setError(socialSignInErrorCopy(err, provider, providers).message);
+      message = socialSignInErrorCopy(err, provider, providers).message;
+      setFailure({ message, formSubmits });
     } finally {
       underWay.current = false;
       setBusy(null);
     }
-    // Apple's system button gets focus back from the system; ours is given it.
-    if (outcome === "cancelled" && provider === "google") focusOn(googleRef);
-    onSettled?.(provider, outcome);
+    // iOS gives focus back to the tapped button as its sheet closes (Apple's and Google's alike); Android's picker
+    // doesn't, so ours is given it.
+    if (outcome === "cancelled" && provider === "google" && Platform.OS === "android") focusOn(googleRef);
+    onSettled?.(provider, outcome, message);
   }
 
-  const height = large ? PROVIDER_BUTTON_LARGE_HEIGHT : TARGET_MIN;
+  const onGoogleLayout = (event: LayoutChangeEvent) => setGoogleHeight(event.nativeEvent.layout.height);
+  const height = Math.max(large ? PROVIDER_BUTTON_LARGE_HEIGHT : TARGET_MIN, providers.includes("google") ? googleHeight : 0);
   return (
     <View style={placement === "screen" ? styles.onScreen : null}>
       <View style={styles.buttons}>
@@ -91,7 +106,13 @@ export function ProviderButtons({ providers, placement, onStart, onSettled }: Pr
           />
         ) : null}
         {providers.includes("google") ? (
-          <GoogleButton ref={googleRef} scheme={lightPalette ? "light" : "dark"} busy={busy !== null} onPress={() => void start("google")} />
+          <GoogleButton
+            ref={googleRef}
+            scheme={lightPalette ? "light" : "dark"}
+            busy={busy !== null}
+            onPress={() => void start("google")}
+            onLayout={onGoogleLayout}
+          />
         ) : null}
       </View>
       <View testID="provider-status" accessibilityLiveRegion="polite" style={status ? styles.line : null}>

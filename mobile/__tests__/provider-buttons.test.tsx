@@ -3,7 +3,7 @@ import { AuthApiError } from "@supabase/supabase-js";
 import * as AppleAuthentication from "expo-apple-authentication";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, type HostInstance } from "react-native";
+import { AccessibilityInfo, Alert, Platform, Pressable, StyleSheet, Text, type HostInstance } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthContext, type AuthContextValue, type AuthState, type ProviderSignInOptions, type ProviderSignInResult } from "~/auth/AuthProvider";
 import { ProviderButtons } from "~/auth/ProviderButtons";
@@ -21,19 +21,7 @@ import { fakeAuth } from "./fake-auth";
 
 // Apple's system button as it presents itself to VoiceOver (a button, "Continue with Apple"); the device's answer is
 // the test's. Never the library's global mock, so each test says how a sheet ends.
-jest.mock("expo-apple-authentication", () => {
-  const React = jest.requireActual<typeof import("react")>("react");
-  const { Pressable: SystemButton } = jest.requireActual<typeof import("react-native")>("react-native");
-  return {
-    isAvailableAsync: jest.fn(async () => true),
-    signInAsync: jest.fn(),
-    AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
-    AppleAuthenticationButtonType: { SIGN_IN: 0, CONTINUE: 1, SIGN_UP: 2 },
-    AppleAuthenticationButtonStyle: { WHITE: 0, WHITE_OUTLINE: 1, BLACK: 2 },
-    AppleAuthenticationButton: ({ onPress, ...rest }: { onPress: () => void } & Record<string, unknown>) =>
-      React.createElement(SystemButton, { ...rest, accessibilityRole: "button", accessibilityLabel: "Continue with Apple", onPress }),
-  };
-});
+jest.mock("expo-apple-authentication", () => jest.requireActual<typeof import("./social-mocks")>("./social-mocks").appleAuthenticationMock());
 
 let mockLargeText = false;
 jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
@@ -99,6 +87,8 @@ const flat = (style: unknown) => StyleSheet.flatten(style as Parameters<typeof S
 
 let announce: jest.SpyInstance;
 let focus: jest.SpyInstance;
+/** What was said queued (announceQueued), in order. */
+const queued = () => jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mock.calls.map(([message]) => message);
 beforeEach(() => {
   jest.clearAllMocks();
   forgetAppleAvailability();
@@ -232,19 +222,62 @@ describe("how they look", () => {
   });
 });
 
+describe("Apple's button is never shorter than Google's (HIG)", () => {
+  const layout = (height: number) => ({ nativeEvent: { layout: { x: 0, y: 0, width: 358, height } } });
+
+  it("grows with Google's title when it wraps at large text sizes, and never shrinks below its own height", async () => {
+    mockLargeText = true;
+    await renderBlock(fakeAuth(SIGNED_OUT));
+    const google = screen.getByRole("button", { name: "Continue with Google" });
+    await act(async () => fireEvent(google, "layout", layout(89)));
+    expect(flat(screen.getByTestId("apple-button").props.style)).toMatchObject({ width: "100%", height: 89 });
+    await act(async () => fireEvent(google, "layout", layout(56)));
+    expect(flat(screen.getByTestId("apple-button").props.style)).toMatchObject({ height: 56 });
+  });
+
+  it("stays 48 while Google is 48", async () => {
+    await renderBlock(fakeAuth(SIGNED_OUT));
+    await act(async () => fireEvent(screen.getByRole("button", { name: "Continue with Google" }), "layout", layout(48)));
+    expect(flat(screen.getByTestId("apple-button").props.style)).toMatchObject({ height: 48 });
+  });
+});
+
+describe("Google's keyboard focus", () => {
+  it("draws the house ring on Android, where the system draws none, and takes it away on blur", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    await renderBlock(fakeAuth(SIGNED_OUT));
+    const google = screen.getByRole("button", { name: "Continue with Google" });
+    expect(screen.queryByTestId("google-focus-ring", { includeHiddenElements: true })).toBeNull();
+    await act(async () => fireEvent(google, "focus"));
+    const ring = screen.getByTestId("google-focus-ring", { includeHiddenElements: true });
+    expect(flat(ring.props.style)).toMatchObject({ borderWidth: 2, borderColor: dark.foreground, position: "absolute", top: -5, left: -5 });
+    expect(ring.props.pointerEvents).toBe("none");
+    await act(async () => fireEvent(google, "blur"));
+    expect(screen.queryByTestId("google-focus-ring", { includeHiddenElements: true })).toBeNull();
+  });
+
+  it("leaves iOS's Full Keyboard Access to draw its own", async () => {
+    await renderBlock(fakeAuth(SIGNED_OUT));
+    await act(async () => fireEvent(screen.getByRole("button", { name: "Continue with Google" }), "focus"));
+    expect(screen.queryByTestId("google-focus-ring", { includeHiddenElements: true })).toBeNull();
+  });
+});
+
 describe("the words name only what's offered", () => {
   it.each([
     [["apple", "google"], "ios", true, "Apple or Google", "Signed up with Apple or Google? Use the button above."],
     [["apple"], "ios", true, "Apple", "Signed up with Apple? Use the button above."],
     [["google"], "ios", false, "Google", "Signed up with Google? Use the button above."],
-    [["google"], "android", true, "Google", "Signed up with Google? Use the button above. With Apple? Tap Forgot password? to set one."],
+    [["google"], "android", true, "Google", "Signed up with Google? Use the button above. With Apple? Tap “Forgot password?” to set one."],
     [["google"], "android", false, "Google", "Signed up with Google? Use the button above."],
   ] as const)("%j on %s (flag lists Apple: %s)", (offered, platform, listsApple, names, help) => {
     expect(providerNote(offered)).toBe(`${names} signs you in, or creates your account if you’re new.`);
     expect(providerLegalLead(offered)).toBe(`${names} signs you in, or creates your account if you’re new. By continuing you agree to Sheltüh’s`);
     expect(providerPasswordHelp(offered, platform, listsApple)).toBe(help);
     expect(wrongPasswordWithProviders(offered)).toBe(`That email and password don’t match. If you signed up with ${names}, use that button above.`);
-    expect(doorProviderPointer(offered)).toBe(`Signed up with ${names}? Sign in from Me, then open Door check-in.`);
+    expect(doorProviderPointer(offered)).toBe(
+      `Signed up with ${names}? On a shared phone, set a password with “Forgot password?” and sign in with email here.`,
+    );
   });
 
   it("no help when none is offered", () => {
@@ -259,7 +292,8 @@ describe("a tap: busy, cancelled, failed", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
     expect(signInWithProvider).toHaveBeenCalledWith("google", expect.anything());
     expect(screen.getByText("Opening Google…")).toBeTruthy();
-    expect(announce).toHaveBeenCalledWith("Opening Google…");
+    // Queued: these land as the provider's sheet comes and goes, while VoiceOver is saying where its focus is.
+    expect(queued()).toContain("Opening Google…");
     expect(screen.getByRole("button", { name: "Continue with Google", busy: true })).toBeTruthy();
     expect(screen.getByTestId("apple-button").props.accessibilityState).toEqual({ busy: true });
 
@@ -270,7 +304,7 @@ describe("a tap: busy, cancelled, failed", () => {
     await act(async () => held[0]?.options?.onToken?.());
     expect(screen.getByText("Signing in…")).toBeTruthy();
     expect(screen.queryByText("Opening Google…")).toBeNull();
-    expect(announce).toHaveBeenCalledWith("Signing in…");
+    expect(queued()).toContain("Signing in…");
     // The status line is a polite live region for TalkBack.
     expect(screen.getByTestId("provider-status").props.accessibilityLiveRegion).toBe("polite");
   });
@@ -283,26 +317,38 @@ describe("a tap: busy, cancelled, failed", () => {
     expect(screen.getByText("Opening Apple…")).toBeTruthy();
   });
 
-  it("cancelled: silent. Busy ends, no error, nothing said, focus back on Google", async () => {
+  it("cancelled: silent. Busy ends, no error, nothing said; iOS gives focus back to the button itself", async () => {
     const { signInWithProvider, held } = heldSignIn();
     await renderBlock(fakeAuth(SIGNED_OUT, { signInWithProvider }));
     const google = screen.getByRole("button", { name: "Continue with Google" });
     await fireEvent.press(google);
     announce.mockClear();
+    jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mockClear();
     await act(async () => held[0]?.result.resolve("cancelled"));
     expect(screen.queryByText("Opening Google…")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(announce).not.toHaveBeenCalled();
+    expect(queued()).toEqual([]);
     expect(screen.getByRole("button", { name: "Continue with Google", busy: false })).toBeTruthy();
-    await waitFor(() => expect(focus).toHaveBeenCalledWith(expect.anything(), "focus"));
+    await act(async () => undefined);
+    expect(focus).not.toHaveBeenCalled();
     // A new tap starts again.
     await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
     expect(signInWithProvider).toHaveBeenCalledTimes(2);
   });
 
+  it("cancelled on Android: focus goes back to Google (its picker doesn't give it back)", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    const { signInWithProvider, held } = heldSignIn();
+    await renderBlock(fakeAuth(SIGNED_OUT, { signInWithProvider }));
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    await act(async () => held[0]?.result.resolve("cancelled"));
+    await waitFor(() => expect(focus).toHaveBeenCalledWith(expect.anything(), "focus"));
+  });
+
   it.each([
     [new AuthApiError("Unverified", 422, "provider_email_needs_verification"), "google", "Your Google account’s email isn’t verified yet. Verify it with Google, then try again, or use email."],
-    [new SocialSignInError("apple", "no-email"), "apple", "Apple didn’t share an email for this account. Use Google or email instead."],
+    [new SocialSignInError("apple", "no-email"), "apple", "Apple didn’t share an email for this account. Use Continue with Google instead."],
     [new SocialSignInError("google", "play-services"), "google", "Google sign-in needs Google Play services. Update it, or use email."],
     [new AuthApiError("Signups not allowed", 422, "signup_disabled"), "apple", "We’re not taking new accounts right now. If you have one, sign in the way you did before."],
     [new SocialSignInError("google", "failed"), "google", "Couldn’t sign in with Google. Try again, or use email."],
@@ -313,7 +359,7 @@ describe("a tap: busy, cancelled, failed", () => {
     await fireEvent.press(screen.getByRole("button", { name }));
     await act(async () => held[0]?.result.reject(error));
     expect(screen.getByRole("alert")).toHaveTextContent(message);
-    expect(announce.mock.calls.filter(([said]) => said === message)).toHaveLength(1);
+    expect(queued().filter((said) => said === message)).toHaveLength(1);
     expect(screen.queryByText(/^Opening/)).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
@@ -342,7 +388,7 @@ describe("the fan sign-in form beside them (§5.10a)", () => {
   it("on Android, Google only, and Apple accounts are told how to set a password when the flag lists Apple", async () => {
     jest.replaceProperty(Platform, "OS", "android");
     await renderForm(["google"]);
-    expect(screen.getByText("Signed up with Google? Use the button above. With Apple? Tap Forgot password? to set one.")).toBeTruthy();
+    expect(screen.getByText("Signed up with Google? Use the button above. With Apple? Tap “Forgot password?” to set one.")).toBeTruthy();
     expect(await screen.findByRole("alert")).toHaveTextContent("That email and password don’t match. If you signed up with Google, use that button above.");
   });
 
@@ -351,6 +397,29 @@ describe("the fan sign-in form beside them (§5.10a)", () => {
     flag("google");
     await renderForm(["google"]);
     expect(screen.getByText("Signed up with Google? Use the button above.")).toBeTruthy();
+  });
+
+  it("submitting the email form clears the provider's error line", async () => {
+    const { signInWithProvider, held } = heldSignIn();
+    function SignInScreen() {
+      const [formSubmits, setFormSubmits] = useState(0);
+      return (
+        <>
+          <ProviderButtons providers={["apple", "google"]} placement="screen" formSubmits={formSubmits} />
+          <SignInForm providers={["apple", "google"]} onForgotPassword={jest.fn()} onSubmit={() => setFormSubmits((count) => count + 1)} />
+        </>
+      );
+    }
+    await renderBlock(fakeAuth(SIGNED_OUT, { signInWithProvider, signIn: jest.fn(wrong) }), dark, <SignInScreen />);
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    await act(async () => held[0]?.result.reject(new SocialSignInError("google", "failed")));
+    expect(screen.getByText("Couldn’t sign in with Google. Try again, or use email.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText(/^Email/), "fan@example.com");
+    await fireEvent.changeText(screen.getByLabelText(/^Password/), "wrong");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.queryByText("Couldn’t sign in with Google. Try again, or use email.")).toBeNull();
+    // Only the email form's own error shows now.
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^That email and password don’t match\./);
   });
 
   it("without providers, exactly as before", async () => {
@@ -419,7 +488,6 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
     return calls;
   }
 
-  const queued = () => jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mock.calls.map(([message]) => message);
   const promptOpen = () => screen.queryByRole("header", { name: "Sign in to save events" }) !== null;
 
   it("offers Apple and Google above Sign in and Create an account, with the sheet's privacy line, in the sheet's light look", async () => {
@@ -465,10 +533,12 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
     const { signInWithProvider, held } = heldSignIn();
     const calls = await renderPrompt(signInWithProvider);
     await fireEvent.press(screen.getByRole("button", { name: "Continue with Apple" }));
+    // "Opening Apple…" is said as the tap lands; the cancel itself says nothing.
+    expect(queued()).toEqual(["Opening Apple…"]);
     await act(async () => held[0]?.result.resolve("cancelled"));
     expect(promptOpen()).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(queued()).toEqual([]);
+    expect(queued()).toEqual(["Opening Apple…"]);
     // Signing in some other way later doesn't save it.
     await act(async () => setAuth(SIGNED_IN));
     await waitFor(() => expect(calls.savedIds).toHaveBeenCalledTimes(1));
@@ -504,6 +574,45 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
     await waitFor(() => expect(calls.savedIds).toHaveBeenCalledTimes(1));
     expect(queued()).toContain("You’re signed in.");
     expect(calls.save).not.toHaveBeenCalled();
+  });
+
+  it("closed while it signs in, then failed: the failure is said in an alert, as the sheet's error line has gone", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const { signInWithProvider, held } = heldSignIn();
+    await renderPrompt(signInWithProvider);
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    await act(async () => held[0]?.options?.onToken?.());
+    const closes = screen.getAllByRole("button", { name: "Close" });
+    await fireEvent.press(closes[closes.length - 1]!);
+    await waitFor(() => expect(promptOpen()).toBe(false));
+    await act(async () => held[0]?.result.reject(new AuthApiError("Banned", 403, "user_banned")));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith("Couldn’t sign in", "This account can’t sign in. Contact Sheltüh support.", expect.anything(), expect.anything());
+  });
+
+  it("open, then failed: the sheet's error line says it, and there's no alert as well", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const { signInWithProvider, held } = heldSignIn();
+    await renderPrompt(signInWithProvider);
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    await act(async () => held[0]?.result.reject(new AuthApiError("Banned", 403, "user_banned")));
+    expect(screen.getByRole("alert")).toHaveTextContent("This account can’t sign in. Contact Sheltüh support.");
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("left for Sign in while a provider is busy: its outcome no longer drops the save the sign-in screen will do", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const { signInWithProvider, held } = heldSignIn();
+    const calls = await renderPrompt(signInWithProvider);
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(promptOpen()).toBe(false));
+    await act(async () => held[0]?.result.reject(new SocialSignInError("google", "failed")));
+    expect(alert).not.toHaveBeenCalled();
+    expect(queued()).not.toContain("You’re signed in.");
+    // Signed in from the sign-in screen: the save is done once.
+    await act(async () => setAuth(SIGNED_IN));
+    await waitFor(() => expect(calls.save).toHaveBeenCalledTimes(1));
   });
 
   it("a new tap after a cancel records the save again", async () => {

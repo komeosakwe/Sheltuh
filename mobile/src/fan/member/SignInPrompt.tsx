@@ -18,8 +18,8 @@ interface Props {
   onSignUp: () => void;
   /** Continue with Apple or Google was tapped: the sheet stays open, busy, under the provider's own sheet. */
   onProviderStart: (provider: OAuthProvider) => void;
-  /** That sign-in ended (even if the sheet was closed meanwhile). */
-  onProviderSettled: (provider: OAuthProvider, outcome: ProviderOutcome) => void;
+  /** That sign-in ended (even if the sheet was closed meanwhile); `error`, a failure's words. */
+  onProviderSettled: (provider: OAuthProvider, outcome: ProviderOutcome, error?: string) => void;
   onClose: () => void;
   /** The control that opened it (a Save or Follow button): focus goes back to it on close. */
   returnFocusTo?: RefObject<HostInstance | null>;

@@ -27,6 +27,8 @@ interface Props {
    * to them, and so does a wrong password (an account made with one has no password). Without it, as before.
    */
   providers?: readonly OAuthProvider[];
+  /** Sign in was tapped (or the keyboard's go): the provider buttons above clear their error. */
+  onSubmit?: () => void;
 }
 
 /**
@@ -34,7 +36,7 @@ interface Props {
  * fields are caught before Supabase is called; on any error, focus goes to the first marked field and the
  * error is said.
  */
-export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers = [] }: Props) {
+export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers = [], onSubmit }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -61,6 +63,7 @@ export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers
 
   async function submit() {
     if (busy) return;
+    onSubmit?.();
     setError(null);
     setErrorFields([]);
     setUnconfirmed(null);

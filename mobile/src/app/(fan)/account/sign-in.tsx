@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { CLEANUP_FAILED_MESSAGE, RESET_SESSION_KEPT_MESSAGE, useAuth } from "~/auth/AuthProvider";
 import { ProviderButtons } from "~/auth/ProviderButtons";
 import { SignInForm } from "~/auth/SignInForm";
@@ -18,6 +19,8 @@ export default function FanSignInScreen() {
   const { reset } = useLocalSearchParams<{ reset?: string }>();
   const { state } = useAuth();
   const providers = useOfferedProviders();
+  // Each email sign-in clears the provider buttons' error: only the newest failure shows.
+  const [formSubmits, setFormSubmits] = useState(0);
   const cleanupFailed = state.status === "signed-out" && state.cleanupFailed === true;
   const resetSessionKept = state.status === "signed-out" && state.resetSessionKept === true;
   return (
@@ -33,9 +36,10 @@ export default function FanSignInScreen() {
           {RESET_SESSION_KEPT_MESSAGE}
         </AppText>
       ) : null}
-      <ProviderButtons providers={providers} placement="screen" />
+      <ProviderButtons providers={providers} placement="screen" formSubmits={formSubmits} />
       <SignInForm
         providers={providers}
+        onSubmit={() => setFormSubmits((count) => count + 1)}
         notice={reset === "1" ? "Your password has been changed. Sign in with your new password." : undefined}
         onForgotPassword={() => router.push("/account/reset-password")}
         onConfirmEmail={(email) => router.push({ pathname: "/account/verify-email", params: { email } })}
