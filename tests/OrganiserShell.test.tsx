@@ -344,7 +344,8 @@ describe("OrganiserShell — an approved organiser", () => {
     const message = await within(drawer).findByRole("alert");
     expect(message).toHaveTextContent("Couldn’t sign out everywhere. You’re still signed in on this device. Try again in a moment.");
     // At the drawer's foot, below the fold on a phone: brought into view, words and button.
-    expect(scrolled).toEqual([{ element: message.parentElement, options: { block: "nearest" } }]);
+    // The scroll runs in an effect after the alert renders: wait for it rather than racing it.
+    await waitFor(() => expect(scrolled).toEqual([{ element: message.parentElement, options: { block: "nearest" } }]));
     Element.prototype.scrollIntoView = original;
     expect(within(drawer).getByRole("button", { name: "Sign out of this device only" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Sign out" })).toBeNull();
