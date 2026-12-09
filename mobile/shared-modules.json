@@ -12,6 +12,7 @@
     "lib/format.ts",
     "lib/time-zones.ts",
     "lib/auth/password-rules.ts",
+    "lib/auth/oauth-providers.ts",
     "lib/seating/format.ts",
     "lib/api/public-events.ts",
     "lib/types.ts",

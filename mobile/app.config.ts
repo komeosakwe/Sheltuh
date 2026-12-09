@@ -1,13 +1,14 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-import { parseApiOrigin, parseSupabaseUrl, publishableKeyProblem } from "./src/config/env.ts";
+import { googleIosUrlScheme, parseApiOrigin, parseSupabaseUrl, publishableKeyProblem, socialSignInProblem } from "./src/config/env.ts";
 import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
 
 /**
- * The app's config (mobile/README.md). Env per EAS profile is only the three public values:
+ * The app's config (mobile/README.md). Env per EAS profile is the three public values:
  * EXPO_PUBLIC_API_ORIGIN, EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY (EAS environment
- * variables), plus APP_PROFILE from eas.json. Every EXPO_PUBLIC_ value is baked into the JavaScript bundle, so
- * none may be a secret.
+ * variables), plus APP_PROFILE from eas.json; and, for native Google and Apple sign-in (off when unset),
+ * EXPO_PUBLIC_AUTH_PROVIDERS, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID. Every
+ * EXPO_PUBLIC_ value is baked into the JavaScript bundle, so none may be a secret.
  */
 
 /** The only API origin a production build may talk to. */
@@ -65,8 +66,9 @@ const originRule = (production: boolean) =>
  * Throws when the build's public env could ship a mistake. In every profile: an EXPO_PUBLIC_ value with a
  * character outside printable ASCII, or anything shaped like a server-only key anywhere in one (the patterns
  * above; a best-effort check, not proof a value is safe); an API or Supabase address that isn't a bare origin; a
- * Supabase key that isn't a publishable one. A production build must also use the production API, and https only.
- * (Plain http is for development builds only, checked again at run time: src/config/env.ts.)
+ * Supabase key that isn't a publishable one; social sign-in values that are wrong (src/config/env.ts
+ * socialSignInProblem). A production build must also use the production API, and https only, and may offer Google
+ * only beside Apple. (Plain http is for development builds only, checked again at run time: src/config/env.ts.)
  */
 export function assertReleaseEnv(env: Env): void {
   const production = isProductionBuild(env);
@@ -90,9 +92,33 @@ export function assertReleaseEnv(env: Env): void {
   }
   const keyProblem = publishableKeyProblem(env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
   if (keyProblem) throw new Error(keyProblem);
+  const socialProblem = socialSignInProblem(socialSignInEnvOf(env), production);
+  if (socialProblem) throw new Error(socialProblem);
   if (production && parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
     throw new Error(`A production build must use EXPO_PUBLIC_API_ORIGIN=${PRODUCTION_API_ORIGIN}.`);
   }
+}
+
+function socialSignInEnvOf(env: Env) {
+  return {
+    authProviders: env.EXPO_PUBLIC_AUTH_PROVIDERS,
+    googleWebClientId: env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    googleIosClientId: env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+  };
+}
+
+/**
+ * The sign-in plugins. Apple's always: it adds the Sign in with Apple entitlement (`com.apple.developer.applesignin`)
+ * and has no Android side. Google's only when the iOS client ID is set: its plugin needs the iOS URL scheme (the
+ * client ID reversed) and otherwise expects Firebase's files, so a build without the ID (CI, or Google not set up)
+ * has no Google plugin, and the app then never offers Google (src/auth/social-sign-in.ts).
+ */
+export function signInPlugins(env: Env): NonNullable<ExpoConfig["plugins"]> {
+  const iosUrlScheme = googleIosUrlScheme(env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
+  return [
+    "expo-apple-authentication",
+    ...(iosUrlScheme ? [["@react-native-google-signin/google-signin", { iosUrlScheme }] as [string, { iosUrlScheme: string }]] : []),
+  ];
 }
 
 /** The brand's colours the icon and splash use (docs/design/brand-guidelines.md). */
@@ -231,6 +257,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ["expo-dev-client", { addGeneratedScheme: false }],
       // The launch screen, the same in light and dark mode (the store app's is black anyway).
       ["expo-splash-screen", brand.splash],
+      ...signInPlugins(process.env),
     ],
     experiments: { typedRoutes: true },
   };

@@ -1,5 +1,6 @@
 import { isAuthApiError, isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
-import { PASSWORD_RULES } from "~/shared";
+import { PASSWORD_RULES, type OAuthProvider } from "~/shared";
+import { PROVIDER_NAMES, SocialSignInError } from "./social-sign-in";
 
 /** A form field an error belongs to: marked, described by the error, and focused first. */
 export type AuthField = "email" | "password" | "code" | "newPassword";
@@ -132,4 +133,44 @@ export function confirmSignUpErrorCopy(error: unknown): AuthErrorCopy {
 export function resendSignUpCodeErrorCopy(error: unknown): AuthErrorCopy {
   if (isCaptchaFailure(error)) return { message: "Sending a new code from the app isn’t available right now. Try again later.", fields: [] };
   return common(error) ?? { message: "Couldn’t send a new code. Check the email address, then try again.", fields: ["email"] };
+}
+
+/**
+ * What a failed "Continue with Apple" or "Continue with Google" says (AuthProvider.signInWithProvider), mirroring the
+ * web's OAUTH_ERROR_COPY where Supabase refused. `offered`: the providers the screen shows, so the no-email copy
+ * names only ways in that are there. A cancelled sheet isn't a failure: it says nothing.
+ */
+export function socialSignInErrorCopy(error: unknown, provider: OAuthProvider, offered: readonly OAuthProvider[] = []): AuthErrorCopy {
+  const name = PROVIDER_NAMES[provider];
+  if (error instanceof SocialSignInError) {
+    switch (error.reason) {
+      case "no-email": {
+        const others = offered.filter((other) => other !== provider).map((other) => PROVIDER_NAMES[other]);
+        return { message: `${name} didn’t share an email for this account. Use ${[...others, "email"].join(" or ")} instead.`, fields: [] };
+      }
+      case "play-services":
+        return { message: "Signing in with Google needs Google Play services. Update them, then try again, or use email.", fields: [] };
+      case "unavailable":
+        return { message: `Signing in with ${name} isn’t available in this version of the app. Use email instead.`, fields: [] };
+      default:
+        return { message: `Couldn’t sign in with ${name}. Try again, or use email.`, fields: [] };
+    }
+  }
+  const shared = common(error);
+  if (shared) return shared;
+  const code = codeOf(error);
+  if (code === "user_banned") return { message: "This account can’t sign in. Contact Sheltüh support.", fields: [] };
+  if (code === "signup_disabled") {
+    return {
+      message: "We’re not taking new sign-ups right now. If you already have an account, sign in the way you did before.",
+      fields: [],
+    };
+  }
+  if (code === "provider_email_needs_verification") {
+    return { message: `Your ${name} account’s email isn’t verified yet. Verify it with ${name}, then try again, or use email.`, fields: [] };
+  }
+  if (code === "email_exists" || code === "user_already_exists") {
+    return { message: "There’s already an account with this email. Sign in with your email and password.", fields: [] };
+  }
+  return { message: `Couldn’t sign in with ${name}. Try again, or use email.`, fields: [] };
 }

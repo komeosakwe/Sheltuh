@@ -8,6 +8,7 @@ import appConfig, {
   PRIVACY_MANIFEST,
   PRODUCTION_API_ORIGIN,
   SECRET_PATTERNS,
+  signInPlugins,
 } from "../app.config";
 import SECRET_PATTERN_LIST from "../scripts/secret-patterns.json";
 
@@ -34,6 +35,7 @@ const SAMPLES: Record<string, string> = {
   "PEM block (a private key or certificate)": join("-----", "BEGIN PRIVATE KEY", "-----"),
   "URL with a password": join("postgres", "://admin:", "hunter2@db.example:5432/app"),
   "Google API key": join("AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw"),
+  "Google OAuth client secret": join("GOC", "SPX-", "Abc123def"),
 };
 
 const SET_NAMES = ["EAS_BUILD_PROFILE", "APP_PROFILE", "EXPO_PUBLIC_API_ORIGIN"] as const;
@@ -355,5 +357,66 @@ describe("app.config.ts", () => {
         EXPO_PUBLIC_NOTE: "Door app (A3) for https://sheltuh.com.au",
       }),
     ).not.toThrow();
+  });
+
+  describe("native Google and Apple sign-in", () => {
+    const WEB_ID = "123456789012-webclient0abc.apps.googleusercontent.com";
+    const IOS_ID = "123456789012-iosclient0def.apps.googleusercontent.com";
+    const SOCIAL = { EXPO_PUBLIC_AUTH_PROVIDERS: "google,apple", EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: WEB_ID, EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: IOS_ID };
+
+    it("always has Apple's plugin (the Sign in with Apple entitlement), and no Google plugin without the iOS client ID", () => {
+      expect(configFor({}).plugins).toContain("expo-apple-authentication");
+      expect(signInPlugins({})).toEqual(["expo-apple-authentication"]);
+      expect(signInPlugins({ EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: WEB_ID })).toEqual(["expo-apple-authentication"]);
+    });
+
+    it("adds Google's plugin with the reversed iOS client ID as its URL scheme when the ID is set", () => {
+      expect(signInPlugins({ EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: IOS_ID })).toEqual([
+        "expo-apple-authentication",
+        ["@react-native-google-signin/google-signin", { iosUrlScheme: "com.googleusercontent.apps.123456789012-iosclient0def" }],
+      ]);
+      const saved = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+      process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = IOS_ID;
+      try {
+        expect(configFor({}).plugins).toContainEqual([
+          "@react-native-google-signin/google-signin",
+          { iosUrlScheme: "com.googleusercontent.apps.123456789012-iosclient0def" },
+        ]);
+      } finally {
+        if (saved === undefined) delete process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+        else process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = saved;
+      }
+    });
+
+    it("builds with both providers in every profile, and with the flag unset", () => {
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, ...SOCIAL })).not.toThrow();
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile })).not.toThrow();
+      }
+    });
+
+    it.each([
+      ["an unknown provider", { EXPO_PUBLIC_AUTH_PROVIDERS: "google,apple,github" }, /EXPO_PUBLIC_AUTH_PROVIDERS lists github/],
+      ["google without the web client ID", { EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: "" }, /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must be set/],
+      ["google without the iOS client ID", { EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: undefined }, /EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID must be set/],
+      ["a malformed client ID", { EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: "com.googleusercontent.apps.123-abc" }, /must be a Google OAuth client ID/],
+    ])("refuses %s in every profile", (_case, change, problem) => {
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, ...SOCIAL, ...change })).toThrow(problem);
+      }
+    });
+
+    it("refuses a production build that offers Google without Apple (App Store guideline 4.8)", () => {
+      const googleOnly = { ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: "google" };
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production", ...googleOnly })).toThrow(/must offer Apple too/);
+      expect(() => assertReleaseEnv({ ...PUBLIC, EAS_BUILD_PROFILE: "production", ...googleOnly })).toThrow(/must offer Apple too/);
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "preview", ...googleOnly })).not.toThrow();
+    });
+
+    it("refuses Google's web client secret in a public value", () => {
+      expect(() => assertReleaseEnv({ ...PUBLIC, ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: join("GOC", "SPX-", "Abc123def") })).toThrow(
+        /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID holds a Google OAuth client secret, a server-only secret/,
+      );
+    });
   });
 });
