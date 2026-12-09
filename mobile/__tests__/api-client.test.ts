@@ -118,6 +118,17 @@ describe("the API client", () => {
     expect((error as ApiError).body).toMatchObject({ code: "x" });
   });
 
+  it("marks an HTTP error without the API's own JSON error body as bodyMissing", async () => {
+    let answer: Response = json(500, { error: "Boom." });
+    const { fetch } = fakeFetch(async () => answer);
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    await expect(api.request("/x")).rejects.toMatchObject({ status: 500, message: "Boom.", bodyMissing: false });
+    answer = new Response("<html>504</html>", { status: 504, headers: { "content-type": "text/html" } });
+    await expect(api.request("/x")).rejects.toMatchObject({ status: 504, message: "Request failed (504).", bodyMissing: true });
+    answer = json(502, { message: "not ours" });
+    await expect(api.request("/x")).rejects.toMatchObject({ status: 502, bodyMissing: true });
+  });
+
   it("says the status when the error has no JSON body", async () => {
     const { fetch } = fakeFetch(async () => new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }));
     await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch }).request("/x")).rejects.toMatchObject({

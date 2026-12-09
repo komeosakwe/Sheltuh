@@ -125,6 +125,26 @@ describe("the account deletion API", () => {
     }
   });
 
+  it.each([502, 504, 524])("reads a gateway's %i as no answer (the route may have run), even with a JSON body", async (status) => {
+    const { api } = client(async () => json(status, { error: "Gateway timeout." }));
+    await expect(deleteAccount(api)).rejects.toMatchObject({ kind: "no-answer", status });
+  });
+
+  it.each([400, 403, 404, 409, 500, 503])("reads a %i without the API's JSON error body (an error page) as no answer", async (status) => {
+    const { api } = client(async () => new Response("<html>Bad gateway</html>", { status, headers: { "content-type": "text/html" } }));
+    await expect(deleteAccount(api)).rejects.toMatchObject({ kind: "no-answer", status, bodyMissing: true });
+    // A JSON body that isn't the API's error isn't the API's either.
+    const other = client(async () => json(status, { message: "Something else." }));
+    await expect(deleteAccount(other.api)).rejects.toMatchObject({ kind: "no-answer", status });
+  });
+
+  it("keeps a 401 as signed out and a 429 as rate-limited, body or not; the API's own 500 is a failure", async () => {
+    const page = (status: number) => async () => new Response("nope", { status, headers: { "content-type": "text/plain" } });
+    await expect(deleteAccount(client(page(401)).api)).rejects.toMatchObject({ kind: "signed-out" });
+    await expect(deleteAccount(client(page(429)).api)).rejects.toMatchObject({ kind: "rate-limited" });
+    await expect(deleteAccount(client(async () => json(500, { error: "Boom." })).api)).rejects.toMatchObject({ kind: "failed", bodyMissing: false });
+  });
+
   it("keeps a 429's Retry-After", async () => {
     const { api } = client(async () => json(429, { error: "Too many." }, { "retry-after": "125" }));
     await expect(deleteAccount(api)).rejects.toMatchObject({ kind: "rate-limited", retryAfterMs: 125_000 });

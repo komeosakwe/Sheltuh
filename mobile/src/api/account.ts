@@ -8,6 +8,7 @@ import {
   type DeleteAccountInput,
 } from "~/shared";
 import { ApiError, INCOMPLETE_MESSAGE, RequestAbortedError, type ApiClient, type GetToken } from "./client";
+import { isRecord } from "./json";
 
 /**
  * The signed-in account's own deletion (docs/architecture.md, "Account deletion"; the web's lib/api/me.ts
@@ -24,8 +25,9 @@ import { ApiError, INCOMPLETE_MESSAGE, RequestAbortedError, type ApiClient, type
  * - `delete-instead`: 409 `delete_instead` (a host's request, from an account that isn't a host any more);
  * - `rate-limited`: 429, `retryAfterMs` when the server said;
  * - `try-again`: 503 `try_again`, the account was busy (nothing changed);
- * - `no-answer`: no answer (no connection, the timeout, a cut-off answer): it may or may not have happened;
- * - `failed`: anything else (a 400, another 5xx): nothing changed.
+ * - `no-answer`: no answer from the API itself (no connection, the timeout, a cut-off answer, a gateway's 502, 504
+ *   or 524, any error without the API's JSON body): it may or may not have happened;
+ * - `failed`: anything else the API said itself (a 400, its own 500): nothing changed.
  */
 export type AccountDeletionErrorKind =
   | "signed-out"
@@ -46,6 +48,8 @@ export class AccountDeletionError extends Error {
     public status: number,
     /** How long the server asked us to wait (429, 503), in milliseconds; null when it didn't say. */
     public retryAfterMs: number | null = null,
+    /** The answer wasn't the API's own (ApiError.bodyMissing): its message is the client's, not one to show. */
+    public bodyMissing = false,
   ) {
     super(message);
     this.name = "AccountDeletionError";
@@ -69,20 +73,26 @@ function deleteCodeOf(error: ApiError): DeleteAccountErrorCode | AccountDeletion
   }
 }
 
+/**
+ * Gateway timeouts and bad gateways (Vercel's 502 and 504, Cloudflare's 524): the route may have run (and deleted)
+ * with its answer lost on the way, so they're no answer.
+ */
+const GATEWAY_STATUSES: readonly number[] = [502, 504, 524];
+
 /** The kind of an API error, from its status and DELETE /api/me's code. */
 export function accountDeletionErrorKind(error: ApiError): AccountDeletionErrorKind {
   const code = deleteCodeOf(error);
+  if (error.status === 401) return "signed-out";
+  if (error.status === 429) return "rate-limited";
+  // Not the API's own answer (no JSON error body, or a gateway's): it can't say nothing happened.
+  if (error.bodyMissing || GATEWAY_STATUSES.includes(error.status)) return "no-answer";
   switch (error.status) {
     case 0:
       return "no-answer";
-    case 401:
-      return "signed-out";
     case 403:
       return code === "recent_sign_in_required" ? "recent-sign-in" : "failed";
     case 409:
       return code === "admin_account" ? "admin" : code === "host_account" ? "host" : code === "delete_instead" ? "delete-instead" : "failed";
-    case 429:
-      return "rate-limited";
     case 503:
       return code === "try_again" ? "try-again" : "failed";
     default:
@@ -93,7 +103,9 @@ export function accountDeletionErrorKind(error: ApiError): AccountDeletionErrorK
 /** Any failure as an AccountDeletionError; the caller's own cancel goes on as it came. */
 export function toAccountDeletionError(error: unknown): AccountDeletionError | RequestAbortedError {
   if (error instanceof AccountDeletionError || error instanceof RequestAbortedError) return error;
-  if (error instanceof ApiError) return new AccountDeletionError(accountDeletionErrorKind(error), error.message, error.status, error.retryAfterMs);
+  if (error instanceof ApiError) {
+    return new AccountDeletionError(accountDeletionErrorKind(error), error.message, error.status, error.retryAfterMs, error.bodyMissing);
+  }
   return new AccountDeletionError("failed", error instanceof Error ? error.message : "Something went wrong.", 0);
 }
 
@@ -105,10 +117,6 @@ function isMode(value: unknown): value is AccountDeletionMode {
 
 function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** GET /api/me/account-deletion's answer, checked (it decides what the screen offers); null when it isn't one. */

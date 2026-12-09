@@ -2,6 +2,7 @@ import * as AppleAuthentication from "expo-apple-authentication";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { CryptoDigestAlgorithm, digestStringAsync, getRandomBytes } from "expo-crypto";
 import { Platform } from "react-native";
+import { isRecord } from "~/api/json";
 import { appEnv, GOOGLE_CLIENT_ID_PATTERN, IS_DEV_BUILD, parseSupabaseUrl, socialSignInEnv, type SocialSignInEnv } from "~/config/env";
 import { parseAuthProviders, type OAuthProvider } from "~/shared";
 import { loadGoogleSignInModule, type GoogleSignInModule } from "./google-sign-in-module";
@@ -145,10 +146,6 @@ function decodeBase64Url(input: string): string {
     }
   }
   return decodeURIComponent(encoded);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
