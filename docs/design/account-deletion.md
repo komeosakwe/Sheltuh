@@ -492,13 +492,34 @@ Accounts with `email` only (every account today) see exactly the password step b
      "destructive" }], { cancelable: true })`. Android ignores `destructive`; the word "Delete" carries it, and
      tapping outside or Back cancels.
    - While busy: the button keeps focus (`busy`), header Back and Android back do nothing (proposal §7).
-   - Results: 204 → `signOut({ alsoWipe })`, then **Deleted**. Errors as the web table, shown in `bodyS` `danger`
-     with `alert` 20, 8 under the button, role alert, announced. 401: `recheckSession()`; signed out → the signed-out
-     state with the line "You've been signed out. Sign in again to delete your account." 403, 409: as web, with focus
-     to the section's header. Timeout or network: `recheckSession()`; "signed-out" → **Deleted**; "signed-in" →
-     "Couldn't reach Sheltüh, so your account wasn't deleted. Check your connection, then try again."; can't tell →
-     "Couldn't reach Sheltüh, so we can't tell whether your account was deleted. Check your connection, then try
-     again."
+   - While busy, header Back shows disabled (said as dimmed).
+   - Results (as built, 9 Dec review; `mobile/src/fan/delete-account/useDeleteFlow.ts`):
+     - **204 only** (any other 2xx is no answer) → `signOut({ alsoWipe, accountDeleted: true })`, then **Deleted**.
+       `accountDeleted` wipes this phone and shows signed out even if Supabase's sign-out fails; the deleted
+       account is never shown signed in again.
+     - Errors the API said itself, as the web table, in `bodyS` `danger` with `alert` 20, 8 under the button, role
+       alert, announced (queued, after the Alert closes). 403: back to step 5 with the 10-minute line; focus to its
+       heading, then the line is said. 409: the mode reloads (without holding the busy state); focus to its
+       heading, then "This account has a host page, so you can't delete it yourself. Request deletion below." or
+       "Admin accounts can't be deleted here.".
+     - **No clear answer** (no connection, the timeout, a cut-off or non-JSON answer, a 502, 504 or 524) or a
+       **401**: never read from the app's own token refresh. Supabase Auth is asked (`getUser`) with the token that
+       sent the DELETE (the confirmation's throwaway session, else the app's, as held in memory: no refresh):
+       - `user_not_found` → it was deleted: **Deleted** as for a 204;
+       - the session refused (`session_not_found`, any other 4xx but 429) → signed out, not deleted. If the
+         throwaway session sent it, the app's own session is re-checked: still good → step 5 again with "Sheltüh
+         couldn't confirm it was you, so nothing was deleted. Confirm it's you again."; over → the signed-out state
+         with "You've been signed out. Sign in again to delete your account." (focus to the title);
+       - the account is there: after a 401 → step 5 again with that line; after no answer → "Couldn't reach
+         Sheltüh, so we can't tell whether your account was deleted. Check your connection, then try again." (it
+         may still be going through: never "wasn't deleted");
+       - no answer from Supabase Auth either → that same line.
+     - After that line, a provider's sheet (Apple's, Google's) doesn't open again until Supabase Auth has been asked
+       (a sign-in for a deleted account would make a new one): gone → **Deleted**; no answer → the line again.
+   - A confirmation (step 5's throwaway session) ends when the app goes to the background ("You left the app, so
+     confirm it's you again.") or after `RECENT_SIGN_IN_MINUTES` (the 10-minute line); during a deletion, once it's
+     over and the account is still there. A deletion is never sent for an account other than the one it was asked
+     for (the account changed while the Alert was open), nor with another account's confirmation.
 6A. **"Delete your account", Apple path** (row 1, iOS; Social sign-in, 9 Dec). Shown straight after the lists,
    whatever `recentSignIn` says, with no step 5:
    - `body` "This can't be undone. You'll be signed out on every device." 8 gap, `body` "To confirm, sign in with
@@ -511,20 +532,25 @@ Accounts with `email` only (every account today) see exactly the password step b
    - **Apple hands back:** the button goes busy, "Deleting…" (Back and Android back do nothing, as step 6). The
      identity token is exchanged in a throwaway session, and `DELETE /api/me` goes with that session's token and
      `{"confirm":"DELETE","appleAuthorizationCode":"…"}` (plan D6, F1).
-   - **Another Apple ID** (the throwaway session isn't this account): "That Apple ID isn't the one for this account.
-     Use the Apple ID you signed up with." Nothing is deleted; the throwaway session is signed out; the app's
+   - **Another Apple ID** (the throwaway session isn't this account): "That Apple ID isn't the one for this account,
+     so nothing was deleted. Use the Apple ID you signed up with." Nothing is deleted; the throwaway session is signed out; the app's
      session is untouched.
-   - **Apple's sheet couldn't open** (an error, not a cancel): "Couldn't open Sign in with Apple. Try again."
-   - Results: as step 6 (204 → `signOut({ alsoWipe })`, then **Deleted**; errors as the web table, same placement,
-     role and focus). On any result but 204 the throwaway session is signed out. The next try opens Apple's sheet
+   - **Apple's sheet couldn't open** (an error, not a cancel): "Couldn't open Sign in with Apple, so nothing was
+     deleted. Try again."
+   - Results: as step 6 (the decision tree included: Supabase Auth is asked with this throwaway session's token
+     before it's ended). On any other result the throwaway session is signed out. The next try opens Apple's sheet
      again, because Apple's code works once and for 5 minutes.
+   - After a failure, a way on: "Use your password instead" (step 5) when the account has a password, else "Still
+     stuck?" and the support email.
 
 **Deleted.** h1 `title` "Your account is deleted" (header role). 8 gap, `body`: "We've deleted your Sheltüh account
 and signed you out on every device." 16 gap, `body` "Tickets you've bought still work. Use the QR codes in your
 emails." Only when `CONFIRMATION_EMAIL`, 16 gap, `body` "We've emailed {email} to confirm." **(Social sign-in,
-9 Dec)** Only when the account had `apple` and no Apple code was sent (deleted from Android, or with Apple not
-offered): 16 gap, `body` "Sheltüh may still be listed under Sign in with Apple in your Apple Account settings. You
-can remove it there." 24 gap, `Button solid hug` "Back to Scene" (`router.replace("/")`). On arrival:
+9 Dec)** When the account had `apple`: 16 gap, `body`. No Apple code was sent (deleted from Android, with Apple not
+offered, or with the password instead): "Sheltüh may still be listed under Sign in with Apple in your Apple Account
+settings. You can remove it there." The code was sent (the API asks Apple to revoke after answering, so whether it
+did can't be told): "We've asked Apple to remove Sheltüh from Sign in with Apple. If it's still listed in your Apple
+Account settings, you can remove it there." 24 gap, `Button solid hug` "Back to Scene" (`router.replace("/")`). On arrival:
 `focusOn(titleRef, () => announceQueued("Your account is deleted."))`. This state stays after the sign-out; the
 screen doesn't leave on its own.
 
