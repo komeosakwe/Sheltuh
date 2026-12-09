@@ -1,4 +1,12 @@
-import { DELETE_ACCOUNT_CONFIRM, type AccountDeletionMode, type AccountDeletionState, type DeleteAccountErrorCode, type DeleteAccountInput } from "~/shared";
+import {
+  DELETE_ACCOUNT_CONFIRM,
+  type AccountDeletionMode,
+  type AccountDeletionRequestErrorCode,
+  type AccountDeletionRequestState,
+  type AccountDeletionState,
+  type DeleteAccountErrorCode,
+  type DeleteAccountInput,
+} from "~/shared";
 import { ApiError, INCOMPLETE_MESSAGE, RequestAbortedError, type ApiClient, type GetToken } from "./client";
 
 /**
@@ -13,12 +21,22 @@ import { ApiError, INCOMPLETE_MESSAGE, RequestAbortedError, type ApiClient, type
  * - `signed-out`: 401, the session is over (or the account is already gone);
  * - `recent-sign-in`: 403 `recent_sign_in_required`, this session didn't sign in within the last 10 minutes;
  * - `host` / `admin`: 409 `host_account` / `admin_account`, support deletes it (nothing changed);
+ * - `delete-instead`: 409 `delete_instead` (a host's request, from an account that isn't a host any more);
  * - `rate-limited`: 429, `retryAfterMs` when the server said;
  * - `try-again`: 503 `try_again`, the account was busy (nothing changed);
  * - `no-answer`: no answer (no connection, the timeout, a cut-off answer): it may or may not have happened;
  * - `failed`: anything else (a 400, another 5xx): nothing changed.
  */
-export type AccountDeletionErrorKind = "signed-out" | "recent-sign-in" | "host" | "admin" | "rate-limited" | "try-again" | "no-answer" | "failed";
+export type AccountDeletionErrorKind =
+  | "signed-out"
+  | "recent-sign-in"
+  | "host"
+  | "admin"
+  | "delete-instead"
+  | "rate-limited"
+  | "try-again"
+  | "no-answer"
+  | "failed";
 
 export class AccountDeletionError extends Error {
   constructor(
@@ -34,8 +52,8 @@ export class AccountDeletionError extends Error {
   }
 }
 
-/** The error `code` DELETE /api/me sends, when it's one of its own. */
-function deleteCodeOf(error: ApiError): DeleteAccountErrorCode | undefined {
+/** The error `code` DELETE /api/me (or a host's request) sends, when it's one of theirs. */
+function deleteCodeOf(error: ApiError): DeleteAccountErrorCode | AccountDeletionRequestErrorCode | undefined {
   const code = error.body?.code;
   switch (code) {
     case "confirm_required":
@@ -43,6 +61,7 @@ function deleteCodeOf(error: ApiError): DeleteAccountErrorCode | undefined {
     case "recent_sign_in_required":
     case "host_account":
     case "admin_account":
+    case "delete_instead":
     case "try_again":
       return code;
     default:
@@ -61,7 +80,7 @@ export function accountDeletionErrorKind(error: ApiError): AccountDeletionErrorK
     case 403:
       return code === "recent_sign_in_required" ? "recent-sign-in" : "failed";
     case 409:
-      return code === "admin_account" ? "admin" : code === "host_account" ? "host" : "failed";
+      return code === "admin_account" ? "admin" : code === "host_account" ? "host" : code === "delete_instead" ? "delete-instead" : "failed";
     case 429:
       return "rate-limited";
     case 503:
@@ -142,8 +161,43 @@ export interface DeleteAccountOptions {
 export async function deleteAccount(api: ApiClient, { getToken, appleAuthorizationCode }: DeleteAccountOptions = {}): Promise<void> {
   const body: DeleteAccountInput = { confirm: DELETE_ACCOUNT_CONFIRM, ...(appleAuthorizationCode ? { appleAuthorizationCode } : {}) };
   try {
-    await api.request<void>("/me", { method: "DELETE", body, noContent: true, ...(getToken ? { getToken } : {}) });
+    // Only the route's own 204 is a deletion: any other 2xx didn't come from it (no answer, as far as we know).
+    await api.request<void>("/me", { method: "DELETE", body, noContent: true, successStatus: 204, ...(getToken ? { getToken } : {}) });
   } catch (error) {
     throw toAccountDeletionError(error);
   }
+}
+
+/** A host's deletion request's answer, checked; null when it isn't one. */
+function parseRequestState(data: unknown): AccountDeletionRequestState | null {
+  if (!isRecord(data)) return null;
+  const { requestedAt } = data;
+  if (requestedAt === null) return { requestedAt: null };
+  return typeof requestedAt === "string" && Number.isFinite(Date.parse(requestedAt)) ? { requestedAt } : null;
+}
+
+async function requestCall(api: ApiClient, path: string): Promise<AccountDeletionRequestState> {
+  let data: unknown;
+  try {
+    data = await api.request<unknown>(path, { method: "POST" });
+  } catch (error) {
+    throw toAccountDeletionError(error);
+  }
+  const state = parseRequestState(data);
+  if (!state) throw new AccountDeletionError("no-answer", INCOMPLETE_MESSAGE, 0);
+  return state;
+}
+
+/**
+ * A host asks support to close their account (POST /api/me/account-deletion): resolves to when the open request was
+ * made (asking again answers the same one). `delete-instead` for an account that isn't a host any more, `admin`,
+ * `rate-limited`, `try-again`.
+ */
+export function requestAccountDeletion(api: ApiClient): Promise<AccountDeletionRequestState> {
+  return requestCall(api, "/me/account-deletion");
+}
+
+/** Cancels a host's open deletion request (POST /api/me/account-deletion/cancel): `requestedAt` null. Idempotent. */
+export function cancelAccountDeletion(api: ApiClient): Promise<AccountDeletionRequestState> {
+  return requestCall(api, "/me/account-deletion/cancel");
 }

@@ -1,4 +1,12 @@
-import { accountDeletionErrorKind, deleteAccount, getAccountDeletion, parseAccountDeletionState, toAccountDeletionError } from "~/api/account";
+import {
+  accountDeletionErrorKind,
+  cancelAccountDeletion,
+  deleteAccount,
+  getAccountDeletion,
+  parseAccountDeletionState,
+  requestAccountDeletion,
+  toAccountDeletionError,
+} from "~/api/account";
 import { ApiError, createApiClient, INCOMPLETE_MESSAGE, OFFLINE_MESSAGE, RequestAbortedError } from "~/api/client";
 
 const ORIGIN = "https://sheltuh.example";
@@ -70,6 +78,7 @@ describe("the account deletion API", () => {
     [403, {}, "failed"],
     [409, { code: "host_account" }, "host"],
     [409, { code: "admin_account" }, "admin"],
+    [409, { code: "delete_instead" }, "delete-instead"],
     [409, {}, "failed"],
     [429, {}, "rate-limited"],
     [503, { code: "try_again" }, "try-again"],
@@ -79,6 +88,41 @@ describe("the account deletion API", () => {
   ] as const)("reads a %i %j as %s", async (status, extra, kind) => {
     const { api } = client(async () => json(status, { error: "No.", ...extra }));
     await expect(deleteAccount(api)).rejects.toMatchObject({ name: "AccountDeletionError", kind, status });
+  });
+
+  it.each([200, 202])("never reads a %i as a deletion: only the route's own 204 is one (no answer, as far as we know)", async (status) => {
+    const { api } = client(async () => json(status, { ok: true }));
+    await expect(deleteAccount(api)).rejects.toMatchObject({ kind: "no-answer", status: 0, message: INCOMPLETE_MESSAGE });
+  });
+
+  it("asks support to close a host's account with POST /api/me/account-deletion, and cancels it with POST …/cancel", async () => {
+    const requestedAt = "2026-12-09T03:00:00.000Z";
+    const { api, calls, header } = client(async (url) => json(200, { requestedAt: url.endsWith("/cancel") ? null : requestedAt }));
+    await expect(requestAccountDeletion(api)).resolves.toEqual({ requestedAt });
+    expect(calls[0]?.url).toBe(`${ORIGIN}/api/me/account-deletion`);
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(header(0, "authorization")).toBe("Bearer app-token");
+    await expect(cancelAccountDeletion(api)).resolves.toEqual({ requestedAt: null });
+    expect(calls[1]?.url).toBe(`${ORIGIN}/api/me/account-deletion/cancel`);
+    expect(calls[1]?.init.method).toBe("POST");
+  });
+
+  it("reads a host request's refusals as the deletion's, and an answer that isn't one as no answer", async () => {
+    const refusals = [
+      [409, { code: "delete_instead" }, "delete-instead"],
+      [409, { code: "admin_account" }, "admin"],
+      [429, {}, "rate-limited"],
+      [503, { code: "try_again" }, "try-again"],
+      [401, {}, "signed-out"],
+    ] as const;
+    for (const [status, extra, kind] of refusals) {
+      const { api } = client(async () => json(status, { error: "No.", ...extra }));
+      await expect(requestAccountDeletion(api)).rejects.toMatchObject({ name: "AccountDeletionError", kind, status });
+    }
+    for (const garbled of [{}, { requestedAt: "soon" }, { requestedAt: 12 }]) {
+      const { api } = client(async () => json(200, garbled));
+      await expect(cancelAccountDeletion(api)).rejects.toMatchObject({ kind: "no-answer", message: INCOMPLETE_MESSAGE });
+    }
   });
 
   it("keeps a 429's Retry-After", async () => {

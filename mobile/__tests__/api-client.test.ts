@@ -252,6 +252,20 @@ describe("the API client", () => {
     await expect(api.request("/events/x/view", { method: "POST", body: {}, auth: false })).rejects.toEqual(new ApiError(0, INCOMPLETE_MESSAGE));
   });
 
+  it("with successStatus, any other 2xx is INCOMPLETE (not the route's own answer), and HTTP errors stay errors", async () => {
+    let answer: Response = json(200, { ok: true });
+    const { fetch } = fakeFetch(async () => answer);
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    const deleting = () => api.request<void>("/me", { method: "DELETE", noContent: true, successStatus: 204 });
+    await expect(deleting()).rejects.toEqual(new ApiError(0, INCOMPLETE_MESSAGE));
+    answer = new Response(null, { status: 202 });
+    await expect(deleting()).rejects.toEqual(new ApiError(0, INCOMPLETE_MESSAGE));
+    answer = new Response(null, { status: 204 });
+    await expect(deleting()).resolves.toBeUndefined();
+    answer = json(409, { error: "Hosts can't.", code: "host_account" });
+    await expect(deleting()).rejects.toMatchObject({ status: 409, message: "Hosts can't." });
+  });
+
   it("still throws an HTTP error with noContent", async () => {
     const { fetch } = fakeFetch(async () => json(429, { error: "Slow down." }));
     const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });

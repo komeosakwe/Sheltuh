@@ -83,6 +83,11 @@ export interface RequestOptions {
    */
   getToken?: GetToken;
   /**
+   * The one success status the route answers (DELETE /api/me's 204): any other 2xx didn't come from it (a Wi-Fi
+   * sign-in page, a proxy), so it's INCOMPLETE_MESSAGE's ApiError 0, never a success.
+   */
+  successStatus?: number;
+  /**
    * The route answers a success with no body (a 204: a beacon, an unfollow): a 2xx without JSON resolves to undefined
    * instead of the INCOMPLETE_MESSAGE error. Errors are still errors.
    */
@@ -199,6 +204,9 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
       const interrupted = stopReason();
       if (interrupted && (res.ok || interrupted instanceof RequestAbortedError)) throw interrupted;
 
+      if (res.ok && options.successStatus !== undefined && res.status !== options.successStatus) {
+        throw new ApiError(0, INCOMPLETE_MESSAGE);
+      }
       if (!res.ok) {
         const body = isRecord(data) ? data : undefined;
         const message = (typeof body?.error === "string" && body.error) || `Request failed (${res.status}).`;
