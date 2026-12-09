@@ -4,6 +4,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "~/auth/AuthProvider";
+import { useSiteLinks } from "~/fan/site-link";
 import { FONT_FILES } from "~/theme/fonts";
 import { usePalette } from "~/theme/palette";
 import { AppHeader } from "~/ui/AppHeader";
@@ -16,6 +17,8 @@ export const unstable_settings = { anchor: "(fan)" };
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FONT_FILES);
+  // A sheltuh.com.au page a link brought that the app doesn't show (src/app/+native-intent.tsx).
+  useSiteLinks();
   return (
     <SafeAreaProvider>
       {/* Fan screens are black and the door's header is black: light text in the status bar everywhere. */}

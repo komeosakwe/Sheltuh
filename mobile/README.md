@@ -1,8 +1,8 @@
 # Sheltüh app (Expo)
 
 The native app. The fan side (B1 of the native app plan) opens on Scene, the event feed, with no sign-in: When,
-Price and Scene filters, and a lite event page whose Get tickets opens the web's checkout in an in-app browser.
-Search is a placeholder until B1.3, the full event and host pages come in B1.2. Behind Me → Door check-in is the
+Price and Scene filters, Search, event and host pages (Get tickets opens the web's checkout in an in-app browser),
+and sheltuh.com.au links that open in the app (see Links). Behind Me → Door check-in is the
 organiser door scanner (A1 and A2): its own sign-in, the event picker, the camera scanner with its results, undo,
 and the Offline door. Expo SDK 58, Expo Router, TypeScript strict. Its own package and lockfile: run everything
 from this folder, never from the repo root.
@@ -125,6 +125,37 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
 - `src/shared/index.ts`: the only way into the web's code (`../lib`). `shared-modules.json` lists the files that may
   come through; ESLint stops any other file importing `@/…`, and the web's `tests/shared-with-mobile.test.ts` keeps
   those files free of React, Next, Node and server code.
+
+## The fan side
+
+The event page reads the going count and records a view (once per event per run) and an external ticket tap, all
+without a token. Share sends the public page link without `?ref`. Links in hosts' text open in the in-app browser,
+https only. The location sheet copies the address with expo-clipboard. Host pages live at
+`(fan)/organisers/[organiserId]`.
+
+Search: suggestions after a 300 ms pause from 2 characters; recent searches are stored only on the phone, in the
+cache directory.
+
+## Links
+
+Store and preview builds (never the development build) claim `https://sheltuh.com.au` links: iOS through
+`associatedDomains`, Android through verified App Links (`app.config.ts`); the site serves the matching files
+(docs/architecture.md, "App links"). Every link, the app's own `au.com.sheltuh.app://` scheme included, goes through
+one allowlist (`src/fan/deep-link.ts`, from `src/app/+native-intent.tsx`):
+
+- `/events/{slug}` opens the event page, keeping only a well-formed `?ref=`, which the page passes on to checkout.
+  On Android an event's subpaths (`/seats`, `/calendar.ics`, `/story-card`) open the event page too: App Links
+  can't leave them out. On iOS they, and `?ref=` tracking links, stay on the web.
+- `/organisers/{uuid}` opens the host page.
+- Anything else lands on Scene: never the door, sign-in or reset password, and never another site. A
+  sheltuh.com.au page the app doesn't show that still reaches it also opens in the in-app browser.
+
+Everything else (checkout, tickets, invites, `/organisers/apply`, account, dashboard) stays on the web. Links
+can't be tried in Expo Go or a development build. They need the owner's Apple Team ID and Android signing
+fingerprint on the site (`APPLE_TEAM_ID`, `ANDROID_APP_CERT_SHA256`; docs/DEPLOYMENT.md), then an EAS preview build
+on iOS. Production lists only Play App Signing's fingerprint, so on Android only an install from Play (the internal
+track will do) is verified; a preview APK's links open in the browser. iOS fetches the site's file, through Apple's
+CDN, when the app is installed or updated.
 
 ## The door picker
 

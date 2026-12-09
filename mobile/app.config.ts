@@ -150,6 +150,33 @@ export const PRIVACY_MANIFEST = {
   ],
 } satisfies NonNullable<NonNullable<ExpoConfig["ios"]>["privacyManifests"]>;
 
+/** The site whose links the store app opens itself (the web serves the matching files: docs/architecture.md, "App links"). */
+export const APP_LINK_HOST = "sheltuh.com.au";
+
+/**
+ * iOS universal links. Which paths open the app is the site's apple-app-site-association file
+ * (lib/server/handlers/app-links.ts): event pages without `?ref=` and organisers by id; their subpaths stay on the web.
+ */
+export const ASSOCIATED_DOMAINS = [`applinks:${APP_LINK_HOST}`];
+
+/**
+ * Android App Links. Android can't exclude a subpath or match a query, so these are the whole scope: every
+ * `/events/…` path, and `/organisers/` followed by a UUID-shaped id only. Never `pathPrefix: "/organisers/"`, which
+ * would take invites (`/organisers/join`), `/organisers/apply` and `/organisers/submit` from the web. What a link
+ * then opens is src/fan/deep-link.ts's allowlist.
+ */
+export const INTENT_FILTERS = [
+  {
+    action: "VIEW",
+    autoVerify: true,
+    data: [
+      { scheme: "https", host: APP_LINK_HOST, pathPrefix: "/events/" },
+      { scheme: "https", host: APP_LINK_HOST, pathPattern: "/organisers/........-....-....-....-............" },
+    ],
+    category: ["BROWSABLE", "DEFAULT"],
+  },
+] satisfies NonNullable<NonNullable<ExpoConfig["android"]>["intentFilters"]>;
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   assertReleaseEnv(process.env);
   const development = isDevelopmentBuild(process.env);
@@ -169,6 +196,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       supportsTablet: false,
       config: { usesNonExemptEncryption: false },
       privacyManifests: PRIVACY_MANIFEST,
+      // Store and preview builds only: the site lists only the store id, so a development build never claims links.
+      ...(development ? {} : { associatedDomains: ASSOCIATED_DOMAINS }),
     },
     android: {
       package: id,
@@ -188,6 +217,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.ACCESS_WIFI_STATE",
       ],
+      ...(development ? {} : { intentFilters: INTENT_FILTERS }),
     },
     plugins: [
       // No /_sitemap screen listing every route.
