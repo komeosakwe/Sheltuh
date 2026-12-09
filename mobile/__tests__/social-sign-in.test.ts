@@ -309,7 +309,7 @@ describe("socialSignInErrorCopy", () => {
     [new SocialSignInError("apple", "no-email"), "apple", ["apple", "google"], "Apple didn’t share an email for this account. Use Google or email instead."],
     [new SocialSignInError("apple", "no-email"), "apple", ["apple"], "Apple didn’t share an email for this account. Use email instead."],
     [new SocialSignInError("google", "no-email"), "google", ["google"], "Google didn’t share an email for this account. Use email instead."],
-    [new SocialSignInError("google", "play-services"), "google", [], "Signing in with Google needs Google Play services. Update them, then try again, or use email."],
+    [new SocialSignInError("google", "play-services"), "google", [], "Google sign-in needs Google Play services. Update it, or use email."],
     [new SocialSignInError("apple", "unavailable"), "apple", [], "Signing in with Apple isn’t available in this version of the app. Use email instead."],
     [new SocialSignInError("google", "no-token"), "google", [], "Couldn’t sign in with Google. Try again, or use email."],
     [new SocialSignInError("apple", "failed"), "apple", [], "Couldn’t sign in with Apple. Try again, or use email."],
@@ -320,7 +320,7 @@ describe("socialSignInErrorCopy", () => {
       new AuthApiError("Signups not allowed", 422, "signup_disabled"),
       "google",
       [],
-      "We’re not taking new sign-ups right now. If you already have an account, sign in the way you did before.",
+      "We’re not taking new accounts right now. If you have one, sign in the way you did before.",
     ],
     [
       new AuthApiError("Unverified email", 422, "provider_email_needs_verification"),

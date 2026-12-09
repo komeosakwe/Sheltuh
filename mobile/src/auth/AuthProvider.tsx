@@ -28,6 +28,11 @@ export type AuthState =
 /** What a provider sign-in came to (a failure rejects instead). */
 export type ProviderSignInResult = "signed-in" | "cancelled" | "already-signed-in";
 
+export interface ProviderSignInOptions {
+  /** The provider's sheet handed back a token, and the exchange with Sheltüh starts (the "Signing in…" line). */
+  onToken?: () => void;
+}
+
 /** Sign out didn't happen: the session is still on this phone (the screen still shows it). */
 export class SignOutFailedError extends Error {
   constructor() {
@@ -85,7 +90,7 @@ export interface AuthContextValue {
    * person closed the sheet (or one is already open). Rejects with a SocialSignInError (the provider's side, or
    * `no-email`: the account shared no email, so it isn't used) or Supabase's AuthError (socialSignInErrorCopy).
    */
-  signInWithProvider(provider: OAuthProvider): Promise<ProviderSignInResult>;
+  signInWithProvider(provider: OAuthProvider, options?: ProviderSignInOptions): Promise<ProviderSignInResult>;
   /** Emails a reset code (no link: the code is typed into the app, as on the web). */
   requestPasswordReset(email: string): Promise<void>;
   /**
@@ -404,7 +409,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
    * went (social-sign-in.ts endProviderSession).
    */
   const signInWithProvider = useCallback(
-    async (provider: OAuthProvider): Promise<ProviderSignInResult> => {
+    async (provider: OAuthProvider, options?: ProviderSignInOptions): Promise<ProviderSignInResult> => {
       const auth = requireClient().auth;
       if (providerSignIn.current) return "cancelled";
       providerSignIn.current = true;
@@ -417,6 +422,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
         // An account with no email would be a dead end (the API needs a confirmed email, and there's no code to
         // send): refused before Supabase is asked, so no account is made.
         if (!token.email) throw new SocialSignInError(provider, "no-email");
+        options?.onToken?.();
         return await inTurn(async (): Promise<ProviderSignInResult> => {
           // Another sign-in finished while the sheet was open: it stays, and this token is dropped.
           if (resetting.current || (await readSession()) !== null) return "already-signed-in";

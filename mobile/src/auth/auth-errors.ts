@@ -1,5 +1,6 @@
 import { isAuthApiError, isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { PASSWORD_RULES, type OAuthProvider } from "~/shared";
+import { wrongPasswordWithProviders } from "./provider-copy";
 import { PROVIDER_NAMES, SocialSignInError } from "./social-sign-in";
 
 /** A form field an error belongs to: marked, described by the error, and focused first. */
@@ -49,8 +50,12 @@ function common(error: unknown): AuthErrorCopy | null {
   return null;
 }
 
-/** What a failed sign-in says, and which fields it marks (the service never says which of the two is wrong). */
-export function signInErrorCopy(error: unknown): AuthErrorCopy {
+/**
+ * What a failed sign-in says, and which fields it marks (the service never says which of the two is wrong).
+ * `providers`: the Apple or Google buttons on the screen, which a wrong password points to (an account made with
+ * one has no password).
+ */
+export function signInErrorCopy(error: unknown, { providers = [] }: { providers?: readonly OAuthProvider[] } = {}): AuthErrorCopy {
   if (isCaptchaFailure(error)) {
     return { message: "Sign-in from the app isn’t available right now. Sign in on sheltuh.com.au.", fields: [] };
   }
@@ -59,7 +64,8 @@ export function signInErrorCopy(error: unknown): AuthErrorCopy {
   const code = codeOf(error);
   const text = messageOf(error).toLowerCase();
   if (code === "invalid_credentials" || /invalid login credentials/.test(text)) {
-    return { message: "That email and password don’t match.", fields: ["email", "password"] };
+    const message = providers.length > 0 ? wrongPasswordWithProviders(providers) : "That email and password don’t match.";
+    return { message, fields: ["email", "password"] };
   }
   if (code === "email_not_confirmed" || /not confirmed/.test(text)) {
     return { message: "Confirm your email address first, with the code we emailed you, on sheltuh.com.au.", fields: ["email"], confirmEmail: true };
@@ -149,7 +155,7 @@ export function socialSignInErrorCopy(error: unknown, provider: OAuthProvider, o
         return { message: `${name} didn’t share an email for this account. Use ${[...others, "email"].join(" or ")} instead.`, fields: [] };
       }
       case "play-services":
-        return { message: "Signing in with Google needs Google Play services. Update them, then try again, or use email.", fields: [] };
+        return { message: "Google sign-in needs Google Play services. Update it, or use email.", fields: [] };
       case "unavailable":
         return { message: `Signing in with ${name} isn’t available in this version of the app. Use email instead.`, fields: [] };
       default:
@@ -162,7 +168,7 @@ export function socialSignInErrorCopy(error: unknown, provider: OAuthProvider, o
   if (code === "user_banned") return { message: "This account can’t sign in. Contact Sheltüh support.", fields: [] };
   if (code === "signup_disabled") {
     return {
-      message: "We’re not taking new sign-ups right now. If you already have an account, sign in the way you did before.",
+      message: "We’re not taking new accounts right now. If you have one, sign in the way you did before.",
       fields: [],
     };
   }

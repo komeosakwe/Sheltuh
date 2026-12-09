@@ -1022,6 +1022,25 @@ describe("AuthProvider", () => {
       expect(screen.getByText("in:organiser")).toBeTruthy();
     });
 
+    it("says when the provider's sheet has handed back (the Signing in… line): before the exchange, never on a cancel", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      const onToken = jest.fn();
+      expect(await inAct(() => auth.signInWithProvider("google", { onToken }))).toBe("signed-in");
+      expect(onToken).toHaveBeenCalledTimes(1);
+      expect(onToken.mock.invocationCallOrder[0]).toBeGreaterThan(google.signIn.mock.invocationCallOrder[0] ?? Infinity);
+      expect(onToken.mock.invocationCallOrder[0]).toBeLessThan(fake.auth.signInWithIdToken.mock.invocationCallOrder[0] ?? 0);
+
+      await act(() => auth.signOut());
+      onToken.mockClear();
+      google.signIn.mockResolvedValueOnce({ type: "cancelled", data: null });
+      expect(await inAct(() => auth.signInWithProvider("google", { onToken }))).toBe("cancelled");
+      // A token with no email is refused before the exchange: no "Signing in…" either.
+      apple.signInAsync.mockResolvedValueOnce(appleCredential(idToken({ sub: "apple-user" })));
+      await act(() => expect(auth.signInWithProvider("apple", { onToken })).rejects.toMatchObject({ reason: "no-email" }));
+      expect(onToken).not.toHaveBeenCalled();
+    });
+
     it("is cancelled, with nothing sent to Supabase, when the sheet is closed", async () => {
       const fake = fakeBackend();
       await mount(fake);
