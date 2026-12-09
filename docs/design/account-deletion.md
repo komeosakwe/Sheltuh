@@ -410,6 +410,19 @@ readers.
 **Error.** `StateMessage alert` "Couldn't load your account", body the error's message (`OFFLINE_MESSAGE` offline),
 action "Try again".
 
+**How this account confirms it's you** (Social sign-in, 9 Dec). An account made with Google or Apple has no
+password, so a password-only step would trap it. The method comes from the signed-in state's `providers`
+(`app_metadata.providers`, display only; native social sign-in plan, increment B) and what this phone offers
+(`useOfferedProviders()`, `docs/design/app-fan-b1.md` §5.10a). The first row that fits applies:
+
+| # | Account has | Phone | Method |
+| --- | --- | --- | --- |
+| 1 | `apple` (with or without others) | iOS, Apple offered | **Apple path**: no "Confirm it's you" step. Apple's sheet is the final confirmation (step 6A). Only this path revokes Apple's token (plan D6), so it wins even when the account also has a password or Google |
+| 2 | `google` and/or `email` | any, Google offered when `google` | **Step 5**, with Continue with Google when the account has `google`, and the password field when it has `email` (a password). Both: Google first, then "or", then the password |
+| 3 | none of the above usable here (Apple only on Android; Google only with Google not offered) | any | **Step 5N**: no method on this phone |
+
+Accounts with `email` only (every account today) see exactly the password step below, unchanged.
+
 **Delete mode**, top to bottom:
 
 1. `label` `muted` "Signed in as", 4 gap, `{email}` in `body` (selectable, wraps).
@@ -418,27 +431,62 @@ action "Try again".
    were emailed to {email}. Once your account is deleted you can't see them in the app, so keep those emails."
 3. "What's deleted straight away" + list. 4. "What's kept, and for how long" + list, then `TextLink` "Privacy policy"
    (opens the site page, hint "Opens in your browser").
-5. "Confirm it's you" (when `!recentSignIn` or after a 403):
-   - `body` "Enter your password to delete your account. You'll then have {REAUTH_MINUTES} minutes."
-   - After a 403, above it: `alert` 20 + `bodyS` `danger` "It's been more than {REAUTH_MINUTES} minutes since you
-     confirmed. Enter your password again."
-   - 16 gap. `TextField` "Password": `secureTextEntry`, `textContentType="password"`, `autoComplete="current-password"`,
-     return key "go" (submits).
-   - 8 gap. `TextLink` "Forgot password?" (see the Alert below).
-   - The error line (`bodyS` `danger`, role alert), then `Button solid` full width "Confirm", busy "Checking…".
-   - Errors (set on the field via `formError`, announced): empty "Enter your password"; wrong "That password isn't
-     right. Try again, or reset it."; a different account "That's a different account. Use the password for
-     {email}."; Supabase 429 "Too many tries. Wait a few minutes, then try again."; offline "You're offline. Connect,
-     then try again."
-   - Success: the section swaps to step 6; `focusOn(deleteButtonRef, () => announceQueued("Confirmed. You can delete
-     your account now."))`. The password state is cleared.
-   - **"Forgot password?"** opens `Alert.alert("Reset your password?", "We'll sign you out on this phone and email
-     you a code. Once you've set a new password, sign in and come back to Me, then Delete account.", [{ text:
-     "Cancel", style: "cancel" }, { text: "Sign out and reset" }])`. The second signs out (local, with the door's
-     `alsoWipe`) and pushes `/account/reset-password`. This is a behaviour proposal (§7): the reset screen today
-     closes itself for a signed-in user.
-6. "Delete your account" (when recent): `body` "This can't be undone. You'll be signed out on every device." 24 gap,
-   `Button danger` full width "Delete account", busy "Deleting…".
+5. "Confirm it's you" (rows 2 and 3 of the table, when `!recentSignIn` or after a 403):
+   - **Password only** (unchanged):
+     - `body` "Enter your password to delete your account. You'll then have {REAUTH_MINUTES} minutes."
+     - After a 403, above it: `alert` 20 + `bodyS` `danger` "It's been more than {REAUTH_MINUTES} minutes since you
+       confirmed. Enter your password again."
+     - 16 gap. `TextField` "Password": `secureTextEntry`, `textContentType="password"`,
+       `autoComplete="current-password"`, return key "go" (submits).
+     - 8 gap. `TextLink` "Forgot password?" (see the Alert below).
+     - The error line (`bodyS` `danger`, role alert), then `Button solid` full width "Confirm", busy "Checking…".
+     - Errors (set on the field via `formError`, announced): empty "Enter your password"; wrong "That password isn't
+       right. Try again, or reset it."; a different account "That's a different account. Use the password for
+       {email}."; Supabase 429 "Too many tries. Wait a few minutes, then try again."; offline "You're offline.
+       Connect, then try again."
+   - **With Google** (Social sign-in, 9 Dec):
+     - `body`, Google only: "Sign in with Google again to delete your account. You'll then have {REAUTH_MINUTES}
+       minutes." Google and a password: "Sign in with Google or your password to delete your account. You'll then
+       have {REAUTH_MINUTES} minutes."
+     - After a 403, above it: `alert` 20 + `bodyS` `danger` "It's been more than {REAUTH_MINUTES} minutes since you
+       confirmed. Confirm it's you again."
+     - 16 gap. **Continue with Google**: the app's `GoogleButton` (app-fan-b1 §5.10a) on this dark screen (fill
+       #131314, 1pt stroke #8e918f, title #e3e3e3, G 24 in a 46 slot, Instrument Sans Medium 20/24), full width, 48
+       (56 at large text). Label "Continue with Google". No Apple button here; Apple has its own path.
+     - Under it, the same status and error slots as §5.10a, 12 above each when filled. Status: "Opening Google…",
+       then "Checking…" during the exchange. `bodyS` `muted` with a small spinner, polite.
+     - With a password too: 24 gap, the "or" divider (app-fan-b1 §5.10a), 24 gap, then the password field,
+       Forgot password?, its error line and `Button solid` "Confirm", exactly as above.
+     - Google's sign-in runs in a **throwaway, non-persisting session** (plan D6). The app's own session is never
+       replaced, even if the person picks another Google account.
+     - **Cancelled** (Google's chooser or iOS's google.com alert closed): silent. No error, nothing announced, focus
+       back on Continue with Google.
+     - **Errors** (`bodyS` `danger`, role alert, announced, under the Google button; focus stays on it):
+       - another Google account: "That's a different Google account. Choose the one for {email}." The throwaway
+         session is signed out; the app's session is untouched.
+       - offline: "You're offline. Connect, then try again."
+       - 429: "Too many tries. Wait a few minutes, then try again."
+       - Play services missing (Android): "Google sign-in needs Google Play services. Update it, or use your
+         password." Google only: "…Update it, then try again."
+       - anything else: "Couldn't confirm with Google. Try again."
+   - Success (either method): the section swaps to step 6; `focusOn(deleteButtonRef, () => announceQueued("Confirmed.
+     You can delete your account now."))`. The password state is cleared. After a Google confirmation, step 6's
+     DELETE goes with the throwaway session's token (it passes the recency check). The throwaway session is signed
+     out if the person leaves the screen or the deletion doesn't happen.
+   - **"Forgot password?"** (password variants only) opens `Alert.alert("Reset your password?", "We'll sign you out
+     on this phone and email you a code. Once you've set a new password, sign in and come back to Me, then Delete
+     account.", [{ text: "Cancel", style: "cancel" }, { text: "Sign out and reset" }])`. The second signs out
+     (local, with the door's `alsoWipe`) and pushes `/account/reset-password`. This is a behaviour proposal (§7):
+     the reset screen today closes itself for a signed-in user.
+5N. **"Confirm it's you", no method on this phone** (row 3; Social sign-in, 9 Dec):
+   - `body`, Apple only on Android: "Your account uses Sign in with Apple, which isn't available on Android. Delete it
+     on an iPhone or at sheltuh.com.au, or set a password first." Any other case: "This phone can't confirm it's you
+     for this account. Delete it at sheltuh.com.au, or set a password first."
+   - 16 gap. `TextLink` "Delete at sheltuh.com.au" (opens `/account/delete`, hint "Opens in your browser"). 8 gap.
+     `TextLink` "Forgot password?" (the Alert above: a reset sets a password, then the password step applies).
+   - No delete button: the section stops here.
+6. "Delete your account" (when recent; rows 2 and 3 of the table): `body` "This can't be undone. You'll be signed
+   out on every device." 24 gap, `Button danger` full width "Delete account", busy "Deleting…".
    - Tap: `Alert.alert("Delete your account?", "This can't be undone. You'll be signed out on every device. Tickets
      you've bought still work from your emails.", [{ text: "Cancel", style: "cancel" }, { text: "Delete", style:
      "destructive" }], { cancelable: true })`. Android ignores `destructive`; the word "Delete" carries it, and
@@ -451,12 +499,34 @@ action "Try again".
      "Couldn't reach Sheltüh, so your account wasn't deleted. Check your connection, then try again."; can't tell →
      "Couldn't reach Sheltüh, so we can't tell whether your account was deleted. Check your connection, then try
      again."
+6A. **"Delete your account", Apple path** (row 1, iOS; Social sign-in, 9 Dec). Shown straight after the lists,
+   whatever `recentSignIn` says, with no step 5:
+   - `body` "This can't be undone. You'll be signed out on every device." 8 gap, `body` "To confirm, sign in with
+     Apple. Your account is deleted as soon as you do."
+   - 24 gap. `Button danger` full width "Delete account", hint "Asks you to confirm with Apple", busy "Deleting…".
+   - Tap: **no Alert.** Apple's sheet opens (`signInAsync({ nonce })`, email scope only). Its Face ID, Touch ID or
+     passcode is the final confirmation (principle 1: the two lines above say what it does before it happens).
+   - **Cancelled** (the sheet closed): silent. Nothing is deleted, nothing is announced, the button is at rest, and
+     focus is on it.
+   - **Apple hands back:** the button goes busy, "Deleting…" (Back and Android back do nothing, as step 6). The
+     identity token is exchanged in a throwaway session, and `DELETE /api/me` goes with that session's token and
+     `{"confirm":"DELETE","appleAuthorizationCode":"…"}` (plan D6, F1).
+   - **Another Apple ID** (the throwaway session isn't this account): "That Apple ID isn't the one for this account.
+     Use the Apple ID you signed up with." Nothing is deleted; the throwaway session is signed out; the app's
+     session is untouched.
+   - **Apple's sheet couldn't open** (an error, not a cancel): "Couldn't open Sign in with Apple. Try again."
+   - Results: as step 6 (204 → `signOut({ alsoWipe })`, then **Deleted**; errors as the web table, same placement,
+     role and focus). On any result but 204 the throwaway session is signed out. The next try opens Apple's sheet
+     again, because Apple's code works once and for 5 minutes.
 
 **Deleted.** h1 `title` "Your account is deleted" (header role). 8 gap, `body`: "We've deleted your Sheltüh account
 and signed you out on every device." 16 gap, `body` "Tickets you've bought still work. Use the QR codes in your
-emails." Only when `CONFIRMATION_EMAIL`, 16 gap, `body` "We've emailed {email} to confirm." 24 gap, `Button solid
-hug` "Back to Scene" (`router.replace("/")`). On arrival: `focusOn(titleRef, () => announceQueued("Your account is
-deleted."))`. This state stays after the sign-out; the screen doesn't leave on its own.
+emails." Only when `CONFIRMATION_EMAIL`, 16 gap, `body` "We've emailed {email} to confirm." **(Social sign-in,
+9 Dec)** Only when the account had `apple` and no Apple code was sent (deleted from Android, or with Apple not
+offered): 16 gap, `body` "Sheltüh may still be listed under Sign in with Apple in your Apple Account settings. You
+can remove it there." 24 gap, `Button solid hug` "Back to Scene" (`router.replace("/")`). On arrival:
+`focusOn(titleRef, () => announceQueued("Your account is deleted."))`. This state stays after the sign-out; the
+screen doesn't leave on its own.
 
 **Host mode.** As the web's State F, in app type: "Your host page: {host}", the two paragraphs, the lists with
 `HOST_KEPT_ITEM`, then `Button danger` "Request deletion" (busy "Sending…", success announces "Request sent."), or,
@@ -469,7 +539,11 @@ button.
 
 **Accessibility.** Reading order equals the visual order above. Every button is 48pt or taller. Every error is
 `accessibilityRole="alert"` and announced (`useAnnouncement`), and the password field carries it in its label
-(`TextField`'s `formError`). Large text: lists wrap, buttons grow, nothing truncates.
+(`TextField`'s `formError`). Large text: lists wrap, buttons grow, nothing truncates. **(Social sign-in, 9 Dec)**
+Focus order in step 5 with Google: the section header, its line, (the 403 line), Continue with Google, its status or
+error line, "or", Password, Forgot password?, the error line, Confirm. In step 6A: the header, the two lines,
+Delete account. Apple's and Google's sheets are system UI: when they close, focus returns to the button that opened
+them (`focusOn` its ref when the system doesn't restore it).
 
 ### 5.7 App: Me and About
 
@@ -494,7 +568,7 @@ Nothing animates for decoration. No progress bars or countdowns: a 10-minute tim
 
 **Backend and contract (plan §2.3):** `GET /api/me/account-deletion`, `DELETE /api/me`, the host request and cancel
 routes; `Retry-After` on 429 would allow the minutes copy (else the fallback line). The shared module
-`lib/account-deletion.ts` must export the §5.1 arrays and §2.5 constants.
+`lib/account-deletion.ts` must export the §5.1 arrays and §2.5 constants. `DELETE /api/me` accepts an optional `appleAuthorizationCode` (native social sign-in plan D6, F1); the app's delete screen needs `providers` on the auth state and the throwaway-session re-auth (F2).
 
 **Component changes outside the new files:**
 1. `InlineReauth`: an optional prop for the different-account message (today it says "this draft").
