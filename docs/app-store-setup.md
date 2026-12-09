@@ -55,10 +55,14 @@ This was checked against Apple's pages on 2 December 2026. Google's and Expo's h
    - the **publishable** key
 
    Never add a secret key. A production build refuses anything else.
+
+   For Continue with Apple and Google, add their values too (`DEPLOYMENT.md`, "Continue with Apple and Google in the app"). Without them the app offers email sign-in only.
 4. **(engineer)** Run `npx eas-cli credentials`.
    - iOS: let EAS make the distribution certificate and provisioning profile. It asks you to sign in to Apple.
    - Android: let EAS make the upload keystore.
    - For `eas submit`, add a Google Play service-account key. Keep the key file out of git.
+5. **Sign in with Apple capability.** Every iOS build has the Sign in with Apple entitlement (the `expo-apple-authentication` plugin in `app.config.ts` adds it). EAS should turn the capability on for the App ID when it syncs capabilities *(unverified)*. After the first build, check developer.apple.com → Identifiers: `au.com.sheltuh.app` (and `au.com.sheltuh.app.dev`) have Sign in with Apple on.
+6. **Guideline 4.8.** An iOS app that offers Google sign-in must also offer Sign in with Apple. A production build that lists `google` without `apple` in `EXPO_PUBLIC_AUTH_PROVIDERS` refuses to build. Android shows Google only: Apple's sign-in has no Android version in the app.
 
 ---
 
@@ -234,17 +238,25 @@ Apple needs a working sign-in that "must not expire", with the back end on. Goog
 >
 > The camera only reads QR codes. Nothing is recorded or uploaded except the decoded ticket code. Ticket buyers use the website, not this app. The test event runs until [date]. Contact: [name, phone, support@sheltuh.com.au].
 
+If the build offers Continue with Apple and Google, add:
+
+> Sign in with Apple and Sign in with Google are on Me → Sign in and Create an account, and on the sheet that opens when you save an event while signed out (Google only on Android). They sign in to an existing Sheltüh account or create a new one. Door check-in needs the demo account above: its sign-in is email and password only.
+
 ---
 
 ## 7. Account deletion
 
-1. **Can people make accounts in the app?** No. The app has sign-in and password reset only. Accounts are made on sheltuh.com.au.
-2. **Apple.** Guideline 5.1.1(v) requires in-app deletion only for apps that support account creation, which by its wording isn't us. Reviewers often ask anyway. Apple's guidance also says deletion shouldn't need an email to support.
+1. **Can people make accounts in the app?** Yes. Fans can create an account in the app (Me → Create an account), and Continue with Apple or Google creates one for someone new.
+2. **Apple.** Guideline 5.1.1(v) requires apps that support account creation to let people start deleting their account in the app. Apple's guidance also says deletion shouldn't need an email to support.
 3. **Google** *(unverified)*. Apps that send people to make an account outside the app must give a **web deletion address** in Data safety. Our "For approved organisers" screen links to the website's organiser application, so we treat this as applying.
 4. **What we provide:**
    - `https://sheltuh.com.au/account/delete`. It explains deletion, lets a signed-in person request it there, and says what's deleted, what's kept and for how long.
    - A **Delete your account** link in the app, on the About and legal screen.
    - That address in Google's Data safety form and in the privacy policy.
+5. **Blockers before submitting a build with Continue with Apple or Google:**
+   - **Apple token revocation.** Apple requires an app with Sign in with Apple to revoke the account's Apple authorisation when it's deleted, and Supabase doesn't. The server side is built with account deletion (`supabase-setup.md`, "Account deletion"), and needs its two Vercel values.
+   - **The app's delete screen with a Google or Apple re-authentication.** An account made with Apple or Google has no password, so a password-only check would stop them deleting in the app. Not built yet.
+   - iOS waits for both. Android waits for the re-authentication, unless the owner accepts that Google-only accounts first set a password with "Forgot password?" (Google's wording not checked).
 
 ---
 
@@ -280,6 +292,7 @@ Use a production or TestFlight build, not Expo Go or the "Sheltüh Dev" build, a
    - A wrong password, an unverified email, and "Forgot password?" with an emailed code.
    - The password keychain offers email and password together.
    - On reset, "New password" offers a strong password, and the one-time code autofills from Mail.
+   - If the build offers Continue with Apple and Google: the smoke tests in `supabase-setup.md`, "Sign in with Google and Apple in the app".
 3. **Links.** About and legal: the Privacy, Terms, Help and Delete your account links open the browser.
 4. **Camera permission.**
    - The prompt appears only after you open an event and tap Continue.

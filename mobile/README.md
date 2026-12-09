@@ -170,7 +170,9 @@ aren't in the app yet, so their entries are hidden (never a web hand-off).
 Native only (`src/auth/social-sign-in.ts`): Apple's sheet (iPhones), Google's account picker (Android) or Google's
 page in the iOS system sign-in sheet, then the ID token goes to Supabase (`signInWithIdToken`). Off unless the build's
 EAS environment sets `EXPO_PUBLIC_AUTH_PROVIDERS` (`google,apple`), with Google's two public client IDs
-(`.env.example`). Neither works in Expo Go: test them on a development build.
+(`.env.example`). Neither works in Expo Go: test them on a development build. Design and accepted risks:
+`docs/architecture.md`, "In the app (native ID tokens)"; console setup and smoke tests: `docs/supabase-setup.md`;
+EAS values per environment: `docs/DEPLOYMENT.md`.
 
 **Development uses its own Google Cloud project.** A development build runs whatever project a link opens in it, so
 its Google tokens must be ones only the test Supabase project accepts:
