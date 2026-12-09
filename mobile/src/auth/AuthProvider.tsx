@@ -333,12 +333,21 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     return client;
   }, [client]);
 
-  const [getAccessToken] = useState(() =>
-    createAccessTokenReader(async () => {
+  // The token getAccessToken last handed out (the one a request, a deletion say, went with), and the sign-in or
+  // sign-out generation it was read in: checkAccount asks about the account with it, never through a refresh.
+  const lastIssued = useRef<{ token: string; generation: number } | null>(null);
+  const [getAccessToken] = useState(() => {
+    const read = createAccessTokenReader(async () => {
       if (!client) return { data: { session: null }, error: null };
       return client.auth.getSession();
-    }),
-  );
+    });
+    return async (): Promise<string> => {
+      const mine = generation.current;
+      const token = await read();
+      if (generation.current === mine) lastIssued.current = { token, generation: mine };
+      return token;
+    };
+  });
 
   /**
    * The session on this phone now: null when there's none (or Supabase refused it), undefined when it couldn't
@@ -709,10 +718,20 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const checkAccount = useCallback(
     () =>
       inTurn(async (): Promise<AccountCheck> => {
-        const current = await readSession();
-        if (current === undefined) return "unknown";
-        if (current === null) return "signed-out";
-        const check = await checkAccountWith(requireClient(), current.access_token);
+        // The token the deletion went with, as it's in memory: reading the session could refresh it first, and a
+        // refresh for a deleted account fails (Supabase then ends the session), which would read as signed out where
+        // Supabase Auth would say "no such user". Only without one (none handed out since this sign-in) is it read.
+        const issued = lastIssued.current;
+        let token: string;
+        if (issued && issued.generation === generation.current) {
+          token = issued.token;
+        } else {
+          const current = await readSession();
+          if (current === undefined) return "unknown";
+          if (current === null) return "signed-out";
+          token = current.access_token;
+        }
+        const check = await checkAccountWith(requireClient(), token);
         if (check === "signed-out") await endSession("local", ++generation.current);
         return check;
       }),

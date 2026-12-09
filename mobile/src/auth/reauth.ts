@@ -135,7 +135,8 @@ export async function confirmedAs(
     throw new ReauthError("different-account");
   }
   let ended: Promise<void> | null = null;
-  const landedToken = landed.access_token;
+  // The token last handed out (the one a deletion went with), from the one it landed with.
+  let currentToken = landed.access_token;
   return {
     userId: landed.user.id,
     ...(appleAuthorizationCode ? { appleAuthorizationCode } : {}),
@@ -150,6 +151,7 @@ export async function confirmedAs(
         throw new ApiError(0, OFFLINE_MESSAGE);
       }
       if (!token) throw new SignedOutError();
+      currentToken = token;
       return token;
     },
     end() {
@@ -157,8 +159,9 @@ export async function confirmedAs(
       return ended;
     },
     async checkAccount() {
-      // The token it landed with (fresh: minutes old), never a refresh, which a deleted account would fail anyway.
-      return checkAccountWith(client, landedToken);
+      // The token in memory, the one the deletion went with (minutes old), never read through getSession: a refresh
+      // for a deleted account fails, and would say "signed out" where Supabase Auth would say "no such user".
+      return checkAccountWith(client, currentToken);
     },
   };
 }

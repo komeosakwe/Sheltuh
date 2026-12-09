@@ -231,6 +231,25 @@ describe("AuthProvider", () => {
       expect(screen.getByText("in:admin")).toBeTruthy();
     });
 
+    it("checks the account with the token last handed out, never reading (and so refreshing) the session", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      await expect(auth.getAccessToken()).resolves.toBe("access");
+      // A read now would refresh it (and a refresh for a deleted account fails): it isn't read.
+      fake.auth.getSession.mockClear();
+      fake.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: new AuthApiError("User from sub claim in JWT does not exist", 403, "user_not_found") });
+      expect(await inAct(() => auth.checkAccount())).toBe("deleted");
+      expect(fake.auth.getUser).toHaveBeenLastCalledWith("access");
+      expect(fake.auth.getSession).not.toHaveBeenCalled();
+      // After a sign-out and a new sign-in, the old token isn't this session's: the session is read.
+      await act(() => auth.signOut());
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.auth.getSession.mockClear();
+      expect(await inAct(() => auth.checkAccount())).toBe("exists");
+      expect(fake.auth.getSession).toHaveBeenCalled();
+    });
+
     it("after a deletion, wipes this phone and shows signed out even when Supabase's sign-out leaves the session", async () => {
       const fake = fakeBackend();
       await mount(fake);
@@ -1629,6 +1648,19 @@ describe("AuthProvider", () => {
       }
       throwaway.auth.getUser.mockRejectedValueOnce(new Error("network"));
       await expect(reauth?.checkAccount()).resolves.toBe("unknown");
+    });
+
+    it("asks about the account with the token it last handed out, if the session's has been refreshed since landing", async () => {
+      const throwaway = throwawayClient();
+      await signedInWith(throwaway);
+      const reauth = await inAct(() => auth.reauthenticate("Secret123"));
+      const base = session();
+      throwaway.auth.getSession.mockResolvedValueOnce({ data: { session: { ...base, access_token: "rotated" } }, error: null });
+      await expect(reauth?.getAccessToken()).resolves.toBe("rotated");
+      throwaway.auth.getSession.mockClear();
+      await reauth?.checkAccount();
+      expect(throwaway.auth.getUser).toHaveBeenLastCalledWith("rotated");
+      expect(throwaway.auth.getSession).not.toHaveBeenCalled();
     });
 
     /** The app's session now has `identities` (as Supabase lists them on the user), for the token checks. */
