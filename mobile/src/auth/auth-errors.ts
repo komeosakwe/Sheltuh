@@ -224,8 +224,11 @@ export function providerReauthErrorCopy(
 ): string {
   if (error instanceof ReauthError && error.reason === "different-account") {
     return provider === "apple"
-      ? "That Apple ID isn’t the one for this account. Use the Apple ID you signed up with."
+      ? "That Apple ID isn’t the one for this account, so nothing was deleted. Use the Apple ID you signed up with."
       : `That’s a different Google account. Choose the one for ${email}.`;
+  }
+  if (error instanceof ReauthError && error.reason === "unverified-email") {
+    return `Your ${PROVIDER_NAMES[provider]} account’s email isn’t verified. Verify it with ${PROVIDER_NAMES[provider]}, then try again.`;
   }
   const shared = reauthCommon(error);
   if (shared) return shared;
@@ -236,7 +239,7 @@ export function providerReauthErrorCopy(
         : "Google sign-in needs Google Play services. Update it, then try again.";
     }
     // Apple's sheet failed to open, or handed back nothing usable.
-    if (provider === "apple") return "Couldn’t open Sign in with Apple. Try again.";
+    if (provider === "apple") return "Couldn’t open Sign in with Apple, so nothing was deleted. Try again.";
   }
   return `Couldn’t confirm with ${PROVIDER_NAMES[provider]}. Try again.`;
 }

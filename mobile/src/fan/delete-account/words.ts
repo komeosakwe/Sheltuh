@@ -1,6 +1,6 @@
 import type { AccountDeletionError } from "~/api/account";
 import type { OAuthProvider } from "~/auth/social-sign-in";
-import { RECENT_SIGN_IN_MINUTES, SUPPORT_EMAIL } from "~/shared";
+import { HOST_DELETION_DAYS, PLATFORM_TIME_ZONE, RECENT_SIGN_IN_MINUTES, SUPPORT_EMAIL } from "~/shared";
 
 /**
  * The delete screen's words and choices (docs/design/account-deletion.md §5.6, §7), apart from the lists, which
@@ -34,10 +34,23 @@ export const SIGNED_OUT_INTRO = "Sign in to delete your Sheltüh account. Here�
 export const SIGNED_OUT_BY_SERVER = "You’ve been signed out. Sign in again to delete your account.";
 export const DELETED_HEADING = "What’s deleted straight away";
 export const KEPT_HEADING = "What’s kept, and for how long";
+/** A build without its public env (no Supabase): nothing can sign in, so nothing can be deleted here. */
+export const UNCONFIGURED_LINE = "This build of the app can’t sign in, so it can’t delete an account. You can delete yours at sheltuh.com.au.";
 export const SUPPORT_LINK = `Email ${SUPPORT_EMAIL}`;
-export const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}`;
+/** The subject the support emails start with (the person can change it). */
+export const SUPPORT_SUBJECT = "Delete my account";
+export const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(SUPPORT_SUBJECT)}`;
+/** No email app opened the mailto: the address to write to, said and shown (selectable in the Alert's text). */
+export const NO_MAIL_APP = {
+  title: "Couldn’t open your email app",
+  message: `Email ${SUPPORT_EMAIL} with the subject “${SUPPORT_SUBJECT}”.`,
+} as const;
+/** Where an account's email would go, when Supabase gave none (an Apple account that hid it, a phone number). */
+export const NO_EMAIL = "your Sheltüh account";
 export const LOAD_FAILED = "Couldn’t load your account";
 export const NO_API = "This build has no Sheltüh address to load your account from.";
+/** A load that failed on Sheltüh's side without saying why (a 5xx, or an error page that isn't JSON). */
+export const LOAD_SERVER_FAILED = "Something went wrong on Sheltüh’s side. Try again in a moment.";
 
 export const CONFIRM_HEADING = "Confirm it’s you";
 export const DELETE_HEADING = "Delete your account";
@@ -53,13 +66,17 @@ export const DELETE_QUESTION = {
   message: "This can’t be undone. You’ll be signed out on every device. Tickets you’ve bought still work from your emails.",
 } as const;
 
-/** The Alert behind "Forgot password?" (§5.6, proposal 1): signs out here, then opens the reset. */
+/**
+ * The Alert behind "Forgot password?" (§5.6, proposal 1): signs out here, then opens the reset. A reset ends the
+ * account's sessions everywhere (AuthProvider's endRecovery), and its sign-in closes the account screens back to here.
+ */
 export const RESET_QUESTION = {
   title: "Reset your password?",
   message:
-    "We’ll sign you out on this phone and email you a code. Once you’ve set a new password, sign in and come back to Me, then Delete account.",
+    "We’ll sign you out on this phone and email you a code. Setting a new password signs you out on your other devices too. Then sign in again, and you’ll be back here.",
   confirm: "Sign out and reset",
 } as const;
+export const FORGOT_HINT = "Signs you out to reset your password";
 
 /** Step 5's line, by what's offered. */
 export function confirmIntro(method: { google: boolean; password: boolean }): string {
@@ -68,6 +85,9 @@ export function confirmIntro(method: { google: boolean; password: boolean }): st
   if (method.google) return `Sign in with Google again to delete your account. ${then}`;
   return `Enter your password to delete your account. ${then}`;
 }
+
+/** Step 5's line after a 401 while the session is still good: Sheltüh refused the confirmation's sign-in. */
+export const CONFIRM_REFUSED = "Sheltüh couldn’t confirm it was you, so nothing was deleted. Confirm it’s you again.";
 
 /** Step 5's line after a 403 (the 10 minutes ran out), above its intro. */
 export function staleLine(method: { google: boolean }): string {
@@ -95,34 +115,78 @@ export function upcomingLines(upcoming: { bought: number; received: number }): s
   ];
 }
 
+/** `email` empty: none to name (NO_EMAIL's case). */
 export function upcomingNote(email: string): string {
-  return `They stay valid. Their QR codes were emailed to ${email}. Once your account is deleted you can’t see them in the app, so keep those emails.`;
+  const to = email ? `emailed to ${email}` : "emailed to you";
+  return `They stay valid. Their QR codes were ${to}. Once your account is deleted you can’t see them in the app, so keep those emails.`;
 }
 
-/** The host's section (the request queue isn't built yet: support takes host deletions by email). */
+/** Host mode (State F): support closes a host's account, on the host's request (POST /api/me/account-deletion). */
 export function hostHeading(name: string | undefined): string {
   return name ? `Your host page: ${name}` : "Your host page";
 }
 export const HOST_WHY = "Because you host on Sheltüh, we close your account for you. That way ticket buyers, refunds and payouts are looked after first.";
-export function hostHow(email: string): string {
-  return `Email ${SUPPORT_EMAIL} from ${email} and we’ll close your host page and delete your account. If you have upcoming events with tickets sold, we’ll contact you first about them.`;
+/** `email` empty: none to name (NO_EMAIL's case). */
+export function hostHow(name: string | undefined, email: string): string {
+  const page = name || "your host page";
+  const told = email ? `email ${email}` : "email you";
+  return `We’ll close ${page} and delete your account within ${HOST_DELETION_DAYS} days of your request, and ${told} when it’s done. If you have upcoming events with tickets sold, we’ll contact you first about them.`;
 }
-export const HOST_REFUSED = "This account has a host page, so you can’t delete it yourself.";
+export const HOST_DELETED_HEADING = "What we’ll delete";
+export const HOST_CAN_CANCEL = "You can cancel the request until we start.";
+export const HOST_EMAIL_INSTEAD = "Prefer to email us?";
+export const HOST_REFUSED = "This account has a host page, so you can’t delete it yourself. Request deletion below.";
+export const HOST_NO_LONGER = "Your account no longer has a host page, so you can delete it yourself.";
+export const REQUEST_SENT = "Request sent.";
+export const REQUEST_CANCELLED = "Request cancelled.";
+export const REQUEST_FAILED = "Couldn’t send your request. Try again.";
+export const CANCEL_FAILED = "Couldn’t cancel your request. Try again.";
+
+/** A day, in Melbourne: "9 December 2026". */
+function longDate(at: Date): string {
+  return new Intl.DateTimeFormat("en-AU", { timeZone: PLATFORM_TIME_ZONE, day: "numeric", month: "long", year: "numeric" }).format(at);
+}
+
+/** The requested block's two lines, from `requestedAt` (ISO 8601): when it was made, and when it'll be done by. */
+export function requestedLines(requestedAt: string): { title: string; body: string } {
+  const at = new Date(requestedAt);
+  const by = new Date(at.getTime() + HOST_DELETION_DAYS * 24 * 60 * 60 * 1000);
+  return {
+    title: `Deletion requested on ${longDate(at)}`,
+    body: `We’ll finish by ${longDate(by)}. Until then your account and host page work as normal.`,
+  };
+}
 
 export const ADMIN_HEADING = "Admin account";
 export const ADMIN_BODY = `Admin accounts can’t be deleted here. Email ${SUPPORT_EMAIL} and we’ll remove your admin access, then delete the account.`;
+/** Said after a 409 `admin_account` (a deletion's, or a host request's) moves focus to the admin heading. */
+export const ADMIN_REFUSED = "Admin accounts can’t be deleted here.";
+/** Step 5's line after the app went to the background with a confirmation held (it's ended, as it could be anyone's). */
+export const LEFT_APP_LINE = "You left the app, so confirm it’s you again.";
 
 export const DELETED_TITLE = "Your account is deleted";
 export const DELETED_BODY = "We’ve deleted your Sheltüh account and signed you out on every device.";
 export const DELETED_TICKETS = "Tickets you’ve bought still work. Use the QR codes in your emails.";
+/** The account had Apple and no Apple code went with the deletion: Apple wasn't asked to forget Sheltüh. */
 export const DELETED_APPLE =
   "Sheltüh may still be listed under Sign in with Apple in your Apple Account settings. You can remove it there.";
+/**
+ * Apple's code went with the deletion: the API asks Apple to revoke it after answering, so whether Apple did can't be
+ * told here.
+ */
+export const DELETED_APPLE_ASKED =
+  "We’ve asked Apple to remove Sheltüh from Sign in with Apple. If it’s still listed in your Apple Account settings, you can remove it there.";
 
 /** The deletion didn't happen, and nothing changed. */
 export const NOT_DELETED = "Couldn’t delete your account. Nothing was deleted. Try again.";
-/** No answer, and the account is still there (the session is good). */
-export const NOT_DELETED_OFFLINE = "Couldn’t reach Sheltüh, so your account wasn’t deleted. Check your connection, then try again.";
-/** No answer, and whether the account is still there can't be told. */
+/** The Apple path failed: another way to confirm (the account has a password). */
+export const USE_PASSWORD_INSTEAD = "Use your password instead";
+/** The Apple path failed and the account has no password: support deletes it. */
+export const APPLE_FALLBACK_SUPPORT = "Still stuck?";
+/**
+ * No clear answer, and the account may or may not be gone: no answer at all (the deletion may still be going
+ * through, even when the account's still there just after), or a check that got none either.
+ */
 export const MAYBE_DELETED =
   "Couldn’t reach Sheltüh, so we can’t tell whether your account was deleted. Check your connection, then try again.";
 
@@ -135,4 +199,17 @@ export function deleteFailureLine(error: Pick<AccountDeletionError, "kind" | "re
   }
   if (error.kind === "try-again") return "Your account was busy with something else, so nothing was deleted. Try again in a few seconds.";
   return NOT_DELETED;
+}
+
+/**
+ * When the Apple path fails, the other way this account can confirm on this phone: the password (with Google too when
+ * it has it and this phone offers it). Null without a password: support deletes it.
+ */
+export function passwordFallback(
+  providers: readonly string[] | undefined,
+  offered: readonly OAuthProvider[],
+): { kind: "confirm"; google: boolean; password: true } | null {
+  const has = providers && providers.length > 0 ? providers : ["email"];
+  if (!has.includes("email")) return null;
+  return { kind: "confirm", google: has.includes("google") && offered.includes("google"), password: true };
 }

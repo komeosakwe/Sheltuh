@@ -12,16 +12,19 @@ import { Button } from "~/ui/Button";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
 import { ErrorLine, Section } from "./parts";
-import { CONFIRM_HEADING, confirmIntro, staleLine } from "./words";
+import { CONFIRM_HEADING, confirmIntro, FORGOT_HINT } from "./words";
 
 interface Props {
   /** What this account can confirm with here (§5.6's row 2). */
   method: { google: boolean; password: boolean };
   /** The signed-in account's email (the different-account lines name it). */
   email: string;
-  /** A deletion was refused for want of a recent sign-in (a 403): the 10-minute line shows, above the intro. */
-  stale: boolean;
-  /** For moving focus to the section's heading (after a 403). */
+  /**
+   * Why this step is back (a deletion refused: the 403's 10-minute line, or a refused confirmation), above the intro.
+   * Not announced here: the screen moves focus to the heading and says it.
+   */
+  notice: string | null;
+  /** For moving focus to the section's heading (after a 403 or a 401). */
   headingRef?: Ref<TextInstance>;
   /** Confirmed: the throwaway session's re-authentication, which the screen now owns (and ends). */
   onConfirmed: (reauth: Reauthentication) => void;
@@ -37,7 +40,7 @@ type GoogleBusy = "opening" | "checking" | null;
  * in again in a throwaway session (AuthProvider.reauthenticate, reauthenticateWithProvider), never replacing the
  * app's. A cancelled Google sheet says nothing; each failure is said once, under what failed.
  */
-export function ConfirmStep({ method, email, stale, headingRef, onConfirmed, onForgotPassword }: Props) {
+export function ConfirmStep({ method, email, notice, headingRef, onConfirmed, onForgotPassword }: Props) {
   const auth = useAuth();
   const palette = usePalette();
   const [password, setPassword] = useState("");
@@ -118,7 +121,7 @@ export function ConfirmStep({ method, email, stale, headingRef, onConfirmed, onF
   const busy = checking || googleBusy !== null;
   return (
     <Section title={CONFIRM_HEADING} titleRef={headingRef}>
-      {stale ? <ErrorLine message={staleLine(method)} announce={false} /> : null}
+      {notice ? <ErrorLine message={notice} announce={false} /> : null}
       <AppText>{confirmIntro(method)}</AppText>
       {method.google ? (
         <View style={styles.block}>
@@ -161,7 +164,7 @@ export function ConfirmStep({ method, email, stale, headingRef, onConfirmed, onF
             editable={!busy}
           />
           <View style={styles.forgot}>
-            <TextLink label="Forgot password?" onPress={onForgotPassword} disabled={busy} />
+            <TextLink label="Forgot password?" role="button" hint={FORGOT_HINT} onPress={onForgotPassword} disabled={busy} />
           </View>
           <ErrorLine message={passwordError} announce={false} />
           <View style={styles.confirm}>

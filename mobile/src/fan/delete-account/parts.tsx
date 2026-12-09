@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { StyleSheet, View, type TextInstance } from "react-native";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
-import { useAnnouncement } from "~/ui/announce";
+import { useQueuedAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 import { upcomingLines, upcomingNote } from "./words";
@@ -67,12 +67,14 @@ export function UpcomingTickets({ upcoming, email }: { upcoming: { bought: numbe
 }
 
 /**
- * An error line: the 20pt alert icon, 8 gap, `bodyS` `danger`, role alert, said when it shows (and when it changes).
- * Nothing when `message` is empty. `announce` false: said another way (a focus move that reads it).
+ * An error line: the 20pt alert icon, 8 gap, `bodyS` `danger`, role alert, said when it shows (and when it changes),
+ * queued (announceQueued): these land as Apple's or Google's sheet, or the delete Alert, closes, while VoiceOver is
+ * saying where its focus went back to. Nothing when `message` is empty. `announce` false: said another way (a focus
+ * move, then an announcement).
  */
 export function ErrorLine({ message, announce = true, testID }: { message: string | null; announce?: boolean; testID?: string }) {
   const palette = usePalette();
-  useAnnouncement(announce ? message : null);
+  useQueuedAnnouncement(announce ? message : null);
   if (!message) return null;
   return (
     <View testID={testID} accessibilityRole="alert" accessible style={styles.errorRow}>
