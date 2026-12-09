@@ -7,6 +7,8 @@
  */
 export type {
   AccountDeletionMode,
+  AccountDeletionRequestErrorCode,
+  AccountDeletionRequestState,
   AccountDeletionState,
   AdminEventRecord,
   AustralianTimeZone,
@@ -146,8 +148,12 @@ export {
   DELETE_ACCOUNT_CONFIRM,
   DELETED_WITH_ACCOUNT,
   deletedWithAccount,
+  deletedWithHostAccount,
+  HOST_DELETION_DAYS,
+  HOST_KEPT_ITEM,
   KEPT_AFTER_DELETION,
   keptAfterDeletion,
+  ORGANISER_APPLICATION_ITEM,
   RECENT_SIGN_IN_MINUTES,
 } from "@/lib/account-deletion";
 export { SUPPORT_EMAIL } from "@/lib/contact";

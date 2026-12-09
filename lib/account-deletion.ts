@@ -39,9 +39,25 @@ export function deletedWithAccount(withdrawsBuyerDetails: boolean): readonly str
     "Your messages and conversations (the other person loses them too), and your blocks.",
     "Your saved events, follows, Who's Going and \"I'm going\" taps.",
     withdrawsBuyerDetails ? "Waitlist places joined with this account or its email." : "Waitlist places joined with this account.",
-    "An organiser application with no events.",
+    ORGANISER_APPLICATION_ITEM,
   ];
 }
+
+/** deletedWithAccount's line for an organiser application, which a host's account doesn't have (it's a host page). */
+export const ORGANISER_APPLICATION_ITEM = "An organiser application with no events.";
+
+/**
+ * What support deletes when it closes a host's account (a host's request, POST
+ * /api/me/account-deletion): deletedWithAccount without the organiser
+ * application line (a host's page is closed instead: HOST_KEPT_ITEM).
+ */
+export function deletedWithHostAccount(withdrawsBuyerDetails: boolean): readonly string[] {
+  return deletedWithAccount(withdrawsBuyerDetails).filter((item) => item !== ORGANISER_APPLICATION_ITEM);
+}
+
+/** What happens to a host's page, events and payouts when support closes the account: added to keptAfterDeletion. */
+export const HOST_KEPT_ITEM =
+  "Your host page, events and payout account. We close them for you, and keep orders for your events as financial records.";
 
 /** What's kept after a deletion, and for how long (`withdrawsBuyerDetails`: as deletedWithAccount). */
 export function keptAfterDeletion(withdrawsBuyerDetails: boolean): readonly string[] {

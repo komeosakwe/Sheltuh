@@ -3,7 +3,10 @@ import {
   DELETE_ACCOUNT_CONFIRM,
   DELETED_WITH_ACCOUNT,
   deletedWithAccount,
+  deletedWithHostAccount,
+  HOST_KEPT_ITEM,
   KEPT_AFTER_DELETION,
+  ORGANISER_APPLICATION_ITEM,
   keptAfterDeletion,
   RECENT_SIGN_IN_MINUTES,
 } from "@/lib/account-deletion";
@@ -55,5 +58,14 @@ describe("account deletion copy", () => {
     expect(text).toMatch(/Confirm your email before deleting your account, or ask our support team to withdraw them/);
     expect(deletedWithAccount(false)).toContain("Waitlist places joined with this account.");
     expect(deletedWithAccount(false).join("\n")).not.toMatch(/its email/);
+  });
+
+  it("a host's account: no organiser application line (the host page is closed instead, and says so)", () => {
+    for (const confirmed of [true, false]) {
+      expect(deletedWithAccount(confirmed)).toContain(ORGANISER_APPLICATION_ITEM);
+      expect(deletedWithHostAccount(confirmed)).toEqual(deletedWithAccount(confirmed).filter((item) => item !== ORGANISER_APPLICATION_ITEM));
+      expect(deletedWithHostAccount(confirmed)).not.toContain(ORGANISER_APPLICATION_ITEM);
+    }
+    expect(HOST_KEPT_ITEM).toMatch(/close them for you/);
   });
 });
