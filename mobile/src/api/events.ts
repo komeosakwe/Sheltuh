@@ -121,8 +121,11 @@ export async function getHostProfile(api: ApiClient, organiserId: string, signal
   }
 }
 
-/** Where a view came from: a tracking link's valid code, or a direct open. */
-export type ViewBeacon = { source: "tracking"; code: string } | { source: "direct" };
+/**
+ * What the app says about a view: always `direct` (the app has no referrer), with a tracking link's code when it
+ * was opened from one. The server decides whether the code makes it a `tracking` view (lib/view-source.ts).
+ */
+export type ViewBeacon = { source: "direct"; code?: string };
 
 /** Counts a view of the event page (204). JSON, so the server takes it as the app's own beacon. */
 export async function recordView(api: ApiClient, eventId: string, beacon: ViewBeacon): Promise<void> {

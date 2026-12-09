@@ -26,6 +26,8 @@ interface SheetAction {
 interface Props {
   visible: boolean;
   title: string;
+  /** A line under the title (the location sheet's address). */
+  subtitle?: string;
   /** The scrim, Android's back button, VoiceOver's escape and the close button all call it. */
   onClose: () => void;
   /**
@@ -39,6 +41,11 @@ interface Props {
    * or one centred button with `action` in the header (`single`). No counts on it: the API gives none.
    */
   primary?: SheetAction;
+  /**
+   * The header's close button when there's no header action (default). False for a sheet whose footer is its Close
+   * (the location sheet): the scrim, back and escape still close it.
+   */
+  headerClose?: boolean;
   /**
    * One main button, never the pair (the Figma's When and Price sheets, A6 and A7): `action` stays in the header,
    * and `primary` is a full-width solid (black) button in the Figma's look (`pair`), or centred in the brand's
@@ -59,7 +66,19 @@ interface Props {
  * (`useFanLook()`, which reaches inside the Modal): the Figma's light sheet has a grabber (FanLook.sheet); the dark
  * one has none, as there's no drag gesture.
  */
-export function Sheet({ visible, title, onClose, action, primary, oneButton = false, footer, returnFocusTo, children }: Props) {
+export function Sheet({
+  visible,
+  title,
+  subtitle,
+  onClose,
+  action,
+  primary,
+  oneButton = false,
+  headerClose = true,
+  footer,
+  returnFocusTo,
+  children,
+}: Props) {
   const reducedMotion = useReducedMotion();
   const look = useFanLook();
   const palette = sheetPalette(look);
@@ -120,7 +139,7 @@ export function Sheet({ visible, title, onClose, action, primary, oneButton = fa
                     {headerAction.label}
                   </AppText>
                 </Pressable>
-              ) : (
+              ) : headerClose ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Close"
@@ -129,8 +148,13 @@ export function Sheet({ visible, title, onClose, action, primary, oneButton = fa
                 >
                   <Icon name="close" color={palette.foreground} />
                 </Pressable>
-              )}
+              ) : null}
             </View>
+            {subtitle ? (
+              <AppText variant="metaM" tone="muted" style={styles.subtitle}>
+                {subtitle}
+              </AppText>
+            ) : null}
             <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               {children}
               {primary ? (
@@ -181,6 +205,7 @@ const styles = StyleSheet.create({
   grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginTop: -space(1.5), marginBottom: space(1.5) },
   header: { minHeight: TARGET_MIN, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   title: { flex: 1 },
+  subtitle: { marginTop: space(0.5) },
   target: { minHeight: TARGET_MIN, minWidth: TARGET_MIN, justifyContent: "center", alignItems: "center", borderRadius: radius.control, paddingHorizontal: space(1) },
   iconTarget: { paddingHorizontal: 0 },
   underline: { textDecorationLine: "underline" },

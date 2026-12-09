@@ -17,6 +17,7 @@ import { isInAustralia } from "@/lib/geo";
 import { didYouMean, findLocality, isPinNearLocality, PIN_REACH_MARGIN_KM } from "@/lib/location";
 import { placeName } from "@/lib/place";
 import type { TicketingMode } from "@/lib/ticketing";
+import { stripDirectionControls } from "@/lib/text-direction";
 import { normaliseTicketNote, validateTicketNote } from "@/lib/ticket-note";
 import {
   PLATFORM_TIME_ZONE,
@@ -471,20 +472,32 @@ export interface ParseEventOptions {
 }
 
 /**
+ * A free-text field as sent, without its text-direction control characters
+ * (lib/text-direction.ts), before it's checked and trimmed: removed, not
+ * refused, so text pasted from elsewhere still saves. Anything else as sent.
+ */
+function withoutDirectionControls(value: unknown): unknown {
+  return typeof value === "string" ? stripDirectionControls(value) : value;
+}
+
+/**
  * The event body for POST and PATCH (organiser and admin alike), validated:
  * 400 with fieldErrors for everything wrong at once. `start`, `end` and
  * `lastEntry` are local {date, time} pairs, read in the event's zone
  * (parsePlace: the one sent, else the stored one on edit, else Melbourne).
+ * The title, description, venue name and address, suburb, and each ticket
+ * type's name and description (requireTicketTypes) lose their text-direction
+ * control characters first, so a field of nothing else is blank.
  */
 export function parseEventInput(body: RawEventBody, options: ParseEventOptions = {}): EventInput {
   const errors: Record<string, string> = {};
 
-  const title = requireString(body.title, "title", errors, 150);
-  const description = requireString(body.description, "description", errors, 4000);
+  const title = requireString(withoutDirectionControls(body.title), "title", errors, 150);
+  const description = requireString(withoutDirectionControls(body.description), "description", errors, 4000);
   const category = requireCategory(body.category, "category", errors);
-  const venueName = requireString(body.venueName, "venueName", errors, 150);
-  const venueAddress = requireString(body.venueAddress, "venueAddress", errors, 250);
-  const typedSuburb = requireString(body.suburb, "suburb", errors, 100);
+  const venueName = requireString(withoutDirectionControls(body.venueName), "venueName", errors, 150);
+  const venueAddress = requireString(withoutDirectionControls(body.venueAddress), "venueAddress", errors, 250);
+  const typedSuburb = requireString(withoutDirectionControls(body.suburb), "suburb", errors, 100);
   const { place, suburb, zoneForTimes } = parsePlace(body, typedSuburb, errors, options.storedPlace);
   // With the place in error, the times can't be read yet: their errors wait for a valid zone.
   const startsAt = zoneForTimes ? requireLocalDateTime(body.start, "start", errors, zoneForTimes) : undefined;
