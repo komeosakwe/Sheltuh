@@ -16,6 +16,8 @@ export interface Palette {
   surfaceBorder: string;
   foreground: string;
   muted: string;
+  /** The pressed fill of cards, rows and unselected chips only (the web's hover fill). */
+  hover: string;
   disabled: string;
   accent: string;
   accentForeground: string;
@@ -31,6 +33,7 @@ export const PALETTE_CSS_VARS: Record<keyof Palette, string> = {
   surfaceBorder: "--surface-border",
   foreground: "--foreground",
   muted: "--muted",
+  hover: "--hover",
   disabled: "--disabled",
   accent: "--accent",
   accentForeground: "--accent-foreground",
@@ -46,6 +49,7 @@ export const light: Palette = {
   surfaceBorder: "#e5e3de",
   foreground: "#000000",
   muted: "#5c5c5c",
+  hover: "#fffae7",
   disabled: "#a3a3a3",
   accent: "#000000",
   accentForeground: "#ffffff",
@@ -61,6 +65,7 @@ export const dark: Palette = {
   surfaceBorder: "#333333",
   foreground: "#ffffff",
   muted: "#a3a3a3",
+  hover: "#1a1a1a",
   disabled: "#5c5c5c",
   accent: "#ffffff",
   accentForeground: "#000000",
@@ -69,8 +74,8 @@ export const dark: Palette = {
 };
 
 /**
- * The door's ink surface for dark venues (`[data-door]`), whatever the phone's theme. `disabled` isn't
- * re-scoped on the web's door, so it keeps Dark's value.
+ * The door's ink surface for dark venues (`[data-door]`), whatever the phone's theme. `disabled` and `hover` aren't
+ * re-scoped on the web's door, so they keep Dark's values.
  */
 export const door: Palette = {
   background: "#0b0b0b",
@@ -79,6 +84,7 @@ export const door: Palette = {
   surfaceBorder: "#3a3833",
   foreground: "#f3f0e8",
   muted: "#a39e93",
+  hover: "#1a1a1a",
   disabled: "#5c5c5c",
   accent: "#f3f0e8",
   accentForeground: "#0b0b0b",
@@ -88,7 +94,11 @@ export const door: Palette = {
 
 /** Constants that never change with the theme (`:root`). */
 export const brand = {
-  /** Signal Orange: the one primary action and the dots. Never small orange text, borders or focus rings. */
+  /**
+   * Signal Orange: the one primary action and the dots. The brand rule is no small orange text, borders or focus
+   * rings; the fan side's Figma looks (fanLook) relax it, with small orange text only where it reads at 4.5:1 (on
+   * black and the dark card, never on white).
+   */
   signal: "#ff4800",
   /** The only text colour on orange (6.18:1). */
   signalForeground: "#000000",
@@ -120,6 +130,33 @@ export const DOOR_TONE_CSS_VARS: Record<keyof typeof doorTones, string> = {
   refuseForeground: "--door-refuse-foreground",
   hold: "--door-hold",
   holdForeground: "--door-hold-foreground",
+};
+
+/**
+ * The category tags' Dark pairs (the web's `[data-tag]` blocks, `--tag-tint-dark` behind `--tag-ink-dark`): the fan
+ * screens are always dark. `neutral` is also Free, Sold out, Ended and Reserved seating.
+ */
+export const tag = {
+  liveMusic: { tint: "#2a2340", ink: "#c9b8ff" },
+  art: { tint: "#1b2a3a", ink: "#a8cdf2" },
+  workshop: { tint: "#3a2a1a", ink: "#f3c48e" },
+  popUp: { tint: "#1b3022", ink: "#a3d9ae" },
+  theatre: { tint: "#3a1e25", ink: "#f0afbf" },
+  fashion: { tint: "#3a3014", ink: "#f0d27a" },
+  neutral: { tint: "#171715", ink: "#d6d3cc" },
+} as const;
+
+export type TagTone = keyof typeof tag;
+
+/** Each tag tone's `[data-tag="…"]` selector in app/globals.css. */
+export const TAG_CSS_SELECTORS: Record<TagTone, string> = {
+  liveMusic: '[data-tag="live-music"]',
+  art: '[data-tag="art"]',
+  workshop: '[data-tag="workshop"]',
+  popUp: '[data-tag="pop-up"]',
+  theatre: '[data-tag="theatre"]',
+  fashion: '[data-tag="fashion"]',
+  neutral: '[data-tag="neutral"]',
 };
 
 /** Two radii, in points: 8 for things you tap and tags, 16 for things you look at (`--radius-*`). */
@@ -169,4 +206,97 @@ export const type = {
   button: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 20 },
   /** Counter numerals. */
   numeral: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 44 },
+  /** heading-h1's tracking (-0.015em): the event's title and a host's name. Instrument Sans, never Bootzy. */
+  display: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 40, letterSpacing: -0.5 },
+  /** A list row's title: an event row, a ticket, a venue. */
+  itemTitle: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 22 },
+  /** The web's mono-m: Instrument Sans with tabular figures, for dates, times, places, prices and counts. */
+  metaM: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
+  /** The web's mono-s. */
+  metaS: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] },
+  /** A category tag's label. */
+  tag: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
 } as const;
+
+/**
+ * The fan side's looks where docs/design/app-fan-b1.md §9 and designer Latte's Figma (App v5) differ. The owner
+ * chose the Figma: each default below is the Figma's value, and the other value is the brand rule's alternative.
+ * Each difference is one switch here, so the owner can flip any one back and every screen follows; a screen can also
+ * take a whole other look (`FanLookProvider`, theme/fan-look.tsx: Search uses `brandGuideLook`). Not switches
+ * (the brand or the law decides them): all-inclusive prices with no fee figure or stepper, the Instrument Sans
+ * tabular "mono", no Bootzy, no facet counts, and the features B1 leaves out.
+ */
+export interface FanLook {
+  /**
+   * A selected chip, day cell or filter button (§9 #1). `signal` (Figma): orange fill, black label, no dots.
+   * `mark` (brand rule): white fill, black label, the two orange dots.
+   */
+  selectedChip: "mark" | "signal";
+  /** Chips' corners (§9 #8). `pill` (Figma): fully rounded. `control` (brand rule): radius 8. */
+  chipShape: "control" | "pill";
+  /**
+   * The tab bar (§9 #6, #7). `floating` (Figma): a floating pill bar, the selected tab an orange icon on a pill
+   * highlight. `bar` (brand rule): full width, flush to the bottom, the selected tab white with the two dots.
+   */
+  tabBar: "bar" | "floating";
+  /** Prices and dates on cards and rows (§9 #2, #3). `signal` (Figma): orange text. `foreground` (brand rule): white. */
+  factTone: "foreground" | "signal";
+  /** Bottom sheets (§9 #12). `light` (Figma): white, with a grabber. `dark` (brand rule): the `card` fill, no grabber. */
+  sheet: "dark" | "light";
+  /**
+   * Secondary text actions ("Reset", "Clear") (§9 #4). `signal` (Figma): orange words, no underline, wherever orange
+   * reads at 4.5:1 on what's behind them (black and the dark card; never white, where it's 3.4:1); `foreground` and
+   * underlined there. `underline` (brand rule): always `foreground`, underlined.
+   */
+  textLink: "underline" | "signal";
+  /** A focused text field's 2pt stroke (§9 #5). `signal` (Figma): orange. `foreground` (brand rule): white. */
+  focusStroke: "foreground" | "signal";
+  /** Host logos and small event thumbnails in suggestions (§9 #11). `round` (Figma): circles. `control` (brand rule): radius 8. */
+  thumbShape: "control" | "round";
+  /**
+   * A filter sheet's footer (§9 #13). `pair` (Figma): "Clear" (outline) and the orange main button side by side.
+   * `single` (brand rule): one centred button, with Reset as a text action in the header.
+   */
+  sheetFooter: "single" | "pair";
+  /**
+   * The search field's resting stroke (§9 #19). `foreground` (brand rule, kept): the 1.5pt white stroke. `hairline`
+   * (Figma): a 1pt `surfaceBorder` line, which is 1.7:1 on black and fails WCAG 1.4.11 (3:1), so not the default.
+   */
+  fieldStroke: "foreground" | "hairline";
+}
+
+/**
+ * The app's default look: Latte's Figma, except the search field's resting stroke (§9 #19). Screens read the look
+ * in scope through `useFanLook()` (theme/fan-look.tsx); this is its value wherever no `FanLookProvider` sets another.
+ */
+export const fanLook: FanLook = {
+  selectedChip: "signal",
+  chipShape: "pill",
+  tabBar: "floating",
+  factTone: "signal",
+  sheet: "light",
+  textLink: "signal",
+  focusStroke: "signal",
+  thumbShape: "round",
+  sheetFooter: "pair",
+  fieldStroke: "foreground",
+};
+
+/**
+ * The brand guide's look (every switch's alternative), which the owner chose for the whole Search screen: its
+ * field, suggestions, results and filter sheet (§9). Wrap a screen in `<FanLookProvider value={brandGuideLook}>`.
+ * The tab bar stays the Figma's floating bar everywhere (the owner's pick; it also sits outside any screen's
+ * scope), so `tabBar` keeps the default.
+ */
+export const brandGuideLook: FanLook = {
+  selectedChip: "mark",
+  chipShape: "control",
+  tabBar: "floating",
+  factTone: "foreground",
+  sheet: "dark",
+  textLink: "underline",
+  focusStroke: "foreground",
+  thumbShape: "control",
+  sheetFooter: "single",
+  fieldStroke: "foreground",
+};

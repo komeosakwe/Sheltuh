@@ -2,6 +2,9 @@ import { EVENT_CATEGORIES, type EventCategory, type SheltuhEvent } from "./types
 import { byRecentlyEnded, isRecentlyEnded } from "./recent-events";
 import { sampleEvents } from "./sample-events";
 
+// Moved to lib/pricing.ts (shared with the native app); re-exported, so callers are unchanged.
+export { isFreeEvent } from "./pricing";
+
 /**
  * Data-access layer over event data. Every function is async and returns
  * plain data so this module can later be swapped for real API calls without
@@ -18,16 +21,6 @@ export async function getEventBySlug(slug: string): Promise<SheltuhEvent | undef
 
 export function getEventCategories(): { value: EventCategory; label: string }[] {
   return EVENT_CATEGORIES;
-}
-
-/**
- * Every ticket type is free. An event with no ticket types yet is neither
- * free nor paid (same rule as the API's `pricing` filter). An external event
- * is free when its organiser says so (`externalFree`).
- */
-export function isFreeEvent(event: SheltuhEvent): boolean {
-  if (event.ticketingMode === "external") return event.externalFree === true;
-  return event.ticketTypes.length > 0 && event.ticketTypes.every((ticket) => ticket.priceCents === 0);
 }
 
 /**

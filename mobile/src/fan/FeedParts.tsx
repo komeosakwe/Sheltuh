@@ -1,0 +1,121 @@
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { useFanLook } from "~/theme/fan-look";
+import { usePalette } from "~/theme/palette";
+import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { AppText } from "~/ui/AppText";
+import { Button } from "~/ui/Button";
+import { fieldStroke } from "~/ui/fan-look";
+import { Icon } from "~/ui/Icon";
+import type { FeedNext } from "./useEventFeed";
+
+/** Two static placeholder cards while the first page loads: no shimmer. */
+export function FeedPlaceholder() {
+  const palette = usePalette();
+  const bar = (height: number, width: `${number}%` | number) => (
+    <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />
+  );
+  return (
+    <View accessible accessibilityLabel="Loading events" accessibilityState={{ busy: true }} style={styles.placeholders}>
+      {[0, 1].map((key) => (
+        <View key={key} style={styles.placeholder}>
+          <View style={{ width: "100%", aspectRatio: 2, borderRadius: radius.card, backgroundColor: palette.surface }} />
+          {bar(24, 72)}
+          {bar(20, "70%")}
+          {bar(14, "50%")}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** A refresh that failed, above content that stays: said politely, cleared by the next success. */
+export function RefreshNotice({ text = "Couldn’t refresh. Pull down to try again." }: { text?: string }) {
+  const palette = usePalette();
+  return (
+    <View style={styles.notice} accessibilityLiveRegion="polite" accessible accessibilityLabel={text}>
+      <Icon name="alert" size={20} color={palette.muted} />
+      <AppText variant="bodyS" tone="muted" style={styles.noticeText}>
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
+/** The list's end: loading the next page, Load more, the end line, or the next page's error. */
+export function FeedFooter({
+  next,
+  loadingMore,
+  moreError,
+  onLoadMore,
+}: {
+  next: FeedNext;
+  loadingMore: boolean;
+  moreError: string | null;
+  onLoadMore: () => void;
+}) {
+  const palette = usePalette();
+  let body;
+  if (loadingMore) body = <ActivityIndicator color={palette.foreground} style={styles.spinner} accessibilityLabel="Loading more events" />;
+  else if (moreError) {
+    body = (
+      <View style={styles.moreError} accessibilityRole="alert">
+        <AppText variant="bodyS" tone="muted" style={styles.centred}>
+          Couldn’t load more.
+        </AppText>
+        <Button hug variant="outline" label="Try again" onPress={onLoadMore} />
+      </View>
+    );
+  } else if (next === "button") body = <Button hug variant="outline" label="Load more" onPress={onLoadMore} />;
+  else if (next === "end") {
+    body = (
+      <AppText variant="metaS" tone="muted" style={styles.centred}>
+        That’s everything for now.
+      </AppText>
+    );
+  } else body = null;
+  return <View style={styles.footer}>{body}</View>;
+}
+
+/** Looks like the search field (its resting stroke: FanLook.fieldStroke) and opens Search (B1.3 focuses its field). */
+export function SearchEntry({ onPress }: { onPress: () => void }) {
+  const palette = usePalette();
+  const fanLook = useFanLook();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Search events"
+      accessibilityHint="Opens search"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.search,
+        { backgroundColor: pressed ? palette.hover : palette.card, ...fieldStroke(fanLook, palette, false) },
+      ]}
+    >
+      <Icon name="search" size={20} color={palette.muted} />
+      <AppText tone="muted" numberOfLines={1} style={styles.searchText}>
+        Events, hosts, venues
+      </AppText>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  placeholders: { rowGap: space(3) },
+  placeholder: { padding: space(1), rowGap: space(1) },
+  notice: { flexDirection: "row", alignItems: "center", columnGap: space(1), paddingVertical: space(1) },
+  noticeText: { flex: 1 },
+  footer: { paddingTop: space(4), alignItems: "stretch" },
+  spinner: { height: 48 },
+  moreError: { rowGap: space(1) },
+  centred: { textAlign: "center" },
+  search: {
+    minHeight: TARGET_MIN,
+    borderRadius: radius.control,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingLeft: space(1.5),
+    paddingRight: space(2),
+    columnGap: space(1),
+  },
+  searchText: { flex: 1 },
+});

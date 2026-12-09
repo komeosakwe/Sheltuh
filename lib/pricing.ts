@@ -60,6 +60,16 @@ function groupSuffix(event: SheltuhEvent): string {
   return admitsOf(cheapest) > 1 ? ` for ${admitsOf(cheapest)}` : "";
 }
 
+/**
+ * Every ticket type is free. An event with no ticket types yet is neither
+ * free nor paid (same rule as the API's `pricing` filter). An external event
+ * is free when its organiser says so (`externalFree`).
+ */
+export function isFreeEvent(event: SheltuhEvent): boolean {
+  if (event.ticketingMode === "external") return event.externalFree === true;
+  return event.ticketTypes.length > 0 && event.ticketTypes.every((ticket) => ticket.priceCents === 0);
+}
+
 /** Card and buy-bar label for an event whose every ticket type is sold out. */
 export const SOLD_OUT_LABEL = "Sold out";
 

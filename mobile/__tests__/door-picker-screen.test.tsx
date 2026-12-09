@@ -1,12 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { ApiError, type ApiClient } from "~/api/client";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import DoorPickerScreen from "~/app/door/index";
+import DoorPickerScreen from "~/app/(host)/door/index";
 import { Alert, type AlertButton } from "react-native";
 import { AuthContext, CleanupFailedError, SignOutFailedError, type AuthContextValue } from "~/auth/AuthProvider";
-import SignInScreen from "~/app/sign-in";
+import SignInScreen from "~/app/(host)/sign-in";
 import { OfflineSession } from "~/auth/OfflineSession";
-import EventDoorScreen from "~/app/door/[eventId]/index";
+import EventDoorScreen from "~/app/(host)/door/[eventId]/index";
 import { fakeAuth } from "./fake-auth";
 import { eventUuid, OWN_ID, summaryItem } from "./fixtures";
 

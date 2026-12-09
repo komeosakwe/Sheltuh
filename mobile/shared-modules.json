@@ -12,7 +12,26 @@
     "lib/format.ts",
     "lib/time-zones.ts",
     "lib/auth/password-rules.ts",
-    "lib/seating/format.ts"
+    "lib/seating/format.ts",
+    "lib/api/public-events.ts",
+    "lib/types.ts",
+    "lib/fees.ts",
+    "lib/pricing.ts",
+    "lib/ticket-groups.ts",
+    "lib/ticketing.ts",
+    "lib/refund-policy.ts",
+    "lib/live/adapt.ts",
+    "lib/live/assign-poster.ts",
+    "lib/place.ts",
+    "lib/geo.ts",
+    "lib/maps.ts",
+    "lib/quick-buy.ts",
+    "lib/event-url.ts",
+    "lib/formatted-text.ts",
+    "lib/initials.ts",
+    "lib/tracking-ref.ts",
+    "lib/event-labels.ts",
+    "lib/event-filters.ts"
   ],
-  "typeOnly": ["lib/api/types.ts"]
+  "typeOnly": ["lib/api/types.ts", "lib/api/public-events.ts"]
 }

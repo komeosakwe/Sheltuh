@@ -12,7 +12,11 @@ import {
   radius,
   RADIUS_CSS_VARS,
   strokeControl,
+  tag,
+  TAG_CSS_SELECTORS,
   type Palette,
+  type TagTone,
+  type as typeStyles,
 } from "~/theme/tokens";
 
 /**
@@ -53,6 +57,17 @@ function expectPalette(palette: Palette, scopes: Map<string, string>[]) {
   }
 }
 
+/** A Tailwind `@utility name { … }` block's plain declarations (font-size, line-height, …). */
+function utility(name: string): Map<string, string> {
+  const match = new RegExp(`@utility ${name}\\s*\\{([^{}]*)\\}`).exec(css);
+  if (!match?.[1]) throw new Error(`No @utility ${name} in app/globals.css`);
+  const values = new Map<string, string>();
+  for (const [, prop, value] of match[1].matchAll(/([\w-]+)\s*:\s*([^;]+);/g)) {
+    if (prop && value) values.set(prop, value.trim().toLowerCase());
+  }
+  return values;
+}
+
 const rem = (value: string | undefined) => (value?.endsWith("rem") ? Number.parseFloat(value) * 16 : Number.NaN);
 
 describe("the app's tokens match app/globals.css", () => {
@@ -78,6 +93,30 @@ describe("the app's tokens match app/globals.css", () => {
       expect({ token: key, value: radius[key] }).toEqual({ token: key, value: rem(theme.get(cssVar)) });
     }
     expect(`${strokeControl}px`).toBe(root.get("--stroke-control"));
+  });
+
+  // The app is dark-first: a tag's tint and ink are the Dark pair.
+  it("the category tags' Dark pairs", () => {
+    for (const [tone, selector] of Object.entries(TAG_CSS_SELECTORS) as [TagTone, string][]) {
+      const pair = declarations(selector);
+      expect({ tone, ...tag[tone] }).toEqual({ tone, tint: pair.get("--tag-tint-dark"), ink: pair.get("--tag-ink-dark") });
+    }
+  });
+
+  it("the meta styles are the web's mono-m and mono-s (Instrument Sans, tabular figures)", () => {
+    for (const [style, name] of [
+      ["metaM", "mono-m"],
+      ["metaS", "mono-s"],
+    ] as const) {
+      const block = utility(name);
+      expect({ style, fontSize: typeStyles[style].fontSize, lineHeight: typeStyles[style].lineHeight }).toEqual({
+        style,
+        fontSize: rem(block.get("font-size")),
+        lineHeight: rem(block.get("line-height")),
+      });
+      expect(block.get("font-variant-numeric")).toBe("tabular-nums");
+      expect(typeStyles[style].fontVariant).toEqual(["tabular-nums"]);
+    }
   });
 
   it("finds the scopes it compares (so a renamed selector can't pass by matching nothing)", () => {

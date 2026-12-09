@@ -2,8 +2,8 @@
  * The app's only door to the web repo's code (eslint.config.js enforces it; mobile/shared-modules.json lists
  * what may come through, and the web's tests/shared-with-mobile.test.ts keeps those files free of React, Next,
  * Node and server code). Metro resolves `@/…` to `../…` (tsconfig.json paths, metro.config.js watchFolders).
- * lib/api/types.ts is types only: nothing of it runs on the phone (its constants come through as types, for
- * `typeof` checks that the app's own copies match).
+ * lib/api/types.ts and lib/api/public-events.ts are types only: nothing of them runs on the phone (lib/api/types.ts'
+ * constants come through as types, for `typeof` checks that the app's own copies match).
  */
 export type {
   AdminEventRecord,
@@ -14,19 +14,26 @@ export type {
   CheckInResult,
   CheckInSummary,
   CheckInTicket,
+  ExternalGoingSummary,
+  GoingSummary,
   MAX_UNDO_REASON_LENGTH,
   MIN_UNDO_REASON_LENGTH,
   OrganiserEventFilter,
   OrganiserEventSummary,
   OrganiserEventSummaryPage,
+  OrganiserSocialLinks,
   Paginated,
+  PublicOrganiserProfile,
   StateCode,
   TicketingMode,
   TicketSeat,
   UndoCheckInInput,
   UndoCheckInOutcome,
   UndoCheckInResult,
+  VenueLocation,
+  ViewSource,
 } from "@/lib/api/types";
+export type { ListPublicEventsParams, PublicEvent, PublicTicketType } from "@/lib/api/public-events";
 export { parseTicketCode, ticketQrPayload, TICKET_CODE_PATTERN, TICKET_QR_PREFIX } from "@/lib/ticket-code";
 export { DOOR_TIMING } from "@/lib/check-in/timing";
 export {
@@ -57,13 +64,59 @@ export {
 export { formatSeatLine, speakSeatLine } from "@/lib/seating/format";
 export {
   eventZone,
+  formatAud,
   formatDayTime,
   formatEventDateKey,
   formatEventDateShort,
   formatEventDateTimeRange,
+  formatEventPageLastEntry,
+  formatEventPageWhen,
   formatEventTime,
+  formatLongWeekdayDate,
   formatMessageTime,
   zoneSuffix,
 } from "@/lib/format";
-export { PLATFORM_TIME_ZONE } from "@/lib/time-zones";
+export { localToUtcIso, PLATFORM_TIME_ZONE, zoneLabel } from "@/lib/time-zones";
+export { EVENT_CATEGORIES, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
+export { adaptPublicEvent } from "@/lib/live/adapt";
+export {
+  EXTERNAL_NO_PRICE_LABEL,
+  externalProviderLabel,
+  formatCardPriceLabel,
+  formatFeedPriceParts,
+  formatTicketHeadline,
+  getMinBuyerTotalCents,
+  getTicketBuyerTotalCents,
+  isFreeEvent,
+  isSoldOut,
+  startingPrice,
+} from "@/lib/pricing";
+export { goesToSeatPage, quickBuyHref, quickBuyLabel, type QuickBuyLabel } from "@/lib/quick-buy";
+export { isSafeTicketUrl, organiserPageLink, publicEventUrl } from "@/lib/event-url";
+export { parseTrackingRef } from "@/lib/tracking-ref";
+export { refundPolicySummary, REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
+export { eventPlaceName, venueLines } from "@/lib/place";
+export { appleMapsHref, directionsHref, googlePlaceHref } from "@/lib/maps";
+export { formatRuns, type TextRun } from "@/lib/formatted-text";
+export { initialsFor } from "@/lib/initials";
+export {
+  cardState,
+  cardWhenParts,
+  cardWhereLabel,
+  categoryLabel,
+  hasEnded,
+  type CardState,
+} from "@/lib/event-labels";
+export {
+  ALL_ZONES,
+  dateKeyPlusDays,
+  isOnDate,
+  isOpenThisWeekend,
+  isTonight,
+  latestWeekendEnd,
+  matchesPricing,
+  UNDER_PRICE_CENTS,
+  zonedEndOfDay,
+  type ScenePricingFilter,
+} from "@/lib/event-filters";
 export { emailError, passwordError, PASSWORD_RULES } from "@/lib/auth/password-rules";

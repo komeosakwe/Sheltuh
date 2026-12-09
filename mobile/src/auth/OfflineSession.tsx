@@ -7,8 +7,9 @@ import { useAuth } from "./AuthProvider";
 /**
  * The app opened with a session it couldn't refresh for want of a connection: still signed in on this phone, so
  * it offers a retry, never sign-in. A refresh that works (this retry, or Supabase's own) goes on to the door.
+ * `onBack`: a way out of the door's side (back to Me), so it's never a dead end.
  */
-export function OfflineSession() {
+export function OfflineSession({ onBack }: { onBack?: () => void } = {}) {
   const auth = useAuth();
   const [checking, setChecking] = useState(false);
   const retry = () => {
@@ -18,7 +19,7 @@ export function OfflineSession() {
   };
   return (
     <>
-      <AppHeader title="Sheltüh" />
+      <AppHeader title="Sheltüh" back={onBack ? { label: "Me", onPress: onBack } : undefined} />
       <Screen>
         <StateMessage
           alert

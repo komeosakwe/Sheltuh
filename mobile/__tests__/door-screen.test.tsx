@@ -4,9 +4,9 @@ import { AccessibilityInfo, Alert, AppState, ScrollView, type AlertButton } from
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import { appEnv, parseApiOrigin } from "~/config/env";
-import EventDoorScreen, { notForgotten } from "~/app/door/[eventId]/index";
-import DoorPickerScreen from "~/app/door/index";
-import ReviewScreen from "~/app/door/[eventId]/review";
+import EventDoorScreen, { notForgotten } from "~/app/(host)/door/[eventId]/index";
+import DoorPickerScreen from "~/app/(host)/door/index";
+import ReviewScreen from "~/app/(host)/door/[eventId]/review";
 import { AuthContext, SignOutFailedError, type AuthContextValue, type SignOutOptions } from "~/auth/AuthProvider";
 import { useCachedDoorEvents } from "~/door/cached-door-events";
 import { OfflineDoor } from "~/door/offline/offline-door";
