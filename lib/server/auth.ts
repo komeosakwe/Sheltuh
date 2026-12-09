@@ -8,6 +8,13 @@ export interface Caller {
   emailVerified: boolean;
   /** From the user's app_metadata (only settable server-side — see scripts/promote-admin.ts). */
   isAdmin: boolean;
+  /**
+   * When this session last signed in, in Unix seconds (the token's `amr`, read
+   * only after Supabase Auth accepted the token: lib/server/token-claims.ts).
+   * Undefined when the token doesn't say: treat that as not recent (fail
+   * closed). Only the account deletion's recency check reads it.
+   */
+  authenticatedAt?: number;
 }
 
 /** A caller whose email address Supabase Auth has confirmed. */

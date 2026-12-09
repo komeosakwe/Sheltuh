@@ -13,6 +13,12 @@
 -- tests/server/applied-migrations-check.test.ts applies the migrations one by
 -- one and checks each row turns true exactly when its file is applied, and
 -- that every file has a row: add one here with every new migration.
+--
+-- `missing_cron_job`: for an applied file whose data needs a Supabase Cron
+-- job scheduled by hand (docs/schedules.md), the job's function when no
+-- active job calls it (schedule it: docs/supabase-setup.md); null otherwise,
+-- and always null for a file that isn't applied. Without pg_cron (no
+-- cron.job) every such job counts as missing.
 
 with fn as (
   select p.proname, p.prosrc, p.proargnames
@@ -29,8 +35,24 @@ outbox_check as (
   select c.conname, pg_get_constraintdef(c.oid) as def
     from pg_constraint c
    where c.conrelid = to_regclass('private.email_outbox')
+),
+-- The commands of Supabase Cron's active jobs. Read through query_to_xml, and only when cron.job exists: naming it
+-- directly would fail the whole query on a database without pg_cron.
+cron_command as (
+  select x::text as command
+    from unnest(xpath('/table/row/command/text()',
+           case when to_regclass('cron.job') is not null
+                then query_to_xml('select command from cron.job where active', false, false, '') end)) as x
+),
+-- The jobs a file's data needs, by the function each runs (the name a job was scheduled under doesn't matter).
+needs_cron(version, fn) as (
+  values ('20261209000000', 'private.purge_account_deletions')
 )
-select version, file, coalesce(applied, false) as applied
+select version, file, coalesce(applied, false) as applied,
+       case when applied then
+         (select string_agg(n.fn, ', ' order by n.fn) from needs_cron n
+           where n.version = m.version and not exists (select 1 from cron_command c where c.command like '%' || n.fn || '%'))
+       end as missing_cron_job
   from (values
     ('20260925000000', 'init', to_regclass('public.events') is not null),
     ('20260926000000', 'refunds_and_emails',
@@ -332,6 +354,15 @@ select version, file, coalesce(applied, false) as applied
                    and pg_get_constraintdef(oid) like '%last_entry_at%')
       and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%lastEntryAt%')
       and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%lastEntryAt%')
-      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%'))
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%')),
+    ('20261209000000', 'account_deletion',
+      to_regclass('private.account_deletions') is not null
+      and exists (select 1 from fn where proname = 'delete_account')
+      and exists (select 1 from fn where proname = 'withdraw_buyer_details')
+      and exists (select 1 from fn where proname = 'purge_account_deletions')
+      and to_regclass('public.orders_named_email_idx') is not null
+      and to_regclass('private.ticket_transfers_withdrawable_email_idx') is not null
+      and to_regclass('public.ticket_check_ins_actor_idx') is not null
+      and to_regclass('public.event_moderation_log_actor_idx') is not null)
   ) as m(version, file, applied)
  order by version;

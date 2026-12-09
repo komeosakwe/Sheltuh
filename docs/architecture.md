@@ -39,9 +39,10 @@ iframe served by Stripe), with the publishable key
   above), including signing in with Google or Apple, where the browser is
   only ever *redirected* (Supabase Auth → Google or Apple → Supabase Auth →
   our `/auth/callback`): no Google or Apple script runs on our pages and the
-  website never calls their sign-in APIs (the native app does, through
+  browser never calls their sign-in APIs (the native app does, through
   their SDKs, then hands Supabase Auth the ID token: "In the app (native
-  ID tokens)" under "Sign in with Google and Apple");
+  ID tokens)" under "Sign in with Google and Apple"; the one server-side
+  call to Apple's, when an account is deleted, is in the next point);
   and, for event clips, a PUT of the file straight
   to Supabase Storage through a signed upload URL (one new object, no
   overwrite, 2 hours) the API issues for one path it chose (`uploads/{event}/{account}/{upload}.mp4`
@@ -54,8 +55,12 @@ iframe served by Stripe), with the publishable key
   venue search, through `POST /api/places/autocomplete` and
   `/api/places/details` (a server-side proxy: `lib/server/places.ts`,
   `GOOGLE_MAPS_API_KEY` sent in a header, never in a URL; approved
-  organisers and admins only, rate-limited; see "Venue location"). The
-  browser itself loads only keyless or public-key resources: Stripe.js on
+  organisers and admins only, rate-limited; see "Venue location"). And
+  Sign in with Apple's REST API (`appleid.apple.com/auth/token` and
+  `/auth/revoke`), only to revoke the app's Apple authorisation after an
+  account deletion, with a client-secret JWT in
+  `APPLE_SIGN_IN_APP_CLIENT_SECRET` (`lib/server/apple-sign-in.ts`; see
+  "Account deletion"). The browser itself loads only keyless or public-key resources: Stripe.js on
   the payment page (above), map tiles (Mapbox Streets with a public token,
   else Esri: `docs/maps.md`), a featured video's player
   once it's clicked, and, when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set,
@@ -149,6 +154,7 @@ iframe served by Stripe), with the publishable key
 | `private.organiser_invite_links` | `id` | Organiser links (see "Organiser links"): `token_hash` (SHA-256 of the link's token, never the token; unique), `status` active → used / cancelled (an active link past `expires_at` reads as expired), who created, used and cancelled it (each `on delete set null`; cancelled with no canceller: its creator stopped being an admin), `expires_at` (7 days from creation, after `created_at`: check), `used_at`, `organiser_id` (the organiser it created or approved, `on delete set null`), `cancelled_at`. Check constraints tie `used_at` / `cancelled_at` to their statuses. `organiser_invite_links_created_idx` (created_at desc, id desc) serves the admin list. Deleted 90 days after it was used or cancelled, or expired (`purge_operational_data`). |
 | `private.report_photos` | `sha256` | Profile reports' photo copies, once per distinct image (`sha256 = sha256(image)`, check constraint), however many reports take it. `last_used_at` is bumped whenever a report takes it. Deleted by `purge_social_data` once no report references it and it's been unused for a day. |
 | `private.ticket_transfers` | `id` | One offer of a ticket to someone (see "Ticket transfers"): the ticket (`ticket_code`, its identity; never changes), its order and event, who sent it (`sender_kind` `buyer` or `holder`; `sender_user_id` when signed in), the typed names (`sender_name`, `recipient_name`, `person_name_ok`) and address (`recipient_email`), `status` pending → accepted / declined / cancelled / expired, `expires_at`; once accepted the account (`accepted_user_id`), its verified email then (`accepted_email`), the confirmed `holder_name`, `holder_notice_at` (the organiser notice shown), and the recipient's own door credential `issued_code` and pass id `wallet_serial`. Checks tie every status to its columns; `ticket_transfers_guard` allows only a decision from pending, `superseded_at` and `holder_details_withdrawn_at` set once, and the foreign keys' set-null. Partial unique indexes: one pending offer and one current holding per ticket, issued codes and serials unique. Declined, cancelled and expired offers are deleted 30 days after their event; accepted ones are kept. |
+| `private.account_deletions` | `id` (identity) | One row per account deleted by `delete_account` (`20261209000000_account_deletion.sql`; see "Account deletion"): the account's id (`user_id`, no foreign key: the row outlives the account) and `deleted_at`. Nothing else about the person. Read by hand: the owner erases those people from PostHog, and re-applies the deletions after a backup restore (`docs/supabase-setup.md`). Deleted 35 days after the deletion (`purge_account_deletions`; `lib/retention.ts` `ACCOUNT_DELETION_LOG_DAYS`). RLS on, no grants. |
 | `private.ticket_transfer_tokens` | `token_hash` | SHA-256 hashes of an offer link's tokens (32 random bytes, base64url), one per offer email sent (PR-2), never the tokens. Deleted with the offer, and 30 days after it was decided. |
 
 Timestamps are `timestamptz`. Organisers enter an event's times as local
@@ -282,6 +288,9 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `cancel_ticket_transfer` | The buyer's (with the order it must belong to, a buyer's offer only, and the signed-in account or null for the paying browser) or support's (with a reason) cancel of a pending, unexpired offer: order (share; `owner_only` as the send's), ticket (update), transfer (update). `cancelled`, `not_pending`, `not_found`, `owner_only`. No email. |
 | `accept_ticket_transfer` | The accept, by the link token's hash, for any verified account: first an advisory lock on the account (its accepts one at a time, so `held_cap` is exact), then event, order, ticket, transfer locked in that order; an overdue offer is expired then (its email queued) and `unavailable`; `closed`, `ticket_unavailable`, `own_ticket`, `held_cap`, `user_unavailable`, `code_taken`; the account's allowance last (`rate_limited`, nothing written). Then the new code and serial, the notice time, a re-send's previous holding superseded, the giver's Who's Going opt-in removed unless they still hold a ticket for the event, and the `transfer_accepted` and `transfer_ticket` jobs. `already_accepted` for the same account again. |
 | `decline_ticket_transfer` | Declines a pending, unexpired offer by the link token's hash (no sign-in), queuing `transfer_declined`; else `unavailable`. |
+| `withdraw_buyer_details` | Support's withdrawal of one address (`20261209000000_account_deletion.sql`; `docs/supabase-setup.md`, "Withdrawing someone's details"), also run by `delete_account`: clears `buyer_name` and `details_notice_at` on every order with that `buyer_email` (exact address, ignoring case; only orders that have a name: `orders_named_email_idx`), then stamps `holder_details_withdrawn_at` on every accepted transfer with that `accepted_email` (`ticket_transfers_withdrawable_email_idx`), in that order (orders before transfers, as everywhere). Returns `orders_cleared` and `holdings_withdrawn`. Idempotent. A null or blank address raises 22023. Not security definer; search_path pinned. |
+| `delete_account` | A member's own account deletion, in one statement (`DELETE /me`; `20261209000000_account_deletion.sql`; see "Account deletion"): `lock_timeout` 5 seconds for the transaction; locks the `auth.users` row `for update` (`gone` when there's none); `admin` for an admin (`app_metadata.role`), nothing written; locks the account's organiser (`for update`) and answers `host` when it has a Stripe account or any event, nothing written, else deletes it; for a confirmed email only, `withdraw_buyer_details` and the waitlist rows of that exact address; stamps `holder_details_withdrawn_at` on tickets the account accepted; logs the deletion (`account_deletions`); then `delete from auth.users`, which cascades or sets null everything else. Returns `deleted` and the email (only if confirmed; for a confirmation message, never stored). No exception block: an unexpected restrict foreign key rolls it all back. Not security definer; search_path pinned. |
+| `purge_account_deletions` | Retention: deletes `account_deletions` rows 35 days after the deletion. Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`). |
 | `expire_ticket_transfers` | The email cron's sweep: up to `p_limit` overdue pending offers (past `expires_at` or the event's cut-off), soonest first, become `expired` with their `transfer_expired` job. One run at a time (advisory lock), `skip locked`, so it never waits on an accept, cancel or decline. |
 
 ## Payment flow
@@ -3346,16 +3355,17 @@ name and email under the buyers' rules).
   what an organiser does with a file is theirs to answer for (the organiser
   agreement, still to be drafted, and the Spam Act: no marketing email
   without consent). Sheltüh cannot recall an exported file.
-- **Withdrawing someone.** Self-serve withdrawal is not built: the person
-  asks support, and an admin runs the one procedure for their address in
-  `docs/supabase-setup.md` ("Withdrawing someone's details"), whose two
-  statements clear the name on every order bought with it (the order then
-  reads like a pre-release one) and stamp every ticket accepted with it
-  (`holder_details_withdrawn_at`, once; the entry stays without details), so a
-  buyer who is also a holder elsewhere is hidden everywhere.
-  `tests/server/event-orders.test.ts` runs the runbook's statements and checks
-  the list, the search and the CSV. This doesn't recall files already
-  exported.
+- **Withdrawing someone.** Deleting an account withdraws its confirmed
+  email's details automatically (see "Account deletion"). Otherwise the
+  person asks support, and an admin runs the one procedure for their address
+  in `docs/supabase-setup.md` ("Withdrawing someone's details"):
+  `private.withdraw_buyer_details`, which clears the name on every order
+  bought with it (the order then reads like a pre-release one) and stamps
+  every ticket accepted with it (`holder_details_withdrawn_at`, once; the
+  entry stays without details), so a buyer who is also a holder elsewhere is
+  hidden everywhere. `tests/server/event-orders.test.ts` runs the runbook's
+  call and checks the list, the search and the CSV. This doesn't recall files
+  already exported.
 - **Accepted limits.** The name stays in `orders` after the 12 months (only
   hidden from the API; there is no purge yet, so the privacy policy's
   retention wording should match). An organiser's account that is compromised
@@ -5717,8 +5727,9 @@ one, and two sends.
   same instant** is possible (the deletion locks the account, then its
   profile, then sets the transfer's `sender_user_id` to null; the accept
   locks the transfer, then the buyer's profile, to serialise with
-  `set_going`, and removes their Who's Going row): Postgres aborts one, which
-  is retried.
+  `set_going`, and removes their Who's Going row): Postgres aborts one. An
+  aborted deletion is a 503 `try_again` with `Retry-After` (`DELETE /me`, see
+  "Account deletion"), with nothing changed; the member tries again.
 - **Typed details** (the sender's and recipient's names, the recipient's
   address) are kept on accepted offers; support can blank them on any decided
   offer on request (`details_redacted_at`, placeholders only, once;
@@ -6173,6 +6184,172 @@ unchanged.
   complete is never closed by the pay deadline: Stripe already has that
   payment.)
 
+## Account deletion
+
+A member deletes their own account straight away, in one database call
+(`private.delete_account`, `20261209000000_account_deletion.sql`), which
+ends with `delete from auth.users`: our foreign keys and Supabase Auth's
+cascade or set null the rest, in the same transaction. There is no Supabase
+Auth admin call, so there is no partial state and no Supabase secret key
+(the one secret it can use, Apple's client secret for revoking Sign in
+with Apple, is optional and only ever sent to Apple: "Sign in with Apple
+revocation" below). Other
+devices' sessions stop working on their next API call (`verifyAccessToken`
+asks Supabase Auth, which no longer knows the user).
+
+- **What goes.** The sign-in record (Supabase's identities, sessions and
+  refresh tokens cascade), the profile, its photos, the username-change
+  clock and the profile moderation log; Who's Going opt-ins, conversations
+  and messages (the other member loses the thread too), conversation pairs,
+  blocks both ways; favourites, follows (their unsubscribe tokens and queued
+  emails), external "going" taps, onboarding records, rate limits and any
+  suspension; waitlist entries by account and, for a confirmed email, by
+  that exact address (never a Gmail dot or `+tag` variant, which is someone
+  else's); an organiser application or page with no events and no Stripe
+  account (its logo, cover, follows, profile log and queued review email
+  cascade; invite and link references are set null).
+- **What stays.** Orders (financial records: tax, refunds, chargebacks,
+  ACL) keep their email and amounts; for a confirmed email their
+  `buyer_name` and `details_notice_at` are cleared (`withdraw_buyer_details`,
+  as support's runbook), so the organiser's Orders view, search and CSV no
+  longer show the person. Tickets bought, and tickets received through
+  accepted transfers, stay valid (the QR codes are in the email); received
+  ones get `holder_details_withdrawn_at` and lose `accepted_user_id`.
+  Pending offers they sent stay acceptable (`sender_user_id` null, a
+  supported state). Reports by or about them keep their evidence with the
+  ids nulled, until 2 years after resolution. Audit actor columns (check-ins,
+  moderation, profile edits, admin columns) keep their rows with the id
+  nulled. Holder-message opt-outs (hashed) are kept, so an unsubscribe is
+  still honoured. The username is held for 30 days with no account
+  (`member_usernames_hold`), against impersonation.
+- **Who can't.** An admin (`admin`), and a host whose organiser has a Stripe
+  account or any event, drafts included (`host`): nothing is written; those
+  go through support.
+- **Order of work** (`delete_account`): `lock_timeout` 5 seconds; the
+  account row `for update` (before anything else it locks; writes that
+  reference it wait, then fail their foreign key instead of leaving
+  orphans. Not every writer takes the account first: one that has locked an
+  order or a ticket transfer and then waits on the account can deadlock
+  with the deletion, and a deletion Postgres cancels is a 503 `try_again`,
+  nothing changed); the admin check; the organiser row `for
+  update`, then the host check or its deletion; the confirmed-email steps;
+  the accepted-ticket stamp by account; the log row
+  (`private.account_deletions`); the delete. No exception block.
+  `tests/server/account-deletion.test.ts` checks that every foreign key into
+  `auth.users`, and into every table the deletion cascades to, is cascade or
+  set null, except `organisers.owner_user_id` (restrict: the function
+  deletes the organiser itself, after the host check).
+- **The API.** `GET /api/me/account-deletion` (the preview: mode, recent
+  sign-in, upcoming tickets) and `DELETE /api/me` `{"confirm": "DELETE",
+  "appleAuthorizationCode"?}`
+  (see "API"). The caller must have signed in on this session within 10
+  minutes (`RECENT_SIGN_IN_MINUTES`, `lib/account-deletion.ts`), read from
+  the access token's `amr` (`lib/server/token-claims.ts`): only after
+  Supabase Auth's `getUser` has accepted the token, so the payload is
+  Supabase's own; the latest `amr[].timestamp` of a sign-in method only
+  (`SIGN_IN_AMR_METHODS`: `password`, `otp`, `magiclink`, `oauth`,
+  `sso/saml`, `recovery`, `invite`, `email/signup`), never a second factor
+  (`totp`, `mfa/*`: verifying a newly enrolled factor adds a fresh entry
+  without the password), `oauth_provider/*`, `anonymous`, `token_refresh`
+  or an unknown name; no entry at all more than 60 seconds ahead of our
+  clock; a missing or odd shape is "not recent" (fail closed). MFA stays
+  off in the project, and "Secure password change" on
+  (`docs/supabase-setup.md`, "Auth settings"). Not
+  `getClaims()` (with asymmetric keys it verifies locally and wouldn't
+  notice a deleted user) and not `last_sign_in_at` (any device's). A token
+  refresh keeps `amr`, so the window is from the sign-in itself, not the
+  refresh (to be confirmed on a real project's token: a blocking pre-launch
+  check in `docs/DEPLOYMENT.md`). One statement, so
+  one transaction even through the transaction pooler; lock trouble is a
+  503 `try_again`, rolled back whole. The test fakes set `authenticatedAt`
+  (`TestApi.signUp`: now; `tokenFor`: as given) and, like `getUser`, refuse
+  a deleted account's token; `tests/server/verify-access-token.test.ts`
+  checks the production wiring (`getDeps().verifyAccessToken` over a stubbed
+  Supabase client). `withdrawsBuyerDetails` in the preview is whether the
+  email is confirmed, so the page and the app word what's kept accurately
+  (`keptAfterDeletion`, `lib/account-deletion.ts`): only orders bought with
+  that exact address are withdrawn; support withdraws any other address on
+  request.
+- **Sign in with Apple revocation** (App Store guideline 5.1.1(v): an app
+  offering Sign in with Apple revokes its authorisation when the account is
+  deleted; Supabase Auth never calls Apple's revoke, and the deletion is
+  SQL). We keep no Apple tokens. The iOS app's delete screen gets a fresh
+  `authorizationCode` from Apple's sheet (single use, 5 minutes) and sends
+  it as `DELETE /api/me`'s optional `appleAuthorizationCode`
+  (`lib/server/handlers/account-deletion.ts`, `lib/server/apple-sign-in.ts`):
+  - Checked with the body (400 `invalid_apple_authorization_code` for one
+    that isn't 1 to 1024 characters of `[A-Za-z0-9._~+/=-]`, deliberately
+    loose: Apple calls the code opaque, and a rule Apple's format outgrew
+    would refuse deletions). Otherwise it never changes the answer.
+  - Only when a code was sent and the client is configured: the account's
+    Apple subjects are read **before** the deletion (its cascade removes
+    them) from `auth.identities` (`provider = 'apple'`; `provider_id` is
+    Apple's `sub`, GoTrue's `NewIdentity`), for this account only
+    (`user_id`). Never `user_metadata`, which the user can edit. A failed
+    read is logged (its error code) and the deletion goes ahead without a
+    revocation.
+  - **Delete first, revoke after the response** (`Deps.defer`, Next's
+    `after()`), and only when this call's result is `deleted` (not `gone`,
+    which the concurrent call that deleted owns, nor a refusal or error): a
+    refused deletion never cuts off an account that still exists; Apple
+    (down, slow, refusing) never delays or fails a deletion (204 either
+    way); Apple is called at most once per deleted account. The cost: a
+    failed revocation can't be retried (the code is spent, the account is
+    gone); it's logged. `app/api/me/route.ts` has `maxDuration` 60 for it.
+  - The revocation: POST `appleid.apple.com/auth/token`
+    (`grant_type=authorization_code`, `client_id` = the bundle ID, the
+    client secret), then the id_token's `iss` (Apple), `aud` (our client
+    id) and `sub` (one of the account's Apple subjects) are checked: another
+    Apple ID's code (another person's, or the wrong one picked in the
+    sheet) is never revoked. Its signature isn't checked: it came straight
+    from Apple over TLS, in answer to our client secret, so a forgery would
+    need Apple's TLS or our secret (`unverifiedJwsPayload`,
+    `lib/server/token-claims.ts`). Then POST `appleid.apple.com/auth/revoke`
+    with the refresh token (the access token if there's none). 5 seconds
+    per request (the body's read included), no redirects. One short outcome
+    is logged (`revoked`, `subject_mismatch`, `exchange_http_400
+    invalid_grant`, `revoke_timeout`, …), never the code, a token, the
+    secret, Apple's body (only its OAuth `error` from a fixed list) or who
+    it was; an expired secret (`client_secret_expired`, Apple not called) or
+    Apple refusing our client (`invalid_client`) is logged as an error.
+  - **The secret.** `APPLE_SIGN_IN_APP_CLIENT_ID` (`au.com.sheltuh.app`)
+    and `APPLE_SIGN_IN_APP_CLIENT_SECRET` (a client-secret JWT with that
+    `sub`, `npm run apple-client-secret`), server-only, Production only
+    (`.env.example`; `Deps.appleSignIn`). Not the `.p8`, which never leaves
+    the owner's password manager. Apple accepts a secret for at most 6
+    months, so it's rotated with Supabase's; the client logs, once per
+    server instance, a warning from 30 days before `exp` (or with no `exp`)
+    and an error once it's passed, by variable name only. Unset, or
+    unusable (not a JWT for that client id and Apple's audience, e.g. the
+    website's Services ID secret): logged by name, and deletions skip the
+    revocation. Not emailed to OPS_ALERT_EMAIL: those alerts are
+    email-outbox jobs about payments and checkouts.
+  - **Accepted risk.** An Apple account deleted on the website or from
+    Android has no native code, so it isn't revoked: Sheltüh stays in the
+    person's Apple ID settings until they remove it (Apple ID, Sign in with
+    Apple). App Review exercises the iOS path. Later, the website could
+    send Supabase's `provider_refresh_token` from a fresh Apple sign-in
+    (not inspected).
+- **The log.** `private.account_deletions` keeps the account id and time for
+  35 days (`purge_account_deletions`): the owner erases those people from
+  PostHog by hand and, after a backup restore, deletes them again
+  (`docs/supabase-setup.md`, "Account deletion").
+- **Accepted limits.** A CSV an organiser already exported can't be
+  recalled, and backups roll off on Supabase's schedule (the privacy policy
+  says so). Suspensions and blocks don't follow a person who deletes and
+  signs up again. Supabase's own auth audit log keeps the email until its
+  retention. Deletion needs the `postgres` role's DELETE on `auth.users`,
+  and the Apple revocation its SELECT on `auth.identities`
+  (`docs/DEPLOYMENT.md`). Another device's write that's in flight while the
+  account is deleted (a save, a follow, a message) waits on the account row,
+  then fails its foreign key (23503) once the deletion commits, and that
+  request answers 500 (nothing written; the account is gone, so its next
+  request is a 401). The recency check bounds a stale session to 10 minutes
+  from its sign-in, but someone holding a stolen session can change the
+  password and sign in again: that is bounded by Supabase Auth's
+  password-change rule ("Secure password change": a sign-in within the last
+  24 hours, or a code sent to the email), not by this check.
+
 ## API
 
 All routes are JSON under `/api`. "Organiser" means a signed-in user whose
@@ -6248,7 +6425,7 @@ without one. The UI keeps showing the API's words, which already say when
 | `GET /admin/payment-exceptions?status&cursor&limit` · `POST /admin/payment-exceptions/{exceptionId}/resolve` `{note}` | admin. `AdminPaymentException` (see "Refunds made in Stripe"): status `open` (default, oldest first) or `resolved` (newest resolution first); order by short reference only, no buyer data; `urgent` for a refund that didn't complete after its order was voided. Resolve: note 1–500 characters (400), 404 unknown, 409 already resolved. No UI yet |
 | `POST /organisers/apply` · `GET /organisers/me` · `PATCH /organisers/me` | signed in. GET: `private, no-store`; the record carries `eventReviewRequired` (an admin's review switch: "Publishing events"). PATCH: a rejected application is resubmitted in full (back to pending); an approved organiser edits their profile (see "Organiser profiles"); pending is a 409 |
 | `GET /organisers/{organiserId}/profile` | public (approved organisers only; anything else, or a non-uuid id, is a 404). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` ("CDN windows") |
-| `POST /organisers/me/connect/onboard` · `…/connect/refresh` | organiser |
+| `POST /organisers/me/connect/onboard` · `…/connect/refresh` | organiser. Onboard: a new Connect account is saved only while the organiser has none (`… and stripe_account_id is null`); a request that loses that race (a double click) deletes its own new account in Stripe (best-effort, a failure logged with the account id) and answers 409, or 404 when the organiser was deleted meanwhile (its owner deleted their account) |
 | `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before. Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`) |
 | `POST /events/{id}/publish` | organiser (own events; see "Publishing events"). No body. 200 `PublishEventResponse` (`EventRecord`, `private, no-store`): `status` `published` (live now) or `pending_review` (sent to review, with `reviewReason`: `review_required`, `removed_before`, `seated`, `unknown_ticket_site`, `first_paid_event` or `daily_limit`); an event already published is a 200 too, unchanged. 403 not an approved organiser; 404 not theirs; 409 with `code`: `payouts_required`, `location_required` (`fieldErrors.location`), `event_ended`, `in_review` (already waiting), `event_changed` (its ticket link changed meanwhile: reload and retry). Emails after the response (`maxDuration` 60) |
 | `POST /events/{eventId}/ticket-types/{ticketTypeId}/release` `{quantityAvailable}` | organiser (own event; see "Releasing more tickets"). 200 `{eventId, ticketTypeId, quantityAvailable, quantitySold}` (`private, no-store`). 400 `fieldErrors.quantityAvailable` (not a whole number, not above the current total, over 100,000); 403 not an approved organiser; 404 not theirs or no such ticket type; 409 not published, ended, external or a seated tier; 429 over 30 releases an hour. The waitlist's emails are sent after the response (`maxDuration` 60) |
@@ -6282,6 +6459,8 @@ without one. The UI keeps showing the API's words, which already say when
 | `GET /me/following?cursor&limit` · `GET /me/following/events?cursor&limit` | signed in: `FollowedOrganiser` items; upcoming events of followed organisers (public event shape), soonest first |
 | `GET /me/following/ids` | signed in (401 otherwise): `FollowingIds` `{organiserIds}`, the approved organisers the caller follows, most recently followed first (the order of `GET /me/following`), at most 500. `private, no-store` |
 | `GET /me` | verified email (`requireVerifiedCaller`: 401 signed out, 403 unverified): the caller's own `AccountSummary`, `private, no-store`. `upcomingCount`: how many published events that haven't started yet (`starts_at > now()`, so an event in progress no longer counts) the caller holds a ticket for (`member_held_tickets`, as Who's Going: a ticket of a `paid` order whose `buyer_email` equals their verified email ignoring case, no +tag or Gmail-dot folding, that they haven't sent to someone who accepted it; or a ticket sent to them that they accepted and still hold, its order paid; see "Ticket transfers"). Free tickets are A$0 paid orders and count; a partly refunded order stays `paid` and counts; pending, failed, refunded and oversold orders don't. Distinct events: several orders, a group order, or bought and received tickets for one event count once. Only the token's email and user id decide whose tickets are counted. One query on `orders_paid_email_event_idx` (`lower(buyer_email), event_id`, paid only; `20261201000000_member_upcoming_index.sql`) and `ticket_transfers_holder_idx`. `username` (if set) and `usernameChangeableAt` (only while a change has to wait) from `member_username_state`, in the same statement (see "Usernames"). `GET /profiles/me` isn't used for this: it's a 404 for a member without a Who's Going profile |
+| `GET /me/account-deletion` | signed in (`requireCaller`; no verified email needed): what deleting the account would do, `AccountDeletionState`, `private, no-store` (`lib/server/handlers/account-deletion.ts`; see "Account deletion"). `mode`: `admin` (the token's app_metadata), `host` (the account's organiser has a Stripe account or any event, drafts included), else `delete`; `host: {name, requestedAt}` in host mode only (`requestedAt` null: no request queue yet). `recentSignIn`: this session signed in within `RECENT_SIGN_IN_MINUTES` (10; `lib/account-deletion.ts`), from the token's `amr` (`Caller.authenticatedAt`; sign-in methods only). `withdrawsBuyerDetails`: the email is confirmed, so the deletion withdraws the name and email from orders bought with that exact address (and its waitlist places); false, nothing by address. `upcoming: {bought, received}`: distinct events not ended yet (any status: the tickets still work) the caller holds tickets for (`member_held_tickets`), bought by their verified email (none for an unverified one) and received through accepted transfers. One statement. 401 signed out |
+| `DELETE /me` `{"confirm": "DELETE", "appleAuthorizationCode"?: string}` | signed in (`requireCaller`; not verified-only: deleting your own account is never gated on verification). Deletes the account at once: `private.delete_account`, one statement, so one transaction (see "Account deletion"). Checks, in order: the body (400 `code: "confirm_required"`, `fieldErrors.confirm`: anything but the exact word; then 400 `invalid_apple_authorization_code`, `fieldErrors.appleAuthorizationCode`, when `appleAuthorizationCode` is present but not 1 to 1024 characters of `[A-Za-z0-9._~+/=-]`, `null` included), this session's sign-in within 10 minutes (403 `recent_sign_in_required`; a token whose `amr` gives no time fails closed), the allowance (`account_deletions`, 10 an hour; 429 with Retry-After), then the deletion: 204 `private, no-store` (deleted, or already gone: a concurrent deletion, also when the allowance's own row fails its foreign key because the account went meanwhile); 409 `host_account` / `admin_account` (nothing changed); 503 `try_again` with `Retry-After: 5` on a deadlock (40P01), serialization failure (40001) or the function's 5-second lock timeout (55P03), rolled back whole. The same token then gets 401 everywhere (Supabase Auth no longer knows the user). With a valid `appleAuthorizationCode`, a `deleted` result is followed, after the response and best effort, by Sign in with Apple's revocation for the account's own Apple identity (see "Account deletion"); it never changes the answer. Never logs the email, token, body, Apple code or Apple tokens |
 | `GET /me/tickets?cursor&limit` | verified email (`requireVerifiedCaller`: 401 signed out, 403 unverified): the caller's My tickets, `MyTicketsPage` (`lib/server/handlers/my-tickets.ts`), `private, no-store`, one card per order or received ticket. Orders: `paid`, `refunded` and `oversold_refund_required` orders whose `buyer_email` equals the verified email ignoring case (the exact address, as `member_held_tickets` and the send's control match: never +tag or Gmail-dot folding, never `buyer_email_key`, the free-order allowance's folded key); pending and failed ones aren't listed. Each order card has its `orderId` (its page is `/checkout/success?session_id={orderId}`), status and `refundReason`, `totalCents`, `ticketCount`, and of the tickets the caller still holds `heldCount`, `pendingCount` (on offer, not expired) and `checkedInCount`, and `ticketTypeName` when there's one type. Received: each transfer the account accepted (superseded ones too: `void`), with the transfer's id and reference, `fromName`, `holderName`, `acceptedAt`, the type, `status` (`valid` while held, as `member_held_tickets`, else `void`) and `checkedInAt` only while valid; nothing of the sender's order (no order id or reference, buyer, amounts or other tickets; the event's own title). Both carry `section`, `eventTitle`, `eventListed` and, only while the event is published, its slug, times, zone, venue name, suburb and photo (`imageUrl`, `imageFocus`): on every card, valid or not (refunded, sent away, void), unlike the ticket page and the received page, which show them only while the tickets are valid; they're the event's public details, and a past card still says which night it was. Never a ticket code or issued code, the buyer's name or email, Stripe ids or the fee split. `section` `upcoming`: the caller holds a ticket of it (`member_held_tickets`) and the event hasn't ended (in progress, and unlisted events, included); `past` otherwise (ended, refunded or oversold, every ticket sent away, a void received ticket). Upcoming first by the event's `starts_at`; then past by its `ends_at`, newest first (a refunded or sent-away card of an event still to come is past and sorts first); ties by kind, then id. `counts: {upcoming, past}` over the whole lists, on every page (an empty one too); not `upcomingCount` (distinct published events not started yet). 20 a page by default, 50 at most; 400 a bad cursor. Only the token's email and user id pick the cards: nothing in the query does. One read-only statement: every card is numbered, the page cut, and only the page's cards joined to their details. Paid orders by `orders_paid_email_event_idx`, refunded and oversold ones by `orders_refunded_email_idx` (`lower(buyer_email)` where `status in ('refunded', 'oversold_refund_required')`; `20261205000000_member_refunded_orders_index.sql`, applied before the app: without it the route still answers, but that branch reads every order), received ones by `ticket_transfers_holder_idx`, tickets by `tickets_order_idx` |
 | `PUT /me/username` `{username}` | verified email (see "Usernames"): claims it, normalised (NFKC, trimmed, one leading `@` dropped, lower case). 200 `AccountSummary`; the same name again is a 200 that changes nothing. 400 `fieldErrors.username`; 401; 403 suspended; 409 `code: "username_taken"` (live or held: the same answer) with `fieldErrors.username`; 429 `code: "username_change_too_soon"` with `changeableAt` and Retry-After; 429 past the lookup allowance (`username_lookups` 30 / 10 minutes and `username_lookups_daily` 100 / 24 hours, shared with the check, taken before the lookup) or the saves allowance (`username_changes` 10 / 24 hours, PUT only, taken before the claim) |
 | `DELETE /me/username` | signed in (no verified email needed; suspended members too). The name is held 30 days; the clock isn't reset. 204, idempotent |
@@ -6470,6 +6649,24 @@ What that means:
   in `lib/api/types.ts`, index in
   `supabase/migrations/20261201000000_member_upcoming_index.sql`; tests
   `tests/server/me.test.ts`.
+- Account deletion (`GET /api/me/account-deletion`, `DELETE /api/me`):
+  `lib/server/handlers/account-deletion.ts` (`getAccountDeletion`,
+  `deleteMe`), routes `app/api/me/account-deletion/route.ts` and
+  `app/api/me/route.ts`, the session's sign-in time
+  `lib/server/token-claims.ts` (read in `lib/server/deps.ts` after
+  `getUser`), client `getAccountDeletion`, `deleteAccount` in
+  `lib/api/me.ts`, types `AccountDeletionState`, `DeleteAccountInput`,
+  `DeleteAccountErrorCode` in `lib/api/types.ts`, shared with the app
+  (`mobile/shared-modules.json`): `lib/account-deletion.ts` (the window,
+  the confirm word, what's deleted and kept) and `lib/retention.ts`; schema
+  `supabase/migrations/20261209000000_account_deletion.sql`; Sign in with
+  Apple revocation `lib/server/apple-sign-in.ts` (`createAppleSignIn`,
+  wired as `Deps.appleSignIn`; the id_token's payload through
+  `unverifiedJwsPayload` in `lib/server/token-claims.ts`); tests
+  `tests/server/account-deletion.test.ts` (races on real Postgres only),
+  `tests/server/apple-sign-in.test.ts` (stubbed Apple; helpers
+  `tests/server/helpers/apple.ts`), `tests/server/token-claims.test.ts`,
+  `tests/account-deletion-copy.test.ts`, `tests/api-me.test.ts`.
 - My tickets (`GET /api/me/tickets`): `lib/server/handlers/my-tickets.ts`
   (`listMyTickets`; its own file so the `issued_code` source scan covers it),
   route `app/api/me/tickets/route.ts`, client `listMyTickets` in
@@ -8409,6 +8606,11 @@ ad pixels: it is PostHog (above) with campaign tags on links.
 
 ## Not built yet
 
+- Account deletion, later: a host's request queue and a host-closure
+  function (support closes a host by hand meanwhile), a confirmation email,
+  an automated PostHog erase, a purge of Supabase's auth audit log, and
+  de-identifying old orders once their retention ends (APP 11.2; the
+  retention period is the owner's decision).
 - Buyer email checks, later: requiring a paid checkout's `buyerEmail` on the
   API (optional for one release, for cached pages); re-issuing an order's
   QR codes on an email change (decision 8: they stay valid); updating

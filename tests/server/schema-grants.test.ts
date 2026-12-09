@@ -140,6 +140,7 @@ describe("Data API lock-out", () => {
         where n.nspname = 'private' and c.relkind = 'r' order by 1`,
     );
     expect(tables).toEqual([
+      { table_name: "account_deletions", rls: true },
       { table_name: "account_invites", rls: true },
       { table_name: "analytics_settings", rls: true },
       { table_name: "checkout_attempts", rls: true },
@@ -944,6 +945,24 @@ describe("Data API lock-out", () => {
       "new_email_masked",
       "created_at",
     ]);
+  });
+
+  it("the account deletion functions exist, pin search_path, aren't security definer or client-executable; the log has RLS, no policies and no grants", async () => {
+    const names = ["delete_account", "purge_account_deletions", "withdraw_buyer_details"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [table] = await db.query<{ rls: boolean; policies: number; grants: number }>(
+      `select c.relrowsecurity as rls, (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
+              (select count(*)::int from information_schema.role_table_grants g
+                where g.table_schema = 'private' and g.table_name = c.relname
+                  and g.grantee in ('anon', 'authenticated', 'PUBLIC')) as grants
+         from pg_class c where c.oid = 'private.account_deletions'::regclass`,
+    );
+    expect(table).toEqual({ rls: true, policies: 0, grants: 0 });
   });
 
   it("every `public` and `private` function pins its search_path", async () => {
