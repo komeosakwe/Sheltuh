@@ -217,3 +217,34 @@ describe("/privacy — Usage analytics", () => {
     );
   });
 });
+
+describe("/privacy — Deleting your account", () => {
+  it("is linkable as #account-deletion, says how, and lists what's deleted and kept from the shared copy", async () => {
+    const { DELETED_WITH_ACCOUNT, KEPT_AFTER_DELETION } = await import("@/lib/account-deletion");
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Deleting your account" }).closest("section");
+    if (!section) throw new Error("Deleting your account section not rendered");
+    expect(section).toHaveAttribute("id", "account-deletion");
+    expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
+    expect(section).toHaveTextContent("in the Sheltüh app, open Me, then Delete account");
+    expect(section).toHaveTextContent("we’ll close your host page and delete your account within 30 days");
+    const items = within(section)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(items).toEqual([...DELETED_WITH_ACCOUNT, ...KEPT_AFTER_DELETION]);
+    expect(section).toHaveTextContent("erase what PostHog, our usage analytics, holds about your account");
+    expect(section).toHaveTextContent("delete the account again if we ever restore a database backup");
+    expect(section).toHaveTextContent("We can’t recall lists of buyers that organisers have already downloaded.");
+  });
+
+  it("Your choices and What organisers see point to it; deleting is no longer an email to support", () => {
+    render(<PrivacyPage />);
+    for (const name of ["Your choices", "What organisers see"]) {
+      const section = screen.getByRole("heading", { name }).closest("section");
+      if (!section) throw new Error(`${name} not rendered`);
+      expect(within(section).getByRole("link", { name: "Deleting your account" })).toHaveAttribute("href", "#account-deletion");
+    }
+    const choices = screen.getByRole("heading", { name: "Your choices" }).closest("section");
+    expect(choices).not.toHaveTextContent("or to delete your account, by emailing");
+  });
+});

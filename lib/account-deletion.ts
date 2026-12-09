@@ -26,6 +26,25 @@ export const HOST_DELETION_DAYS = 30;
 export const DELETE_ACCOUNT_CONFIRM = "DELETE";
 
 /**
+ * deletedWithAccount's last line. A host's account (deleted by support, with its host page) leaves it out: what
+ * happens to the host page is HOST_KEPT_ITEM.
+ */
+export const ORGANISER_APPLICATION_ITEM = "An organiser application with no events.";
+
+/** Host mode only (AccountDeletionState.mode "host"), after keptAfterDeletion: what support does with the host page. */
+export const HOST_KEPT_ITEM =
+  "Your host page, events and payout account. We close them for you, and keep orders for your events as financial records.";
+
+/**
+ * Deleting the Who's Going profile is not deleting the account: Settings, the delete page and the app say which
+ * does what (docs/design/account-deletion.md §5.1).
+ */
+export const PROFILE_VS_ACCOUNT = {
+  profile: "Removes your Who's Going profile and conversations. Your account, tickets and saves stay.",
+  account: "Deletes your whole Sheltüh account and signs you out everywhere. Tickets you've bought still work from your emails.",
+} as const;
+
+/**
  * What goes, straight away, when a member deletes their account.
  * `withdrawsBuyerDetails` is AccountDeletionState's: whether the account's
  * email is confirmed, so that the deletion also reaches what was done with
@@ -43,9 +62,6 @@ export function deletedWithAccount(withdrawsBuyerDetails: boolean): readonly str
   ];
 }
 
-/** deletedWithAccount's line for an organiser application, which a host's account doesn't have (it's a host page). */
-export const ORGANISER_APPLICATION_ITEM = "An organiser application with no events.";
-
 /**
  * What support deletes when it closes a host's account (a host's request, POST
  * /api/me/account-deletion): deletedWithAccount without the organiser
@@ -54,10 +70,6 @@ export const ORGANISER_APPLICATION_ITEM = "An organiser application with no even
 export function deletedWithHostAccount(withdrawsBuyerDetails: boolean): readonly string[] {
   return deletedWithAccount(withdrawsBuyerDetails).filter((item) => item !== ORGANISER_APPLICATION_ITEM);
 }
-
-/** What happens to a host's page, events and payouts when support closes the account: added to keptAfterDeletion. */
-export const HOST_KEPT_ITEM =
-  "Your host page, events and payout account. We close them for you, and keep orders for your events as financial records.";
 
 /** What's kept after a deletion, and for how long (`withdrawsBuyerDetails`: as deletedWithAccount). */
 export function keptAfterDeletion(withdrawsBuyerDetails: boolean): readonly string[] {

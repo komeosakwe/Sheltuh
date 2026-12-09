@@ -753,8 +753,10 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           "Account deletion", "Host requests": table
           `private.account_deletion_requests` with its guard trigger
           `account_deletion_requests_guard`; functions
-          `private.request_account_deletion` and
-          `private.withdraw_account_deletion`; outbox column
+          `private.request_account_deletion`,
+          `private.withdraw_account_deletion` and
+          `private.complete_account_deletion` (support's guarded deletion);
+          outbox column
           `account_deletion_request_id` and kind `account_deletion_request`,
           the admins' email; both outbox kind checks redefined from file 62
           with the new kind). Needs file 64 before it (same feature) and

@@ -113,8 +113,10 @@ describe("AccountContent", () => {
       "/privacy#whos-going",
     );
     expect(screen.queryByRole("button", { name: "Delete your profile" })).toBeNull();
-    // Deleting the whole account is still explained.
-    expect(screen.getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+    // Deleting the whole account is still offered, without a profile.
+    expect(
+      within(screen.getByRole("region", { name: "Delete account" })).getByRole("link", { name: "Delete your account" }),
+    ).toHaveAttribute("href", "/account/delete");
   });
 
   it("creates a profile: validates first, sends the 18+ confirmation, then shows and focuses the result", async () => {
@@ -222,6 +224,16 @@ describe("AccountContent", () => {
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(input).toHaveAccessibleDescription(expect.stringContaining("Enter a display name."));
     expect(updateMyProfile).not.toHaveBeenCalled();
+  });
+
+  it("Delete your profile says it isn't deleting the account, and links to where that's done", async () => {
+    getMyProfile.mockResolvedValue(PROFILE);
+    renderAccount();
+    await openDelete();
+    const privacy = screen.getByRole("region", { name: "Privacy" });
+    expect(privacy).toHaveTextContent("Your tickets and account stay.");
+    expect(privacy).toHaveTextContent("To delete your whole account instead, go to Delete your account.");
+    expect(within(privacy).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
   });
 
   it("deletes the profile after an inline confirm, with focus handled throughout", async () => {
@@ -582,6 +594,7 @@ describe("AccountContent", () => {
       screen.getByRole("button", { name: "Delete your profile" }),
       screen.getByRole("region", { name: "Sign-in" }),
       await screen.findByRole("navigation", { name: "Events" }),
+      screen.getByRole("region", { name: "Delete account" }),
     ];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -606,7 +619,13 @@ describe("AccountContent", () => {
     expect(within(sign).getByText("mia@example.com")).toBeInTheDocument();
     expect(within(sign).getByText("Email and password")).toBeInTheDocument();
     expect(within(sign).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+    // Delete account, last: what it does (and that it isn't Delete profile), then the link to the page that does it.
+    const deleteAccount = screen.getByRole("region", { name: "Delete account" });
+    expect(deleteAccount).toHaveTextContent(
+      "Deletes your whole Sheltüh account and signs you out everywhere. Tickets you've bought still work from your emails.",
+    );
+    expect(within(deleteAccount).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
+    expect(screen.queryByText(/To delete your account, contact/)).toBeNull();
   });
 
   it("lists Blocked members under Privacy, Organisers you follow under Events; Your events only for an organiser, Organise events otherwise", async () => {

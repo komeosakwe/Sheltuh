@@ -6,8 +6,9 @@ import {
   deletedWithHostAccount,
   HOST_KEPT_ITEM,
   KEPT_AFTER_DELETION,
-  ORGANISER_APPLICATION_ITEM,
   keptAfterDeletion,
+  ORGANISER_APPLICATION_ITEM,
+  PROFILE_VS_ACCOUNT,
   RECENT_SIGN_IN_MINUTES,
 } from "@/lib/account-deletion";
 import { ACCOUNT_DELETION_LOG_DAYS, RESOLVED_REPORT_YEARS, USERNAME_HOLD_DAYS } from "@/lib/retention";
@@ -67,5 +68,20 @@ describe("account deletion copy", () => {
       expect(deletedWithHostAccount(confirmed)).not.toContain(ORGANISER_APPLICATION_ITEM);
     }
     expect(HOST_KEPT_ITEM).toMatch(/close them for you/);
+  });
+
+  // A host's page (support deletes the account) leaves out the organiser-application line and adds HOST_KEPT_ITEM.
+  it("the host lines: the organiser-application line is in both deleted lists, once; the host's kept line is its own", () => {
+    for (const confirmed of [true, false]) {
+      expect(deletedWithAccount(confirmed).filter((item) => item === ORGANISER_APPLICATION_ITEM)).toHaveLength(1);
+      expect(keptAfterDeletion(confirmed)).not.toContain(HOST_KEPT_ITEM);
+    }
+    expect(HOST_KEPT_ITEM).toMatch(/We close them for you/);
+  });
+
+  it("says deleting the profile is not deleting the account, and the other way round", () => {
+    expect(PROFILE_VS_ACCOUNT.profile).toMatch(/Your account, tickets and saves stay/);
+    expect(PROFILE_VS_ACCOUNT.account).toMatch(/whole Sheltüh account/);
+    expect(PROFILE_VS_ACCOUNT.account).toMatch(/Tickets you've bought still work/);
   });
 });

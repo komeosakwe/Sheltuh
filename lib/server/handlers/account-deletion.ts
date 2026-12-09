@@ -47,6 +47,7 @@ const ADMIN_ACCOUNT = "Admin accounts can't be deleted here.";
 const TRY_AGAIN = "We couldn't delete your account just now. Nothing was changed. Try again in a moment.";
 const DELETE_INSTEAD = "Your account doesn't host events, so you can delete it yourself.";
 const REQUEST_TRY_AGAIN = "We couldn't send your request just now. Try again in a moment.";
+const CANCEL_TRY_AGAIN = "We couldn't cancel your request just now. Try again in a moment.";
 
 /**
  * New host deletion requests (POST /api/me/account-deletion) per account,
@@ -96,6 +97,9 @@ const isoOf = (value: Date | string): string => new Date(value).toISOString();
  * private.delete_account reads), so the deletion withdraws it from orders.
  * `host` (host mode only): the organiser's name and the account's open
  * deletion request's time, if any (account_deletion_requests_open_key).
+ * `requestedAt`: that same time (or null) whatever the mode, so an account
+ * whose host page support has already closed (now `delete`) still sees its
+ * request and can cancel it.
  */
 export const getAccountDeletion: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
@@ -125,14 +129,14 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
     [caller.userId, email],
   );
   const mode = caller.isAdmin ? "admin" : row.is_host ? "host" : "delete";
+  const requestedAt = row.requested_at === null ? null : isoOf(row.requested_at);
   const state: AccountDeletionState = {
     mode,
     recentSignIn: isRecentSignIn(caller),
     withdrawsBuyerDetails: email !== null,
     upcoming: { bought: row.bought, received: row.received },
-    ...(mode === "host" && row.host_name !== null
-      ? { host: { name: row.host_name, requestedAt: row.requested_at === null ? null : isoOf(row.requested_at) } }
-      : {}),
+    ...(mode === "host" && row.host_name !== null ? { host: { name: row.host_name, requestedAt } } : {}),
+    requestedAt,
   };
   return okPrivate(state);
 };
@@ -342,10 +346,17 @@ export const requestAccountDeletion: Handler = async (req, _params, deps) => {
  * POST /api/me/account-deletion/cancel — the caller cancels their open
  * deletion request (private.withdraw_account_deletion), before support has
  * carried it out. Signed in; no body. Idempotent: with none open the answer
- * is the same. 200 `{requestedAt: null}`, `private, no-store`; 401 signed out.
+ * is the same. 200 `{requestedAt: null}`, `private, no-store`; 401 signed
+ * out; 503 `try_again` with Retry-After on lock trouble (the function's
+ * 5-second lock_timeout: support's complete_account_deletion holding the
+ * request; nothing changed).
  */
 export const cancelAccountDeletion: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
-  await db.query(`select private.withdraw_account_deletion($1)`, [caller.userId]);
+  try {
+    await db.query(`select private.withdraw_account_deletion($1)`, [caller.userId]);
+  } catch (err) {
+    throw retryable(err, CANCEL_TRY_AGAIN);
+  }
   return okPrivate({ requestedAt: null } satisfies AccountDeletionRequestState);
 };

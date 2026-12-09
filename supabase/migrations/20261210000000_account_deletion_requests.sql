@@ -3,13 +3,14 @@
 -- or any event: private.delete_account answers `host` for it) can't delete
 -- itself; it asks from the delete page or the app (POST
 -- /api/me/account-deletion), and support closes the host page and then runs
--- private.delete_account (docs/supabase-setup.md, "Host deletion requests").
--- Ported from PR #130 (20261206000000_account_deletion_requests.sql and
--- 20261207000000_account_deletion_followups.sql, never applied), with three
--- changes: a request is for host accounts only; there is no
--- complete_account_deletion (support runs delete_account, whose foreign key
--- closes the request); and the admins are emailed about each new request
--- through the outbox.
+-- private.complete_account_deletion, which deletes the account only while
+-- the request is still open (docs/supabase-setup.md, "Host deletion
+-- requests"). Ported from PR #130 (20261206000000_account_deletion_requests.sql
+-- and 20261207000000_account_deletion_followups.sql, never applied), with
+-- three changes: a request is for host accounts only;
+-- complete_account_deletion calls delete_account (whose foreign key closes
+-- the request) rather than closing it itself; and the admins are emailed
+-- about new requests through the outbox.
 --
 --   * private.account_deletion_requests: one row per request. user_id
 --     (`on delete set null`), status `open` (waiting for support),
@@ -21,6 +22,8 @@
 --     always names its account (account_deletion_requests_open_has_user).
 --     Rows are kept: a closed one is the record that the request was dealt
 --     with, and once the account is deleted it holds nothing about anyone.
+--     A withdrawn one keeps its account id while the account exists (the
+--     24-hour re-email check below reads it), and loses it with the account.
 --   * account_deletion_requests_guard (BEFORE UPDATE trigger):
 --       - an open request whose user_id is nulled (the account deleted, by
 --         delete_account or any other way) becomes `completed`, resolved now,
@@ -43,32 +46,52 @@
 --     the open request's time when there's one; 'rate_limited' past
 --     p_limit new requests per p_window (private.take_rate_limit, bucket
 --     `account_deletion_requests`, taken only for a new request, so
---     re-asking never uses it up); else a new open request and its admin
---     email job, 'requested' with its time. ON CONFLICT on the open key makes
---     two concurrent calls one request; a request closed between its insert
---     attempt and its read is retried, and a third such miss is a 40001 the
---     API answers 503 `try_again`.
+--     re-asking never uses it up); else a new open request, 'requested' with
+--     its time, and its admin email job unless either
+--       - the account withdrew a request in the last 24 hours (a
+--         request-cancel-request loop emails the admins once a day at most;
+--         the request is in the queue either way), or
+--       - 20 have been queued in the last 24 hours platform-wide
+--         (private.take_platform_rate_limit, bucket
+--         `account_deletion_request_emails`, as the ops alerts cap theirs:
+--         taken only for an email about to be queued).
+--     ON CONFLICT on the open key makes two concurrent calls one request; a
+--     request closed between its insert attempt and its read is retried, and
+--     a third such miss is a 40001 the API answers 503 `try_again`.
 --   * private.withdraw_account_deletion(p_user_id): the person's "Cancel
 --     request" (POST /api/me/account-deletion/cancel), and support's: the
 --     open request becomes `withdrawn`. 'withdrawn', or 'none' when there was
---     no open one (idempotent).
+--     no open one (idempotent). lock_timeout 5 seconds, as above.
+--   * private.complete_account_deletion(p_user_id): support's last step,
+--     once the host page is closed. lock_timeout 5 seconds; locks the account
+--     for update first (as delete_account), then the open request for
+--     update, so a cancel either commits first (then 'not_requested',
+--     nothing deleted) or waits and finds nothing open. 'gone' when the
+--     account doesn't exist; 'not_requested' when it has no open request
+--     (cancelled, or never asked: nothing changed); else delete_account's
+--     own answer and email ('deleted', which completes the request through
+--     the foreign key; 'host' while something is still behind the organiser;
+--     'admin').
 --   * private.email_outbox kind `account_deletion_request`: the admins'
 --     "a host asked to delete their account" email, keyed on the new column
---     account_deletion_request_id (one job per request, ever; deleted with
---     the request, which never is). Sent to ADMIN_NOTIFY_EMAILS, else every
---     admin account, like the review emails. Bounded by the allowance (a few
---     a day per host account). private.lease_outbox_jobs is not changed:
+--     account_deletion_request_id (at most one job per request, ever;
+--     deleted with the request, which never is). Sent to
+--     ADMIN_NOTIFY_EMAILS, else every admin account, like the review emails.
+--     At most one a day per account and 20 a day in all (above).
+--     private.lease_outbox_jobs is not changed:
 --     without a kind it leases only its allowlist, so a previous release
 --     never takes this one; this release asks for it by name. Both outbox
 --     kind checks are redefined from 20261203000000_ticket_transfers.sql with
 --     the new kind and column.
 --
--- Locks, in order: the account (key share; delete_account takes it for
--- update), then the allowance row, then the request (its insert and the open
--- key), then the outbox. withdraw is a single conditional update of the
--- request alone; delete_account reaches the request through the foreign
--- key's set null after it holds the account, and the trigger then writes
--- the outbox. Nothing takes them the other way round.
+-- Locks, in order: the account (key share; delete_account and
+-- complete_account_deletion take it for update), then the account's
+-- allowance row, then the request (its insert and the open key), then the
+-- platform email allowance row, then the outbox. withdraw is a single
+-- conditional update of the request alone; complete_account_deletion locks
+-- the request after the account, and delete_account reaches it through the
+-- foreign key's set null after it holds the account, and the trigger then
+-- writes the outbox. Nothing takes them the other way round.
 --
 -- Access model as everywhere else: RLS on, no policies, no grants to anon or
 -- authenticated; every function pins its search_path, isn't security definer
@@ -78,7 +101,7 @@
 -- 20261203000000_ticket_transfers.sql and 20261209000000_account_deletion.sql
 -- already do.
 --
--- Additive: a new table, three functions, a trigger, a new outbox column and
+-- Additive: a new table, four functions, a trigger, a new outbox column and
 -- kind; no existing data changes. The previous app calls none of it. Apply
 -- it before deploying the app (the delete page's GET reads the table, and the
 -- request routes call the functions). The outbox constraint swap takes
@@ -86,7 +109,7 @@
 -- pre-launch, off-peak later.
 -- Reversible, not destructive before the first request: restore the two
 -- outbox checks from 20261203000000_ticket_transfers.sql (once no job is of
--- the new kind), drop the column, the two functions, the trigger and its
+-- the new kind), drop the column, the three functions, the trigger and its
 -- function, and the table. After that, dropping the table loses the
 -- requests: work the open ones first.
 
@@ -105,14 +128,16 @@ create table private.account_deletion_requests (
   constraint account_deletion_requests_open_has_user check (status <> 'open' or user_id is not null)
 );
 
--- One open request per account. Also the API's lookup of it (the preview, the
--- request, the cancel) and the auth.users foreign key's set null for an open row.
+-- One open request per account. Also the lookup of it (the preview, the
+-- request, the cancel, complete_account_deletion).
 create unique index account_deletion_requests_open_key on private.account_deletion_requests (user_id)
   where status = 'open';
 
--- The auth.users foreign key's set null for closed rows (withdrawn ones keep their account until it's deleted).
+-- The auth.users foreign key's set null (its `user_id = $1` implies the
+-- predicate, so it can use this; the partial open key above can't serve it),
+-- and request_account_deletion's "withdrawn in the last 24 hours" check.
 create index account_deletion_requests_user_idx on private.account_deletion_requests (user_id)
-  where user_id is not null and status <> 'open';
+  where user_id is not null;
 
 -- Support's queue, oldest first.
 create index account_deletion_requests_queue_idx on private.account_deletion_requests (requested_at)
@@ -342,7 +367,15 @@ begin
     on conflict (user_id) where status = 'open' do nothing
     returning id, account_deletion_requests.requested_at into v_id, request_account_deletion.requested_at;
     if v_id is not null then
-      insert into private.email_outbox (kind, account_deletion_request_id) values ('account_deletion_request', v_id);
+      -- The admins' email, unless this account withdrew one in the last 24 hours (the request is in the queue
+      -- either way), or 20 have gone out platform-wide in that time (the cap taken only for an email queued now).
+      if not exists (
+           select 1 from private.account_deletion_requests r
+            where r.user_id = p_user_id and r.status = 'withdrawn' and r.resolved_at > now() - interval '24 hours'
+         )
+         and private.take_platform_rate_limit('account_deletion_request_emails', 20, interval '24 hours') then
+        insert into private.email_outbox (kind, account_deletion_request_id) values ('account_deletion_request', v_id);
+      end if;
       result := 'requested';
       return;
     end if;
@@ -361,10 +394,53 @@ begin
   if p_user_id is null then
     raise exception 'withdraw_account_deletion: p_user_id is required' using errcode = '22023';
   end if;
+  -- As request_account_deletion: a lock that isn't coming (complete_account_deletion holding the request while it
+  -- deletes the account) fails fast, 55P03, the API's 503 `try_again`.
+  perform set_config('lock_timeout', '5s', true);
   update private.account_deletion_requests r
      set status = 'withdrawn', resolved_at = now()
    where r.user_id = p_user_id and r.status = 'open';
   return case when found then 'withdrawn' else 'none' end;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Support's last step
+-- ---------------------------------------------------------------------------
+
+-- Deletes the account only while its request is open: a host who cancelled
+-- (or never asked) is never deleted by support's runbook. Answers as
+-- delete_account, plus 'not_requested'.
+create function private.complete_account_deletion(p_user_id uuid, out result text, out email text)
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if p_user_id is null then
+    raise exception 'complete_account_deletion: p_user_id is required' using errcode = '22023';
+  end if;
+
+  -- A lock that isn't coming fails fast (55P03), for this transaction only.
+  perform set_config('lock_timeout', '5s', true);
+
+  -- The account first, for update, as delete_account (which takes it again, already held): a request waits for
+  -- this transaction, or this for it.
+  perform 1 from auth.users u where u.id = p_user_id for update;
+  if not found then
+    result := 'gone';
+    return;
+  end if;
+
+  -- Then its open request: a cancel that committed first leaves none (re-checked once its lock is released);
+  -- one that comes later waits for this transaction and then finds none open.
+  perform 1 from private.account_deletion_requests r where r.user_id = p_user_id and r.status = 'open' for update;
+  if not found then
+    result := 'not_requested';
+    return;
+  end if;
+
+  select d.result, d.email into complete_account_deletion.result, complete_account_deletion.email
+    from private.delete_account(p_user_id) d;
 end;
 $$;
 
@@ -375,3 +451,4 @@ $$;
 revoke all on function private.account_deletion_requests_guard() from public, anon, authenticated;
 revoke all on function private.request_account_deletion(uuid, integer, interval) from public, anon, authenticated;
 revoke all on function private.withdraw_account_deletion(uuid) from public, anon, authenticated;
+revoke all on function private.complete_account_deletion(uuid) from public, anon, authenticated;

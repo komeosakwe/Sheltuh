@@ -369,6 +369,7 @@ select version, file, coalesce(applied, false) as applied,
       and to_regclass('private.account_deletion_requests_open_key') is not null
       and exists (select 1 from fn where proname = 'request_account_deletion')
       and exists (select 1 from fn where proname = 'withdraw_account_deletion')
+      and exists (select 1 from fn where proname = 'complete_account_deletion')
       and exists (select 1 from pg_trigger where tgname = 'account_deletion_requests_guard' and not tgisinternal)
       and exists (select 1 from col where attrelid = to_regclass('private.email_outbox')
                      and attname = 'account_deletion_request_id')

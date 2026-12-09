@@ -3358,7 +3358,10 @@ export interface UsernameCheck {
  * by address (lib/account-deletion.ts keptAfterDeletion words both). `host`
  * only in host mode: the organiser's name, and when the account's open
  * deletion request was made (ISO 8601; null: none open), as POST
- * /api/me/account-deletion answers it.
+ * /api/me/account-deletion answers it. `requestedAt`: that same time (or
+ * null) in every mode, so an account whose host page support has already
+ * closed (now `delete` mode) still sees its open request and can cancel it.
+ * Always sent by this server; optional only for a server from before it.
  */
 export interface AccountDeletionState {
   mode: AccountDeletionMode;
@@ -3366,6 +3369,7 @@ export interface AccountDeletionState {
   withdrawsBuyerDetails: boolean;
   upcoming: { bought: number; received: number };
   host?: { name: string; requestedAt: string | null };
+  requestedAt?: string | null;
 }
 
 export type AccountDeletionMode = "delete" | "host" | "admin";
@@ -3387,6 +3391,7 @@ export interface AccountDeletionRequestState {
  * POST /api/me/account-deletion's error `code`s: 409 `delete_instead` (not a
  * host: DELETE /api/me deletes it straight away) or `admin_account`; 503
  * `try_again` (with Retry-After: nothing was changed). A 429 has no code.
+ * POST /api/me/account-deletion/cancel answers only `try_again` of these.
  */
 export type AccountDeletionRequestErrorCode = "delete_instead" | "admin_account" | "try_again";
 

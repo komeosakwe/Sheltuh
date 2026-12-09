@@ -1340,7 +1340,8 @@ event) and admins can't. A host asks from the delete page or the app (a
 request in the queue below, and an email to the admins); an admin emails
 support. Closing a host is a support task with no function yet (their
 events, orders and payouts stay; it's decided case by case), after which
-`delete_account` can run.
+`complete_account_deletion` deletes the account if the request is still
+open ("Host deletion requests" below).
 
 **Sign in with Apple revocation (the iOS app).** Apple requires an app
 that offers Sign in with Apple to revoke its authorisation when the account
@@ -1413,14 +1414,19 @@ and its retention; the privacy policy's wording should match.
 A host's "Request deletion" (`POST /api/me/account-deletion`) adds an open
 request to `private.account_deletion_requests` and emails the admins
 ("Host asked to delete their account", to `ADMIN_NOTIFY_EMAILS`, else every
-admin account): the organiser's name and dates only. The host was told it
-would be done within 30 days (`HOST_DELETION_DAYS`, `lib/account-deletion.ts`)
-and that their account and host page work as normal until then. They can
-cancel from the same page until it's done. Work the queue at least weekly,
-oldest first (read-only):
+admin account): the request number, the organiser's name and dates only.
+The email is skipped (the request is still queued) when the account
+cancelled a request in the last 24 hours, or once 20 have been emailed
+platform-wide in 24 hours, so the queue, not the inbox, is the list to
+work. The host was told it would be done within 30 days
+(`HOST_DELETION_DAYS`, `lib/account-deletion.ts`) and that their account
+and host page work as normal until then. They can cancel from the same
+page until it's done. Work the queue at least weekly, oldest first
+(read-only):
 
 ```sql
 select r.id, r.user_id, r.requested_at, r.requested_at + interval '30 days' as due_by, u.email,
+       u.email_change_sent_at,
        o.id as organiser_id, o.display_name, o.stripe_account_id is not null as has_stripe,
        (select count(*) from public.events e where e.organiser_id = o.id) as events,
        (select count(*) from public.orders x where x.organiser_id = o.id) as orders
@@ -1433,35 +1439,77 @@ select r.id, r.user_id, r.requested_at, r.requested_at + interval '30 days' as d
 
 For each:
 
-1. Email the account's address (from the support inbox) to confirm they
+1. **Check the address before trusting a reply.** `email_change_sent_at`
+   is when Supabase Auth last sent an email-change confirmation for the
+   account. If it's recent (in the 30 days before the request, or after
+   it), or Supabase's auth logs (Authentication, Logs) show the email
+   changed around then, the address may not be the host's own: someone
+   with the session could have changed it and then asked. Confirm through
+   another channel as well (the organiser's contact details, or the
+   previous address from the logs) before going on, and ask the owner if
+   in doubt.
+2. Email the account's address (from the support inbox) to confirm they
    want it, and agree what happens to any upcoming event with tickets sold
    (refunds, or running it first). The request itself needed no fresh
    sign-in, so this is the check that it's really them.
-2. If they change their mind, they cancel on the page, or you withdraw it:
+3. If they change their mind, they cancel on the page, or you withdraw it:
    `select private.withdraw_account_deletion('<user_id>');` (`withdrawn`;
-   `none` if it was already closed).
-3. Close the host page. There's no function for it yet. `delete_account`
+   `none` if it was already closed). Then stop: nothing else is done.
+4. **Immediately before any closing work** (Stripe, events, anything you
+   can't undo), check the request is still open. It must return one row;
+   if it returns none, they cancelled: stop, and don't close anything.
+
+   ```sql
+   select id, requested_at from private.account_deletion_requests
+    where user_id = '<user_id>' and status = 'open';
+   ```
+
+5. Close the host page. There's no function for it yet. `delete_account`
    refuses (`host`, nothing changed) while the organiser has a Stripe
    account or any event. An organiser with **orders** can't get there:
    orders and their events are kept as financial records. Stop and ask the
    owner (how a host with sales is closed isn't decided yet). An organiser
-   with no orders: deal with its events and its Stripe Express account
-   case by case, then:
+   with no orders: deal with its Stripe Express account case by case
+   (after step 4), then do the database part and the deletion as **one
+   script** in the SQL editor (it runs as one transaction). Its first
+   statement locks the account and its open request, and fails the whole
+   script if the request isn't open any more, so a cancel made while you
+   worked stops it and nothing is changed:
 
    ```sql
-   select * from private.delete_account('<user_id>');
+   do $$
+   begin
+     perform 1 from auth.users where id = '<user_id>' for update;
+     perform 1 from private.account_deletion_requests
+      where user_id = '<user_id>' and status = 'open' for update;
+     if not found then
+       raise exception 'The deletion request is not open any more: stop.';
+     end if;
+   end $$;
+   -- The database part of closing the host page goes here (its events, the organiser's Stripe account id).
+   select * from private.complete_account_deletion('<user_id>');
    ```
 
-   `deleted` closes the request (`completed`: the deletion nulls its
-   `user_id`, and a trigger completes it) and removes everything the member
-   deletion does. `host` means something is still behind it; `gone` that
-   the account is already deleted (the request is completed too).
-4. Email them that it's done (the address from step 1: the account no
+   `complete_account_deletion` locks the account, then checks the request
+   is still open, and only then runs `delete_account`. `deleted` closes
+   the request (`completed`: the deletion nulls its `user_id`, and a
+   trigger completes it) and removes everything the member deletion does.
+   `not_requested` means there's no open request (they cancelled): nothing
+   was deleted. `host` means something is still behind the organiser
+   (nothing was deleted; the script's earlier statements still commit, so
+   check what's left); `gone` that the account is already deleted. A host
+   cancelling while the script runs waits for it, then is told to try
+   again (5 seconds) and finds nothing to cancel if it was deleted.
+   Never run `delete_account` directly for a request: it doesn't check
+   that the request is still open.
+6. Email them that it's done (the address from step 2: the account no
    longer has it).
 
-A request never blocks a deletion: however an account is deleted, its open
+A request never blocks a deletion: however an account is deleted (the
+member's own deletion once it's no longer a host, included), its open
 request becomes `completed`. Closed requests are kept with no account id
-once the account is gone.
+once the account is gone; a withdrawn one keeps its account id while the
+account exists.
 
 ### Event clips (optional)
 

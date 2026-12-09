@@ -58,6 +58,13 @@ interface Props {
    * submitted under a different account after an expired-session recovery.
    */
   expectedAccount?: AccountRef;
+  /**
+   * What to say when the sign-in is another account's, in place of the
+   * draft wording ("…the one that started this draft"): e.g. the delete
+   * page's "Sign in as {email} to delete this account." Only with
+   * `expectedAccount`.
+   */
+  differentAccountText?: string;
   onSignedIn: () => void;
 }
 
@@ -87,7 +94,7 @@ interface Props {
  * signs out this browser only (`"local"`). Not in the iOS home-screen app:
  * its new tabs open in Safari, which has its own storage, so it says so.
  */
-export default function InlineReauth({ expectedAccount, onSignedIn }: Props) {
+export default function InlineReauth({ expectedAccount, differentAccountText, onSignedIn }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState(expectedAccount?.email ?? "");
   const [password, setPassword] = useState("");
@@ -104,6 +111,7 @@ export default function InlineReauth({ expectedAccount, onSignedIn }: Props) {
   const [waiting, setWaiting] = useState(false);
   const lockedEmail = expectedAccount?.email;
   const humanCheck = useHumanCheck("reauth");
+  const otherAccountMessage = (expected: AccountRef) => differentAccountText ?? differentAccountMessage(expected);
 
   const live: AccountRef | undefined =
     auth.status === "signed-in" ? { userId: auth.userId, email: auth.email } : undefined;
@@ -167,7 +175,7 @@ export default function InlineReauth({ expectedAccount, onSignedIn }: Props) {
       if (expectedAccount && lockedEmail !== undefined && !sameAccount({ email }, { email: lockedEmail })) {
         // Signed in here, as the wrong account: this browser only, never the account's other devices.
         void auth.signOut("local");
-        setError(differentAccountMessage(expectedAccount));
+        setError(otherAccountMessage(expectedAccount));
         return;
       }
       settled.current = true;
@@ -247,7 +255,7 @@ export default function InlineReauth({ expectedAccount, onSignedIn }: Props) {
       {otherAccount && !error && expectedAccount && (
         // Focused when it's the answer to the new-tab sign-in (so not an alert as well: it would be read twice).
         <p ref={otherAccountRef} tabIndex={-1} className="text-xs text-danger outline-offset-2">
-          {differentAccountMessage(expectedAccount)}
+          {otherAccountMessage(expectedAccount)}
         </p>
       )}
       <Button onClick={handleSignIn} busy={loading} className="w-fit">

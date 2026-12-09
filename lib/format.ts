@@ -135,6 +135,11 @@ export function formatDayWithYear(
   return year === dateKey.format(now).slice(0, 4) ? day : `${day} ${year}`;
 }
 
+/** A day in full, in the zone (Melbourne by default): "8 December 2026". */
+export function formatLongDate(isoLike: string, timeZone: string = PLATFORM_TIME_ZONE): string {
+  return cachedDateTimeFormat("en-AU", { timeZone, day: "numeric", month: "long", year: "numeric" }).format(new Date(isoLike));
+}
+
 /**
  * A message's (or report's) time, in the zone (Melbourne by default):
  * "8:05 pm" on the same local day as `now`, otherwise "Fri 25 Sep, 8:05 pm",
