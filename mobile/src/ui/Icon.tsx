@@ -4,6 +4,9 @@ import Svg, { Circle, Path, Rect } from "react-native-svg";
 export type IconName =
   | "scene"
   | "search"
+  | "post"
+  | "saved"
+  | "savedFilled"
   | "me"
   | "back"
   | "chevronRight"
@@ -17,10 +20,7 @@ export type IconName =
   | "directions"
   | "external"
   | "check"
-  | "alert"
-  | "bookmark"
-  | "bookmarkFilled"
-  | "plus";
+  | "alert";
 
 /** Each icon's drawing on the 24-unit grid (a 20-unit live area, 2 in from each edge). */
 function drawing(name: IconName, color: string, os: string) {
@@ -40,6 +40,20 @@ function drawing(name: IconName, color: string, os: string) {
           <Path d="M15.75 15.75 21 21" {...line} />
         </>
       );
+    case "post":
+      // The set's one rounded drawing (§9 #27): a plus in a rounded square.
+      return (
+        <>
+          <Rect x={3} y={3} width={18} height={18} rx={4} {...line} />
+          <Path d="M12 7v10M7 12h10" {...line} />
+        </>
+      );
+    case "saved":
+      // A bookmark, its bottom edge notched 5 up at the centre.
+      return <Path d="M6 3h12v18l-6-5-6 5z" {...line} />;
+    case "savedFilled":
+      // The same bookmark, filled: saved (never orange; the shape and the announced state carry it).
+      return <Path d="M6 3h12v18l-6-5-6 5z" {...line} fill={color} />;
     case "me":
       return (
         <>
@@ -103,13 +117,6 @@ function drawing(name: IconName, color: string, os: string) {
           <Circle cx={12} cy={17} r={1} fill={color} />
         </>
       );
-    case "bookmark":
-      return <Path d="M6 3h12v18l-6-4.5L6 21z" {...line} />;
-    case "bookmarkFilled":
-      // The same outline, filled: saved.
-      return <Path d="M6 3h12v18l-6-4.5L6 21z" {...line} fill={color} />;
-    case "plus":
-      return <Path d="M12 4v16M4 12h16" {...line} />;
   }
 }
 

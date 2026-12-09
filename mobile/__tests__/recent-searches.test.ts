@@ -119,6 +119,15 @@ describe("recent searches", () => {
     }
   });
 
+  it("empties an open screen's list when it's cleared elsewhere (a sign-out on purpose)", async () => {
+    const recent = createRecentSearches(memoryStore(JSON.stringify(["jazz", "zine"])));
+    const { result } = await renderHook(() => useRecentSearches(recent));
+    await waitFor(() => expect(result.current.recent).toEqual(["jazz", "zine"]));
+    await act(async () => recent.clear());
+    expect(result.current.recent).toEqual([]);
+    expect(await recent.list()).toEqual([]);
+  });
+
   it("keeps the list (and Clear) when clearing fails, and says so until a later clear or search works", async () => {
     const store = memoryStore(JSON.stringify(["jazz", "zine"]));
     const realRemove = store.remove;

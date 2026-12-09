@@ -19,7 +19,8 @@ interface Props {
 
 /**
  * The feed's card (docs/design/app-fan-b1.md §5.5): the photo 2:1, the tags, the title with its all-inclusive
- * price, when and where. One link, one label. No Save, Follow, host or going row in B1.
+ * price, when and where. One link, one label (with the going count the action row shows). The host row above and
+ * the actions below are its siblings (FeedItem), never inside it.
  */
 export function EventCard({ event, imageUri, now, onPress }: Props) {
   const palette = usePalette();

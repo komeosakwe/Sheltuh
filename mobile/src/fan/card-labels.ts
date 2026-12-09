@@ -26,9 +26,35 @@ export function cardWhen(event: SheltuhEvent, now: Date): string {
   return cardWhenParts(event, now).join(" · ");
 }
 
-/** A card's one label: "{title}, {when}, {where}, {price}, {state tags}, {category}", leaving out what's absent. */
+/** The server sends a feed event's going count only at this many or more (privacy): never shown below it. */
+export const GOING_COUNT_MIN = 3;
+
+/** A feed event's going count, when the API sent one (GET /events only, 3 or more); null otherwise. */
+export function feedGoingCount(event: Pick<SheltuhEvent, "goingCount">): number | null {
+  const count = event.goingCount;
+  return typeof count === "number" && Number.isInteger(count) && count >= GOING_COUNT_MIN ? count : null;
+}
+
+/** "113 going", "1,204 going". */
+export function goingLabel(count: number): string {
+  return `${count.toLocaleString("en-AU")} going`;
+}
+
+/**
+ * A card's one label: "{title}, {when}, {where}, {price}, {state tags}, {category}", leaving out what's absent, then
+ * "{n} going" when the feed item's action row shows a count (said here: the row's own count is hidden).
+ */
 export function cardAccessibilityLabel(event: SheltuhEvent, now: Date): string {
-  return [event.title, cardWhen(event, now), cardWhereLabel(event), cardPrice(event, now), ...stateTags(event, now), categoryLabel(event)]
+  const going = feedGoingCount(event);
+  return [
+    event.title,
+    cardWhen(event, now),
+    cardWhereLabel(event),
+    cardPrice(event, now),
+    ...stateTags(event, now),
+    categoryLabel(event),
+    going === null ? null : goingLabel(going),
+  ]
     .filter(Boolean)
     .join(", ");
 }

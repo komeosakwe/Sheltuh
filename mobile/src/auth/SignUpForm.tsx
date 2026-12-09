@@ -8,7 +8,7 @@ import { Button } from "~/ui/Button";
 import { LegalNote } from "~/ui/LegalNote";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
-import { PASSWORD_RULES_LINE, signUpErrorCopy, type AuthField } from "./auth-errors";
+import { signUpErrorCopy, type AuthField } from "./auth-errors";
 import { useAuth } from "./AuthProvider";
 
 type Field = "email" | "password";
@@ -19,7 +19,8 @@ interface Props {
   onSignIn: () => void;
 }
 
-const RULES_HELP = `Needs ${PASSWORD_RULES_LINE}.`;
+/** The web's password rules (lib/auth/password-rules.ts), in a sentence. Stays under the field with an error. */
+export const PASSWORD_HELP = "At least 8 characters, with an uppercase letter, a lowercase letter and a number.";
 
 /**
  * Making an account, as the web's sign-up (components/auth/SignupForm.tsx): an email and a password that meets the
@@ -106,7 +107,7 @@ export function SignUpForm({ onCodeSent, onSignIn }: Props) {
         returnKeyType="go"
         submitBehavior="blurAndSubmit"
         onSubmitEditing={() => void submit()}
-        help={RULES_HELP}
+        help={PASSWORD_HELP}
         error={fieldErrors.password}
         formError={inForm("password")}
       />

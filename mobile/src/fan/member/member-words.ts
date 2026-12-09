@@ -16,9 +16,21 @@ export function signInPromptBody(reason: MemberReason): string {
     : "Follow hosts to keep up with what they put on next.";
 }
 
+/**
+ * What a settled toggle says (once, by MemberProvider): "Saved", "Removed from Saved", "Following {host}",
+ * "Unfollowed {host}" (just "Following" / "Unfollowed" when the host's name isn't known).
+ */
+export function settledWords(action: MemberAction, on: boolean, name?: string): string {
+  if (action === "save") return on ? "Saved" : "Removed from Saved";
+  const word = on ? "Following" : "Unfollowed";
+  return name ? `${word} ${name}` : word;
+}
+
 export const CONFIRM_EMAIL_TO_FOLLOW = "Confirm your email to follow hosts";
 export const CONFIRM_EMAIL_TO_SAVE = "Confirm your email to save events";
 export const SESSION_ENDED = "You’ve been signed out. Sign in again.";
+/** A 403's line: its alert offers "Send code" (MemberProvider). */
+export const CONFIRM_EMAIL_MESSAGE = "We’ll email you a code. Enter it, then try again.";
 
 /** A toggle that was undone: the alert's title and line. */
 export interface FailureWords {
@@ -39,7 +51,7 @@ export function failureWords(action: MemberAction, on: boolean, kind: MemberErro
     case "unverified":
       return {
         title: action === "follow" ? CONFIRM_EMAIL_TO_FOLLOW : CONFIRM_EMAIL_TO_SAVE,
-        message: "Use the code we emailed you when you made your account, then try again.",
+        message: CONFIRM_EMAIL_MESSAGE,
       };
     case "limit":
       return {

@@ -4,9 +4,10 @@ import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
-import { EventCard } from "~/fan/EventCard";
+import { FeedItem } from "~/fan/FeedItem";
 import { FeedFooter, FeedPlaceholder, RefreshNotice, SearchEntry } from "~/fan/FeedParts";
 import { feedHeading, hasFilters, NO_FILTERS, otherFiltersLine, type EventFilters } from "~/fan/filters";
+import { useMember } from "~/fan/member/MemberProvider";
 import { SceneFilters } from "~/fan/SceneFilters";
 import { requestSearchFocus } from "~/fan/search-focus";
 import { useEventFeed, type FeedState } from "~/fan/useEventFeed";
@@ -14,6 +15,7 @@ import type { SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
+import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 
@@ -35,6 +37,12 @@ export default function SceneScreen() {
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [filters, setFilters] = useState<EventFilters>(NO_FILTERS);
   const { state, reload, loadMore } = useEventFeed(api, filters);
+  const member = useMember();
+  // A pull reads the feed again and, signed in, the saved and followed ids too.
+  const refresh = () => {
+    reload();
+    member.refresh();
+  };
 
   const list = useRef<FlatList<SheltuhEvent>>(null);
   // The tab's re-tap: to the top, animated unless Reduce Motion is on.
@@ -88,11 +96,14 @@ export default function SceneScreen() {
       data={events}
       keyExtractor={(event) => event.id}
       renderItem={({ item }) => (
-        <EventCard
+        <FeedItem
           event={item}
           imageUri={api?.assetUrl(item.imageUrl)}
+          logoUri={api?.assetUrl(item.organiserLogoThumbUrl)}
           now={now}
-          onPress={() => router.push({ pathname: "/events/[slug]", params: { slug: item.slug } })}
+          origin={siteUrl("")}
+          onOpen={() => router.push({ pathname: "/events/[slug]", params: { slug: item.slug } })}
+          onHost={(organiserId) => router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } })}
         />
       )}
       ItemSeparatorComponent={Separator}
@@ -111,7 +122,7 @@ export default function SceneScreen() {
       onEndReachedThreshold={1}
       refreshControl={
         state.status === "ready" || state.status === "empty" ? (
-          <RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={palette.foreground} colors={[palette.foreground]} />
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.foreground} colors={[palette.foreground]} />
         ) : undefined
       }
     />

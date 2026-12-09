@@ -3,11 +3,11 @@ import { AccessibilityInfo, FlatList, RefreshControl, StyleSheet, View, type Hos
 import type { ApiClient } from "~/api/client";
 import type { SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
-import { radius, space } from "~/theme/tokens";
+import { space } from "~/theme/tokens";
 import { focusOn } from "~/ui/announce";
 import { StateMessage } from "~/ui/StateMessage";
 import { EventRow } from "./EventRow";
-import { FeedFooter, RefreshNotice } from "./FeedParts";
+import { FeedFooter, RefreshNotice, RowPlaceholders } from "./FeedParts";
 import { FilterChips } from "./FilterChips";
 import { filtersKey, hasFilters, NO_FILTERS, type EventFilters } from "./filters";
 import { useEventFeed, type FeedState } from "./useEventFeed";
@@ -124,26 +124,6 @@ export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, i
   );
 }
 
-/** Three static placeholder rows while the first results load. */
-function RowPlaceholders() {
-  const palette = usePalette();
-  const bar = (height: number, width: `${number}%`) => <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />;
-  return (
-    <View accessible accessibilityLabel="Searching" accessibilityState={{ busy: true }}>
-      {[0, 1, 2].map((key) => (
-        <View key={key} style={styles.placeholder}>
-          <View style={[styles.placeholderImage, { backgroundColor: palette.surface }]} />
-          <View style={styles.placeholderText}>
-            {bar(14, "40%")}
-            {bar(20, "80%")}
-            {bar(14, "60%")}
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 /** What shows when there are no rows: loading, an error, or nothing matching. */
 function Body({
   state,
@@ -160,7 +140,7 @@ function Body({
   onClear: () => void;
   onLoadMore: () => void;
 }) {
-  if (state.status === "loading") return <RowPlaceholders />;
+  if (state.status === "loading") return <RowPlaceholders label="Searching" />;
   if (state.status === "error") return <StateMessage alert title="Couldn’t search" body={state.message} action={{ label: "Try again", onPress: onRetry }} />;
   if (state.status === "empty" || (state.status === "ready" && state.events.length === 0)) {
     return (
@@ -185,7 +165,4 @@ const styles = StyleSheet.create({
   header: { paddingBottom: space(2), rowGap: space(1) },
   // The chips scroll edge to edge, their own padding lining them up with the column.
   chips: { marginHorizontal: -space(2) },
-  placeholder: { flexDirection: "row", columnGap: space(2), paddingVertical: space(2), minHeight: 112 },
-  placeholderImage: { width: 80, height: 80, borderRadius: radius.control },
-  placeholderText: { flex: 1, rowGap: space(1) },
 });

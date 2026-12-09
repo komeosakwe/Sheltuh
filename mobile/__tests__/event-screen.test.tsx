@@ -2,10 +2,10 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
 import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus, type RefreshControlProps } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
+import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
+import type { AuthContextValue } from "~/auth/AuthProvider";
 import { viewBeacons } from "~/fan/beacons";
 import { DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { eventCache } from "~/fan/event-cache";
@@ -15,10 +15,11 @@ import { ALL_SOLD_OUT, CHOOSE_AT_CHECKOUT } from "~/fan/ticket-panel";
 import { FEE_INCLUDED_NOTE } from "~/fan/TicketList";
 import { trackingRefs } from "~/fan/tracking-refs";
 import { adaptPublicEvent, eventZone, formatAud, formatEventPageWhen, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
-import { PaletteScope } from "~/theme/palette";
 import { brand, dark, fanLook, radius, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { eventId, fakeApi, HOST_ID, publicEvent, ticket, type Call } from "./fan-fixtures";
+import { fakeAuth } from "./fake-auth";
+import { FanProviders, SIGNED_IN, SIGNED_OUT } from "./member-harness";
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
@@ -51,7 +52,12 @@ interface Answers {
 }
 
 function route({ event, going = OPEN_GOING }: Answers) {
-  return (path: string) => {
+  return (path: string, options: RequestOptions = {}) => {
+    // A signed-in account's own reads and its Save.
+    if (path === "/favourites/ids") return { eventIds: [] };
+    if (path === "/me/following/ids") return { organiserIds: [] };
+    if (path === "/organisers/me") throw new ApiError(404, "Not found.");
+    if (path.endsWith("/favourite")) return { favourited: options.method === "PUT" };
     if (path.startsWith("/events/slug/")) return typeof event === "function" ? event() : event;
     if (path.endsWith("/going") || path.endsWith("/external-going")) return typeof going === "function" ? going() : going;
     if (path.endsWith("/view") || path.endsWith("/outbound")) return undefined;
@@ -59,15 +65,12 @@ function route({ event, going = OPEN_GOING }: Answers) {
   };
 }
 
-const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
+/** The account the page is shown to (signed out unless a test signs in). */
+let auth: AuthContextValue = fakeAuth(SIGNED_OUT);
 
-/** `screenElement` as the app shows it: safe areas and the dark palette. */
+/** `screenElement` as the app shows it: safe areas, the dark palette and the account's Save and Follow. */
 function shown(screenElement: React.ReactElement) {
-  return (
-    <SafeAreaProvider initialMetrics={METRICS}>
-      <PaletteScope palette={dark}>{screenElement}</PaletteScope>
-    </SafeAreaProvider>
-  );
+  return <FanProviders auth={auth}>{screenElement}</FanProviders>;
 }
 
 /** The event page for `event`, opened with `params` (a tracking link's ?ref=, say). */
@@ -121,6 +124,7 @@ describe("the event page", () => {
     eventCache.clear();
     viewBeacons.clear();
     trackingRefs.clear();
+    auth = fakeAuth(SIGNED_OUT);
     mockReplace.mockClear();
     mockPush.mockClear();
     openBrowser.mockClear();
@@ -377,6 +381,41 @@ describe("the event page", () => {
       mockApi = fakeApi(route({ event: publicEvent(2, { slug: "over-there", title: "Over There" }) }));
       await screen.rerender(shown(<EventScreen />));
       expect(await screen.findByRole("header", { name: "Over There" })).toBeTruthy();
+      expect(screen.queryByLabelText(SHARE_FAILED_MESSAGE)).toBeNull();
+      share.mockRestore();
+    });
+  });
+
+  describe("Save in the header", () => {
+    it("reads Back, Share, then Save, before the page", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await screen.findByRole("header", { name: "Here & Now" });
+      const buttons = screen.getAllByRole("button").map((button) => button.props.accessibilityLabel as string);
+      expect(buttons.slice(0, 3)).toEqual(["Back", "Share Here & Now", "Save Here & Now"]);
+    });
+
+    it("signed out, opens the sign-in prompt", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Save Here & Now" }));
+      expect(await screen.findByRole("header", { name: "Sign in to save events" })).toBeTruthy();
+    });
+
+    it("signed in, saves at once (said selected) and sends the save", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      const save = await screen.findByRole("button", { name: "Save Here & Now" });
+      expect(save.props.accessibilityState).toMatchObject({ selected: false });
+      await fireEvent.press(save);
+      expect(screen.getByRole("button", { name: "Save Here & Now" }).props.accessibilityState).toMatchObject({ selected: true });
+      expect(mockApi.calls.some((call) => call.path === `/events/${eventId(1)}/favourite` && call.options.method === "PUT")).toBe(true);
+    });
+
+    it("clears the share notice on the next tap", async () => {
+      const share = jest.spyOn(Share, "share").mockRejectedValue(new Error("no sheet"));
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now" }));
+      expect(await screen.findByLabelText(SHARE_FAILED_MESSAGE)).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
       expect(screen.queryByLabelText(SHARE_FAILED_MESSAGE)).toBeNull();
       share.mockRestore();
     });
@@ -652,12 +691,13 @@ describe("the event page", () => {
     });
   });
 
-  it("says when the event isn't available, with no Share, and goes back to Scene", async () => {
+  it("says when the event isn't available, with no Share or Save, and goes back to Scene", async () => {
     await openEvent(() => {
       throw new ApiError(404, "Event not found.");
     });
     expect(await screen.findByRole("header", { name: "This event isn’t available" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Share/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Back to Scene" }));
     expect(mockReplace).toHaveBeenCalledWith("/");
   });

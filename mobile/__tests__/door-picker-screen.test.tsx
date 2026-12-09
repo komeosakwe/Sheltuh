@@ -22,6 +22,9 @@ jest.mock("expo-router", () => ({
 
 let mockApi: ApiClient;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+// Recent searches' file (expo-file-system isn't in Jest): a sign-out on purpose clears them.
+const mockRecent = { clear: jest.fn(async () => undefined) };
+jest.mock("~/fan/recent-searches-file", () => ({ deviceRecentSearches: () => mockRecent }));
 
 const NOW = Date.parse("2026-11-28T09:00:00.000Z");
 
@@ -166,6 +169,19 @@ describe("signing out", () => {
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
     return alert.mock.calls[1];
   }
+
+  it("clears recent searches with the rest of this phone's data, inside sign-out's own cleanup", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockRecent.clear.mockClear();
+    const auth = await renderPicker();
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    const buttons: AlertButton[] = alert.mock.calls[0]?.[2] ?? [];
+    buttons.find((button) => button.text === "Sign out")?.onPress?.();
+    expect(auth.signOut).toHaveBeenCalledWith({ alsoWipe: expect.any(Function) });
+    expect(mockRecent.clear).not.toHaveBeenCalled();
+    await jest.mocked(auth.signOut).mock.calls[0]?.[0]?.alsoWipe?.();
+    expect(mockRecent.clear).toHaveBeenCalledTimes(1);
+  });
 
   it("says when it signed out but this phone couldn't clear its saved data", async () => {
     const said = await signOutWith(jest.fn(async () => Promise.reject(new CleanupFailedError())));

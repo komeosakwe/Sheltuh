@@ -16,16 +16,27 @@ interface Props {
   /** The address the code went to (sign-up's, or a sign-in refused for an unconfirmed email). */
   initialEmail?: string;
   onBack: () => void;
+  /** The code was accepted (a signed-in account confirming its email: the screen closes itself). */
+  onConfirmed?: () => void;
+  /** The way back's words ("Back to sign in"). */
+  backLabel?: string;
+  /**
+   * A code was emailed just now (sign-up, or Send code). Otherwise (a sign-in refused for an unconfirmed email) the
+   * screen doesn't claim one was: it asks for the code already emailed, or a new one.
+   */
+  codeJustSent?: boolean;
 }
 
 const NEW_CODE_SENT = "New code sent.";
+/** Supabase emails codes of 6 to 10 digits (§6.12): nothing longer can be typed. */
+export const CODE_MAX_LENGTH = 10;
 
 /**
  * Confirming a new account's email with the emailed code, as the web's /verify (components/auth/VerifyForm.tsx):
  * the code confirms the address and signs the account in (the screen then takes the fan back). "Send a new code"
  * emails another to the address in the field.
  */
-export function VerifyEmailForm({ initialEmail = "", onBack }: Props) {
+export function VerifyEmailForm({ initialEmail = "", onBack, onConfirmed, backLabel = "Back to sign in", codeJustSent = false }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
@@ -72,6 +83,7 @@ export function VerifyEmailForm({ initialEmail = "", onBack }: Props) {
     try {
       // Confirming also signs the account in: the screen goes back once it has.
       await auth.confirmSignUp(email.trim(), code.trim());
+      onConfirmed?.();
     } catch (err) {
       const copy = confirmSignUpErrorCopy(err);
       showError(copy.fields, copy.message);
@@ -105,7 +117,9 @@ export function VerifyEmailForm({ initialEmail = "", onBack }: Props) {
 
   return (
     <View style={styles.form}>
-      <AppText tone="muted">We’ve emailed you a code. Enter it here to confirm your email.</AppText>
+      <AppText tone="muted">
+        {codeJustSent ? "We’ve emailed you a code. Enter it here to confirm your email." : "Enter the code we emailed you, or send a new one."}
+      </AppText>
       <TextField
         ref={emailRef}
         label="Email"
@@ -128,6 +142,7 @@ export function VerifyEmailForm({ initialEmail = "", onBack }: Props) {
         value={code}
         onChangeText={edit("code", setCode)}
         keyboardType="number-pad"
+        maxLength={CODE_MAX_LENGTH}
         autoComplete="one-time-code"
         textContentType="oneTimeCode"
         returnKeyType="go"
@@ -141,14 +156,11 @@ export function VerifyEmailForm({ initialEmail = "", onBack }: Props) {
           {error}
         </AppText>
       ) : null}
-      {sent ? (
-        <AppText variant="bodyS" accessibilityLiveRegion="polite">
-          {sent}
-        </AppText>
-      ) : null}
+      {/* Said by useAnnouncement above (iOS has no live regions): not a live region too, or Android says it twice. */}
+      {sent ? <AppText variant="bodyS">{sent}</AppText> : null}
       <Button label="Confirm email" busyLabel="Confirming…" variant="signal" busy={busy} onPress={() => void confirm()} />
-      <TextLink label={resending ? "Sending…" : "Send a new code"} role="button" disabled={resending} onPress={() => void resend()} />
-      <TextLink label="Back to sign in" onPress={onBack} />
+      <TextLink label={resending ? "Sending…" : "Send a new code"} role="button" busy={resending} onPress={() => void resend()} />
+      <TextLink label={backLabel} onPress={onBack} />
     </View>
   );
 }

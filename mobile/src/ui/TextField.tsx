@@ -13,7 +13,7 @@ interface Props extends Omit<TextInputProps, "style"> {
    * and said with the field's name, but shown once, under the form.
    */
   formError?: string;
-  /** A line under the field before any error (e.g. the password rules). */
+  /** A line under the field (e.g. the password rules), kept above an error. */
   help?: string;
 }
 
@@ -47,13 +47,14 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
           },
         ]}
       />
+      {help ? (
+        <AppText variant="bodyS" tone="muted">
+          {help}
+        </AppText>
+      ) : null}
       {error ? (
         <AppText variant="bodyS" tone="danger" accessibilityElementsHidden importantForAccessibility="no">
           {error}
-        </AppText>
-      ) : help ? (
-        <AppText variant="bodyS" tone="muted">
-          {help}
         </AppText>
       ) : null}
     </View>

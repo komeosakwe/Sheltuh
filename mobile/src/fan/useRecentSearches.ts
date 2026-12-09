@@ -25,8 +25,13 @@ export function useRecentSearches(store: RecentSearches = deviceRecentSearches()
     void store.list().then((list) => {
       if (live) setRecent(list);
     });
+    // Cleared elsewhere (a deliberate sign-out): none shown here either.
+    const stop = store.onClear(() => {
+      if (live) setRecent([]);
+    });
     return () => {
       live = false;
+      stop();
     };
   }, [store]);
 
