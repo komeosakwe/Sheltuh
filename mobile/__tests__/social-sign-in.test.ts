@@ -110,11 +110,25 @@ describe("Apple", () => {
     apple.signInAsync.mockResolvedValueOnce(appleCredential(token));
     const result = await getProviderToken("apple", BOTH);
     if (result.type !== "token") throw new Error("expected a token");
-    expect(result.token).toEqual({ provider: "apple", idToken: token, nonce: expect.stringMatching(/^[0-9a-f]{64}$/), email: "abc@privaterelay.appleid.com" });
+    expect(result.token).toEqual({
+      provider: "apple",
+      idToken: token,
+      nonce: expect.stringMatching(/^[0-9a-f]{64}$/),
+      email: "abc@privaterelay.appleid.com",
+      // Apple's single-use code, for the delete screen's revocation (a sign-in drops it).
+      authorizationCode: "code",
+    });
     const options = apple.signInAsync.mock.calls[0]?.[0];
     expect(options?.requestedScopes).toEqual([AppleAuthentication.AppleAuthenticationScope.EMAIL]);
     expect(options?.nonce).toBe(createHash("sha256").update(result.token.nonce ?? "").digest("hex"));
     expect(options?.nonce).not.toBe(result.token.nonce);
+  });
+
+  it("hands on no authorization code when Apple gave none", async () => {
+    apple.signInAsync.mockResolvedValueOnce({ ...appleCredential(idToken({ email: "a@example.com" })), authorizationCode: null });
+    const result = await getProviderToken("apple", BOTH);
+    if (result.type !== "token") throw new Error("expected a token");
+    expect(result.token).not.toHaveProperty("authorizationCode");
   });
 
   it("uses a fresh nonce each time", async () => {

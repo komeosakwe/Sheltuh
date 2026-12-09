@@ -59,6 +59,12 @@ export interface ProviderToken {
   nonce?: string;
   /** The token's `email` claim (read, not verified: Supabase verifies the token), or undefined when it has none. */
   email: string | undefined;
+  /**
+   * Apple's `authorizationCode` (Apple only, when it gave one): single use, good for 5 minutes. Only the delete
+   * screen sends it on (DELETE /api/me's `appleAuthorizationCode`, so the server can revoke Sheltüh's Apple
+   * authorisation); a sign-in drops it.
+   */
+  authorizationCode?: string;
 }
 
 export type ProviderTokenResult = { type: "token"; token: ProviderToken } | { type: "cancelled" };
@@ -179,7 +185,11 @@ async function appleToken(): Promise<ProviderTokenResult> {
   }
   const idToken = credential.identityToken;
   if (!idToken) throw new SocialSignInError("apple", "no-token");
-  return { type: "token", token: { provider: "apple", idToken, nonce, email: emailClaimOf(idToken) } };
+  const authorizationCode = credential.authorizationCode ?? undefined;
+  return {
+    type: "token",
+    token: { provider: "apple", idToken, nonce, email: emailClaimOf(idToken), ...(authorizationCode ? { authorizationCode } : {}) },
+  };
 }
 
 /** The Google module, once it has loaded (a failed load is tried again next time). */

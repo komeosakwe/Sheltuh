@@ -1,4 +1,9 @@
-import type { AuthContextValue, AuthState } from "~/auth/AuthProvider";
+import type { AuthContextValue, AuthState, Reauthentication } from "~/auth/AuthProvider";
+
+/** A re-authentication of `userId` whose throwaway session hands out `token` (end is a mock). */
+export function fakeReauth(token = "reauth-token", extra: Partial<Omit<Reauthentication, "end">> = {}): Reauthentication & { end: jest.Mock } {
+  return { userId: "u", getAccessToken: jest.fn(async () => token), end: jest.fn(async () => undefined), ...extra };
+}
 
 /** An AuthContext value whose every action is a Jest mock (override what a test needs). */
 export function fakeAuth(state: AuthState, overrides: Partial<AuthContextValue> = {}): AuthContextValue {
@@ -16,6 +21,8 @@ export function fakeAuth(state: AuthState, overrides: Partial<AuthContextValue> 
     recheckSession: jest.fn(async () => "signed-in" as const),
     retrySession: jest.fn(async () => undefined),
     getAccessToken: jest.fn(async () => "token"),
+    reauthenticate: jest.fn(async () => fakeReauth()),
+    reauthenticateWithProvider: jest.fn(async () => fakeReauth()),
     ...overrides,
   };
 }

@@ -17,3 +17,21 @@ export function createAuthClient(url: string, publishableKey: string, storage: S
     },
   });
 }
+
+/**
+ * A throwaway client for re-authenticating the signed-in account (the delete screen's "Confirm it's you"; native
+ * social sign-in plan D6): its session lives in this client's memory only (never the phone's storage, never the
+ * app's session), is never refreshed in the background, and is dropped with the client. It proves who's there and
+ * carries a fresh sign-in for one call; AuthProvider signs it out when it isn't used.
+ */
+export function createReauthClient(url: string, publishableKey: string): SupabaseClient {
+  return createClient(url, publishableKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      // Its own key, apart from the app's session (auth-js warns of two clients sharing one).
+      storageKey: "sheltuh-reauth",
+    },
+  });
+}
