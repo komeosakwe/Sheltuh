@@ -1,10 +1,8 @@
 import { useRef, useState } from "react";
-import { ScrollView, StyleSheet, View, type PressableInstance } from "react-native";
-import { EVENT_CATEGORIES, type EventCategory } from "~/shared";
+import { ScrollView, StyleSheet, type PressableInstance } from "react-native";
 import { space } from "~/theme/tokens";
 import { Chip } from "~/ui/Chip";
 import { Sheet } from "~/ui/Sheet";
-import { DayStrip } from "./DayStrip";
 import {
   ANY_PRICE,
   categoryName,
@@ -15,49 +13,16 @@ import {
   priceLabel,
   priceRangeTitle,
   priceSpoken,
-  stripDays,
   whenLabel,
   type EventFilters,
   type PriceFilter,
-  type WhenFilter,
 } from "./filters";
+import { SceneOptions, WhenOptions } from "./FilterOptions";
 import { PriceRange } from "./PriceRange";
 
 type Section = "when" | "price" | "scene";
 
 const NAMES: Record<Section, string> = { when: "When", price: "Price", scene: "Scene" };
-
-/** A single-select group of option chips, a radiogroup named for its section. */
-function OptionGroup<T>({
-  name,
-  options,
-  isSelected,
-  onSelect,
-}: {
-  name: string;
-  options: { label: string; value: T }[];
-  isSelected: (value: T) => boolean;
-  onSelect: (value: T) => void;
-}) {
-  return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={name} style={styles.wrap}>
-      {options.map((option) => (
-        <Chip key={option.label} kind="option" label={option.label} selected={isSelected(option.value)} onPress={() => onSelect(option.value)} />
-      ))}
-    </View>
-  );
-}
-
-const WHEN_OPTIONS: { label: string; value: WhenFilter }[] = [
-  { label: "Any", value: { kind: "any" } },
-  { label: "Tonight", value: { kind: "tonight" } },
-  { label: "This weekend", value: { kind: "weekend" } },
-];
-
-const SCENE_OPTIONS: { label: string; value: EventCategory | null }[] = [
-  { label: "Any", value: null },
-  ...EVENT_CATEGORIES.map((category) => ({ label: category.label, value: category.value })),
-];
 
 /**
  * Scene's filter row (docs/design/app-fan-b1.md §6.2): When, Price and Scene menu chips, each opening its sheet,
@@ -88,7 +53,6 @@ export function SceneFilters({ filters, onChange, now }: { filters: EventFilters
     if (filtersKey(next) !== filtersKey(filters)) onChange(next);
   };
   const close = () => setOpen(null);
-  const selectedDay = filters.when.kind === "day" ? filters.when.date : null;
 
   return (
     <>
@@ -109,15 +73,7 @@ export function SceneFilters({ filters, onChange, now }: { filters: EventFilters
       </ScrollView>
 
       <Sheet visible={open === "when"} title="When" onClose={close} returnFocusTo={whenChip}>
-        <OptionGroup
-          name="When"
-          options={WHEN_OPTIONS}
-          isSelected={(value) => value.kind === filters.when.kind}
-          onSelect={(when) => apply({ ...filters, when })}
-        />
-        <View accessibilityRole="radiogroup" accessibilityLabel="Day">
-          <DayStrip days={stripDays(now)} selected={selectedDay} onSelect={(date) => apply({ ...filters, when: { kind: "day", date } })} />
-        </View>
+        <WhenOptions when={filters.when} now={now} onSelect={(when) => apply({ ...filters, when })} />
       </Sheet>
 
       <Sheet
@@ -137,12 +93,7 @@ export function SceneFilters({ filters, onChange, now }: { filters: EventFilters
       </Sheet>
 
       <Sheet visible={open === "scene"} title="Scene" onClose={close} returnFocusTo={sceneChip}>
-        <OptionGroup
-          name="Scene"
-          options={SCENE_OPTIONS}
-          isSelected={(value) => value === filters.category}
-          onSelect={(category) => apply({ ...filters, category })}
-        />
+        <SceneOptions category={filters.category} onSelect={(category) => apply({ ...filters, category })} />
       </Sheet>
     </>
   );
@@ -150,5 +101,4 @@ export function SceneFilters({ filters, onChange, now }: { filters: EventFilters
 
 const styles = StyleSheet.create({
   row: { paddingHorizontal: space(2), columnGap: space(1) },
-  wrap: { flexDirection: "row", flexWrap: "wrap", gap: space(1) },
 });

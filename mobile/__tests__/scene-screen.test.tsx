@@ -7,7 +7,7 @@ import EventScreen from "~/app/(fan)/events/[slug]";
 import { eventCache } from "~/fan/event-cache";
 import { PRICE_OPEN_STOP } from "~/fan/filters";
 import { PaletteScope } from "~/theme/palette";
-import { dark } from "~/theme/tokens";
+import { brand, dark, light } from "~/theme/tokens";
 import { fakeApi, publicEvent, queryOf, ticket } from "./fan-fixtures";
 
 const mockPush = jest.fn();
@@ -155,6 +155,23 @@ describe("Scene", () => {
     await act(async () => feed().props.onEndReached());
     expect(mockApi.calls).toHaveLength(4);
     expect(queryOf(mockApi.calls[3]?.path ?? "").cursor).toBe("20");
+  });
+
+  it("keeps Latte's look (Search alone takes the brand guide's): orange pills and prices, the white sheet", async () => {
+    mockApi = fakeApi(() => ({ items: [publicEvent(1, { title: "Here & Now" })] }));
+    await show(<SceneScreen />);
+    await screen.findByRole("link", { name: /^Here & Now, / });
+    // The card's all-inclusive price in orange (factTone "signal").
+    expect(screen.getByText("A$24.88")).toHaveStyle({ color: brand.signal });
+
+    await fireEvent.press(screen.getByRole("button", { name: "When, any" }));
+    // The white sheet with its grabber, and the selected chip an orange pill with no dots.
+    expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: light.card });
+    expect(screen.getByTestId("sheet-grabber")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Any" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 999 });
+    expect(screen.queryAllByTestId("dots", { includeHiddenElements: true })).toHaveLength(0);
+    await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
+    expect(await screen.findByRole("button", { name: "When, Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 999 });
   });
 
   it("filters by When, Price and Scene through their sheets, and reloads from the top each time", async () => {

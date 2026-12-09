@@ -113,13 +113,15 @@ export function matchesPrice(event: SheltuhEvent, price: PriceFilter): boolean {
 }
 
 /**
- * What the feed asks the API for and checks on the phone. The API takes the category, a day's `onOrAfter` and
- * `pricing` (free events only, or a range above Free: only events with a paid ticket can be in it); Tonight, This
- * weekend, a single day and a price range are checked here, and the read stops once events start after the window's
- * latest end in any zone.
+ * What the feed asks the API for and checks on the phone. The API takes the category, a day's `onOrAfter`, Search's
+ * words (`q`) and `pricing` (free events only, or a range above Free: only events with a paid ticket can be in it);
+ * Tonight, This weekend, a single day and a price range are checked here, and the read stops once events start after
+ * the window's latest end in any zone.
  */
-export function filterQuery(filters: EventFilters, now: Date): PagedQuery {
+export function filterQuery(filters: EventFilters, now: Date, q = ""): PagedQuery {
   const params: EventListParams = {};
+  const words = q.trim();
+  if (words) params.q = words;
   const { price } = filters;
   if (filters.category) params.category = filters.category;
   if (price.minCents === 0 && price.maxCents === 0) params.pricing = "free";
