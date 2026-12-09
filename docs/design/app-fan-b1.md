@@ -5,7 +5,7 @@ filters, Me) and **B1.5, fan accounts** (five tabs, the feed's host and action r
 (Post) tab, native sign-in, sign-up and email code, the native host application). Source frames: Figma "App v5" A3,
 A6, A7, A8, B1, F1, F2, F5, G1, G2, G3, and the owner's crops of A3 and F5 (host row, action row, floating bar,
 Follow + Share). Owner decisions of 8 Dec 2026 apply: the going count only, never names or faces (privacy); email
-sign-in only; **no web hand-offs anywhere in the app** (sign-up, the host application, and its pending and rejected
+sign-in only (widened 9 Dec: native Apple and Google sign-in, §5.10a); **no web hand-offs anywhere in the app** (sign-up, the host application, and its pending and rejected
 states are native; posting is B5's native poster). Where the frames and the brand rules (`docs/design-system.md`,
 `mobile/src/theme/tokens.ts`) disagree, section 9 says which look is in force and how to reverse it.
 
@@ -30,7 +30,10 @@ Units are points (pt). `space(n)` is `n × 8`. All colours are tokens, never lit
    Heights are minimums, never fixed; rows reflow at large text instead of truncating.
 6. **Hidden, not dead.** Anything not built yet is absent, never a disabled placeholder. Still hidden after B1.5:
    going names and faces, the going check, distance and the area chip, the map and Map button, the bell, friends,
-   the photo window, Apple and Google sign-in, in-app checkout, and B5's posting entries until B5 ships.
+   the photo window, in-app checkout, and B5's posting entries until B5 ships. **Apple and Google sign-in** (§5.10a)
+   show only where they work: Apple on iOS only, neither in Expo Go, in demo mode (auth unconfigured) or without the
+   `EXPO_PUBLIC_AUTH_PROVIDERS` flag. When no provider is offered, the account screens and the sign-in prompt are
+   exactly as they were: no divider, no note, no greyed-out button.
 7. **Native, end to end** (owner, 8 Dec). No account, host or posting step opens the web. What still leaves the app:
    checkout until its native phase, a host's own links, the legal pages, and maps apps.
 
@@ -403,14 +406,41 @@ it. The thumbs never cross, and stay a stop apart except where the caller lets t
 | `save` | "Sign in to save events" | "Keep the events you like in Saved, on this phone and on sheltuh.com.au." |
 | `follow` | "Sign in to follow hosts" | "Follow hosts to keep up with what they put on next." |
 
-- Header: the title and the `close` icon button. 16 gap, the body. Then two buttons stacked full width, 12 apart (a
-  sheet's column is too narrow for "Create an account" beside another): `signal` "Sign in", then `outline` "Create
-  an account" (in the light sheet: orange with a black label, 6.18:1; black outline).
+- Header: the title and the `close` icon button. 16 gap, the body. 24 gap, then the actions. **Every action is full
+  width and stacked, 12 apart, never side by side** (a sheet's column is too narrow for "Create an account" beside
+  another), in this order:
+  1. **When a provider is offered** (5.10a): Continue with Apple (iOS only), 12 gap, Continue with Google, their
+     status and error lines, 12 gap, the sheet's privacy line, 24 gap, the "or" divider, 24 gap. The privacy line is
+     `LegalNote` with the lead "Apple or Google signs you in, or creates your account if you’re new. By continuing
+     you agree to Sheltüh’s", then Terms of Use and Privacy Policy (one provider: "Google signs you in, …"). It's
+     the sheet's only privacy line: the sheet has no form, and a provider tap can create an account (Privacy Act
+     APP 5). In the light sheet (§9 #12) Apple is `BLACK` and Google takes its light colours; in a dark sheet
+     (Search's look) Apple is `WHITE` and Google dark (5.10a).
+  2. `signal` "Sign in", then `outline` "Create an account" (in the light sheet: orange with a black label, 6.18:1;
+     black outline).
+
+  With no provider offered, the sheet is as before: the body, 24 gap, the two buttons.
 - Sign in pushes 6.10; Create an account pushes 6.11. Both carry `returnTo` (the current route) and the **pending
   action** (`{ kind: "save", eventId }` or `{ kind: "follow", organiserId }`).
 - When the sign-in or the verified sign-up completes, the app returns to `returnTo` with its scroll position, then
   performs the pending action once and announces the result ("Saved", "Following Here & Now Collective"). Backing out
   of the flow performs nothing. (Behaviour proposal, §8.)
+- **Continue with Apple or Google, from the sheet** (the native social sign-in plan, increment D). The tap records the
+  same pending action; the sheet stays open and the provider block goes busy (5.10a) under the provider's own sheet.
+  - **Success:** the sheet closes, focus goes back to the Follow or Save that opened it, "You’re signed in." is said,
+    then the pending action runs once and says its result ("Saved", "Following Here & Now Collective").
+  - **Cancelled:** silent. The sheet stays as it was, focus is back on the tapped button, and the pending action is
+    dropped (a new tap records it again).
+  - **Failure:** the error line in the sheet (5.10a copy; `light.danger` #b3261e on white, 6.5:1), role alert, said
+    once. The pending action is dropped; Sign in and Create an account are still there.
+  - **Closing the sheet while "Signing in…" shows** (scrim, back, escape, close): allowed. The sign-in completes and
+    "You’re signed in." is said. Whether the pending action still runs is a proposal (§8, proposal 6).
+- Reading and focus order: title, Close, body, Continue with Apple, Continue with Google, the status or error line,
+  the privacy line and its two links, "or", Sign in, Create an account. On open, focus goes to the title (5.7).
+- Fit, light sheet, both providers: at 320 × 568 (iPhone SE, first generation) the pair ends about 290 below the
+  panel's top edge, in view; Sign in and Create an account may need a scroll inside the panel (90% max height, the
+  title row stays put). At 390 × 844 everything shows without scrolling. At large text the panel scrolls; nothing
+  truncates.
 - Closing (scrim, back, escape, close) returns focus to the Follow or Save that opened it.
 
 **ConfirmEmailPrompt** opens when Follow or Save answers 403 (email not confirmed). Title "Confirm your email". Body
@@ -418,6 +448,169 @@ it. The thumbs never cross, and stay a stop apart except where the caller lets t
 `signal` "Send code", busy "Sending…": sends a new code (`resend`, type `signup`) and pushes 6.12 with the email,
 `returnTo` and the pending action. A send error shows in `bodyS` (`danger` of the sheet's palette) above the button,
 role alert.
+
+### 5.10a `ProviderButtons`: Continue with Apple, Continue with Google (`mobile/src/auth/ProviderButtons.tsx`, new)
+
+Source: the native social sign-in plan (decisions D1 to D4 and D9), the web's as-built buttons
+(`components/auth/OAuthButtons.tsx`, `.btn-oauth-*` in `app/globals.css`, `docs/design/social-sign-in.md` §4 "Matched
+to Apple's") and Apple's Human Interface Guidelines for Sign in with Apple. Used on fan Sign in (6.10), Create an
+account (6.11) and SignInPrompt (5.10). **Not** on the door's sign-in, which gets a one-line pointer (6.10). The
+Google button is also reused by the delete screen's re-authentication (`docs/design/account-deletion.md` §5.6).
+
+**When it renders.** `useOfferedProviders()` returns `apple` then `google`, each only when all of these hold:
+`EXPO_PUBLIC_AUTH_PROVIDERS` lists it; its config is present (Google: both client IDs); the platform fits (Apple:
+iOS and `isAvailableAsync()`); the app isn't running in Expo Go; auth isn't `unconfigured` (demo mode). Apple's
+availability is resolved once at start-up and cached. If it isn't known yet when a screen opens, the block renders
+nothing until it is, never Google alone first, so the pair never reflows. With no provider offered, the component
+renders nothing at all: no divider, no note, and the password help and wrong-password copy stay as they are today.
+
+| | iOS | Android |
+| --- | --- | --- |
+| Continue with Apple | shown | never (no native Apple sign-in; plan D2) |
+| Continue with Google | shown. Google's page opens in Apple's system sign-in sheet, sometimes after the iOS alert "Sheltüh wants to use google.com to sign in". The owner accepted this (plan D1). It's the one exception to rule 7: a web page, though never Safari or our own browser | shown (Google's native account picker) |
+
+**Anatomy.** One `View`, full column width, in this order:
+1. **Continue with Apple** (iOS).
+2. 12 gap. **Continue with Google**.
+3. **Status line** slot: always mounted, empty and 0 tall until it has something to say; 12 above it when it does.
+4. **Error line** slot: always mounted, empty and 0 tall until there's an error; 12 above it when there is one.
+5. 12 gap. **Note.** On screens: `bodyS` `muted` "Apple or Google signs you in, or creates your account if you’re
+   new." (one provider: "Google signs you in, …"). In the sheet: the `LegalNote` in 5.10 instead. On screens, the
+   form's own `LegalNote` below is the screen's one privacy line, as the web's `/login` says it once.
+6. 24 gap. **The "or" divider.** 24 gap to whatever follows (the form, or Sign in in the sheet).
+
+On screens the block starts 24 under the intro line. In `Screen`'s column, which already has a 16 `rowGap`, that
+means `marginTop` 8 on the block and `marginVertical` 8 on the divider.
+
+**Continue with Apple: Apple's own button.**
+- `AppleAuthenticationButton` from `expo-apple-authentication`, with `buttonType={AppleAuthenticationButtonType.CONTINUE}`.
+  Apple draws the logo and the title "Continue with Apple", and supplies its accessibility label and button role.
+  Set `cornerRadius={8}` (`radius.control`) and `style={{ width: "100%", height: 48 }}` (56 at large text, below).
+- `buttonStyle`: `WHITE` on a dark palette (the fan screens; white on #000, 21:1 boundary) and `BLACK` on a light
+  palette (the Figma's light sheet; black on #fff, 21:1). Pick it from `usePalette()`: light when
+  `palette.foreground === light.foreground` (#000000), dark otherwise. `Sheet` wraps its content in `PaletteScope`,
+  so the sheet's palette is the one read. `WHITE_OUTLINE` isn't used.
+- Never wrap it in a Pressable, and never recolour, fade, scale or overlay it. There's no custom pressed state: the
+  system dims it on press.
+- Busy: the native button can't show a spinner or a disabled look, so it stays as it is, and taps on it are ignored
+  while either provider is busy. The status line says what's happening. Pass `accessibilityState={{ busy }}` and check
+  on a device that VoiceOver says it. If it doesn't, the status line is enough.
+- Keyboard focus (Full Keyboard Access): the system's own focus ring on the native view, with no house ring around
+  it.
+- Its title doesn't follow Dynamic Type. That's Apple's button, and the plan accepts it (D3).
+
+**Continue with Google: our button, Google's parts.** A `Pressable` (`GoogleButton`, exported from
+`ProviderButtons.tsx` or its own file, so the delete screen can reuse it) that matches the web's as-built
+`.btn-oauth-google`, in the app's font:
+- **Box:** `width: "100%"`, `minHeight` 48 (56 at large text), `borderRadius` 8, `borderWidth` 1 in `stroke`,
+  `backgroundColor` `fill`, `paddingVertical` 11 (the button's 12, less the 1pt border, so the resting box is 48),
+  `paddingLeft` 0, `paddingRight` 24.
+- **Content:** a centred row (`flexDirection: "row"`, `justifyContent: "center"`, `alignItems: "center"`), as
+  Apple's logo and title sit:
+  - **G slot:** 46 × 46 (48 less the border; the web's `size-[2.875rem]`), `flexShrink: 0`, holding Google's G at
+    24 tall, centred.
+  - **Title:** "Continue with Google". `fonts.medium` (Instrument Sans Medium), 20/24, tracking 0, sentence case,
+    `text` colour, `textAlign: "center"`, `flexShrink: 1`, `maxFontSizeMultiplier` 1.6 (20 is already large, so it
+    gets `title`'s cap). The 20 is the web's 20.64 (43% of 48, Apple's title ratio) rounded to whole points, so the
+    two titles read as a pair.
+- **The G:** `mobile/src/brand/google-g-paths.ts` holds the four coloured paths of `public/auth/google-g.svg`, byte
+  for byte (#4285F4, #34A853, #FBBC05, #EA4335; the file's fifth, unfilled bounding path is left out), checked by
+  `__tests__/brand-assets.test.ts` as `u-mark-path.ts` is. Draw it with react-native-svg, `viewBox="0 0 118 120"`,
+  24 × 24, `preserveAspectRatio="xMidYMid meet"`. It's the same on both palettes and hidden from screen readers.
+  Never redraw it, recolour it, outline it or show it alone.
+- **Colours:** add `googleButton` to `tokens.ts`, mirrored from the web's `--google-fill`, `--google-stroke` and
+  `--google-text`. `tokens.test.ts` checks them against `:root` and `[data-theme="dark"]` in `app/globals.css`, as
+  it checks the palettes.
+
+| | Light palette (the light sheet) | Dark palette (fan screens, the dark sheet) |
+| --- | --- | --- |
+| `fill` | #ffffff | #131314 |
+| `stroke`, 1pt | #747775 | #8e918f |
+| `text` | #1f1f1f | #e3e3e3 |
+| Pressed fill (computed: `text` at 12% over `fill`) | #e4e4e4 | #2c2c2d |
+
+- **Contrast:** the title is 16.5:1 (light) and 14.5:1 (dark), and 13.0:1 and 10.9:1 when pressed. The boundary is
+  the stroke: #747775 on the white sheet is 4.53:1, and #8e918f on #000 is 6.6:1 (WCAG 1.4.11 needs 3:1). The dark
+  fill on black is only a tone, so the stroke carries the edge.
+
+| State | Google button |
+| --- | --- |
+| Rest | as above |
+| Pressed | an absolute-fill overlay in `text` at opacity 0.12 (radius 7, inside the border), applied instantly. Fill, stroke and G otherwise unchanged |
+| Keyboard focus | the house ring (§5): 2pt `foreground`, offset 2, radius 10 |
+| Busy | colours unchanged (vendor colours are never greyed), `accessibilityState={{ busy: true }}`, still focusable, taps ignored. Not `disabled` |
+| Disabled | not used: a provider that isn't offered isn't rendered |
+
+- **Accessibility:** role "button", label "Continue with Google" (the visible text, WCAG 2.5.3), no hint.
+
+**Busy, cancelled, failed (both buttons).**
+- **Busy:** a tap on either button makes both busy until the attempt ends, and further taps on either are ignored.
+  The status line is a row, 8 gap: an `ActivityIndicator` (`small`, `muted`, hidden from screen readers), then
+  `bodyS` `muted` "Opening Apple…" or "Opening Google…" until the provider's sheet hands back, then "Signing in…"
+  during the exchange with Sheltüh. The slot is a `View` with `accessibilityLiveRegion="polite"` (Android); on iOS
+  each new line is said with `useAnnouncement`. It shows mostly before the provider's sheet appears (notably the
+  iOS google.com alert) and while the exchange runs.
+- **Success:** the account screens close themselves and say "You’re signed in." (`useLeaveWhenSignedIn`,
+  unchanged), then any pending action runs (5.10). The sheet behaves as 5.10 says.
+- **Cancelled** (closing Apple's sheet, Google's chooser, or Cancel on the iOS google.com alert): **silent.** Busy
+  ends and the status line empties without being said. There's no error and no announcement. Focus goes back to the
+  button that was tapped (`focusOn` its ref when the system doesn't restore it).
+- **Failed:** busy ends and the error line shows, `bodyS` `danger` (#ff6b5e on #000; `light.danger` #b3261e in the
+  light sheet), with `accessibilityRole="alert"`. It's said once (`useAnnouncement`) and focus stays on the tapped
+  button. The line clears on the next tap on either button. It never quotes the provider's or Supabase's own text.
+
+**Failure copy** (`socialSignInErrorCopy(error, provider)` in `mobile/src/auth/auth-errors.ts`, with curly
+apostrophes as that file uses; {Provider} is "Apple" or "Google"):
+
+| Case | Copy |
+| --- | --- |
+| No connection | "Couldn’t reach Sheltüh. Check your connection, then try again." (the file's `OFFLINE`) |
+| 429, rate limits | "Too many tries in a few minutes. Wait a little, then try again." (`TOO_MANY`) |
+| `user_banned` | "This account can’t sign in. Contact Sheltüh support." (as email sign-in) |
+| `signup_disabled` | "We’re not taking new accounts right now. If you have one, sign in the way you did before." |
+| `provider_email_needs_verification` (Google) | "Your Google account’s email isn’t verified yet. Verify it with Google, then try again, or use email." |
+| `email_exists` | "There’s already an account with this email. Sign in with your email and password." |
+| **Apple shared no email** (plan D4: the app's check before the exchange, or the empty-email check after it) | "Apple didn’t share an email for this account. Use Google or email instead." Without Google offered: "Apple didn’t share an email for this account. Use email instead." No account is created, and the after-the-exchange case ends the session first |
+| Google Play services missing or out of date (Android) | "Google sign-in needs Google Play services. Update it, or use email." |
+| Anything else, a missing token included | "Couldn’t sign in with {Provider}. Try again, or use email." |
+
+A sign-in that loses the race to another (`"already-signed-in"`) says nothing here. The screen closes as for any
+sign-in.
+
+**The "or" divider.** A row, `alignItems: "center"`, `columnGap` 16. On each side a 1pt line in `surfaceBorder`
+(`flex: 1`, hidden from screen readers; decorative, as §2.1 allows for dividers). Between the lines, "or" in
+`metaS` 12/16 `muted`, lower case, read in order as "or". `muted` is 8.3:1 on #000, and the light sheet's #5c5c5c on
+#fff is 6.69:1. The web's divider is Plex Mono uppercase, but this one is Instrument Sans, because the fan side uses no
+mono and no uppercase (§2.2).
+
+**Password help and wrong-password copy** (`SignInForm`'s new optional `providers` prop, passed only when the block
+renders at least one provider; 6.10 only, not the door):
+- Password field `help` (TextField's existing slot: `bodyS` `muted` under the field, above an error):
+  - iOS: "Signed up with Apple or Google? Use the button above." With one provider, name only that one.
+  - Android: "Signed up with Google? Use the button above. With Apple? Tap Forgot password? to set one." The second
+    sentence shows only when the flag lists `apple`. It's for Apple accounts made on an iPhone or the website (plan D2).
+- Wrong password (`invalid_credentials` only; today's text is in `signInErrorCopy`): "That email and password don’t
+  match. If you signed up with Apple or Google, use that button above." On Android, or with one provider: "…If you
+  signed up with Google, use that button above."
+
+**Layout and widths.** Both buttons are full column width and stacked 12 apart, never side by side at any width,
+on screens and in the sheet. They're equal in width and height. Apple comes first, at the same size as Google and as
+the 48 Sign in button, so it's never smaller or less prominent than another sign-in button (HIG).
+- **320** (column 288, also the sheet's): Apple is 288 × 48 and fits its own title. Google is 288 × 48. Its title
+  measures about 195 at 20pt and fits on one line in the 216 left after the border, the G slot and the 24 right
+  padding. Measure it in the build. If it wraps at the default size, the 20 drops to 18, not the layout.
+- **390** (column 358): each button is 358 × 48.
+- **Tablet:** the column's 560.
+- **Large text** (`fontScale >= 1.35`, §2.2): Apple's height becomes 56. The native title grows with the button,
+  though it doesn't follow Dynamic Type (check on a device). Google's `minHeight` is 56, with its title at up to 32pt
+  (cap 1.6). At 390 it stays on one line (about 265 at 27pt, in 286). At 320 it wraps to two centred lines and the
+  button grows, to about 89 at 1.35×. The G stays vertically centred. The status, error and note lines and "or"
+  wrap. Nothing truncates. At the largest sizes Google can be taller than Apple. Apple stays first and full width,
+  so it isn't less prominent, but the UX review should confirm this against the HIG's "no smaller" rule.
+
+**Motion.** Nothing of ours animates. Pressed fills are instant. The provider sheets (Apple's sheet, Google's
+chooser, iOS's web sheet) present and dismiss with the system's motion, outside our reduced-motion handling. The
+status line's `ActivityIndicator` is the system spinner, as in `Button`.
 
 ### 5.11 `FollowButton` (`mobile/src/fan/FollowButton.tsx`, new)
 
@@ -779,22 +972,51 @@ it and send it again."). Signed out, the primary is "Create an account" (not "Be
 
 Outside `(host)`, whose guard would send a signed-in person to the door. FanHeader (Back). Screen column, 24 top:
 1. h1 `title` "Sign in" (header role). 8 gap, `body` `muted` "Save events and follow hosts."
-2. 24 gap. **`SignInForm`, reused as it is** (Email, Password, "Forgot password?", the error line, the full-width
-   `signal` "Sign in", busy "Signing in…", `LegalNote`), with one new optional prop `onSignedIn` called after a
-   success (the door keeps its own route guard).
-3. An "email not confirmed" refusal shows "Confirm your email first." as the form's error, and under it a
+2. **24 gap. `ProviderButtons` (5.10a), only when a provider is offered:** Continue with Apple (iOS), 12 gap,
+   Continue with Google, the status and error lines, 12 gap, the note "Apple or Google signs you in, or creates your
+   account if you’re new.", 24 gap, the "or" divider, 24 gap to the form. With none offered this item is absent and
+   the form follows the intro by 24, as before.
+3. **`SignInForm`, reused as it is** (Email, Password, "Forgot password?", the error line, the full-width
+   `signal` "Sign in", busy "Signing in…", `LegalNote`), with two new optional props: `onSignedIn`, called after a
+   success (the door keeps its own route guard), and `providers`, the offered list, which turns on the password
+   help and the wrong-password copy (5.10a). Without `providers` the form is exactly today's.
+4. An "email not confirmed" refusal shows "Confirm your email first." as the form's error, and under it a
    `TextLink` "Enter your code": sends a new code to the typed email, then pushes 6.12.
-4. 32 gap. 1pt divider. 24 gap. `bodyS` `muted` "New to Sheltüh?", 8 gap, `Button outline` "Create an account"
+5. 32 gap. 1pt divider. 24 gap. `bodyS` `muted` "New to Sheltüh?", 8 gap, `Button outline` "Create an account"
    (`alignSelf: "flex-start"`, `minWidth` 160) → 6.11 (`router.replace`, same `returnTo` and pending action).
 
 "Forgot password?" pushes `(fan)/account/reset-password.tsx`: the existing `ResetPasswordForm` (email, then the
 emailed code and a new password, all native) with FanHeader. Its success returns here with the notice "Your password
-has been changed. Sign in with your new password." Sign-in success: back to `returnTo` (5.10).
+has been changed. Sign in with your new password." Sign-in success: back to `returnTo` (5.10). A provider sign-in
+succeeds the same way: the account screens close, "You’re signed in." is said, then any pending action runs once.
+
+Reading and focus order: Back, "Sign in", the intro, Continue with Apple, Continue with Google, the status or error
+line, the note, "or", Email, Password (with its help), Forgot password?, the form's error, Sign in, Terms of Use,
+Privacy Policy, Create an account.
+
+Fit with both providers: at 320 × 568 the pair ends about 330 down the screen, in view without scrolling, and the
+Email field starts about 450 down. At 390 × 844 the Password field is in view as well. Large text: the column
+scrolls, and the keyboard rules (§3) are unchanged.
+
+**Door sign-in** (`(host)/sign-in.tsx`): **no provider buttons** (plan D9: door phones are often shared staff
+phones, and Google's picker can add an account to the device). When a provider is offered on this phone, one line in
+`bodyS` `muted`, 16 under the intro ("Sign in with your Sheltüh organiser account…"), above the form:
+- iOS: "Signed up with Apple or Google? Sign in from Me, then open Door check-in."
+- Android: "Signed up with Google? Sign in from Me, then open Door check-in."
+
+It's plain text, not a link (a link is proposal 7, §8), and it's read in order between the intro and Email. It
+isn't shown when no provider is offered. One account and one session means a provider sign-in from Me reaches Door
+check-in (6.7).
 
 ### 6.11 Create an account (`(fan)/account/sign-up.tsx`, new; native, from the web's SignupForm)
 
 FanHeader (Back). h1 `title` "Create an account". 8 gap, `body` `muted` "Save events, follow hosts and post your
-own." 24 gap. The form (fields 16 apart):
+own." **24 gap. `ProviderButtons` (5.10a), only when a provider is offered:** exactly as 6.10 item 2 (Apple, 12,
+Google, status and error lines, 12, the note "Apple or Google signs you in, or creates your account if you’re new.",
+24, the "or" divider), then 24 to the form. With none offered, the form follows the intro by 24, as before. A
+provider sign-up needs **no emailed code** (the provider has already verified the email), so it never goes to 6.12:
+the account screens close, "You’re signed in." is said, then any pending action runs once (5.10). The form (fields 16
+apart):
 - **Email**: `keyboardType="email-address"`, `autoComplete="email"`, `textContentType="username"`,
   `autoCapitalize="none"`, `autoCorrect={false}`, return key "next". Checked on blur when filled, and on submit
   (`emailError`).
@@ -811,6 +1033,11 @@ own." 24 gap. The form (fields 16 apart):
 - 24 gap. `bodyS` `muted` "Already have an account?" and a `TextLink` "Sign in" (→ 6.10, `replace`).
 
 Success → 6.12 with the email (`returnTo` and pending action carried).
+
+Reading and focus order: Back, "Create an account", the intro, Continue with Apple, Continue with Google, the status
+or error line, the note, "or", Email, Password (with its rules), the form's error, Create account, Terms of Use,
+Privacy Policy, Already have an account? Sign in. The password help and wrong-password variants (5.10a) are for sign-in
+only; this form's copy doesn't change.
 
 ### 6.12 Verify your email (`(fan)/account/verify.tsx`, new; native, from the web's VerifyForm)
 
@@ -880,31 +1107,62 @@ Nothing loops, pulses or shimmers. No parallax on the event image.
   app formats no price itself. **New for B1.5:** `lib/auth/password-rules.ts` (`PASSWORD_RULES`, `passwordError`)
   and, from `lib/organiser-profile.ts`, `SOCIAL_HANDLE_FIELDS`, `handleFromProfileUrl`, `websiteUrlError`, plus the
   featured-video URL check, or their pure parts (check their imports before adding to `mobile/shared-modules.json`).
+  **New for social sign-in:** `lib/auth/oauth-providers.ts` (`parseAuthProviders`, `OAuthProvider`), so the flag
+  parses exactly as the web's.
 - **API (exists; no new endpoint, field or migration):** `GET /favourites`, `GET /favourites/ids`, `PUT` / `DELETE
   /events/{id}/favourite`; `GET /me/following/ids`, `POST` (empty body: no emails) / `DELETE
   /organisers/{id}/follow`; `GET /organisers/me` (404: no application), `POST /organisers/apply`, `PATCH
   /organisers/me` (resubmit); `goingCount` on `GET /events` (already on `PublicEvent`, 3 or more).
 - **Auth (app):** `AuthProvider` gains `signUp`, `confirmSignUp` (`verifyOtp` type `signup`) and
   `resendConfirmationCode`, as the web's `AuthContext`. Sign-out from Me must run the same sign-out as the door,
-  **including the door's `alsoWipe`** of the offline door store: one account, one session (security review).
+  **including the door's `alsoWipe`** of the offline door store: one account, one session (security review). For
+  social sign-in it also gains `signInWithProvider(provider)` over Supabase's `signInWithIdToken` (never a browser
+  redirect) and `providers` on the signed-in state, from `app_metadata.providers` and used for display only (the
+  native social sign-in plan, increment B). Its error copy is `socialSignInErrorCopy` (5.10a).
+- **Native Apple and Google sign-in (5.10a), dependencies:**
+  - Two native libraries, which the owner approves (plan D8): `expo-apple-authentication` `~58.0.3` (iOS only) and
+    `@react-native-google-signin/google-signin` `17.0.0`, the free edition.
+  - Neither runs in Expo Go, so sign-in testing needs an EAS development build (plan D10). Without the libraries,
+    the buttons don't render (1.6).
+  - EAS environment values (public): `EXPO_PUBLIC_AUTH_PROVIDERS`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and
+    `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`.
+  - Google's G: `mobile/src/brand/google-g-paths.ts`, copied from `public/auth/google-g.svg` and checked byte for
+    byte. Apple's logo is drawn by Apple's own button, so the app ships no Apple artwork.
+  - **Font: no Roboto is bundled** (decision, 9 Dec). The Google title is Instrument Sans Medium on both platforms.
+    Google's guidelines name Roboto Medium; the web spec marks that unverified, and the web loads Roboto. This is a
+    known deviation. To reverse it, bundle one Roboto Medium TTF (OFL) through `expo-font` and list it on About and
+    legal.
+  - **Store blockers that live outside this spec:** Apple token revocation on deletion, and the delete screen's
+    Google or Apple re-authentication (`docs/design/account-deletion.md` §5.6; plan D6, increments F1 and F2). The
+    privacy answers also gain "Name", because Google's token carries it (plan D11).
 - **Blocker to check with the owner: the human check.** If Supabase's CAPTCHA protection (Cloudflare Turnstile) is
   switched on, `signInWithPassword`, `signUp`, `resend` and `resetPasswordForEmail` fail from the app, which can't
   run the Turnstile widget (the door's sign-in already has this exposure). Keep it off, or plan an app-capable check
-  before turning it on (`docs/architecture.md`, "Human check").
+  before turning it on (`docs/architecture.md`, "Human check"). Apple and Google sign-in aren't affected: the
+  id_token exchange skips CAPTCHA.
 - **Copy:** fan screens say "host". Shared strings that say "organiser" (`externalProviderLabel`'s fallback, the
   application's error copy) are replaced in the app, never shown.
-- **Tokens test:** no value changes. `Icon` gains `post`, `saved`, `savedFilled`; `HostLogo` gains size 32;
+- **Tokens test:** one new value set, `googleButton` (5.10a), checked against the web's `--google-fill`,
+  `--google-stroke` and `--google-text`. `Icon` gains `post`, `saved`, `savedFilled`; `HostLogo` gains size 32;
   `FanHeader` takes `actions`; `Button` takes `icon`; `Chip` gains `kind="check"`; `TextField` gains `hint`,
-  `prefix`, `multiline`; `TabBar` reads `tabBarAccessibilityLabel`.
-- **Proposals for the manager (behaviour, not decided here):** (1) perform the pending Save or Follow after a
-  sign-in or verified sign-up that the prompt started (5.10); (2) prefill the application's contact email with the
-  account email (6.13); (3) Saved keeps an unsaved row until the tab is left (6.8); (4) later, split Saved into
-  Coming up and Past (the API returns newest saved first); (5) visible tab labels (icon-only follows the Figma).
+  `prefix`, `multiline`; `TabBar` reads `tabBarAccessibilityLabel`; `SignInForm` takes `providers`.
+- **Proposals for the manager (behaviour, not decided here):**
+  1. Perform the pending Save or Follow after a sign-in or verified sign-up that the prompt started (5.10).
+  2. Prefill the application's contact email with the account email (6.13). Never prefill an Apple
+     `privaterelay.appleid.com` address, because Stripe's mail won't reach it (plan D4).
+  3. Saved keeps an unsaved row until the tab is left (6.8).
+  4. Later, split Saved into Coming up and Past (the API returns newest saved first).
+  5. Visible tab labels (icon-only follows the Figma).
+  6. If the sign-in prompt is closed while a provider sign-in is finishing ("Signing in…"), still run the pending
+     Save or Follow once the session lands. The person asked for it, and the sign-in completes anyway (5.10).
+  7. Make the door's pointer line (6.10) a link to the fan sign-in that returns to `/door`.
+  8. On Me, signed in, a `bodyS` `muted` line "Signed in with Apple" (or Google) under the email, from `providers`,
+     so a Hide My Email address makes sense (plan D4).
 - **Deferred (still hidden):** going names and faces, and the going check (B6; owner: count only, privacy);
-  distance and the area chip (B3); the photo window; Apple and Google sign-in (email only, owner); the follow email
+  distance and the area chip (B3); the photo window; the follow email
   opt-in (needs consent copy and an unsubscribe: Spam Act); the map and Map button (B3); the bell (B7); friends
   filter; "Pick dates on a calendar"; quantity selection; event clip; host tags and featured video player; light
-  (white) pages.
+  (white) pages. Apple and Google sign-in are no longer deferred: 5.10a, behind the flag (1.6).
 - **Next phases:** B5, the native event poster and "Your events" (the Post tab's approved entries). **Native ticket
   checkout** (Stripe's payment sheet) replaces the web checkout the buy bar opens today: a separate phase being
   planned.
