@@ -40,8 +40,8 @@ export const HOST_KEPT_ITEM =
  * does what (docs/design/account-deletion.md §5.1).
  */
 export const PROFILE_VS_ACCOUNT = {
-  profile: "Removes your Who's Going profile and conversations. Your account, tickets and saves stay.",
-  account: "Deletes your whole Sheltüh account and signs you out everywhere. Tickets you've bought still work from your emails.",
+  profile: "Removes your Who’s Going profile and conversations. Your account, tickets and saves stay.",
+  account: "Deletes your whole Sheltüh account and signs you out everywhere. Tickets you’ve bought still work from your emails.",
 } as const;
 
 /**
@@ -56,7 +56,7 @@ export function deletedWithAccount(withdrawsBuyerDetails: boolean): readonly str
     "Your sign-in, on every device.",
     "Your profile, profile photo and other photos.",
     "Your messages and conversations (the other person loses them too), and your blocks.",
-    "Your saved events, follows, Who's Going and \"I'm going\" taps.",
+    "Your saved events, follows, Who’s Going and “I’m going” taps.",
     withdrawsBuyerDetails ? "Waitlist places joined with this account or its email." : "Waitlist places joined with this account.",
     ORGANISER_APPLICATION_ITEM,
   ];
@@ -76,16 +76,16 @@ export function keptAfterDeletion(withdrawsBuyerDetails: boolean): readonly stri
   return [
     ...(withdrawsBuyerDetails
       ? [
-          "Orders bought with this account's email, with the email and the amounts, as financial records. Organisers no longer see your name or email on them.",
+          "Orders bought with this account’s email, with the email and the amounts, as financial records. Organisers no longer see your name or email on them.",
           "Orders bought with another email address keep your name and email for their organisers. Our support team can withdraw them for each address you ask about.",
         ]
       : [
           "Your orders, with the email and the amounts, as financial records.",
-          "Your email isn't confirmed, so organisers still see your name and email on orders bought with it. Confirm your email before deleting your account, or ask our support team to withdraw them.",
+          "Your email isn’t confirmed, so organisers still see your name and email on orders bought with it. Confirm your email before deleting your account, or ask our support team to withdraw them.",
         ]),
     "Your tickets still work: their QR codes are in your email.",
     "Your username is held for 30 days so no one else can take it straight away.",
-    "Reports by or about you are kept for safety until 2 years after they're resolved, without your account.",
+    "Reports by or about you are kept for safety until 2 years after they’re resolved, without your account.",
     "A record that the account was deleted (its id and the time, nothing else) for 35 days.",
   ];
 }

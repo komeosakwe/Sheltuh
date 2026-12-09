@@ -50,16 +50,16 @@ export default function PublicDeletionExplainer({ demo = false }: { demo?: boole
         <DeletionSection id="deletion-other-title" title="Other situations">
           <p className="body-m">
             Run a host page? You can&rsquo;t delete it yourself, because ticket buyers and payouts come first.{" "}
-            {demo ? "Request deletion here" : "Sign in and request deletion here"}, and we&rsquo;ll close it within{" "}
-            {HOST_DELETION_DAYS} days.
+            {demo ? "Sign in on the live site to request deletion" : "Sign in and request deletion here"}, and
+            we&rsquo;ll close it within {HOST_DELETION_DAYS} days.
           </p>
           <p className="body-m">
             Can&rsquo;t sign in? Email <SupportLink /> from the address on your account. We&rsquo;ll confirm it&rsquo;s
             you, then delete it.
           </p>
           <p className="body-m">
-            Bought tickets without an account? There&rsquo;s no account to delete. Email <SupportLink /> and we&rsquo;ll
-            remove your name from the organiser&rsquo;s orders.
+            Bought tickets without an account? There&rsquo;s no account to delete. Email <SupportLink /> and
+            organisers will no longer see your name or email on their orders.
           </p>
         </DeletionSection>
         <PrivacyDetailLine />

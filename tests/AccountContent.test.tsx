@@ -622,7 +622,7 @@ describe("AccountContent", () => {
     // Delete account, last: what it does (and that it isn't Delete profile), then the link to the page that does it.
     const deleteAccount = screen.getByRole("region", { name: "Delete account" });
     expect(deleteAccount).toHaveTextContent(
-      "Deletes your whole Sheltüh account and signs you out everywhere. Tickets you've bought still work from your emails.",
+      "Deletes your whole Sheltüh account and signs you out everywhere. Tickets you’ve bought still work from your emails.",
     );
     expect(within(deleteAccount).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
     expect(screen.queryByText(/To delete your account, contact/)).toBeNull();

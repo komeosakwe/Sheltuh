@@ -43,7 +43,7 @@ describe("account deletion copy", () => {
 
   // private.delete_account withdraws by the account's confirmed email only, that exact address: the copy claims no more.
   it("a confirmed email: withdrawal is claimed only for that address's orders and waitlist places, and support does the rest", () => {
-    expect(kept).toContain("Orders bought with this account's email");
+    expect(kept).toContain("Orders bought with this account’s email");
     expect(kept).toMatch(/Organisers no longer see your name or email on them/);
     expect(kept).toMatch(/Orders bought with another email address .* support team can withdraw them/);
     expect(DELETED_WITH_ACCOUNT).toContain("Waitlist places joined with this account or its email.");
@@ -55,7 +55,7 @@ describe("account deletion copy", () => {
   it("an unconfirmed email: nothing is claimed by address; confirm first or ask support", () => {
     const text = keptAfterDeletion(false).join("\n");
     expect(text).not.toMatch(/no longer see/i);
-    expect(text).toMatch(/Your email isn't confirmed, so organisers still see your name and email on orders bought with it/);
+    expect(text).toMatch(/Your email isn’t confirmed, so organisers still see your name and email on orders bought with it/);
     expect(text).toMatch(/Confirm your email before deleting your account, or ask our support team to withdraw them/);
     expect(deletedWithAccount(false)).toContain("Waitlist places joined with this account.");
     expect(deletedWithAccount(false).join("\n")).not.toMatch(/its email/);
@@ -82,6 +82,6 @@ describe("account deletion copy", () => {
   it("says deleting the profile is not deleting the account, and the other way round", () => {
     expect(PROFILE_VS_ACCOUNT.profile).toMatch(/Your account, tickets and saves stay/);
     expect(PROFILE_VS_ACCOUNT.account).toMatch(/whole Sheltüh account/);
-    expect(PROFILE_VS_ACCOUNT.account).toMatch(/Tickets you've bought still work/);
+    expect(PROFILE_VS_ACCOUNT.account).toMatch(/Tickets you’ve bought still work/);
   });
 });

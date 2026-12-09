@@ -444,6 +444,21 @@ describe.each(["/tickets/accept", "/account/delete"])("AccountShell on %s", (pat
     expect(screen.getByRole("heading", { level: 1, name: "Page" })).toBeInTheDocument();
   });
 
+  it("while the session loads: the sidebar and tabs stay (no flash away and back for a signed-in visitor)", () => {
+    pathname = path;
+    const { container } = render(
+      <FakeAuthProvider value={fakeAuthValue({ status: "loading", email: undefined })}>
+        <NavAccountProvider>
+          <AccountShell>
+            <h1>Page</h1>
+          </AccountShell>
+        </NavAccountProvider>
+      </FakeAuthProvider>,
+    );
+    expect(container.querySelector("[data-account-sidebar]")).not.toBeNull();
+    expect(container.querySelector("[data-account-tabs]")).not.toBeNull();
+  });
+
   it("signed in: the sidebar and tabs as on any account page", async () => {
     pathname = path;
     const { sidebar, tabs } = await renderShell();
