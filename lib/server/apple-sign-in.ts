@@ -20,9 +20,12 @@
  *      (the access token if Apple sent none), which ends the app's
  *      authorisation: Sheltüh leaves the person's Apple ID settings.
  * Each request has APPLE_TIMEOUT_MS. Best effort: never throws, and answers
- * a short outcome for the log (AppleRevocationOutcome). Nothing it logs or
- * returns holds the code, a token, the client secret or Apple's error body
- * (only Apple's OAuth `error` value, from a fixed list).
+ * a short outcome for the log (AppleRevocationOutcome; isAppleConfigProblem
+ * picks the ones a person must fix). It logs nothing itself; only
+ * createAppleSignIn does, once, about the variables (unusable, or the secret
+ * expired or within APPLE_SECRET_WARN_DAYS of it). Nothing it logs or returns
+ * holds the code, a token, the client secret or Apple's error body (only
+ * Apple's OAuth `error` value, from a fixed list).
  *
  * The only module that reads APPLE_SIGN_IN_APP_CLIENT_ID (the app's bundle
  * ID, au.com.sheltuh.app: a native code's client is the bundle ID, never the
@@ -33,6 +36,8 @@
  * deletions skip the revocation.
  */
 
+import { unverifiedJwsPayload } from "./token-claims";
+
 export const APPLE_ID_ORIGIN = "https://appleid.apple.com";
 export const APPLE_TOKEN_URL = `${APPLE_ID_ORIGIN}/auth/token`;
 export const APPLE_REVOKE_URL = `${APPLE_ID_ORIGIN}/auth/revoke`;
@@ -41,6 +46,9 @@ export const APPLE_ISSUER = "https://appleid.apple.com";
 
 /** Per request to Apple. */
 export const APPLE_TIMEOUT_MS = 5_000;
+
+/** A client secret this close to its `exp` is warned about when the client is made. */
+export const APPLE_SECRET_WARN_DAYS = 30;
 
 /**
  * An authorisation code as `DELETE /api/me` accepts it. Apple documents it as
@@ -83,6 +91,18 @@ export type AppleRevocationOutcome =
 
 type AppleRequestFailure = `${"exchange" | "revoke"}_${"timeout" | "network" | "bad_response" | `http_${number}` | `http_${number} ${string}`}`;
 
+/**
+ * Whether an outcome means the configuration is wrong, not Apple or the
+ * code: the client secret expired, or Apple refusing our client
+ * (`invalid_client`: a wrong, revoked or expired secret, or the wrong client
+ * id). Every later revocation fails the same way until a person fixes it, so
+ * it's logged as an error. (Not emailed: OPS_ALERT_EMAIL's alerts are
+ * email-outbox jobs about payments and checkouts, and this has none.)
+ */
+export function isAppleConfigProblem(outcome: AppleRevocationOutcome): boolean {
+  return outcome === "client_secret_expired" || outcome.endsWith(" invalid_client");
+}
+
 export interface AppleSignIn {
   /**
    * Exchanges `code` and, when its Apple ID is one of `appleSubjects`,
@@ -92,17 +112,6 @@ export interface AppleSignIn {
 }
 
 type Env = Record<string, string | undefined>;
-
-/** The base64url-decoded JSON payload of a compact JWS, or undefined when it isn't one. Never verifies anything. */
-function jwtPayload(jwt: unknown): Record<string, unknown> | undefined {
-  if (typeof jwt !== "string" || !JWT_PATTERN.test(jwt)) return undefined;
-  try {
-    const payload: unknown = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8"));
-    return payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * The client, or undefined when APPLE_SIGN_IN_APP_CLIENT_ID or
@@ -130,18 +139,31 @@ export function createAppleSignIn(
     console.error("Sign in with Apple revocation is off: APPLE_SIGN_IN_APP_CLIENT_ID isn't a bundle ID.");
     return undefined;
   }
-  const secret = jwtPayload(clientSecret);
+  const secret = JWT_PATTERN.test(clientSecret) ? unverifiedJwsPayload(clientSecret) : undefined;
   if (!secret || secret.sub !== clientId || secret.aud !== APPLE_ISSUER) {
     console.error(
       "Sign in with Apple revocation is off: APPLE_SIGN_IN_APP_CLIENT_SECRET isn't a client-secret JWT for APPLE_SIGN_IN_APP_CLIENT_ID (npm run apple-client-secret, with the bundle ID).",
     );
     return undefined;
   }
-  const secretExpiresAt = typeof secret.exp === "number" ? secret.exp : undefined;
+  const secretExpiresAt = typeof secret.exp === "number" && Number.isFinite(secret.exp) ? secret.exp : undefined;
 
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? APPLE_TIMEOUT_MS;
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
+
+  // Said once, when the client is made (Deps keeps it for the server's life): the rotation is a person's job.
+  // The variable's name and the days left only, never a value.
+  if (secretExpiresAt === undefined) {
+    console.warn("APPLE_SIGN_IN_APP_CLIENT_SECRET has no expiry (`exp`): Apple will refuse it. Make a new one (npm run apple-client-secret).");
+  } else {
+    const daysLeft = Math.floor((secretExpiresAt - now()) / 86_400);
+    if (secretExpiresAt <= now()) {
+      console.error("APPLE_SIGN_IN_APP_CLIENT_SECRET has expired: Sign in with Apple isn't revoked on account deletion until it's replaced.");
+    } else if (daysLeft < APPLE_SECRET_WARN_DAYS) {
+      console.warn(`APPLE_SIGN_IN_APP_CLIENT_SECRET expires in ${daysLeft} days: make a new one (npm run apple-client-secret) and redeploy.`);
+    }
+  }
 
   /** A form POST to Apple: the JSON answer (or null for an empty one), or a failure outcome. */
   async function post(step: "exchange" | "revoke", url: string, form: Record<string, string>): Promise<{ ok: true; body: unknown } | { ok: false; outcome: AppleRequestFailure }> {
@@ -197,7 +219,7 @@ export function createAppleSignIn(
       if (!exchanged.ok) return exchanged.outcome;
       const tokens = exchanged.body && typeof exchanged.body === "object" ? (exchanged.body as Record<string, unknown>) : {};
 
-      const idToken = jwtPayload(tokens.id_token);
+      const idToken = unverifiedJwsPayload(tokens.id_token);
       if (!idToken) return "id_token_invalid";
       if (idToken.iss !== APPLE_ISSUER) return "issuer_mismatch";
       const aud = idToken.aud;

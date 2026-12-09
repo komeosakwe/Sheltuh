@@ -24,8 +24,8 @@ const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("
 export const appleJwt = (payload: Record<string, unknown>) =>
   `${b64url({ alg: "ES256", kid: "TESTKEY123" })}.${b64url(payload)}.c2lnbmF0dXJlLW5vdC1yZWFs`;
 
-/** A client secret as `npm run apple-client-secret` makes one, for `sub` (expiring a day after APPLE_NOW by default). */
-export const appleClientSecret = (sub = APPLE_CLIENT_ID, exp: number | undefined = APPLE_NOW + 86_400) =>
+/** A client secret as `npm run apple-client-secret` makes one, for `sub` (expiring 180 days after APPLE_NOW by default). */
+export const appleClientSecret = (sub = APPLE_CLIENT_ID, exp: number | undefined = APPLE_NOW + 180 * 86_400) =>
   appleJwt({ iss: "TEAMID1234", iat: APPLE_NOW - 60, ...(exp === undefined ? {} : { exp }), aud: "https://appleid.apple.com", sub });
 
 export const APPLE_CLIENT_SECRET = appleClientSecret();
@@ -61,6 +61,22 @@ export function hangingResponse(_url: string, init: RequestInit): Promise<Respon
   return new Promise((_resolve, reject) => {
     init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
   });
+}
+
+/**
+ * Headers and the first bytes of a JSON body straight away, then nothing:
+ * the body never ends until the request's signal aborts, when it errors with
+ * the signal's reason, as fetch's body does (checked with Node's fetch: a
+ * timeout signal also ends a stalled body's read, with a TimeoutError).
+ */
+export function stalledBodyResponse(_url: string, init: RequestInit): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"access_token":'));
+      init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+    },
+  });
+  return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
 }
 
 /** Answers the exchange with `tokens` (APPLE_TOKENS by default) and the revocation with `revoke` (200, empty). */

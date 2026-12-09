@@ -721,6 +721,9 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           ```sql
           select has_table_privilege('postgres', 'auth.users', 'DELETE');
           -- expect true
+          select has_table_privilege('postgres', 'auth.identities', 'SELECT');
+          -- expect true (the Apple sign-in revocation reads the account's Apple identity first;
+          -- without it, deletions still work and nothing is revoked)
           with recursive fks as (
             select c.conrelid, c.confrelid, c.conname, c.confdeltype::text as action from pg_constraint c where c.contype = 'f'
           ),
@@ -1746,9 +1749,11 @@ from an email.
       deletion"), then redeploy. Rotation reminder with Supabase's secret.
       On an iPhone, delete a throwaway Apple account from the app: the
       function log shows "Sign in with Apple revoked" (anything else is a
-      short reason, e.g. `exchange_http_400 invalid_client` for a wrong or
-      expired secret), and Sheltüh is gone from Settings → Apple ID → Sign
-      in with Apple.
+      short reason: e.g. `exchange_http_400 invalid_client` (or 401) for a
+      wrong secret or client id, `client_secret_expired` for an expired
+      secret, also logged as an error, and as a warning from 30 days before,
+      when a server instance first uses it), and Sheltüh is gone from Settings → Apple ID →
+      Sign in with Apple.
 
 ## Needs your decision or sign-off before launch
 

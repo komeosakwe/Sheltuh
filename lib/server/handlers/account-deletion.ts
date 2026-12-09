@@ -1,5 +1,5 @@
 import { DELETE_ACCOUNT_CONFIRM, RECENT_SIGN_IN_MINUTES } from "@/lib/account-deletion";
-import { APPLE_AUTHORIZATION_CODE_PATTERN, type AppleSignIn } from "../apple-sign-in";
+import { APPLE_AUTHORIZATION_CODE_PATTERN, isAppleConfigProblem, type AppleSignIn } from "../apple-sign-in";
 import { requireCaller, type Caller } from "../auth";
 import { PG_FOREIGN_KEY_VIOLATION, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
@@ -163,7 +163,9 @@ function revokeAppleAfterDeletion(
   defer(async () => {
     const outcome = await apple.revokeAuthorization(code, appleSubjects);
     if (outcome === "revoked") console.info("Account deletion: Sign in with Apple revoked.");
-    else console.warn(`Account deletion: Sign in with Apple not revoked (${outcome}).`);
+    else if (isAppleConfigProblem(outcome)) {
+      console.error(`Account deletion: Sign in with Apple not revoked (${outcome}): check APPLE_SIGN_IN_APP_CLIENT_ID / _SECRET.`);
+    } else console.warn(`Account deletion: Sign in with Apple not revoked (${outcome}).`);
   });
 }
 

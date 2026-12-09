@@ -24,8 +24,16 @@ const MAX_TOKEN_LENGTH = 16 * 1024;
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
-function payloadOf(token: string): Record<string, unknown> | undefined {
-  if (token.length > MAX_TOKEN_LENGTH) return undefined;
+/**
+ * The JSON payload of a compact JWS (`header.payload.signature`), decoded
+ * and **not verified**: undefined for anything that isn't a string of that
+ * shape, past MAX_TOKEN_LENGTH, or whose payload isn't a JSON object. Only
+ * for a token whose origin something else vouches for: one Supabase Auth has
+ * just accepted (below), or an id_token received straight from Apple over
+ * TLS in answer to our client secret (lib/server/apple-sign-in.ts).
+ */
+export function unverifiedJwsPayload(token: unknown): Record<string, unknown> | undefined {
+  if (typeof token !== "string" || token.length > MAX_TOKEN_LENGTH) return undefined;
   const parts = token.split(".");
   if (parts.length !== 3 || !BASE64URL.test(parts[1])) return undefined;
   try {
@@ -78,7 +86,7 @@ export function authenticatedAtFromToken(
   userId: string,
   nowSeconds: number = Math.floor(Date.now() / 1000),
 ): number | undefined {
-  const payload = payloadOf(token);
+  const payload = unverifiedJwsPayload(token);
   if (!payload || payload.sub !== userId || !Array.isArray(payload.amr)) return undefined;
   let latest: number | undefined;
   for (const entry of payload.amr as unknown[]) {

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { APPLE_AUTHORIZATION_CODE_PATTERN, APPLE_TIMEOUT_MS, APPLE_TOKEN_URL, createAppleSignIn } from "@/lib/server/apple-sign-in";
+import {
+  APPLE_AUTHORIZATION_CODE_PATTERN,
+  APPLE_SECRET_WARN_DAYS,
+  APPLE_TIMEOUT_MS,
+  APPLE_TOKEN_URL,
+  createAppleSignIn,
+  isAppleConfigProblem,
+} from "@/lib/server/apple-sign-in";
 import {
   APPLE_ACCESS_TOKEN,
   APPLE_CLIENT_ID,
@@ -17,6 +24,7 @@ import {
   fakeApple,
   hangingResponse,
   jsonResponse,
+  stalledBodyResponse,
 } from "./helpers/apple";
 
 /**
@@ -56,6 +64,33 @@ describe("createAppleSignIn", () => {
     expect(logged).toContain("APPLE_SIGN_IN_APP_CLIENT_SECRET");
     expect(logged).toContain("APPLE_SIGN_IN_APP_CLIENT_ID");
     for (const value of [APPLE_CLIENT_SECRET, APPLE_CLIENT_SECRET.split(".")[1], APPLE_CLIENT_ID]) expect(logged).not.toContain(value);
+  });
+
+  it("warns once it's made, by variable name and days only, when the secret has no expiry or expires within 30 days; an error once expired", () => {
+    const warns = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const make = (exp: number) =>
+      createAppleSignIn({ ...APPLE_ENV, APPLE_SIGN_IN_APP_CLIENT_SECRET: appleClientSecret(APPLE_CLIENT_ID, exp) }, { now: () => APPLE_NOW });
+
+    expect(make(APPLE_NOW + APPLE_SECRET_WARN_DAYS * 86_400)).toBeDefined();
+    expect([warns.mock.calls.length, errors.mock.calls.length]).toEqual([0, 0]);
+
+    expect(make(APPLE_NOW + 12 * 86_400 + 5)).toBeDefined();
+    expect(warns.mock.calls.at(-1)?.[0]).toBe(
+      "APPLE_SIGN_IN_APP_CLIENT_SECRET expires in 12 days: make a new one (npm run apple-client-secret) and redeploy.",
+    );
+    const noExpiry = appleJwt({ iss: "TEAMID1234", iat: APPLE_NOW, aud: "https://appleid.apple.com", sub: APPLE_CLIENT_ID });
+    expect(createAppleSignIn({ ...APPLE_ENV, APPLE_SIGN_IN_APP_CLIENT_SECRET: noExpiry }, { now: () => APPLE_NOW })).toBeDefined();
+    expect(warns.mock.calls.at(-1)?.[0]).toContain("APPLE_SIGN_IN_APP_CLIENT_SECRET has no expiry");
+    expect(warns).toHaveBeenCalledTimes(2);
+
+    // Still made (revocations then answer client_secret_expired without calling Apple), and said as an error.
+    expect(make(APPLE_NOW)).toBeDefined();
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(errors.mock.calls[0][0]).toContain("APPLE_SIGN_IN_APP_CLIENT_SECRET has expired");
+
+    const logged = JSON.stringify([...warns.mock.calls, ...errors.mock.calls]);
+    expect(logged).not.toContain(APPLE_CLIENT_SECRET.split(".")[1]);
   });
 
   it("trims spaces and line breaks pasted around the values", async () => {
@@ -174,6 +209,17 @@ describe("revokeAuthorization", () => {
     expect(slowRevoke.fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("a body that stalls after the headers is a timeout too (the signal covers the whole response)", async () => {
+    const slowExchange = fakeApple(stalledBodyResponse, { timeoutMs: 20 });
+    expect(await slowExchange.apple.revokeAuthorization(APPLE_CODE, [APPLE_SUB])).toBe("exchange_timeout");
+    expect(slowExchange.fetch).toHaveBeenCalledTimes(1);
+
+    const slowRevoke = fakeApple((url, init) => (url === APPLE_TOKEN_URL ? jsonResponse(APPLE_TOKENS) : stalledBodyResponse(url, init)), {
+      timeoutMs: 20,
+    });
+    expect(await slowRevoke.apple.revokeAuthorization(APPLE_CODE, [APPLE_SUB])).toBe("revoke_timeout");
+  });
+
   it(`gives each request ${APPLE_TIMEOUT_MS} ms by default`, async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     const { apple } = fakeApple();
@@ -181,18 +227,35 @@ describe("revokeAuthorization", () => {
     expect(timeout.mock.calls).toEqual([[APPLE_TIMEOUT_MS], [APPLE_TIMEOUT_MS]]);
   });
 
+  it("both requests fit, after a deletion's 5-second lock timeout, in DELETE /api/me's maxDuration (the revocation runs after the response)", async () => {
+    const { maxDuration } = await import("@/app/api/me/route");
+    expect(5_000 + 2 * APPLE_TIMEOUT_MS).toBeLessThan(maxDuration * 1000);
+  });
+
   it("an expired client secret: Apple isn't called", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const env = { ...APPLE_ENV, APPLE_SIGN_IN_APP_CLIENT_SECRET: appleClientSecret(APPLE_CLIENT_ID, APPLE_NOW) };
     const { apple, fetch } = fakeApple(appleAnswering(), { env });
     expect(await apple.revokeAuthorization(APPLE_CODE, [APPLE_SUB])).toBe("client_secret_expired");
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("logs nothing itself", async () => {
+  it("revoking logs nothing itself", async () => {
     const spies = (["log", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
     await fakeApple(appleAnswering(() => jsonResponse({ error: "invalid_grant" }, 400))).apple.revokeAuthorization(APPLE_CODE, [APPLE_SUB]);
     await fakeApple().apple.revokeAuthorization(APPLE_CODE, [APPLE_SUB]);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("isAppleConfigProblem", () => {
+  it("is an expired secret or Apple refusing our client, not Apple being down or the code being bad", () => {
+    for (const yes of ["client_secret_expired", "exchange_http_400 invalid_client", "exchange_http_401 invalid_client", "revoke_http_400 invalid_client"] as const) {
+      expect(isAppleConfigProblem(yes), yes).toBe(true);
+    }
+    for (const no of ["revoked", "subject_mismatch", "exchange_http_400 invalid_grant", "exchange_http_500", "exchange_timeout", "revoke_network"] as const) {
+      expect(isAppleConfigProblem(no), no).toBe(false);
+    }
   });
 });
 

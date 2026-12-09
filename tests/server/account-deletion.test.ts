@@ -29,10 +29,13 @@ import {
   APPLE_CLIENT_ID,
   APPLE_CLIENT_SECRET,
   APPLE_CODE,
+  APPLE_ENV,
+  APPLE_NOW,
   APPLE_REFRESH_TOKEN,
   APPLE_SUB,
   APPLE_TOKENS,
   appleAnswering,
+  appleClientSecret,
   fakeApple,
   hangingResponse,
   jsonResponse,
@@ -925,6 +928,48 @@ describe("DELETE /api/me: Sign in with Apple revocation", () => {
       const logged = logs.text();
       expect(logged, name).toContain(`not revoked (${outcome})`);
       for (const secret of [APPLE_CODE, APPLE_CLIENT_SECRET, APPLE_REFRESH_TOKEN, APPLE_SUB]) expect(logged, name).not.toContain(secret);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("only the deleting account's own Apple sign-in counts: another account's code is never revoked, and that account is untouched", async () => {
+    // A signs in with Apple (APPLE_SUB, the code's Apple ID). B sends A's code with its own deletion.
+    const a = await appleMember(APPLE_SUB);
+    for (const bSub of [undefined, "000999.someone.else.0001"]) {
+      const b = bSub === undefined ? await member(api) : await appleMember(bSub);
+      const apple = fakeApple();
+      api.appleSignIn = apple.apple;
+      const logs = captureLogs();
+
+      expect((await del(b.token, withCode())).status).toBe(204);
+      expect(await accountExists(b.userId)).toBe(false);
+      await api.runDeferred();
+      // No Apple sign-in on B: Apple isn't asked. B's own (another sub): exchanged, and A's sub doesn't match it.
+      expect([String(bSub), apple.urls()]).toEqual([String(bSub), bSub === undefined ? [] : [APPLE_TOKEN_URL]]);
+      if (bSub !== undefined) expect(logs.text()).toContain("not revoked (subject_mismatch)");
+      vi.restoreAllMocks();
+    }
+    expect(await accountExists(a.userId)).toBe(true);
+    expect(await api.db.query(`select provider, provider_id from auth.identities where user_id = $1 order by provider`, [a.userId])).toEqual([
+      { provider: "apple", provider_id: APPLE_SUB },
+      { provider: "email", provider_id: a.userId },
+    ]);
+  });
+
+  it("Apple refusing our client, or an expired secret: still 204, logged as an error naming the variables (not a warning)", async () => {
+    for (const [name, respond, env, outcome] of [
+      ["invalid_client", appleAnswering(() => jsonResponse({ error: "invalid_client" }, 401)), APPLE_ENV, "exchange_http_401 invalid_client"],
+      ["expired", appleAnswering(), { ...APPLE_ENV, APPLE_SIGN_IN_APP_CLIENT_SECRET: appleClientSecret(APPLE_CLIENT_ID, APPLE_NOW - 1) }, "client_secret_expired"],
+    ] as const) {
+      const m = await appleMember();
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      api.appleSignIn = fakeApple(respond, { env }).apple;
+      expect([name, (await del(m.token, withCode())).status]).toEqual([name, 204]);
+      await api.runDeferred();
+      const logged = JSON.stringify(errors.mock.calls);
+      expect(logged, name).toContain(`not revoked (${outcome}): check APPLE_SIGN_IN_APP_CLIENT_ID / _SECRET`);
+      expect(logged, name).not.toContain(APPLE_CODE);
       vi.restoreAllMocks();
     }
   });

@@ -39,7 +39,9 @@ iframe served by Stripe), with the publishable key
   above), including signing in with Google or Apple, where the browser is
   only ever *redirected* (Supabase Auth → Google or Apple → Supabase Auth →
   our `/auth/callback`): no Google or Apple script runs on our pages and the
-  app never calls their sign-in APIs (see "Sign in with Google and Apple");
+  browser never calls their sign-in APIs (see "Sign in with Google and
+  Apple"; the one server-side call to Apple's, when an account is deleted,
+  is in the next point);
   and, for event clips, a PUT of the file straight
   to Supabase Storage through a signed upload URL (one new object, no
   overwrite, 2 hours) the API issues for one path it chose (`uploads/{event}/{account}/{upload}.mp4`
@@ -52,8 +54,12 @@ iframe served by Stripe), with the publishable key
   venue search, through `POST /api/places/autocomplete` and
   `/api/places/details` (a server-side proxy: `lib/server/places.ts`,
   `GOOGLE_MAPS_API_KEY` sent in a header, never in a URL; approved
-  organisers and admins only, rate-limited; see "Venue location"). The
-  browser itself loads only keyless or public-key resources: Stripe.js on
+  organisers and admins only, rate-limited; see "Venue location"). And
+  Sign in with Apple's REST API (`appleid.apple.com/auth/token` and
+  `/auth/revoke`), only to revoke the app's Apple authorisation after an
+  account deletion, with a client-secret JWT in
+  `APPLE_SIGN_IN_APP_CLIENT_SECRET` (`lib/server/apple-sign-in.ts`; see
+  "Account deletion"). The browser itself loads only keyless or public-key resources: Stripe.js on
   the payment page (above), map tiles (Mapbox Streets with a public token,
   else Esri: `docs/maps.md`), a featured video's player
   once it's clicked, and, when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set,
@@ -6183,7 +6189,10 @@ A member deletes their own account straight away, in one database call
 (`private.delete_account`, `20261209000000_account_deletion.sql`), which
 ends with `delete from auth.users`: our foreign keys and Supabase Auth's
 cascade or set null the rest, in the same transaction. There is no Supabase
-Auth admin call, so there is no partial state and no new secret. Other
+Auth admin call, so there is no partial state and no Supabase secret key
+(the one secret it can use, Apple's client secret for revoking Sign in
+with Apple, is optional and only ever sent to Apple: "Sign in with Apple
+revocation" below). Other
 devices' sessions stop working on their next API call (`verifyAccessToken`
 asks Supabase Auth, which no longer knows the user).
 
@@ -6230,7 +6239,8 @@ asks Supabase Auth, which no longer knows the user).
   set null, except `organisers.owner_user_id` (restrict: the function
   deletes the organiser itself, after the host check).
 - **The API.** `GET /api/me/account-deletion` (the preview: mode, recent
-  sign-in, upcoming tickets) and `DELETE /api/me` `{"confirm": "DELETE"}`
+  sign-in, upcoming tickets) and `DELETE /api/me` `{"confirm": "DELETE",
+  "appleAuthorizationCode"?}`
   (see "API"). The caller must have signed in on this session within 10
   minutes (`RECENT_SIGN_IN_MINUTES`, `lib/account-deletion.ts`), read from
   the access token's `amr` (`lib/server/token-claims.ts`): only after
@@ -6259,6 +6269,66 @@ asks Supabase Auth, which no longer knows the user).
   (`keptAfterDeletion`, `lib/account-deletion.ts`): only orders bought with
   that exact address are withdrawn; support withdraws any other address on
   request.
+- **Sign in with Apple revocation** (App Store guideline 5.1.1(v): an app
+  offering Sign in with Apple revokes its authorisation when the account is
+  deleted; Supabase Auth never calls Apple's revoke, and the deletion is
+  SQL). We keep no Apple tokens. The iOS app's delete screen gets a fresh
+  `authorizationCode` from Apple's sheet (single use, 5 minutes) and sends
+  it as `DELETE /api/me`'s optional `appleAuthorizationCode`
+  (`lib/server/handlers/account-deletion.ts`, `lib/server/apple-sign-in.ts`):
+  - Checked with the body (400 `invalid_apple_authorization_code` for one
+    that isn't 1 to 1024 characters of `[A-Za-z0-9._~+/=-]`, deliberately
+    loose: Apple calls the code opaque, and a rule Apple's format outgrew
+    would refuse deletions). Otherwise it never changes the answer.
+  - Only when a code was sent and the client is configured: the account's
+    Apple subjects are read **before** the deletion (its cascade removes
+    them) from `auth.identities` (`provider = 'apple'`; `provider_id` is
+    Apple's `sub`, GoTrue's `NewIdentity`), for this account only
+    (`user_id`). Never `user_metadata`, which the user can edit. A failed
+    read is logged (its error code) and the deletion goes ahead without a
+    revocation.
+  - **Delete first, revoke after the response** (`Deps.defer`, Next's
+    `after()`), and only when this call's result is `deleted` (not `gone`,
+    which the concurrent call that deleted owns, nor a refusal or error): a
+    refused deletion never cuts off an account that still exists; Apple
+    (down, slow, refusing) never delays or fails a deletion (204 either
+    way); Apple is called at most once per deleted account. The cost: a
+    failed revocation can't be retried (the code is spent, the account is
+    gone); it's logged. `app/api/me/route.ts` has `maxDuration` 60 for it.
+  - The revocation: POST `appleid.apple.com/auth/token`
+    (`grant_type=authorization_code`, `client_id` = the bundle ID, the
+    client secret), then the id_token's `iss` (Apple), `aud` (our client
+    id) and `sub` (one of the account's Apple subjects) are checked: another
+    Apple ID's code (another person's, or the wrong one picked in the
+    sheet) is never revoked. Its signature isn't checked: it came straight
+    from Apple over TLS, in answer to our client secret, so a forgery would
+    need Apple's TLS or our secret (`unverifiedJwsPayload`,
+    `lib/server/token-claims.ts`). Then POST `appleid.apple.com/auth/revoke`
+    with the refresh token (the access token if there's none). 5 seconds
+    per request (the body's read included), no redirects. One short outcome
+    is logged (`revoked`, `subject_mismatch`, `exchange_http_400
+    invalid_grant`, `revoke_timeout`, …), never the code, a token, the
+    secret, Apple's body (only its OAuth `error` from a fixed list) or who
+    it was; an expired secret (`client_secret_expired`, Apple not called) or
+    Apple refusing our client (`invalid_client`) is logged as an error.
+  - **The secret.** `APPLE_SIGN_IN_APP_CLIENT_ID` (`au.com.sheltuh.app`)
+    and `APPLE_SIGN_IN_APP_CLIENT_SECRET` (a client-secret JWT with that
+    `sub`, `npm run apple-client-secret`), server-only, Production only
+    (`.env.example`; `Deps.appleSignIn`). Not the `.p8`, which never leaves
+    the owner's password manager. Apple accepts a secret for at most 6
+    months, so it's rotated with Supabase's; the client logs, once per
+    server instance, a warning from 30 days before `exp` (or with no `exp`)
+    and an error once it's passed, by variable name only. Unset, or
+    unusable (not a JWT for that client id and Apple's audience, e.g. the
+    website's Services ID secret): logged by name, and deletions skip the
+    revocation. Not emailed to OPS_ALERT_EMAIL: those alerts are
+    email-outbox jobs about payments and checkouts.
+  - **Accepted risk.** An Apple account deleted on the website or from
+    Android has no native code, so it isn't revoked: Sheltüh stays in the
+    person's Apple ID settings until they remove it (Apple ID, Sign in with
+    Apple). App Review exercises the iOS path. Later, the website could
+    send Supabase's `provider_refresh_token` from a fresh Apple sign-in
+    (not inspected).
 - **The log.** `private.account_deletions` keeps the account id and time for
   35 days (`purge_account_deletions`): the owner erases those people from
   PostHog by hand and, after a backup restore, deletes them again
@@ -6267,7 +6337,8 @@ asks Supabase Auth, which no longer knows the user).
   recalled, and backups roll off on Supabase's schedule (the privacy policy
   says so). Suspensions and blocks don't follow a person who deletes and
   signs up again. Supabase's own auth audit log keeps the email until its
-  retention. Deletion needs the `postgres` role's DELETE on `auth.users`
+  retention. Deletion needs the `postgres` role's DELETE on `auth.users`,
+  and the Apple revocation its SELECT on `auth.identities`
   (`docs/DEPLOYMENT.md`). Another device's write that's in flight while the
   account is deleted (a save, a follow, a message) waits on the account row,
   then fails its foreign key (23503) once the deletion commits, and that
@@ -6388,7 +6459,7 @@ without one. The UI keeps showing the API's words, which already say when
 | `GET /me/following/ids` | signed in (401 otherwise): `FollowingIds` `{organiserIds}`, the approved organisers the caller follows, most recently followed first (the order of `GET /me/following`), at most 500. `private, no-store` |
 | `GET /me` | verified email (`requireVerifiedCaller`: 401 signed out, 403 unverified): the caller's own `AccountSummary`, `private, no-store`. `upcomingCount`: how many published events that haven't started yet (`starts_at > now()`, so an event in progress no longer counts) the caller holds a ticket for (`member_held_tickets`, as Who's Going: a ticket of a `paid` order whose `buyer_email` equals their verified email ignoring case, no +tag or Gmail-dot folding, that they haven't sent to someone who accepted it; or a ticket sent to them that they accepted and still hold, its order paid; see "Ticket transfers"). Free tickets are A$0 paid orders and count; a partly refunded order stays `paid` and counts; pending, failed, refunded and oversold orders don't. Distinct events: several orders, a group order, or bought and received tickets for one event count once. Only the token's email and user id decide whose tickets are counted. One query on `orders_paid_email_event_idx` (`lower(buyer_email), event_id`, paid only; `20261201000000_member_upcoming_index.sql`) and `ticket_transfers_holder_idx`. `username` (if set) and `usernameChangeableAt` (only while a change has to wait) from `member_username_state`, in the same statement (see "Usernames"). `GET /profiles/me` isn't used for this: it's a 404 for a member without a Who's Going profile |
 | `GET /me/account-deletion` | signed in (`requireCaller`; no verified email needed): what deleting the account would do, `AccountDeletionState`, `private, no-store` (`lib/server/handlers/account-deletion.ts`; see "Account deletion"). `mode`: `admin` (the token's app_metadata), `host` (the account's organiser has a Stripe account or any event, drafts included), else `delete`; `host: {name, requestedAt}` in host mode only (`requestedAt` null: no request queue yet). `recentSignIn`: this session signed in within `RECENT_SIGN_IN_MINUTES` (10; `lib/account-deletion.ts`), from the token's `amr` (`Caller.authenticatedAt`; sign-in methods only). `withdrawsBuyerDetails`: the email is confirmed, so the deletion withdraws the name and email from orders bought with that exact address (and its waitlist places); false, nothing by address. `upcoming: {bought, received}`: distinct events not ended yet (any status: the tickets still work) the caller holds tickets for (`member_held_tickets`), bought by their verified email (none for an unverified one) and received through accepted transfers. One statement. 401 signed out |
-| `DELETE /me` `{"confirm": "DELETE"}` | signed in (`requireCaller`; not verified-only: deleting your own account is never gated on verification). Deletes the account at once: `private.delete_account`, one statement, so one transaction (see "Account deletion"). Checks, in order: the body (400 `code: "confirm_required"`, `fieldErrors.confirm`: anything but the exact word), this session's sign-in within 10 minutes (403 `recent_sign_in_required`; a token whose `amr` gives no time fails closed), the allowance (`account_deletions`, 10 an hour; 429 with Retry-After), then the deletion: 204 `private, no-store` (deleted, or already gone: a concurrent deletion, also when the allowance's own row fails its foreign key because the account went meanwhile); 409 `host_account` / `admin_account` (nothing changed); 503 `try_again` with `Retry-After: 5` on a deadlock (40P01), serialization failure (40001) or the function's 5-second lock timeout (55P03), rolled back whole. The same token then gets 401 everywhere (Supabase Auth no longer knows the user). Never logs the email, token or body |
+| `DELETE /me` `{"confirm": "DELETE", "appleAuthorizationCode"?: string}` | signed in (`requireCaller`; not verified-only: deleting your own account is never gated on verification). Deletes the account at once: `private.delete_account`, one statement, so one transaction (see "Account deletion"). Checks, in order: the body (400 `code: "confirm_required"`, `fieldErrors.confirm`: anything but the exact word; then 400 `invalid_apple_authorization_code`, `fieldErrors.appleAuthorizationCode`, when `appleAuthorizationCode` is present but not 1 to 1024 characters of `[A-Za-z0-9._~+/=-]`, `null` included), this session's sign-in within 10 minutes (403 `recent_sign_in_required`; a token whose `amr` gives no time fails closed), the allowance (`account_deletions`, 10 an hour; 429 with Retry-After), then the deletion: 204 `private, no-store` (deleted, or already gone: a concurrent deletion, also when the allowance's own row fails its foreign key because the account went meanwhile); 409 `host_account` / `admin_account` (nothing changed); 503 `try_again` with `Retry-After: 5` on a deadlock (40P01), serialization failure (40001) or the function's 5-second lock timeout (55P03), rolled back whole. The same token then gets 401 everywhere (Supabase Auth no longer knows the user). With a valid `appleAuthorizationCode`, a `deleted` result is followed, after the response and best effort, by Sign in with Apple's revocation for the account's own Apple identity (see "Account deletion"); it never changes the answer. Never logs the email, token, body, Apple code or Apple tokens |
 | `GET /me/tickets?cursor&limit` | verified email (`requireVerifiedCaller`: 401 signed out, 403 unverified): the caller's My tickets, `MyTicketsPage` (`lib/server/handlers/my-tickets.ts`), `private, no-store`, one card per order or received ticket. Orders: `paid`, `refunded` and `oversold_refund_required` orders whose `buyer_email` equals the verified email ignoring case (the exact address, as `member_held_tickets` and the send's control match: never +tag or Gmail-dot folding, never `buyer_email_key`, the free-order allowance's folded key); pending and failed ones aren't listed. Each order card has its `orderId` (its page is `/checkout/success?session_id={orderId}`), status and `refundReason`, `totalCents`, `ticketCount`, and of the tickets the caller still holds `heldCount`, `pendingCount` (on offer, not expired) and `checkedInCount`, and `ticketTypeName` when there's one type. Received: each transfer the account accepted (superseded ones too: `void`), with the transfer's id and reference, `fromName`, `holderName`, `acceptedAt`, the type, `status` (`valid` while held, as `member_held_tickets`, else `void`) and `checkedInAt` only while valid; nothing of the sender's order (no order id or reference, buyer, amounts or other tickets; the event's own title). Both carry `section`, `eventTitle`, `eventListed` and, only while the event is published, its slug, times, zone, venue name, suburb and photo (`imageUrl`, `imageFocus`): on every card, valid or not (refunded, sent away, void), unlike the ticket page and the received page, which show them only while the tickets are valid; they're the event's public details, and a past card still says which night it was. Never a ticket code or issued code, the buyer's name or email, Stripe ids or the fee split. `section` `upcoming`: the caller holds a ticket of it (`member_held_tickets`) and the event hasn't ended (in progress, and unlisted events, included); `past` otherwise (ended, refunded or oversold, every ticket sent away, a void received ticket). Upcoming first by the event's `starts_at`; then past by its `ends_at`, newest first (a refunded or sent-away card of an event still to come is past and sorts first); ties by kind, then id. `counts: {upcoming, past}` over the whole lists, on every page (an empty one too); not `upcomingCount` (distinct published events not started yet). 20 a page by default, 50 at most; 400 a bad cursor. Only the token's email and user id pick the cards: nothing in the query does. One read-only statement: every card is numbered, the page cut, and only the page's cards joined to their details. Paid orders by `orders_paid_email_event_idx`, refunded and oversold ones by `orders_refunded_email_idx` (`lower(buyer_email)` where `status in ('refunded', 'oversold_refund_required')`; `20261205000000_member_refunded_orders_index.sql`, applied before the app: without it the route still answers, but that branch reads every order), received ones by `ticket_transfers_holder_idx`, tickets by `tickets_order_idx` |
 | `PUT /me/username` `{username}` | verified email (see "Usernames"): claims it, normalised (NFKC, trimmed, one leading `@` dropped, lower case). 200 `AccountSummary`; the same name again is a 200 that changes nothing. 400 `fieldErrors.username`; 401; 403 suspended; 409 `code: "username_taken"` (live or held: the same answer) with `fieldErrors.username`; 429 `code: "username_change_too_soon"` with `changeableAt` and Retry-After; 429 past the lookup allowance (`username_lookups` 30 / 10 minutes and `username_lookups_daily` 100 / 24 hours, shared with the check, taken before the lookup) or the saves allowance (`username_changes` 10 / 24 hours, PUT only, taken before the claim) |
 | `DELETE /me/username` | signed in (no verified email needed; suspended members too). The name is held 30 days; the clock isn't reset. 204, idempotent |
@@ -6587,10 +6658,14 @@ What that means:
   `DeleteAccountErrorCode` in `lib/api/types.ts`, shared with the app
   (`mobile/shared-modules.json`): `lib/account-deletion.ts` (the window,
   the confirm word, what's deleted and kept) and `lib/retention.ts`; schema
-  `supabase/migrations/20261209000000_account_deletion.sql`; tests
+  `supabase/migrations/20261209000000_account_deletion.sql`; Sign in with
+  Apple revocation `lib/server/apple-sign-in.ts` (`createAppleSignIn`,
+  wired as `Deps.appleSignIn`; the id_token's payload through
+  `unverifiedJwsPayload` in `lib/server/token-claims.ts`); tests
   `tests/server/account-deletion.test.ts` (races on real Postgres only),
-  `tests/server/token-claims.test.ts`, `tests/account-deletion-copy.test.ts`,
-  `tests/api-me.test.ts`.
+  `tests/server/apple-sign-in.test.ts` (stubbed Apple; helpers
+  `tests/server/helpers/apple.ts`), `tests/server/token-claims.test.ts`,
+  `tests/account-deletion-copy.test.ts`, `tests/api-me.test.ts`.
 - My tickets (`GET /api/me/tickets`): `lib/server/handlers/my-tickets.ts`
   (`listMyTickets`; its own file so the `issued_code` source scan covers it),
   route `app/api/me/tickets/route.ts`, client `listMyTickets` in
