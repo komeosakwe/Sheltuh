@@ -13,6 +13,15 @@
  */
 export const RECENT_SIGN_IN_MINUTES = 10;
 
+/**
+ * A host's deletion request (POST /api/me/account-deletion) is carried out
+ * within this many days of being made: support closes the host page, then
+ * deletes the account. The delete page, the app and the admins' email
+ * (lib/server/admin-review-email.ts) all state it. The owner's to confirm
+ * (plan decision 4; docs/design/account-deletion.md §2.5): suggested 30.
+ */
+export const HOST_DELETION_DAYS = 30;
+
 /** What DELETE /api/me must be sent as `confirm`: `{"confirm": "DELETE"}`. */
 export const DELETE_ACCOUNT_CONFIRM = "DELETE";
 

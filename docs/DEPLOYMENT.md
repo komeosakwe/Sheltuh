@@ -72,7 +72,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 
       Then run every file that's missing, in filename order, one SQL Editor
       query per file (or `npx supabase db push`), up to and including the
-      newest, currently `20261205000000_member_refunded_orders_index.sql`. Never
+      newest, currently `20261210000000_account_deletion_requests.sql`. Never
       skip one or change the order: later files rely on earlier ones
       (`20261023000100_review_hardening.sql` stops with a list of event ids
       if a stored ticket link breaks a newer rule; fix those and re-run it).
@@ -748,6 +748,35 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           account, then Supabase Auth's admin API deletes it) needs a new
           plan. It also needs the UPDATE privilege on `auth.users`, as files
           59 and 62 do (the same check, already done).
+      65. `20261210000000_account_deletion_requests.sql` (a host's request
+          for support to delete their account, docs/architecture.md
+          "Account deletion", "Host requests": table
+          `private.account_deletion_requests` with its guard trigger
+          `account_deletion_requests_guard`; functions
+          `private.request_account_deletion` and
+          `private.withdraw_account_deletion`; outbox column
+          `account_deletion_request_id` and kind `account_deletion_request`,
+          the admins' email; both outbox kind checks redefined from file 62
+          with the new kind). Needs file 64 before it (same feature) and
+          file 62 (the outbox checks it redefines). RLS on, no grants,
+          search_path pinned, execute revoked from clients, not security
+          definer. Additive: the previous app calls none of it, and its
+          outbox cron never leases the new kind (only named kinds outside the
+          allowlist are leased). **Apply it before deploying the app**:
+          `GET /api/me/account-deletion` reads the table, so without it the
+          delete page answers 500 for everyone. No new environment
+          variable; the admins' email goes to `ADMIN_NOTIFY_EMAILS` (else
+          every admin account), like the review emails. Needs the UPDATE
+          privilege on `auth.users` (the request key-share-locks the
+          account), as files 62 and 64 do: the same check, already done.
+          The outbox constraint swap takes ACCESS EXCLUSIVE on
+          `private.email_outbox` and checks every row: immediate pre-launch,
+          off-peak later. Reversible, not destructive before the first
+          request: restore the two outbox checks from file 62 (once no job
+          is of the new kind), then drop the column, the two functions, the
+          trigger and its function, and the table. After that, dropping the
+          table loses the requests: work the open ones first
+          (`docs/supabase-setup.md`, "Host deletion requests").
 
       **Files 33 to 37 can be applied ahead of this deploy, with the
       previous app still live.** "The previous app" here is the build of
@@ -1383,7 +1412,8 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        about payment exceptions and checkout surges (unset = logged only).
        Optional: `ADMIN_NOTIFY_EMAILS` (server-only, never `NEXT_PUBLIC_`),
        a comma-separated list of the addresses that get the "event /
-       organiser to review" emails. Use an inbox only admins read, never a
+       organiser to review" emails (and "a host asked to delete their
+       account"). Use an inbox only admins read, never a
        customer-facing one (`bookings@`, `support@`). When an admin leaves,
        remove their address from it as well as their admin role. Unset =
        every admin account's confirmed email (see `docs/architecture.md`,

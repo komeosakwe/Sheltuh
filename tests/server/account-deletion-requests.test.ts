@@ -1,0 +1,587 @@
+import postgres from "postgres";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DELETE_ACCOUNT_CONFIRM, HOST_DELETION_DAYS } from "@/lib/account-deletion";
+import {
+  ACCOUNT_DELETION_REQUEST_RATE_LIMIT,
+  cancelAccountDeletion,
+  deleteMe,
+  getAccountDeletion,
+  requestAccountDeletion,
+  TRY_AGAIN_SECONDS,
+} from "@/lib/server/handlers/account-deletion";
+import type { Db } from "@/lib/server/db";
+import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
+import { drainEmailOutbox } from "@/lib/server/email-outbox";
+import { formatTicketDate } from "@/lib/server/ticket-email";
+import { TestApi } from "./helpers/api";
+import { application, approvedOrganiser, draftEvent, signUpAdmin } from "./helpers/fixtures";
+import { member } from "./helpers/members";
+import { createTestDb } from "./helpers/test-db";
+
+// Host account deletion requests (docs/architecture.md, "Account deletion", "Host requests";
+// supabase/migrations/20261210000000_account_deletion_requests.sql).
+
+let api: TestApi;
+let reset: () => Promise<void>;
+let serverUrl: string | undefined;
+let admin: Awaited<ReturnType<typeof signUpAdmin>>;
+
+beforeAll(async () => {
+  const testDb = await createTestDb();
+  reset = testDb.reset;
+  serverUrl = testDb.url;
+  api = new TestApi(testDb.db);
+}, 120_000);
+
+beforeEach(async () => {
+  await reset();
+  api = new TestApi(api.db);
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  admin = await signUpAdmin(api);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const request = (token?: string, a: TestApi = api) => a.call(requestAccountDeletion, { token, method: "POST" });
+const cancel = (token?: string, a: TestApi = api) => a.call(cancelAccountDeletion, { token, method: "POST" });
+const preview = (token?: string) => api.call(getAccountDeletion, { token });
+
+/** An approved organiser with a draft event: a host (private.delete_account answers `host`). Its own emails already sent. */
+async function host(displayName = "Static Collective") {
+  const organiser = await approvedOrganiser(api, admin, { displayName });
+  await draftEvent(api, organiser);
+  await api.runDeferred();
+  api.sendEmail.mockClear();
+  return organiser;
+}
+
+/** An application with a Stripe account and no events: a host too, and one support can turn into a non-host. */
+async function stripeOnlyHost() {
+  const user = await api.signUp();
+  const applied = await api.call(applyAsOrganiser, { token: user.token, body: { ...application, displayName: "Stripe Only" } });
+  expect(applied.status).toBe(201);
+  const organiserId = applied.body.organiserId as string;
+  await api.db.query(`update public.organisers set stripe_account_id = $2 where id = $1`, [organiserId, `acct_${organiserId.slice(0, 8)}`]);
+  await api.runDeferred();
+  api.sendEmail.mockClear();
+  return { ...user, organiserId };
+}
+
+type RequestRow = { id: string; user_id: string | null; status: string; requested_at: string; resolved_at: string | null };
+
+async function requestsOf(userId?: string): Promise<RequestRow[]> {
+  return api.db.query<RequestRow>(
+    `select id::text as id, user_id, status, requested_at::text as requested_at, resolved_at::text as resolved_at
+       from private.account_deletion_requests where $1::uuid is null or user_id = $1 order by id`,
+    [userId ?? null],
+  );
+}
+
+async function jobs(): Promise<{ status: string; request_id: string }[]> {
+  return api.db.query(
+    `select status, account_deletion_request_id::text as request_id from private.email_outbox
+      where kind = 'account_deletion_request' order by id`,
+  );
+}
+
+async function hitsOf(userId: string): Promise<number> {
+  const [row] = await api.db.query<{ hits: number }>(
+    `select hits from private.rate_limits where user_id = $1 and bucket = 'account_deletion_requests'`,
+    [userId],
+  );
+  return row?.hits ?? 0;
+}
+
+const sentTo = () => api.sendEmail.mock.calls.map(([m]) => m.to).sort();
+
+// ---------------------------------------------------------------------------
+// POST /api/me/account-deletion
+// ---------------------------------------------------------------------------
+
+describe("POST /api/me/account-deletion", () => {
+  it("401 signed out, and nothing is written", async () => {
+    const res = await request(undefined);
+    expect(res.status).toBe(401);
+    expect(await requestsOf()).toEqual([]);
+  });
+
+  it("a host: 200 with when it was made, private; one open request and one admin email job; the preview shows it", async () => {
+    const h = await host();
+    const res = await request(h.token);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(Object.keys(res.body)).toEqual(["requestedAt"]);
+    expect(new Date(res.body.requestedAt).toISOString()).toBe(res.body.requestedAt);
+    const [row] = await requestsOf(h.userId);
+    expect(row).toMatchObject({ status: "open", resolved_at: null });
+    expect(new Date(row.requested_at).toISOString()).toBe(res.body.requestedAt);
+    expect(await jobs()).toEqual([{ status: "pending", request_id: row.id }]);
+    expect((await preview(h.token)).body.host).toEqual({ name: "Static Collective", requestedAt: res.body.requestedAt });
+  });
+
+  it("asking again answers the same request: no second row, no second email, and the allowance isn't used again", async () => {
+    const h = await host();
+    const first = await request(h.token);
+    await api.runDeferred();
+    api.sendEmail.mockClear();
+    for (let i = 0; i < ACCOUNT_DELETION_REQUEST_RATE_LIMIT.hits + 2; i++) {
+      const again = await request(h.token);
+      expect([again.status, again.body]).toEqual([200, first.body]);
+    }
+    expect(await requestsOf(h.userId)).toHaveLength(1);
+    expect(await jobs()).toHaveLength(1);
+    expect(await hitsOf(h.userId)).toBe(1);
+    await api.runDeferred();
+    expect(api.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("a host by a Stripe account alone (no events) can ask too", async () => {
+    const h = await stripeOnlyHost();
+    expect((await request(h.token)).status).toBe(200);
+    expect((await preview(h.token)).body.mode).toBe("host");
+  });
+
+  it("409 `delete_instead` for a member and for an application with nothing behind it; nothing written, no allowance used", async () => {
+    const m = await member(api);
+    const applicant = await api.signUp();
+    expect((await api.call(applyAsOrganiser, { token: applicant.token, body: application })).status).toBe(201);
+    for (const who of [m, applicant]) {
+      const res = await request(who.token);
+      expect([res.status, res.body.code]).toEqual([409, "delete_instead"]);
+      expect(await hitsOf(who.userId)).toBe(0);
+    }
+    expect(await requestsOf()).toEqual([]);
+    expect(await jobs()).toEqual([]);
+  });
+
+  it("409 `admin_account` for an admin, even one who owns a host page; nothing written", async () => {
+    const h = await host();
+    await api.db.query(`update auth.users set raw_app_meta_data = '{"role":"admin"}'::jsonb where id = $1`, [h.userId]);
+    for (const who of [admin, h]) {
+      const res = await request(who.token);
+      expect([res.status, res.body.code]).toEqual([409, "admin_account"]);
+    }
+    expect(await requestsOf()).toEqual([]);
+  });
+
+  it(`429 past ${ACCOUNT_DELETION_REQUEST_RATE_LIMIT.hits} new requests a day, with Retry-After; an open one still answers`, async () => {
+    const h = await host();
+    for (let i = 0; i < ACCOUNT_DELETION_REQUEST_RATE_LIMIT.hits; i++) {
+      expect((await request(h.token)).status).toBe(200);
+      expect((await cancel(h.token)).status).toBe(200);
+    }
+    const refused = await request(h.token);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe(String(24 * 60 * 60));
+    expect(await requestsOf(h.userId)).toHaveLength(ACCOUNT_DELETION_REQUEST_RATE_LIMIT.hits);
+    expect((await requestsOf(h.userId)).every((r) => r.status === "withdrawn")).toBe(true);
+    // The allowance resets with its window.
+    await api.db.query(`update private.rate_limits set window_started_at = now() - interval '25 hours' where user_id = $1`, [h.userId]);
+    const opened = await request(h.token);
+    expect(opened.status).toBe(200);
+    // Allowance used up again: the open request is still what it answers.
+    await api.db.query(`update private.rate_limits set hits = $2 where user_id = $1`, [h.userId, ACCOUNT_DELETION_REQUEST_RATE_LIMIT.hits + 1]);
+    expect(await request(h.token)).toMatchObject({ status: 200, body: opened.body });
+  });
+
+  it("401 when the account was deleted mid-call (the function finds no account)", async () => {
+    const [row] = await api.db.query<{ result: string; requested_at: string | null }>(
+      `select * from private.request_account_deletion($1, 5, '1 day')`,
+      [crypto.randomUUID()],
+    );
+    expect(row).toEqual({ result: "user_unavailable", requested_at: null });
+  });
+
+  it("503 `try_again` with Retry-After on lock trouble; any other error is a 500", async () => {
+    const h = await host();
+    const failing = (code: string) => {
+      const db: Db = {
+        query: async (text, params) => {
+          if (text.includes("request_account_deletion")) throw Object.assign(new Error("simulated"), { code });
+          return api.db.query(text, params);
+        },
+      };
+      return new TestApi(db);
+    };
+    for (const code of ["40P01", "40001", "55P03"]) {
+      const a = failing(code);
+      // The same caller, on a TestApi over the failing database.
+      const token = a.tokenFor({ userId: h.userId, email: h.email, emailVerified: true, isAdmin: false });
+      const res = await request(token, a);
+      expect([res.status, res.body.code, res.headers.get("retry-after")]).toEqual([503, "try_again", String(TRY_AGAIN_SECONDS)]);
+    }
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const a = failing("XX000");
+    const token = a.tokenFor({ userId: h.userId, email: h.email, emailVerified: true, isAdmin: false });
+    expect((await request(token, a)).status).toBe(500);
+    expect(await requestsOf()).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The admins' email
+// ---------------------------------------------------------------------------
+
+describe("the admins' email", () => {
+  it("goes after the response to every admin account: the organiser's name and the dates, never the host's email or id", async () => {
+    const second = await signUpAdmin(api);
+    const h = await host("Static Collective");
+    const res = await request(h.token);
+    expect(api.sendEmail).not.toHaveBeenCalled();
+    await api.runDeferred();
+    expect(sentTo()).toEqual([admin.email, second.email].sort());
+    const [message] = api.sendEmail.mock.calls[0];
+    expect(message.subject).toBe("Host asked to delete their account");
+    expect(message.text).toContain("Organiser name: Static Collective");
+    const requestedAt = res.body.requestedAt as string;
+    const dueBy = new Date(new Date(requestedAt).getTime() + HOST_DELETION_DAYS * 86_400_000).toISOString();
+    expect(message.text).toContain(`They asked on ${formatTicketDate(requestedAt)}`);
+    expect(message.text).toContain(`done by ${formatTicketDate(dueBy)}`);
+    for (const part of [message.subject, message.text, message.html]) {
+      expect(part).not.toContain(h.email);
+      expect(part).not.toContain(h.userId);
+    }
+    expect(await jobs()).toEqual([{ status: "sent", request_id: expect.any(String) }]);
+    // The job itself holds nothing about the person.
+    const [job] = await api.db.query<{ job: string }>(
+      `select row_to_json(j)::text as job from private.email_outbox j where j.kind = 'account_deletion_request'`,
+    );
+    expect(job.job).not.toContain("@");
+    expect(job.job).not.toContain(h.userId);
+  });
+
+  it("goes to ADMIN_NOTIFY_EMAILS instead when it's set", async () => {
+    api.adminNotifyEmails = ["ops@sheltuh.test", "kome@sheltuh.test"];
+    const h = await host();
+    await request(h.token);
+    await api.runDeferred();
+    expect(sentTo()).toEqual(["kome@sheltuh.test", "ops@sheltuh.test"]);
+  });
+
+  it("isn't sent once the host cancels first: the waiting job is dropped", async () => {
+    const h = await host();
+    await request(h.token);
+    expect((await cancel(h.token)).status).toBe(200);
+    expect(await jobs()).toEqual([]);
+    await api.runDeferred();
+    expect(api.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("a job a worker had taken when the request closed is skipped by the sender, not sent", async () => {
+    const h = await host();
+    await request(h.token);
+    // A worker leased it and died (the lease expired): the trigger leaves a job that isn't pending to its sender.
+    await api.db.query(
+      `update private.email_outbox set status = 'sending', lease_token = gen_random_uuid(), lease_expires_at = now() - interval '1 second',
+              attempts = 1 where kind = 'account_deletion_request'`,
+    );
+    await cancel(h.token);
+    expect(await jobs()).toEqual([{ status: "sending", request_id: expect.any(String) }]);
+    const summary = await drainEmailOutbox(api.deps, { kind: "account_deletion_request" });
+    expect(summary).toMatchObject({ claimed: 1, sent: 0 });
+    expect(api.sendEmail).not.toHaveBeenCalled();
+    expect(await jobs()).toEqual([{ status: "failed", request_id: expect.any(String) }]);
+  });
+
+  it("is leased only by name (a previous release never takes it), and the cron's full drain sends it", async () => {
+    const h = await host();
+    await request(h.token);
+    const lease = (kind: string | null) =>
+      api.db.query<{ job_kind: string }>(`select job_kind from private.lease_outbox_jobs(10, '2 minutes', 6, null, $1)`, [kind]);
+    expect((await lease(null)).map((j) => j.job_kind)).not.toContain("account_deletion_request");
+    await drainEmailOutbox(api.deps);
+    expect(sentTo()).toEqual([admin.email]);
+    expect(await jobs()).toEqual([{ status: "sent", request_id: expect.any(String) }]);
+  });
+
+  it("the outbox ties the kind to its key: no job of it without a request, and no other key with it", async () => {
+    const h = await host();
+    await request(h.token);
+    const [{ id }] = await requestsOf(h.userId);
+    await expect(api.db.query(`insert into private.email_outbox (kind) values ('account_deletion_request')`)).rejects.toMatchObject({
+      code: "23514",
+    });
+    await expect(
+      api.db.query(`insert into private.email_outbox (kind, account_deletion_request_id, organiser_id) values ('account_deletion_request', $1, $2)`, [
+        id,
+        h.organiserId,
+      ]),
+    ).rejects.toMatchObject({ code: "23514" });
+    await expect(
+      api.db.query(`insert into private.email_outbox (kind, organiser_id, account_deletion_request_id) values ('organiser_review', $1, $2)`, [
+        h.organiserId,
+        id,
+      ]),
+    ).rejects.toMatchObject({ code: "23514" });
+    // One job per request, ever.
+    await expect(
+      api.db.query(`insert into private.email_outbox (kind, account_deletion_request_id) values ('account_deletion_request', $1)`, [id]),
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/me/account-deletion/cancel
+// ---------------------------------------------------------------------------
+
+describe("POST /api/me/account-deletion/cancel", () => {
+  it("401 signed out", async () => {
+    expect((await cancel(undefined)).status).toBe(401);
+  });
+
+  it("withdraws the open request: 200 `{requestedAt: null}`, private; the preview shows none; idempotent", async () => {
+    const h = await host();
+    await request(h.token);
+    const res = await cancel(h.token);
+    expect([res.status, res.body, res.headers.get("cache-control")]).toEqual([200, { requestedAt: null }, "private, no-store"]);
+    const [row] = await requestsOf(h.userId);
+    expect(row.status).toBe("withdrawn");
+    expect(row.resolved_at).not.toBeNull();
+    expect((await preview(h.token)).body.host).toEqual({ name: "Static Collective", requestedAt: null });
+    expect(await cancel(h.token)).toMatchObject({ status: 200, body: { requestedAt: null } });
+    expect(await requestsOf(h.userId)).toEqual([row]);
+  });
+
+  it("asking again after cancelling makes a new request, with a new email", async () => {
+    const h = await host();
+    await request(h.token);
+    await api.runDeferred();
+    await cancel(h.token);
+    api.sendEmail.mockClear();
+    expect((await request(h.token)).status).toBe(200);
+    expect((await requestsOf(h.userId)).map((r) => r.status)).toEqual(["withdrawn", "open"]);
+    await api.runDeferred();
+    expect(sentTo()).toEqual([admin.email]);
+  });
+
+  it("only ever the caller's own: another host's cancel, or a member's, leaves it open", async () => {
+    const h = await host("Static Collective");
+    const other = await host("Other Collective");
+    const m = await member(api);
+    await request(h.token);
+    for (const who of [other, m]) expect(await cancel(who.token)).toMatchObject({ status: 200, body: { requestedAt: null } });
+    expect((await requestsOf(h.userId)).map((r) => r.status)).toEqual(["open"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The table's rules, and the deletion closing a request
+// ---------------------------------------------------------------------------
+
+describe("the requests table", () => {
+  it("one open request per account, and an open request names its account", async () => {
+    const h = await host();
+    await request(h.token);
+    await expect(api.db.query(`insert into private.account_deletion_requests (user_id) values ($1)`, [h.userId])).rejects.toMatchObject({
+      code: "23505",
+    });
+    await expect(api.db.query(`insert into private.account_deletion_requests (user_id) values (null)`)).rejects.toMatchObject({
+      code: "23514",
+    });
+  });
+
+  it("a closed request stays closed; requested_at never changes; user_id only ever becomes null", async () => {
+    const h = await host();
+    const other = await member(api);
+    await request(h.token);
+    const [{ id }] = await requestsOf(h.userId);
+    await expect(
+      api.db.query(`update private.account_deletion_requests set requested_at = now() - interval '1 day' where id = $1`, [id]),
+    ).rejects.toMatchObject({ code: "23514" });
+    await expect(api.db.query(`update private.account_deletion_requests set user_id = $2 where id = $1`, [id, other.userId])).rejects.toMatchObject({
+      code: "23514",
+    });
+    await cancel(h.token);
+    for (const set of [`status = 'open', resolved_at = null`, `status = 'completed'`, `resolved_at = now() + interval '1 hour'`]) {
+      await expect(api.db.query(`update private.account_deletion_requests set ${set} where id = $1`, [id])).rejects.toMatchObject({
+        code: "23514",
+      });
+    }
+  });
+
+  it("support's procedure: the host closed, delete_account deletes the account and completes its request, dropping a waiting email", async () => {
+    const h = await stripeOnlyHost();
+    await request(h.token);
+    const [{ id }] = await requestsOf(h.userId);
+    // Still a host: delete_account refuses it and nothing changes.
+    const [refused] = await api.db.query<{ result: string }>(`select result from private.delete_account($1)`, [h.userId]);
+    expect(refused.result).toBe("host");
+    // Support closes the host (here: no Stripe account any more), then deletes the account.
+    await api.db.query(`update public.organisers set stripe_account_id = null where id = $1`, [h.organiserId]);
+    const [done] = await api.db.query<{ result: string }>(`select result from private.delete_account($1)`, [h.userId]);
+    expect(done.result).toBe("deleted");
+    const [row] = await api.db.query<RequestRow>(
+      `select id::text as id, user_id, status, requested_at::text as requested_at, resolved_at::text as resolved_at
+         from private.account_deletion_requests where id = $1`,
+      [id],
+    );
+    expect(row).toMatchObject({ user_id: null, status: "completed" });
+    expect(row.resolved_at).not.toBeNull();
+    expect(await jobs()).toEqual([]);
+  });
+
+  it("DELETE /api/me of an account with an open request (no longer a host) is a 204 and completes it", async () => {
+    const h = await stripeOnlyHost();
+    await request(h.token);
+    await api.runDeferred();
+    await api.db.query(`update public.organisers set stripe_account_id = null where id = $1`, [h.organiserId]);
+    expect((await preview(h.token)).body.mode).toBe("delete");
+    const res = await api.call(deleteMe, { token: h.token, body: { confirm: DELETE_ACCOUNT_CONFIRM }, method: "DELETE" });
+    expect(res.status).toBe(204);
+    expect((await requestsOf()).map((r) => [r.user_id, r.status])).toEqual([[null, "completed"]]);
+    // The sent email's job stays as the record that it went.
+    expect(await jobs()).toEqual([{ status: "sent", request_id: expect.any(String) }]);
+  });
+
+  it("a withdrawn request loses its account id when the account is deleted, and stays withdrawn", async () => {
+    const h = await stripeOnlyHost();
+    await request(h.token);
+    await cancel(h.token);
+    await api.db.query(`update public.organisers set stripe_account_id = null where id = $1`, [h.organiserId]);
+    const [done] = await api.db.query<{ result: string }>(`select result from private.delete_account($1)`, [h.userId]);
+    expect(done.result).toBe("deleted");
+    expect((await requestsOf()).map((r) => [r.user_id, r.status])).toEqual([[null, "withdrawn"]]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Races, on a real Postgres server (TEST_DATABASE_URL): PGlite is one connection
+// ---------------------------------------------------------------------------
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("concurrency (real Postgres only)", () => {
+  function connections(n: number) {
+    return Array.from({ length: n }, () => postgres(serverUrl as string, { max: 1, onnotice: () => {} }));
+  }
+
+  /** Resolves once `conn`'s backend is waiting on a lock. */
+  async function blocked(conn: postgres.Sql) {
+    const [{ pid }] = await conn.unsafe("select pg_backend_pid() as pid");
+    return async () => {
+      for (let i = 0; ; i++) {
+        const [row] = await api.db.query<{ wait_event_type: string | null }>(`select wait_event_type from pg_stat_activity where pid = $1`, [pid]);
+        if (row?.wait_event_type === "Lock") return;
+        if (i > 400) throw new Error("never blocked");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    };
+  }
+
+  const requestSql = `select result, requested_at from private.request_account_deletion($1, 5, '1 day')`;
+
+  it("concurrent requests are one request, with one email job; every call answers its time", async () => {
+    for (let round = 0; round < 3; round++) {
+      const h = await host(`Racing ${round}`);
+      const results = await Promise.all([request(h.token), request(h.token), request(h.token), request(h.token)]);
+      for (const res of results) expect(res.status).toBe(200);
+      expect(new Set(results.map((r) => r.body.requestedAt)).size).toBe(1);
+      expect(await requestsOf(h.userId)).toHaveLength(1);
+    }
+    expect(await jobs()).toHaveLength(3);
+  });
+
+  it("requests racing cancels: always one consistent end, an open request with its job or none open and no waiting job", async () => {
+    const h = await host();
+    for (let round = 0; round < 6; round++) {
+      const results = await Promise.all([request(h.token), cancel(h.token), request(h.token), cancel(h.token)]);
+      for (const res of results) expect([200, 429]).toContain(res.status);
+      const open = (await requestsOf(h.userId)).filter((r) => r.status === "open");
+      expect(open.length).toBeLessThanOrEqual(1);
+      const pending = (await jobs()).filter((j) => j.status === "pending");
+      expect(pending.map((j) => j.request_id)).toEqual(open.map((r) => r.id));
+      await cancel(h.token);
+      await api.db.query(`delete from private.rate_limits where user_id = $1`, [h.userId]);
+    }
+  });
+
+  it("a deletion committed while a request waits on the account: `user_unavailable`, no orphan request", async () => {
+    const h = await stripeOnlyHost();
+    await api.db.query(`update public.organisers set stripe_account_id = null where id = $1`, [h.organiserId]);
+    const [deleter, requester] = connections(2);
+    const requesterBlocked = await blocked(requester);
+    try {
+      await deleter.unsafe("begin");
+      const [deleted] = await deleter.unsafe(`select result from private.delete_account($1)`, [h.userId]);
+      expect(deleted.result).toBe("deleted");
+      const asked = requester.unsafe(requestSql, [h.userId]).then(([r]) => r.result as string);
+      await requesterBlocked();
+      await deleter.unsafe("commit");
+      expect(await asked).toBe("user_unavailable");
+      expect(await requestsOf()).toEqual([]);
+      expect(await jobs()).toEqual([]);
+    } finally {
+      await deleter.unsafe("rollback").catch(() => {});
+      await Promise.all([deleter.end(), requester.end()]);
+    }
+  });
+
+  it("support's deletion waiting on a request in flight: the request commits, then the deletion completes it and drops its email", async () => {
+    const h = await stripeOnlyHost();
+    const [requester, support] = connections(2);
+    const supportBlocked = await blocked(support);
+    try {
+      await requester.unsafe("begin");
+      const [asked] = await requester.unsafe(requestSql, [h.userId]);
+      expect(asked.result).toBe("requested");
+      // Support closes the host and deletes the account in one transaction; the deletion waits on the request's lock.
+      await support.unsafe("begin");
+      await support.unsafe(`update public.organisers set stripe_account_id = null where id = $1`, [h.organiserId]);
+      const deletion = support.unsafe(`select result from private.delete_account($1)`, [h.userId]).then(([r]) => r.result as string);
+      await supportBlocked();
+      await requester.unsafe("commit");
+      expect(await deletion).toBe("deleted");
+      await support.unsafe("commit");
+      expect((await requestsOf()).map((r) => [r.user_id, r.status])).toEqual([[null, "completed"]]);
+      expect(await jobs()).toEqual([]);
+    } finally {
+      await requester.unsafe("rollback").catch(() => {});
+      await support.unsafe("rollback").catch(() => {});
+      await Promise.all([requester.end(), support.end()]);
+    }
+  });
+
+  it("a lock on the account held past the 5-second lock timeout: 503 `try_again`, and nothing changed", { timeout: 30_000 }, async () => {
+    const h = await host();
+    const [holder] = connections(1);
+    try {
+      await holder.unsafe("begin");
+      await holder.unsafe(`select 1 from auth.users where id = $1 for update`, [h.userId]);
+      const res = await request(h.token);
+      expect([res.status, res.body.code, res.headers.get("retry-after")]).toEqual([503, "try_again", String(TRY_AGAIN_SECONDS)]);
+      await holder.unsafe("commit");
+      expect(await requestsOf()).toEqual([]);
+      expect(await hitsOf(h.userId)).toBe(0);
+      expect((await request(h.token)).status).toBe(200);
+    } finally {
+      await holder.unsafe("rollback").catch(() => {});
+      await holder.end();
+    }
+  });
+
+  it("a cancel racing the account's deletion: the request ends completed or withdrawn, never open without its account", async () => {
+    for (let round = 0; round < 4; round++) {
+      const h = await stripeOnlyHost();
+      await request(h.token);
+      await api.db.query(`update public.organisers set stripe_account_id = null where id = $1`, [h.organiserId]);
+      const [canceller, deleter] = connections(2);
+      try {
+        const [withdrawn, deleted] = await Promise.all([
+          canceller.unsafe(`select private.withdraw_account_deletion($1) as r`, [h.userId]).then(([r]) => r.r as string),
+          deleter.unsafe(`select result from private.delete_account($1)`, [h.userId]).then(([r]) => r.result as string),
+        ]);
+        expect(deleted).toBe("deleted");
+        expect(["withdrawn", "none"]).toContain(withdrawn);
+        const rows = (await requestsOf()).filter((r) => r.user_id === null);
+        expect(rows.at(-1)?.status).toBe(withdrawn === "withdrawn" ? "withdrawn" : "completed");
+        expect((await jobs()).filter((j) => j.status === "pending")).toEqual([]);
+      } finally {
+        await Promise.all([canceller.end(), deleter.end()]);
+      }
+    }
+  });
+});

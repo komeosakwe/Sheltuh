@@ -1657,7 +1657,8 @@ export type EmailOutboxKind =
   | "transfer_accepted"
   | "transfer_declined"
   | "transfer_expired"
-  | "transfer_ticket";
+  | "transfer_ticket"
+  | "account_deletion_request";
 
 export const EMAIL_OUTBOX_KINDS: readonly EmailOutboxKind[] = [
   "ticket_email",
@@ -1676,6 +1677,7 @@ export const EMAIL_OUTBOX_KINDS: readonly EmailOutboxKind[] = [
   "transfer_declined",
   "transfer_expired",
   "transfer_ticket",
+  "account_deletion_request",
 ];
 
 // ---------------------------------------------------------------------------
@@ -3354,8 +3356,9 @@ export interface UsernameCheck {
  * email from orders bought with that exact address and the waitlist places
  * joined with it (private.delete_account's rule); false, it reaches nothing
  * by address (lib/account-deletion.ts keptAfterDeletion words both). `host`
- * only in host mode: the organiser's name, and when a deletion request was
- * made (null: none).
+ * only in host mode: the organiser's name, and when the account's open
+ * deletion request was made (ISO 8601; null: none open), as POST
+ * /api/me/account-deletion answers it.
  */
 export interface AccountDeletionState {
   mode: AccountDeletionMode;
@@ -3366,6 +3369,26 @@ export interface AccountDeletionState {
 }
 
 export type AccountDeletionMode = "delete" | "host" | "admin";
+
+/**
+ * A host's request to have their account deleted (docs/architecture.md,
+ * "Account deletion", "Host requests"): the 200 of POST
+ * /api/me/account-deletion (`requestedAt`: when the open request was made,
+ * ISO 8601; asking again answers the same one) and of POST
+ * /api/me/account-deletion/cancel (`requestedAt` null: none open now). Support
+ * closes the host page and deletes the account within lib/account-deletion.ts
+ * HOST_DELETION_DAYS of `requestedAt`.
+ */
+export interface AccountDeletionRequestState {
+  requestedAt: string | null;
+}
+
+/**
+ * POST /api/me/account-deletion's error `code`s: 409 `delete_instead` (not a
+ * host: DELETE /api/me deletes it straight away) or `admin_account`; 503
+ * `try_again` (with Retry-After: nothing was changed). A 429 has no code.
+ */
+export type AccountDeletionRequestErrorCode = "delete_instead" | "admin_account" | "try_again";
 
 /**
  * DELETE /api/me's body: the word lib/account-deletion.ts DELETE_ACCOUNT_CONFIRM, exactly.

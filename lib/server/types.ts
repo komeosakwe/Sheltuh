@@ -45,6 +45,7 @@ export type {
   FeaturedVideo,
   AccountDeletionMode,
   AccountDeletionState,
+  AccountDeletionRequestState,
   AccountSummary,
   DeleteAccountErrorCode,
   DeleteAccountInput,

@@ -3,17 +3,19 @@ import { APPLE_AUTHORIZATION_CODE_PATTERN, isAppleConfigProblem, type AppleSignI
 import { requireCaller, type Caller } from "../auth";
 import { PG_FOREIGN_KEY_VIOLATION, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
+import { sendReviewEmailsSoon } from "../email-outbox";
 import { HttpError, noContentPrivate, okPrivate, readJson, retryAfterHeader, tooManyRequests, windowSeconds, type RateWindow } from "../http";
 import type { Handler } from "../route";
 import { MAX_FUTURE_SKEW_SECONDS } from "../token-claims";
-import type { AccountDeletionState } from "../types";
+import type { AccountDeletionRequestState, AccountDeletionState } from "../types";
 
 /**
  * A member deleting their own account (docs/architecture.md, "Account
- * deletion"): the preview (GET /api/me/account-deletion) and the deletion
- * itself (DELETE /api/me), which is one call of private.delete_account. Both
- * are about the token's account only: nothing in the request picks whose.
- * Never logs the email, the token or the body.
+ * deletion"): the preview (GET /api/me/account-deletion), the deletion
+ * itself (DELETE /api/me), which is one call of private.delete_account, and
+ * a host's request for support to do it (POST /api/me/account-deletion, and
+ * its cancel). All are about the token's account only: nothing in the
+ * request picks whose. Never logs the email, the token or the body.
  */
 
 /**
@@ -43,6 +45,22 @@ const RECENT_SIGN_IN_REQUIRED = "To delete your account, sign in again on this d
 const HOST_ACCOUNT = "Accounts that host events are deleted by our support team. Ask us to delete it.";
 const ADMIN_ACCOUNT = "Admin accounts can't be deleted here.";
 const TRY_AGAIN = "We couldn't delete your account just now. Nothing was changed. Try again in a moment.";
+const DELETE_INSTEAD = "Your account doesn't host events, so you can delete it yourself.";
+const REQUEST_TRY_AGAIN = "We couldn't send your request just now. Try again in a moment.";
+
+/**
+ * New host deletion requests (POST /api/me/account-deletion) per account,
+ * taken inside private.request_account_deletion only when it makes a new
+ * request (asking again for an open one never uses it). Each new request
+ * emails every admin, so this bounds a request-and-cancel loop; a real host
+ * asks once, maybe twice. A day at most: private.purge_social_data deletes
+ * rate-limit rows a day after their window started.
+ */
+export const ACCOUNT_DELETION_REQUEST_RATE_LIMIT = { bucket: "account_deletion_requests", hits: 5, window: "1 day" } as const satisfies {
+  bucket: string;
+  hits: number;
+  window: RateWindow;
+};
 
 /** Whether this session signed in within RECENT_SIGN_IN_MINUTES (and not implausibly far in the future). */
 export function isRecentSignIn(caller: Pick<Caller, "authenticatedAt">, nowSeconds: number = Math.floor(Date.now() / 1000)): boolean {
@@ -51,12 +69,15 @@ export function isRecentSignIn(caller: Pick<Caller, "authenticatedAt">, nowSecon
   return at <= nowSeconds + MAX_FUTURE_SKEW_SECONDS && nowSeconds - at <= RECENT_SIGN_IN_MINUTES * 60;
 }
 
-/** A 503 `try_again` for lock trouble a retry fixes (TRY_AGAIN_CODES); any other error as it is. */
-function retryable(err: unknown): unknown {
+/** A 503 `try_again` (saying `message`) for lock trouble a retry fixes (TRY_AGAIN_CODES); any other error as it is. */
+function retryable(err: unknown, message: string = TRY_AGAIN): unknown {
   const code = pgErrorCode(err);
   if (code === undefined || !TRY_AGAIN_CODES.has(code)) return err;
-  return new HttpError(503, TRY_AGAIN, undefined, { code: "try_again" }, retryAfterHeader(TRY_AGAIN_SECONDS));
+  return new HttpError(503, message, undefined, { code: "try_again" }, retryAfterHeader(TRY_AGAIN_SECONDS));
 }
+
+/** A timestamp from the database as ISO 8601 (postgres.js gives a Date, PGlite a Date or a string). */
+const isoOf = (value: Date | string): string => new Date(value).toISOString();
 
 /**
  * GET /api/me/account-deletion — signed in (no verified email needed: what
@@ -73,11 +94,19 @@ function retryable(err: unknown): unknown {
  * and received (accepted transfers). `withdrawsBuyerDetails`: the email is
  * verified (Supabase Auth's email_confirmed_at, the same column
  * private.delete_account reads), so the deletion withdraws it from orders.
+ * `host` (host mode only): the organiser's name and the account's open
+ * deletion request's time, if any (account_deletion_requests_open_key).
  */
 export const getAccountDeletion: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
   const email = caller.emailVerified && caller.email ? caller.email : null;
-  const [row] = await db.query<{ bought: number; received: number; host_name: string | null; is_host: boolean }>(
+  const [row] = await db.query<{
+    bought: number;
+    received: number;
+    host_name: string | null;
+    is_host: boolean;
+    requested_at: Date | string | null;
+  }>(
     `with held as (
        select h.event_id, h.transfer_id is not null as received
          from private.member_held_tickets($1, $2) h
@@ -88,7 +117,9 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
             (select count(distinct event_id)::int from held where received) as received,
             o.display_name as host_name,
             coalesce(o.stripe_account_id is not null
-                     or exists (select 1 from public.events e where e.organiser_id = o.id), false) as is_host
+                     or exists (select 1 from public.events e where e.organiser_id = o.id), false) as is_host,
+            (select r.requested_at from private.account_deletion_requests r
+              where r.user_id = $1 and r.status = 'open') as requested_at
        from (select 1) one
        left join public.organisers o on o.owner_user_id = $1`,
     [caller.userId, email],
@@ -99,8 +130,9 @@ export const getAccountDeletion: Handler = async (req, _params, { db, verifyAcce
     recentSignIn: isRecentSignIn(caller),
     withdrawsBuyerDetails: email !== null,
     upcoming: { bought: row.bought, received: row.received },
-    // No deletion requests yet: support takes them by email (the request queue is a later step).
-    ...(mode === "host" && row.host_name !== null ? { host: { name: row.host_name, requestedAt: null } } : {}),
+    ...(mode === "host" && row.host_name !== null
+      ? { host: { name: row.host_name, requestedAt: row.requested_at === null ? null : isoOf(row.requested_at) } }
+      : {}),
   };
   return okPrivate(state);
 };
@@ -257,4 +289,63 @@ export const deleteMe: Handler = async (req, _params, { db, verifyAccessToken, a
     default:
       throw new Error(`Unexpected delete_account result: ${result}`);
   }
+};
+
+/**
+ * POST /api/me/account-deletion — a host asks for their account to be
+ * deleted (docs/architecture.md, "Account deletion", "Host requests"):
+ * support closes the host page and deletes the account within
+ * lib/account-deletion.ts HOST_DELETION_DAYS. Signed in; no body, and no
+ * recent sign-in needed (nothing is deleted here, it can be cancelled, and
+ * support checks before closing). One call of private.request_account_deletion,
+ * so one transaction. 200 AccountDeletionRequestState, `private, no-store`:
+ * the open request's time, a new one or the one already open (idempotent;
+ * only a new one emails the admins, after the response, through the outbox).
+ * 401 signed out, or the account was deleted mid-call; 409 `delete_instead`
+ * for an account that isn't a host (DELETE /api/me deletes it straight away)
+ * and `admin_account` for an admin; 429 past
+ * ACCOUNT_DELETION_REQUEST_RATE_LIMIT new requests; 503 `try_again` with
+ * Retry-After on lock trouble (nothing changed).
+ */
+export const requestAccountDeletion: Handler = async (req, _params, deps) => {
+  const caller = await requireCaller(req, deps.verifyAccessToken);
+  const limit = ACCOUNT_DELETION_REQUEST_RATE_LIMIT;
+  let row: { result: string; requested_at: Date | string | null };
+  try {
+    [row] = await deps.db.query<{ result: string; requested_at: Date | string | null }>(
+      `select result, requested_at from private.request_account_deletion($1, $2, $3::interval)`,
+      [caller.userId, limit.hits, limit.window],
+    );
+  } catch (err) {
+    throw retryable(err, REQUEST_TRY_AGAIN);
+  }
+  switch (row.result) {
+    case "requested":
+      sendReviewEmailsSoon(deps, "account_deletion_request");
+      return okPrivate({ requestedAt: isoOf(row.requested_at as Date | string) } satisfies AccountDeletionRequestState);
+    case "exists":
+      return okPrivate({ requestedAt: isoOf(row.requested_at as Date | string) } satisfies AccountDeletionRequestState);
+    case "not_host":
+      throw new HttpError(409, DELETE_INSTEAD, undefined, { code: "delete_instead" });
+    case "admin":
+      throw new HttpError(409, ADMIN_ACCOUNT, undefined, { code: "admin_account" });
+    case "rate_limited":
+      throw tooManyRequests("Too many deletion requests from this account. Try again later.", windowSeconds(limit.window));
+    case "user_unavailable":
+      throw new HttpError(401, "Sign in required.");
+    default:
+      throw new Error(`Unexpected request_account_deletion result: ${row.result}`);
+  }
+};
+
+/**
+ * POST /api/me/account-deletion/cancel — the caller cancels their open
+ * deletion request (private.withdraw_account_deletion), before support has
+ * carried it out. Signed in; no body. Idempotent: with none open the answer
+ * is the same. 200 `{requestedAt: null}`, `private, no-store`; 401 signed out.
+ */
+export const cancelAccountDeletion: Handler = async (req, _params, { db, verifyAccessToken }) => {
+  const caller = await requireCaller(req, verifyAccessToken);
+  await db.query(`select private.withdraw_account_deletion($1)`, [caller.userId]);
+  return okPrivate({ requestedAt: null } satisfies AccountDeletionRequestState);
 };

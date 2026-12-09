@@ -1,6 +1,13 @@
 import { DELETE_ACCOUNT_CONFIRM } from "@/lib/account-deletion";
 import { apiFetch, type GetToken } from "./client";
-import type { AccountDeletionState, AccountSummary, DeleteAccountInput, MyTicketsPage, UsernameCheck } from "./types";
+import type {
+  AccountDeletionRequestState,
+  AccountDeletionState,
+  AccountSummary,
+  DeleteAccountInput,
+  MyTicketsPage,
+  UsernameCheck,
+} from "./types";
 
 /**
  * The signed-in member's own account summary (GET /api/me; docs/architecture.md,
@@ -87,4 +94,28 @@ export async function deleteAccount(getToken: GetToken): Promise<void> {
   const token = await getToken();
   const body: DeleteAccountInput = { confirm: DELETE_ACCOUNT_CONFIRM };
   await apiFetch<void>("/me", { method: "DELETE", body, token });
+}
+
+/**
+ * A host asks for their account to be deleted (POST /api/me/account-deletion;
+ * docs/architecture.md, "Account deletion", "Host requests"): support closes
+ * the host page and deletes the account within lib/account-deletion.ts
+ * HOST_DELETION_DAYS. Resolves to when the open request was made; asking again
+ * answers the same request. ApiError (`body.code`,
+ * AccountDeletionRequestErrorCode) 401; 409 `delete_instead` (not a host:
+ * delete it with deleteAccount) / `admin_account`; 429; 503 `try_again`.
+ */
+export async function requestAccountDeletion(getToken: GetToken): Promise<AccountDeletionRequestState> {
+  const token = await getToken();
+  return apiFetch<AccountDeletionRequestState>("/me/account-deletion", { method: "POST", token });
+}
+
+/**
+ * Cancels the caller's open deletion request (POST
+ * /api/me/account-deletion/cancel), before support carries it out.
+ * Idempotent; resolves to `{requestedAt: null}`. ApiError 401.
+ */
+export async function cancelAccountDeletion(getToken: GetToken): Promise<AccountDeletionRequestState> {
+  const token = await getToken();
+  return apiFetch<AccountDeletionRequestState>("/me/account-deletion/cancel", { method: "POST", token });
 }

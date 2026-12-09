@@ -27,7 +27,8 @@ import { formatTicketDate, formatTicketTime, type EventZone } from "./ticket-ema
  * "an organiser published an event" email (an approved organiser's event
  * that went live without review, for admins to check after the fact); and
  * the "an organiser joined with a link" email (an organiser link made an
- * approved organiser, or approved a pending application). Internal and
+ * approved organiser, or approved a pending application); and the "a host
+ * asked to delete their account" email (a host's deletion request). Internal and
  * transactional: no marketing, no tracking, nothing about buyers. Only what
  * an admin needs to know something is waiting (the event's title, its
  * organiser's name and its start; the applicant's organiser name) and the
@@ -306,4 +307,47 @@ export function buildOrganiserJoinedEmail(input: { to: string; organiserName: st
   });
 
   return { to, subject: "Organiser joined with a link", text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
+}
+
+const DELETION_REQUEST_PREHEADER = "Close their host page, then delete the account.";
+
+/**
+ * "Host asked to delete their account", to one admin: a host (an account
+ * whose organiser has a Stripe account or events) asked for their account to
+ * be deleted (POST /api/me/account-deletion; docs/architecture.md, "Account
+ * deletion", "Host requests"). The organiser's name (labelled as theirs;
+ * null when the account has no organiser any more), when they asked, and the
+ * date they were told it would be done by (`dueBy`: requestedAt +
+ * lib/account-deletion.ts HOST_DELETION_DAYS), both as dates in Melbourne.
+ * Never the account's email or id: support reads them from the queue
+ * (docs/supabase-setup.md, "Host deletion requests"). The button opens the
+ * approved organisers list, where the host page is.
+ */
+export function buildAccountDeletionRequestEmail(input: {
+  to: string;
+  organiserName: string | null;
+  requestedAt: string;
+  dueBy: string;
+  siteUrl: string;
+}): EmailMessage {
+  const { to, siteUrl } = input;
+  const organiserName = input.organiserName === null ? "none (no host page any more)" : subjectLine(input.organiserName);
+  const link = approvedOrganisersLink(siteUrl);
+  const headline = "A host asked to delete their account";
+  const lead =
+    `They asked on ${formatTicketDate(input.requestedAt)}, and we told them it would be done by ` +
+    `${formatTicketDate(input.dueBy)}. Close their host page, then delete the account: the steps are in ` +
+    `docs/supabase-setup.md, “Host deletion requests”. If they cancel first, the request leaves the queue.`;
+
+  const { text, html } = renderAdminEmail({
+    headline,
+    hero: { eyebrow: "Account deletion", line1: "A host asked to delete", line2: "their account" },
+    preheader: DELETION_REQUEST_PREHEADER,
+    lead,
+    submitted: [{ label: "Organiser name: ", value: organiserName }],
+    button: { label: "Open approved organisers", href: link, action: "Find them" },
+    siteUrl,
+  });
+
+  return { to, subject: "Host asked to delete their account", text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
 }
