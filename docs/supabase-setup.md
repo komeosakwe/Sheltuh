@@ -1240,9 +1240,11 @@ after withdrawing the account's confirmed email from organisers
 a deleted member's orders bought with another address keep their name until
 they ask (the deletion page says so), and an unconfirmed account withdraws
 nothing by address. Hosts (an organiser with a Stripe account or any
-event) and admins can't: they ask support. Closing a host is a support task
-with no function yet (their events, orders and payouts stay; it's decided
-case by case), after which `delete_account` can run.
+event) and admins can't. A host asks from the delete page or the app (a
+request in the queue below, and an email to the admins); an admin emails
+support. Closing a host is a support task with no function yet (their
+events, orders and payouts stay; it's decided case by case), after which
+`delete_account` can run.
 
 **Sign in with Apple revocation (the iOS app).** Apple requires an app
 that offers Sign in with Apple to revoke its authorisation when the account
@@ -1309,6 +1311,61 @@ and account changes (`auth.audit_log_entries`), which contains the email and
 isn't touched by a deletion. Check the project's Auth settings for the
 option not to store it in the database (unverified at the time of writing)
 and its retention; the privacy policy's wording should match.
+
+#### Host deletion requests
+
+A host's "Request deletion" (`POST /api/me/account-deletion`) adds an open
+request to `private.account_deletion_requests` and emails the admins
+("Host asked to delete their account", to `ADMIN_NOTIFY_EMAILS`, else every
+admin account): the organiser's name and dates only. The host was told it
+would be done within 30 days (`HOST_DELETION_DAYS`, `lib/account-deletion.ts`)
+and that their account and host page work as normal until then. They can
+cancel from the same page until it's done. Work the queue at least weekly,
+oldest first (read-only):
+
+```sql
+select r.id, r.user_id, r.requested_at, r.requested_at + interval '30 days' as due_by, u.email,
+       o.id as organiser_id, o.display_name, o.stripe_account_id is not null as has_stripe,
+       (select count(*) from public.events e where e.organiser_id = o.id) as events,
+       (select count(*) from public.orders x where x.organiser_id = o.id) as orders
+  from private.account_deletion_requests r
+  join auth.users u on u.id = r.user_id
+  left join public.organisers o on o.owner_user_id = r.user_id
+ where r.status = 'open'
+ order by r.requested_at;
+```
+
+For each:
+
+1. Email the account's address (from the support inbox) to confirm they
+   want it, and agree what happens to any upcoming event with tickets sold
+   (refunds, or running it first). The request itself needed no fresh
+   sign-in, so this is the check that it's really them.
+2. If they change their mind, they cancel on the page, or you withdraw it:
+   `select private.withdraw_account_deletion('<user_id>');` (`withdrawn`;
+   `none` if it was already closed).
+3. Close the host page. There's no function for it yet. `delete_account`
+   refuses (`host`, nothing changed) while the organiser has a Stripe
+   account or any event. An organiser with **orders** can't get there:
+   orders and their events are kept as financial records. Stop and ask the
+   owner (how a host with sales is closed isn't decided yet). An organiser
+   with no orders: deal with its events and its Stripe Express account
+   case by case, then:
+
+   ```sql
+   select * from private.delete_account('<user_id>');
+   ```
+
+   `deleted` closes the request (`completed`: the deletion nulls its
+   `user_id`, and a trigger completes it) and removes everything the member
+   deletion does. `host` means something is still behind it; `gone` that
+   the account is already deleted (the request is completed too).
+4. Email them that it's done (the address from step 1: the account no
+   longer has it).
+
+A request never blocks a deletion: however an account is deleted, its open
+request becomes `completed`. Closed requests are kept with no account id
+once the account is gone.
 
 ### Event clips (optional)
 

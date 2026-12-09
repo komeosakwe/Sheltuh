@@ -363,6 +363,16 @@ select version, file, coalesce(applied, false) as applied,
       and to_regclass('public.orders_named_email_idx') is not null
       and to_regclass('private.ticket_transfers_withdrawable_email_idx') is not null
       and to_regclass('public.ticket_check_ins_actor_idx') is not null
-      and to_regclass('public.event_moderation_log_actor_idx') is not null)
+      and to_regclass('public.event_moderation_log_actor_idx') is not null),
+    ('20261210000000', 'account_deletion_requests',
+      to_regclass('private.account_deletion_requests') is not null
+      and to_regclass('private.account_deletion_requests_open_key') is not null
+      and exists (select 1 from fn where proname = 'request_account_deletion')
+      and exists (select 1 from fn where proname = 'withdraw_account_deletion')
+      and exists (select 1 from pg_trigger where tgname = 'account_deletion_requests_guard' and not tgisinternal)
+      and exists (select 1 from col where attrelid = to_regclass('private.email_outbox')
+                     and attname = 'account_deletion_request_id')
+      and exists (select 1 from outbox_check where conname = 'email_outbox_kind_check'
+                     and def like '%account_deletion_request%'))
   ) as m(version, file, applied)
  order by version;

@@ -2,7 +2,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase/config", () => ({ isSupabaseConfigured: true }));
 
-const { checkUsername, clearMyUsername, deleteAccount, getAccountDeletion, getMe, listMyTickets, setMyUsername } = await import("@/lib/api/me");
+const {
+  cancelAccountDeletion,
+  checkUsername,
+  clearMyUsername,
+  deleteAccount,
+  getAccountDeletion,
+  getMe,
+  listMyTickets,
+  requestAccountDeletion,
+  setMyUsername,
+} = await import("@/lib/api/me");
 const { ApiError } = await import("@/lib/api/client");
 
 afterEach(() => {
@@ -147,5 +157,36 @@ describe("deleteAccount", () => {
     await expect(deleteAccount(getToken)).rejects.toSatisfy(
       (err) => err instanceof ApiError && err.status === 403 && err.body?.code === "recent_sign_in_required",
     );
+  });
+});
+
+describe("requestAccountDeletion", () => {
+  it("POSTs /api/me/account-deletion with no body and returns when the request was made", async () => {
+    const fetch = stub({ requestedAt: "2026-12-09T01:02:03.000Z" });
+    await expect(requestAccountDeletion(getToken)).resolves.toEqual({ requestedAt: "2026-12-09T01:02:03.000Z" });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("/api/me/account-deletion");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
+    expect(init.headers.authorization).toBe("Bearer tok");
+  });
+
+  it("a refusal is an ApiError with its code (409: not a host, delete it instead)", async () => {
+    stub({ error: "Your account doesn't host events, so you can delete it yourself.", code: "delete_instead" }, 409);
+    await expect(requestAccountDeletion(getToken)).rejects.toSatisfy(
+      (err) => err instanceof ApiError && err.status === 409 && err.body?.code === "delete_instead",
+    );
+  });
+});
+
+describe("cancelAccountDeletion", () => {
+  it("POSTs /api/me/account-deletion/cancel with no body and returns `{requestedAt: null}`", async () => {
+    const fetch = stub({ requestedAt: null });
+    await expect(cancelAccountDeletion(getToken)).resolves.toEqual({ requestedAt: null });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("/api/me/account-deletion/cancel");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
+    expect(init.headers.authorization).toBe("Bearer tok");
   });
 });
