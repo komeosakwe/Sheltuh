@@ -203,4 +203,13 @@ describe("Find my tickets' destination", () => {
     // Signed in with the buying email, they're in My tickets too.
     expect(within(section as HTMLElement).getByRole("link", { name: "My tickets" })).toHaveAttribute("href", "/tickets");
   });
+
+  it("Help's How do I delete my account? links to the delete page and names the app's way", () => {
+    const { container } = render(<HelpPage />);
+    const section = container.querySelector<HTMLElement>("#delete-account");
+    if (!section) throw new Error("no #delete-account");
+    expect(within(section).getByRole("heading", { level: 2 })).toHaveTextContent("How do I delete my account?");
+    expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
+    expect(section).toHaveTextContent("in the Sheltüh app open Me, then Delete account");
+  });
 });

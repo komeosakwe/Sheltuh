@@ -65,10 +65,14 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         each row turns true with its file and not before). The rows should be
         true up to some file and false after it; anything else (a false
         between trues) means a file was skipped, so stop and investigate.
+        `missing_cron_job` names the function of a Supabase Cron job an
+        applied file needs and no active job runs yet (today only
+        `private.purge_account_deletions`, file 64): schedule it
+        (`docs/supabase-setup.md`).
 
       Then run every file that's missing, in filename order, one SQL Editor
       query per file (or `npx supabase db push`), up to and including the
-      newest, currently `20261205000000_member_refunded_orders_index.sql`. Never
+      newest, currently `20261210000000_account_deletion_requests.sql`. Never
       skip one or change the order: later files rely on earlier ones
       (`20261023000100_review_hardening.sql` stops with a list of event ids
       if a stored ticket link breaks a newer rule; fix those and re-run it).
@@ -678,6 +682,103 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           uses it, so applying it early is safe. A plain `create index` holds a SHARE lock on `orders`
           (order writes wait) while it builds: immediate pre-launch, outside
           peak sales after. Reversible, not destructive: drop the index.
+      64. `20261209000000_account_deletion.sql` (members deleting their own
+          account, docs/architecture.md "Account deletion": table
+          `private.account_deletions` (the deletion log, 35 days); functions
+          `private.delete_account`, `private.withdraw_buyer_details` (support's
+          withdrawal runbook, now one call: `docs/supabase-setup.md`) and
+          `private.purge_account_deletions`; indexes `orders_named_email_idx`,
+          `ticket_transfers_withdrawable_email_idx`,
+          `ticket_check_ins_actor_idx` and `event_moderation_log_actor_idx`).
+          Sorts after `20261208000000_ticket_note_last_entry.sql`; needs
+          file 62 (`ticket_transfers`) before it. RLS on, no grants,
+          search_path pinned, execute revoked from clients, not security
+          definer. Additive: the previous app calls none of it, so it can be
+          applied before the app. **Apply it before deploying the app** (its
+          `DELETE /api/me` and `GET /api/me/account-deletion` call the
+          functions). Then schedule the log's purge (`docs/supabase-setup.md`,
+          "Account deletion"). The four plain `create index` statements hold
+          a SHARE lock on their tables while they build: immediate
+          pre-launch, outside peak sales after. Reversible, not destructive
+          to anything that existed before: drop the three functions, the
+          purge's cron job, the table and the four indexes (deletions already
+          made stay made).
+
+          **Pre-deploy checks (run in the SQL editor first).** The deletion
+          runs as the app's database role (`postgres`, through the pooler)
+          and ends with `delete from auth.users`, so that role needs DELETE
+          on it, and every foreign key into it must cascade or set null,
+          except ours from `public.organisers` (which the function deletes
+          itself first):
+
+          The foreign key check follows the cascades: a key that blocks a
+          delete of a table `auth.users` cascades to (Supabase's own
+          `auth.*` tables included) blocks the deletion just the same. It
+          is the query `tests/server/account-deletion.test.ts` runs; run it
+          for `auth.users`, then again with `'public.organisers'` in its
+          place:
+
+          ```sql
+          select has_table_privilege('postgres', 'auth.users', 'DELETE');
+          -- expect true
+          select has_table_privilege('postgres', 'auth.identities', 'SELECT');
+          -- expect true (the Apple sign-in revocation reads the account's Apple identity first;
+          -- without it, deletions still work and nothing is revoked)
+          with recursive fks as (
+            select c.conrelid, c.confrelid, c.conname, c.confdeltype::text as action from pg_constraint c where c.contype = 'f'
+          ),
+          reach(tbl) as (
+            select 'auth.users'::regclass::oid
+            union
+            select f.conrelid from fks f join reach r on f.confrelid = r.tbl where f.action = 'c'
+          )
+          select f.conrelid::regclass::text as child, f.confrelid::regclass::text as parent, f.conname, f.action
+            from fks f join reach r on f.confrelid = r.tbl
+           where f.action not in ('c', 'n', 'd')
+           order by 1, 3;
+          -- auth.users: expect exactly one row: organisers, auth.users, organisers_owner_user_id_fkey, r
+          -- public.organisers: expect exactly two: events (events_organiser_id_fkey, r), orders (orders_organiser_id_fkey, r)
+          ```
+
+          `false`, or any other row (an older project's
+          `storage.objects.owner`, or a key between Supabase's own `auth`
+          tables that doesn't cascade, say): don't deploy the deletion yet
+          (every `DELETE /api/me` that reached such a row would fail and roll
+          back, changing nothing); raise it. The fallback (the function does the data steps and bans the
+          account, then Supabase Auth's admin API deletes it) needs a new
+          plan. It also needs the UPDATE privilege on `auth.users`, as files
+          59 and 62 do (the same check, already done).
+      65. `20261210000000_account_deletion_requests.sql` (a host's request
+          for support to delete their account, docs/architecture.md
+          "Account deletion", "Host requests": table
+          `private.account_deletion_requests` with its guard trigger
+          `account_deletion_requests_guard`; functions
+          `private.request_account_deletion`,
+          `private.withdraw_account_deletion` and
+          `private.complete_account_deletion` (support's guarded deletion);
+          outbox column
+          `account_deletion_request_id` and kind `account_deletion_request`,
+          the admins' email; both outbox kind checks redefined from file 62
+          with the new kind). Needs file 64 before it (same feature) and
+          file 62 (the outbox checks it redefines). RLS on, no grants,
+          search_path pinned, execute revoked from clients, not security
+          definer. Additive: the previous app calls none of it, and its
+          outbox cron never leases the new kind (only named kinds outside the
+          allowlist are leased). **Apply it before deploying the app**:
+          `GET /api/me/account-deletion` reads the table, so without it the
+          delete page answers 500 for everyone. No new environment
+          variable; the admins' email goes to `ADMIN_NOTIFY_EMAILS` (else
+          every admin account), like the review emails. Needs the UPDATE
+          privilege on `auth.users` (the request key-share-locks the
+          account), as files 62 and 64 do: the same check, already done.
+          The outbox constraint swap takes ACCESS EXCLUSIVE on
+          `private.email_outbox` and checks every row: immediate pre-launch,
+          off-peak later. Reversible, not destructive before the first
+          request: restore the two outbox checks from file 62 (once no job
+          is of the new kind), then drop the column, the two functions, the
+          trigger and its function, and the table. After that, dropping the
+          table loses the requests: work the open ones first
+          (`docs/supabase-setup.md`, "Host deletion requests").
 
       **Files 33 to 37 can be applied ahead of this deploy, with the
       previous app still live.** "The previous app" here is the build of
@@ -1271,7 +1372,8 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        about payment exceptions and checkout surges (unset = logged only).
        Optional: `ADMIN_NOTIFY_EMAILS` (server-only, never `NEXT_PUBLIC_`),
        a comma-separated list of the addresses that get the "event /
-       organiser to review" emails. Use an inbox only admins read, never a
+       organiser to review" emails (and "a host asked to delete their
+       account"). Use an inbox only admins read, never a
        customer-facing one (`bookings@`, `support@`). When an admin leaves,
        remove their address from it as well as their admin role. Unset =
        every admin account's confirmed email (see `docs/architecture.md`,
@@ -1628,6 +1730,62 @@ from an email.
       Google Wallet on an Android phone and to Apple Wallet on an iPhone,
       scan the pass's QR at `/dashboard/{event}/check-in`, and check a
       refunded order's ticket page shows no wallet buttons.
+
+- [ ] **Account deletion: the token's sign-in time (BLOCKING: don't launch
+      account deletion until every line passes).** `DELETE /api/me` needs
+      this session to have signed in within 10 minutes, read from the
+      access token's `amr` (docs/architecture.md, "Account deletion"); the
+      tests only use tokens shaped the way we expect Supabase's to be.
+  - [ ] Auth settings (`docs/supabase-setup.md`, "Auth settings"):
+        Multi-Factor has every factor disabled (enrolling and verifying),
+        and "Secure password change" is on.
+  - [ ] From **each sign-in path** the project has on (email and password;
+        the sign-up code; the password-reset code; an account invite link;
+        Google; Apple; and the native app's sign-ins), sign in, copy the
+        access token (the browser's network panel, an `authorization`
+        header), and decode its payload **locally** (it's a credential:
+        never an online decoder), without echoing it or leaving it in your
+        shell history:
+
+        ```sh
+        read -rs TOKEN   # paste the token, then Enter
+        node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{const p=JSON.parse(Buffer.from(t.trim().split(".")[1],"base64url"));console.log(JSON.stringify({sub:p.sub,amr:p.amr,iat:p.iat}))})' <<<"$TOKEN"
+        unset TOKEN
+        ```
+
+        Expect `amr` to be a list of `{method, timestamp}` objects, the
+        `method` one of `lib/server/token-claims.ts`'s
+        `SIGN_IN_AMR_METHODS`, and its `timestamp` the sign-in's time (Unix
+        seconds, within a few seconds of `iat`). Record each path's method
+        here. A path whose method isn't in the list can never delete (always
+        403 `recent_sign_in_required`): raise it rather than widen the list
+        for anything that isn't a real sign-in.
+  - [ ] **After a refresh.** Keep a signed-in tab open past the access
+        token's expiry (Auth settings, "JWT expiry", 3600 seconds by
+        default; lowering it on the test project shortens the wait, then
+        set it back), so supabase-js refreshes it, and decode the new
+        token the same way: `iat` is new, but `amr` must still carry the
+        **original** sign-in's `timestamp` (a refresh must not restart the
+        10 minutes, and no `token_refresh` entry may be all there is). If
+        the timestamp moves on refresh, the check is broken: don't launch.
+  - [ ] Then, on `/account/delete` (or the app's screen) with a throwaway
+        account: within 10 minutes of signing in the deletion works; after
+        11 minutes `GET /api/me/account-deletion` answers
+        `recentSignIn: false` and `DELETE /api/me` 403 until you sign in
+        again.
+- [ ] **Sign in with Apple revocation (BLOCKING for an iOS release with
+      Apple sign-in).** In Vercel, Production only, server-only:
+      `APPLE_SIGN_IN_APP_CLIENT_ID=au.com.sheltuh.app` and
+      `APPLE_SIGN_IN_APP_CLIENT_SECRET` = a client secret made with
+      `--services-id au.com.sheltuh.app` (`supabase-setup.md`, "Account
+      deletion"), then redeploy. Rotation reminder with Supabase's secret.
+      On an iPhone, delete a throwaway Apple account from the app: the
+      function log shows "Sign in with Apple revoked" (anything else is a
+      short reason: e.g. `exchange_http_400 invalid_client` (or 401) for a
+      wrong secret or client id, `client_secret_expired` for an expired
+      secret, also logged as an error, and as a warning from 30 days before,
+      when a server instance first uses it), and Sheltüh is gone from Settings → Apple ID →
+      Sign in with Apple.
 
 ## Needs your decision or sign-off before launch
 

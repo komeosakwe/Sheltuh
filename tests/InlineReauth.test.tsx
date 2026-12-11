@@ -109,6 +109,30 @@ describe("InlineReauth — the account guard behind session-expiry recovery", ()
     ).toBeInTheDocument();
     expect(signOut).not.toHaveBeenCalled();
   });
+
+  it("says the caller's own different-account words when given them (the delete page's)", async () => {
+    const text = "You’re signed in as a different account. Sign in as owner@example.com to delete this account.";
+    const { unmount } = render(
+      <FakeAuthProvider value={fakeAuthValue({ userId: "user-other", email: "other@example.com" })}>
+        <InlineReauth expectedAccount={OWNER} differentAccountText={text} onSignedIn={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/started this draft/)).toBeNull();
+    unmount();
+
+    const signOut = vi.fn();
+    render(
+      <FakeAuthProvider value={fakeAuthValue({ signOut, status: "signed-out", email: undefined })}>
+        <InlineReauth expectedAccount={OWNER} differentAccountText={text} onSignedIn={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "someone-else@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "hunter2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(text));
+    expect(signOut).toHaveBeenCalledWith("local");
+  });
 });
 
 describe("InlineReauth — signing in with Google or Apple in a new tab", () => {

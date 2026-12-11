@@ -135,6 +135,21 @@ export function formatDayWithYear(
   return year === dateKey.format(now).slice(0, 4) ? day : `${day} ${year}`;
 }
 
+/** A day in full, in the zone (Melbourne by default): "8 December 2026". */
+export function formatLongDate(isoLike: string, timeZone: string = PLATFORM_TIME_ZONE): string {
+  return cachedDateTimeFormat("en-AU", { timeZone, day: "numeric", month: "long", year: "numeric" }).format(new Date(isoLike));
+}
+
+/**
+ * The day `days` calendar days after `isoLike`'s day in the zone (Melbourne by default), in full: "7 January 2027".
+ * Counted in the zone's dates, not 24-hour steps, so a daylight-saving change in between never moves it a day.
+ */
+export function formatLongDateAfterDays(isoLike: string, days: number, timeZone: string = PLATFORM_TIME_ZONE): string {
+  const [year, month, day] = formattersFor(timeZone).dateKey.format(new Date(isoLike)).split("-").map(Number);
+  // Midday UTC on that calendar date, formatted in UTC: the date itself, whatever the zone.
+  return formatLongDate(new Date(Date.UTC(year, month - 1, day + days, 12)).toISOString(), "UTC");
+}
+
 /**
  * A message's (or report's) time, in the zone (Melbourne by default):
  * "8:05 pm" on the same local day as `now`, otherwise "Fri 25 Sep, 8:05 pm",
