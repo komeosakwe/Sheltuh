@@ -54,7 +54,10 @@ export function accountOf(state: AuthState): string | null {
   return null;
 }
 
-/** The account of a session as supabase-js stores it (JSON with `user.id`), or null when it isn't one. */
+/**
+ * The account of a session as supabase-js stores it (JSON with `user.id`), or null when it isn't one. An emailless
+ * session is never an account here (it never shows as signed in either: stateOf), so it's never the remembered one.
+ */
 export function storedSessionAccount(raw: string | null | undefined): string | null {
   if (!raw) return null;
   try {
@@ -63,6 +66,8 @@ export function storedSessionAccount(raw: string | null | undefined): string | n
     const user: unknown = Reflect.get(parsed, "user");
     if (typeof user !== "object" || user === null) return null;
     const id: unknown = Reflect.get(user, "id");
+    const email: unknown = Reflect.get(user, "email");
+    if (typeof email !== "string" || email.length === 0) return null;
     return typeof id === "string" && id.length > 0 ? id : null;
   } catch {
     return null;

@@ -305,7 +305,7 @@ describe("AuthProvider", () => {
     it("offline, knows whose session is stored from Supabase's own copy, and wipes when another account's arrives", async () => {
       const fake = fakeBackend();
       const accountData = { wipe: jest.fn(async () => undefined) };
-      fake.stored.set(SESSION_KEY, JSON.stringify({ access_token: "expired", user: { id: "user-1" } }));
+      fake.stored.set(SESSION_KEY, JSON.stringify({ access_token: "expired", user: { id: "user-1", email: "door@example.com" } }));
       fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
       await render(
         <AuthProvider backend={{ ...fake.backend, accountData }}>
@@ -321,6 +321,20 @@ describe("AuthProvider", () => {
       const other = session();
       await act(async () => fake.emit("SIGNED_IN", { ...other, user: { ...other.user, id: "user-2" } }));
       await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+    });
+
+    it("offline with a stored emailless session, knows no account (it's never the remembered one)", async () => {
+      const fake = fakeBackend();
+      fake.stored.set(SESSION_KEY, JSON.stringify({ access_token: "expired", user: { id: "user-1" } }));
+      fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
+      await render(
+        <AuthProvider backend={fake.backend}>
+          <Probe />
+        </AuthProvider>,
+      );
+      expect(await screen.findByText("offline")).toBeTruthy();
+      expect(auth.state).toEqual({ status: "offline" });
+      expect(accountOf(auth.state)).toBeNull();
     });
 
     it("offline with a stored session it can't read, knows no account", async () => {
@@ -1322,7 +1336,7 @@ describe("AuthProvider", () => {
       const fake = fakeBackend();
       const accountData = { wipe: jest.fn(async () => undefined) };
       // Launched offline with user-1's session stored: user-1 is the last account seen, and its data is kept.
-      fake.stored.set(SESSION_KEY, JSON.stringify({ access_token: "expired", user: { id: "user-1" } }));
+      fake.stored.set(SESSION_KEY, JSON.stringify({ access_token: "expired", user: { id: "user-1", email: "door@example.com" } }));
       fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
       await render(
         <AuthProvider backend={{ ...fake.backend, accountData }}>
