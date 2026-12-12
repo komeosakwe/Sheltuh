@@ -615,8 +615,10 @@ describe("the event page", () => {
       expect(panel.getByLabelText("Door, A$32.30, Sold out")).toBeTruthy();
       expect(panel.getByText(WAITLIST_NOTE)).toHaveStyle({ color: dark.muted });
       expect(panel.queryByRole("button", { name: /Add one|Checkout/ })).toBeNull();
+      // Signed out: the sign-in prompt, never the web's checkout (useWaitlist: event-waitlist.test.tsx).
       await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
-      expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/event-1#tickets"));
+      expect(await screen.findByRole("header", { name: "Sign in to join the waitlist" })).toBeTruthy();
+      expect(openBrowser).not.toHaveBeenCalled();
     });
 
     it("collapses to the button alone and back, saying whether the details show", async () => {

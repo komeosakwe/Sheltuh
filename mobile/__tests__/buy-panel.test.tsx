@@ -10,8 +10,10 @@ import {
   WAITLIST_CLOSED,
   WAITLIST_JOIN_FAILED,
   WAITLIST_NOTE,
+  WAITLIST_UNAVAILABLE,
   WaitlistAction,
   type WaitlistState,
+  type WaitlistView,
 } from "~/fan/checkout/WaitlistAction";
 import { ticketTarget } from "~/fan/checkout-link";
 import { adaptPublicEvent, type PublicEvent, type SheltuhEvent } from "~/shared";
@@ -41,7 +43,9 @@ function shown(element: ReactElement) {
 
 interface Handlers {
   onCheckout?: (selection: CheckoutSelection) => Promise<void>;
-  onJoinWaitlist?: () => Promise<void>;
+  onJoinWaitlist?: () => void;
+  onLeaveWaitlist?: () => void;
+  waitlist?: WaitlistView;
 }
 
 /** The panel for `raw`, as the event page shows it. */
@@ -56,7 +60,9 @@ async function showPanel(raw: PublicEvent, handlers: Handlers = {}) {
         target={target}
         onOpen={async () => undefined}
         onCheckout={handlers.onCheckout}
-        onJoinWaitlist={handlers.onJoinWaitlist ?? (async () => undefined)}
+        onJoinWaitlist={handlers.onJoinWaitlist}
+        onLeaveWaitlist={handlers.onLeaveWaitlist}
+        waitlist={handlers.waitlist}
       />,
     ),
   );
@@ -107,16 +113,35 @@ describe("the buy panel's checkout", () => {
     expect(StyleSheet.flatten(screen.getByTestId("ticket-row-a").props.style)).toMatchObject({ flexDirection: "column", alignItems: "flex-start" });
   });
 
-  it("joins the waitlist from a sold-out panel, and says when it couldn't", async () => {
-    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
-    const onJoinWaitlist = jest.fn(async () => Promise.reject(new Error("offline")));
-    const panel = await showPanel(publicEvent(1, { soldOut: true, ticketTypes: [ticket({ name: "Early", soldOut: true })] }), { onJoinWaitlist });
+  const soldOut = () => publicEvent(1, { soldOut: true, ticketTypes: [ticket({ name: "Early", soldOut: true })] });
+
+  it("joins the waitlist from a sold-out panel, showing the page's busy state and failure", async () => {
+    const onJoinWaitlist = jest.fn();
+    const panel = await showPanel(soldOut(), { onJoinWaitlist });
     expect(panel.getByText("Sold out", { includeHiddenElements: true })).toBeTruthy();
     await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
-    await act(async () => undefined);
     expect(onJoinWaitlist).toHaveBeenCalledTimes(1);
-    expect(panel.getByRole("alert")).toHaveTextContent(WAITLIST_JOIN_FAILED);
-    expect(announce).toHaveBeenCalledWith(WAITLIST_JOIN_FAILED);
+
+    const failed = await showPanel(soldOut(), { onJoinWaitlist, waitlist: { state: { kind: "not-joined" }, busy: false, error: WAITLIST_JOIN_FAILED } });
+    expect(failed.getByRole("alert")).toHaveTextContent(WAITLIST_JOIN_FAILED);
+    const busy = await showPanel(soldOut(), { onJoinWaitlist, waitlist: { state: { kind: "not-joined" }, busy: true, error: null } });
+    expect(busy.getByRole("button", { name: "Joining…" })).toHaveProp("accessibilityState", expect.objectContaining({ busy: true }));
+  });
+
+  it("once joined, offers Leave the waitlist from the panel", async () => {
+    const onLeaveWaitlist = jest.fn();
+    const waitlist: WaitlistView = { state: { kind: "joined", already: false, maskedEmail: "f***@example.com" }, busy: false, error: null };
+    const panel = await showPanel(soldOut(), { onJoinWaitlist: () => undefined, onLeaveWaitlist, waitlist });
+    expect(panel.getByText("We’ll email f***@example.com if tickets come up.")).toBeTruthy();
+    expect(panel.queryByRole("button", { name: "Join waitlist" })).toBeNull();
+    await fireEvent.press(panel.getByRole("button", { name: "Leave the waitlist" }));
+    expect(onLeaveWaitlist).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no API, says the waitlist isn't available in place of Join waitlist", async () => {
+    const panel = await showPanel(soldOut());
+    expect(panel.getByText(WAITLIST_UNAVAILABLE)).toHaveStyle({ color: dark.muted });
+    expect(panel.queryByRole("button", { name: "Join waitlist" })).toBeNull();
   });
 });
 

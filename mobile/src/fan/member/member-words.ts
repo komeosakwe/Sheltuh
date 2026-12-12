@@ -1,19 +1,31 @@
 import type { MemberErrorKind } from "~/api/member";
 import type { MemberAction } from "./member-store";
 
-/** What the sign-in prompt is about. */
-export type MemberReason = MemberAction;
+/** What the sign-in prompt is about: a save or follow, or joining a sold-out event's waitlist (app-fan-b4 §5.6). */
+export type MemberReason = MemberAction | "waitlist";
 
 /** The sign-in prompt's title. */
 export function signInPromptTitle(reason: MemberReason): string {
-  return reason === "save" ? "Sign in to save events" : "Sign in to follow hosts";
+  switch (reason) {
+    case "save":
+      return "Sign in to save events";
+    case "follow":
+      return "Sign in to follow hosts";
+    case "waitlist":
+      return "Sign in to join the waitlist";
+  }
 }
 
 /** The line under it. */
 export function signInPromptBody(reason: MemberReason): string {
-  return reason === "save"
-    ? "Keep the events you like in Saved, on this phone and on sheltuh.com.au."
-    : "Follow hosts to keep up with what they put on next.";
+  switch (reason) {
+    case "save":
+      return "Keep the events you like in Saved, on this phone and on sheltuh.com.au.";
+    case "follow":
+      return "Follow hosts to keep up with what they put on next.";
+    case "waitlist":
+      return "We’ll email you if tickets come up for this event.";
+  }
 }
 
 /**
@@ -28,6 +40,7 @@ export function settledWords(action: MemberAction, on: boolean, name?: string): 
 
 export const CONFIRM_EMAIL_TO_FOLLOW = "Confirm your email to follow hosts";
 export const CONFIRM_EMAIL_TO_SAVE = "Confirm your email to save events";
+export const CONFIRM_EMAIL_TO_JOIN_WAITLIST = "Confirm your email to join the waitlist";
 export const SESSION_ENDED = "You’ve been signed out. Sign in again.";
 /** A 403's line: its alert offers "Send code" (MemberProvider). */
 export const CONFIRM_EMAIL_MESSAGE = "We’ll email you a code. Enter it, then try again.";

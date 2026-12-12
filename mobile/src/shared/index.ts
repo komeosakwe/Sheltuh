@@ -30,6 +30,7 @@ export type {
   FollowingIds,
   FollowStatus,
   GoingSummary,
+  JoinWaitlistResult,
   MAX_UNDO_REASON_LENGTH,
   MIN_UNDO_REASON_LENGTH,
   MyTicketItem,
@@ -58,6 +59,7 @@ export type {
   UndoCheckInResult,
   VenueLocation,
   ViewSource,
+  WaitlistStatus,
 } from "@/lib/api/types";
 export type { ListPublicEventsParams, PublicEvent, PublicTicketType } from "@/lib/api/public-events";
 export { parseTicketCode, ticketQrPayload, TICKET_CODE_PATTERN, TICKET_QR_PREFIX } from "@/lib/ticket-code";

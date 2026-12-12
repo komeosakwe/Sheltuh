@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { StyleSheet, View, type PressableInstance } from "react-native";
+import { StyleSheet, View, type PressableInstance, type TextInstance } from "react-native";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
@@ -9,6 +9,14 @@ export const WAITLIST_JOIN_FAILED = "Couldn’t join the waitlist. Try again.";
 export const WAITLIST_LEAVE_FAILED = "Couldn’t take you off the waitlist. Try again.";
 export const WAITLIST_CLOSED = "The waitlist for this event is closed.";
 export const WAITLIST_LEFT = "You’ve left the waitlist.";
+/** In place of Join waitlist when the build has no API to join with (a demo, or a dev build without an origin). */
+export const WAITLIST_UNAVAILABLE = "The waitlist isn’t available in this demo.";
+
+/** The words of a joined state's title (shown, and said once it lands). */
+export function joinedTitle(already: boolean): string {
+  return already ? "You’re already on the waitlist" : "You’re on the waitlist";
+}
+export const CONFIRMATION_SENT_TITLE = "Check your inbox";
 
 /**
  * Where the buyer stands on a sold-out event's waitlist (docs/design/app-fan-b4.md §5.4): not on it (the default
@@ -20,6 +28,19 @@ export type WaitlistState =
   | { kind: "joined"; already: boolean; maskedEmail: string }
   | { kind: "closed"; message?: string }
   | { kind: "confirmation-sent"; email: string; hours: number };
+
+/** The waitlist as the event page holds it (src/fan/checkout/useWaitlist.ts), for the panel. */
+export interface WaitlistView {
+  state: WaitlistState;
+  /** Joining (not joined) or leaving (joined) is under way. */
+  busy: boolean;
+  /** The last join's or leave's failure, in the words to show. */
+  error: string | null;
+  /** Join waitlist: focus comes back here after a leave, or when the sign-in prompt closes. */
+  joinRef?: Ref<PressableInstance>;
+  /** The joined (or "Check your inbox") title: focus goes here after a join. */
+  titleRef?: Ref<TextInstance>;
+}
 
 interface Props {
   state: WaitlistState;
@@ -33,13 +54,15 @@ interface Props {
   compact?: boolean;
   /** For moving focus to Join waitlist after a leave. */
   joinRef?: Ref<PressableInstance>;
+  /** For moving focus to the new title after a join. */
+  titleRef?: Ref<TextInstance>;
 }
 
 /**
  * The sold-out panel's action (docs/design/app-fan-b4.md §5.4, §6.5), below the panel's divider: "Join waitlist" is
  * the panel's one orange button; once joined, the panel has none ("Leave the waitlist" is outlined).
  */
-export function WaitlistAction({ state, busy = false, error = null, onJoin, onLeave, compact = false, joinRef }: Props) {
+export function WaitlistAction({ state, busy = false, error = null, onJoin, onLeave, compact = false, joinRef, titleRef }: Props) {
   const errorLine = error ? (
     <AppText variant="bodyS" tone="danger" accessibilityRole="alert" style={styles.centred}>
       {error}
@@ -55,8 +78,8 @@ export function WaitlistAction({ state, busy = false, error = null, onJoin, onLe
   if (state.kind === "confirmation-sent") {
     return (
       <View style={styles.block}>
-        <AppText variant="itemTitle" accessibilityLiveRegion="polite" style={styles.centred}>
-          Check your inbox
+        <AppText ref={titleRef} variant="itemTitle" accessibilityLiveRegion="polite" style={styles.centred}>
+          {CONFIRMATION_SENT_TITLE}
         </AppText>
         <AppText variant="bodyS" tone="muted" style={styles.centred}>
           {`We sent a link to ${state.email}. Press Confirm in the email within ${state.hours} hours.`}
@@ -69,8 +92,8 @@ export function WaitlistAction({ state, busy = false, error = null, onJoin, onLe
       <View style={styles.block}>
         {compact ? null : (
           <>
-            <AppText variant="itemTitle" accessibilityLiveRegion="polite" style={styles.centred}>
-              {state.already ? "You’re already on the waitlist" : "You’re on the waitlist"}
+            <AppText ref={titleRef} variant="itemTitle" accessibilityLiveRegion="polite" style={styles.centred}>
+              {joinedTitle(state.already)}
             </AppText>
             <AppText variant="bodyS" tone="muted" style={styles.centred}>
               {`We’ll email ${state.maskedEmail} if tickets come up.`}

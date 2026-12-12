@@ -12,7 +12,7 @@ import type { TicketTarget } from "./checkout-link";
 import { CHOOSE_FIRST_MESSAGE, checkoutButton, checkoutSelection, chosenCount, feeInclusionLine, selectionTotals, type CheckoutSelection } from "./checkout/selection";
 import { TicketRows } from "./checkout/TicketRows";
 import { useSelection } from "./checkout/useSelection";
-import { WaitlistAction, WAITLIST_JOIN_FAILED, type WaitlistState } from "./checkout/WaitlistAction";
+import { WaitlistAction, WAITLIST_UNAVAILABLE, type WaitlistView } from "./checkout/WaitlistAction";
 import { useLargeText } from "./large-text";
 import { ticketPanel, type PanelRow, type PanelTier, type SeatedPanel } from "./ticket-panel";
 
@@ -35,10 +35,16 @@ interface Props {
    * against (no API), so the panel says so in place of the button.
    */
   onCheckout?: (selection: CheckoutSelection) => Promise<void>;
-  /** A sold-out event's Join waitlist. */
-  onJoinWaitlist: () => Promise<void>;
-  /** Where the buyer stands on the waitlist (not on it until said otherwise: joining is idempotent). */
-  waitlist?: WaitlistState;
+  /**
+   * A sold-out event's Join waitlist (the page runs it: the sign-in gate, the join, its busy state and failure).
+   * Undefined: there's no API to join with, so the panel says so in place of the button.
+   */
+  onJoinWaitlist?: () => void;
+  /**
+   * Where the buyer stands on the waitlist, and the join's or leave's progress. Absent: not on it (joining is
+   * idempotent), nothing under way.
+   */
+  waitlist?: WaitlistView;
   onLeaveWaitlist?: () => void;
 }
 
@@ -172,11 +178,12 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
   );
 }
 
+const NOT_ON_WAITLIST: WaitlistView = { state: { kind: "not-joined" }, busy: false, error: null };
+
 /** Every type sold out: the rows (each "Sold out") over the waitlist (§5.4). */
-function WaitlistPanel({ event, rows, onJoinWaitlist, waitlist = { kind: "not-joined" }, onLeaveWaitlist }: Props & { rows: PanelRow[] }) {
+function WaitlistPanel({ event, rows, onJoinWaitlist, waitlist = NOT_ON_WAITLIST, onLeaveWaitlist }: Props & { rows: PanelRow[] }) {
   const palette = usePalette();
   const [expanded, setExpanded] = useState(true);
-  const work = usePressWork(WAITLIST_JOIN_FAILED);
   const toggle = <DetailsToggle expanded={expanded} onPress={() => setExpanded((was) => !was)} />;
   return (
     <>
@@ -189,14 +196,22 @@ function WaitlistPanel({ event, rows, onJoinWaitlist, waitlist = { kind: "not-jo
       ) : null}
       <View style={styles.action}>
         <View style={styles.buttonSlot}>
-          <WaitlistAction
-            state={waitlist}
-            busy={work.busy}
-            error={work.failed ? WAITLIST_JOIN_FAILED : null}
-            onJoin={() => work.run(onJoinWaitlist)}
-            onLeave={onLeaveWaitlist}
-            compact={!expanded}
-          />
+          {onJoinWaitlist ? (
+            <WaitlistAction
+              state={waitlist.state}
+              busy={waitlist.busy}
+              error={waitlist.error}
+              onJoin={onJoinWaitlist}
+              onLeave={onLeaveWaitlist}
+              compact={!expanded}
+              joinRef={waitlist.joinRef}
+              titleRef={waitlist.titleRef}
+            />
+          ) : (
+            <AppText variant="bodyS" tone="muted" style={styles.centred}>
+              {WAITLIST_UNAVAILABLE}
+            </AppText>
+          )}
         </View>
         {expanded ? null : toggle}
       </View>
