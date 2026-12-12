@@ -39,11 +39,7 @@ interface TicketsDoc {
 }
 
 export interface TicketsCache {
-  /**
-   * The account's saved list, or null. `account` null: whoever's value is on the phone, for a stored session that
-   * couldn't be refreshed (the account isn't known then, but every session end wipes the cache, so it's that
-   * session's).
-   */
+  /** The account's saved list, or null (always for `account` null: an account that isn't known sees nothing). */
   readList(account: string | null): Promise<CachedList | null>;
   writeList(account: string, page: Pick<MyTicketsPage, "items" | "counts">): Promise<void>;
   readView(account: string | null, key: string): Promise<CachedView | null>;
@@ -94,11 +90,12 @@ export function createTicketsCache(storage: EncryptedStorage, now: () => number 
     return null;
   }
 
-  /** The doc for `account` (null: whoever's): another account's is wiped, and none is returned. */
+  /** The doc for `account`: another account's is wiped, and none is returned. Nothing for an unknown account. */
   async function docFor(account: string | null): Promise<TicketsDoc | null> {
+    if (account === null) return null;
     const doc = await load();
     if (!doc) return null;
-    if (account !== null && doc.account !== account) {
+    if (doc.account !== account) {
       await storage.wipe();
       return null;
     }

@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { formatMessageTime, ticketNameWithGroup } from "~/shared";
+import { formatMessageTime, formatSeatLine, speakSeatLine, ticketNameWithGroup } from "~/shared";
 import { brand, light, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
@@ -69,6 +69,11 @@ export function TicketPass({ ticket, holderName, timeZone, now, width }: Props) 
       {holder ? (
         <AppText variant="metaM" style={[styles.ink, styles.centred]}>
           {holder}
+        </AppText>
+      ) : null}
+      {ticket.seat ? (
+        <AppText variant="metaM" style={[styles.ink, styles.centred]} accessibilityLabel={speakSeatLine(ticket.seat)}>
+          {formatSeatLine(ticket.seat)}
         </AppText>
       ) : null}
       <View style={styles.code} accessible accessibilityLabel={`Backup code ${ticket.ticketCode}`}>

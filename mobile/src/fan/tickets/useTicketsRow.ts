@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useAuth } from "~/auth/AuthProvider";
+import { accountOf, useAuth } from "~/auth/AuthProvider";
 import { deviceTicketsCache } from "./device";
 import type { TicketsCache } from "./tickets-cache";
 import { setUpcomingCount, useUpcomingCount } from "./tickets-store";
@@ -13,7 +13,7 @@ import { upcomingDetail } from "./ticket-words";
 export function useTicketsRow(cache: TicketsCache = deviceTicketsCache()): { shown: boolean; detail: string | undefined } {
   const { state } = useAuth();
   const shown = state.status === "signed-in" || state.status === "offline";
-  const account = state.status === "signed-in" ? state.userId : null;
+  const account = accountOf(state);
   const upcoming = useUpcomingCount(account);
   const known = upcoming !== null;
   useEffect(() => {

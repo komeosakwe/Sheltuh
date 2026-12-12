@@ -2,7 +2,7 @@ import { AuthApiError, AuthRetryableFetchError, type Session, type SupabaseClien
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { useEffect } from "react";
 import { AppState, Text, type AppStateStatus } from "react-native";
-import { AuthProvider, CleanupFailedError, ResetEndedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
+import { accountOf, ACCOUNT_RECORD, AuthProvider, CleanupFailedError, ResetEndedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
 import { createAuthClient } from "~/auth/supabase";
 
@@ -180,6 +180,56 @@ describe("AuthProvider", () => {
       await act(() => auth.signOut());
       expect(accountData.wipe).toHaveBeenCalledTimes(2);
       expect(fake.storage.wipe).toHaveBeenCalled();
+    });
+
+    it("wipes the session storage and the account's data when Supabase ends the session itself (a refused refresh)", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await screen.findByText("signed-out");
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.wipe.mockClear();
+      await act(async () => fake.emit("SIGNED_OUT", null));
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(2));
+      expect(fake.wipe).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("wipes the last account's data when another account's session arrives", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await screen.findByText("signed-out");
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      await act(async () => fake.emit("TOKEN_REFRESHED", session("admin")));
+      expect(accountData.wipe).toHaveBeenCalledTimes(1);
+      const other = session();
+      await act(async () => fake.emit("SIGNED_IN", { ...other, user: { ...other.user, id: "user-2" } }));
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(2));
+      expect(auth.state).toMatchObject({ status: "signed-in", userId: "user-2" });
+    });
+
+    it("records the session's account, so a session that can't be refreshed still knows whose it is", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      await waitFor(() => expect(fake.stored.get(ACCOUNT_RECORD)).toBe("user-1"));
+      fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
+      await act(() => auth.retrySession());
+      expect(auth.state).toEqual({ status: "offline", userId: "user-1" });
+      expect(accountOf(auth.state)).toBe("user-1");
+      await act(() => auth.signOut());
+      expect(fake.stored.has(ACCOUNT_RECORD)).toBe(false);
     });
 
     it("says the phone couldn't clear its data when the Tickets cache's wipe fails", async () => {

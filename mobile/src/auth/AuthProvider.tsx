@@ -16,7 +16,14 @@ export type AuthState =
    * A session is stored on this phone, but Supabase couldn't be reached to refresh it (say, an expired session at
    * a launch without a connection): not signed out, and nothing is wiped. A refresh that works signs back in.
    */
-  | { status: "offline" }
+  | {
+      status: "offline";
+      /**
+       * The stored session's account, from this phone's own record of it (wiped with the session); unset when it
+       * couldn't be read. Only for reading what this phone keeps for that account (the Tickets cache).
+       */
+      userId?: string;
+    }
   /**
    * `cleanupFailed`: signed out, but wiping this phone's session storage failed. `resetSessionKept`: this phone is
    * clear, but Supabase didn't end a reset code's session (it's still good elsewhere). The sign-in screen says each.
@@ -27,6 +34,19 @@ export type AuthState =
    * (403), and a free order or a waitlist join sends a link instead, until it is (docs/design/app-fan-b4.md §5.6).
    */
   | { status: "signed-in"; userId: string; email: string | undefined; isAdmin: boolean; emailConfirmed: boolean };
+
+/**
+ * The account whose data on this phone may be shown: the signed-in one, or a stored session's that couldn't be
+ * refreshed (offline); null otherwise.
+ */
+export function accountOf(state: AuthState): string | null {
+  if (state.status === "signed-in") return state.userId;
+  if (state.status === "offline") return state.userId ?? null;
+  return null;
+}
+
+/** This phone's record of which account its stored session is, kept in the session's own (encrypted) storage. */
+export const ACCOUNT_RECORD = "sheltuh.account.v1";
 
 /** Sign out didn't happen: the session is still on this phone (the screen still shows it). */
 export class SignOutFailedError extends Error {
@@ -178,6 +198,10 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const generation = useRef(0);
   // Counts Supabase's auth events: a session read that finishes after a newer event mustn't overwrite it.
   const authEvents = useRef(0);
+  // The account of the last session Supabase reported (and recorded on the phone), for telling an account change.
+  const lastAccount = useRef<string | null>(null);
+  // Set while this provider ends the session itself (endSession wipes after it): Supabase's SIGNED_OUT is ours then.
+  const endingSession = useRef(0);
   // Every operation that changes the session (a sign-in, a reset's steps, a sign-out, ending a refused session,
   // the launch wipe) runs in turn, in the order called, so none lands in the middle of another: a wipe never
   // deletes a newer session, and a reset code's session never lands over a sign-in or is ended on top of one.
@@ -219,6 +243,10 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       // The stored session couldn't be read: as the access-token reader does, that's offline, not signed out.
       next = { status: "offline" };
     }
+    if (next.status === "offline") {
+      const recorded = await storage?.getItem(ACCOUNT_RECORD).catch(() => null);
+      if (recorded) next = { status: "offline", userId: recorded };
+    }
     if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
     setState(next);
     if (next.status !== "signed-out") return;
@@ -228,7 +256,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
       setState({ status: "signed-out", cleanupFailed: true });
     });
-  }, [client, inTurn, wipeStorage]);
+  }, [client, inTurn, wipeStorage, storage]);
 
   useEffect(() => {
     if (!client) return;
@@ -243,9 +271,30 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
         return;
       }
       setState(stateOf(session));
+      const events = authEvents.current;
+      const previous = lastAccount.current;
+      if (!session) {
+        lastAccount.current = null;
+        // Supabase ended the session itself (a refresh it refused, a stored session it found invalid): this phone's
+        // copy of it and the account's data go too, as on a sign-out. A sign-out of ours wipes in its own turn.
+        if (event === "INITIAL_SESSION" || endingSession.current > 0) return;
+        void inTurn(async () => {
+          if (authEvents.current !== events || resetting.current) return;
+          if (await wipeStorage()) return;
+          if (authEvents.current !== events || resetting.current) return;
+          setState({ status: "signed-out", cleanupFailed: true });
+        }).catch(() => undefined);
+        return;
+      }
+      const account = session.user.id;
+      if (account === previous) return;
+      lastAccount.current = account;
+      // Another account than the last: nothing of the last one's may show for it.
+      if (previous !== null && accountData) void inTurn(() => accountData.wipe()).catch(() => undefined);
+      void storage?.setItem(ACCOUNT_RECORD, account).catch(() => undefined);
     });
     return () => data.subscription.unsubscribe();
-  }, [client, retrySession]);
+  }, [client, retrySession, inTurn, wipeStorage, accountData, storage]);
 
   // Refresh tokens only while the app is in the foreground (Supabase's advice for React Native).
   useEffect(() => {
@@ -351,10 +400,13 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     ): Promise<{ remaining: Session | null | undefined; cleanupFailed: boolean }> => {
       const auth = requireClient().auth;
       await auth.stopAutoRefresh().catch(() => undefined);
+      endingSession.current += 1;
       try {
         await auth.signOut({ scope });
       } catch {
         // Whether a session remains is read below.
+      } finally {
+        endingSession.current -= 1;
       }
       const superseded = { remaining: undefined, cleanupFailed: false };
       if (generation.current !== mine) return superseded;

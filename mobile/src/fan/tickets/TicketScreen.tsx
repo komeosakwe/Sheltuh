@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { FlatList, Linking, Pressable, ScrollView, useWindowDimensions, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
-import { useAuth } from "~/auth/AuthProvider";
+import { accountOf, useAuth } from "~/auth/AuthProvider";
 import { eventZone, formatAud, formatDayTime, formatEventPageLastEntry, refundTermsLine } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
@@ -58,7 +58,7 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const { state: auth, recheckSession, retrySession } = useAuth();
-  const account = auth.status === "signed-in" ? auth.userId : null;
+  const account = accountOf(auth);
   const [item] = useState(() => chosenTicket(account));
   const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);
   const { state, reload } = useTicket(api, account, auth.status === "signed-out" ? null : item, cache, onSignedOut);

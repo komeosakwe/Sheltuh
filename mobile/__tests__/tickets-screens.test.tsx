@@ -231,6 +231,17 @@ describe("Ticket", () => {
     expect(screen.getByRole("button", { name: "Previous ticket" }).props.accessibilityState).toMatchObject({ disabled: true });
   });
 
+  it("shows a reserved seat on its pass, said in words, and keeps it in the saved copy", async () => {
+    const cache = memoryCache();
+    chooseTicket("acct-1", ITEM);
+    const seat = { section: "Stalls", row: "F", seat: "12", kind: "seat" as const };
+    mockRequest.mockResolvedValue({ ...ORDER, tickets: [{ ...ORDER.tickets[0], seat }] });
+    await render(wrap(<TicketScreen cache={cache} />, fakeAuth(SIGNED_IN)));
+    const line = await screen.findByText("Stalls · Row F · Seat 12");
+    expect(line.props.accessibilityLabel).toBe("Stalls, Row F, Seat 12");
+    expect(cache.views.get(`order:${ORDER_ID}`)?.tickets[0]?.seat).toEqual(seat);
+  });
+
   it("draws the QR at whole points per module: 8 (264) at 390 wide", async () => {
     chooseTicket("acct-1", ITEM);
     mockRequest.mockResolvedValue({ ...ORDER, tickets: [ORDER.tickets[0]] });
@@ -273,6 +284,27 @@ describe("Ticket", () => {
     expect(await screen.findByRole("header", { name: "We couldn’t find this ticket" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Back to Tickets" }));
     expect(mockRouter.back).toHaveBeenCalled();
+  });
+});
+
+describe("Tickets for a stored session that can't be refreshed", () => {
+  it("shows that account's saved list only, never another account's", async () => {
+    const cache = memoryCache();
+    cache.lists.set("acct-1", { ...PAGE, savedAt: Date.parse("2026-11-14T08:41:00Z") });
+    mockRequest.mockRejectedValue(new ApiError(0, "Couldn’t reach Sheltüh. Check your connection, then try again."));
+    const { unmount } = await render(wrap(<TicketsScreen cache={cache} />, fakeAuth({ status: "offline", userId: "acct-1" })));
+    expect(await screen.findByRole("link", { name: /^Neon Static/ })).toBeTruthy();
+    await unmount();
+    await render(wrap(<TicketsScreen cache={cache} />, fakeAuth({ status: "offline", userId: "acct-2" })));
+    expect(await screen.findByRole("header", { name: "Couldn’t load your tickets" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Neon Static/ })).toBeNull();
+  });
+
+  it("with the account unknown, shows nothing saved", async () => {
+    const cache = memoryCache();
+    cache.lists.set("acct-1", { ...PAGE, savedAt: 0 });
+    await render(wrap(<TicketsScreen cache={cache} />, fakeAuth({ status: "offline" })));
+    expect(await screen.findByRole("header", { name: "Couldn’t load your tickets" })).toBeTruthy();
   });
 });
 

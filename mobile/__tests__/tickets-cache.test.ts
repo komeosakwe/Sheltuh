@@ -107,10 +107,14 @@ describe("tickets cache", () => {
     await expect(cache.readView("acct-2", "order:y")).resolves.not.toBeNull();
   });
 
-  it("with a stored session that can't be refreshed (no account known), reads the phone's one account's copy", async () => {
+  it("an unknown account (null) is never handed anyone's tickets", async () => {
     const { cache } = setup();
     await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } });
-    await expect(cache.readList(null)).resolves.toMatchObject({ items: [ITEM] });
+    await cache.writeView("acct-1", "order:x", view());
+    await expect(cache.readList(null)).resolves.toBeNull();
+    await expect(cache.readView(null, "order:x")).resolves.toBeNull();
+    // And it isn't wiped by asking: the account's own read still has it.
+    await expect(cache.readList("acct-1")).resolves.not.toBeNull();
   });
 
   it("drops tickets whose event ended more than 30 days ago, and dropped or refunded ones on request", async () => {

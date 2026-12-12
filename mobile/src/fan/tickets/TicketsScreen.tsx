@@ -4,7 +4,7 @@ import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { OFFLINE_MESSAGE } from "~/api/client";
 import { useApiClient } from "~/api/useApiClient";
-import { useAuth } from "~/auth/AuthProvider";
+import { accountOf, useAuth } from "~/auth/AuthProvider";
 import { formatDayTime, type MyTicketItem, type MyTicketSection } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
@@ -56,7 +56,7 @@ export function TicketsScreen({ cache = deviceTicketsCache() }: { cache?: Ticket
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const { state: auth, recheckSession, retrySession } = useAuth();
-  const account = auth.status === "signed-in" ? auth.userId : null;
+  const account = accountOf(auth);
   const unconfirmed = auth.status === "signed-in" && !auth.emailConfirmed;
   const enabled = (auth.status === "signed-in" && auth.emailConfirmed) || auth.status === "offline";
   const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);

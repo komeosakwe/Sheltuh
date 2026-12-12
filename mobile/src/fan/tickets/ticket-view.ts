@@ -1,4 +1,4 @@
-import type { CustomerOrder, CustomerTicket, MyTicketItem, ReceivedTicket, TicketGroup } from "~/shared";
+import type { CustomerOrder, CustomerTicket, MyTicketItem, ReceivedTicket, TicketGroup, TicketSeat } from "~/shared";
 
 /**
  * What the ticket screen draws, made from the API's order (GET /orders/by-session/{id}) or received ticket (GET
@@ -10,6 +10,8 @@ import type { CustomerOrder, CustomerTicket, MyTicketItem, ReceivedTicket, Ticke
 export interface PassTicket {
   ticketCode: string;
   ticketTypeName: string;
+  /** Its seat, for a reserved-seating event. */
+  seat?: TicketSeat;
   group?: TicketGroup;
   checkedInAt: string | null;
   ticketNumber?: number;
@@ -75,6 +77,7 @@ function passOf(ticket: CustomerTicket, index: number): PassTicket {
   return {
     ticketCode: ticket.ticketCode,
     ticketTypeName: ticket.ticketTypeName,
+    ...(ticket.seat ? { seat: ticket.seat } : {}),
     ...(ticket.group ? { group: ticket.group } : {}),
     checkedInAt: ticket.checkedInAt ?? null,
     ticketNumber: ticket.ticketNumber ?? index + 1,
@@ -111,6 +114,7 @@ export function receivedView(received: ReceivedTicket): ReceivedTicketView {
           ticket: {
             ticketCode: ticket.ticketCode,
             ticketTypeName: ticket.ticketTypeName,
+            ...(ticket.seat ? { seat: ticket.seat } : {}),
             ...(ticket.group ? { group: ticket.group } : {}),
             checkedInAt: ticket.checkedInAt,
           },

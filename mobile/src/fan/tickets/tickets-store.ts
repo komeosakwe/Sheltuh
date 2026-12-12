@@ -8,26 +8,25 @@ import type { MyTicketItem } from "~/shared";
  */
 
 interface Chosen {
-  /** The account that chose it; null when chosen with a stored session that couldn't be refreshed. */
-  account: string | null;
+  account: string;
   item: MyTicketItem;
 }
 
 let chosen: Chosen | null = null;
-let upcoming: { account: string | null; count: number } | null = null;
+let upcoming: { account: string; count: number } | null = null;
 const listeners = new Set<() => void>();
 
 function changed(): void {
   for (const listener of listeners) listener();
 }
 
-/** Whether a value set by `owner` may be handed to `account` (null on either side: the one stored session). */
-function sameAccount(owner: string | null, account: string | null): boolean {
-  return owner === account || owner === null || account === null;
+/** Whether a value set by `owner` may be handed to `account`: the same known account only. */
+function sameAccount(owner: string, account: string | null): boolean {
+  return account !== null && owner === account;
 }
 
 export function chooseTicket(account: string | null, item: MyTicketItem): void {
-  chosen = { account, item };
+  chosen = account === null ? null : { account, item };
 }
 
 export function chosenTicket(account: string | null): MyTicketItem | null {
@@ -35,7 +34,7 @@ export function chosenTicket(account: string | null): MyTicketItem | null {
 }
 
 export function setUpcomingCount(account: string | null, count: number): void {
-  if (upcoming?.account === account && upcoming.count === count) return;
+  if (account === null || (upcoming?.account === account && upcoming.count === count)) return;
   upcoming = { account, count };
   changed();
 }

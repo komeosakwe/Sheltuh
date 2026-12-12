@@ -38,8 +38,8 @@ export interface MyTickets {
 
 /**
  * The account's tickets (docs/design/app-fan-b4.md §6.7): GET /me/tickets a page at a time, with the saved first page
- * shown at once and read again silently. `account` null with `cachedOnly`: a stored session that couldn't be
- * refreshed (the cache only). A 401 goes to `onSignedOut` to check; the first page and its counts are saved.
+ * shown at once and read again silently. A stored session that couldn't be refreshed reads its own account's
+ * saved copy (`account` from AuthState's offline `userId`), and none when that isn't known. A 401 goes to `onSignedOut` to check; the first page and its counts are saved.
  */
 export function useMyTickets(
   api: ApiClient | null,
