@@ -5,6 +5,7 @@ export function fakeAuth(state: AuthState, overrides: Partial<AuthContextValue> 
   return {
     state,
     signIn: jest.fn(async () => undefined),
+    signInWithProvider: jest.fn(async () => "signed-in" as const),
     signUp: jest.fn(async () => undefined),
     confirmSignUp: jest.fn(async () => undefined),
     resendSignUpCode: jest.fn(async () => undefined),

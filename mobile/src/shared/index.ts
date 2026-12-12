@@ -130,3 +130,4 @@ export {
   type ScenePricingFilter,
 } from "@/lib/event-filters";
 export { emailError, passwordError, PASSWORD_RULES } from "@/lib/auth/password-rules";
+export { isOAuthProvider, OAUTH_PROVIDERS, parseAuthProviders, type OAuthProvider } from "@/lib/auth/oauth-providers";

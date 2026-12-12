@@ -10,6 +10,8 @@ import { TextLink } from "~/ui/TextLink";
 import { space } from "~/theme/tokens";
 import { CONFIRM_EMAIL_FIRST, signInErrorCopy, type AuthField } from "./auth-errors";
 import { useAuth } from "./AuthProvider";
+import { providerPasswordHelp } from "./provider-copy";
+import type { OAuthProvider } from "./social-sign-in";
 
 interface Props {
   onForgotPassword: () => void;
@@ -20,6 +22,13 @@ interface Props {
    * error. Without it (the door), the error says where to confirm.
    */
   onConfirmEmail?: (email: string) => void;
+  /**
+   * The Apple or Google buttons above the form (fan sign-in only, when any is offered): the password's help points
+   * to them, and so does a wrong password (an account made with one has no password). Without it, as before.
+   */
+  providers?: readonly OAuthProvider[];
+  /** Sign in was tapped (or the keyboard's go): the provider buttons above clear their error. */
+  onSubmit?: () => void;
 }
 
 /**
@@ -27,7 +36,7 @@ interface Props {
  * fields are caught before Supabase is called; on any error, focus goes to the first marked field and the
  * error is said.
  */
-export function SignInForm({ onForgotPassword, notice, onConfirmEmail }: Props) {
+export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers = [], onSubmit }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -54,6 +63,7 @@ export function SignInForm({ onForgotPassword, notice, onConfirmEmail }: Props) 
 
   async function submit() {
     if (busy) return;
+    onSubmit?.();
     setError(null);
     setErrorFields([]);
     setUnconfirmed(null);
@@ -67,7 +77,7 @@ export function SignInForm({ onForgotPassword, notice, onConfirmEmail }: Props) 
     try {
       await auth.signIn(email.trim(), password);
     } catch (err) {
-      const copy = signInErrorCopy(err);
+      const copy = signInErrorCopy(err, { providers });
       const offerCode = copy.confirmEmail === true && onConfirmEmail !== undefined;
       setError(offerCode ? CONFIRM_EMAIL_FIRST : copy.message);
       setErrorFields(copy.fields);
@@ -118,6 +128,7 @@ export function SignInForm({ onForgotPassword, notice, onConfirmEmail }: Props) 
         // Go puts the keyboard away and signs in, so the answer (or an error) isn't under it.
         submitBehavior="blurAndSubmit"
         onSubmitEditing={() => void submit()}
+        help={providerPasswordHelp(providers)}
         error={fieldErrors.password}
         formError={inForm("password")}
       />
