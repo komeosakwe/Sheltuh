@@ -113,6 +113,30 @@ export const BRAND_CSS_VARS: Record<keyof typeof brand, string> = {
   paper: "--paper",
 };
 
+/** Continue with Google's colours (Google's branding guidelines), one set per palette. */
+export interface GoogleButtonColours {
+  fill: string;
+  /** The 1pt edge: what carries the boundary on black (WCAG 1.4.11). */
+  stroke: string;
+  /** The title, and the pressed wash (12% of it over `fill`). */
+  text: string;
+}
+
+/**
+ * Continue with Google (docs/design/app-fan-b1.md §5.10a): the web's `--google-fill`, `--google-stroke` and
+ * `--google-text`, Light (`:root`, the light sheet) and Dark (`[data-theme="dark"]`, the fan screens).
+ */
+export const googleButton: { light: GoogleButtonColours; dark: GoogleButtonColours } = {
+  light: { fill: "#ffffff", stroke: "#747775", text: "#1f1f1f" },
+  dark: { fill: "#131314", stroke: "#8e918f", text: "#e3e3e3" },
+};
+
+export const GOOGLE_BUTTON_CSS_VARS: Record<keyof GoogleButtonColours, string> = {
+  fill: "--google-fill",
+  stroke: "--google-stroke",
+  text: "--google-text",
+};
+
 /** The door's three answers, each fill with its text pair. Never decoration, and never the only signal. */
 export const doorTones = {
   admit: "#3ddc84",

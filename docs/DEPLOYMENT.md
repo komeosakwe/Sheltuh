@@ -1040,6 +1040,48 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       - A calendar reminder to rotate the Apple client secret **every
         ~5 months** (it stops working after at most 6; Apple sign-in then
         fails for everyone).
+- [ ] **Continue with Apple and Google in the app** (optional; off until
+      the EAS flag is set; `supabase-setup.md` §1, "Sign in with Google and
+      Apple in the app", and `architecture.md`, "In the app (native ID
+      tokens)"). In order:
+      - The owner decisions listed there (still pending).
+      - The website's Google and Apple setup (the item above), then the
+        app's Apple, Google Cloud and Supabase steps. Google's "Skip nonce
+        check" goes **on**; Apple's stays **off**.
+      - EAS environment variables (expo.dev → the project → Environment
+        variables; plain text; never in git or `eas.json`):
+        - `development`: `EXPO_PUBLIC_AUTH_PROVIDERS=google,apple`;
+          `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and
+          `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` = the **test** Google
+          project's web client and its iOS client for
+          `au.com.sheltuh.app.dev`; `GOOGLE_PRODUCTION_WEB_CLIENT_ID` =
+          the production web client's ID (not `EXPO_PUBLIC_`: only the
+          build reads it, to refuse production's clients in a development
+          build).
+        - `preview` and `production`: `EXPO_PUBLIC_AUTH_PROVIDERS=google,apple`;
+          the two client IDs = the production Google project's web client
+          and its iOS client for `au.com.sheltuh.app`. So Google sign-in
+          in a preview build works only against the production Supabase
+          project.
+        - A production build that lists `google` must list `apple` too,
+          and Google needs both client IDs: the build stops otherwise.
+          Never a client **secret** (`GOCSPX-…`): that's only in Supabase.
+      - New builds: development, then preview, then production. The app
+        has no over-the-air updates, so every change here needs a build.
+        Sign-in doesn't work in Expo Go.
+      - The smoke tests at the end of that `supabase-setup.md` section, on
+        an iPhone and an Android phone.
+      - Store privacy answers: Name when Google is on
+        (`app-store-setup.md` §4).
+      - **Don't submit a build that offers them until account deletion in
+        the app is live.** An account made with Apple or Google has no
+        password, so the app's delete screen needs a Google or Apple
+        re-authentication (not built yet), and Apple needs its token
+        revoked on deletion (the server side is built with account
+        deletion; it needs `APPLE_SIGN_IN_APP_CLIENT_ID` and
+        `APPLE_SIGN_IN_APP_CLIENT_SECRET` in Vercel). iOS waits for both.
+        Android waits for the re-authentication, unless the owner accepts
+        that Google-only accounts set a password before deleting.
 - [ ] **Google Places** (the event editor's venue search; `architecture.md`,
       "Venue location"; `.env.example`). The browser never calls Google:
       our server does, with a server-only key. Without the key the search

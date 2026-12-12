@@ -26,7 +26,9 @@ import {
 import { useApiClient } from "~/api/useApiClient";
 import { resendSignUpCodeErrorCopy } from "~/auth/auth-errors";
 import { useAuth, type SessionCheck } from "~/auth/AuthProvider";
+import type { ProviderOutcome, ProviderTap } from "~/auth/ProviderButtons";
 import { announceQueued } from "~/ui/announce";
+import { SIGNED_IN_ANNOUNCEMENT } from "./leave-account";
 import { MemberStore, type MemberAction, type MemberCalls, type MemberFailure, type MemberSnapshot } from "./member-store";
 import { CONFIRM_EMAIL_MESSAGE, failureWords, settledWords, type MemberReason } from "./member-words";
 import { SignInPrompt } from "./SignInPrompt";
@@ -45,6 +47,9 @@ export type MemberStatus = "signed-in" | "signed-out" | "offline" | "loading";
 /** Said when Save or Follow is tapped while the stored session can't be refreshed. */
 export const OFFLINE_TITLE = "You’re offline";
 export const OFFLINE_MESSAGE = "Sheltüh couldn’t check your sign-in. Check your connection, then try again.";
+
+/** The alert's title for a Continue with Apple or Google that failed after the prompt was closed. */
+export const PROVIDER_FAILED_TITLE = "Couldn’t sign in";
 
 export interface MemberContextValue {
   /** A fan account is signed in (the door's sign-in is the same account). */
@@ -143,6 +148,12 @@ type PendingAction = PromptTarget & {
   account: string | null;
 };
 
+/** The same save or follow (of the same id), or the same other screen's action. */
+function sameTarget(a: PromptTarget, b: PromptTarget): boolean {
+  if (a.kind === "run" || b.kind === "run") return a.kind === "run" && b.kind === "run" && a.run === b.run;
+  return a.kind === b.kind && a.id === b.id;
+}
+
 /** Where a 403's "Send code" goes: the code screen, for a signed-in account confirming its email. */
 const CONFIRM_EMAIL_ROUTE = "/account/verify-email";
 
@@ -154,8 +165,9 @@ const CONFIRM_EMAIL_ROUTE = "/account/verify-email";
  * once, here ("Saved", "Following {host}"), however many of its buttons are on screen. One that fails is undone and
  * said in an alert; a 401 re-checks the session first (the app never signs out on a session that might still be
  * good); a 403 offers to send the code, a confirmed 401 to sign in; one alert at a time. Signed out, Save and Follow
- * open the sign-in prompt, and the save or follow is done once the fan signs in from it (dropped if they back out
- * of the account screens, sign out or another account signs in); with a stored session that can't be refreshed
+ * open the sign-in prompt, and the save or follow is done once the fan signs in from it, by email or with Apple or
+ * Google (dropped if they back out of the account screens, cancel Apple's or Google's sheet, close the prompt while
+ * it signs in, sign out, or another account signs in); with a stored session that can't be refreshed
  * (offline) they say so instead.
  */
 export function MemberProvider({ children, calls: givenCalls }: { children: ReactNode; calls?: (api: ApiClient) => MemberCalls }) {
@@ -310,11 +322,67 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
     /** What to do once signed in: a save or follow of this id, or another screen's action. */
     target?: PromptTarget;
   }>({ visible: false, reason: "save" });
-  const closePrompt = useCallback(() => setPrompt((current) => ({ ...current, visible: false })), []);
+  // The Continue with Apple or Google taps from the prompt that are under way (one tap object each, from
+  // ProviderButtons): what each recorded, and whether the prompt has been closed since (its error line has gone with
+  // it). Several at once only when the prompt was closed and opened again while one still signed in (the newer tap
+  // then ends at once as "cancelled": one sign-in at a time). Emptied when the fan leaves the prompt for Sign in or
+  // Create an account (that flow is theirs now).
+  const providerTaps = useRef(new Map<ProviderTap, { pending: PendingAction | null; closed: boolean }>());
+  /** Drops the pending action if it's still the one a provider tap recorded (its account may have been noted since). */
+  const dropTapPending = useCallback((recorded: PendingAction | null) => {
+    const current = pendingAction.current;
+    if (recorded && current && sameTarget(current, recorded)) pendingAction.current = null;
+  }, []);
+  const closePrompt = useCallback(() => {
+    // Closed while it signs in: the sign-in still completes and is said, but what the prompt was opened for isn't
+    // done (doing it anyway is the spec's open proposal 6, §8).
+    for (const tap of providerTaps.current.values()) {
+      dropTapPending(tap.pending);
+      tap.closed = true;
+    }
+    setPrompt((current) => ({ ...current, visible: false }));
+  }, [dropTapPending]);
+  // Continue with Apple or Google, from the prompt: what it was opened for is kept, to do once signed in. The sheet
+  // stays open (busy) under the provider's own.
+  const startProvider = useCallback(
+    (tap: ProviderTap) => {
+      const pending = prompt.target ? { ...prompt.target, account: null } : null;
+      pendingAction.current = pending;
+      providerTaps.current.set(tap, { pending, closed: false });
+    },
+    [prompt.target],
+  );
+  // Signed in: the sheet closes (focus back to the Save or Follow; also a sheet opened again since), it's said, then
+  // the pending action runs once (the effect above). Cancelled or failed: the sheet stays and the pending action is
+  // dropped; a new tap records it again. A failure is said in the sheet, or in an alert when the sheet was closed
+  // after the tap (true: the sheet's own line stays empty). Another sign-in won: the sheet closes and nothing is done.
+  // Left for Sign in or Create an account meanwhile: nothing here (those screens close on a sign-in and say it).
+  const settleProvider = useCallback(
+    (tap: ProviderTap, outcome: ProviderOutcome, error?: string): boolean => {
+      const record = providerTaps.current.get(tap);
+      if (!record) return false;
+      providerTaps.current.delete(tap);
+      if (outcome === "signed-in") {
+        setPrompt((current) => ({ ...current, visible: false }));
+        announceQueued(SIGNED_IN_ANNOUNCEMENT);
+        return false;
+      }
+      dropTapPending(record.pending);
+      if (outcome === "already-signed-in") setPrompt((current) => ({ ...current, visible: false }));
+      if (outcome === "failed" && record.closed && error) {
+        alerts.current.show(PROVIDER_FAILED_TITLE, error);
+        return true;
+      }
+      return false;
+    },
+    [dropTapPending],
+  );
   // Sign in or Create an account: what the prompt was opened for is kept, to do once signed in. The sheet closes
   // without handing focus back to its opener (the account screen takes it).
   const leavePromptFor = useCallback(
     (route: typeof FAN_SIGN_IN | typeof FAN_SIGN_UP) => {
+      // A provider sign-in still under way is no longer the prompt's: its outcome changes nothing here.
+      providerTaps.current.clear();
       pendingAction.current = prompt.target ? { ...prompt.target, account: null } : null;
       setPrompt((current) => ({ ...current, visible: false, opener: undefined }));
       router.push(route);
@@ -382,6 +450,8 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
           reason={prompt.reason}
           onSignIn={() => leavePromptFor(FAN_SIGN_IN)}
           onSignUp={() => leavePromptFor(FAN_SIGN_UP)}
+          onProviderStart={startProvider}
+          onProviderSettled={settleProvider}
           onClose={closePrompt}
           returnFocusTo={prompt.opener}
         />
