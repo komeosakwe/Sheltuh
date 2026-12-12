@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, AppState, type PressableInstance, type TextInstance } from "react-native";
+import { AccessibilityInfo, AppState, type PressableInstance } from "react-native";
 import type { ApiClient } from "~/api/client";
 import { getWaitlistStatus, joinWaitlist, leaveWaitlist, WaitlistError } from "~/api/waitlist";
 import { useAuth } from "~/auth/AuthProvider";
-import { announceQueued, focusOn } from "~/ui/announce";
 import { useMember } from "../member/MemberProvider";
 import { useConfirmEmailGate } from "../member/useConfirmEmailGate";
 import {
-  CONFIRMATION_SENT_TITLE,
-  joinedTitle,
   WAITLIST_CLOSED,
   WAITLIST_JOIN_FAILED,
   WAITLIST_LEAVE_FAILED,
-  WAITLIST_LEFT,
   WAITLIST_UNAVAILABLE,
+  type WaitlistOutcome,
   type WaitlistState,
   type WaitlistView,
 } from "./WaitlistAction";
@@ -36,6 +33,8 @@ interface Held {
   state: WaitlistState;
   busy: boolean;
   error: string | null;
+  /** The last join's or leave's result, for the panel's focus. */
+  outcome: WaitlistOutcome | null;
 }
 
 const NOT_JOINED: WaitlistState = { kind: "not-joined" };
@@ -59,12 +58,13 @@ function sayFailure(words: string) {
  * - **Join:** signed out, the sign-in prompt ("Sign in to join the waitlist"); once the fan has signed in from it, the
  *   join is done once (MemberProvider's pending action). Signed in, the join itself, with the account's own email
  *   (never an `email` field). An account whose email the session says isn't confirmed gets the confirm-email alert
- *   (useConfirmEmailGate: Send code) and no call, the post-sign-in join included. Joined: focus goes to the new title,
- *   which is said. A 400 for the missing email (the server thinks it unconfirmed while the session didn't) re-checks
+ *   (useConfirmEmailGate: Send code) and no call, the post-sign-in join included. Each result (joined, a sent link,
+ *   closed, left) is handed to the panel as an `outcome`, and WaitlistAction moves focus to what replaced the button,
+ *   saying only what focus doesn't. A 400 for the missing email (the server thinks it unconfirmed while the session didn't) re-checks
  *   the session and says the join failed. A 409: closed, in the server's words.
  * - **Account not known yet** (the stored session still loading): Join shows busy, and the press goes on once it's
  *   known (the join, the prompt, or the offline alert), rather than doing nothing.
- * - **Leave:** back to not joined; focus goes to Join waitlist, and "You’ve left the waitlist." is said.
+ * - **Leave:** back to not joined (focus to Join waitlist, "You’ve left the waitlist." said, by WaitlistAction).
  * - A failure shows above the button (the API's words, or "Couldn’t join …" / "Couldn’t take you off …") and is said.
  *
  * Everything is held per account and event: a sign-out, another account or another event starts afresh, and an answer
@@ -77,11 +77,10 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
   const member = useMember();
   const account = auth.status === "signed-in" ? auth.userId : null;
   const key = `${account ?? ""}:${eventId ?? ""}`;
-  const [held, setHeld] = useState<Held>({ key, state: NOT_JOINED, busy: false, error: null });
-  const current: Held = held.key === key ? held : { key, state: NOT_JOINED, busy: false, error: null };
+  const [held, setHeld] = useState<Held>({ key, state: NOT_JOINED, busy: false, error: null, outcome: null });
+  const current: Held = held.key === key ? held : { key, state: NOT_JOINED, busy: false, error: null, outcome: null };
 
   const joinRef = useRef<PressableInstance>(null);
-  const titleRef = useRef<TextInstance>(null);
   // What a join or leave reads when it runs (a pending join runs after the sign-in, from MemberProvider).
   const email = auth.status === "signed-in" ? auth.email : undefined;
   // Known unconfirmed only when the session says so (signed in with emailConfirmed false).
@@ -111,7 +110,7 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
   /** Updates what's held for `forKey`, unless the account or event has changed since. */
   const update = useCallback((forKey: string, change: (was: Held) => Held) => {
     setHeld((was) => {
-      const base = was.key === forKey ? was : { key: forKey, state: NOT_JOINED, busy: false, error: null };
+      const base = was.key === forKey ? was : { key: forKey, state: NOT_JOINED, busy: false, error: null, outcome: null };
       return change(base);
     });
   }, []);
@@ -133,12 +132,17 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
             state: { kind: "joined", already: result.alreadyJoined, maskedEmail: result.maskedEmail },
             busy: false,
             error: null,
+            outcome: { kind: "joined" },
           }));
-          focusOn(titleRef, () => announceQueued(joinedTitle(result.alreadyJoined)));
         } else {
           const address = latest.current.email ?? YOUR_EMAIL;
-          update(forKey, () => ({ key: forKey, state: { kind: "confirmation-sent", email: address, hours: result.expiresInHours }, busy: false, error: null }));
-          focusOn(titleRef, () => announceQueued(CONFIRMATION_SENT_TITLE));
+          update(forKey, () => ({
+            key: forKey,
+            state: { kind: "confirmation-sent", email: address, hours: result.expiresInHours },
+            busy: false,
+            error: null,
+            outcome: { kind: "confirmation-sent" },
+          }));
         }
       },
       (error: unknown) => {
@@ -160,8 +164,7 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
         }
         if (error instanceof WaitlistError && error.kind === "closed") {
           const message = error.message || WAITLIST_CLOSED;
-          update(forKey, () => ({ key: forKey, state: { kind: "closed", message }, busy: false, error: null }));
-          announceQueued(message);
+          update(forKey, () => ({ key: forKey, state: { kind: "closed", message }, busy: false, error: null, outcome: { kind: "closed" } }));
           return;
         }
         const words = failureWords(error, WAITLIST_JOIN_FAILED);
@@ -211,8 +214,7 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
       () => {
         settle(forKey);
         if (latest.current.key !== forKey) return;
-        update(forKey, () => ({ key: forKey, state: NOT_JOINED, busy: false, error: null }));
-        focusOn(joinRef, () => announceQueued(WAITLIST_LEFT));
+        update(forKey, () => ({ key: forKey, state: NOT_JOINED, busy: false, error: null, outcome: { kind: "left" } }));
       },
       (error: unknown) => {
         settle(forKey);
@@ -260,7 +262,7 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
   }, [api, eventId, open, account, update]);
 
   return {
-    view: { state: current.state, busy: current.busy || waitingOnAccount, error: current.error, joinRef, titleRef },
+    view: { state: current.state, busy: current.busy || waitingOnAccount, error: current.error, outcome: current.outcome, joinRef },
     join: api ? join : undefined,
     leave: api ? leave : undefined,
   };

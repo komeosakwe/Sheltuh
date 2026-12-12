@@ -12,7 +12,7 @@ import {
   type StepperLimit,
   type TicketType,
 } from "~/shared";
-import { PRESELECT_SINGLE } from "./options";
+import { checkoutLook, PRESELECT_SINGLE } from "./options";
 
 /**
  * The buy panel's selection (docs/design/app-fan-b4.md §5.2): how many of each general admission ticket type the
@@ -111,18 +111,23 @@ export function feeInclusionLine(totals: OrderSummary): string {
   return totals.buyerFeeCents > 0 ? `Includes ${formatAudExact(totals.buyerFeeCents)} in booking fees.` : "No booking fee.";
 }
 
-/**
- * What Checkout does, in its hint. Until the app's own checkout screen lands, Checkout opens the web's checkout in a
- * browser, where the buyer chooses the tickets again (the web's can't be opened with a selection); then it's
- * "Opens checkout" (§5.3).
- */
-export const OPENS_CHECKOUT = "Opens checkout in a browser, where you choose again";
+/** Shown under Checkout while it opens the web's checkout (checkoutLook.opensWeb), where the buyer chooses again. */
+export const CHOOSE_AGAIN_ON_WEB = "You’ll choose tickets again on sheltuh.com.au.";
 
-/** The panel's one orange button: the total is the button (§1.1, §5.3). */
-export function checkoutButton(ticketTypes: TicketType[], quantities: Quantities): { label: string; hint: string } {
+/**
+ * The panel's one orange button: the total is the button (§1.1, §5.3). While Checkout opens the web's checkout
+ * (`opensWeb`), whose selection starts afresh, it's plain "Checkout": the total can't carry over, so the button
+ * doesn't promise it (the page shows CHOOSE_AGAIN_ON_WEB under it).
+ */
+export function checkoutButton(
+  ticketTypes: TicketType[],
+  quantities: Quantities,
+  opensWeb: boolean = checkoutLook.opensWeb,
+): { label: string; hint: string } {
   if (chosenCount(quantities) === 0) return { label: "Checkout", hint: "Choose tickets first" };
   const totals = selectionTotals(ticketTypes, quantities);
-  const hint = `${feeInclusionLine(totals)} ${OPENS_CHECKOUT}`;
+  if (opensWeb) return { label: "Checkout", hint: `${feeInclusionLine(totals)} Opens checkout in a browser` };
+  const hint = `${feeInclusionLine(totals)} Opens checkout`;
   if (totals.totalCents === 0) return { label: "Checkout · Free", hint };
   return { label: `Checkout · ${formatAudExact(totals.totalCents)}`, hint };
 }

@@ -1,6 +1,7 @@
-import type { Ref } from "react";
-import { StyleSheet, View, type PressableInstance, type TextInstance } from "react-native";
+import { useEffect, useRef, type RefObject } from "react";
+import { StyleSheet, View, type HostInstance, type PressableInstance, type TextInstance } from "react-native";
 import { space } from "~/theme/tokens";
+import { announceQueued, focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 
@@ -18,6 +19,16 @@ export function joinedTitle(already: boolean): string {
 }
 export const CONFIRMATION_SENT_TITLE = "Check your inbox";
 
+/** The joined state's line under its title. */
+export function joinedLine(maskedEmail: string): string {
+  return `We’ll email ${maskedEmail} if tickets come up.`;
+}
+
+/** The "Check your inbox" line. */
+export function confirmationLine(email: string, hours: number): string {
+  return `We sent a link to ${email}. Press Confirm in the email within ${hours} hours.`;
+}
+
 /**
  * Where the buyer stands on a sold-out event's waitlist (docs/design/app-fan-b4.md §5.4): not on it (the default
  * until the status is read, since joining is idempotent), on it (just now, or already), closed (the server's words,
@@ -29,6 +40,14 @@ export type WaitlistState =
   | { kind: "closed"; message?: string }
   | { kind: "confirmation-sent"; email: string; hours: number };
 
+/**
+ * A join's or leave's result, just landed (a new object each time; a status read never makes one): the panel moves
+ * focus to what replaced the button and says only what focus doesn't (§7.2).
+ */
+export interface WaitlistOutcome {
+  kind: "joined" | "confirmation-sent" | "closed" | "left";
+}
+
 /** The waitlist as the event page holds it (src/fan/checkout/useWaitlist.ts), for the panel. */
 export interface WaitlistView {
   state: WaitlistState;
@@ -36,10 +55,10 @@ export interface WaitlistView {
   busy: boolean;
   /** The last join's or leave's failure, in the words to show. */
   error: string | null;
+  /** The last join's or leave's result, for focus (null until one lands). */
+  outcome?: WaitlistOutcome | null;
   /** Join waitlist: focus comes back here after a leave, or when the sign-in prompt closes. */
-  joinRef?: Ref<PressableInstance>;
-  /** The joined (or "Check your inbox") title: focus goes here after a join. */
-  titleRef?: Ref<TextInstance>;
+  joinRef?: RefObject<PressableInstance | null>;
 }
 
 interface Props {
@@ -52,18 +71,61 @@ interface Props {
   onLeave?: () => void;
   /** The panel is collapsed: the button alone. */
   compact?: boolean;
-  /** For moving focus to Join waitlist after a leave. */
-  joinRef?: Ref<PressableInstance>;
-  /** For moving focus to the new title after a join. */
-  titleRef?: Ref<TextInstance>;
+  /** The last join's or leave's result: focus moves when a new one lands. */
+  outcome?: WaitlistOutcome | null;
+  /** Join waitlist (focus comes back here after a leave); the page's, so the sign-in prompt can hand focus back. */
+  joinRef?: RefObject<PressableInstance | null>;
+}
+
+/**
+ * Where focus goes when `outcome` lands, and what's said after it (only what the focused element doesn't say):
+ * - joined: the title, then its line ("We’ll email …"); collapsed (no title), Leave the waitlist, then title and line;
+ * - "Check your inbox": the title, then its line;
+ * - closed: the message (it says it all);
+ * - left: Join waitlist, then "You’ve left the waitlist.".
+ */
+function landing(
+  outcome: WaitlistOutcome,
+  state: WaitlistState,
+  compact: boolean,
+  refs: { title: RefObject<TextInstance | null>; leave: RefObject<PressableInstance | null>; closed: RefObject<TextInstance | null>; join: RefObject<PressableInstance | null> },
+): { to: RefObject<HostInstance | null>; say: string | null } | null {
+  if (outcome.kind === "joined" && state.kind === "joined") {
+    return compact
+      ? { to: refs.leave, say: `${joinedTitle(state.already)}. ${joinedLine(state.maskedEmail)}` }
+      : { to: refs.title, say: joinedLine(state.maskedEmail) };
+  }
+  if (outcome.kind === "confirmation-sent" && state.kind === "confirmation-sent") return { to: refs.title, say: confirmationLine(state.email, state.hours) };
+  if (outcome.kind === "closed" && state.kind === "closed") return { to: refs.closed, say: null };
+  if (outcome.kind === "left" && state.kind === "not-joined") return { to: refs.join, say: WAITLIST_LEFT };
+  return null;
 }
 
 /**
  * The sold-out panel's action (docs/design/app-fan-b4.md §5.4, §6.5), below the panel's divider: "Join waitlist" is
  * the panel's one orange button; once joined, the panel has none ("Leave the waitlist" is outlined). The titles aren't
- * live regions: the page moves focus to a new one and says it once (useWaitlist), so it isn't read twice.
+ * live regions: when a join or leave lands, focus moves to what replaced the button (landing), so nothing is read
+ * twice.
  */
-export function WaitlistAction({ state, busy = false, error = null, onJoin, onLeave, compact = false, joinRef, titleRef }: Props) {
+export function WaitlistAction({ state, busy = false, error = null, onJoin, onLeave, compact = false, outcome = null, joinRef }: Props) {
+  const titleRef = useRef<TextInstance>(null);
+  const leaveRef = useRef<PressableInstance>(null);
+  const closedRef = useRef<TextInstance>(null);
+  const ownJoinRef = useRef<PressableInstance>(null);
+  const joinTarget = joinRef ?? ownJoinRef;
+  // What the outcome effect reads: the state and layout it landed in.
+  const shown = useRef({ state, compact, joinTarget });
+  useEffect(() => {
+    shown.current = { state, compact, joinTarget };
+  });
+  useEffect(() => {
+    if (!outcome) return;
+    const now = shown.current;
+    const to = landing(outcome, now.state, now.compact, { title: titleRef, leave: leaveRef, closed: closedRef, join: now.joinTarget });
+    if (!to) return;
+    const say = to.say;
+    return focusOn(to.to, say ? () => announceQueued(say) : undefined);
+  }, [outcome]);
   const errorLine = error ? (
     <AppText variant="bodyS" tone="danger" accessibilityRole="alert" style={styles.centred}>
       {error}
@@ -71,7 +133,7 @@ export function WaitlistAction({ state, busy = false, error = null, onJoin, onLe
   ) : null;
   if (state.kind === "closed") {
     return (
-      <AppText variant="bodyS" tone="muted" style={styles.centred}>
+      <AppText ref={closedRef} variant="bodyS" tone="muted" style={styles.centred}>
         {state.message || WAITLIST_CLOSED}
       </AppText>
     );
@@ -83,7 +145,7 @@ export function WaitlistAction({ state, busy = false, error = null, onJoin, onLe
           {CONFIRMATION_SENT_TITLE}
         </AppText>
         <AppText variant="bodyS" tone="muted" style={styles.centred}>
-          {`We sent a link to ${state.email}. Press Confirm in the email within ${state.hours} hours.`}
+          {confirmationLine(state.email, state.hours)}
         </AppText>
       </View>
     );
@@ -97,12 +159,12 @@ export function WaitlistAction({ state, busy = false, error = null, onJoin, onLe
               {joinedTitle(state.already)}
             </AppText>
             <AppText variant="bodyS" tone="muted" style={styles.centred}>
-              {`We’ll email ${state.maskedEmail} if tickets come up.`}
+              {joinedLine(state.maskedEmail)}
             </AppText>
           </>
         )}
         {errorLine}
-        {onLeave ? <Button variant="outline" label="Leave the waitlist" busy={busy} busyLabel="Leaving…" onPress={onLeave} /> : null}
+        {onLeave ? <Button ref={leaveRef} variant="outline" label="Leave the waitlist" busy={busy} busyLabel="Leaving…" onPress={onLeave} /> : null}
       </View>
     );
   }
@@ -114,7 +176,7 @@ export function WaitlistAction({ state, busy = false, error = null, onJoin, onLe
         </AppText>
       )}
       {errorLine}
-      <Button ref={joinRef} variant="signal" label="Join waitlist" busy={busy} busyLabel="Joining…" onPress={onJoin} />
+      <Button ref={joinTarget} variant="signal" label="Join waitlist" busy={busy} busyLabel="Joining…" onPress={onJoin} />
     </View>
   );
 }

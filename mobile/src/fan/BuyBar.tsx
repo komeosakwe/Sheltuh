@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type PressableInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FREE_TICKETS_LIMIT_TEXT, freeTicketsIn, MAX_FREE_TICKETS_PER_ORDER, type SheltuhEvent } from "~/shared";
@@ -9,7 +9,17 @@ import { focusOn } from "~/ui/announce";
 import { Button } from "~/ui/Button";
 import { Icon } from "~/ui/Icon";
 import type { TicketTarget } from "./checkout-link";
-import { CHOOSE_FIRST_MESSAGE, checkoutButton, checkoutSelection, chosenCount, feeInclusionLine, selectionTotals, type CheckoutSelection } from "./checkout/selection";
+import { checkoutLook } from "./checkout/options";
+import {
+  CHOOSE_AGAIN_ON_WEB,
+  CHOOSE_FIRST_MESSAGE,
+  checkoutButton,
+  checkoutSelection,
+  chosenCount,
+  feeInclusionLine,
+  selectionTotals,
+  type CheckoutSelection,
+} from "./checkout/selection";
 import { TicketRows } from "./checkout/TicketRows";
 import { useSelection } from "./checkout/useSelection";
 import { WaitlistAction, WAITLIST_UNAVAILABLE, type WaitlistView } from "./checkout/WaitlistAction";
@@ -19,6 +29,8 @@ import type { PanelRow, PanelTier, SeatedPanel, TicketPanel } from "./ticket-pan
 export const OPEN_FAILED_MESSAGE = "Couldn’t open checkout. Try again.";
 /** The chevron's name; its expanded state says whether the ticket details show. */
 export const DETAILS_TOGGLE_LABEL = "Ticket details";
+/** The panel's heading, as a screen reader says it (it shows "Tickets"). */
+export const PANEL_HEADING_LABEL = "Buy tickets";
 /** In place of Checkout when the build has no API to check out against (a demo, or a dev build without an origin). */
 export const CHECKOUT_UNAVAILABLE = "Checkout isn’t available in this demo.";
 
@@ -77,7 +89,8 @@ function usePressWork(failedMessage: string) {
  * The event page's buy panel (docs/design/app-fan-b4.md §5.3, over docs/design/app-fan-b1.md §6.3): a dark `card`
  * panel at the bottom, laid out below the page (never over it), with the fan side's one orange button.
  * - A general admission Sheltüh event: a row per ticket type with its − n + stepper, then Checkout carrying the live
- *   all-inclusive total ("Checkout · A$51.88"), the booking fee stated once above it.
+ *   all-inclusive total ("Checkout · A$51.88"), the booking fee stated once above it. While Checkout opens the web's
+ *   checkout (checkoutLook.opensWeb), it's plain "Checkout" with "You’ll choose tickets again on sheltuh.com.au." under it.
  * - Every type sold out: the rows, muted, over the waitlist.
  * - A seated event: B1's read-only panel and "Choose seats", until the seat page comes to the app (D3).
  * - An external event: the button alone, to its host's site.
@@ -104,11 +117,31 @@ export function BuyBar(props: Props) {
   );
 }
 
-/** The panel's head row: "Tickets" and the chevron. */
+/**
+ * The chevron and whether the details show. Collapsing or expanding moves the chevron (head row ↔ the button's row),
+ * which remounts it, so screen-reader focus is put back on it once it has moved.
+ */
+function useDetails() {
+  const [expanded, setExpanded] = useState(true);
+  const ref = useRef<PressableInstance>(null);
+  const toggle = (
+    <DetailsToggle
+      ref={ref}
+      expanded={expanded}
+      onPress={() => {
+        setExpanded((was) => !was);
+        focusOn(ref);
+      }}
+    />
+  );
+  return { expanded, setExpanded, toggle };
+}
+
+/** The panel's head row: "Tickets" (a heading, said "Buy tickets") and the chevron. */
 function Head({ toggle }: { toggle: ReactNode }) {
   return (
     <View style={styles.headRow}>
-      <AppText variant="itemTitle" style={styles.headTitle}>
+      <AppText variant="itemTitle" accessibilityRole="header" accessibilityLabel={PANEL_HEADING_LABEL} style={styles.headTitle}>
         Tickets
       </AppText>
       {toggle}
@@ -119,14 +152,13 @@ function Head({ toggle }: { toggle: ReactNode }) {
 /** A general admission event: steppers, the live total and Checkout (or, with no API, a line saying it can't). */
 function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) {
   const palette = usePalette();
-  const [expanded, setExpanded] = useState(true);
+  const { expanded, setExpanded, toggle } = useDetails();
   const { quantities, step } = useSelection(event);
   const firstPlus = useRef<PressableInstance>(null);
   const work = usePressWork(OPEN_FAILED_MESSAGE);
   const chosen = chosenCount(quantities) > 0;
   const button = checkoutButton(event.ticketTypes, quantities);
   const freeCapReached = freeTicketsIn(event.ticketTypes, quantities) >= MAX_FREE_TICKETS_PER_ORDER;
-  const toggle = <DetailsToggle expanded={expanded} onPress={() => setExpanded((was) => !was)} />;
 
   const press = () => {
     if (!chosen) {
@@ -178,6 +210,11 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
           </View>
           {expanded ? null : toggle}
         </View>
+        {onCheckout && checkoutLook.opensWeb ? (
+          <AppText variant="metaS" tone="muted" style={styles.centred}>
+            {CHOOSE_AGAIN_ON_WEB}
+          </AppText>
+        ) : null}
       </View>
     </>
   );
@@ -188,8 +225,7 @@ const NOT_ON_WAITLIST: WaitlistView = { state: { kind: "not-joined" }, busy: fal
 /** Every type sold out: the rows (each "Sold out") over the waitlist (§5.4). */
 function WaitlistPanel({ event, rows, onJoinWaitlist, waitlist = NOT_ON_WAITLIST, onLeaveWaitlist }: Props & { rows: PanelRow[] }) {
   const palette = usePalette();
-  const [expanded, setExpanded] = useState(true);
-  const toggle = <DetailsToggle expanded={expanded} onPress={() => setExpanded((was) => !was)} />;
+  const { expanded, toggle } = useDetails();
   return (
     <>
       {expanded ? (
@@ -209,8 +245,8 @@ function WaitlistPanel({ event, rows, onJoinWaitlist, waitlist = NOT_ON_WAITLIST
               onJoin={onJoinWaitlist}
               onLeave={onLeaveWaitlist}
               compact={!expanded}
+              outcome={waitlist.outcome}
               joinRef={waitlist.joinRef}
-              titleRef={waitlist.titleRef}
             />
           ) : (
             <AppText variant="bodyS" tone="muted" style={styles.centred}>
@@ -230,9 +266,10 @@ function WaitlistPanel({ event, rows, onJoinWaitlist, waitlist = NOT_ON_WAITLIST
  */
 function OpenPanel({ target, seated, onOpen }: { target: TicketTarget; seated: SeatedPanel | null; onOpen: (target: TicketTarget) => Promise<void> }) {
   const palette = usePalette();
-  const [expanded, setExpanded] = useState(true);
+  const details = useDetails();
+  const { expanded } = details;
   const work = usePressWork(OPEN_FAILED_MESSAGE);
-  const toggle = seated ? <DetailsToggle expanded={expanded} onPress={() => setExpanded((was) => !was)} /> : null;
+  const toggle = seated ? details.toggle : null;
   return (
     <>
       {seated && expanded ? (
@@ -280,10 +317,11 @@ function OpenPanel({ target, seated, onOpen }: { target: TicketTarget; seated: S
 }
 
 /** The chevron: down while the details show (hides them), up while they're hidden (shows them). */
-function DetailsToggle({ expanded, onPress }: { expanded: boolean; onPress: () => void }) {
+function DetailsToggle({ expanded, onPress, ref }: { expanded: boolean; onPress: () => void; ref?: Ref<PressableInstance> }) {
   const palette = usePalette();
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={DETAILS_TOGGLE_LABEL}
       accessibilityState={{ expanded }}

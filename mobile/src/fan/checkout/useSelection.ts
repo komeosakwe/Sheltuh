@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import type { Quantities, SheltuhEvent, TicketType } from "~/shared";
+import { announceQueued } from "~/ui/announce";
 import { checkoutSelections } from "./checkout-store";
 import { clampQuantities, initialQuantities, loweredWords, stepTo } from "./selection";
 
@@ -45,13 +46,14 @@ export function useSelection(event: SheltuhEvent) {
     setHeld(current);
   }
 
-  // A clamp is kept and said once: its notice is a new object each time one happens, and a step clears it.
+  // A clamp is kept and said once, after whatever is being said (queued): its notice is a new object each time one
+  // happens, and a step clears it.
   const { notice, quantities } = current;
   const eventId = event.id;
   useEffect(() => {
     if (!notice) return;
     checkoutSelections.set(eventId, quantities);
-    AccessibilityInfo.announceForAccessibility(notice.text);
+    announceQueued(notice.text);
   }, [notice, eventId, quantities]);
 
   /** One more (+1) or one fewer (−1) of `ticket`, within its limit; says what changed, or why nothing did. */

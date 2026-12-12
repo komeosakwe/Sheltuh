@@ -83,17 +83,25 @@ describe("the buy panel's selection", () => {
       const totals = selectionTotals(ticketTypes, { a: 2, b: 1, f: 1 });
       expect(totals).toEqual({ subtotalCents: 7600, buyerFeeCents: 606, totalCents: 8206, people: 4 });
       expect(feeInclusionLine(totals)).toBe("Includes A$6.06 in booking fees.");
-      expect(checkoutButton(ticketTypes, { a: 2, b: 1, f: 1 })).toEqual({
+      // The app's own checkout: the total is the button.
+      expect(checkoutButton(ticketTypes, { a: 2, b: 1, f: 1 }, false)).toEqual({
         label: "Checkout · A$82.06",
-        hint: "Includes A$6.06 in booking fees. Opens checkout in a browser, where you choose again",
+        hint: "Includes A$6.06 in booking fees. Opens checkout",
+      });
+      // While Checkout opens the web's (where the buyer chooses again): plain "Checkout", no total to carry over.
+      expect(checkoutButton(ticketTypes, { a: 2, b: 1, f: 1 }, true)).toEqual({
+        label: "Checkout",
+        hint: "Includes A$6.06 in booking fees. Opens checkout in a browser",
       });
     });
 
     it("says no booking fee when the host pays it, and Free for a free order", () => {
       const ticketTypes = types(ticket({ id: "a", feePolicy: "organiser-absorbs" }), ticket({ id: "f", priceCents: 0 }));
-      expect(checkoutButton(ticketTypes, { a: 2 })).toEqual({ label: "Checkout · A$46.00", hint: "No booking fee. Opens checkout in a browser, where you choose again" });
-      expect(checkoutButton(ticketTypes, { f: 2 })).toEqual({ label: "Checkout · Free", hint: "No booking fee. Opens checkout in a browser, where you choose again" });
-      expect(checkoutButton(ticketTypes, {})).toEqual({ label: "Checkout", hint: "Choose tickets first" });
+      expect(checkoutButton(ticketTypes, { a: 2 }, false)).toEqual({ label: "Checkout · A$46.00", hint: "No booking fee. Opens checkout" });
+      expect(checkoutButton(ticketTypes, { f: 2 }, false)).toEqual({ label: "Checkout · Free", hint: "No booking fee. Opens checkout" });
+      expect(checkoutButton(ticketTypes, { f: 2 }, true)).toEqual({ label: "Checkout", hint: "No booking fee. Opens checkout in a browser" });
+      expect(checkoutButton(ticketTypes, {}, false)).toEqual({ label: "Checkout", hint: "Choose tickets first" });
+      expect(checkoutButton(ticketTypes, {}, true)).toEqual({ label: "Checkout", hint: "Choose tickets first" });
     });
 
     it("counts a group's people", () => {

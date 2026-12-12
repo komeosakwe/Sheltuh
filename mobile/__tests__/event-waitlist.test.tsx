@@ -5,6 +5,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import { AuthContext, type AuthState } from "~/auth/AuthProvider";
+import { DETAILS_TOGGLE_LABEL } from "~/fan/BuyBar";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { WAITLIST_JOIN_FAILED, WAITLIST_LEAVE_FAILED, WAITLIST_LEFT, WAITLIST_NOTE } from "~/fan/checkout/WaitlistAction";
 import { eventCache } from "~/fan/event-cache";
@@ -143,6 +144,13 @@ describe("the event page's waitlist", () => {
   });
 
   const saidQueued = (words: string) => said.mock.calls.some(([message]) => message === words);
+  /** What screen-reader focus was last sent to: a button's label, or a text's words. */
+  const focusedOn = () => {
+    const props = (focused.mock.lastCall?.[0] as { props?: { accessibilityLabel?: unknown; children?: unknown } } | undefined)?.props;
+    const words = props?.accessibilityLabel ?? props?.children;
+    return typeof words === "string" ? words : undefined;
+  };
+  const line = `We’ll email ${MASKED} if tickets come up.`;
 
   it("signed in, reads the status once the panel shows (on the list from before: already), and again on coming back", async () => {
     const panel = await openSoldOut(SIGNED_IN, { status: { joined: true, maskedEmail: MASKED } });
@@ -172,9 +180,10 @@ describe("the event page's waitlist", () => {
     // After a join the panel has no orange button: Leave is outlined.
     expect(panel.queryByRole("button", { name: "Join waitlist" })).toBeNull();
     await nextFrame();
-    expect(focused).toHaveBeenCalledWith(expect.anything(), "focus");
-    // Said once: the title isn't a live region as well.
-    expect(said.mock.calls.filter(([message]) => message === "You’re on the waitlist")).toHaveLength(1);
+    // Focus says the title; then only what it doesn't (the line), once. The title isn't a live region as well.
+    expect(focusedOn()).toBe("You’re on the waitlist");
+    expect(said.mock.calls.filter(([message]) => message === line)).toHaveLength(1);
+    expect(saidQueued("You’re on the waitlist")).toBe(false);
     expect(saidNow).not.toHaveBeenCalledWith("You’re on the waitlist");
     expect(panel.getByText("You’re on the waitlist")).not.toHaveProp("accessibilityLiveRegion");
 
@@ -184,8 +193,21 @@ describe("the event page's waitlist", () => {
     expect(calls(WAITLIST, "DELETE")[0]?.options.noContent).toBe(true);
     expect(await panel.findByRole("button", { name: "Join waitlist" })).toBeTruthy();
     await nextFrame();
-    expect(focused).toHaveBeenCalledWith(expect.anything(), "focus");
+    expect(focusedOn()).toBe("Join waitlist");
     expect(saidQueued(WAITLIST_LEFT)).toBe(true);
+  });
+
+  it("joined from the collapsed panel (no title), focus goes to Leave the waitlist, and the title and line are said", async () => {
+    const panel = await openSoldOut(SIGNED_IN);
+    await fireEvent.press(await panel.findByRole("button", { name: DETAILS_TOGGLE_LABEL }));
+    await nextFrame();
+    focused.mockClear();
+    await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
+    expect(await panel.findByRole("button", { name: "Leave the waitlist" })).toBeTruthy();
+    expect(panel.queryByText("You’re on the waitlist")).toBeNull();
+    await nextFrame();
+    expect(focusedOn()).toBe("Leave the waitlist");
+    expect(saidQueued(`You’re on the waitlist. ${line}`)).toBe(true);
   });
 
   it("says when the account was already on the list", async () => {
@@ -234,6 +256,10 @@ describe("the event page's waitlist", () => {
     await fireEvent.press(await panel.findByRole("button", { name: "Join waitlist" }));
     expect(await panel.findByText(closed)).toBeTruthy();
     expect(panel.queryByRole("button", { name: /waitlist/ })).toBeNull();
+    // The button went: focus goes to the message, which says it all.
+    await nextFrame();
+    expect(focusedOn()).toBe(closed);
+    expect(saidQueued(closed)).toBe(false);
   });
 
   it("an account whose email the session says isn't confirmed gets the confirm-email alert, and no call", async () => {
@@ -277,7 +303,12 @@ describe("the event page's waitlist", () => {
     const panel = await openSoldOut(SIGNED_IN, { join: { status: "confirmation_sent", expiresInHours: 24 } });
     await fireEvent.press(await panel.findByRole("button", { name: "Join waitlist" }));
     expect(await panel.findByText("Check your inbox")).toBeTruthy();
-    expect(panel.getByText("We sent a link to fan@example.com. Press Confirm in the email within 24 hours.")).toBeTruthy();
+    const sent = "We sent a link to fan@example.com. Press Confirm in the email within 24 hours.";
+    expect(panel.getByText(sent)).toBeTruthy();
+    await nextFrame();
+    expect(focusedOn()).toBe("Check your inbox");
+    expect(saidQueued(sent)).toBe(true);
+    expect(saidQueued("Check your inbox")).toBe(false);
   });
 
   it("signed out, opens the sign-in prompt, then joins once after the sign-in and says it", async () => {
@@ -293,7 +324,8 @@ describe("the event page's waitlist", () => {
     expect(await panel.findByText("You’re on the waitlist")).toBeTruthy();
     expect(calls(WAITLIST, "POST")).toHaveLength(1);
     await nextFrame();
-    expect(saidQueued("You’re on the waitlist")).toBe(true);
+    expect(focusedOn()).toBe("You’re on the waitlist");
+    expect(saidQueued(line)).toBe(true);
 
     // Once: coming back to the app, or the session refreshing, doesn't join again.
     await act(async () => listeners.forEach((listener) => listener("active")));
