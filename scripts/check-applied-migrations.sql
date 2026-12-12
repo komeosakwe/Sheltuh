@@ -321,6 +321,14 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%before_you_go_of%')),
     ('20261205000000', 'member_refunded_orders_index',
       to_regclass('public.orders_refunded_email_idx') is not null),
+    ('20261206000000', 'account_deletion_requests',
+      to_regclass('private.account_deletion_requests') is not null
+      and to_regclass('private.account_deletion_requests_open_key') is not null
+      and exists (select 1 from fn where proname = 'request_account_deletion')),
+    ('20261207000000', 'account_deletion_followups',
+      exists (select 1 from fn where proname = 'complete_account_deletion')
+      and exists (select 1 from fn where proname = 'withdraw_account_deletion')
+      and exists (select 1 from pg_trigger where tgname = 'account_deletion_requests_close_on_user_delete' and not tgisinternal)),
     ('20261208000000', 'ticket_note_last_entry',
       exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'ticket_note'
                  and not attisdropped and atttypid = 'text'::regtype)

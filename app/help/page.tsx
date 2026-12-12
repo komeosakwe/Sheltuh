@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
+import { DELETE_ACCOUNT_PATH, SUPPORT_EMAIL } from "@/lib/contact";
+import { DOOR_APP_STORE_LINKS } from "@/lib/door-app";
 import { describeBookingFee } from "@/lib/fees";
 
 export const metadata: Metadata = { title: "Help & FAQs — Sheltüh" };
@@ -21,7 +23,7 @@ export default function HelpPage() {
       <ContentSection id="where-are-my-tickets" title="Where are my tickets?">
         <p>
           They’re emailed to the address you used at checkout. Check spam, then email{" "}
-          <a href="mailto:support@sheltuh.com.au">support@sheltuh.com.au</a> with the event name.
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> with the event name.
         </p>
         <p>
           Signed in with that email (verified)? They’re also in <Link href="/tickets">My tickets</Link>.
@@ -44,17 +46,53 @@ export default function HelpPage() {
           publish events. Paid tickets need a Stripe account for payouts.
         </p>
       </ContentSection>
+      <ContentSection id="door-app" title="Sheltüh Door app">
+        <p>
+          Sheltüh Door is our phone app for checking tickets at your event&rsquo;s door. Scan each ticket&rsquo;s QR
+          code, or type the code, and it tells you whether to let them in. Offline door keeps the line moving when
+          the connection drops. It&rsquo;s for approved organisers, signed in with their Sheltüh account.
+        </p>
+        <p>
+          Sign in on each door phone yourself, and don&rsquo;t share your password. There are no separate door
+          logins yet, so anyone using a phone signed in to your account is signed in as you. When the
+          night&rsquo;s done, let any offline let-ins sync, then sign out. Lost a phone? Sign out on the website,
+          or reset your password: either ends every phone&rsquo;s session. What the app saved on a phone stays
+          there, encrypted, until someone signs out in the app or another account signs in on it, or the app is
+          deleted.
+        </p>
+        <p>
+          <DoorAppLinks />
+        </p>
+        <p>
+          Questions? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. To delete your account, see{" "}
+          <Link href={DELETE_ACCOUNT_PATH}>Delete your account</Link>.
+        </p>
+      </ContentSection>
       <ContentSection title="How do I report an event?">
         <p>
           Use Report this event at the bottom of its page, or email{" "}
-          <a href="mailto:support@sheltuh.com.au">support@sheltuh.com.au</a>.
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
       </ContentSection>
       <ContentSection title="Still stuck?">
         <p>
-          Email <a href="mailto:support@sheltuh.com.au">support@sheltuh.com.au</a>.
+          Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
       </ContentSection>
     </ContentPage>
+  );
+}
+
+/** Where to get the app: its store links once they're set (lib/door-app.ts), until then that it's coming. */
+function DoorAppLinks() {
+  const { appStore, googlePlay } = DOOR_APP_STORE_LINKS;
+  if (!appStore && !googlePlay) return <>Coming soon to the App Store and Google Play.</>;
+  return (
+    <>
+      Get it on{" "}
+      {appStore && <a href={appStore}>the App Store</a>}
+      {appStore && googlePlay && " and "}
+      {googlePlay && <a href={googlePlay}>Google Play</a>}.
+    </>
   );
 }
