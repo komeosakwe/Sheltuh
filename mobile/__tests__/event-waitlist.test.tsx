@@ -78,6 +78,9 @@ async function moveTo(n: number, auth: AuthState) {
   await act(async () => setAuth({ ...auth }));
 }
 const resendSignUpCode = jest.fn(async () => undefined);
+const recheckSession = jest.fn(async () => "signed-in" as const);
+/** Signed in, but the session says the email isn't confirmed yet. */
+const UNCONFIRMED: AuthState = { status: "signed-in", userId: "fan-1", email: "fan@example.com", isAdmin: false, emailConfirmed: false };
 
 /** The sold-out event's page, as the app shows it, for an account that can change mid-test. */
 async function openSoldOut(initial: AuthState, answers: WaitlistAnswers = {}) {
@@ -89,7 +92,7 @@ async function openSoldOut(initial: AuthState, answers: WaitlistAnswers = {}) {
       setAuth = set;
     }, []);
     return (
-      <AuthContext.Provider value={fakeAuth(state, { resendSignUpCode })}>
+      <AuthContext.Provider value={fakeAuth(state, { resendSignUpCode, recheckSession })}>
         <PaletteScope palette={dark}>
           <MemberProvider>
             <EventScreen />
@@ -123,6 +126,7 @@ describe("the event page's waitlist", () => {
     checkoutSelections.clearAll();
     mockPush.mockClear();
     resendSignUpCode.mockClear();
+    recheckSession.mockClear();
     listeners = [];
     jest.spyOn(AppState, "addEventListener").mockImplementation((type, listener) => {
       if (type === "change") listeners.push(listener);
@@ -232,21 +236,41 @@ describe("the event page's waitlist", () => {
     expect(panel.queryByRole("button", { name: /waitlist/ })).toBeNull();
   });
 
-  it("an account whose email isn't confirmed gets the confirm-email alert, which sends the code", async () => {
+  it("an account whose email the session says isn't confirmed gets the confirm-email alert, and no call", async () => {
+    const panel = await openSoldOut(UNCONFIRMED);
+    await fireEvent.press(await panel.findByRole("button", { name: "Join waitlist" }));
+    expect(Alert.alert).toHaveBeenCalledWith(CONFIRM_EMAIL_TO_WAITLIST, CONFIRM_EMAIL_MESSAGE, expect.any(Array), expect.any(Object));
+    expect(calls(WAITLIST, "POST")).toHaveLength(0);
+    expect(panel.queryByRole("alert")).toBeNull();
+    expect(panel.getByRole("button", { name: "Join waitlist" })).toBeTruthy();
+    const buttons = jest.mocked(Alert.alert).mock.lastCall?.[2] ?? [];
+    expect(buttons.map((button) => button.text)).toEqual(["Cancel", "Send code"]);
+    await act(async () => buttons[1]?.onPress?.());
+    expect(resendSignUpCode).toHaveBeenCalledWith("fan@example.com");
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/account/verify-email", params: { email: "fan@example.com", confirming: "1" } });
+  });
+
+  it("signed out, a join resumed after signing in to an unconfirmed account is the alert, not a call", async () => {
+    const panel = await openSoldOut(SIGNED_OUT);
+    await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+    await act(async () => setAuth(UNCONFIRMED));
+    await act(async () => undefined);
+    expect(Alert.alert).toHaveBeenCalledWith(CONFIRM_EMAIL_TO_WAITLIST, CONFIRM_EMAIL_MESSAGE, expect.any(Array), expect.any(Object));
+    expect(calls(WAITLIST, "POST")).toHaveLength(0);
+  });
+
+  it("a 400 for the email when the session says it's confirmed re-checks the session and says the join failed", async () => {
     const panel = await openSoldOut(SIGNED_IN, {
       join: () => {
         throw new ApiError(400, "Please fix the highlighted fields.", { email: "This field is required." });
       },
     });
     await fireEvent.press(await panel.findByRole("button", { name: "Join waitlist" }));
-    await act(async () => undefined);
-    expect(Alert.alert).toHaveBeenCalledWith(CONFIRM_EMAIL_TO_WAITLIST, CONFIRM_EMAIL_MESSAGE, expect.any(Array), expect.any(Object));
-    expect(panel.queryByRole("alert")).toBeNull();
-    const buttons = jest.mocked(Alert.alert).mock.lastCall?.[2] ?? [];
-    expect(buttons.map((button) => button.text)).toEqual(["Cancel", "Send code"]);
-    await act(async () => buttons[1]?.onPress?.());
-    expect(resendSignUpCode).toHaveBeenCalledWith("fan@example.com");
-    expect(mockPush).toHaveBeenCalledWith({ pathname: "/account/verify-email", params: { email: "fan@example.com", confirming: "1" } });
+    expect(await panel.findByRole("alert")).toHaveTextContent(WAITLIST_JOIN_FAILED);
+    expect(saidNow).toHaveBeenCalledWith(WAITLIST_JOIN_FAILED);
+    expect(recheckSession).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).not.toHaveBeenCalled();
   });
 
   it("a confirmation link (202) says to check the inbox, at the account's address", async () => {

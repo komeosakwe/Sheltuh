@@ -4,8 +4,8 @@ import type { ApiClient } from "~/api/client";
 import { getWaitlistStatus, joinWaitlist, leaveWaitlist, WaitlistError } from "~/api/waitlist";
 import { useAuth } from "~/auth/AuthProvider";
 import { announceQueued, focusOn } from "~/ui/announce";
-import { CONFIRM_EMAIL_TO_WAITLIST } from "../member/member-words";
 import { useMember } from "../member/MemberProvider";
+import { useConfirmEmailGate } from "../member/useConfirmEmailGate";
 import {
   CONFIRMATION_SENT_TITLE,
   joinedTitle,
@@ -58,9 +58,10 @@ function sayFailure(words: string) {
  *   fails), Join waitlist shows and works: joining is idempotent.
  * - **Join:** signed out, the sign-in prompt ("Sign in to join the waitlist"); once the fan has signed in from it, the
  *   join is done once (MemberProvider's pending action). Signed in, the join itself, with the account's own email
- *   (never an `email` field). Joined: focus goes to the new title, which is said. A 400 for the missing email means
- *   the account's email isn't confirmed: the confirm-email alert (Send code), not an error line. A 409: closed, in
- *   the server's words.
+ *   (never an `email` field). An account whose email the session says isn't confirmed gets the confirm-email alert
+ *   (useConfirmEmailGate: Send code) and no call, the post-sign-in join included. Joined: focus goes to the new title,
+ *   which is said. A 400 for the missing email (the server thinks it unconfirmed while the session didn't) re-checks
+ *   the session and says the join failed. A 409: closed, in the server's words.
  * - **Account not known yet** (the stored session still loading): Join shows busy, and the press goes on once it's
  *   known (the join, the prompt, or the offline alert), rather than doing nothing.
  * - **Leave:** back to not joined; focus goes to Join waitlist, and "You’ve left the waitlist." is said.
@@ -71,7 +72,8 @@ function sayFailure(words: string) {
  * out, and one that was out while one started or settled is dropped.
  */
 export function useWaitlist(api: ApiClient | null, eventId: string | null, open: boolean): WaitlistControl {
-  const { state: auth } = useAuth();
+  const { state: auth, recheckSession } = useAuth();
+  const emailGate = useConfirmEmailGate();
   const member = useMember();
   const account = auth.status === "signed-in" ? auth.userId : null;
   const key = `${account ?? ""}:${eventId ?? ""}`;
@@ -81,9 +83,12 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
   const joinRef = useRef<PressableInstance>(null);
   const titleRef = useRef<TextInstance>(null);
   // What a join or leave reads when it runs (a pending join runs after the sign-in, from MemberProvider).
-  const latest = useRef({ api, eventId, key, email: auth.status === "signed-in" ? auth.email : undefined, member });
+  const email = auth.status === "signed-in" ? auth.email : undefined;
+  // Known unconfirmed only when the session says so (signed in with emailConfirmed false).
+  const knownUnconfirmed = auth.status === "signed-in" && !auth.emailConfirmed;
+  const latest = useRef({ api, eventId, key, email, knownUnconfirmed, member, emailGate, recheckSession });
   useEffect(() => {
-    latest.current = { api, eventId, key, email: auth.status === "signed-in" ? auth.email : undefined, member };
+    latest.current = { api, eventId, key, email, knownUnconfirmed, member, emailGate, recheckSession };
   });
   // The account and event whose join or leave is out (taps for it meanwhile are ignored; another event's still work).
   const busyFor = useRef<string | null>(null);
@@ -113,7 +118,10 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
 
   const runJoin = useCallback(() => {
     const { api: client, eventId: id, key: forKey } = latest.current;
-    if (!client || !id || !start(forKey)) return;
+    if (!client || !id || busyFor.current === forKey) return;
+    // An unconfirmed email is the confirm-email alert, not a call (§5.6), the post-sign-in join's too.
+    if (!latest.current.emailGate("waitlist")) return;
+    if (!start(forKey)) return;
     update(forKey, (was) => ({ ...was, busy: true, error: null }));
     joinWaitlist(client, id).then(
       (result) => {
@@ -128,8 +136,8 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
           }));
           focusOn(titleRef, () => announceQueued(joinedTitle(result.alreadyJoined)));
         } else {
-          const email = latest.current.email ?? YOUR_EMAIL;
-          update(forKey, () => ({ key: forKey, state: { kind: "confirmation-sent", email, hours: result.expiresInHours }, busy: false, error: null }));
+          const address = latest.current.email ?? YOUR_EMAIL;
+          update(forKey, () => ({ key: forKey, state: { kind: "confirmation-sent", email: address, hours: result.expiresInHours }, busy: false, error: null }));
           focusOn(titleRef, () => announceQueued(CONFIRMATION_SENT_TITLE));
         }
       },
@@ -137,8 +145,17 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
         settle(forKey);
         if (latest.current.key !== forKey) return;
         if (error instanceof WaitlistError && error.kind === "unconfirmed") {
-          update(forKey, (was) => ({ ...was, busy: false }));
-          latest.current.member.askToConfirmEmail(CONFIRM_EMAIL_TO_WAITLIST);
+          // The server needed an address: the email isn't confirmed after all (it changed since the gate), or the
+          // session's view of it is stale. Only the session's own word brings up the alert; otherwise the session is
+          // checked again (the next Join gates on what it finds) and the failure is said plainly.
+          if (latest.current.knownUnconfirmed) {
+            update(forKey, (was) => ({ ...was, busy: false }));
+            latest.current.emailGate("waitlist");
+            return;
+          }
+          void latest.current.recheckSession().catch(() => undefined);
+          update(forKey, (was) => ({ ...was, busy: false, error: WAITLIST_JOIN_FAILED }));
+          sayFailure(WAITLIST_JOIN_FAILED);
           return;
         }
         if (error instanceof WaitlistError && error.kind === "closed") {

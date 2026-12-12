@@ -5,6 +5,8 @@ import { AccessibilityInfo, Alert, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import { AuthContext, type AuthContextValue, type AuthState } from "~/auth/AuthProvider";
+import type { MemberCalls } from "~/fan/member/member-store";
+import { MemberProvider } from "~/fan/member/MemberProvider";
 import { useConfirmEmailGate } from "~/fan/member/useConfirmEmailGate";
 import { TicketScreen } from "~/fan/tickets/TicketScreen";
 import { TicketsScreen } from "~/fan/tickets/TicketsScreen";
@@ -343,19 +345,39 @@ describe("Me's Tickets row and the email gate", () => {
     return <Text onPress={() => onResult(gate("buy"))}>Checkout</Text>;
   }
 
+  /** The account's calls, answered at once (the gate reads none of them). */
+  const quietCalls = (): MemberCalls => ({
+    save: async () => true,
+    unsave: async () => false,
+    follow: async () => true,
+    unfollow: async () => undefined,
+    savedIds: async () => [],
+    followingIds: async () => [],
+  });
+
+  /** The gate inside MemberProvider, whose confirm-email alert it shows. */
+  const gated = (onResult: (ok: boolean) => void, auth: AuthContextValue) =>
+    wrap(
+      <MemberProvider calls={quietCalls}>
+        <Gate onResult={onResult} />
+      </MemberProvider>,
+      auth,
+    );
+
   it("lets a confirmed account through, and asks an unconfirmed one to confirm, sending the code", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     const onResult = jest.fn();
-    const { rerender } = await render(wrap(<Gate onResult={onResult} />, fakeAuth(SIGNED_IN)));
+    mockRequest.mockImplementation(async () => Promise.reject(new ApiError(404, "Not found.")));
+    const { rerender } = await render(gated(onResult, fakeAuth(SIGNED_IN)));
     await fireEvent.press(screen.getByText("Checkout"));
     expect(onResult).toHaveBeenLastCalledWith(true);
     expect(alert).not.toHaveBeenCalled();
 
     const auth = fakeAuth({ ...SIGNED_IN, emailConfirmed: false });
-    await rerender(wrap(<Gate onResult={onResult} />, auth));
+    await rerender(gated(onResult, auth));
     await fireEvent.press(screen.getByText("Checkout"));
     expect(onResult).toHaveBeenLastCalledWith(false);
-    expect(alert).toHaveBeenCalledWith("Confirm your email to get tickets", "We’ll email you a code. Enter it, then try again.", expect.any(Array));
+    expect(alert).toHaveBeenCalledWith("Confirm your email to get tickets", "We’ll email you a code. Enter it, then try again.", expect.any(Array), expect.any(Object));
     const buttons = alert.mock.calls[0]?.[2] ?? [];
     await act(async () => buttons.find((button) => button.text === "Send code")?.onPress?.());
     expect(auth.resendSignUpCode).toHaveBeenCalledWith("fan@example.com");
