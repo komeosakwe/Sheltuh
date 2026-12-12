@@ -200,6 +200,37 @@ describe("AuthProvider", () => {
       expect(screen.getByText("signed-out")).toBeTruthy();
     });
 
+    it("says the phone couldn't clear its data when a wipe after Supabase's own SIGNED_OUT fails", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.wipe.mockRejectedValueOnce(new Error("keychain unavailable"));
+      await act(async () => fake.emit("SIGNED_OUT", null));
+      expect(await screen.findByText("signed-out:cleanup-failed")).toBeTruthy();
+    });
+
+    it("still wipes when Supabase refuses the stored session while it's read again (SIGNED_OUT during getSession)", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      expect(await screen.findByText("offline")).toBeTruthy();
+      expect(accountData.wipe).not.toHaveBeenCalled();
+      fake.wipe.mockClear();
+      fake.auth.getSession.mockImplementationOnce(async () => {
+        fake.emit("SIGNED_OUT", null);
+        return { data: { session: null }, error: null };
+      });
+      await act(() => auth.retrySession());
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalled());
+      expect(fake.wipe).toHaveBeenCalled();
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
     it("wipes the last account's data when another account's session arrives", async () => {
       const fake = fakeBackend();
       const accountData = { wipe: jest.fn(async () => undefined) };

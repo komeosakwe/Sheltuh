@@ -325,6 +325,19 @@ describe("Me's Tickets row and the email gate", () => {
     (mockNoCache as ReturnType<typeof memoryCache>).lists.clear();
   });
 
+  it("never shows one account's upcoming count for the next", async () => {
+    const saved = mockNoCache as ReturnType<typeof memoryCache>;
+    saved.lists.set("acct-1", { ...PAGE, counts: { upcoming: 3, past: 0 }, savedAt: 0 });
+    saved.lists.set("acct-2", { ...PAGE, counts: { upcoming: 0, past: 0 }, savedAt: 0 });
+    const { rerender } = await render(wrap(<Row />, fakeAuth(SIGNED_IN)));
+    expect(await screen.findByText("Tickets:3 upcoming")).toBeTruthy();
+    await rerender(wrap(<Row />, fakeAuth({ ...SIGNED_IN, userId: "acct-2" })));
+    expect(await screen.findByText("Tickets:None upcoming")).toBeTruthy();
+    await rerender(wrap(<Row />, fakeAuth({ status: "offline" })));
+    expect(screen.getByText("Tickets:")).toBeTruthy();
+    saved.lists.clear();
+  });
+
   function Gate({ onResult }: { onResult: (ok: boolean) => void }) {
     const gate = useConfirmEmailGate();
     return <Text onPress={() => onResult(gate("buy"))}>Checkout</Text>;

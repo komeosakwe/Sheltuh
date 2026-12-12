@@ -247,13 +247,16 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       const recorded = await storage?.getItem(ACCOUNT_RECORD).catch(() => null);
       if (recorded) next = { status: "offline", userId: recorded };
     }
-    if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
-    setState(next);
+    if (generation.current !== mine || resetting.current) return;
+    // A newer auth event decides what's shown; a signed-out answer still wipes (a refused refresh fires SIGNED_OUT
+    // while it's read), unless a sign-in or a session has come since.
+    if (authEvents.current === events) setState(next);
     if (next.status !== "signed-out") return;
+    const superseded = () => generation.current !== mine || resetting.current || lastAccount.current !== null;
     await inTurn(async () => {
-      if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+      if (superseded()) return;
       if (await wipeStorage()) return;
-      if (generation.current !== mine || authEvents.current !== events || resetting.current) return;
+      if (superseded()) return;
       setState({ status: "signed-out", cleanupFailed: true });
     });
   }, [client, inTurn, wipeStorage, storage]);
