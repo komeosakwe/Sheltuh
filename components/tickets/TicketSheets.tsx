@@ -2,8 +2,6 @@
 
 import { useState } from "react";
 import Sheet, { SheetRow, SheetRows } from "@/components/ui/Sheet";
-import { formatAudExact } from "@/lib/format";
-import { SUPPORT_LABEL } from "@/lib/support";
 
 /*
  * The My ticket page's dialogs (from 768) and bottom sheets (below), as
@@ -101,63 +99,6 @@ export function DirectionsSheet({
       <p role="status" className="body-s text-muted empty:hidden">
         {copied === "copied" ? "Address copied" : copied === "failed" ? "Couldn’t copy. Select the address above instead." : ""}
       </p>
-    </Sheet>
-  );
-}
-
-export interface ReceiptAmounts {
-  subtotalCents: number;
-  buyerFeeCents: number;
-  /** Support Sheltüh, when the buyer added some. */
-  supportCents?: number;
-  totalCents: number;
-}
-
-/**
- * The order's receipt: its lines, the booking fee, any Support Sheltüh and
- * the total paid (all from the order; the page has no other amounts), to
- * the cent as a receipt is.
- * `ticketsLabel` is the first line's name: "1 × Second release" when the
- * order is one kind of ticket, "Ticket subtotal" otherwise.
- */
-export function OrderReceiptSheet({
-  open,
-  onClose,
-  reference,
-  ticketsLabel,
-  amounts,
-}: OpenProps & {
-  /** "#A90133C9". */
-  reference: string;
-  ticketsLabel: string;
-  amounts: ReceiptAmounts;
-}) {
-  return (
-    <Sheet open={open} onClose={onClose} title={`Order ${reference}`} dismissLabel="Close">
-      <dl className="body-m flex flex-col gap-2">
-        <div className="flex justify-between gap-4">
-          <dt className="text-foreground">{ticketsLabel}</dt>
-          <dd className="text-foreground tabular-nums">{formatAudExact(amounts.subtotalCents)}</dd>
-        </div>
-        <div className="flex justify-between gap-4">
-          <dt className="text-foreground">Booking fee</dt>
-          <dd className="text-foreground tabular-nums">{formatAudExact(amounts.buyerFeeCents)}</dd>
-        </div>
-        {/* Only when they added some; it's in the total paid. */}
-        {amounts.supportCents !== undefined && amounts.supportCents > 0 && (
-          <div className="flex justify-between gap-4" data-support-line="">
-            <dt className="text-foreground">{SUPPORT_LABEL}</dt>
-            <dd className="text-foreground tabular-nums">{formatAudExact(amounts.supportCents)}</dd>
-          </div>
-        )}
-        <div className="mt-1 flex justify-between gap-4 border-t border-surface-border pt-3 font-semibold">
-          <dt className="text-foreground">Total paid</dt>
-          <dd className="text-foreground tabular-nums">{formatAudExact(amounts.totalCents)}</dd>
-        </div>
-      </dl>
-      {amounts.supportCents !== undefined && amounts.supportCents > 0 && (
-        <p className="body-s text-foreground">Thanks for supporting Sheltüh.</p>
-      )}
     </Sheet>
   );
 }

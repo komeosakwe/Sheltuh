@@ -50,6 +50,22 @@ export function TicketTitleBlock({
   );
 }
 
+/**
+ * The My ticket page's opening, as the ticket email has it (Figma "Ticket email v3"): the order line in orange IBM Plex
+ * Mono over the page's h1 ("Hi, you’re in. Here’s your ticket."), Instrument Sans Bold 24/32 (20/28 on phones), then
+ * anything under it (the order's email line).
+ */
+export function TicketIntro({ eyebrow, headline, children, className = "" }: { eyebrow: ReactNode; headline: string; children?: ReactNode; className?: string }) {
+  return (
+    <div data-ticket-intro="" className={`flex flex-col gap-2 ${className}`.trim()}>
+      {/* Small orange text: the darker --signal-text on a light page (4.5:1), the frame's orange in Dark. */}
+      <p className="font-mono text-sm leading-5 break-words text-signal-text">{eyebrow}</p>
+      <h1 className="text-xl leading-7 font-bold tracking-tight break-words text-balance text-foreground md:text-2xl md:leading-8">{headline}</h1>
+      {children}
+    </div>
+  );
+}
+
 export interface TicketDetailRow {
   label: string;
   value: ReactNode;

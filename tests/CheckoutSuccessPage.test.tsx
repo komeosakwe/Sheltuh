@@ -31,7 +31,8 @@ describe("/checkout/success in the demo (no API)", () => {
         </NavAccountProvider>
       </FakeAuthProvider>,
     );
-    expect(screen.getByRole("heading", { level: 1, name: sample.event.title })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Hi, you’re in. Here’s your ticket." })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Your tickets" })).toHaveTextContent(sample.event.title);
     expect(screen.getByText("Order #DEMO0001 · Confirmed")).toBeInTheDocument();
     expect(container.querySelector("[data-account-sidebar]")).toBeNull();
     expect(screen.queryByText("live order lookup")).toBeNull();

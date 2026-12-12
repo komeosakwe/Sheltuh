@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eventSpansDays, formatEventEndDateKey } from "@/lib/format";
-import { formatTicketTime } from "@/lib/server/ticket-email";
-import { ticketLastEntry, ticketStubDate, ticketStubTime, ticketWhenLine, ticketZoneLabel } from "@/lib/ticket-times";
+import { formatTicketTime, ticketEmailWhen } from "@/lib/server/ticket-email";
+import { ticketInfoWhen, ticketLastEntry, ticketStubDate, ticketStubTime, ticketWhenLine, ticketZoneLabel } from "@/lib/ticket-times";
 
 // 14 Nov 2026 is in daylight time (AEDT, UTC+11): 5 pm Melbourne is 06:00Z.
 const FIVE = "2026-11-14T06:00:00.000Z";
@@ -102,5 +102,47 @@ describe("ticket times (the site's twins of the ticket email's formats)", () => 
     const PERTH_END = "2026-11-16T09:00:00.000Z";
     expect(ticketLastEntry("2026-11-14T15:00:00.000Z", PERTH_START, PERTH_END, "Australia/Perth")).toBe("11 pm");
     expect(ticketLastEntry("2026-11-15T12:00:00.000Z", PERTH_START, PERTH_END, "Australia/Perth")).toBe("Sun 8 pm");
+  });
+});
+
+describe("ticketInfoWhen (the ticket page's When row, the ticket email's ticketEmailWhen)", () => {
+  it("a same-day event: the date in full and its time line", () => {
+    expect(ticketInfoWhen("2026-11-14T06:00:00.000Z", "2026-11-14T10:00:00.000Z")).toEqual({
+      date: "Saturday 14 November 2026",
+      lines: ["5:00 – 9:00 pm AEDT"],
+    });
+    expect(ticketInfoWhen("2026-11-14T06:00:00.000Z")).toEqual({ date: "Saturday 14 November 2026", lines: ["5:00 pm AEDT"] });
+  });
+
+  it("an overnight event: the run of days, then its start and end on their own lines", () => {
+    expect(ticketInfoWhen("2027-03-05T10:00:00.000Z", "2027-03-05T15:00:00.000Z")).toEqual({
+      date: "Friday 5 March – Saturday 6 March 2027",
+      lines: ["Starts Friday 5 March, 9:00 pm AEDT", "Ends Saturday 6 March, 2:00 am AEDT"],
+    });
+  });
+
+  it("an end at exactly midnight closes the day before; a run into the new year names both years", () => {
+    // Fri 5 Mar 9 pm to Sun 7 Mar 12:00 am AEDT: the last day is Saturday.
+    expect(ticketInfoWhen("2027-03-05T10:00:00.000Z", "2027-03-06T13:00:00.000Z").date).toBe("Friday 5 March – Saturday 6 March 2027");
+    expect(ticketInfoWhen("2026-12-31T10:00:00.000Z", "2027-01-01T05:00:00.000Z").date).toBe("Thursday 31 December 2026 – Friday 1 January 2027");
+  });
+
+  it("another zone names itself, and each end keeps its own across daylight saving's end", () => {
+    expect(ticketInfoWhen("2026-11-14T06:00:00.000Z", "2026-11-14T10:00:00.000Z", "Australia/Perth", "WA").lines).toEqual(["2:00 – 6:00 pm Perth time (AWST)"]);
+    expect(ticketInfoWhen("2027-04-02T09:00:00.000Z", "2027-04-04T06:00:00.000Z").lines).toEqual([
+      "Starts Friday 2 April, 8:00 pm AEDT",
+      "Ends Sunday 4 April, 4:00 pm AEST",
+    ]);
+  });
+
+  it("says what the ticket email says", () => {
+    for (const [start, end] of [
+      ["2026-11-14T06:00:00.000Z", "2026-11-14T10:00:00.000Z"],
+      ["2027-03-05T10:00:00.000Z", "2027-03-05T15:00:00.000Z"],
+      ["2027-04-02T09:00:00.000Z", "2027-04-04T06:00:00.000Z"],
+      ["2026-11-14T06:00:00.000Z", undefined],
+    ] as const) {
+      expect(ticketInfoWhen(start, end)).toEqual(ticketEmailWhen(start, end));
+    }
   });
 });
