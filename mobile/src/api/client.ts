@@ -1,3 +1,5 @@
+import { isRecord } from "./json";
+
 /**
  * The app's own client for Sheltüh's API (the web's route handlers), with the web's ApiError semantics
  * (lib/api/client.ts): any HTTP error is an ApiError with the status and the body's `error`; status 0 means
@@ -30,6 +32,11 @@ export class ApiError extends Error {
     public body?: Record<string, unknown>,
     /** How long the server asked us to wait (429, 503), in milliseconds; null when it didn't say. */
     public retryAfterMs: number | null = null,
+    /**
+     * An HTTP error without the API's own JSON error body (`{"error": …}`): a gateway's or proxy's error page (a 502,
+     * a 504, Cloudflare's 524), or a body cut off. Sheltüh's route may or may not have run.
+     */
+    public bodyMissing = false,
   ) {
     super(message);
     this.name = "ApiError";
@@ -78,6 +85,16 @@ export interface RequestOptions {
   /** Send the Bearer token (default). False for public routes. */
   auth?: boolean;
   /**
+   * Where this request's Bearer token comes from instead of the client's own reader (the signed-in account's): the
+   * delete screen's re-authenticated session (AuthProvider's Reauthentication). Same failures as the client's.
+   */
+  getToken?: GetToken;
+  /**
+   * The one success status the route answers (DELETE /api/me's 204): any other 2xx didn't come from it (a Wi-Fi
+   * sign-in page, a proxy), so it's INCOMPLETE_MESSAGE's ApiError 0, never a success.
+   */
+  successStatus?: number;
+  /**
    * The route answers a success with no body (a 204: a beacon, an unfollow): a 2xx without JSON resolves to undefined
    * instead of the INCOMPLETE_MESSAGE error. Errors are still errors.
    */
@@ -104,10 +121,6 @@ export interface ApiClientConfig {
    * the API's view counter, so the app names itself. Absent: the platform's own.
    */
   userAgent?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function fieldErrorsOf(data: Record<string, unknown> | undefined): Record<string, string> | undefined {
@@ -157,7 +170,7 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
       if (options.auth !== false) {
         let token: string;
         try {
-          token = await Promise.race([getToken(), stopped]);
+          token = await Promise.race([(options.getToken ?? getToken)(), stopped]);
         } catch (error) {
           const stop = stopReason();
           if (stop) throw stop;
@@ -194,11 +207,14 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
       const interrupted = stopReason();
       if (interrupted && (res.ok || interrupted instanceof RequestAbortedError)) throw interrupted;
 
+      if (res.ok && options.successStatus !== undefined && res.status !== options.successStatus) {
+        throw new ApiError(0, INCOMPLETE_MESSAGE);
+      }
       if (!res.ok) {
         const body = isRecord(data) ? data : undefined;
-        const message = (typeof body?.error === "string" && body.error) || `Request failed (${res.status}).`;
+        const apiMessage = typeof body?.error === "string" && body.error !== "" ? body.error : null;
         const retryAfterMs = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("retry-after"), now()) : null;
-        throw new ApiError(res.status, message, fieldErrorsOf(body), body, retryAfterMs);
+        throw new ApiError(res.status, apiMessage ?? `Request failed (${res.status}).`, fieldErrorsOf(body), body, retryAfterMs, apiMessage === null);
       }
       // Every route answers JSON (but a 204: a beacon's, an unfollow's): a success without it didn't really reach
       // Sheltüh (or didn't arrive whole). A route that answers 204 says so (noContent); for any other, a 204 is as

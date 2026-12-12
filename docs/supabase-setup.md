@@ -121,6 +121,23 @@ email, rather than click a link. Supabase sends links by default, so:
 - **Policies / Passwords:** minimum length 8, and require lowercase,
   uppercase and digits. This matches what the sign-up form already tells
   people.
+- **Multi-Factor:** every factor (TOTP / app authenticator, phone,
+  WebAuthn) **disabled**, for enrolling and for verifying. The app has no
+  MFA screens, and account deletion's "signed in within 10 minutes" check
+  (docs/architecture.md, "Account deletion") counts only sign-in methods in
+  the access token's `amr`: verifying a newly enrolled factor adds a fresh
+  `totp` / `mfa/*` entry without the password. The check ignores those
+  entries anyway; keeping MFA off means there's nothing to enrol in the
+  first place. Turning MFA on later needs the deletion's check reviewed
+  first (and MFA screens).
+- **Sign In / Providers → Email → "Secure password change": on.**
+  Changing the password then needs a session that signed in within the
+  last 24 hours, or a code sent to the email. Someone holding an old,
+  stolen session can't change the password and sign in afresh, which would
+  pass the deletion's 10-minute check: against a stolen session, the
+  deletion is only as safe as this rule (a session less than 24 hours old
+  still can). The app only ever sets a password on a fresh session (the
+  reset code and the invite link sign in first), so this costs nothing.
 - **URL Configuration:** set the Site URL to your real domain: the exact
   origin people use: `https://sheltuh.com.au` (Google and Apple
   sign-in rely on it; see the next section).
@@ -752,33 +769,35 @@ where v.event_id = '<event id>' order by v.day desc, v.rows_served desc limit 50
 
 **Withdrawing someone's details (one procedure for an address).** Someone
 who asks (by email to support) for their name and email to stop being shown
-to organisers: verify the request comes from that address, then run **both**
-statements below, in one go, with their address. The same person can be a
-buyer on some orders and, on others, the holder of a ticket someone sent
-them ("Ticket transfers" below), so clearing only one would leave them
-showing on the other. The first clears the name and the notice stamp on every
-order bought with the address (the Orders view then shows "—", as for an
-order made before the feature); the second stamps every ticket they accepted
-with it (the order keeps the entry as "1 ticket sent to someone else
-(details not shared)"; set once, the guard trigger refuses any other
-change). Either finding nothing is fine. The rows stay. Both hide the person
-from the Orders view, its search and its CSV
-(`tests/server/event-orders.test.ts` runs these exact statements). This does
-**not** recall a CSV the organiser already exported (the privacy policy says
-so); tell them.
+to organisers: verify the request comes from that address, then run the one
+call below with their address. The same person can be a buyer on some
+orders and, on others, the holder of a ticket someone sent them ("Ticket
+transfers" below), so `private.withdraw_buyer_details` does both, in one
+transaction (`20261209000000_account_deletion.sql`): it clears the name and
+the notice stamp on every order bought with the address that has them (the
+Orders view then shows "—", as for an order made before the feature), then
+stamps every ticket they accepted with it (the order keeps the entry as "1
+ticket sent to someone else (details not shared)"; set once, the guard
+trigger refuses any other change). It answers how many of each it changed;
+either being 0 is fine. The rows stay. Both hide the person from the Orders
+view, its search and its CSV (`tests/server/event-orders.test.ts` runs this
+exact call). The address is matched exactly, ignoring case and spaces
+around it (a blank one is refused): never a Gmail dot or `+tag` variant,
+which is someone else's. Deleting an account runs the
+same function for the account's confirmed email (docs/architecture.md,
+"Account deletion"), so a deleted member needs no separate request. This
+does **not** recall a CSV the organiser already exported (the privacy
+policy says so); tell them.
 
 ```sql
-update public.orders set buyer_name = null, details_notice_at = null
-where lower(buyer_email) = lower('<address>');
-update private.ticket_transfers set holder_details_withdrawn_at = now()
-where status = 'accepted' and lower(accepted_email) = lower('<address>') and holder_details_withdrawn_at is null;
+select * from private.withdraw_buyer_details('<address>');
 ```
 
-The two columns are set and cleared together (`orders_details_notice_pair`),
-so clearing only one fails, and once set they can't be changed or set later,
-only cleared (the `orders_details_immutable` trigger). A paid guest's `buyer_email` is the address Stripe's
-form collected; a name given for an order whose email differs is cleared only
-by the order's own address.
+The two order columns are set and cleared together
+(`orders_details_notice_pair`), and once set they can't be changed or set
+later, only cleared (the `orders_details_immutable` trigger). A paid guest's
+`buyer_email` is the address Stripe's form collected; a name given for an
+order whose email differs is cleared only by the order's own address.
 
 ### Buyer email changes
 
@@ -881,8 +900,8 @@ including ones its buyer sent on (the recipient isn't told in v1).
 **Withdrawing a holder's details.** A recipient who asks for their name and
 email to stop being shown to the organiser: use **"Withdrawing someone's
 details (one procedure for an address)"** under "Organiser orders" above, with
-the address they accepted with. It runs both statements, so the same address
-is also cleared on any order they bought themselves. The ticket keeps working.
+the address they accepted with. It does both, so the same address is also
+cleared on any order they bought themselves. The ticket keeps working.
 
 **Blanking typed details.** A sender or recipient who asks for the names
 and address typed into an offer to be removed (the sender's name, the
@@ -1262,7 +1281,9 @@ resolution; open ones are never deleted), by
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);
 ```
 
-It's safe to run by hand and returns how many rows it deleted. Paid orders
+It's safe to run by hand and returns how many rows it deleted.
+`scripts/check-applied-migrations.sql` reports it in `missing_cron_job`
+until an active job calls it. Paid orders
 are financial records and are never purged. To see how often free bookings
 are refused (no personal data is kept):
 
@@ -1304,6 +1325,191 @@ To review them (optional):
 select id, display_name, website_url from public.organisers
 where website_url ~* '^http://' or website_url ~ '^[A-Za-z]+://[^/?#]*@';
 ```
+
+### Account deletion
+
+Members delete their own accounts (docs/architecture.md, "Account
+deletion"): `private.delete_account` deletes the `auth.users` row in SQL,
+after withdrawing the account's confirmed email from organisers
+(`withdraw_buyer_details`, above) and logging the account id in
+`private.account_deletions`. Only that exact confirmed address is withdrawn:
+a deleted member's orders bought with another address keep their name until
+they ask (the deletion page says so), and an unconfirmed account withdraws
+nothing by address. Hosts (an organiser with a Stripe account or any
+event) and admins can't. A host asks from the delete page or the app (a
+request in the queue below, and an email to the admins); an admin emails
+support. Closing a host is a support task with no function yet (their
+events, orders and payouts stay; it's decided case by case), after which
+`complete_account_deletion` deletes the account if the request is still
+open ("Host deletion requests" below).
+
+**Sign in with Apple revocation (the iOS app).** Apple requires an app
+that offers Sign in with Apple to revoke its authorisation when the account
+is deleted, and Supabase doesn't. The app's delete screen sends a fresh
+Apple authorisation code with `DELETE /api/me`; after the deletion the
+server exchanges it with Apple and revokes the token, best effort (a
+failure never stops the deletion; it's logged as a short code, never the
+code or a token). The code must be Apple's for the same Apple ID as the
+account's Apple sign-in, or nothing is revoked. It needs two server-only
+Vercel variables (`.env.example`): `APPLE_SIGN_IN_APP_CLIENT_ID` =
+`au.com.sheltuh.app` and `APPLE_SIGN_IN_APP_CLIENT_SECRET` = a client
+secret made as in "Sign in with Google and Apple" step 5, but with
+`--services-id au.com.sheltuh.app` (the bundle ID: a native code's client).
+Rotate it with Supabase's (same reminder). Without them, deletions work and
+nothing is revoked. Accounts deleted on the website or Android aren't
+revoked (no native code): the person can remove Sheltüh under Apple ID →
+Sign in with Apple.
+
+**The deletion log (daily job).** Rows are kept 35 days (the account id and
+time only), then deleted by `private.purge_account_deletions()`:
+
+```sql
+select cron.schedule('purge-account-deletions', '47 3 * * *', $$select private.purge_account_deletions()$$);
+```
+
+It's safe to run by hand and returns how many rows it deleted.
+`scripts/check-applied-migrations.sql` reports it in `missing_cron_job`
+until an active job calls it.
+
+**PostHog (weekly, by hand).** PostHog's person for an account is the
+Supabase user id (`distinct_id`). Once a week, list the accounts deleted in
+the last 8 days and delete each person in PostHog, People, Delete (with
+"delete events"):
+
+```sql
+select user_id, deleted_at from private.account_deletions
+where deleted_at > now() - interval '8 days' order by deleted_at;
+```
+
+**After restoring a backup.** A restore brings back the accounts deleted
+since the backup was taken, and rolls the log back with them. So first save
+the ids from the live database (the log covers the last 35 days, so restore
+from a backup no older than that):
+
+```sql
+select user_id from private.account_deletions order by deleted_at;
+```
+
+Then, on the restored database, before the app serves traffic again, delete
+each of them again (paste the saved ids into the array):
+
+```sql
+select d.user_id, r.result
+from unnest(array['<id>', '<id>']::uuid[]) as d(user_id),
+     lateral private.delete_account(d.user_id) r;
+```
+
+`gone` means it's already deleted. `host` or `admin` means the account was
+one at the backup's time and needs a person (support's host closure, or
+removing the admin role), then the call again.
+
+**Supabase's auth audit log.** Supabase Auth keeps its own log of sign-ins
+and account changes (`auth.audit_log_entries`), which contains the email and
+isn't touched by a deletion. Check the project's Auth settings for the
+option not to store it in the database (unverified at the time of writing)
+and its retention; the privacy policy's wording should match.
+
+#### Host deletion requests
+
+A host's "Request deletion" (`POST /api/me/account-deletion`) adds an open
+request to `private.account_deletion_requests` and emails the admins
+("Host asked to delete their account", to `ADMIN_NOTIFY_EMAILS`, else every
+admin account): the request number, the organiser's name and dates only.
+The email is skipped (the request is still queued) when the account
+cancelled a request in the last 24 hours, or once 20 have been emailed
+platform-wide in 24 hours, so the queue, not the inbox, is the list to
+work. The host was told it would be done within 30 days
+(`HOST_DELETION_DAYS`, `lib/account-deletion.ts`) and that their account
+and host page work as normal until then. They can cancel from the same
+page until it's done. Work the queue at least weekly, oldest first
+(read-only):
+
+```sql
+select r.id, r.user_id, r.requested_at, r.requested_at + interval '30 days' as due_by, u.email,
+       u.email_change_sent_at,
+       o.id as organiser_id, o.display_name, o.stripe_account_id is not null as has_stripe,
+       (select count(*) from public.events e where e.organiser_id = o.id) as events,
+       (select count(*) from public.orders x where x.organiser_id = o.id) as orders
+  from private.account_deletion_requests r
+  join auth.users u on u.id = r.user_id
+  left join public.organisers o on o.owner_user_id = r.user_id
+ where r.status = 'open'
+ order by r.requested_at;
+```
+
+For each:
+
+1. **Check the address before trusting a reply.** `email_change_sent_at`
+   is when Supabase Auth last sent an email-change confirmation for the
+   account. If it's recent (in the 30 days before the request, or after
+   it), or Supabase's auth logs (Authentication, Logs) show the email
+   changed around then, the address may not be the host's own: someone
+   with the session could have changed it and then asked. Confirm through
+   another channel as well (the organiser's contact details, or the
+   previous address from the logs) before going on, and ask the owner if
+   in doubt.
+2. Email the account's address (from the support inbox) to confirm they
+   want it, and agree what happens to any upcoming event with tickets sold
+   (refunds, or running it first). The request itself needed no fresh
+   sign-in, so this is the check that it's really them.
+3. If they change their mind, they cancel on the page, or you withdraw it:
+   `select private.withdraw_account_deletion('<user_id>');` (`withdrawn`;
+   `none` if it was already closed). Then stop: nothing else is done.
+4. **Immediately before any closing work** (Stripe, events, anything you
+   can't undo), check the request is still open. It must return one row;
+   if it returns none, they cancelled: stop, and don't close anything.
+
+   ```sql
+   select id, requested_at from private.account_deletion_requests
+    where user_id = '<user_id>' and status = 'open';
+   ```
+
+5. Close the host page. There's no function for it yet. `delete_account`
+   refuses (`host`, nothing changed) while the organiser has a Stripe
+   account or any event. An organiser with **orders** can't get there:
+   orders and their events are kept as financial records. Stop and ask the
+   owner (how a host with sales is closed isn't decided yet). An organiser
+   with no orders: deal with its Stripe Express account case by case
+   (after step 4), then do the database part and the deletion as **one
+   script** in the SQL editor (it runs as one transaction). Its first
+   statement locks the account and its open request, and fails the whole
+   script if the request isn't open any more, so a cancel made while you
+   worked stops it and nothing is changed:
+
+   ```sql
+   do $$
+   begin
+     perform 1 from auth.users where id = '<user_id>' for update;
+     perform 1 from private.account_deletion_requests
+      where user_id = '<user_id>' and status = 'open' for update;
+     if not found then
+       raise exception 'The deletion request is not open any more: stop.';
+     end if;
+   end $$;
+   -- The database part of closing the host page goes here (its events, the organiser's Stripe account id).
+   select * from private.complete_account_deletion('<user_id>');
+   ```
+
+   `complete_account_deletion` locks the account, then checks the request
+   is still open, and only then runs `delete_account`. `deleted` closes
+   the request (`completed`: the deletion nulls its `user_id`, and a
+   trigger completes it) and removes everything the member deletion does.
+   `not_requested` means there's no open request (they cancelled): nothing
+   was deleted. `host` means something is still behind the organiser
+   (nothing was deleted; the script's earlier statements still commit, so
+   check what's left); `gone` that the account is already deleted. A host
+   cancelling while the script runs waits for it, then is told to try
+   again (5 seconds) and finds nothing to cancel if it was deleted.
+   Never run `delete_account` directly for a request: it doesn't check
+   that the request is still open.
+6. Email them that it's done (the address from step 2: the account no
+   longer has it).
+
+A request never blocks a deletion: however an account is deleted (the
+member's own deletion once it's no longer a host, included), its open
+request becomes `completed`. Closed requests are kept with no account id
+once the account is gone; a withdrawn one keeps its account id while the
+account exists.
 
 ### Event clips (optional)
 

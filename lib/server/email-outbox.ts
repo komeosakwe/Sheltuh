@@ -1,9 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
+import { HOST_DELETION_DAYS } from "@/lib/account-deletion";
 import type { EmailOutboxKind, PaymentExceptionKind } from "@/lib/api/types";
 import { TICKET_TRANSFER_RULES } from "@/lib/ticket-transfer-rules";
 import type { StateCode } from "@/lib/time-zones";
 import { describeTicketHost } from "@/lib/ticketing";
 import {
+  buildAccountDeletionRequestEmail,
   buildEventPublishedEmail,
   buildEventReviewEmail,
   buildOrganiserJoinedEmail,
@@ -74,6 +76,11 @@ import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } fro
  *   when an organiser messages their event's ticket holders; one email each,
  *   sent by Sheltüh with no Reply-To. Leased by kind only, like the reminder
  *   (docs/architecture.md, "Messages to ticket holders").
+ * - `account_deletion_request`: private.request_account_deletion queues one
+ *   when a host asks for their account to be deleted (not within 24 hours of
+ *   that account cancelling one, and at most 20 a day in all); one email to
+ *   each admin, the same way, and only leased by kind (docs/architecture.md,
+ *   "Account deletion", "Host requests").
  * - `ops_alert`: private.raise_payment_exception queues one when a payment
  *   exception is opened or reopened (at most 20 a day), and
  *   private.queue_checkout_surge_alert one when an event's paid checkouts
@@ -808,13 +815,43 @@ async function reviewEmailBuilder(
     if (!row.approved) return { skip: "the organiser isn't approved any more" };
     return { build: (to) => buildOrganiserJoinedEmail({ to, organiserName: row.display_name, siteUrl }) };
   }
+  if (job.job_kind === "account_deletion_request") {
+    // Keyed on account_deletion_request_id, which the lease doesn't return: read through the job.
+    const [row] = await deps.db.query<{ id: string; open: boolean; requested_at: Date | string; organiser_name: string | null }>(
+      `select r.id::text as id, r.status = 'open' as open, r.requested_at, o.display_name as organiser_name
+         from private.email_outbox j
+         join private.account_deletion_requests r on r.id = j.account_deletion_request_id
+         left join public.organisers o on o.owner_user_id = r.user_id
+        where j.id = $1::bigint`,
+      [String(job.job_id)],
+    );
+    if (!row) return { skip: "the request no longer exists" };
+    if (!row.open) return { skip: "the request was cancelled or carried out first" };
+    const requestedAt = new Date(row.requested_at);
+    const dueBy = new Date(requestedAt.getTime() + HOST_DELETION_DAYS * 86_400_000).toISOString();
+    return {
+      build: (to) =>
+        buildAccountDeletionRequestEmail({
+          to,
+          requestId: row.id,
+          organiserName: row.organiser_name,
+          requestedAt: requestedAt.toISOString(),
+          dueBy,
+          siteUrl,
+        }),
+    };
+  }
   return { skip: "unknown job" };
 }
 
 /** The kinds sent to the admins (deliverReviewEmail). */
 function isAdminJob(kind: EmailJobKind): boolean {
   return (
-    kind === "event_review" || kind === "organiser_review" || kind === "event_published" || kind === "organiser_joined"
+    kind === "event_review" ||
+    kind === "organiser_review" ||
+    kind === "event_published" ||
+    kind === "organiser_joined" ||
+    kind === "account_deletion_request"
   );
 }
 
@@ -1430,7 +1467,8 @@ export const BULK_SHARE_OF_DRAIN = 0.6;
  * attempt straight after payment); with `kind`, only jobs of that kind.
  * With neither: ops alerts first, then the original kinds (tickets, waitlist,
  * followers, reviews), then the organiser-published and organiser-joined
- * emails, the onboarding emails, and last the bulk kinds, event reminders and
+ * emails, the admins' host deletion requests, the ticket transfer emails,
+ * the onboarding emails, and last the bulk kinds, event reminders and
  * organiser messages to ticket holders, which share a sub-budget of
  * BULK_SHARE_OF_DRAIN of `maxJobs`. So tickets and everything that was
  * already there come first and can never be starved by a burst of reminders,
@@ -1451,7 +1489,17 @@ export async function drainEmailOutbox(
     ? [kind]
     : orderId
       ? [null]
-      : ["ops_alert", null, "event_published", "organiser_joined", ...TICKET_TRANSFER_EMAIL_KINDS, "onboarding", "event_reminder", "holder_message"];
+      : [
+          "ops_alert",
+          null,
+          "event_published",
+          "organiser_joined",
+          "account_deletion_request",
+          ...TICKET_TRANSFER_EMAIL_KINDS,
+          "onboarding",
+          "event_reminder",
+          "holder_message",
+        ];
   const phases = order.map((phase) => ({ phase, bulk: phase === "event_reminder" || phase === "holder_message" }));
   const bulkBudget = Math.floor(maxJobs * BULK_SHARE_OF_DRAIN);
   let bulkClaimed = 0;
@@ -1589,10 +1637,13 @@ export function sendSelfPublishEmailsSoon(deps: Deps): void {
 /**
  * Queues a run over due admin review emails of `kind` for straight after the
  * response that queued one (a submission, an application, a join with an
- * organiser link). Cheap when there are none; one queued for later (the
- * hourly throttle) waits for the cron route.
+ * organiser link, a host's deletion request). Cheap when there are none; one
+ * queued for later (the hourly throttle) waits for the cron route.
  */
-export function sendReviewEmailsSoon(deps: Deps, kind: "event_review" | "organiser_review" | "organiser_joined"): void {
+export function sendReviewEmailsSoon(
+  deps: Deps,
+  kind: "event_review" | "organiser_review" | "organiser_joined" | "account_deletion_request",
+): void {
   deps.defer(async () => {
     await drainEmailOutbox(deps, { kind, maxJobs: REVIEW_DRAIN_MAX_JOBS });
   });

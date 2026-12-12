@@ -4,9 +4,12 @@ import { AppState } from "react-native";
 import { appEnv, envProblems } from "~/config/env";
 import { deviceSessionStorage } from "./device-storage";
 import type { EncryptedStorage } from "./encrypted-storage";
+import { checkAccountWith, checkProviderToken, confirmedAs, ReauthError, type AccountCheck, type Reauthentication } from "./reauth";
 import { createAccessTokenReader } from "./session-token";
 import { endProviderSession, getProviderToken, SocialSignInError, type OAuthProvider } from "./social-sign-in";
-import { createAuthClient } from "./supabase";
+import { createAuthClient, createReauthClient } from "./supabase";
+
+export { ReauthError, type AccountCheck, type ReauthFailure, type Reauthentication } from "./reauth";
 
 export type AuthState =
   /** The build is missing its public env: nothing can sign in. */
@@ -58,6 +61,12 @@ export class CleanupFailedError extends Error {
 
 export interface SignOutOptions {
   alsoWipe?: () => Promise<void>;
+  /**
+   * The account has just been deleted (DELETE /api/me's 204): whatever Supabase's sign-out does, this phone's
+   * storage and `alsoWipe` are wiped and it shows signed out, never the deleted account (its session is useless
+   * everywhere). Rejects only with CleanupFailedError.
+   */
+  accountDeleted?: boolean;
 }
 
 /** The reset screen closed while the reset was still out: its session has been ended, the password not set. */
@@ -120,6 +129,28 @@ export interface AuthContextValue {
   retrySession(): Promise<void>;
   /** A currently valid access token, read fresh per request (src/auth/session-token.ts). */
   getAccessToken(): Promise<string>;
+  /**
+   * After DELETE /api/me got no clear answer (none, or a 401) with the app's own session: asks Supabase Auth about
+   * the account with the session's token (AccountCheck), in turn. A session Supabase refuses (`signed-out`) is ended
+   * on this phone, as recheckSession ends one; `deleted` is left to the caller's signOut({ accountDeleted }).
+   */
+  checkAccount(): Promise<AccountCheck>;
+  /**
+   * "Confirm it's you" with the password (the delete screen): signs the signed-in account's email in again in a
+   * throwaway session, in turn, never replacing the app's session. The password goes only to Supabase Auth. Rejects
+   * with Supabase's AuthError (a wrong password, too many tries, no connection) or a ReauthError (another account,
+   * none signed in, the session unreadable).
+   */
+  reauthenticate(password: string): Promise<Reauthentication>;
+  /**
+   * "Confirm it's you" with Google or Apple (the delete screen): the provider's sheet (outside the queue, as a
+   * provider sign-in's), then its ID token is exchanged in a throwaway session, in turn, never replacing the app's
+   * session. A token for another email is refused before Supabase is asked (so no account is made for it); a
+   * session for another account is ended. "cancelled" when the sheet was closed (or one is already open). Rejects
+   * with a SocialSignInError, Supabase's AuthError or a ReauthError. Apple's reauthentication carries its
+   * authorisation code.
+   */
+  reauthenticateWithProvider(provider: OAuthProvider, options?: ProviderSignInOptions): Promise<Reauthentication | "cancelled">;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
@@ -172,19 +203,24 @@ function keepsRecovery(error: Error): boolean {
 interface Backend {
   client: SupabaseClient;
   storage: EncryptedStorage;
+  /** A new throwaway client per re-authentication (createReauthClient); without it, re-authenticating fails. */
+  reauthClient?: () => SupabaseClient;
 }
 
 function createBackend(): Backend | { problems: string[] } {
   const problems = envProblems(appEnv);
-  if (problems.length > 0 || !appEnv.supabaseUrl || !appEnv.supabasePublishableKey) return { problems };
+  const url = appEnv.supabaseUrl;
+  const key = appEnv.supabasePublishableKey;
+  if (problems.length > 0 || !url || !key) return { problems };
   const storage = deviceSessionStorage();
-  return { client: createAuthClient(appEnv.supabaseUrl, appEnv.supabasePublishableKey, storage), storage };
+  return { client: createAuthClient(url, key, storage), storage, reauthClient: () => createReauthClient(url, key) };
 }
 
 export function AuthProvider({ children, backend: given }: { children: ReactNode; backend?: Backend }) {
   const [backend] = useState(() => given ?? createBackend());
   const client = "client" in backend ? backend.client : null;
   const storage = "storage" in backend ? backend.storage : null;
+  const reauthClient = "client" in backend ? (backend.reauthClient ?? null) : null;
   const [state, setState] = useState<AuthState>(() =>
     "problems" in backend ? { status: "unconfigured", problems: backend.problems } : { status: "loading" },
   );
@@ -297,12 +333,21 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     return client;
   }, [client]);
 
-  const [getAccessToken] = useState(() =>
-    createAccessTokenReader(async () => {
+  // The token getAccessToken last handed out (the one a request, a deletion say, went with), and the sign-in or
+  // sign-out generation it was read in: checkAccount asks about the account with it, never through a refresh.
+  const lastIssued = useRef<{ token: string; generation: number } | null>(null);
+  const [getAccessToken] = useState(() => {
+    const read = createAccessTokenReader(async () => {
       if (!client) return { data: { session: null }, error: null };
       return client.auth.getSession();
-    }),
-  );
+    });
+    return async (): Promise<string> => {
+      const mine = generation.current;
+      const token = await read();
+      if (generation.current === mine) lastIssued.current = { token, generation: mine };
+      return token;
+    };
+  });
 
   /**
    * The session on this phone now: null when there's none (or Supabase refused it), undefined when it couldn't
@@ -410,15 +455,23 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       inTurn(async () => {
         const mine = ++generation.current;
         // The door's wipe runs here, in the same queued operation, only once the session is confirmed gone.
-        const { remaining, cleanupFailed } = await endSession("local", mine, options?.alsoWipe);
+        const { remaining, cleanupFailed } = await endSession("local", mine, options?.alsoWipe, options?.accountDeleted === true);
         if (cleanupFailed) throw new CleanupFailedError();
+        if (options?.accountDeleted && remaining !== null && generation.current === mine) {
+          // A deleted account's session that wouldn't go: its storage is wiped anyway (the key goes, so it can't be
+          // read back), with the rest, and it's never shown again.
+          const wiped = await wipeStorage(options.alsoWipe);
+          if (generation.current === mine) setState(wiped ? { status: "signed-out" } : { status: "signed-out", cleanupFailed: true });
+          if (!wiped) throw new CleanupFailedError();
+          return;
+        }
         if (remaining !== null && generation.current === mine) {
           // Still signed in (or unknown): the screen shows the session that's there, and the person is told.
           if (remaining) setState(stateOf(remaining));
           throw new SignOutFailedError();
         }
       }),
-    [endSession, inTurn],
+    [endSession, inTurn, wipeStorage],
   );
 
   /**
@@ -597,6 +650,94 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     [endSession, inTurn, requireClient],
   );
 
+  /** The app's signed-in session, to re-authenticate: a ReauthError when there's none, or it can't be read. */
+  const signedInSession = useCallback(async (): Promise<{ session: Session; email: string }> => {
+    const current = await readSession();
+    if (current === undefined) throw new ReauthError("offline");
+    const email = current?.user.email;
+    if (!current || !email) throw new ReauthError("signed-out");
+    return { session: current, email };
+  }, [readSession]);
+
+  const requireReauthClient = useCallback((): SupabaseClient => {
+    if (!reauthClient) throw new Error("This build isn’t set up to sign in.");
+    return reauthClient();
+  }, [reauthClient]);
+
+  // In turn, so it's checked against a settled session (never one a sign-out or sign-in is halfway through). The
+  // app's session isn't touched: no generation bump, nothing stored.
+  const reauthenticate = useCallback(
+    (password: string) =>
+      inTurn(async (): Promise<Reauthentication> => {
+        const { session: expected, email } = await signedInSession();
+        const client = requireReauthClient();
+        const { data, error } = await client.auth.signInWithPassword({ email, password });
+        throwIfError(error);
+        return confirmedAs(client, data.session, expected);
+      }),
+    [inTurn, requireReauthClient, signedInSession],
+  );
+
+  const reauthenticateWithProvider = useCallback(
+    async (provider: OAuthProvider, options?: ProviderSignInOptions): Promise<Reauthentication | "cancelled"> => {
+      if (providerSignIn.current) return "cancelled";
+      providerSignIn.current = true;
+      try {
+        const { session: expected, email } = await signedInSession();
+        const result = await getProviderToken(provider);
+        if (result.type === "cancelled") return "cancelled";
+        const { token } = result;
+        // Another address can't be this account (Supabase would sign it up, or in, as someone else): refused here,
+        // before Supabase is asked. An Apple ID that shared no email can't be this account either.
+        checkProviderToken(token, provider, { email, identities: expected.user.identities });
+        options?.onToken?.();
+        return await inTurn(async () => {
+          // The app's account changed (or signed out) while the sheet was open: this token isn't for it any more.
+          const { session: current } = await signedInSession();
+          if (current.user.id !== expected.user.id) throw new ReauthError("signed-out");
+          const client = requireReauthClient();
+          const { data, error } = await client.auth.signInWithIdToken({
+            provider,
+            token: token.idToken,
+            ...(token.nonce ? { nonce: token.nonce } : {}),
+          });
+          throwIfError(error);
+          return confirmedAs(client, data.session, current, token.authorizationCode);
+        });
+      } finally {
+        try {
+          await endProviderSession(provider);
+        } finally {
+          providerSignIn.current = false;
+        }
+      }
+    },
+    [inTurn, requireReauthClient, signedInSession],
+  );
+
+  const checkAccount = useCallback(
+    () =>
+      inTurn(async (): Promise<AccountCheck> => {
+        // The token the deletion went with, as it's in memory: reading the session could refresh it first, and a
+        // refresh for a deleted account fails (Supabase then ends the session), which would read as signed out where
+        // Supabase Auth would say "no such user". Only without one (none handed out since this sign-in) is it read.
+        const issued = lastIssued.current;
+        let token: string;
+        if (issued && issued.generation === generation.current) {
+          token = issued.token;
+        } else {
+          const current = await readSession();
+          if (current === undefined) return "unknown";
+          if (current === null) return "signed-out";
+          token = current.access_token;
+        }
+        const check = await checkAccountWith(requireClient(), token);
+        if (check === "signed-out") await endSession("local", ++generation.current);
+        return check;
+      }),
+    [endSession, inTurn, readSession, requireClient],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       state,
@@ -612,8 +753,28 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       recheckSession,
       retrySession,
       getAccessToken,
+      reauthenticate,
+      reauthenticateWithProvider,
+      checkAccount,
     }),
-    [state, signIn, signInWithProvider, signUp, confirmSignUp, resendSignUpCode, requestPasswordReset, confirmPasswordReset, endPasswordReset, signOut, recheckSession, retrySession, getAccessToken],
+    [
+      state,
+      signIn,
+      signInWithProvider,
+      signUp,
+      confirmSignUp,
+      resendSignUpCode,
+      requestPasswordReset,
+      confirmPasswordReset,
+      endPasswordReset,
+      signOut,
+      recheckSession,
+      retrySession,
+      getAccessToken,
+      reauthenticate,
+      reauthenticateWithProvider,
+      checkAccount,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

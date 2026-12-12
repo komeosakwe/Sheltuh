@@ -14,13 +14,15 @@ interface Props {
   actions?: ReactNode;
   /** The content has scrolled under it: a 1pt line shows. */
   divided?: boolean;
+  /** Back can't be used right now (the delete screen while deleting): shown dimmed, said as dimmed. */
+  backDisabled?: boolean;
 }
 
 /**
  * A fan stack screen's header (docs/design/app-fan-b1.md §6.1): Back at the left, its actions at the right, no
  * title (the screen's own heading follows).
  */
-export function FanHeader({ onBack, actions, divided = false }: Props) {
+export function FanHeader({ onBack, actions, divided = false, backDisabled }: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   return (
@@ -31,7 +33,7 @@ export function FanHeader({ onBack, actions, divided = false }: Props) {
       ]}
     >
       <View style={[styles.row, { paddingLeft: space(1) + insets.left, paddingRight: space(1) + insets.right }]}>
-        <IconButton icon="back" label="Back" onPress={onBack} />
+        <IconButton icon="back" label="Back" onPress={onBack} disabled={backDisabled} />
         {actions ? <View style={styles.actions}>{actions}</View> : null}
       </View>
     </View>

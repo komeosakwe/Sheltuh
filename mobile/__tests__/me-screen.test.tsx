@@ -245,6 +245,22 @@ describe("Me", () => {
     expect(mockPush).toHaveBeenCalledWith("/door");
   });
 
+  it("signed in, offers Delete account last (a plain row, not red), which opens the deletion screen", async () => {
+    await renderMe(fakeAuth(SIGNED_IN));
+    const row = screen.getByRole("link", { name: "Delete account, What’s deleted and what’s kept" });
+    // The last row: About gives up its place (and its divider comes back).
+    expect(row.parent).not.toHaveStyle({ borderBottomWidth: 1 });
+    expect(screen.getByRole("link", { name: "About and legal" }).parent).toHaveStyle({ borderBottomWidth: 1 });
+    await fireEvent.press(row);
+    expect(mockPush).toHaveBeenCalledWith("/delete-account");
+  });
+
+  it("signed out, has no Delete account row (the deletion screen says how from About)", async () => {
+    await renderMe();
+    expect(screen.queryByRole("link", { name: /Delete account/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "About and legal" }).parent).not.toHaveStyle({ borderBottomWidth: 1 });
+  });
+
   it("opens About and legal", async () => {
     await renderMe();
     await fireEvent.press(screen.getByRole("link", { name: "About and legal" }));

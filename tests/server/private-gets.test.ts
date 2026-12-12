@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { adminListEvents, adminListOrganisers, adminSummary } from "@/lib/server/handlers/admin";
 import { adminListEmailTemplates } from "@/lib/server/handlers/admin-email-templates";
 import { adminGetEvent } from "@/lib/server/handlers/admin-authoring";
+import { getAccountDeletion } from "@/lib/server/handlers/account-deletion";
 import {
   getAnalyticsOverview,
   getAnalyticsOverviewCsv,
@@ -120,6 +121,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "listMyFollowingIds", handler: h(listMyFollowingIds), as: asMember },
   { name: "getFollow", handler: h(getFollow), as: asMember, params: () => ({ organiserId: organiser.organiserId }) },
   { name: "getMe", handler: h(getMe), as: asMember },
+  { name: "getAccountDeletion", handler: h(getAccountDeletion), as: asMember },
   { name: "listMyTickets", handler: h(listMyTickets), as: asMember },
   { name: "getMyProfile", handler: h(getMyProfile), as: asMember },
   { name: "getMyGoing", handler: h(getMyGoing), as: asMember, params: event },

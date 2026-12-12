@@ -118,6 +118,17 @@ describe("the API client", () => {
     expect((error as ApiError).body).toMatchObject({ code: "x" });
   });
 
+  it("marks an HTTP error without the API's own JSON error body as bodyMissing", async () => {
+    let answer: Response = json(500, { error: "Boom." });
+    const { fetch } = fakeFetch(async () => answer);
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    await expect(api.request("/x")).rejects.toMatchObject({ status: 500, message: "Boom.", bodyMissing: false });
+    answer = new Response("<html>504</html>", { status: 504, headers: { "content-type": "text/html" } });
+    await expect(api.request("/x")).rejects.toMatchObject({ status: 504, message: "Request failed (504).", bodyMissing: true });
+    answer = json(502, { message: "not ours" });
+    await expect(api.request("/x")).rejects.toMatchObject({ status: 502, bodyMissing: true });
+  });
+
   it("says the status when the error has no JSON body", async () => {
     const { fetch } = fakeFetch(async () => new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }));
     await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch }).request("/x")).rejects.toMatchObject({
@@ -250,6 +261,20 @@ describe("the API client", () => {
     const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
     await expect(api.request<void>("/events/x/view", { method: "POST", body: {}, auth: false, noContent: true })).resolves.toBeUndefined();
     await expect(api.request("/events/x/view", { method: "POST", body: {}, auth: false })).rejects.toEqual(new ApiError(0, INCOMPLETE_MESSAGE));
+  });
+
+  it("with successStatus, any other 2xx is INCOMPLETE (not the route's own answer), and HTTP errors stay errors", async () => {
+    let answer: Response = json(200, { ok: true });
+    const { fetch } = fakeFetch(async () => answer);
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    const deleting = () => api.request<void>("/me", { method: "DELETE", noContent: true, successStatus: 204 });
+    await expect(deleting()).rejects.toEqual(new ApiError(0, INCOMPLETE_MESSAGE));
+    answer = new Response(null, { status: 202 });
+    await expect(deleting()).rejects.toEqual(new ApiError(0, INCOMPLETE_MESSAGE));
+    answer = new Response(null, { status: 204 });
+    await expect(deleting()).resolves.toBeUndefined();
+    answer = json(409, { error: "Hosts can't.", code: "host_account" });
+    await expect(deleting()).rejects.toMatchObject({ status: 409, message: "Hosts can't." });
   });
 
   it("still throws an HTTP error with noContent", async () => {

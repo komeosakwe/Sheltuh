@@ -334,3 +334,23 @@ test("the demo sends nothing to usage analytics (no /ingest, PostHog or Vercel a
   await page.waitForLoadState("networkidle");
   expect(sent).toEqual([]);
 });
+
+for (const vp of [
+  { width: 375, height: 740 },
+  { width: 1280, height: 800 },
+]) {
+  test(`Delete your account (/account/delete) at ${vp.width}px: the explainer, the demo note, no Sign in and no API calls`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(vp);
+    const checkNoApiCalls = noApiCalls(page);
+    await page.goto("/account/delete");
+    await expect(page.getByRole("heading", { level: 1, name: "Delete your Sheltüh account" })).toBeVisible();
+    await expect(page.getByText("Accounts aren’t available in this demo.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What’s deleted straight away" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
+    await expect(page.locator("[data-account-sidebar]")).toHaveCount(0);
+    await noSidewaysScroll(page);
+    checkNoApiCalls();
+  });
+}

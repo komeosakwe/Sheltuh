@@ -10,9 +10,10 @@ interface Props {
   onPress: () => void;
   /**
    * `signal`: the screen's one primary action (orange, black label); `solid`: black (white in Dark and at the
-   * door); `outline`: the 1.5pt stroke.
+   * door); `outline`: the 1.5pt stroke; `danger`: the 1.5pt stroke and label in `danger`, filled `danger` while
+   * pressed (docs/design/account-deletion.md §5.5). `danger` is only ever for deleting, or asking to delete.
    */
-  variant?: "signal" | "solid" | "outline";
+  variant?: "signal" | "solid" | "outline" | "danger";
   busy?: boolean;
   /** Said while busy ("Signing in…"); the label otherwise. */
   busyLabel?: string;
@@ -61,9 +62,16 @@ export function Button({
   const fill =
     variant === "signal" ? brand.signal : variant === "solid" ? palette.accent : "transparent";
   const ink =
-    variant === "signal" ? brand.signalForeground : variant === "solid" ? palette.accentForeground : palette.foreground;
+    variant === "signal"
+      ? brand.signalForeground
+      : variant === "solid"
+        ? palette.accentForeground
+        : variant === "danger"
+          ? palette.danger
+          : palette.foreground;
   const inactive = disabled || busy;
   const shown = busy && busyLabel ? busyLabel : label;
+  const danger = variant === "danger";
   return (
     <Pressable
       ref={ref}
@@ -80,22 +88,29 @@ export function Button({
         paired !== false && [styles.paired, { flexBasis: paired === "full" ? "100%" : typeof paired === "number" ? paired : PAIRED_MIN }],
         { backgroundColor: disabled ? palette.surface : fill },
         variant === "outline" && { borderWidth: strokeControl, borderColor: palette.foreground },
-        pressed && styles.pressed,
+        danger && { borderWidth: strokeControl, borderColor: palette.danger },
+        // Danger fills red instead of fading (its label turns dangerForeground below).
+        pressed && (danger ? { backgroundColor: palette.danger } : styles.pressed),
       ]}
     >
-      <View style={styles.inner}>
-        {busy ? (
-          <ActivityIndicator color={ink} />
-        ) : icon ? (
-          // Never squeezed by a label that's short of room: the label wraps instead.
-          <View style={styles.icon}>
-            <Icon name={icon} size={20} color={disabled ? palette.disabled : ink} />
+      {({ pressed }) => {
+        const colour = disabled ? palette.disabled : danger && pressed ? palette.dangerForeground : ink;
+        return (
+          <View style={styles.inner}>
+            {busy ? (
+              <ActivityIndicator color={colour} />
+            ) : icon ? (
+              // Never squeezed by a label that's short of room: the label wraps instead.
+              <View style={styles.icon}>
+                <Icon name={icon} size={20} color={colour} />
+              </View>
+            ) : null}
+            <AppText variant="button" style={[styles.label, { color: colour }]}>
+              {shown}
+            </AppText>
           </View>
-        ) : null}
-        <AppText variant="button" style={[styles.label, { color: disabled ? palette.disabled : ink }]}>
-          {shown}
-        </AppText>
-      </View>
+        );
+      }}
     </Pressable>
   );
 }

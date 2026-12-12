@@ -4,8 +4,9 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import AboutScreen from "~/app/acknowledgements";
 import { siteUrl } from "~/ui/legal";
 
+const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
+  useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
 }));
 
 afterEach(() => jest.restoreAllMocks());
@@ -31,7 +32,6 @@ describe("About and legal", () => {
     ["Privacy policy", "/privacy"],
     ["Terms", "/terms"],
     ["Help", "/help"],
-    ["Delete your account", "/account/delete"],
   ])("%s opens %s on the site in the browser", async (name, path) => {
     const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
     await renderAbout();
@@ -41,5 +41,16 @@ describe("About and legal", () => {
     expect(openURL).toHaveBeenCalledWith(siteUrl(path));
     // The page on the API's own site (whichever origin this build has), never anywhere else.
     expect(siteUrl(path)).toMatch(new RegExp(`^https://[^/]+${path}$`));
+  });
+
+  it("Delete your account opens the deletion screen in the app, not the browser", async () => {
+    const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined).mockClear();
+    mockPush.mockClear();
+    await renderAbout();
+    const link = screen.getByRole("link", { name: "Delete your account" });
+    expect(link.props.accessibilityHint).toBe("Opens in the app");
+    await fireEvent.press(link);
+    expect(mockPush).toHaveBeenCalledWith("/delete-account");
+    expect(openURL).not.toHaveBeenCalled();
   });
 });

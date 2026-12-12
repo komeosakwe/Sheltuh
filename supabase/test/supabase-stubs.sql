@@ -55,6 +55,11 @@ create table if not exists auth.identities (
   user_id uuid not null references auth.users (id) on delete cascade,
   provider text not null
 );
+-- The provider's own id for the person (Apple's or Google's `sub`; the user id
+-- for 'email'), read by account deletion's Apple revocation
+-- (lib/server/handlers/account-deletion.ts). Not null in Supabase; nullable
+-- here so the tests that don't care needn't make one up.
+alter table auth.identities add column if not exists provider_id text;
 
 -- Supabase Storage: just the bucket and object tables, with the columns the
 -- migrations and the API's SQL use (event clips: 20261106000000_event_clips.sql

@@ -196,6 +196,15 @@ describe("AccountShell", () => {
     },
   );
 
+  it("on Delete your account (/account/delete), marks Settings as the location (the link goes to Settings)", async () => {
+    pathname = "/account/delete";
+    const { tabs, sidebar } = await renderShell();
+    expect(tabs.querySelectorAll("[aria-current]")).toHaveLength(1);
+    expect(tabs.querySelector('[aria-current="location"]')).toHaveAttribute("data-account-tab", "settings");
+    expect(sidebar.querySelector('[aria-current="location"]')).toHaveAttribute("data-account-nav", "settings");
+    expect(sidebar.querySelector('[aria-current="page"]')).toBeNull();
+  });
+
   it("goes to the member page once other members can open it, and on /profile marks Profile as the location", async () => {
     profileState = { status: "ready", profile: { ...LATTE, profileVisible: true } };
     pathname = "/profile";
@@ -417,9 +426,9 @@ describe("AccountSidebar: tucking it in (Latte's \"User / Sidebar · 1201\")", (
   });
 });
 
-describe("AccountShell on the Accept page", () => {
+describe.each(["/tickets/accept", "/account/delete"])("AccountShell on %s", (path) => {
   it("signed out: the panel stays, with no sidebar or tabs (there's no account to go round)", async () => {
-    pathname = "/tickets/accept";
+    pathname = path;
     const { container } = render(
       <FakeAuthProvider value={fakeAuthValue({ status: "signed-out", email: undefined })}>
         <NavAccountProvider>
@@ -435,8 +444,23 @@ describe("AccountShell on the Accept page", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Page" })).toBeInTheDocument();
   });
 
+  it("while the session loads: the sidebar and tabs stay (no flash away and back for a signed-in visitor)", () => {
+    pathname = path;
+    const { container } = render(
+      <FakeAuthProvider value={fakeAuthValue({ status: "loading", email: undefined })}>
+        <NavAccountProvider>
+          <AccountShell>
+            <h1>Page</h1>
+          </AccountShell>
+        </NavAccountProvider>
+      </FakeAuthProvider>,
+    );
+    expect(container.querySelector("[data-account-sidebar]")).not.toBeNull();
+    expect(container.querySelector("[data-account-tabs]")).not.toBeNull();
+  });
+
   it("signed in: the sidebar and tabs as on any account page", async () => {
-    pathname = "/tickets/accept";
+    pathname = path;
     const { sidebar, tabs } = await renderShell();
     expect(sidebar).toBeInTheDocument();
     expect(tabs).toBeInTheDocument();

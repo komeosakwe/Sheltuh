@@ -14,14 +14,16 @@ interface Props {
   /** A request is out (said as busy; taps still reach `onPress`). */
   busy?: boolean;
   hint?: string;
+  /** Can't be used right now (the delete screen's Back while deleting): dimmed, said as dimmed, taps ignored. */
+  disabled?: boolean;
   /** For giving focus back to it (a sheet it opened). */
   ref?: Ref<PressableInstance>;
 }
 
 /** A 48pt icon button (docs/design/app-fan-b1.md §6.1, §5.5): a 24 `foreground` icon, the pressed fill radius 8. */
-export function IconButton({ icon, label, onPress, selected, busy, hint, ref }: Props) {
+export function IconButton({ icon, label, onPress, selected, busy, hint, disabled, ref }: Props) {
   const palette = usePalette();
-  const state = selected === undefined && busy === undefined ? undefined : { selected, busy };
+  const state = selected === undefined && busy === undefined && disabled === undefined ? undefined : { selected, busy, disabled };
   return (
     <Pressable
       ref={ref}
@@ -29,10 +31,11 @@ export function IconButton({ icon, label, onPress, selected, busy, hint, ref }: 
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={state}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.target, pressed && { backgroundColor: palette.hover }]}
     >
-      <Icon name={icon} color={palette.foreground} />
+      <Icon name={icon} color={disabled ? palette.muted : palette.foreground} />
     </Pressable>
   );
 }
