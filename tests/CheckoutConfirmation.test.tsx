@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useLayoutEffect, type ComponentProps } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import CheckoutConfirmation from "@/components/CheckoutConfirmation";
+import CheckoutConfirmation, { confirmationTitle } from "@/components/CheckoutConfirmation";
 import { ApiError } from "@/lib/api/client";
 import { orderAccessFor, rememberOrderAccess } from "@/lib/order-access";
 import type { CustomerOrder, OrderPaymentLookup } from "@/lib/api/types";
@@ -167,7 +167,10 @@ describe("CheckoutConfirmation", () => {
   it("a free order says Free, and has no booking fee or refund row to open", async () => {
     getOrderBySession.mockResolvedValue({ ...ORDER, subtotalCents: 0, buyerFeeCents: 0, totalCents: 0 });
     render(<CheckoutConfirmation />);
-    expect((await screen.findByText("Total paid")).nextElementSibling).toHaveTextContent(/^Free$/);
+    // As the email says it: "Total", and no tax invoice, since no payment was taken.
+    expect((await screen.findByText("Total")).nextElementSibling).toHaveTextContent(/^Free$/);
+    expect(screen.queryByText("Total paid")).toBeNull();
+    expect(screen.getByText("No payment was taken, so there’s no tax invoice for this order.")).toBeInTheDocument();
     expect(screen.queryByText("Booking fee")).toBeNull();
     expect(screen.queryByRole("button", { name: "Manage order" })).toBeNull();
   });
@@ -370,7 +373,8 @@ describe("CheckoutConfirmation", () => {
     ]) {
       getOrderBySession.mockResolvedValue(order);
       render(<CheckoutConfirmation />);
-      await screen.findByText("Total paid");
+      // A free order totals as "Total".
+      await screen.findByText(/^Total( paid)?$/);
       expect(document.querySelector("[data-refund-policy]")).toBeNull();
       expect(screen.queryByText(REFUND_ACL_STATEMENT)).toBeNull();
       cleanup();
@@ -772,14 +776,24 @@ describe("CheckoutConfirmation: the tab's title follows the answer", () => {
     expect(metadata.title).toBe("Your order — Sheltüh");
   });
 
-  it("leaves it while confirming, then says Order confirmed only for a paid order", async () => {
+  it("leaves it while confirming, then names the event's ticket only for a paid order", async () => {
     document.title = "Your order — Sheltüh";
     let resolve: (order: CustomerOrder) => void = () => {};
     getOrderBySession.mockImplementation(() => new Promise((r) => (resolve = r)));
     render(<CheckoutConfirmation />);
     expect(document.title).toBe("Your order — Sheltüh");
     await act(async () => resolve(ORDER));
-    await waitFor(() => expect(document.title).toBe("Order confirmed — Sheltüh"));
+    // The event first, so a tab among many says which ticket it is.
+    await waitFor(() => expect(document.title).toBe(`${ORDER.eventTitle} · Your ticket — Sheltüh`));
+  });
+
+  it("several tickets (held or sent on) say so; without the event's name, Order confirmed", () => {
+    const two = { ...ORDER, tickets: [ORDER.tickets[0], { ...ORDER.tickets[0], ticketCode: "ZZZZ-2222" }] };
+    expect(confirmationTitle({ status: "ready", order: two })).toBe(`${ORDER.eventTitle} · Your tickets — Sheltüh`);
+    // One held, one sent on: the order's two.
+    const sent = { ticketNumber: 2, ticketTypeName: "General admission", holderName: "Sam", acceptedAt: "2026-11-01T00:00:00.000Z" };
+    expect(confirmationTitle({ status: "ready", order: { ...ORDER, transferredTickets: [sent] } })).toBe(`${ORDER.eventTitle} · Your tickets — Sheltüh`);
+    expect(confirmationTitle({ status: "ready", order: { ...ORDER, eventTitle: "  " } })).toBe("Order confirmed — Sheltüh");
   });
 
   it.each<[string, () => void, string]>([

@@ -25,7 +25,8 @@ function SummaryRow({ label, value, total = false, ...rest }: { label: string; v
  * The order summary, as the ticket email has it (Figma "Ticket email v3"): hairlines above and below, "Order
  * summary", the reference (IBM Plex Mono, so 0 and O read apart), the tickets, the booking fee, any Support Sheltüh
  * and the total paid, to the cent, all from the order as recorded (the page has no other amounts, and never works
- * a price out itself); then `notes` (the refund terms). A free order says Free. Rows the email has that the API
+ * a price out itself); then `notes` (the refund terms). A free order says Free, totals as "Total" and, as the email
+ * does, says there's no tax invoice. Rows the email has that the API
  * doesn't give the page (order date, card, GST) are left out, not shown empty.
  */
 export function TicketOrderSummary({
@@ -54,10 +55,15 @@ export function TicketOrderSummary({
         <SummaryRow label={ticketsLabel} value={free ? "Free" : formatAudExact(amounts.subtotalCents)} />
         {!free && amounts.buyerFeeCents > 0 && <SummaryRow label="Booking fee" value={formatAudExact(amounts.buyerFeeCents)} />}
         {!free && support > 0 && <SummaryRow label={SUPPORT_LABEL} value={formatAudExact(support)} data-summary-row="support" />}
-        <SummaryRow label="Total paid" value={free ? "Free" : formatAudExact(amounts.totalCents)} total />
+        <SummaryRow label={free ? "Total" : "Total paid"} value={free ? "Free" : formatAudExact(amounts.totalCents)} total />
       </dl>
       {support > 0 && <p className="body-s text-foreground">Thanks for supporting Sheltüh.</p>}
-      {notes && <div className="body-s flex flex-col gap-2 text-muted">{notes}</div>}
+      {(free || notes) && (
+        <div className="body-s flex flex-col gap-2 text-muted">
+          {free && <p>No payment was taken, so there’s no tax invoice for this order.</p>}
+          {notes}
+        </div>
+      )}
     </section>
   );
 }

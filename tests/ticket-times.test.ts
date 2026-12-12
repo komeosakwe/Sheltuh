@@ -145,4 +145,24 @@ describe("ticketInfoWhen (the ticket page's When row, the ticket email's ticketE
       expect(ticketInfoWhen(start, end)).toEqual(ticketEmailWhen(start, end));
     }
   });
+
+  // Every other zone the page names: Perth (no daylight time), Adelaide (half an hour off, with daylight time), Lord
+  // Howe (half an hour of daylight time) and the ACT (Sydney's clock, its own state), across a summer night, an
+  // overnight run and daylight saving's end.
+  it.each([
+    ["Perth", "Australia/Perth", "WA"],
+    ["Adelaide", "Australia/Adelaide", "SA"],
+    ["Lord Howe", "Australia/Lord_Howe", "NSW"],
+    ["the ACT", "Australia/Sydney", "ACT"],
+  ] as const)("says what the ticket email says in %s", (_, timeZone, state) => {
+    for (const [start, end] of [
+      ["2026-11-14T06:00:00.000Z", "2026-11-14T10:00:00.000Z"],
+      ["2027-03-05T10:00:00.000Z", "2027-03-05T15:00:00.000Z"],
+      ["2027-04-02T09:00:00.000Z", "2027-04-04T06:00:00.000Z"],
+      ["2027-07-10T08:00:00.000Z", "2027-07-10T12:30:00.000Z"],
+      ["2026-11-14T06:00:00.000Z", undefined],
+    ] as const) {
+      expect(ticketInfoWhen(start, end, timeZone, state)).toEqual(ticketEmailWhen(start, end, { timeZone, state }));
+    }
+  });
 });

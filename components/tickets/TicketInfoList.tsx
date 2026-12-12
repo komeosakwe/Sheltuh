@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { InfoIcon, UsersIcon } from "@/components/checkout/icons";
+import { InfoIcon, UserIcon, UsersIcon } from "@/components/checkout/icons";
 import { CalendarIcon, PinIcon } from "@/components/home/icons";
 import { DirectionsSheet, type CalendarLinks } from "@/components/tickets/TicketSheets";
 import type { TicketVenue } from "@/lib/ticket-venue";
 
 /** A row's link or button: semibold and underlined, a 44px target that doesn't add to the row's height. */
-export const ticketRowLinkClass =
+const ticketRowLinkClass =
   "body-s -my-2.5 inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-4 decoration-1 hover:decoration-2";
 /** The calendar links sit in a sentence ("Add to calendar: Google · Apple · Outlook"): 24px targets, inline. */
 const inlineLinkClass = "inline-flex min-h-6 items-center font-semibold text-foreground underline underline-offset-4 decoration-1 hover:decoration-2";
@@ -48,8 +48,8 @@ export interface TicketInfoListProps {
 /**
  * The ticket page's event rows, as the ticket email lists them (Figma "Ticket email v3"): a round grey icon tile
  * beside each. When (the date in full, its times, and Add to calendar: Google · Apple · Outlook), where (the venue,
- * its address and Get directions, which opens the directions sheet), Event info (View event page), Hosted by (Contact
- * host: their profile) and, on the web only, Who's Going. Dates and places in IBM Plex Mono (brand guidelines).
+ * its address and Get directions, which opens the directions sheet), Event info (View event page), Hosted by (View host
+ * profile) and, on the web only, Who's Going. Dates and places in IBM Plex Mono (brand guidelines).
  * Each row is left out when there's nothing for it; nothing at all renders without a row.
  */
 export default function TicketInfoList({ when, calendar, venue, eventPath, host, whosGoingHref }: TicketInfoListProps) {
@@ -66,19 +66,23 @@ export default function TicketInfoList({ when, calendar, venue, eventPath, host,
                 {line}
               </p>
             ))}
+            {/* Each name's space is outside its hidden part, which drops a leading space from the name in some tools. */}
             {calendar && (
               <p className="body-s text-foreground print:hidden">
                 Add to calendar:{" "}
                 <a href={calendar.google} target="_blank" rel="noopener noreferrer" className={inlineLinkClass}>
-                  Google<span className="sr-only"> Calendar (opens in a new tab)</span>
+                  Google{" "}
+                  <span className="sr-only">Calendar (opens in a new tab)</span>
                 </a>
                 <span aria-hidden="true" className="mx-1">·</span>
                 <a href={calendar.ics} className={inlineLinkClass}>
-                  Apple<span className="sr-only"> Calendar</span>
+                  Apple{" "}
+                  <span className="sr-only">Calendar (downloads a file)</span>
                 </a>
                 <span aria-hidden="true" className="mx-1">·</span>
                 <a href={calendar.outlook} target="_blank" rel="noopener noreferrer" className={inlineLinkClass}>
-                  Outlook<span className="sr-only"> (opens in a new tab)</span>
+                  Outlook{" "}
+                  <span className="sr-only">Calendar (opens in a new tab)</span>
                 </a>
               </p>
             )}
@@ -90,7 +94,7 @@ export default function TicketInfoList({ when, calendar, venue, eventPath, host,
             {venue.address && <p className={monoLine}>{venue.address}</p>}
             {(venue.googleHref || venue.appleHref) && (
               <p className="print:hidden">
-                <button type="button" onClick={() => setDirections(true)} className={ticketRowLinkClass}>
+                <button type="button" aria-haspopup="dialog" onClick={() => setDirections(true)} className={ticketRowLinkClass}>
                   Get directions
                 </button>
               </p>
@@ -118,12 +122,12 @@ export default function TicketInfoList({ when, calendar, venue, eventPath, host,
           </Row>
         )}
         {host && (
-          <Row icon={<InfoIcon className="size-5" />} data-ticket-info="host">
+          <Row icon={<UserIcon className="size-5" />} data-ticket-info="host">
             <p className={sansTitle}>Hosted by {host.name}</p>
-            <p className={sansLine}>Questions about the event? Ask the host.</p>
+            <p className={sansLine}>Questions about the event? See the host’s profile.</p>
             <p className="print:hidden">
               <Link href={host.href} className={ticketRowLinkClass}>
-                Contact host
+                View host profile
               </Link>
             </p>
           </Row>

@@ -9,11 +9,12 @@ import TicketInfoList from "@/components/tickets/TicketInfoList";
 import { TicketBeforeYouGo, TicketOrderSummary } from "@/components/tickets/TicketOrderSummary";
 import TicketPagerButton from "@/components/tickets/TicketPagerButton";
 import { useTicketCalendar } from "@/components/tickets/TicketCalendarCard";
-import { ticketColumnClass, TicketIntro, ticketPageClass } from "@/components/tickets/TicketPageParts";
+import { ticketColumnClass, TicketIntro } from "@/components/tickets/TicketPageParts";
 import { ManageOrderSheet, type ManageOrderRow } from "@/components/tickets/TicketSheets";
 import TicketTellAFriend from "@/components/tickets/TicketTellAFriend";
 import WalletButtons from "@/components/tickets/WalletButtons";
 import { Button, buttonClass } from "@/components/ui/Button";
+import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import type { ToastPlacement } from "@/components/ui/Toast";
 import type { CustomerOrder, CustomerTicket, TicketSeat, TransferredTicket } from "@/lib/api/types";
 import { SUPPORT_EMAIL } from "@/lib/contact";
@@ -301,10 +302,31 @@ export default function MyTicketView({
       : `Order ${order.reference} · Confirmed`;
   // Every ticket sent on: the event's practical rows are for whoever holds them now.
   const holdsAny = order.tickets.length > 0;
-  // The ticket email's headline ("Hi, you’re in. Here’s your ticket."; a free order's has no "Hi,"), while the buyer
-  // still holds a ticket; once every one is sent on, what happened.
-  const yours = count === 1 ? "Here’s your ticket." : `Here are your ${count} tickets.`;
-  const headline = !holdsAny ? (count === 1 ? "You’ve sent your ticket." : "You’ve sent your tickets.") : paid ? `Hi, you’re in. ${yours}` : `You’re in. ${yours}`;
+  // The ticket email's headline ("Hi, you’re in. Here’s your ticket."; a free order's has no "Hi,"), counting the tickets
+  // the buyer still holds; once every one is sent on, what happened. The event's name ends it for screen readers
+  // (and so names the page's h1): the ticket beside it shows the name, but isn't a heading. They hear "… your ticket
+  // to Neon Static." and see "… your ticket.": the seen full stop is hidden from them, and the space before the
+  // hidden words is outside them (a leading space inside a hidden part is lost by some name calculations).
+  const held = order.tickets.length;
+  const sentCount = order.transferredTickets?.length ?? 0;
+  const said = holdsAny
+    ? `${paid ? "Hi, you’re in. " : "You’re in. "}${held === 1 ? "Here’s your ticket" : `Here are your ${held} tickets`}`
+    : sentCount === 1
+      ? "You’ve sent your ticket"
+      : "You’ve sent your tickets";
+  const headline = (
+    <>
+      {said}
+      <span aria-hidden="true">.</span>{" "}
+      <span className="sr-only">
+        {holdsAny ? "to" : "for"} {order.eventTitle}.
+      </span>
+    </>
+  );
+  // "Going with friends?" is for an event still to come (or on now): once it has ended there's nothing to invite to.
+  const now = useMinuteNow();
+  const endsAt = order.eventEndsAt ?? startsAt;
+  const upcoming = now !== null && endsAt !== undefined && Date.parse(endsAt) > now;
 
   // The event rows (the ticket email's): when, where, the event's page, its host and Who's Going.
   const when = startsAt ? ticketInfoWhen(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState) : null;
@@ -314,20 +336,30 @@ export default function MyTicketView({
 
   return (
     <div data-my-ticket="" className="@container">
-      <div className={ticketPageClass}>
-        {/*
-          The tickets come first in the source (left of the details from 768), so nothing here is a heading: the
-          page's first heading is its h1. On phones the page reads as the ticket email does: the order line and the
-          headline (moved up with `order-first`, the details' wrapper being `contents` there), then the ticket. The
-          section is a named region, and each ticket's title (the event's name) isn't a heading. A group ticket's
-          people each have one: the name counts them.
-        */}
+      {/*
+        The source order is the reading and focus order at every width, as the ticket email reads: the intro (the order
+        line and the h1), the tickets, then the details. From 768 a grid puts the tickets in the left column across both
+        rows (their own width: 296 / 360, or the waiting and sent frames' wider ones), with the intro and the details
+        in the right column, one under the other; the right column's second row is flexible, so a ticket taller than
+        the intro leaves no gap under it. The intro's h1 is the page's first heading. The tickets are a named region,
+        and each ticket's title (the event's name) isn't a heading. A group ticket's people each have one: the name
+        counts them.
+      */}
+      <div
+        data-my-ticket-layout=""
+        className="flex flex-col gap-6 md:grid md:grid-cols-[auto_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:items-start md:gap-x-6 md:gap-y-8 lg:gap-x-12"
+      >
+        {/* The reference is a machine code: mono, so 0 and O read apart. */}
+        <TicketIntro eyebrow={orderLine} headline={headline} className="min-w-0 md:col-start-2 md:row-start-1">
+          {emailSlot}
+        </TicketIntro>
+
         <section
           ref={ticketsRef}
           // Focus comes here (by script only) when the control that had it goes: Cancel send.
           tabIndex={-1}
           aria-label={order.tickets.some((ticket) => ticket.group) ? `Your tickets (${count})` : "Your tickets"}
-          className={`${ticketColumnClass(offer ? "waiting" : shown?.kind === "sent" ? "sent" : "default")} outline-offset-4`}
+          className={`${ticketColumnClass(offer ? "waiting" : shown?.kind === "sent" ? "sent" : "default")} outline-offset-4 md:col-start-1 md:row-span-2 md:row-start-1`}
         >
           {count > 1 && (
             <div className="-my-2 flex items-center justify-between gap-3 print:hidden" data-ticket-pager="">
@@ -412,7 +444,7 @@ export default function MyTicketView({
                 </button>
               )}
               {manageRows.length > 0 && (
-                <button type="button" onClick={() => setSheet("manage")} className={buttonClass("outline", "lg", "min-w-0 flex-1 px-4")}>
+                <button type="button" aria-haspopup="dialog" onClick={() => setSheet("manage")} className={buttonClass("outline", "lg", "min-w-0 flex-1 px-4")}>
                   Manage order
                 </button>
               )}
@@ -420,13 +452,8 @@ export default function MyTicketView({
           )}
         </section>
 
-        {/* The details: beside the tickets from 768; on phones its parts are the page's own (`contents`), so the intro can lead. */}
-        <div className="contents md:flex md:min-w-0 md:flex-1 md:flex-col md:gap-8">
-          {/* The reference is a machine code: mono, so 0 and O read apart. */}
-          <TicketIntro eyebrow={orderLine} headline={headline} className="order-first md:order-none">
-            {emailSlot}
-          </TicketIntro>
-
+        {/* The details: under the tickets on phones, under the intro beside them from 768. */}
+        <div data-ticket-details="" className="flex min-w-0 flex-col gap-6 md:col-start-2 md:row-start-2 md:gap-8">
           <TicketInfoList
             when={holdsAny ? when : null}
             calendar={holdsAny ? calendar : null}
@@ -463,7 +490,7 @@ export default function MyTicketView({
             }
           />
 
-          {holdsAny && when && order.eventSlug && !unlisted && <TicketTellAFriend title={order.eventTitle} date={when.date} slug={order.eventSlug} />}
+          {holdsAny && upcoming && when && order.eventSlug && !unlisted && <TicketTellAFriend title={order.eventTitle} date={when.date} slug={order.eventSlug} />}
 
           <p className="body-s text-foreground">
             Need a hand?{" "}
