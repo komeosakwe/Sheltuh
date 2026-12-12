@@ -168,6 +168,8 @@ const PUBLIC_GETS = new Set([
   "eventCalendarRoute",
   "storyCardRoute", // story-card.test.ts pins its headers and that a token changes nothing
   "getExternalGoingSummary", // external-going.test.ts pins its cache header
+  "appleAppSiteAssociationRoute", // app-links.test.ts pins its headers (no caller, no database)
+  "assetLinksRoute", // app-links.test.ts likewise
 ]);
 
 /**

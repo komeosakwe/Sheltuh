@@ -1341,6 +1341,40 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        `docs/wallet-setup.md`. The private keys are secrets: never commit
        them, and revoke them (Google: delete the service account key; Apple:
        revoke the Pass Type ID certificate) if they may have leaked.
+       Optional: app links, so the store app opens sheltuh.com.au event and
+       organiser links itself (`docs/architecture.md`, "App links"). Two
+       server-only variables, **Production only**, not secrets. Each file turns
+       itself on after a redeploy once its variable is set and valid; until
+       then it answers 404, and the function logs name a malformed variable,
+       never a value.
+       `APPLE_TEAM_ID` serves `/.well-known/apple-app-site-association`: the
+       Team ID from developer.apple.com → Membership (10 upper-case letters
+       and digits; normally the same as `APPLE_WALLET_TEAM_ID`).
+       `ANDROID_APP_CERT_SHA256` serves `/.well-known/assetlinks.json`.
+       **Leave it unset until the app half of B1.4 (the app's intent filters
+       and its link allowlist, `docs/architecture.md`, "App links") has been
+       reviewed**; until then no Android link is verified. Then set **only
+       the Play App Signing key's** SHA-256 fingerprint (Play Console → App
+       integrity → App signing; store installs are signed with it), 32 hex
+       pairs joined by colons (`AB:CD:…:EF`, as the Console prints it). Not
+       the EAS upload key: preview builds share the store package, so listing
+       it would let any APK signed with that key (a leaked one included)
+       verify as Sheltüh. The cost: on a preview build these links open in
+       the browser, not the app (verified links there would need a separate
+       package id). Keep the upload key in EAS's managed credentials and
+       protected all the same: it signs every upload to Play. The variable
+       takes a comma-separated list, but Production needs one entry. An entry
+       in any other shape is left out; with none valid, the file stays off.
+       After the redeploy, check both URLs on `https://sheltuh.com.au` answer
+       **200 with no redirect** and `Content-Type: application/json`
+       (`curl -sI`), and that neither Vercel's firewall nor Cloudflare
+       challenges them. Apple's devices get the file through Apple's CDN
+       when the app is installed or updated
+       (`https://app-site-association.cdn-apple.com/a/v1/sheltuh.com.au` shows
+       its copy); Android verifies at install (`adb shell pm get-app-links
+       au.com.sheltuh.app` on a store install should say `verified`). The
+       paths the app opens are fixed in `lib/server/handlers/app-links.ts`;
+       changing them needs a web deploy and an app update.
 2. [ ] Region: `vercel.json` pins functions to **Sydney (syd1)**
        (`"regions": ["syd1"]`), next to the database (`supabase-setup.md`
        §4). After the first deploy, check Settings → Functions shows syd1
