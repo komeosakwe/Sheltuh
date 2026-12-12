@@ -216,6 +216,22 @@ describe("resolveDeepLink and redirectSystemPath", () => {
     expect(resolveDeepLink(url).path).toBe("/");
   });
 
+  it.each([
+    "com.googleusercontent.apps.123456789012-iosclient0def:/oauth2redirect/google?state=abc&code=xyz",
+    "com.googleusercontent.apps.123456789012-iosclient0def://",
+    "COM.GOOGLEUSERCONTENT.APPS.123456789012-iosclient0def:/oauth2redirect",
+  ])("stays put for Google's sign-in return while the app runs (%s), and lands on Scene at launch", (url) => {
+    expect(redirectSystemPath({ path: url, initial: false })).toBeNull();
+    expect(redirectSystemPath({ path: url, initial: true })).toBe("/");
+    expect(openBrowser).not.toHaveBeenCalled();
+  });
+
+  it("goes to Scene for a scheme that only looks like Google's", () => {
+    for (const url of ["com.googleusercontent.app.123-abc:/oauth2redirect", "https://com.googleusercontent.apps.123-abc/", "/com.googleusercontent.apps.123-abc"]) {
+      expect(redirectSystemPath({ path: url, initial: false })).toBe("/");
+    }
+  });
+
   describe("a sheltuh.com.au page the app doesn't show", () => {
     it.each([
       `${SITE}/checkout/success?session_id=cs_123`,

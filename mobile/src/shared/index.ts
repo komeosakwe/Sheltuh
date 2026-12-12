@@ -208,3 +208,4 @@ export {
   suggestLocalities,
   type Locality,
 } from "@/lib/location";
+export { isOAuthProvider, OAUTH_PROVIDERS, parseAuthProviders, type OAuthProvider } from "@/lib/auth/oauth-providers";

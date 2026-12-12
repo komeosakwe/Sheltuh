@@ -7,6 +7,8 @@ import {
   door,
   DOOR_TONE_CSS_VARS,
   doorTones,
+  GOOGLE_BUTTON_CSS_VARS,
+  googleButton,
   light,
   PALETTE_CSS_VARS,
   radius,
@@ -17,6 +19,7 @@ import {
   type Palette,
   type TagTone,
   type as typeStyles,
+  type GoogleButtonColours,
 } from "~/theme/tokens";
 
 /**
@@ -43,7 +46,7 @@ const doorScope = declarations("[data-door]");
 const theme = declarations("@theme");
 
 /** A scope's value for `name`, falling back to the scopes it inherits from (the door and Dark re-scope only some). */
-function valueIn(scopes: Map<string, string>[], name: string): string | undefined {
+function valueIn(scopes: readonly Map<string, string>[], name: string): string | undefined {
   for (const scope of scopes) {
     const value = scope.get(name);
     if (value !== undefined) return value;
@@ -86,6 +89,18 @@ describe("the app's tokens match app/globals.css", () => {
     for (const [key, cssVar] of Object.entries(DOOR_TONE_CSS_VARS) as [keyof typeof doorTones, string][]) {
       expect({ token: key, value: doorTones[key] }).toEqual({ token: key, value: root.get(cssVar) });
     }
+  });
+
+  // Continue with Google: Light on the light sheet, Dark on the fan screens (§5.10a).
+  it.each([
+    ["light", [root]],
+    ["dark", [darkTheme, root]],
+  ] as const)("Continue with Google's %s colours", (scheme, scopes) => {
+    for (const [key, cssVar] of Object.entries(GOOGLE_BUTTON_CSS_VARS) as [keyof GoogleButtonColours, string][]) {
+      expect({ scheme, token: key, value: googleButton[scheme][key] }).toEqual({ scheme, token: key, value: valueIn(scopes, cssVar) });
+    }
+    // Dark sets its own three (not inherited from Light), so this can't pass by reading :root twice.
+    if (scheme === "dark") expect(darkTheme.get("--google-fill")).toBe("#131314");
   });
 
   it("the two radii and the control stroke", () => {

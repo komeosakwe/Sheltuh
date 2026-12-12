@@ -39,7 +39,9 @@ iframe served by Stripe), with the publishable key
   above), including signing in with Google or Apple, where the browser is
   only ever *redirected* (Supabase Auth → Google or Apple → Supabase Auth →
   our `/auth/callback`): no Google or Apple script runs on our pages and the
-  app never calls their sign-in APIs (see "Sign in with Google and Apple");
+  website never calls their sign-in APIs (the native app does, through
+  their SDKs, then hands Supabase Auth the ID token: "In the app (native
+  ID tokens)" under "Sign in with Google and Apple");
   and, for event clips, a PUT of the file straight
   to Supabase Storage through a signed upload URL (one new object, no
   overwrite, 2 hours) the API issues for one path it chose (`uploads/{event}/{account}/{upload}.mp4`
@@ -6601,7 +6603,16 @@ What that means:
   `npm run apple-client-secret`); design `docs/design/social-sign-in.md`;
   tests `tests/oauth.test.ts`, `tests/AuthContextOAuth.test.tsx`,
   `tests/OAuthCallback.test.tsx`, `tests/supabase-pkce.test.ts`,
-  `tests/apple-client-secret.test.ts`.
+  `tests/apple-client-secret.test.ts`. In the app: `mobile/src/auth/`
+  `social-sign-in.ts` (the SDKs), `google-sign-in-module.ts` (the dynamic
+  import), `AuthProvider.tsx` `signInWithProvider`, `useOfferedProviders.ts`,
+  `ProviderButtons.tsx`, `GoogleButton.tsx`, `provider-copy.ts`,
+  `auth-errors.ts` `socialSignInErrorCopy`; `mobile/src/config/env.ts` (the
+  flag and client IDs, and the build's checks on them);
+  `mobile/app.config.ts` (`signInPlugins`, `assertReleaseEnv`,
+  `privacyManifest`); tests `mobile/__tests__/social-sign-in.test.ts`,
+  `provider-buttons.test.tsx`, `provider-sign-in-routes.test.tsx`,
+  `auth-provider.test.tsx`, `app-config.test.ts`, `env.test.ts`.
 - Publishing events (see that section): `lib/server/handlers/event-publish.ts`
   (route `app/api/events/[eventId]/publish/route.ts`; kept free of the suburb
   table), `lib/server/payouts-refusal.ts` and `lib/server/location-refusal.ts`
@@ -7371,12 +7382,14 @@ picked plus their own pin, or their pin alone (owner decisions A-D1 to A-D6,
 ## Sign in with Google and Apple
 
 People can create an account or sign in with Google or Apple as well as
-with an email and password. It's Supabase Auth's own hosted OAuth, and it's
-**browser-only**: no route, handler, `lib/server`, migration, RLS or grant
-changed. The API already accepts any Supabase access token
-(`lib/server/deps.ts` `verifyAccessToken` → `getUser`). A Google or Apple
-user whose provider email is verified (the normal case) arrives with
-`email_confirmed_at` already set, so `requireVerifiedCaller`, Who's Going,
+with an email and password. On the website it's Supabase Auth's own hosted
+OAuth, and it's **browser-only**: no route, handler, `lib/server`, migration,
+RLS or grant changed. The native app uses the providers' SDKs instead ("In
+the app (native ID tokens)" below), with no server change either. The API
+already accepts any Supabase access token (`lib/server/deps.ts`
+`verifyAccessToken` → `getUser`). A Google or Apple user whose provider
+email is verified (the normal case) arrives with `email_confirmed_at`
+already set, so `requireVerifiedCaller`, Who's Going,
 the waitlist and follows work for them at once. An unverified provider email
 gets Supabase's confirmation email and the callback's "Verify your email
 first" copy (`provider_email_needs_verification`) instead of a session.
@@ -7499,6 +7512,129 @@ sign-up and password reset on the real project after deploying.
   application, and Stripe Connect uses `contact_email`. `promote-admin`
   matches the account email, which for an Apple user hiding their email is
   the relay address.
+
+### In the app (native ID tokens)
+
+The Expo app (`mobile/`) has "Continue with Apple" and "Continue with
+Google" on the fan sign-in and create-account screens and on the sign-in
+prompt sheet. The door's sign-in has none (a pointer line to "Forgot
+password?" instead). Everything happens in the app: no `signInWithOAuth`,
+no browser hand-off, no in-app browser.
+
+1. **The provider's SDK signs the person in** (`mobile/src/auth/social-sign-in.ts`):
+   - Apple: `expo-apple-authentication`, iPhones only (it has no Android
+     side), the email scope only (no name). A random 32-byte nonce: Apple
+     gets its SHA-256 (hex), Supabase the raw value, and Supabase checks
+     one against the other.
+   - Google: `@react-native-google-signin/google-signin` (free edition),
+     loaded only by a dynamic `import()` because Expo Go doesn't have its
+     native module. Android shows Google's own account picker. iOS shows
+     Google's page in the system sign-in sheet: not Safari or an in-app
+     browser, but a web page (Google's iOS SDK has no native picker). The
+     app signs out of Google's SDK before the sheet (so the chooser always
+     shows, like the web's `prompt=select_account`) and after it (the app
+     keeps no Google session; it waits at most 3 seconds for that). No
+     offline access is asked for.
+2. **The ID token goes to Supabase**: `auth.signInWithIdToken({ provider,
+   token, nonce })` in `AuthProvider.signInWithProvider`. The sheet runs
+   outside the auth queue, so it never holds up a sign-out. The exchange
+   runs in the queue, like a password sign-in. Supabase checks the token's
+   signature and that its audience is one of the provider's Client IDs.
+   It then signs in, creates the account, or links it by verified email,
+   with the same rules as the website ("Accounts and automatic linking"
+   above).
+3. **Google needs "Skip nonce check" on in Supabase, Apple doesn't.** The
+   free Google library can't send a nonce, and Google's iOS SDK puts its
+   own nonce in the token, which Supabase would then refuse. The setting
+   is read only by the ID-token sign-in, so the website's redirect flow
+   is unchanged. Apple's stays off.
+4. **An emailless session is never shown.** An Apple account can share no
+   email, and Supabase's ID-token sign-in would still create a confirmed
+   account with no email (read in GoTrue's source, 9 Dec 2026). That's a
+   dead end: the API needs a confirmed email, and there's no code to send.
+   So the app reads the token's `email` claim (not verified: Supabase does
+   that) and, without one, never calls Supabase, so no account is made.
+   A session that still lands without an email (an older emailless
+   account, found by its Apple ID) is ended on the phone before it's
+   shown. Any emailless session from a refresh or at launch shows as
+   signed out too (`stateOf`). The person sees "Apple didn't share an
+   email for this account. Use … instead."
+5. **A recent sign-in for account deletion.** Supabase records an
+   ID-token sign-in in the access token's `amr` as `oauth` (GoTrue's
+   source), which account deletion's "signed in within 10 minutes" check
+   counts as a sign-in (`SIGN_IN_AMR_METHODS`). The deletion's smoke test
+   decodes each sign-in path's `amr` on the real project, the app's
+   included.
+6. **Off by default: `EXPO_PUBLIC_AUTH_PROVIDERS`** (an EAS environment
+   variable), the app's copy of the web's `NEXT_PUBLIC_AUTH_PROVIDERS`,
+   read with the same shared `parseAuthProviders`. A provider shows only
+   when all of these hold: the flag lists it; its config is there (Google
+   needs both client IDs, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and
+   `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`); the platform has it (Apple: iOS,
+   and the device says yes); it isn't Expo Go; Supabase is configured; and
+   the Supabase address is https (plain http only to a local address in a
+   development build). `app.config.ts` refuses to build with an unknown
+   name, Google without both client IDs, a malformed client ID, or a
+   production build that offers Google without Apple (App Store
+   guideline 4.8). Google's config plugin and its iOS URL scheme are added
+   only when the iOS client ID is set. Apple's plugin (the Sign in with
+   Apple entitlement) is always added.
+7. **Development builds use a separate Google Cloud project.** A
+   development build runs whatever project a link opens in it, so its
+   Google tokens must be ones only the test Supabase project accepts. Its
+   EAS environment has the test Google project's clients, and the
+   production Google project never registers `au.com.sheltuh.app.dev`.
+   With `GOOGLE_PRODUCTION_WEB_CLIENT_ID` set (production's web client ID,
+   not `EXPO_PUBLIC_`), `app.config.ts` refuses a development build whose
+   Google client IDs come from production's project (it compares the
+   project numbers). Apple's audience is the bundle ID, and
+   `au.com.sheltuh.app.dev` is only in the test Supabase project's Apple
+   Client IDs.
+8. **Public and secret.** Client IDs, bundle IDs and the Services ID are
+   public. The Google web client's secret (`GOCSPX-…`), Apple's `.p8` key
+   and any Apple client-secret JWT never go in the app:
+   `mobile/scripts/secret-patterns.json` and `scan-bundle.mjs` (an Apple
+   client-secret JWT by its `aud`) fail the build if one turns up. Nothing
+   logs a token, nonce or email. Google's iOS return URL
+   (`com.googleusercontent.apps.…`) never navigates while the app is
+   running (`+native-intent.tsx`).
+
+Account deletion with these accounts is a store blocker until two things
+are live: Apple's token revocation on `DELETE /api/me` (Supabase doesn't
+revoke; built with account deletion) and the app's delete screen with a
+Google or Apple re-authentication (an account made with one has no
+password; not built yet).
+
+Setup: `supabase-setup.md`, "Sign in with Google and Apple in the app".
+EAS values: `DEPLOYMENT.md`. Store answers: `app-store-setup.md`.
+
+**Accepted risks in the app**
+
+- **A Google ID token is a bearer credential for about an hour.** With
+  "Skip nonce check" on, Supabase accepts a Google ID token for one of our
+  client IDs without a nonce, so anyone who got hold of one could sign in
+  as that person until it expires (about an hour). The audience is bound
+  to our client IDs, the app never logs or stores the token, and the
+  website's flow is unaffected. Accepted. The paid edition of the Google
+  library can send a nonce, which would let the setting go back off.
+- **Apple relay duplicates** (as on the website, above). In the app the
+  second account has its own Saved and follows. On Android there's no
+  Apple button: an Apple account sets a password with "Forgot password?"
+  (the code reaches the relay address only if our senders are registered
+  with Apple), or signs in on an iPhone or the website.
+- **Shared door phones.** The door's sign-in is email and password only.
+  An organiser who signs in with Google from Me on a shared phone may
+  leave their Google account on it: Android can add it to the device, and
+  the iOS sheet may keep Google's cookie in Safari (not checked). The session
+  is shared, so that reaches the door too. `mobile/README.md` tells them
+  to remove their Google account after the event.
+- **Google on iOS is a web page** in the system sheet (above). Google's
+  free Android library uses Google's legacy Sign-In API, which Google has
+  deprecated; the migration is the paid edition or another Credential
+  Manager wrapper.
+- **The emailless refusal is the app's, not the server's.** Only a
+  Supabase "before user created" hook would refuse an emailless account
+  for every client (not built; optional).
 
 ### Accepted risks (Google and Apple sign-in)
 
