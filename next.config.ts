@@ -92,6 +92,8 @@ export const nextConfig: NextConfig = {
     localPatterns: [
       { pathname: "/events/*.{jpg,jpeg,png,webp}", search: "" },
       { pathname: "/home/**/*.{jpg,jpeg,png,webp}", search: "" },
+      // The owner's brand photos (the account pages' backdrop, components/auth/AuthShell.tsx).
+      { pathname: "/brand/*.{jpg,jpeg,png,webp}", search: "" },
     ],
     formats: ["image/avif", "image/webp"],
     minimumCacheTTL: 3600,
