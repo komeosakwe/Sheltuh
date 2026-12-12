@@ -74,8 +74,8 @@ export function ticketLine(ticket: TicketType, ticketTypes: readonly TicketType[
 }
 
 /**
- * The event's tickets (docs/design/app-fan-b1.md §6.3 item 9), read only: checkout is on the web until B4, so no
- * steppers. Each tier's all-inclusive price, never a fee figure, and "Prices include the booking fee." under a
+ * The event's tickets (docs/design/app-fan-b1.md §6.3 item 9), read only, each in full: the steppers are in the buy
+ * panel below the page (docs/design/app-fan-b4.md §6.1). Each tier's all-inclusive price, never a fee figure, and "Prices include the booking fee." under a
  * list with a paid tier. An external event says where its tickets are sold; no tiers yet, that they aren't on sale.
  */
 export function TicketList({ event, now }: { event: SheltuhEvent; now: Date }) {

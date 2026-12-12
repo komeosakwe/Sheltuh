@@ -90,7 +90,10 @@ export function FeedFooter({
   loadingMore,
   moreError,
   onLoadMore,
+  loadingLabel = "Loading more events",
 }: {
+  /** What the spinner is said as while the next page loads. */
+  loadingLabel?: string;
   next: FeedNext;
   loadingMore: boolean;
   moreError: string | null;
@@ -98,7 +101,7 @@ export function FeedFooter({
 }) {
   const palette = usePalette();
   let body;
-  if (loadingMore) body = <ActivityIndicator color={palette.foreground} style={styles.spinner} accessibilityLabel="Loading more events" />;
+  if (loadingMore) body = <ActivityIndicator color={palette.foreground} style={styles.spinner} accessibilityLabel={loadingLabel} />;
   else if (moreError) {
     body = (
       <View style={styles.moreError} accessibilityRole="alert">

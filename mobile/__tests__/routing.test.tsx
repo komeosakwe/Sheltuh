@@ -49,9 +49,9 @@ jest.mock("~/auth/AuthProvider", () => {
     const value = React.useMemo(
       () =>
         fakeAuth(state, {
-          signIn: async () => setState({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false }),
+          signIn: async () => setState({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false, emailConfirmed: true }),
           // A confirmed sign-up code signs the new account in.
-          confirmSignUp: async () => setState({ status: "signed-in", userId: "new", email: "new@example.com", isAdmin: false }),
+          confirmSignUp: async () => setState({ status: "signed-in", userId: "new", email: "new@example.com", isAdmin: false, emailConfirmed: true }),
         }),
       [state],
     );
@@ -118,7 +118,7 @@ async function openDoorFromMe() {
   await fireEvent.press(await screen.findByRole("link", { name: "Door check-in, For hosts and their door staff" }));
 }
 
-const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false };
+const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false, emailConfirmed: true };
 
 describe("the app's routes", () => {
   beforeEach(() => eventCache.clear());

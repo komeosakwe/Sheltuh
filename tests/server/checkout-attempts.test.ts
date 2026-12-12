@@ -107,6 +107,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these tests.
+  vi.stubEnv("APP_PAYMENT_SHEET", "1");
   admin = await signUpAdmin(api);
   organiser = await approvedOrganiser(api, admin);
   event = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS });
@@ -118,6 +120,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const BASKET = { lineItems: [{ ticketTypeId: "ga", quantity: 2 }], buyerEmail: "Fan@Example.com" };
@@ -377,6 +380,26 @@ describe("the fingerprint and the buyer's name", () => {
     expect(named).toBe(checkoutFingerprint({ ...base, buyerName: "Zoë Smith" }));
     expect(named).not.toContain("Zo");
     expect(checkoutFingerprint({ ...base, supportCents: 500, buyerName: "A" })).not.toBe(checkoutFingerprint({ ...base, supportCents: 500 }));
+  });
+
+  it("the app's payment sheet is hashed only when asked for (tagged, after the name), so a web basket hashes as before", () => {
+    expect(checkoutFingerprint({ ...base, paymentUi: null })).toBe(legacy());
+    expect(checkoutFingerprint({ ...base, paymentUi: "payment_sheet" })).toBe(legacy([{ paymentUi: "payment_sheet" }]));
+    expect(checkoutFingerprint({ ...base, buyerName: "A", paymentUi: "payment_sheet" })).toBe(
+      legacy([{ buyerName: "A" }, { paymentUi: "payment_sheet" }]),
+    );
+    expect(checkoutFingerprint({ ...base, buyerName: "A", paymentUi: "payment_sheet" })).not.toBe(checkoutFingerprint({ ...base, buyerName: "A" }));
+  });
+
+  it("the same key sent again in the other payment mode (web form, app sheet): 422, and Stripe is never asked for the other kind", async () => {
+    const app = { ...BASKET, buyerName: "Zoë Smith", paymentUi: "payment_sheet" };
+    const first = await checkout({ ...BASKET, buyerName: "Zoë Smith" });
+    expect(first.status).toBe(201);
+    const crossed = await checkout(app);
+    expect([crossed.status, crossed.body.code]).toEqual([422, "idempotency_key_reused"]);
+    expect(api.stripe.paymentIntents.create).not.toHaveBeenCalled();
+    expect(createCalls()).toHaveLength(1);
+    expect(await orders()).toHaveLength(1);
   });
 
   it("a replay with another name is a 422 idempotency_key_reused; the same name replays the same order", async () => {

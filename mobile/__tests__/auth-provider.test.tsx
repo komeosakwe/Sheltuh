@@ -5,10 +5,10 @@ import { act, render, screen, waitFor } from "@testing-library/react-native";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { useEffect } from "react";
 import { AppState, Platform, Text, type AppStateStatus } from "react-native";
-import { AuthProvider, CleanupFailedError, ResetEndedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
+import { accountOf, AuthProvider, CleanupFailedError, ResetEndedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
 import { SocialSignInError } from "~/auth/social-sign-in";
-import { createAuthClient } from "~/auth/supabase";
+import { authStorageKey, createAuthClient } from "~/auth/supabase";
 import { appleCredential, coded, idToken } from "./social-mocks";
 
 // Native Google and Apple sign-in: the providers' SDKs mocked per call (__tests__/social-sign-in.test.ts covers them
@@ -30,10 +30,14 @@ const google = jest.mocked(GoogleSignin);
 
 type Listener = (event: string, session: Session | null) => void;
 
-/** A session signed in through a provider: its email (none for an emailless account) and app_metadata.providers. */
+/**
+ * A session signed in through a provider: its email (none for an emailless account, confirmed otherwise: Supabase
+ * takes the provider's verified email as confirmed) and app_metadata.providers.
+ */
 function providerSession(email: string | undefined, providers: string[]): Session {
   const base = session();
-  return { ...base, user: { ...base.user, id: "user-2", email, app_metadata: { provider: providers[0], providers } } };
+  const confirmed = email ? { email_confirmed_at: "2026-12-01T00:00:00Z" } : {};
+  return { ...base, user: { ...base.user, id: "user-2", email, ...confirmed, app_metadata: { provider: providers[0], providers } } };
 }
 
 /** A promise and the functions that settle it, for a step that stays open until the test says. */
@@ -134,7 +138,7 @@ function fakeBackend() {
     }),
     wipe,
   };
-  return { auth, storage, stored, wipe, calls, emit, backend: { client: { auth } as unknown as SupabaseClient, storage } };
+  return { auth, storage, stored, wipe, calls, emit, backend: { client: { auth } as unknown as SupabaseClient, storage, sessionKey: SESSION_KEY } };
 }
 
 let auth: AuthContextValue;
@@ -200,6 +204,171 @@ describe("AuthProvider", () => {
       expect(fake.storage.wipe).toHaveBeenCalled();
       expect(screen.getByText("signed-out")).toBeTruthy();
       await expect(auth.getAccessToken()).rejects.toMatchObject({ name: "SignedOutError" });
+    });
+
+    it("says whether the account's email is confirmed (Supabase's email_confirmed_at)", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(async () => fake.emit("SIGNED_IN", session()));
+      expect(auth.state).toMatchObject({ status: "signed-in", emailConfirmed: false });
+      const confirmed = session();
+      await act(async () => fake.emit("USER_UPDATED", { ...confirmed, user: { ...confirmed.user, email_confirmed_at: "2026-12-01T00:00:00Z" } }));
+      expect(auth.state).toMatchObject({ status: "signed-in", emailConfirmed: true });
+    });
+
+    it("wipes the account's own data on this phone (the Tickets cache) with the session, whichever way it ends", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await screen.findByText("signed-out");
+      // The launch's wipe (no session) takes it too.
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(accountData.wipe).toHaveBeenCalledTimes(1);
+      await act(() => auth.signOut());
+      expect(accountData.wipe).toHaveBeenCalledTimes(2);
+      expect(fake.storage.wipe).toHaveBeenCalled();
+    });
+
+    it("wipes the session storage and the account's data when Supabase ends the session itself (a refused refresh)", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await screen.findByText("signed-out");
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.wipe.mockClear();
+      await act(async () => fake.emit("SIGNED_OUT", null));
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(2));
+      expect(fake.wipe).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("says the phone couldn't clear its data when a wipe after Supabase's own SIGNED_OUT fails", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.wipe.mockRejectedValueOnce(new Error("keychain unavailable"));
+      await act(async () => fake.emit("SIGNED_OUT", null));
+      expect(await screen.findByText("signed-out:cleanup-failed")).toBeTruthy();
+    });
+
+    it("still wipes when Supabase refuses the stored session while it's read again (SIGNED_OUT during getSession)", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      expect(await screen.findByText("offline")).toBeTruthy();
+      expect(accountData.wipe).not.toHaveBeenCalled();
+      fake.wipe.mockClear();
+      fake.auth.getSession.mockImplementationOnce(async () => {
+        fake.emit("SIGNED_OUT", null);
+        return { data: { session: null }, error: null };
+      });
+      await act(() => auth.retrySession());
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalled());
+      expect(fake.wipe).toHaveBeenCalled();
+      expect(screen.getByText("signed-out")).toBeTruthy();
+    });
+
+    it("wipes the last account's data when another account's session arrives", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await screen.findByText("signed-out");
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      await act(async () => fake.emit("TOKEN_REFRESHED", session("admin")));
+      expect(accountData.wipe).toHaveBeenCalledTimes(1);
+      const other = session();
+      await act(async () => fake.emit("SIGNED_IN", { ...other, user: { ...other.user, id: "user-2" } }));
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(2));
+      expect(auth.state).toMatchObject({ status: "signed-in", userId: "user-2" });
+    });
+
+    it("offline, knows whose session is stored from Supabase's own copy, and wipes when another account's arrives", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      fake.stored.set(SESSION_KEY, JSON.stringify({ access_token: "expired", user: { id: "user-1", email: "door@example.com" } }));
+      fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      expect(await screen.findByText("offline")).toBeTruthy();
+      expect(auth.state).toEqual({ status: "offline", userId: "user-1" });
+      expect(accountOf(auth.state)).toBe("user-1");
+      // The same account's session coming back keeps its data; another account's wipes it.
+      await act(async () => fake.emit("SIGNED_IN", session()));
+      expect(accountData.wipe).not.toHaveBeenCalled();
+      const other = session();
+      await act(async () => fake.emit("SIGNED_IN", { ...other, user: { ...other.user, id: "user-2" } }));
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+    });
+
+    it("offline with a stored emailless session, knows no account (it's never the remembered one)", async () => {
+      const fake = fakeBackend();
+      fake.stored.set(SESSION_KEY, JSON.stringify({ access_token: "expired", user: { id: "user-1" } }));
+      fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
+      await render(
+        <AuthProvider backend={fake.backend}>
+          <Probe />
+        </AuthProvider>,
+      );
+      expect(await screen.findByText("offline")).toBeTruthy();
+      expect(auth.state).toEqual({ status: "offline" });
+      expect(accountOf(auth.state)).toBeNull();
+    });
+
+    it("offline with a stored session it can't read, knows no account", async () => {
+      const fake = fakeBackend();
+      fake.stored.set(SESSION_KEY, "not a session");
+      fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
+      await render(
+        <AuthProvider backend={fake.backend}>
+          <Probe />
+        </AuthProvider>,
+      );
+      expect(await screen.findByText("offline")).toBeTruthy();
+      expect(auth.state).toEqual({ status: "offline" });
+    });
+
+    it("stores the session under supabase-js's own default name", () => {
+      expect(authStorageKey("https://abcd1234.supabase.co")).toBe("sb-abcd1234-auth-token");
+    });
+
+    it("says the phone couldn't clear its data when the Tickets cache's wipe fails", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await screen.findByText("signed-out");
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      accountData.wipe.mockRejectedValueOnce(new Error("disk"));
+      await act(async () => {
+        await expect(auth.signOut()).rejects.toBeInstanceOf(CleanupFailedError);
+      });
+      expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
     });
 
     it("says so, and stays signed in, when the session is still there after signing out", async () => {
@@ -975,7 +1144,14 @@ describe("AuthProvider", () => {
       const hashed = apple.signInAsync.mock.calls[0]?.[0]?.nonce;
       expect(hashed).toBe(createHash("sha256").update(credentials?.nonce ?? "").digest("hex"));
       expect(screen.getByText("in:organiser")).toBeTruthy();
-      expect(auth.state).toEqual({ status: "signed-in", userId: "user-2", email: "fan@example.com", isAdmin: false, providers: ["apple"] });
+      expect(auth.state).toEqual({
+        status: "signed-in",
+        userId: "user-2",
+        email: "fan@example.com",
+        isAdmin: false,
+        emailConfirmed: true,
+        providers: ["apple"],
+      });
       await expect(auth.getAccessToken()).resolves.toBe("access");
     });
 
@@ -1154,6 +1330,49 @@ describe("AuthProvider", () => {
       await waitFor(() => expect(fake.wipe).toHaveBeenCalled());
       expect(seen).not.toContain("signed-in");
       expect(auth.state.status).toBe("signed-out");
+    });
+
+    it("wipes the last account's data when a provider sign-in lands another account (its SIGNED_IN is ignored meanwhile)", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      // Launched offline with user-1's session stored: user-1 is the last account seen, and its data is kept.
+      fake.stored.set(SESSION_KEY, JSON.stringify({ access_token: "expired", user: { id: "user-1", email: "door@example.com" } }));
+      fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      expect(await screen.findByText("offline")).toBeTruthy();
+      expect(accountData.wipe).not.toHaveBeenCalled();
+      // The stored session is gone by the time of the tap (read as signed out): Apple signs in user-2.
+      expect(await inAct(() => auth.signInWithProvider("apple"))).toBe("signed-in");
+      expect(auth.state).toMatchObject({ status: "signed-in", userId: "user-2" });
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+      // Later events for the same account wipe nothing more.
+      await act(async () => fake.emit("TOKEN_REFRESHED", providerSession("fan@example.com", ["apple"])));
+      expect(accountData.wipe).toHaveBeenCalledTimes(1);
+    });
+
+    it("wipes the last account's data and the phone's copy when an emailless session replaces it", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await screen.findByText("signed-out");
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      fake.wipe.mockClear();
+      accountData.wipe.mockClear();
+      // Not taken as a new account that a signed-out read must not wipe under: it counts as no account.
+      await act(async () => fake.emit("TOKEN_REFRESHED", providerSession(undefined, ["apple"])));
+      await waitFor(() => expect(fake.wipe).toHaveBeenCalledTimes(1));
+      expect(accountData.wipe).toHaveBeenCalled();
+      expect(seen.filter((status) => status === "signed-in")).toHaveLength(1);
+      expect(screen.getByText("signed-out")).toBeTruthy();
     });
 
     it("never shows an emailless session found at launch, and wipes it", async () => {

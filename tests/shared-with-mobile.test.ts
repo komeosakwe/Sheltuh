@@ -96,6 +96,24 @@ describe("code shared with the native app", () => {
     expect(importsOf("lib/check-in/detector.ts")).toContainEqual({ specifier: "barcode-detector/ponyfill", typeOnly: false });
   });
 
+  it("shares checkout's rules without the web's API client", () => {
+    // The attempts' rules are shared; the web's set of them (and buyer-email.ts) read the web's ApiError, so stay web-only.
+    expect(shared.has("lib/checkout-attempt-runner.ts")).toBe(true);
+    expect(importsOf("lib/api/checkout-attempt.ts")).toContainEqual({ specifier: "./client", typeOnly: false });
+    expect(shared.has("lib/api/checkout-attempt.ts")).toBe(false);
+    expect(importsOf("lib/buyer-email.ts")).toContainEqual({ specifier: "@/lib/api/client", typeOnly: false });
+    expect(shared.has("lib/buyer-email.ts")).toBe(false);
+    // The pay window comes from the import-free checkout-window.ts, never at runtime from the types-only lib/api/types.ts.
+    for (const file of ["lib/checkout-countdown.ts", "lib/checkout-attempt-runner.ts"]) {
+      expect(importsOf(file)).toContainEqual({ specifier: "@/lib/checkout-window", typeOnly: false });
+      expect(importsOf(file).filter((i) => i.specifier === "@/lib/api/types" && !i.typeOnly)).toEqual([]);
+    }
+    expect(importsOf("lib/checkout-window.ts")).toEqual([]);
+    // The ticket QR's encoder comes along with it.
+    expect(importsOf("lib/ticket-qr.ts")).toContainEqual({ specifier: "@/lib/qr/qrcodegen", typeOnly: false });
+    expect(importsOf("lib/qr/qrcodegen.ts")).toEqual([]);
+  });
+
   it("never reaches a package, even through types", () => {
     const seen = new Set<string>();
     const queue = [...manifest.modules];

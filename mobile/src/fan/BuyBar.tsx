@@ -1,106 +1,327 @@
-import { useState } from "react";
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { useRef, useState, type ReactNode, type Ref } from "react";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type PressableInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { SheltuhEvent } from "~/shared";
+import { FREE_TICKETS_LIMIT_TEXT, freeTicketsIn, MAX_FREE_TICKETS_PER_ORDER, type SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
+import { focusOn } from "~/ui/announce";
 import { Button } from "~/ui/Button";
 import { Icon } from "~/ui/Icon";
 import type { TicketTarget } from "./checkout-link";
+import { checkoutLook } from "./checkout/options";
+import {
+  CHOOSE_AGAIN_ON_WEB,
+  CHOOSE_FIRST_MESSAGE,
+  checkoutButton,
+  checkoutSelection,
+  chosenCount,
+  feeInclusionLine,
+  selectionTotals,
+  type CheckoutSelection,
+} from "./checkout/selection";
+import { TicketRows } from "./checkout/TicketRows";
+import { useSelection } from "./checkout/useSelection";
+import { WaitlistAction, WAITLIST_UNAVAILABLE, type WaitlistView } from "./checkout/WaitlistAction";
 import { useLargeText } from "./large-text";
-import { ticketPanel, type PanelTier } from "./ticket-panel";
+import type { PanelRow, PanelTier, SeatedPanel, TicketPanel } from "./ticket-panel";
 
 export const OPEN_FAILED_MESSAGE = "Couldn’t open checkout. Try again.";
 /** The chevron's name; its expanded state says whether the ticket details show. */
 export const DETAILS_TOGGLE_LABEL = "Ticket details";
+/** The panel's heading, as a screen reader says it (it shows "Tickets"). */
+export const PANEL_HEADING_LABEL = "Buy tickets";
+/** In place of Checkout when the build has no API to check out against (a demo, or a dev build without an origin). */
+export const CHECKOUT_UNAVAILABLE = "Checkout isn’t available in this demo.";
 
 /** The most of the window the listed tiers take before they scroll, so the page above always shows. */
 const LIST_MAX_SHARE = 0.3;
 
+interface Props {
+  event: SheltuhEvent;
+  target: TicketTarget;
+  /** What the panel shows for `event` and `target` (ticket-panel.ts ticketPanel), worked out once by the page. */
+  panel: TicketPanel | null;
+  /** An external event's button (its host's site) and a seated event's (Choose seats): opens `target`. */
+  onOpen: (target: TicketTarget) => Promise<void>;
+  /**
+   * Checkout with the chosen tickets (a general admission Sheltüh event). Undefined: there's nothing to check out
+   * against (no API), so the panel says so in place of the button.
+   */
+  onCheckout?: (selection: CheckoutSelection) => Promise<void>;
+  /**
+   * A sold-out event's Join waitlist (the page runs it: the sign-in gate, the join, its busy state and failure).
+   * Undefined: there's no API to join with, so the panel says so in place of the button.
+   */
+  onJoinWaitlist?: () => void;
+  /**
+   * Where the buyer stands on the waitlist, and the join's or leave's progress. Absent: not on it (joining is
+   * idempotent), nothing under way.
+   */
+  waitlist?: WaitlistView;
+  onLeaveWaitlist?: () => void;
+}
+
 /**
- * The event page's buy panel (docs/design/app-fan-b1.md §6.3, after Latte's B1): a dark `card` panel at the
- * bottom, laid out below the page (never over it), the tickets above one centred Signal Orange button, the fan
- * side's only one. One ticket type heads the panel with its all-inclusive price and the fee inside it; several are
- * listed (sold out and waiting ones muted) and chosen at checkout: the web's checkout can't be opened with a ticket
- * type or quantity chosen, so there's no quantity stepper. The chevron collapses the details to the button alone.
- * An external event: the button alone. Busy while the browser opens; a failure to open is shown above the button
- * and said, each time it happens (iOS has no live regions, and a repeat failure leaves the text unchanged).
+ * Runs a press's work once at a time: busy while it runs; a failure is shown and said each time it happens (iOS has
+ * no live regions, and a repeat failure leaves the text unchanged).
  */
-export function BuyBar({ event, target, onOpen }: { event: SheltuhEvent; target: TicketTarget; onOpen: (target: TicketTarget) => Promise<void> }) {
-  const palette = usePalette();
-  const insets = useSafeAreaInsets();
+function usePressWork(failedMessage: string) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [expanded, setExpanded] = useState(true);
-  const panel = ticketPanel(event, target);
-  const open = () => {
+  const run = (work: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
     setFailed(false);
-    onOpen(target).then(
+    work().then(
       () => setBusy(false),
       () => {
         setBusy(false);
         setFailed(true);
-        AccessibilityInfo.announceForAccessibility(OPEN_FAILED_MESSAGE);
+        AccessibilityInfo.announceForAccessibility(failedMessage);
       },
     );
   };
-  const toggle = panel ? <DetailsToggle expanded={expanded} onPress={() => setExpanded((was) => !was)} /> : null;
+  return { busy, failed, run };
+}
+
+/**
+ * The event page's buy panel (docs/design/app-fan-b4.md §5.3, over docs/design/app-fan-b1.md §6.3): a dark `card`
+ * panel at the bottom, laid out below the page (never over it), with the fan side's one orange button.
+ * - A general admission Sheltüh event: a row per ticket type with its − n + stepper, then Checkout carrying the live
+ *   all-inclusive total ("Checkout · A$51.88"), the booking fee stated once above it. While Checkout opens the web's
+ *   checkout (checkoutLook.opensWeb), it's plain "Checkout" with "You’ll choose tickets again on sheltuh.com.au." under it.
+ * - Every type sold out: the rows, muted, over the waitlist.
+ * - A seated event: B1's read-only panel and "Choose seats", until the seat page comes to the app (D3).
+ * - An external event: the button alone, to its host's site.
+ *
+ * The chevron collapses the details to the button alone.
+ */
+export function BuyBar(props: Props) {
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  const { panel } = props;
+  // Keyed by the event: another event's panel starts expanded, with nothing of this one's (its selection is kept
+  // per event in checkout-store).
+  const key = props.event.id;
+  let body: ReactNode;
+  if (panel?.kind === "select") body = <SelectPanel key={key} {...props} rows={panel.rows} />;
+  else if (panel?.kind === "waitlist") body = <WaitlistPanel key={key} {...props} rows={panel.rows} />;
+  else body = <OpenPanel key={key} target={props.target} seated={panel?.kind === "seated" ? panel.seated : null} onOpen={props.onOpen} />;
   return (
     <View style={[styles.strip, { backgroundColor: palette.background, paddingBottom: insets.bottom + space(1.5) }]}>
       <View testID="buy-panel" style={[styles.card, { backgroundColor: palette.card, borderColor: palette.surfaceBorder }]}>
-        {panel && expanded ? (
-          <>
-            <View style={styles.head}>
-              <View style={styles.headText}>
-                {panel.kind === "single" ? (
-                  <TierText tier={panel.tier} />
-                ) : (
-                  <View accessible accessibilityLabel={`Tickets, ${panel.note}`} style={styles.textStack}>
-                    <AppText variant="itemTitle">Tickets</AppText>
-                    <AppText variant="metaS" tone="muted">
-                      {panel.note}
-                    </AppText>
-                  </View>
-                )}
-              </View>
-              {toggle}
-            </View>
-            {panel.kind === "list" ? <TierList tiers={panel.tiers} /> : null}
-            <View style={[styles.divider, { backgroundColor: palette.surfaceBorder }]} />
-          </>
-        ) : null}
-        {failed ? (
-          <AppText variant="bodyS" tone="danger" accessibilityRole="alert" style={styles.error}>
-            {OPEN_FAILED_MESSAGE}
-          </AppText>
-        ) : null}
-        <View style={styles.action}>
-          <View style={styles.buttonSlot}>
-            <Button
-              hug
-              variant="signal"
-              label={target.buttonLabel}
-              busy={busy}
-              busyLabel="Opening…"
-              hint={target.kind === "external" ? "Opens the ticket site" : "Opens checkout in a browser"}
-              onPress={open}
-            />
-          </View>
-          {panel && !expanded ? toggle : null}
-        </View>
+        {body}
       </View>
     </View>
   );
 }
 
+/**
+ * The chevron and whether the details show. Collapsing or expanding moves the chevron (head row ↔ the button's row),
+ * which remounts it, so screen-reader focus is put back on it once it has moved.
+ */
+function useDetails() {
+  const [expanded, setExpanded] = useState(true);
+  const ref = useRef<PressableInstance>(null);
+  const toggle = (
+    <DetailsToggle
+      ref={ref}
+      expanded={expanded}
+      onPress={() => {
+        setExpanded((was) => !was);
+        focusOn(ref);
+      }}
+    />
+  );
+  return { expanded, setExpanded, toggle };
+}
+
+/** The panel's head row: "Tickets" (a heading, said "Buy tickets") and the chevron. */
+function Head({ toggle }: { toggle: ReactNode }) {
+  return (
+    <View style={styles.headRow}>
+      <AppText variant="itemTitle" accessibilityRole="header" accessibilityLabel={PANEL_HEADING_LABEL} style={styles.headTitle}>
+        Tickets
+      </AppText>
+      {toggle}
+    </View>
+  );
+}
+
+/** A general admission event: steppers, the live total and Checkout (or, with no API, a line saying it can't). */
+function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) {
+  const palette = usePalette();
+  const { expanded, setExpanded, toggle } = useDetails();
+  const { quantities, step } = useSelection(event);
+  const firstPlus = useRef<PressableInstance>(null);
+  const work = usePressWork(OPEN_FAILED_MESSAGE);
+  const chosen = chosenCount(quantities) > 0;
+  const button = checkoutButton(event.ticketTypes, quantities);
+  const freeCapReached = freeTicketsIn(event.ticketTypes, quantities) >= MAX_FREE_TICKETS_PER_ORDER;
+
+  const press = () => {
+    if (!chosen) {
+      // Nothing opens: focus goes to the first + there is, and the panel says why.
+      setExpanded(true);
+      focusOn(firstPlus, () => AccessibilityInfo.announceForAccessibility(CHOOSE_FIRST_MESSAGE));
+      return;
+    }
+    if (onCheckout) work.run(() => onCheckout(checkoutSelection(event.id, quantities)));
+  };
+
+  return (
+    <>
+      {expanded ? (
+        <>
+          <Head toggle={toggle} />
+          <View style={styles.rows}>
+            <TicketRows rows={rows} ticketTypes={event.ticketTypes} quantities={quantities} onStep={step} firstPlusRef={firstPlus} />
+            {freeCapReached ? (
+              <AppText variant="metaS" tone="muted">
+                {FREE_TICKETS_LIMIT_TEXT}
+              </AppText>
+            ) : null}
+          </View>
+          <View style={[styles.divider, { backgroundColor: palette.surfaceBorder }]} />
+        </>
+      ) : null}
+      {work.failed ? (
+        <AppText variant="bodyS" tone="danger" accessibilityRole="alert" style={styles.centred}>
+          {OPEN_FAILED_MESSAGE}
+        </AppText>
+      ) : null}
+      <View style={styles.checkout}>
+        {expanded && chosen ? (
+          // The button's hint says it: hidden here, so it isn't read twice.
+          <AppText variant="metaS" tone="muted" style={styles.centred} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {feeInclusionLine(selectionTotals(event.ticketTypes, quantities))}
+          </AppText>
+        ) : null}
+        <View style={styles.action}>
+          <View style={styles.buttonSlot}>
+            {onCheckout ? (
+              <Button variant="signal" label={button.label} hint={button.hint} busy={work.busy} busyLabel="Opening…" onPress={press} />
+            ) : (
+              <AppText variant="bodyS" tone="muted" style={styles.centred}>
+                {CHECKOUT_UNAVAILABLE}
+              </AppText>
+            )}
+          </View>
+          {expanded ? null : toggle}
+        </View>
+        {onCheckout && checkoutLook.opensWeb ? (
+          <AppText variant="metaS" tone="muted" style={styles.centred}>
+            {CHOOSE_AGAIN_ON_WEB}
+          </AppText>
+        ) : null}
+      </View>
+    </>
+  );
+}
+
+const NOT_ON_WAITLIST: WaitlistView = { state: { kind: "not-joined" }, busy: false, error: null };
+
+/** Every type sold out: the rows (each "Sold out") over the waitlist (§5.4). */
+function WaitlistPanel({ event, rows, onJoinWaitlist, waitlist = NOT_ON_WAITLIST, onLeaveWaitlist }: Props & { rows: PanelRow[] }) {
+  const palette = usePalette();
+  const { expanded, toggle } = useDetails();
+  return (
+    <>
+      {expanded ? (
+        <>
+          <Head toggle={toggle} />
+          <TicketRows rows={rows} ticketTypes={event.ticketTypes} quantities={{}} onStep={null} />
+          <View style={[styles.divider, { backgroundColor: palette.surfaceBorder }]} />
+        </>
+      ) : null}
+      <View style={styles.action}>
+        <View style={styles.buttonSlot}>
+          {onJoinWaitlist ? (
+            <WaitlistAction
+              state={waitlist.state}
+              busy={waitlist.busy}
+              error={waitlist.error}
+              onJoin={onJoinWaitlist}
+              onLeave={onLeaveWaitlist}
+              compact={!expanded}
+              outcome={waitlist.outcome}
+              joinRef={waitlist.joinRef}
+            />
+          ) : (
+            <AppText variant="bodyS" tone="muted" style={styles.centred}>
+              {WAITLIST_UNAVAILABLE}
+            </AppText>
+          )}
+        </View>
+        {expanded ? null : toggle}
+      </View>
+    </>
+  );
+}
+
+/**
+ * An external event (the button alone) or a seated one (B1's panel, docs/design/app-fan-b1.md §6.3: one tier heads it
+ * with its fee line; several are listed under "Tickets"): the button opens the host's site or the seat page.
+ */
+function OpenPanel({ target, seated, onOpen }: { target: TicketTarget; seated: SeatedPanel | null; onOpen: (target: TicketTarget) => Promise<void> }) {
+  const palette = usePalette();
+  const details = useDetails();
+  const { expanded } = details;
+  const work = usePressWork(OPEN_FAILED_MESSAGE);
+  const toggle = seated ? details.toggle : null;
+  return (
+    <>
+      {seated && expanded ? (
+        <>
+          <View style={styles.head}>
+            <View style={styles.headText}>
+              {seated.kind === "single" ? (
+                <TierText tier={seated.tier} />
+              ) : (
+                <View accessible accessibilityLabel={`Tickets, ${seated.note}`} style={styles.textStack}>
+                  <AppText variant="itemTitle">Tickets</AppText>
+                  <AppText variant="metaS" tone="muted">
+                    {seated.note}
+                  </AppText>
+                </View>
+              )}
+            </View>
+            {toggle}
+          </View>
+          {seated.kind === "list" ? <TierList tiers={seated.tiers} /> : null}
+          <View style={[styles.divider, { backgroundColor: palette.surfaceBorder }]} />
+        </>
+      ) : null}
+      {work.failed ? (
+        <AppText variant="bodyS" tone="danger" accessibilityRole="alert" style={styles.centred}>
+          {OPEN_FAILED_MESSAGE}
+        </AppText>
+      ) : null}
+      <View style={styles.action}>
+        <View style={styles.buttonSlot}>
+          <Button
+            hug
+            variant="signal"
+            label={target.buttonLabel}
+            busy={work.busy}
+            busyLabel="Opening…"
+            hint={target.kind === "external" ? "Opens the ticket site" : "Opens checkout in a browser"}
+            onPress={() => work.run(() => onOpen(target))}
+          />
+        </View>
+        {seated && !expanded ? toggle : null}
+      </View>
+    </>
+  );
+}
+
 /** The chevron: down while the details show (hides them), up while they're hidden (shows them). */
-function DetailsToggle({ expanded, onPress }: { expanded: boolean; onPress: () => void }) {
+function DetailsToggle({ expanded, onPress, ref }: { expanded: boolean; onPress: () => void; ref?: Ref<PressableInstance> }) {
   const palette = usePalette();
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={DETAILS_TOGGLE_LABEL}
       accessibilityState={{ expanded }}
@@ -114,12 +335,12 @@ function DetailsToggle({ expanded, onPress }: { expanded: boolean; onPress: () =
   );
 }
 
-/** What a tier says, joined for a screen reader: "Early, A$24.88, Incl. A$1.88 booking fee". */
+/** What a seated tier says, joined for a screen reader: "Stalls, A$24.88, Incl. A$1.88 booking fee". */
 function tierLabel(tier: PanelTier): string {
   return [tier.name, tier.price, tier.note].filter(Boolean).join(", ");
 }
 
-/** A lone tier as the panel's heading: its name, the all-inclusive price, then the fee inside it (or when it opens). */
+/** A seated event's lone tier as the panel's heading: its name, the all-inclusive price, then the fee inside it. */
 function TierText({ tier }: { tier: PanelTier }) {
   const tone = tier.unavailable ? "muted" : "foreground";
   return (
@@ -139,7 +360,7 @@ function TierText({ tier }: { tier: PanelTier }) {
   );
 }
 
-/** Several tiers, a row each (name and note left, price right; stacked at large text), scrolling past a share of the window. */
+/** A seated event's tiers, a row each (name and note left, price right; stacked at large text). */
 function TierList({ tiers }: { tiers: PanelTier[] }) {
   const palette = usePalette();
   const large = useLargeText();
@@ -153,9 +374,9 @@ function TierList({ tiers }: { tiers: PanelTier[] }) {
             key={tier.id}
             accessible
             accessibilityLabel={tierLabel(tier)}
-            style={[styles.row, large && styles.rowStacked, { borderTopColor: palette.surfaceBorder }]}
+            style={[styles.tierRow, large && styles.tierRowStacked, { borderTopColor: palette.surfaceBorder }]}
           >
-            <View style={[styles.textStack, !large && styles.rowText]}>
+            <View style={[styles.textStack, !large && styles.tierText]}>
               <AppText variant="itemTitle" tone={tone}>
                 {tier.name}
               </AppText>
@@ -178,17 +399,21 @@ function TierList({ tiers }: { tiers: PanelTier[] }) {
 const styles = StyleSheet.create({
   strip: { paddingTop: space(1), paddingHorizontal: space(2) },
   card: { width: "100%", maxWidth: 560, alignSelf: "center", borderWidth: 1, borderRadius: radius.card, padding: space(2), rowGap: space(1.5) },
+  headRow: { flexDirection: "row", alignItems: "center", minHeight: TARGET_MIN, columnGap: space(1.5) },
+  headTitle: { flex: 1 },
   head: { flexDirection: "row", alignItems: "flex-start", columnGap: space(1.5) },
   headText: { flex: 1 },
   textStack: { rowGap: 2 },
+  rows: { rowGap: space(1) },
   toggle: { width: TARGET_MIN, height: TARGET_MIN, borderRadius: TARGET_MIN / 2, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   flipped: { transform: [{ rotate: "180deg" }] },
-  row: { flexDirection: "row", alignItems: "flex-start", columnGap: space(1.5), paddingVertical: space(1.5), borderTopWidth: 1 },
-  rowStacked: { flexDirection: "column", rowGap: space(0.5) },
-  rowText: { flex: 1 },
+  tierRow: { flexDirection: "row", alignItems: "flex-start", columnGap: space(1.5), paddingVertical: space(1.5), borderTopWidth: 1 },
+  tierRowStacked: { flexDirection: "column", rowGap: space(0.5) },
+  tierText: { flex: 1 },
   // Edge to edge across the card, as B1's line between the ticket and the button.
   divider: { height: 1, marginHorizontal: -space(2) },
-  error: { textAlign: "center" },
+  centred: { textAlign: "center" },
+  checkout: { rowGap: space(0.5) },
   action: { flexDirection: "row", alignItems: "center", columnGap: space(1.5) },
   buttonSlot: { flex: 1 },
 });

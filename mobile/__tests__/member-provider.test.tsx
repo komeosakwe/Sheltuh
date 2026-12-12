@@ -62,7 +62,7 @@ function heldCalls() {
   return { calls, held };
 }
 
-const SIGNED_IN: AuthState = { status: "signed-in", userId: "fan-1", email: "fan@example.com", isAdmin: false };
+const SIGNED_IN: AuthState = { status: "signed-in", userId: "fan-1", email: "fan@example.com", isAdmin: false, emailConfirmed: true };
 
 /** The Probe's Save, as a button's own ref (the prompt's opener). */
 let probeOpener: { current: HostInstance | null } = { current: null };
@@ -269,7 +269,7 @@ describe("MemberProvider", () => {
     await waitFor(() => expect(shown().otherSaved).toBe(true));
     const second = deferred<string[]>();
     calls.savedIds.mockReturnValueOnce(second.promise);
-    await act(async () => setAuth({ status: "signed-in", userId: "fan-2", email: "two@example.com", isAdmin: false }));
+    await act(async () => setAuth({ status: "signed-in", userId: "fan-2", email: "two@example.com", isAdmin: false, emailConfirmed: true }));
     expect(shown()).toMatchObject({ signedIn: true, otherSaved: false });
     await act(async () => second.resolve([EVENT]));
     expect(shown()).toMatchObject({ saved: true, otherSaved: false });
@@ -520,7 +520,7 @@ describe("MemberProvider", () => {
       await act(async () => setAccountScreenOpen(true));
       await act(async () => setAuth(SIGNED_IN));
       // Another account signs in while the first's ids are still being read.
-      await act(async () => setAuth({ status: "signed-in", userId: "fan-2", email: "two@example.com", isAdmin: false }));
+      await act(async () => setAuth({ status: "signed-in", userId: "fan-2", email: "two@example.com", isAdmin: false, emailConfirmed: true }));
       await act(async () => read.resolve([]));
       await waitFor(() => expect(calls.savedIds).toHaveBeenCalledTimes(2));
       await act(async () => setAuth({ status: "signed-out" }));

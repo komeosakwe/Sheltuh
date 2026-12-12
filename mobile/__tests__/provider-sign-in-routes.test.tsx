@@ -53,7 +53,7 @@ jest.mock("~/auth/AuthProvider", () => {
         fakeAuth(state, {
           signInWithProvider: async (provider) => {
             mockSignInWithProvider(provider);
-            setState({ status: "signed-in", userId: "social", email: "fan@example.com", isAdmin: false, providers: [provider] });
+            setState({ status: "signed-in", userId: "social", email: "fan@example.com", isAdmin: false, emailConfirmed: true, providers: [provider] });
             return "signed-in" as const;
           },
         }),

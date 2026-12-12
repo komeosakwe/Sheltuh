@@ -93,6 +93,9 @@ describe("the event row", () => {
   });
 });
 
+/** The files in src/fan that may call lib/fees' calculateOrderSummary (through ~/shared). */
+const FEE_FIGURE_FILES = ["ticket-panel.ts", path.join("checkout", "selection.ts")];
+
 describe("the app computes no price itself", () => {
   // Prices come only from the web's shared lib/pricing and lib/fees: no fee rate or flat fee in the app's own code.
   it("has no booking-fee figure or fee maths in src/fan", () => {
@@ -104,10 +107,11 @@ describe("the app computes no price itself", () => {
       const name = path.relative(dir, path.join(file.parentPath, file.name));
       const source = readFileSync(path.join(dir, name), "utf8");
       expect({ name, fee: /0\.06|\b50\b.*cents|calculateBookingFee|BOOKING_FEE/.test(source) }).toEqual({ name, fee: false });
-      // The buy panel's "Incl. A$1.88 booking fee" line (docs/design/app-fan-b1.md §6.3) is the one fee figure: lib/fees'
-      // own calculateOrderSummary, through the shared door, in ticket-panel.ts alone.
+      // lib/fees' own calculateOrderSummary, through the shared door, makes the app's only fee figures: a seated event's
+      // "Incl. A$1.88 booking fee" line (ticket-panel.ts, docs/design/app-fan-b1.md §6.3) and the buy panel's live total
+      // (checkout/selection.ts, docs/design/app-fan-b4.md §5.2). Nowhere else.
       const orderSummary = /calculateOrderSummary/.test(source);
-      expect({ name, orderSummary }).toEqual({ name, orderSummary: name === "ticket-panel.ts" });
+      expect({ name, orderSummary }).toEqual({ name, orderSummary: FEE_FIGURE_FILES.includes(name) });
       if (orderSummary) expect(source).toMatch(/import \{[^}]*\bcalculateOrderSummary\b[^}]*\} from "~\/shared";/);
     }
   });
