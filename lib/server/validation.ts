@@ -178,7 +178,7 @@ export function requireMelbourneDateTime(
   return requireLocalDateTime(value, field, errors, PLATFORM_TIME_ZONE);
 }
 
-/** The editor's limit (components/dashboard/editor/draft.ts), enforced here too. */
+/** The editor's limit (lib/event-draft.ts), enforced here too. */
 export const MAX_TICKET_DESCRIPTION_LENGTH = 300;
 /** Ticket types per event: an event's moderation log and records carry the whole list, so it's bounded. */
 export const MAX_TICKET_TYPES = 20;

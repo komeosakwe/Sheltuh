@@ -32,7 +32,17 @@
     "lib/initials.ts",
     "lib/tracking-ref.ts",
     "lib/event-labels.ts",
-    "lib/event-filters.ts"
+    "lib/event-filters.ts",
+    "lib/event-draft.ts",
+    "lib/event-preview.ts",
+    "lib/before-you-go-rows.ts",
+    "lib/before-you-go.ts",
+    "lib/contact-detail.ts",
+    "lib/ticket-note.ts",
+    "lib/last-entry.ts",
+    "lib/location.ts",
+    "lib/localities.ts",
+    "lib/near-storage.ts"
   ],
   "typeOnly": ["lib/api/types.ts", "lib/api/public-events.ts"]
 }

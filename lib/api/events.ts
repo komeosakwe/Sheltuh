@@ -1,143 +1,17 @@
-import type { BeforeYouGoItem } from "@/lib/before-you-go";
-import { REFUND_POLICY_TIGHTENED_CODE, type RefundPolicy } from "@/lib/refund-policy";
-import type { TicketingMode } from "@/lib/ticketing";
-import type { AustralianTimeZone, StateCode } from "@/lib/time-zones";
-import type { EventCategory, ImageFocus } from "@/lib/types";
+import { REFUND_POLICY_TIGHTENED_CODE } from "@/lib/refund-policy";
+import type { ImageFocus } from "@/lib/types";
 import { ApiError, apiFetch, type GetToken } from "./client";
 import type {
+  EventInput,
   EventRecord,
   ImageDisplayInput,
   PublishEventConflictCode,
   PublishEventResponse,
   ReleaseTicketsResult,
   TicketLockResult,
-  TicketTypeInput,
-  VenueLocationInput,
 } from "./types";
 
-export interface EventInput {
-  title: string;
-  description: string;
-  category: EventCategory;
-  venueName: string;
-  venueAddress: string;
-  /**
-   * With `state` and `timeZone`: a suburb or locality in that state, as
-   * lib/location.ts findLocality finds it with the state after it (the name
-   * alone, or the `Locality.name` the API returned, such as "Richmond NSW").
-   * It's saved as the locality's display name. Not one in the state:
-   * ApiError 400 fieldErrors.suburb ("We couldn't find that suburb in WA.",
-   * with "Did you mean …?" when there's a near spelling). Without them, saved
-   * as typed (older clients).
-   */
-  suburb: string;
-  /**
-   * The event's state or territory (lib/time-zones.ts STATE_CODES), sent
-   * together with `timeZone` or not at all; one without the other is
-   * ApiError 400 (fieldErrors on the missing one). Neither: Melbourne when
-   * creating (VIC, Australia/Melbourne); when editing, the stored state and
-   * zone are kept, and `start` / `end` are read in the stored zone. Not one
-   * of the codes: 400 fieldErrors.state.
-   */
-  state?: StateCode;
-  /**
-   * The zone `start` and `end` are local to: one of ZONES_BY_STATE[state]
-   * (defaultTimeZone(state, suburb) is the likely one), else ApiError 400
-   * fieldErrors.timeZone. Sent with `state` (see there).
-   */
-  timeZone?: AustralianTimeZone;
-  /**
-   * Local to the event's zone (`timeZone`, else the stored or default one).
-   * A time the zone skips (the clocks go forward: 2:30 am on the first Sunday
-   * of October in Sydney) is ApiError 400 fieldErrors.start / .end; a time it
-   * has twice (the clocks go back) is the earlier one.
-   */
-  start: { date: string; time: string };
-  end: { date: string; time: string };
-  /** At least one for a Sheltüh-ticketed event; must be empty for an external one. */
-  ticketTypes: TicketTypeInput[];
-  /**
-   * Where tickets are sold. Absent: `sheltuh` when creating; when editing,
-   * the stored ticketing is kept (and its link and free flag, unless sent).
-   * Once the event has been
-   * approved (`EventRecord.ticketingLocked`), changing it or the link is
-   * ApiError 409 with fieldErrors on the changed field; only an admin can.
-   */
-  ticketingMode?: TicketingMode;
-  /**
-   * `external`: required, the ticket page's https address (no IP address,
-   * port, username/password, localhost or link shortener; checked with
-   * lib/ticketing.ts checkExternalTicketUrl, whose messages the API returns
-   * as fieldErrors.externalTicketUrl). `sheltuh`: absent, null or "".
-   */
-  externalTicketUrl?: string | null;
-  /** `external` only: entry is free. Absent or false for `sheltuh`. */
-  externalFree?: boolean;
-  /**
-   * `external`, not free: the optional "price from" in whole AUD cents
-   * (1 to 1,000,000), the organiser's own price. Absent or null: none
-   * (an edit that sends `ticketingMode` clears it; one without keeps the
-   * stored price). Sent with `sheltuh` or `externalFree`, or out of range:
-   * ApiError 400, fieldErrors.externalPriceFromCents.
-   */
-  externalPriceFromCents?: number | null;
-  /**
-   * The refund policy (lib/refund-policy.ts). Absent (or null):
-   * `no_change_of_mind` when creating; when editing, the stored policy and
-   * days are kept. Any other value: ApiError 400, fieldErrors.refundPolicy.
-   * Making the policy of an event with pending or paid orders less generous
-   * is ApiError 409 (isRefundPolicyTightenedError).
-   */
-  refundPolicy?: RefundPolicy;
-  /**
-   * `days_before`: required, a whole number from 1 to 30 (MIN_REFUND_DAYS,
-   * MAX_REFUND_DAYS), else ApiError 400 fieldErrors.refundDays.
-   * `no_change_of_mind`: absent or null (the stored days are cleared); a
-   * number is a 400 fieldErrors.refundDays. Sent without `refundPolicy`: 400
-   * fieldErrors.refundPolicy.
-   */
-  refundDays?: number | null;
-  /**
-   * The venue's location (VenueLocationInput: a Google place from
-   * lib/api/places.ts, with the organiser's pin once they've checked it, or
-   * a manual pin). Absent: kept as stored when editing, none when creating.
-   * null: cleared. Publishing or submitting needs a pin (`location_required`).
-   */
-  location?: VenueLocationInput | null;
-  /**
-   * The "Before you go" rows (lib/before-you-go.ts: validateBeforeYouGo checks
-   * them as the API does; normaliseBeforeYouGo cleans them). Absent: none when
-   * creating; when editing, the stored rows are kept. null, [] or all-blank
-   * rows: cleared. Each label and value is cleaned (NFC, whitespace runs to
-   * one space, trimmed); rows with both blank are dropped; then at most 5
-   * rows, labels 1–20 and values 1–80 characters, a row with only one of the
-   * two refused, no links, web or email addresses and no control, invisible
-   * or text-direction characters: ApiError 400 fieldErrors.beforeYouGo
-   * otherwise ("Row 2 needs a label and a value."; rows numbered from 1 as
-   * sent). Stored as plain text (HTML is kept as typed, never rendered).
-   */
-  beforeYouGo?: BeforeYouGoItem[] | null;
-  /**
-   * The line on every ticket (lib/ticket-note.ts: validateTicketNote checks it
-   * as the API does). Absent: none when creating; when editing, the stored
-   * line is kept. null, "" or blank text: cleared. Cleaned (NFC, whitespace
-   * runs to one space, trimmed), then 1–60 characters, no links, web or email
-   * addresses and no control, invisible or text-direction characters:
-   * ApiError 400 fieldErrors.ticketNote otherwise. Plain text, shown only to
-   * ticket holders, never on the public event.
-   */
-  ticketNote?: string | null;
-  /**
-   * Last entry, local to the event's zone like `start` and `end`
-   * (lib/last-entry.ts lastEntryInput works out the date from a time). Absent:
-   * none when creating; when editing, the stored one is kept while the new
-   * start and end still hold it (cleared otherwise). null: cleared. A time the
-   * zone skips is ApiError 400 fieldErrors.lastEntry, as is one before the
-   * start or at or after the end ("Last entry must be between the start and
-   * the end.").
-   */
-  lastEntry?: { date: string; time: string } | null;
-}
+export type { EventInput } from "./types";
 
 export async function createEventDraft(input: EventInput, getToken: GetToken) {
   const token = await getToken();

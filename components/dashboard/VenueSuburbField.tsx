@@ -3,6 +3,7 @@
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { useLocationModule } from "@/components/search/useLocationModule";
 import { fieldClass } from "@/components/ui/Field";
+import type { VenuePlace, VenueResolution } from "@/lib/event-draft";
 import { loadLocation, type LocationModule } from "@/lib/location-loader";
 import { bareSuburb, placeName, placeQuery, STATE_NAMES } from "@/lib/place";
 import {
@@ -32,25 +33,8 @@ import {
  * its saved state once the table is there.
  */
 
-/** Where the event is, as the editor sends it: the suburb's display name, its state and the zone its times are in. */
-export interface VenuePlace {
-  /** lib/location.ts `Locality.name` ("Fitzroy", "Richmond NSW"): what the API stores. */
-  name: string;
-  state: StateCode;
-  timeZone: AustralianTimeZone;
-}
-
-/** What the suburb as typed comes to when saving. */
-export type VenueResolution =
-  | { kind: "empty" }
-  | { kind: "found"; place: VenuePlace }
-  /**
-   * Not a suburb the table knows (or a city centre without its city): `message` says so;
-   * `suggestion`, a place to fill the field with ("Fremantle, WA"), when there's a near one.
-   */
-  | { kind: "unknown"; message: string; suggestion?: string }
-  /** The table couldn't load, so the suburb couldn't be checked. */
-  | { kind: "unavailable"; message: string };
+/** The suburb as saved and resolved: defined in lib/event-draft.ts, so the editor's rules can be shared with the native app. */
+export type { VenuePlace, VenueResolution } from "@/lib/event-draft";
 
 /** The editor's starting place: a saved event's suburb, state and zone. */
 export interface VenueInitial {
