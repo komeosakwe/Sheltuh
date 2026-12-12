@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpError } from "@/lib/server/http";
-import { parseBuyerName, parseCheckoutLineItems, parsePaymentUi, requirePaymentSheetDetails } from "@/lib/server/order-input";
+import {
+  PAYMENT_SHEET_OFF,
+  parseBuyerName,
+  parseCheckoutLineItems,
+  parsePaymentUi,
+  requirePaymentSheetDetails,
+} from "@/lib/server/order-input";
 import type { TicketTypeInput } from "@/lib/server/types";
 
 const TICKET_TYPES: TicketTypeInput[] = [
@@ -235,6 +241,14 @@ describe("parsePaymentUi / requirePaymentSheetDetails (the native app's checkout
     throw new Error("expected a 400");
   };
 
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these, off where a test says so.
+  beforeEach(() => {
+    vi.stubEnv("APP_PAYMENT_SHEET", "1");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("left out (undefined or null) is the web's form; payment_sheet is the app's", () => {
     expect(parsePaymentUi(undefined)).toBeNull();
     expect(parsePaymentUi(null)).toBeNull();
@@ -243,6 +257,34 @@ describe("parsePaymentUi / requirePaymentSheetDetails (the native app's checkout
 
   it.each([["embedded_page"], ["Payment_Sheet"], [" payment_sheet"], [""], [0], [false], [{}]])("%j is a 400 fieldErrors.paymentUi", (value) => {
     expect(Object.keys(fieldErrorsOf(() => parsePaymentUi(value)) ?? {})).toEqual(["paymentUi"]);
+  });
+
+  it.each([[undefined], [""], ["0"], ["true"], ["on"]])("with APP_PAYMENT_SHEET=%j, payment_sheet is a 503 fieldErrors.paymentUi", (flag) => {
+    vi.stubEnv("APP_PAYMENT_SHEET", flag);
+    let caught: unknown;
+    try {
+      parsePaymentUi("payment_sheet");
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(HttpError);
+    expect((caught as HttpError).statusCode).toBe(503);
+    expect((caught as HttpError).message).toBe(PAYMENT_SHEET_OFF);
+    expect((caught as HttpError).fieldErrors).toEqual({ paymentUi: PAYMENT_SHEET_OFF });
+  });
+
+  it("while it's off, left out is still the web's form and anything invalid is still the 400", () => {
+    vi.stubEnv("APP_PAYMENT_SHEET", undefined);
+    expect(parsePaymentUi(undefined)).toBeNull();
+    expect(parsePaymentUi(null)).toBeNull();
+    let caught: unknown;
+    try {
+      parsePaymentUi("embedded_page");
+    } catch (err) {
+      caught = err;
+    }
+    expect((caught as HttpError).statusCode).toBe(400);
+    expect(Object.keys((caught as HttpError).fieldErrors ?? {})).toEqual(["paymentUi"]);
   });
 
   it("the app's checkout needs both an email and a name, reported together", () => {

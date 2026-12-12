@@ -1436,7 +1436,9 @@ behaviours aren't covered by the automated tests):
      fulfilled: without them an app payment is taken but no tickets are
      issued (the checkout sweeper logs `stale_complete`). Add them in test
      **and** live mode, after the server that handles them is deployed and
-     before any app build that sends `paymentUi` is released. Don't add
+     before `APP_PAYMENT_SHEET=1` is set (paying in the app is off until
+     then; `DEPLOYMENT.md`) and any app build that sends `paymentUi` is
+     released. Don't add
      `payment_intent.payment_failed` (ignored: the buyer retries in the
      sheet, and a payment intent still payable at the pay deadline is
      cancelled). Web checkouts' own payment intents also send these

@@ -4,6 +4,8 @@ import { PERSON_NAME_MAX_LENGTH } from "@/lib/person-name";
 import { admitsOf } from "@/lib/ticket-groups";
 import { MAX_PEOPLE_PER_TYPE } from "@/lib/ticket-limits";
 import { isSupportSheltuhEnabled, SUPPORT_LABEL, SUPPORT_MAX_CENTS, SUPPORT_MIN_CENTS, SUPPORT_PAUSED } from "@/lib/support";
+import { HttpError } from "./http";
+import { paymentSheetEnabled } from "./payment-sheet-flag";
 import { containsAtSign, containsLink, hasInvisibleOrControl, hasLetterOrNumber, tooManyMarks } from "./profile-input";
 import { fail } from "./validation";
 import type { OrderLineItem, TicketTypeInput } from "./types";
@@ -189,16 +191,24 @@ export function parseBuyerName(value: unknown): string | null {
   return checked.name;
 }
 
+/** The API's refusal of `paymentUi: "payment_sheet"` while paying in the app is off (paymentSheetEnabled). */
+export const PAYMENT_SHEET_OFF = "Paying in the app isn't available yet.";
+
 /**
  * How a paid checkout is to be paid (CheckoutPaymentUi): `"payment_sheet"` is
  * the native app's Stripe PaymentSheet, on a payment intent the server makes
  * (lib/server/checkout-attempts.ts); omitted or null is the web's embedded
  * Checkout Session, as before. Anything else is a 400 `fieldErrors.paymentUi`,
- * on any checkout (a free order then ignores a valid one).
+ * on any checkout (a free order then ignores a valid one). A valid one while
+ * paying in the app is dark-launched off (paymentSheetEnabled,
+ * APP_PAYMENT_SHEET unset: the default) is a 503 PAYMENT_SHEET_OFF
+ * (`fieldErrors.paymentUi` too), free or paid: both callers parse it before
+ * anything is written or Stripe is called, so the refusal has no side effects.
  */
 export function parsePaymentUi(value: unknown): CheckoutPaymentUi | null {
   if (value === undefined || value === null) return null;
   if (value !== "payment_sheet") fail({ paymentUi: 'paymentUi must be "payment_sheet" or left out.' });
+  if (!paymentSheetEnabled()) throw new HttpError(503, PAYMENT_SHEET_OFF, { paymentUi: PAYMENT_SHEET_OFF });
   return value;
 }
 

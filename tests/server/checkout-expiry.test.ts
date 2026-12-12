@@ -52,6 +52,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these tests.
+  vi.stubEnv("APP_PAYMENT_SHEET", "1");
   admin = await signUpAdmin(api);
   organiser = await approvedOrganiser(api, admin);
   // One session per order, named after it, so each Stripe call can be traced to its order.
@@ -63,6 +65,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const PAID = [{ id: "ga", name: "GA", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 }];

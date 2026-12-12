@@ -75,6 +75,8 @@ beforeEach(async () => {
   paymentSeq = 0;
   // Support Sheltüh is paused unless the switch is on (lib/support.ts).
   vi.stubEnv("NEXT_PUBLIC_SUPPORT_SHELTUH", "1");
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these tests.
+  vi.stubEnv("APP_PAYMENT_SHEET", "1");
 });
 
 afterEach(() => {

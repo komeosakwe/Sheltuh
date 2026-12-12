@@ -1802,6 +1802,34 @@ instead of the web's embedded form (this is the server side; the app's
 screens come separately). It is the same paid checkout, with a payment
 intent in place of the Checkout Session, and no migration.
 
+- **Off by default (dark launch).** `APP_PAYMENT_SHEET=1` (server-only,
+  never `NEXT_PUBLIC_`; `paymentSheetEnabled`,
+  `lib/server/payment-sheet-flag.ts`, read on each request) lets a
+  checkout ask for `paymentUi: "payment_sheet"`. Unset or anything else:
+  such a checkout (general admission or seated, paid or free) is a 503
+  `PAYMENT_SHEET_OFF`, "Paying in the app isn't available yet."
+  (`fieldErrors.paymentUi` too), thrown by `parsePaymentUi` after its 400
+  for an invalid value and before anything is written or Stripe is called:
+  no order, hold, checkout attempt, rate-limit hit or Stripe object. A
+  checkout without `paymentUi` (the web's, and the app's own web checkout,
+  `mobile/src/fan/checkout/options.ts` `opensWeb: true`) is unaffected.
+  A 503, like member photo uploads (a feature that exists but is switched
+  off), not ticket sending's 404. New checkouts only: an order already
+  paying by payment intent (which can exist only if the switch was on when
+  it was made) keeps `GET …/payment` (its client secret), Back, the
+  sweeper and the webhook, so switching it off never strands a buyer
+  part way through 3D Secure or a retried card; the payment intent is
+  cancelled at the order's pay deadline as ever, so the exposure after
+  switching it off ends within `CHECKOUT_PAY_MINUTES`. **Keep it off until
+  both** (1) the webhook endpoints (test and live) subscribe to
+  `payment_intent.succeeded` and `payment_intent.canceled` (below), and
+  (2) card-testing protection is in place for this path (a signed-in
+  requirement, a per-order or per-client decline limit, or Stripe Radar
+  rules): whoever holds the order id gets a raw client secret and the
+  publishable key and can confirm the payment intent again and again until
+  the pay deadline, which an anonymous caller could use to test stolen
+  cards.
+
 - **The request.** `POST /api/events/[eventId]/checkout` takes an optional
   `paymentUi: "payment_sheet"` (`CheckoutPaymentUi`, `lib/api/types.ts`;
   `parsePaymentUi`, `lib/server/order-input.ts`), general admission and
@@ -1929,14 +1957,20 @@ intent in place of the Checkout Session, and no migration.
     `unrecorded_payment_intent`) with an ops alert; nothing is fulfilled
     or refunded automatically. An order that records a Checkout Session
     (`cs_…`) is the web's: its payment intent is ignored silently.
-- **Deploy order:** the server, then the Stripe webhook endpoint's
-  `payment_intent.succeeded` and `payment_intent.canceled` events (test
-  and live mode, `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`), then
-  an app build that sends `paymentUi`. Without the events, app payments
-  are taken but never fulfilled; the sweeper's `stale_complete` warning
-  is the signal (the payment page and the sweeper find the payment intent
-  `succeeded` and leave the order pending).
-- **Tests:** `tests/server/app-checkout.test.ts` (the parameters,
+- **Deploy order:** the server with `APP_PAYMENT_SHEET` unset, then the
+  Stripe webhook endpoint's `payment_intent.succeeded` and
+  `payment_intent.canceled` events (test and live mode,
+  `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`), then card-testing
+  protection for the path (above), then `APP_PAYMENT_SHEET=1` (tried on a
+  Preview deployment in test mode first), and only then an app build that
+  sends `paymentUi`. Without the events, app payments are taken but never
+  fulfilled; the sweeper's `stale_complete` warning is the signal (the
+  payment page and the sweeper find the payment intent `succeeded` and
+  leave the order pending).
+- **Tests:** `tests/server/app-checkout.test.ts` (the switch off: the
+  503 for general admission, seated and free with nothing written or
+  asked of Stripe, the 400 kept, the web's checkout unaffected, an
+  existing app order still payable; the parameters,
   destination, transfer, support and seated orders; the 400s, the
   cross-mode 422, the 503s; Stripe errors, the kept order's retry and the
   fee guard; each payment intent status on `…/payment`; the deadline, Back
@@ -6415,7 +6449,7 @@ without one. The UI keeps showing the API's words, which already say when
 | `POST /events/{eventId}/waitlist` `{email?}` · `DELETE /events/{eventId}/waitlist` | POST: public (a member's token is read, optionally). 201/200 `{status: "joined", maskedEmail, alreadyJoined}` for a member's own verified email; 202 `{status: "confirmation_sent", expiresInHours}` for anyone else, whatever the address's history; 400 email; 404 not published; 409 external, ended or not sold out; 503 busy (the platform caps; the link is emailed after the response, so a failed send isn't reported). DELETE: signed in, leaves (204, idempotent) |
 | `GET /events/{eventId}/waitlist/status` | signed in: `{joined, maskedEmail?}`; 404 not published |
 | `POST /waitlist/confirm` `{token}` · `POST /waitlist/leave` `{token}` | public (the emailed token is the credential). Confirm: 200 `{status: "joined", eventTitle, eventSlug, ticketsAvailable}` (also when already on the list); 400; 404; 410 expired or used; 409 closed. Leave: 200 `{status: "left", eventTitle?}` (the title only while the event is published; idempotent); 400; 404 |
-| `POST /events/{eventId}/checkout` | public (a member's token is read, optionally, for free orders). Optional `buyerName` (here and for seated checkouts; see "Organiser orders"): 400 `fieldErrors.buyerName` if invalid; part of the basket for the key (a replay with another name is 422). Optional `Idempotency-Key` header (a random v4 UUID; see "Checkout idempotency"). 409 for an external event, before anything else is read; 409 for a paid order from a platform-managed organiser. 201 `{url}` (a paid order: `{url, orderId, orderAccess?}`, `private, no-store`, `url` being the payment page `/checkout/pay?order={orderId}`, `orderAccess` the order access token, left out without a signing secret or in a replay bound to no client; see "Payment flow", "Buyer email checks" and "Reserved seating", "Back from the payment page"); a paid order's key again: 200 the same `{url, orderId, orderAccess?}` while its session is open, 409 `checkout_in_progress` (Retry-After) / `checkout_expired` / `checkout_completed` (worded for a paid, refunded or being-refunded order) / `checkout_other_client` (the key is another client's: no URL or order id), 422 `idempotency_key_reused`; 400 `invalid_idempotency_key`; 503 `payment_provider_unavailable` (Stripe didn't answer: retry with the same key); 202 free order waiting on its emailed link; 400 (incl. over 4 free tickets in any order, paid or free; `buyerEmail` refused by the typo list or DNS: `code: "email_typo"` / `"email_no_mail"`, `suggestion`, see "Buyer email checks"); 404; 409 sold out or the person's free allowance for the event; 429 member's daily free allowance, or this client's paid checkouts used up (10 a minute, and 20 per event and 60 in all per 10 minutes; `code: "client_rate_limited"`, nothing written; past 600 per event per 10 minutes only an ops alert is queued, nobody is refused); 503 free bookings busy (the guest's link is emailed after the response), or card payments not configured (a paid order, before anything is written: the publishable key is missing or isn't the secret key's mode). Optional `supportCents` (see "Support Sheltüh"): 400 `fieldErrors.supportCents` while it's paused (the default) for anything but none. 409 for too many of a ticket type names the number left only when it's 10 or fewer |
+| `POST /events/{eventId}/checkout` | public (a member's token is read, optionally, for free orders). Optional `buyerName` (here and for seated checkouts; see "Organiser orders"): 400 `fieldErrors.buyerName` if invalid; part of the basket for the key (a replay with another name is 422). Optional `Idempotency-Key` header (a random v4 UUID; see "Checkout idempotency"). 409 for an external event, before anything else is read; 409 for a paid order from a platform-managed organiser. 201 `{url}` (a paid order: `{url, orderId, orderAccess?}`, `private, no-store`, `url` being the payment page `/checkout/pay?order={orderId}`, `orderAccess` the order access token, left out without a signing secret or in a replay bound to no client; see "Payment flow", "Buyer email checks" and "Reserved seating", "Back from the payment page"); a paid order's key again: 200 the same `{url, orderId, orderAccess?}` while its session is open, 409 `checkout_in_progress` (Retry-After) / `checkout_expired` / `checkout_completed` (worded for a paid, refunded or being-refunded order) / `checkout_other_client` (the key is another client's: no URL or order id), 422 `idempotency_key_reused`; 400 `invalid_idempotency_key`; 503 `payment_provider_unavailable` (Stripe didn't answer: retry with the same key); 202 free order waiting on its emailed link; 400 (incl. over 4 free tickets in any order, paid or free; `buyerEmail` refused by the typo list or DNS: `code: "email_typo"` / `"email_no_mail"`, `suggestion`, see "Buyer email checks"); 404; 409 sold out or the person's free allowance for the event; 429 member's daily free allowance, or this client's paid checkouts used up (10 a minute, and 20 per event and 60 in all per 10 minutes; `code: "client_rate_limited"`, nothing written; past 600 per event per 10 minutes only an ops alert is queued, nobody is refused); 503 free bookings busy (the guest's link is emailed after the response), or card payments not configured (a paid order, before anything is written: the publishable key is missing or isn't the secret key's mode). Optional `supportCents` (see "Support Sheltüh"): 400 `fieldErrors.supportCents` while it's paused (the default) for anything but none. 409 for too many of a ticket type names the number left only when it's 10 or fewer. Optional `paymentUi: "payment_sheet"` (the native app; see "App checkout"): 400 `fieldErrors.paymentUi` if invalid, 503 "Paying in the app isn't available yet." while `APP_PAYMENT_SHEET` isn't `1` (before anything is written) |
 | `POST /events/{eventId}/checkout` with `seats: {mapVersion, seatIds}` | public: a seated checkout (see "Reserved seating"). Paid: 201 `{url, holdExpiresAt, orderId, orderAccess?}` (private, no-store; `url` and `orderAccess` as above), or 503 when card payments aren't configured (before any hold or hold attempt). Free: as above (201 member, 202 guest). 400 (bad seats, over 10, a seated tier in `lineItems`, no map); 404; 409 `seats` taken (body `code`, `seatIds`) or `seatMapVersion` changed; 429 too many seats held or hold attempts for the event, or this client's hold attempts used up (`code: "client_rate_limited"`; body `seatIds`); the `Idempotency-Key` answers as above (200 replay with `holdExpiresAt`) |
 | `GET /events/{eventId}/seat-map?v=` | public once published (`public, max-age=31536000, s-maxage=3600, immutable`, only at the current `v`; any other `v` or none is a `307` to `?v={current}`, `no-store`, no body); before that the owning organiser or an admin (bearer), private. `SeatMapRecord`. 404 no map or not visible |
 | `GET /events/{eventId}/seat-availability` | as above: `SeatAvailability` (the bitmap), `public, max-age=0, s-maxage=5` once published |

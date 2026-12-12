@@ -67,6 +67,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these tests.
+  vi.stubEnv("APP_PAYMENT_SHEET", "1");
   admin = await signUpAdmin(api);
   organiser = await approvedOrganiser(api, admin);
   event = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS });
@@ -447,6 +449,111 @@ describe("POST …/checkout with paymentUi: payment_sheet", () => {
 
 // ---------------------------------------------------------------------------
 // GET …/payment
+// ---------------------------------------------------------------------------
+// The dark launch (APP_PAYMENT_SHEET, lib/server/payment-sheet-flag.ts)
+// ---------------------------------------------------------------------------
+
+describe("paying in the app switched off (APP_PAYMENT_SHEET unset)", () => {
+  /** Every rate-limit counter (the fixtures' sign-ups have taken some already). */
+  async function rateLimits() {
+    const tables = ["rate_limits", "client_rate_limits", "platform_rate_limits", "event_rate_limits"];
+    return Promise.all(tables.map((t) => api.db.query(`select to_jsonb(r)::text as row from private.${t} r order by 1`)));
+  }
+
+  let limitsBefore: Awaited<ReturnType<typeof rateLimits>>;
+  beforeEach(async () => {
+    limitsBefore = await rateLimits();
+  });
+
+  /** Everything a refused checkout must not have written or asked Stripe for. */
+  async function expectNothingDone() {
+    expect(await allOrders()).toEqual([]);
+    expect(await api.db.query(`select 1 from private.checkout_attempts`)).toEqual([]);
+    expect(await rateLimits()).toEqual(limitsBefore);
+    expect(intentCalls()).toHaveLength(0);
+    expect(api.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  }
+
+  it.each([[undefined], [""], ["0"], ["true"]])(
+    "APP_PAYMENT_SHEET=%j: a payment_sheet checkout is a 503, with no order, attempt, rate-limit hit or Stripe call",
+    async (flag) => {
+      vi.stubEnv("APP_PAYMENT_SHEET", flag);
+      const res = await checkout();
+      expect(res.status).toBe(503);
+      expect(res.body.error).toBe("Paying in the app isn't available yet.");
+      expect(res.body.fieldErrors).toEqual({ paymentUi: "Paying in the app isn't available yet." });
+      await expectNothingDone();
+    },
+  );
+
+  it("seated: the same 503, and the seats stay free", async () => {
+    const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
+    limitsBefore = await rateLimits(); // making the event took some
+    vi.stubEnv("APP_PAYMENT_SHEET", undefined);
+    const res = await checkout({ seats: { mapVersion: seated.seating!.version, seatIds: ["A1"] }, ...APP }, { on: seated });
+    expect(res.status).toBe(503);
+    expect(Object.keys(res.body.fieldErrors)).toEqual(["paymentUi"]);
+    expect((await seatStates(api, seated.eventId)).A1).toBe("free");
+    expect(await allOrders(seated.eventId)).toEqual([]);
+    await expectNothingDone();
+  });
+
+  it("a free order asking for it is refused too (nothing sent or written)", async () => {
+    vi.stubEnv("APP_PAYMENT_SHEET", undefined);
+    const res = await checkout({ lineItems: [{ ticketTypeId: "free", quantity: 1 }], paymentUi: "payment_sheet", buyerEmail: "fan@example.com" });
+    expect(res.status).toBe(503);
+    expect(await api.db.query(`select 1 from private.email_outbox`)).toEqual([]);
+    await expectNothingDone();
+  });
+
+  it("an invalid paymentUi is still the 400", async () => {
+    vi.stubEnv("APP_PAYMENT_SHEET", undefined);
+    const res = await checkout({ ...BASKET, paymentUi: "embedded_page" });
+    expect([res.status, Object.keys(res.body.fieldErrors)]).toEqual([400, ["paymentUi"]]);
+    await expectNothingDone();
+  });
+
+  it.each([["left out", {}], ["null", { paymentUi: null }]])(
+    "paymentUi %s: the web's checkout works as before (a Checkout Session, no payment intent)",
+    async (_label, paymentUi) => {
+      vi.stubEnv("APP_PAYMENT_SHEET", undefined);
+      const res = await checkout({ ...WEB_BASKET, ...paymentUi });
+      expect(res.status).toBe(201);
+      const orderId = res.body.orderId as string;
+      expect(res.body.url).toBe(`/checkout/pay?order=${orderId}`);
+      expect(api.stripe.checkout.sessions.create).toHaveBeenCalledTimes(1);
+      expect(intentCalls()).toHaveLength(0);
+      expect(await orderRow(orderId)).toMatchObject({ status: "pending", stripe_checkout_session_id: "cs_test_1" });
+    },
+  );
+
+  it("on (APP_PAYMENT_SHEET=1): a payment_sheet checkout makes its payment intent as before", async () => {
+    vi.stubEnv("APP_PAYMENT_SHEET", "1");
+    const res = await checkout();
+    expect(res.status).toBe(201);
+    expect(intentCalls()).toHaveLength(1);
+    expect((await orderRow(res.body.orderId as string)).stripe_checkout_session_id).toBe("pi_test_app_1");
+  });
+
+  it("switched off after an app order was made: that order's payment page, Back and webhook still work (new checkouts only)", async () => {
+    const orderId = await appOrder();
+    const other = await appOrder();
+    vi.stubEnv("APP_PAYMENT_SHEET", undefined);
+    expect((await checkout(BASKET, { key: crypto.randomUUID() })).status).toBe(503);
+
+    const res = await payment(orderId);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ status: "open", clientSecret: "pi_test_app_1_secret_test", paymentSheet: { publishableKey: PUBLISHABLE_KEY } });
+
+    expect((await webhook(intentEvent("payment_intent.succeeded", orderId))).status).toBe(200);
+    expect(await orderRow(orderId)).toMatchObject({ status: "paid", tickets: 2 });
+
+    expect((await cancel(other)).status).toBe(200);
+    expect((await orderRow(other)).status).toBe("failed");
+    expect(intentCalls()).toHaveLength(2);
+  });
+});
+
 // ---------------------------------------------------------------------------
 
 describe("GET …/payment for an app checkout", () => {

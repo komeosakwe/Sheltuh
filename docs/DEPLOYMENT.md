@@ -893,13 +893,32 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 - [ ] **Stripe webhook `payment_intent.succeeded` and
       `payment_intent.canceled`** on the endpoint, in test **and** live mode,
       for the native app's checkout (`architecture.md`, "App checkout").
-      Order matters: deploy this server first, then add the two events, then
-      release an app build that pays in the app (`paymentUi`). Without them,
-      app payments are taken but never fulfilled (the checkout sweeper's
-      `stale_complete` warning). Web checkouts don't depend on them (their
-      own payment intents' events are ignored). Check in test mode: pay in
-      a dev build with card `4242 4242 4242 4242`; the order turns paid and
-      the ticket email arrives; `4000 0025 0000 3155` (3D Secure) too.
+      Order matters: (1) deploy this server with `APP_PAYMENT_SHEET`
+      unset (below), (2) add the two events, (3) put card-testing
+      protection in place for the app path, (4) set `APP_PAYMENT_SHEET=1`,
+      (5) only then release an app build that pays in the app
+      (`paymentUi`). Without the events, app payments are taken but never
+      fulfilled (the checkout sweeper's `stale_complete` warning). Web
+      checkouts don't depend on them (their own payment intents' events
+      are ignored). Check in test mode, on a Preview deployment with
+      `APP_PAYMENT_SHEET=1`: pay in a dev build with card
+      `4242 4242 4242 4242`; the order turns paid and the ticket email
+      arrives; `4000 0025 0000 3155` (3D Secure) too.
+- [ ] **`APP_PAYMENT_SHEET`: leave it unset** in Vercel (Production) for
+      this deploy (server-only, never `NEXT_PUBLIC_`;
+      `lib/server/payment-sheet-flag.ts`). Unset (or anything but `1`), a
+      checkout asking to pay in the app (`paymentUi: "payment_sheet"`) is
+      refused with a 503 ("Paying in the app isn't available yet.") before
+      any order or Stripe object is made; the web's checkout and the app's
+      web checkout are unaffected. Set it to `1` (then redeploy, as for any
+      environment variable) only once **both**: the `payment_intent.*`
+      webhook events above are subscribed in test **and** live mode, and
+      card-testing protection is in place for the app path (a signed-in
+      requirement, a decline limit, or Stripe Radar rules): the payment
+      sheet hands its caller a payment intent's client secret that can be
+      confirmed again and again until the pay deadline. Unsetting it later
+      stops new app checkouts only; app orders already paying keep working
+      until their pay deadline.
 - [ ] **`OPS_ALERT_EMAIL`** (optional) in Vercel (Production): where ops
       alerts go (e.g. `support@sheltuh.com.au`). Without it, alerts are only
       logged; check `GET /api/admin/payment-exceptions` instead. Before go-live,
