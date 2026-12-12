@@ -275,7 +275,7 @@ describe("Ticket", () => {
     expect(await screen.findByRole("header", { name: "This order has been refunded" })).toBeTruthy();
     expect(screen.getByText("Your payment for Neon Static was refunded, so these tickets are no longer valid.")).toBeTruthy();
     expect(screen.queryByRole("image")).toBeNull();
-    expect(cache.dropView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`);
+    expect(cache.dropView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, 0);
     expect(useKeepAwake).not.toHaveBeenCalled();
   });
 

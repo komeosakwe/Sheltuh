@@ -125,7 +125,7 @@ describe("tickets cache", () => {
     await cache.writeView("acct-1", "order:new", view("2027-02-20T00:00:00Z"), cache.epoch());
     await expect(cache.readView("acct-1", "order:old")).resolves.toBeNull();
     await expect(cache.readView("acct-1", "order:keep")).resolves.not.toBeNull();
-    await cache.dropView("acct-1", "order:keep");
+    await cache.dropView("acct-1", "order:keep", cache.epoch());
     await expect(cache.readView("acct-1", "order:keep")).resolves.toBeNull();
     await expect(cache.readView("acct-1", "order:new")).resolves.not.toBeNull();
   });
@@ -149,6 +149,20 @@ describe("tickets cache", () => {
     expect(data.size).toBe(0);
     await cache.writeView("acct-1", "order:x", view(), cache.epoch());
     await expect(cache.readView("acct-1", "order:x")).resolves.not.toBeNull();
+  });
+
+  it("a drop never re-creates the cache after a wipe, or for another account", async () => {
+    const { cache, data, keyBox } = setup();
+    await cache.writeView("acct-1", "order:x", view(), cache.epoch());
+    const since = cache.epoch();
+    await cache.wipe();
+    await cache.dropView("acct-1", "order:x", since);
+    expect(data.size).toBe(0);
+    expect(keyBox.value).toBeNull();
+    // Even with a current epoch, nothing stored means nothing written.
+    await cache.dropView("acct-1", "order:x", cache.epoch());
+    expect(data.size).toBe(0);
+    expect(keyBox.value).toBeNull();
   });
 
   it("two writes at once both land (they run in turn)", async () => {

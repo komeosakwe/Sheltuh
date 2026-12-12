@@ -2,9 +2,9 @@ import { AuthApiError, AuthRetryableFetchError, type Session, type SupabaseClien
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { useEffect } from "react";
 import { AppState, Text, type AppStateStatus } from "react-native";
-import { accountOf, ACCOUNT_RECORD, AuthProvider, CleanupFailedError, ResetEndedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
+import { accountOf, AuthProvider, CleanupFailedError, ResetEndedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
-import { createAuthClient } from "~/auth/supabase";
+import { authStorageKey, createAuthClient } from "~/auth/supabase";
 
 type Listener = (event: string, session: Session | null) => void;
 type Result = { data: object; error: Error | null };
@@ -86,7 +86,7 @@ function fakeBackend() {
     }),
     wipe,
   };
-  return { auth, storage, stored, wipe, calls, emit, backend: { client: { auth } as unknown as SupabaseClient, storage } };
+  return { auth, storage, stored, wipe, calls, emit, backend: { client: { auth } as unknown as SupabaseClient, storage, sessionKey: SESSION_KEY } };
 }
 
 let auth: AuthContextValue;
@@ -250,17 +250,42 @@ describe("AuthProvider", () => {
       expect(auth.state).toMatchObject({ status: "signed-in", userId: "user-2" });
     });
 
-    it("records the session's account, so a session that can't be refreshed still knows whose it is", async () => {
+    it("offline, knows whose session is stored from Supabase's own copy, and wipes when another account's arrives", async () => {
       const fake = fakeBackend();
-      await mount(fake);
-      await act(() => auth.signIn("door@example.com", "Secret123"));
-      await waitFor(() => expect(fake.stored.get(ACCOUNT_RECORD)).toBe("user-1"));
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      fake.stored.set(SESSION_KEY, JSON.stringify({ access_token: "expired", user: { id: "user-1" } }));
       fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
-      await act(() => auth.retrySession());
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      expect(await screen.findByText("offline")).toBeTruthy();
       expect(auth.state).toEqual({ status: "offline", userId: "user-1" });
       expect(accountOf(auth.state)).toBe("user-1");
-      await act(() => auth.signOut());
-      expect(fake.stored.has(ACCOUNT_RECORD)).toBe(false);
+      // The same account's session coming back keeps its data; another account's wipes it.
+      await act(async () => fake.emit("SIGNED_IN", session()));
+      expect(accountData.wipe).not.toHaveBeenCalled();
+      const other = session();
+      await act(async () => fake.emit("SIGNED_IN", { ...other, user: { ...other.user, id: "user-2" } }));
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+    });
+
+    it("offline with a stored session it can't read, knows no account", async () => {
+      const fake = fakeBackend();
+      fake.stored.set(SESSION_KEY, "not a session");
+      fake.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError("offline", 0) });
+      await render(
+        <AuthProvider backend={fake.backend}>
+          <Probe />
+        </AuthProvider>,
+      );
+      expect(await screen.findByText("offline")).toBeTruthy();
+      expect(auth.state).toEqual({ status: "offline" });
+    });
+
+    it("stores the session under supabase-js's own default name", () => {
+      expect(authStorageKey("https://abcd1234.supabase.co")).toBe("sb-abcd1234-auth-token");
     });
 
     it("says the phone couldn't clear its data when the Tickets cache's wipe fails", async () => {

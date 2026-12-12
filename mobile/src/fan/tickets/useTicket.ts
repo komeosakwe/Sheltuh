@@ -69,14 +69,14 @@ export function useTicket(
             return;
           }
           if (keepsCache(view)) void cache.writeView(account, key, view, since).catch(() => undefined);
-          else void cache.dropView(account, key).catch(() => undefined);
+          else void cache.dropView(account, key, since).catch(() => undefined);
           setState({ status: "ready", view, cachedAt: null, refreshError: null });
         },
         (error: unknown) => {
           if (mine.signal.aborted || isAbort(error)) return;
           const failure = failureOf(error);
           if (failure.signedOut) signedOut.current();
-          if (failure.notFound) void cache.dropView(account, key).catch(() => undefined);
+          if (failure.notFound) void cache.dropView(account, key, since).catch(() => undefined);
           setState((current) =>
             current.status === "ready" && !failure.notFound ? { ...current, refreshError: failure.message } : { status: "error", failure },
           );

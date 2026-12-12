@@ -2,6 +2,14 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { SessionStorage } from "./encrypted-storage";
 
 /**
+ * Where the session is stored: supabase-js's own default name ("sb-<project ref>-auth-token"), set explicitly so the
+ * app can read whose session is stored when it can't be refreshed (AuthProvider, offline).
+ */
+export function authStorageKey(url: string): string {
+  return `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
+}
+
+/**
  * The app's Supabase client, for auth only (as the web's lib/supabase/browser.ts): the session is sent to
  * Sheltüh's own API as a Bearer token, never to Supabase's Data API. The session is kept encrypted
  * (src/auth/device-storage.ts); its refresh runs only while the app is in the foreground (AuthProvider).
@@ -10,6 +18,7 @@ export function createAuthClient(url: string, publishableKey: string, storage: S
   return createClient(url, publishableKey, {
     auth: {
       storage,
+      storageKey: authStorageKey(url),
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: false,
