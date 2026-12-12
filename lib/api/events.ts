@@ -4,6 +4,7 @@ import { ApiError, apiFetch, type GetToken } from "./client";
 import type {
   EventInput,
   EventRecord,
+  EventUpdateInput,
   ImageDisplayInput,
   PublishEventConflictCode,
   PublishEventResponse,
@@ -11,14 +12,20 @@ import type {
   TicketLockResult,
 } from "./types";
 
-export type { EventInput } from "./types";
+export type { EventInput, EventUpdateInput } from "./types";
 
 export async function createEventDraft(input: EventInput, getToken: GetToken) {
   const token = await getToken();
   return apiFetch<EventRecord>("/events", { method: "POST", body: input, token });
 }
 
-export async function updateEventDraft(eventId: string, input: EventInput, getToken: GetToken) {
+/**
+ * Saves the organiser's edit of their draft or rejected event. With
+ * `input.expectedUpdatedAt` (EventUpdateInput), only if the event hasn't
+ * changed since that version: ApiError 409 `code: "event_edit_conflict"`
+ * otherwise. Without it, last write wins.
+ */
+export async function updateEventDraft(eventId: string, input: EventUpdateInput, getToken: GetToken) {
   const token = await getToken();
   return apiFetch<EventRecord>(`/events/${eventId}`, { method: "PATCH", body: input, token });
 }

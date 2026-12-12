@@ -3831,6 +3831,27 @@ export interface EventInput {
   lastEntry?: { date: string; time: string } | null;
 }
 
+/**
+ * The body of the organiser's edit (lib/api/events.ts updateEventDraft): the
+ * event as EventInput, plus an optional version check.
+ */
+export interface EventUpdateInput extends EventInput {
+  /**
+   * The `updatedAt` of the version being edited (EventRecord.updatedAt, as
+   * read). Sent: the edit is saved only if the event hasn't changed since
+   * (anyone's edit, a photo change, a review), else ApiError 409 with
+   * `code: "event_edit_conflict"` (EVENT_EDIT_CONFLICT_CODE) and
+   * fieldErrors.expectedUpdatedAt, and nothing is saved: reload, then edit
+   * again. Not an ISO 8601 instant with a zone: ApiError 400
+   * fieldErrors.expectedUpdatedAt. Absent or null: saved whatever changed
+   * since (last write wins), as before.
+   */
+  expectedUpdatedAt?: string | null;
+}
+
+/** The 409's `code` when an organiser's edit sent a stale `expectedUpdatedAt` (EventUpdateInput). */
+export const EVENT_EDIT_CONFLICT_CODE = "event_edit_conflict";
+
 /** Google Places through our own routes (lib/api/places.ts, which says how a search session works). */
 /** One suggestion: the place's name (or street address), and the rest of its address. */
 export interface PlaceSuggestion {

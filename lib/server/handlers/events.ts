@@ -7,6 +7,7 @@ import {
   pgErrorCode,
   type Db,
 } from "../db";
+import { EVENT_EDIT_CONFLICT_CODE } from "@/lib/api/types";
 import { REFUND_POLICY_TIGHTENED_CODE } from "@/lib/refund-policy";
 import { sendReviewEmailsSoon } from "../email-outbox";
 import { parseEventInput, storedAdmitsOf, storedPlaceOf, type EventInput, type LocationInput } from "../event-input";
@@ -24,7 +25,13 @@ import { locationRequired } from "../location-refusal";
 import { EVENT_SELECT, toEvent } from "../records";
 import type { Handler } from "../route";
 import type { EventRecord } from "../types";
-import { ADMITS_FREE_MESSAGE, ADMITS_RANGE_MESSAGE, fail, slugify } from "../validation";
+import {
+  ADMITS_FREE_MESSAGE,
+  ADMITS_RANGE_MESSAGE,
+  fail,
+  parseOptionalExpectedUpdatedAt,
+  slugify,
+} from "../validation";
 import { requireEvent, requireOwnEvent } from "./event-queries";
 import { requireApprovedOrganiser } from "./organiser-guard";
 import { refuseStaleVenueLocation, verifyVenuePlace } from "./places";
@@ -233,6 +240,44 @@ export function refundPolicyTightened(): HttpError {
 export const TICKETING_FROZEN =
   "This event's ticketing was approved, so where tickets are sold and the ticket link can't be changed here. Contact Sheltüh to change them.";
 
+/** Shown when the event changed since the organiser's client read it (PATCH, expectedUpdatedAt). */
+export const DRAFT_EDIT_CONFLICT =
+  "This event was changed somewhere else (another device or tab, or by Sheltüh) since you opened it, so your changes weren't saved. Reload it to see the latest version, then make your changes again.";
+
+/** The 409 for a stale `expectedUpdatedAt`: `code: "event_edit_conflict"`, fieldErrors.expectedUpdatedAt. */
+export function eventEditConflict(): HttpError {
+  return new HttpError(409, DRAFT_EDIT_CONFLICT, { expectedUpdatedAt: DRAFT_EDIT_CONFLICT }, {
+    code: EVENT_EDIT_CONFLICT_CODE,
+  });
+}
+
+/** What the organiser's edit answers (private.edit_event_draft, plus `stale` from EDIT_IF_CURRENT_SQL). */
+type EditResult = "updated" | "not_found" | "not_editable" | "ticketing_frozen" | "refund_policy_tightened" | "stale";
+
+/**
+ * private.edit_event_draft only if the event is still the version the client
+ * read ($5, its updatedAt), in one statement: the CTE takes the event row's
+ * lock (for no key update, the lock edit_event_draft itself takes first, so
+ * the lock order is unchanged) and compares updated_at to millisecond
+ * precision (EventRecord.updatedAt is milliseconds; the column has
+ * microseconds), as private.admin_edit_event does. A concurrent write to the
+ * row is waited for, and the comparison then reads the row it committed
+ * (Read Committed re-reads a locked row that changed), so two saves of one
+ * version can't both pass: the second sees the first's updated_at and
+ * answers `stale` without calling edit_event_draft (CASE never evaluates the
+ * branch it doesn't take). No row: not the caller's event (`not_found`).
+ */
+const EDIT_IF_CURRENT_SQL = `
+  with current_version as materialized (
+    select date_trunc('milliseconds', e.updated_at) = date_trunc('milliseconds', $5::text::timestamptz) as is_current
+      from public.events e
+     where e.id = $1 and e.organiser_id = $2
+       for no key update
+  )
+  select case when v.is_current then private.edit_event_draft($1, $2, $3::text::jsonb, $4::text::jsonb)
+              else 'stale' end as result
+    from current_version v`;
+
 /**
  * PATCH /api/events/[eventId] — only while the event is a draft or rejected
  * (409 otherwise). Once the event has ever been approved, its ticketing mode
@@ -252,33 +297,58 @@ export const TICKETING_FROZEN =
  * place is checked with Google, and so is a kept one when the suburb or state
  * changes (400 fieldErrors.location if it's in another state) (verifyVenuePlace;
  * 429 / 503 fieldErrors.location past the Places allowances).
+ * An optional `expectedUpdatedAt` (the `updatedAt` the client read) makes the
+ * save conditional: if the event has changed since, 409 `code:
+ * "event_edit_conflict"` with fieldErrors.expectedUpdatedAt
+ * (eventEditConflict), and nothing is written. Checked in the same statement
+ * as the write, under the event row's lock (EDIT_IF_CURRENT_SQL). Absent or
+ * null: last write wins, as before. Malformed: 400 fieldErrors.expectedUpdatedAt.
  */
 export const updateEventDraft: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const { db, verifyAccessToken } = deps;
   const caller = await requireCaller(req, verifyAccessToken);
   const organiser = await requireApprovedOrganiser(db, caller);
   const current = await requireOwnEvent(db, organiser.organiserId, eventId);
-  const body = withStoredTicketing(await readJson(req), current);
-  const input = withSeatedCapacity(parseEventInput(body, { storedPlace: storedPlaceOf(current), storedAdmits: storedAdmitsOf(current) }), current);
+  const raw = await readJson(req);
+  const versionErrors: Record<string, string> = {};
+  const expectedUpdatedAt = parseOptionalExpectedUpdatedAt(raw.expectedUpdatedAt, versionErrors);
+  const body = withStoredTicketing(raw, current);
+  let input: EventInput;
+  try {
+    input = withSeatedCapacity(parseEventInput(body, { storedPlace: storedPlaceOf(current), storedAdmits: storedAdmitsOf(current) }), current);
+  } catch (err) {
+    // One 400 with every field's error, the version's among them.
+    if (!(err instanceof HttpError) || err.statusCode !== 400 || !err.fieldErrors) throw err;
+    fail({ ...err.fieldErrors, ...versionErrors });
+  }
+  if (Object.keys(versionErrors).length > 0) fail(versionErrors);
+  // Already stale as read: refused before asking Google about the venue. The write checks again, atomically.
+  if (expectedUpdatedAt !== null && Date.parse(expectedUpdatedAt) !== Date.parse(current.updatedAt)) {
+    throw eventEditConflict();
+  }
   // Not for an event the edit can't change (private.edit_event_draft answers not_editable).
   if (current.status === "draft" || current.status === "rejected") {
     refuseStaleVenueLocation(input, current);
     await verifyVenuePlace(deps, caller, input, current);
   }
 
-  let result: string;
+  let result: EditResult;
   try {
-    const [row] = await db.query<{
-      result: "updated" | "not_found" | "not_editable" | "ticketing_frozen" | "refund_policy_tightened";
-    }>(
-      `select private.edit_event_draft($1, $2, $3::text::jsonb, $4::text::jsonb) as result`,
-      [eventId, organiser.organiserId, JSON.stringify(eventFields(input)), JSON.stringify(input.ticketTypes)],
-    );
-    result = row.result;
+    const params = [eventId, organiser.organiserId, JSON.stringify(eventFields(input)), JSON.stringify(input.ticketTypes)];
+    const [row] =
+      expectedUpdatedAt === null
+        ? await db.query<{ result: EditResult }>(
+            `select private.edit_event_draft($1, $2, $3::text::jsonb, $4::text::jsonb) as result`,
+            params,
+          )
+        : await db.query<{ result: EditResult }>(EDIT_IF_CURRENT_SQL, [...params, expectedUpdatedAt]);
+    // No row: the event is gone (or no longer theirs) since requireOwnEvent read it.
+    result = row?.result ?? "not_found";
   } catch (err) {
     ticketTypeConflict(err);
   }
   if (result === "not_found") throw new HttpError(404, "Event not found.");
+  if (result === "stale") throw eventEditConflict();
   if (result === "not_editable") {
     throw new HttpError(409, "This event can't be edited while it's pending review or published.");
   }
