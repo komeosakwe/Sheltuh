@@ -6,7 +6,7 @@ import HelpPage from "@/app/help/page";
 import LoginPage from "@/app/login/page";
 import SignupPage from "@/app/signup/page";
 import VerifyPage from "@/app/verify/page";
-import { AUTH_PHOTO } from "@/components/auth/AuthShell";
+import { AUTH_PHOTO, AUTH_PHOTO_PAIR } from "@/components/auth/AuthShell";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
 
@@ -136,11 +136,18 @@ describe("/login (the sign-in mock)", () => {
     expect(container.querySelectorAll(".btn-signal")).toHaveLength(1);
   });
 
-  it("the backdrop is the licensed photo, decorative, never the proposal's people photos", async () => {
+  it("the backdrop is the two Sheltüh brand photos, decorative, the second from 1024px only", async () => {
     const { container } = await renderLogin();
     expect(photoSrc(container)).toContain(AUTH_PHOTO);
-    expect(AUTH_PHOTO).toMatch(/^\/events\//);
-    expect(container.querySelector("img")).toHaveAttribute("alt", "");
+    expect(AUTH_PHOTO).toMatch(/^\/brand\//);
+    const backdrop = container.querySelector("[data-auth-backdrop='single']") as HTMLElement;
+    const imgs = backdrop.querySelectorAll("img");
+    expect(Array.from(imgs, (img) => decodeURIComponent(img.getAttribute("src") ?? ""))).toEqual([
+      expect.stringContaining(AUTH_PHOTO_PAIR[0]),
+      expect.stringContaining(AUTH_PHOTO_PAIR[1]),
+    ]);
+    imgs.forEach((img) => expect(img).toHaveAttribute("alt", ""));
+    expect(backdrop.children[1]).toHaveClass("max-lg:hidden");
   });
 
   it("in the demo: no buttons, the email form's own notice and privacy line, Find my tickets but no Create an account", async () => {
