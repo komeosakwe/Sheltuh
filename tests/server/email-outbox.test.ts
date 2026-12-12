@@ -7,6 +7,7 @@ import {
   MAX_EMAIL_ATTEMPTS,
   retryDelaySeconds,
 } from "@/lib/server/email-outbox";
+import { ORDER_ACCESS_HEADER } from "@/lib/api/types";
 import { refundTermsLine } from "@/lib/refund-policy";
 import type { Db } from "@/lib/server/db";
 import { adminUnpublishEvent } from "@/lib/server/handlers/admin";
@@ -18,6 +19,7 @@ import {
   runEmailOutboxCron,
 } from "@/lib/server/handlers/email-outbox";
 import { submitEventForReview } from "@/lib/server/handlers/events";
+import { adminChangeOrderEmail, changeOrderEmail } from "@/lib/server/handlers/order-email";
 import { createCheckout, stripeWebhook } from "@/lib/server/handlers/orders";
 import { orderReference } from "@/lib/server/order-reference";
 import { EVENT_UNLISTED_TEXT } from "@/lib/server/ticket-email";
@@ -198,6 +200,113 @@ describe("queueing", () => {
     const unnamed = api.sendEmail.mock.calls[1][0];
     expect(unnamed.html).toContain(">TICKET 2 of 2</p>");
     expect(unnamed.text).toContain("Ticket 2 of 2 · GA — View: ");
+  });
+
+  describe("the buyer's name after an email change (as the ticket page: withBuyerName)", () => {
+    const NAME = "Alex Chen";
+
+    /** A paid order of `quantity` GA tickets named NAME, its first email sent and cleared; its id, access token and job id. */
+    const namedOrder = async (quantity = 2) => {
+      session += 1;
+      const res = await api.call(createCheckout, {
+        params: { eventId },
+        body: { lineItems: [{ ticketTypeId: "ga", quantity }], buyerName: NAME, buyerEmail: "fan@example.com" },
+      });
+      expect(res.status).toBe(201);
+      const orderId = res.body.orderId as string;
+      await api.send(stripeWebhook, paidWebhook(orderId));
+      await api.runDeferred();
+      expect(api.sendEmail).toHaveBeenCalledTimes(1);
+      api.sendEmail.mockClear();
+      const [{ id: jobId }] = await jobs(orderId);
+      return { orderId, access: res.body.orderAccess as string, jobId };
+    };
+
+    const supportChange = async (jobId: string, email: string) => {
+      const res = await api.call(adminChangeOrderEmail, {
+        token: admin.token,
+        params: { jobId },
+        body: { email, reason: "Buyer confirmed by phone" },
+      });
+      expect([res.status, res.body.result]).toEqual([200, "changed"]);
+    };
+
+    it("support's change: the re-sent email to the new address names no one on the other tickets' rows", async () => {
+      const { orderId, access, jobId } = await namedOrder();
+      // Also after the buyer's own change first: any support entry in the log withholds it.
+      const own = await api.call(changeOrderEmail, {
+        params: { sessionId: orderId },
+        body: { email: "fan.right@example.com" },
+        headers: { [ORDER_ACCESS_HEADER]: access },
+      });
+      expect(own.status).toBe(200);
+      await api.runDeferred();
+      api.sendEmail.mockClear();
+      await supportChange(jobId, "someone.else@example.org");
+      await api.runDeferred();
+
+      expect(api.sendEmail).toHaveBeenCalledTimes(1);
+      const { to, html, text } = api.sendEmail.mock.calls[0][0];
+      expect(to).toBe("someone.else@example.org");
+      expect(html).toContain(">TICKET 2 of 2</p>");
+      expect(html).toContain(">GA</p>");
+      expect(text).toContain("Ticket 2 of 2 · GA — View: ");
+      expect(`${html}${text}`).not.toContain(NAME);
+    });
+
+    it("the buyer's own change keeps the name on the re-sent email", async () => {
+      const { orderId, access } = await namedOrder();
+      const res = await api.call(changeOrderEmail, {
+        params: { sessionId: orderId },
+        body: { email: "fan.right@example.com" },
+        headers: { [ORDER_ACCESS_HEADER]: access },
+      });
+      expect(res.status).toBe(200);
+      await api.runDeferred();
+
+      expect(api.sendEmail).toHaveBeenCalledTimes(1);
+      const { to, html, text } = api.sendEmail.mock.calls[0][0];
+      expect(to).toBe("fan.right@example.com");
+      expect(html).toContain(`>${NAME} · GA</p>`);
+      expect(text).toContain(`Ticket 2 of 2 · ${NAME} · GA — View: `);
+    });
+
+    it("a single ticket: no other rows, so no name, before or after support's change", async () => {
+      const { jobId } = await namedOrder(1);
+      await drainEmailOutbox(api.deps); // nothing due: the first email went already
+      expect(api.sendEmail).not.toHaveBeenCalled();
+      await supportChange(jobId, "someone.else@example.org");
+      await api.runDeferred();
+      expect(api.sendEmail).toHaveBeenCalledTimes(1);
+      const { to, html, text } = api.sendEmail.mock.calls[0][0];
+      expect(to).toBe("someone.else@example.org");
+      expect(html).not.toContain("TICKET 2 of");
+      expect(`${html}${text}`).not.toContain(NAME);
+    });
+
+    it("before the change log's migration: sent without the name, never failed", async () => {
+      session += 1;
+      const res = await api.call(createCheckout, {
+        params: { eventId },
+        body: { lineItems: [{ ticketTypeId: "ga", quantity: 2 }], buyerName: NAME, buyerEmail: "fan@example.com" },
+      });
+      const orderId = res.body.orderId as string;
+      await api.send(stripeWebhook, paidWebhook(orderId)); // queued, not yet sent
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      // The test database as one without the migration: the change log and its functions don't exist.
+      const db: Db = {
+        query: async (sql, params) => {
+          if (sql.includes("to_regclass('private.order_email_changes')")) return [{ missing: true }] as never;
+          if (sql.includes("order_email_change")) throw Object.assign(new Error("does not exist"), { code: "42P01" });
+          return api.db.query(sql, params);
+        },
+      };
+      const before = new TestApi(db);
+      expect(await drainEmailOutbox(before.deps, { orderId })).toMatchObject({ sent: 1, failed: 0, retrying: 0 });
+      const { html, text } = before.sendEmail.mock.calls[0][0];
+      expect(text).toContain("Ticket 2 of 2 · GA — View: ");
+      expect(`${html}${text}`).not.toContain(NAME);
+    });
   });
 
   it("the email says the event's refund policy, as stored on the event (docs/architecture.md, Refund policy)", async () => {

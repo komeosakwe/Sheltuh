@@ -827,7 +827,8 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  * withBuyerName: only for a request that controls the order, never once
  * support has changed its email, and not for the paying browser after the
  * event ends) and the ticket email (the other tickets' rows of an order
- * with several: ../email-outbox.ts), and nothing else: never another
+ * with several, never once support has changed its email:
+ * ticketEmailBuyerName in ../email-outbox.ts), and nothing else: never another
  * CustomerOrder view, a wallet pass or a log.
  */
 export const createCheckout: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
