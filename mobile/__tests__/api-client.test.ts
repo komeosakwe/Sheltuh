@@ -58,6 +58,32 @@ describe("the API client", () => {
     expect(getToken).toHaveBeenCalledTimes(2);
   });
 
+  it("sends a request's own headers in lower case, but never in place of the client's own", async () => {
+    const { calls, fetch } = fakeFetch(async () => json(200, {}));
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "token", fetch, userAgent: "Sheltuh-app/1.0 (ios)" });
+    await api.request("/x", {
+      method: "POST",
+      body: {},
+      headers: {
+        "Idempotency-Key": "key-1",
+        Authorization: "Bearer someone-else",
+        "Content-Type": "text/plain",
+        Accept: "text/html",
+        "User-Agent": "other",
+      },
+    });
+    expect(calls[0]?.init.headers).toEqual({
+      "idempotency-key": "key-1",
+      accept: "application/json",
+      "content-type": "application/json",
+      authorization: "Bearer token",
+      "user-agent": "Sheltuh-app/1.0 (ios)",
+    });
+    // A public route: a caller's authorization header is dropped too, and with no body there's no content-type.
+    await api.request("/y", { auth: false, headers: { authorization: "Bearer x", "content-type": "application/json", "x-extra": "1" } });
+    expect(calls[1]?.init.headers).toEqual({ "x-extra": "1", accept: "application/json", "user-agent": "Sheltuh-app/1.0 (ios)" });
+  });
+
   it("sends no token to a public route", async () => {
     const getToken = jest.fn(async () => "token");
     const { calls, fetch } = fakeFetch(async () => json(200, {}));

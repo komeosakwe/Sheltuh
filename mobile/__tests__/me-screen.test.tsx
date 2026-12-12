@@ -7,6 +7,7 @@ import { OFFLINE_MESSAGE } from "~/api/client";
 import { AuthContext, type AuthContextValue, type AuthState } from "~/auth/AuthProvider";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
+import { clearTicketsStore } from "~/fan/tickets/tickets-store";
 import { fakeAuth } from "./fake-auth";
 
 const mockPush = jest.fn();
@@ -21,11 +22,15 @@ jest.mock("~/door/offline/device", () => ({ deviceDoorStore: () => mockDoor }));
 const mockRecent = { clear: jest.fn(async () => undefined) };
 jest.mock("~/fan/recent-searches-file", () => ({ deviceRecentSearches: () => mockRecent }));
 
+// The phone's Tickets cache (the keychain and files aren't in Jest): 2 upcoming saved for "u".
+const mockTicketsCache = { readList: jest.fn(async (account: string | null) => (account === "u" ? { items: [], counts: { upcoming: 2, past: 0 }, savedAt: 0 } : null)) };
+jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockTicketsCache }));
+
 // The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
 let mockLargeText = false;
 jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
 
-const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "fan@example.com", isAdmin: false };
+const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "fan@example.com", isAdmin: false, emailConfirmed: true };
 
 async function renderMe(auth: AuthContextValue = fakeAuth({ status: "signed-out" })) {
   await render(
@@ -41,6 +46,17 @@ async function renderMe(auth: AuthContextValue = fakeAuth({ status: "signed-out"
 }
 
 describe("Me", () => {
+  it("has a Tickets row first when signed in (with the saved upcoming count), and none signed out", async () => {
+    await renderMe(fakeAuth(SIGNED_IN));
+    const row = await screen.findByRole("link", { name: "Tickets, 2 upcoming" });
+    await fireEvent.press(row);
+    expect(mockPush).toHaveBeenCalledWith("/tickets");
+    await screen.unmount();
+    clearTicketsStore();
+    await renderMe();
+    expect(screen.queryByRole("link", { name: /^Tickets/ })).toBeNull();
+  });
+
   beforeEach(() => {
     mockPush.mockClear();
     mockDoor.pendingCount.mockReset().mockResolvedValue(0);

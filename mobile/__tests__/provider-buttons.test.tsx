@@ -36,7 +36,7 @@ const apple = jest.mocked(AppleAuthentication);
 const WEB_ID = "123456789012-webclient0abc.apps.googleusercontent.com";
 const IOS_ID = "123456789012-iosclient0def.apps.googleusercontent.com";
 const SIGNED_OUT: AuthState = { status: "signed-out" };
-const SIGNED_IN: AuthState = { status: "signed-in", userId: "fan-1", email: "fan@example.com", isAdmin: false, providers: ["google"] };
+const SIGNED_IN: AuthState = { status: "signed-in", userId: "fan-1", email: "fan@example.com", isAdmin: false, emailConfirmed: true, providers: ["google"] };
 
 /** The build's flag and Google's client IDs (the EAS environment's public values). */
 function flag(authProviders: string | undefined, ids: { web?: string; ios?: string } = { web: WEB_ID, ios: IOS_ID }) {
@@ -455,6 +455,9 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
   const EVENT = eventId(1);
   let setAuth: (state: AuthState) => void = () => undefined;
   let opener: { current: HostInstance | null } = { current: null };
+  // Another screen's action asked for signed out (a waitlist join): run once signed in from the prompt.
+  const join = jest.fn();
+  beforeEach(() => join.mockReset());
 
   function Probe() {
     const member = useMember();
@@ -466,6 +469,13 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
       <>
         <Text testID="saved">{String(member.isSaved(EVENT))}</Text>
         <Pressable ref={ref} accessibilityRole="button" accessibilityLabel="Save" onPress={() => member.toggleSave(EVENT, ref)} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Join waitlist"
+          onPress={() => {
+            if (member.requireMember("waitlist", ref, join)) join();
+          }}
+        />
       </>
     );
   }
@@ -481,8 +491,14 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
     } satisfies MemberCalls;
   }
 
-  /** The fan side, signed out; the test's signInWithProvider signs in (sets the state) when it's told to. */
-  async function renderPrompt(signInWithProvider: AuthContextValue["signInWithProvider"]) {
+  /**
+   * The fan side, signed out; the test's signInWithProvider signs in (sets the state) when it's told to. The prompt is
+   * opened from Save, or from `from` (its button and the prompt's title).
+   */
+  async function renderPrompt(
+    signInWithProvider: AuthContextValue["signInWithProvider"],
+    from: { button: string; title: string } = { button: "Save", title: "Sign in to save events" },
+  ) {
     const calls = memberCalls();
     function Harness() {
       const [state, set] = useState<AuthState>(SIGNED_OUT);
@@ -505,8 +521,8 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
       </SafeAreaProvider>,
     );
     await act(async () => undefined);
-    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
-    await screen.findByRole("header", { name: "Sign in to save events" });
+    await fireEvent.press(screen.getByRole("button", { name: from.button }));
+    await screen.findByRole("header", { name: from.title });
     return calls;
   }
 
@@ -683,6 +699,36 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
     // Signed in from the sign-in screen: the save is done once.
     await act(async () => setAuth(SIGNED_IN));
     await waitFor(() => expect(calls.save).toHaveBeenCalledTimes(1));
+  });
+
+  const WAITLIST = { button: "Join waitlist", title: "Sign in to join the waitlist" };
+
+  it("from a waitlist join: signed in with Google, the join runs once (another screen's pending action)", async () => {
+    const { signInWithProvider, held } = heldSignIn();
+    const calls = await renderPrompt(signInWithProvider, WAITLIST);
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(join).not.toHaveBeenCalled();
+    await act(async () => {
+      setAuth(SIGNED_IN);
+      held[0]?.result.resolve("signed-in");
+    });
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
+    expect(calls.save).not.toHaveBeenCalled();
+    // Once: a later sign-in runs it no more.
+    await act(async () => setAuth(SIGNED_OUT));
+    await act(async () => setAuth(SIGNED_IN));
+    await waitFor(() => expect(calls.savedIds).toHaveBeenCalledTimes(2));
+    expect(join).toHaveBeenCalledTimes(1);
+  });
+
+  it("from a waitlist join: cancelled, the join is dropped", async () => {
+    const { signInWithProvider, held } = heldSignIn();
+    const calls = await renderPrompt(signInWithProvider, WAITLIST);
+    await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
+    await act(async () => held[0]?.result.resolve("cancelled"));
+    await act(async () => setAuth(SIGNED_IN));
+    await waitFor(() => expect(calls.savedIds).toHaveBeenCalledTimes(1));
+    expect(join).not.toHaveBeenCalled();
   });
 
   it("a new tap after a cancel records the save again", async () => {

@@ -10,6 +10,7 @@ import { viewBeacons } from "~/fan/beacons";
 import { useBackTo } from "~/fan/back-to";
 import { BuyBar } from "~/fan/BuyBar";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
+import { useWaitlist } from "~/fan/checkout/useWaitlist";
 import { EventDetails } from "~/fan/EventDetails";
 import { FanHeader } from "~/fan/FanHeader";
 import { RefreshNotice } from "~/fan/FeedParts";
@@ -17,6 +18,7 @@ import { SaveButton } from "~/fan/SaveButton";
 import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { trackingRefs } from "~/fan/tracking-refs";
 import { useEvent } from "~/fan/useEvent";
+import { ticketPanel } from "~/fan/ticket-panel";
 import { useGoing } from "~/fan/useGoing";
 import { parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
@@ -27,7 +29,9 @@ import { StateMessage } from "~/ui/StateMessage";
 
 /**
  * An event (docs/design/app-fan-b1.md §6.3, frames B1 and F1): shown at once from the feed's copy, then read again.
- * Get tickets opens the web's checkout in an in-app browser (no in-app payment before B4); Share sends the page's
+ * The buy panel chooses tickets (docs/design/app-fan-b4.md §5.3); its Checkout opens the web's checkout in an
+ * in-app browser until the app's own checkout plugs in (B4), as Choose seats does. A sold-out event's Join waitlist is
+ * the app's own (§5.4: useWaitlist, with the sign-in prompt first when signed out); Share sends the page's
  * public address; Save keeps it in Saved. A view is counted once per event per run of the app, crediting a
  * tracking link's code.
  */
@@ -74,6 +78,9 @@ export default function EventScreen() {
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const target = event ? ticketTarget(event, siteUrl(""), ref, now) : null;
+  // Every type sold out: the panel shows the waitlist, whose status is read for a signed-in fan.
+  const panel = event && target ? ticketPanel(event, target) : null;
+  const waitlist = useWaitlist(api, eventId, panel?.kind === "waitlist");
 
   const open = async (chosen: TicketTarget) => {
     // An external event's tap is counted before its ticket site opens (never waited on, never shown if it fails).
@@ -133,7 +140,20 @@ export default function EventScreen() {
               />
             </View>
           </ScrollView>
-          {target ? <BuyBar event={event} target={target} onOpen={open} /> : null}
+          {target ? (
+            <BuyBar
+              event={event}
+              target={target}
+              panel={panel}
+              onOpen={open}
+              // The chosen tickets' checkout. Until the app's own checkout screen plugs in here, it opens the web's,
+              // where the buyer chooses again (the web's checkout can't be opened with a selection).
+              onCheckout={api ? () => open(target) : undefined}
+              waitlist={waitlist.view}
+              onJoinWaitlist={waitlist.join}
+              onLeaveWaitlist={waitlist.leave}
+            />
+          ) : null}
         </>
       ) : (
         <ScrollView style={styles.fill} contentContainerStyle={styles.content}>

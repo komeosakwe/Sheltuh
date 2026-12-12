@@ -43,7 +43,14 @@
     "lib/last-entry.ts",
     "lib/location.ts",
     "lib/localities.ts",
-    "lib/near-storage.ts"
+    "lib/near-storage.ts",
+    "lib/checkout-window.ts",
+    "lib/checkout-countdown.ts",
+    "lib/checkout-attempt-runner.ts",
+    "lib/checkout-pay.ts",
+    "lib/buyer-details.ts",
+    "lib/ticket-qr.ts",
+    "lib/qr/qrcodegen.ts"
   ],
   "typeOnly": ["lib/api/types.ts", "lib/api/public-events.ts"]
 }

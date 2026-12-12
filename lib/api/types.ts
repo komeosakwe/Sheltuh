@@ -1,4 +1,5 @@
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
 import type { BannerFit, EventCategory, EventClip, FeePolicy, ImageFocus } from "@/lib/types";
@@ -839,8 +840,23 @@ export interface OrderRecord {
 /** The request header that carries an order access token (CheckoutResult.orderAccess). */
 export const ORDER_ACCESS_HEADER = "x-order-access";
 
-/** Most tickets one free order can have (POST …/checkout is a 400 beyond it). */
-export const MAX_FREE_TICKETS_PER_ORDER = 4;
+/** Most tickets one free order can have (POST …/checkout is a 400 beyond it): lib/checkout-window.ts. */
+export { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/checkout-window";
+
+/**
+ * The optional `paymentUi` of POST /api/events/{eventId}/checkout (paid
+ * orders, general admission or seated): `"payment_sheet"` is the native app,
+ * paying with Stripe's PaymentSheet on a payment intent the server makes from
+ * the stored order. It then needs `buyerEmail` and `buyerName` (400
+ * `fieldErrors.buyerEmail` / `buyerName` without them). Left out, the order is
+ * paid on the web's payment page (an embedded Checkout Session), as before.
+ * Any other value is a 400 `fieldErrors.paymentUi`; a free order ignores it.
+ * It's part of the basket for Idempotency-Key purposes: a replay in the other
+ * mode is a 422 `idempotency_key_reused`. The response is the same either way
+ * (CheckoutResult); the app reads the payment sheet's client secret and
+ * publishable key from GET …/payment (OrderPaymentLookup `paymentSheet`).
+ */
+export type CheckoutPaymentUi = "payment_sheet";
 
 /**
  * POST /api/events/{eventId}/checkout.
@@ -1483,6 +1499,12 @@ export interface OrderPaymentSummary {
   totalCents: number;
 }
 
+/** OrderPaymentLookup `open`.paymentSheet: what the native app's PaymentSheet is initialised with besides the client secret. */
+export interface OrderPaymentSheet {
+  /** `pk_test_…` or `pk_live_…`: public by design, and always the mode of the payment intent's key. */
+  publishableKey: string;
+}
+
 /**
  * Why a checkout is `closed` (OrderPaymentLookup):
  * - `time_up`: its pay window (CHECKOUT_PAY_MINUTES from when the checkout
@@ -1521,9 +1543,13 @@ export type CheckoutClosedReason = "time_up" | "unavailable" | "ended" | "unconf
  *   `serverTime` (ISO) is the server's clock when it answered, so a
  *   countdown can allow for a client clock that's off (always sent by this
  *   API; optional for older responses). The secret is for Stripe.js only:
- *   never log or store it.
+ *   never log or store it. A checkout started in the native app
+ *   (CheckoutPaymentUi) also carries `paymentSheet`: its secret is a payment
+ *   intent's, for Stripe's PaymentSheet, and its `expiresAt` is always the
+ *   pay deadline (a payment intent has no expiry of its own).
  * - `processing`: Stripe has the payment; go to /checkout/success. `delayed`:
- *   a payment method that takes time to clear (the tickets follow by email).
+ *   a payment method that takes time to clear (the tickets follow by email;
+ *   for the app, a payment intent Stripe is still processing).
  * - `done`: settled (paid, or refunded); go to /checkout/success.
  * - `closed`: the checkout's time ran out, it was cancelled or failed, or the
  *   event can no longer be booked (unpublished, or ended); nothing was
@@ -1536,9 +1562,25 @@ export type CheckoutClosedReason = "time_up" | "unavailable" | "ended" | "unconf
  * set up (try again in a moment; never once the deadline has passed: that's
  * `closed`); 429 asked too often in the last minute (by this connection, or
  * for this order: try again in a minute).
+ * 503 for an app checkout's `open` answer when the server has no usable
+ * publishable key (card payments are off on this deploy; nothing changed).
  */
 export type OrderPaymentLookup =
-  | ({ status: "open"; clientSecret: string; expiresAt: string; serverTime?: string } & OrderPaymentSummary)
+  | ({
+      status: "open";
+      clientSecret: string;
+      expiresAt: string;
+      serverTime?: string;
+      /**
+       * Only for a checkout started in the native app (`paymentUi:
+       * "payment_sheet"`): `clientSecret` is then a payment intent's, for
+       * Stripe's PaymentSheet (never the web's embedded form), and
+       * `publishableKey` the server's own Stripe publishable key, of the same
+       * mode as the key that made the payment intent, to initialise Stripe
+       * with. The web's payment page can't take this payment and says so.
+       */
+      paymentSheet?: OrderPaymentSheet;
+    } & OrderPaymentSummary)
   | { status: "processing"; delayed: boolean }
   | { status: "done" }
   | { status: "closed"; reason?: CheckoutClosedReason; eventTitle: string; eventSlug?: string; seated: boolean }
@@ -1843,7 +1885,10 @@ export interface EmailOutboxHealth {
  *   dashboard.
  * - `partial_refund`: a paid order was partly refunded; its tickets stand.
  * - `manual_refund_required`: an automatic refund couldn't be requested (no
- *   payment on record): refund it in the Stripe dashboard.
+ *   payment on record, `details.reason` `no_payment_intent`), or the app's
+ *   payment intent succeeded for one of our orders without being the one
+ *   recorded on it (`unrecorded_payment_intent`, its id on the exception):
+ *   refund it in the Stripe dashboard.
  * - `amount_mismatch`: Stripe reported a paid Checkout Session whose amount
  *   or currency isn't the order's stored total in AUD. No tickets were
  *   issued, the order was marked `failed` and the payment refunded in full
@@ -3367,16 +3412,11 @@ export interface UnsubscribeFollowResult {
 // ---------------------------------------------------------------------------
 
 /**
- * How long a card checkout (general admission or seated) can be paid for,
- * from when it starts (its order is made): 15 minutes (owner decision). Then
- * it closes for good: the payment page's `expiresAt` is this deadline
- * (OrderPaymentLookup), the server expires Stripe's session and fails the
- * order (seats released) on the first read after it, and the sweeper (GET
- * /api/cron/checkout-expiry, every 2 minutes) closes any nobody read.
- * Stripe's own session lasts a little over 30 minutes (its minimum) as an
- * outer bound only. docs/architecture.md, "Checkout pay deadline".
+ * How long a card checkout can be paid for, from when it starts: 15 minutes
+ * (lib/checkout-window.ts, where it's documented). docs/architecture.md,
+ * "Checkout pay deadline".
  */
-export const CHECKOUT_PAY_MINUTES = 15;
+export { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 
 /**
  * Seat holds. The buyer is told `stripeMinutes`: the

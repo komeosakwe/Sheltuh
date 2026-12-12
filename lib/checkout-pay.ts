@@ -101,3 +101,11 @@ export const CHECKOUT_UNAVAILABLE_BODY = "This event isn’t taking bookings rig
  */
 export const CHECKOUT_UNCONFIRMED_TITLE = "We couldn’t confirm your payment";
 export const CHECKOUT_UNCONFIRMED_BODY = "Check your email for tickets before trying again.";
+
+/**
+ * An open checkout that was started in the native app (OrderPaymentLookup `paymentSheet`): its payment is the app's
+ * own (a payment intent for Stripe's PaymentSheet), which this page's embedded form can't take. Open means nothing
+ * has been charged yet.
+ */
+export const CHECKOUT_IN_APP_TITLE = "This checkout was started in the Sheltüh app";
+export const CHECKOUT_IN_APP_BODY = "Finish paying in the app. You haven’t been charged.";

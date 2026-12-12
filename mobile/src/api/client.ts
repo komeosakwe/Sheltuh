@@ -64,6 +64,9 @@ export function parseRetryAfter(value: string | null | undefined, now: number): 
   return Number.isFinite(at) ? Math.max(0, at - now) : null;
 }
 
+/** The headers the client sets itself (and only itself): RequestOptions.headers can't send these. */
+export const OWN_HEADERS: readonly string[] = ["accept", "authorization", "content-type", "user-agent"];
+
 /** The methods the app sends: reads, and a member's changes (PUT and DELETE for saving, unfollowing). */
 export type RequestMethod = "GET" | "POST" | "PUT" | "DELETE";
 
@@ -82,6 +85,11 @@ export interface RequestOptions {
    * instead of the INCOMPLETE_MESSAGE error. Errors are still errors.
    */
   noContent?: true;
+  /**
+   * Extra request headers (an Idempotency-Key), sent with lower-case names. The client's own (OWN_HEADERS: accept,
+   * content-type, authorization, user-agent) are the client's alone: one of those here is never sent.
+   */
+  headers?: Readonly<Record<string, string>>;
 }
 
 export interface ApiClient {
@@ -151,7 +159,12 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
     };
 
     try {
-      const headers: Record<string, string> = { accept: "application/json" };
+      const headers: Record<string, string> = {};
+      for (const [name, value] of Object.entries(options.headers ?? {})) {
+        const lower = name.toLowerCase();
+        if (!OWN_HEADERS.includes(lower)) headers[lower] = value;
+      }
+      headers.accept = "application/json";
       if (userAgent) headers["user-agent"] = userAgent;
       if (options.body !== undefined) headers["content-type"] = "application/json";
       if (options.auth !== false) {
