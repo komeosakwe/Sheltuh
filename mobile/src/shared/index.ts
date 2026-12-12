@@ -3,7 +3,8 @@
  * what may come through, and the web's tests/shared-with-mobile.test.ts keeps those files free of React, Next,
  * Node and server code). Metro resolves `@/…` to `../…` (tsconfig.json paths, metro.config.js watchFolders).
  * lib/api/types.ts and lib/api/public-events.ts are types only: nothing of them runs on the phone (lib/api/types.ts'
- * constants come through as types, for `typeof` checks that the app's own copies match).
+ * constants come through as types, for `typeof` checks that the app's own copies match). lib/near-storage.ts is listed
+ * only because lib/location.ts runs its parseNearParam: its browser-storage functions aren't for the app.
  */
 export type {
   AdminEventRecord,
@@ -23,6 +24,8 @@ export type {
   CustomerOrder,
   CustomerOrderLookup,
   CustomerTicket,
+  EventInput,
+  EventRecord,
   ExternalGoingSummary,
   FavouriteEvent,
   FavouriteIds,
@@ -48,16 +51,23 @@ export type {
   OrganiserRecord,
   OrganiserSocialLinks,
   Paginated,
+  PlaceDetails,
+  PlacesAutocompleteResponse,
+  PlaceSuggestion,
   PublicOrganiserProfile,
+  PublishEventConflictCode,
+  PublishEventResponse,
   ReceivedTicket,
   StateCode,
   TicketGroup,
   TicketingMode,
   TicketSeat,
+  TicketTypeInput,
   UndoCheckInInput,
   UndoCheckInOutcome,
   UndoCheckInResult,
   VenueLocation,
+  VenueLocationInput,
   ViewSource,
   WaitlistStatus,
 } from "@/lib/api/types";
@@ -227,4 +237,72 @@ export {
   type ScenePricingFilter,
 } from "@/lib/event-filters";
 export { emailError, passwordError, PASSWORD_RULES } from "@/lib/auth/password-rules";
+export {
+  admitsPatch,
+  cleanTicketType,
+  draftErrors,
+  EDITOR_STEPS,
+  errorFieldLabel,
+  EXTERNAL_PRICE_FROM_MESSAGE,
+  formKeyedFieldErrors,
+  GROUP_NEEDS_PRICE,
+  GROUP_NEEDS_WHOLE_GROUPS,
+  GROUP_PRESET_SIZE,
+  groupDisabledReason,
+  groupSizeOptions,
+  groupTicketPreset,
+  LOCATION_REQUIRED_TEXT,
+  MAX_TICKET_DESCRIPTION_LENGTH,
+  parseExternalPriceFrom,
+  PLATFORM_FREE_ONLY,
+  stepOfErrorKey,
+  type DraftCheckInput,
+  type EditorStep,
+  type VenuePlace,
+  type VenueResolution,
+} from "@/lib/event-draft";
+export { draftToPreviewEvent, type PreviewDraft, type PreviewMissing } from "@/lib/event-preview";
+export {
+  beforeYouGoErrorsAfterRemove,
+  beforeYouGoItems,
+  emptyBeforeYouGoRow,
+  firstBeforeYouGoError,
+  initialBeforeYouGoRows,
+  withoutBeforeYouGoError,
+  type BeforeYouGoRow,
+  type BeforeYouGoRowErrors,
+} from "@/lib/before-you-go-rows";
+export {
+  BEFORE_YOU_GO_LABEL_MAX_LENGTH,
+  BEFORE_YOU_GO_MAX_ITEMS,
+  BEFORE_YOU_GO_SUGGESTED_LABELS,
+  BEFORE_YOU_GO_TITLE,
+  BEFORE_YOU_GO_VALUE_MAX_LENGTH,
+  normaliseBeforeYouGo,
+  validateBeforeYouGo,
+  type BeforeYouGoItem,
+  type BeforeYouGoPart,
+  type BeforeYouGoRowError,
+} from "@/lib/before-you-go";
+export { containsEmailAddress, containsWebAddress } from "@/lib/contact-detail";
+export { normaliseTicketNote, TICKET_NOTE_LABEL, TICKET_NOTE_MAX_LENGTH, ticketNoteLength, validateTicketNote } from "@/lib/ticket-note";
+export {
+  lastEntryInput,
+  lastEntryNeedsDate,
+  lastEntryProblem,
+  resolveLastEntry,
+  type LastEntryTyped,
+  type LocalDateTimeInput,
+} from "@/lib/last-entry";
+export {
+  didYouMean,
+  findLocality,
+  isBareCityCentre,
+  isPinNearLocality,
+  nearestLocality,
+  parseNearParam,
+  sameNameElsewhere,
+  suggestLocalities,
+  type Locality,
+} from "@/lib/location";
 export { isOAuthProvider, OAUTH_PROVIDERS, parseAuthProviders, type OAuthProvider } from "@/lib/auth/oauth-providers";
