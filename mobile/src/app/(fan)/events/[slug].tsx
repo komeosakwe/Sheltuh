@@ -13,6 +13,7 @@ import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
 import { EventDetails } from "~/fan/EventDetails";
 import { FanHeader } from "~/fan/FanHeader";
 import { RefreshNotice } from "~/fan/FeedParts";
+import { SaveButton } from "~/fan/SaveButton";
 import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { trackingRefs } from "~/fan/tracking-refs";
 import { useEvent } from "~/fan/useEvent";
@@ -20,13 +21,15 @@ import { useGoing } from "~/fan/useGoing";
 import { parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
+import { IconButton } from "~/ui/IconButton";
 import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 
 /**
  * An event (docs/design/app-fan-b1.md §6.3, frames B1 and F1): shown at once from the feed's copy, then read again.
  * Get tickets opens the web's checkout in an in-app browser (no in-app payment before B4); Share sends the page's
- * public address. A view is counted once per event per run of the app, crediting a tracking link's code.
+ * public address; Save keeps it in Saved. A view is counted once per event per run of the app, crediting a
+ * tracking link's code.
  */
 export default function EventScreen() {
   const router = useRouter();
@@ -81,20 +84,25 @@ export default function EventScreen() {
     if (Platform.OS !== "android") reload({ silent: true });
   };
 
-  // No Share until there's an event to share (not while loading, nor for one that isn't available).
-  const share = event
-    ? {
-        label: `Share ${event.title}`,
-        onPress: () => {
+  // No Share or Save until there's an event (not while loading, nor for one that isn't available). Share, then
+  // Save (B1's order); a tap on either clears the last one's notice.
+  const actions = event ? (
+    <>
+      <IconButton
+        icon="share"
+        label={`Share ${event.title}`}
+        onPress={() => {
           setShareFailedFor(null);
           openShareSheet(eventShareContent(event, siteUrl(""))).catch(() => setShareFailedFor(slug));
-        },
-      }
-    : undefined;
+        }}
+      />
+      <SaveButton eventId={event.id} title={event.title} onPress={() => setShareFailedFor(null)} />
+    </>
+  ) : undefined;
 
   return (
     <View style={[styles.fill, { backgroundColor: palette.background }]}>
-      <FanHeader onBack={back} share={share} divided={scrolled} />
+      <FanHeader onBack={back} actions={actions} divided={scrolled} />
       {state.status === "ready" && event ? (
         <>
           <ScrollView

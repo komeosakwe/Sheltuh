@@ -64,8 +64,11 @@ export function parseRetryAfter(value: string | null | undefined, now: number): 
   return Number.isFinite(at) ? Math.max(0, at - now) : null;
 }
 
+/** The methods the app sends: reads, and a member's changes (PUT and DELETE for saving, unfollowing). */
+export type RequestMethod = "GET" | "POST" | "PUT" | "DELETE";
+
 export interface RequestOptions {
-  method?: "GET" | "POST";
+  method?: RequestMethod;
   /** Sent as JSON. */
   body?: unknown;
   /** Cancels the request: RequestAbortedError, even if the answer had already arrived. */
@@ -75,8 +78,8 @@ export interface RequestOptions {
   /** Send the Bearer token (default). False for public routes. */
   auth?: boolean;
   /**
-   * The route answers a success with no body (a 204 beacon): a 2xx without JSON resolves to undefined instead of
-   * the INCOMPLETE_MESSAGE error. Errors are still errors.
+   * The route answers a success with no body (a 204: a beacon, an unfollow): a 2xx without JSON resolves to undefined
+   * instead of the INCOMPLETE_MESSAGE error. Errors are still errors.
    */
   noContent?: true;
 }
@@ -197,8 +200,9 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
         const retryAfterMs = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("retry-after"), now()) : null;
         throw new ApiError(res.status, message, fieldErrorsOf(body), body, retryAfterMs);
       }
-      // Every route answers JSON (but a beacon's 204): a success without it didn't really reach Sheltüh (or didn't
-      // arrive whole).
+      // Every route answers JSON (but a 204: a beacon's, an unfollow's): a success without it didn't really reach
+      // Sheltüh (or didn't arrive whole). A route that answers 204 says so (noContent); for any other, a 204 is as
+      // incomplete as an empty 200.
       if (data === undefined || data === null) {
         if (options.noContent) return undefined as T;
         throw new ApiError(0, INCOMPLETE_MESSAGE);

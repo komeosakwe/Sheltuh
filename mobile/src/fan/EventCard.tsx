@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { cardState, cardWhereLabel, type SheltuhEvent } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -18,16 +19,18 @@ interface Props {
 
 /**
  * The feed's card (docs/design/app-fan-b1.md §5.5): the photo 2:1, the tags, the title with its all-inclusive
- * price, when and where. One link, one label. No Save, Follow, host or going row in B1.
+ * price, when and where. One link, one label (with the going count the action row shows). The host row above and
+ * the actions below are its siblings (FeedItem), never inside it.
  */
 export function EventCard({ event, imageUri, now, onPress }: Props) {
   const palette = usePalette();
+  const fanLook = useFanLook();
   const large = useLargeText();
   const price = cardPrice(event, now);
   const where = cardWhereLabel(event);
   const state = cardState(event, now);
   const priceText = price ? (
-    <AppText variant="label" style={[styles.price, { color: factColor(palette) }, large && styles.priceAlone]}>
+    <AppText variant="label" style={[styles.price, { color: factColor(fanLook, palette) }, large && styles.priceAlone]}>
       {price}
     </AppText>
   ) : null;

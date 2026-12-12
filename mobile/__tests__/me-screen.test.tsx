@@ -1,8 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { useEffect, useState } from "react";
+import { AccessibilityInfo, Alert, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import MeScreen from "~/app/(fan)/(tabs)/me";
+import { OFFLINE_MESSAGE } from "~/api/client";
+import { AuthContext, type AuthContextValue, type AuthState } from "~/auth/AuthProvider";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
+import { fakeAuth } from "./fake-auth";
 
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
@@ -10,23 +15,228 @@ jest.mock("expo-router", () => ({
   useScrollToTop: jest.fn(),
 }));
 
-async function renderMe() {
+// The phone's Offline door store and recent searches (SQLite, the keychain and files aren't in Jest).
+const mockDoor = { pendingCount: jest.fn(async (_account: string) => 0), wipe: jest.fn(async () => undefined) };
+jest.mock("~/door/offline/device", () => ({ deviceDoorStore: () => mockDoor }));
+const mockRecent = { clear: jest.fn(async () => undefined) };
+jest.mock("~/fan/recent-searches-file", () => ({ deviceRecentSearches: () => mockRecent }));
+
+// The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
+
+const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "fan@example.com", isAdmin: false };
+
+async function renderMe(auth: AuthContextValue = fakeAuth({ status: "signed-out" })) {
   await render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
-      <PaletteScope palette={dark}>
-        <MeScreen />
-      </PaletteScope>
+      <AuthContext.Provider value={auth}>
+        <PaletteScope palette={dark}>
+          <MeScreen />
+        </PaletteScope>
+      </AuthContext.Provider>
     </SafeAreaProvider>,
   );
+  return auth;
 }
 
 describe("Me", () => {
-  beforeEach(() => mockPush.mockClear());
+  beforeEach(() => {
+    mockPush.mockClear();
+    mockDoor.pendingCount.mockReset().mockResolvedValue(0);
+    mockDoor.wipe.mockClear();
+    mockRecent.clear.mockClear();
+    mockLargeText = false;
+  });
+  afterEach(() => jest.restoreAllMocks());
 
-  it("is titled Me, with no fan sign-in", async () => {
+  it("is titled Me; signed out, it offers the fan sign-in and sign-up, neither orange (Me has no primary action)", async () => {
     await renderMe();
     expect(screen.getByRole("header", { name: "Me" })).toBeTruthy();
-    expect(screen.queryByText(/sign in/i)).toBeNull();
+    expect(screen.getByRole("header", { name: "Your account" })).toBeTruthy();
+    expect(screen.getByText("Sign in to save events and follow hosts.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    const signIn = screen.getByRole("button", { name: "Sign in" });
+    const signUp = screen.getByRole("button", { name: "Create an account" });
+    // Solid (white in the dark) and outline: no orange on Me.
+    expect(StyleSheet.flatten(signIn.props.style)).toMatchObject({ backgroundColor: dark.accent });
+    expect(StyleSheet.flatten(signUp.props.style)).toMatchObject({ backgroundColor: "transparent", borderColor: dark.foreground });
+    await fireEvent.press(signIn);
+    // The fan side's own sign-in, never the door's /sign-in.
+    expect(mockPush).toHaveBeenCalledWith("/account/sign-in");
+    await fireEvent.press(signUp);
+    expect(mockPush).toHaveBeenCalledWith("/account/sign-up");
+  });
+
+  it("signed in, shows the account's email and a Sign out that asks first, and keeps the door", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const auth = await renderMe(fakeAuth(SIGNED_IN));
+    expect(screen.getByText("Signed in as")).toBeTruthy();
+    expect(screen.getByText("fan@example.com").props.selectable).toBe(true);
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("header", { name: "Your account" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Door check-in, For hosts and their door staff" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "About and legal" })).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Sign out of Sheltüh?", expect.any(String), expect.any(Array)));
+    // Nothing unsynced for this account at the door.
+    expect(mockDoor.pendingCount).toHaveBeenCalledWith("u");
+    expect(auth.signOut).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => buttons.find((button) => button.text === "Sign out")?.onPress?.());
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns with the number when door let-ins haven't synced, and signs out wiping the door's store and recent searches", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockDoor.pendingCount.mockResolvedValue(2);
+    const auth = await renderMe(fakeAuth(SIGNED_IN));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("2 offline let-ins haven’t synced", expect.any(String), expect.any(Array)));
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => buttons.find((button) => button.text === "Sign out and delete")?.onPress?.());
+    expect(auth.signOut).toHaveBeenCalledWith({ alsoWipe: expect.any(Function) });
+    // The wipe runs inside sign-out's own cleanup, once the session is really gone.
+    expect(mockDoor.wipe).not.toHaveBeenCalled();
+    const options = jest.mocked(auth.signOut).mock.calls[0]?.[0];
+    await options?.alsoWipe?.();
+    expect(mockDoor.wipe).toHaveBeenCalledTimes(1);
+    expect(mockRecent.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns as if let-ins might be lost when the door's store can't be read", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockDoor.pendingCount.mockRejectedValue(new Error("locked"));
+    await renderMe(fakeAuth(SIGNED_IN));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Offline let-ins may not have synced", expect.any(String), expect.any(Array)));
+  });
+
+  it("offline (a stored session it can't refresh): says so, Try again retries it, and Sign out is still there", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined).mockClear();
+    const auth = await renderMe(fakeAuth({ status: "offline" }, { signOut: jest.fn(() => new Promise<void>(() => undefined)) }));
+    expect(screen.getByRole("header", { name: "Couldn’t check your sign-in" })).toBeTruthy();
+    expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
+    // Said as soon as it shows.
+    expect(announce).toHaveBeenCalledWith(`Couldn’t check your sign-in. ${OFFLINE_MESSAGE}`);
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    // A pair: solid Try again, outline Sign out.
+    expect(StyleSheet.flatten(screen.getByRole("button", { name: "Try again" }).props.style)).toMatchObject({ backgroundColor: dark.accent, flexGrow: 1 });
+    expect(StyleSheet.flatten(screen.getByRole("button", { name: "Sign out" }).props.style)).toMatchObject({
+      backgroundColor: "transparent",
+      borderColor: dark.foreground,
+      flexGrow: 1,
+    });
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(auth.retrySession).toHaveBeenCalledTimes(1);
+    // The account isn't known offline, so its door let-ins can't be counted: it warns as if some might be lost.
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Offline let-ins may not have synced", expect.any(String), expect.any(Array)));
+    expect(mockDoor.pendingCount).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => buttons.find((button) => button.text === "Sign out and delete")?.onPress?.());
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Signing out…" }).props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+  });
+
+  it("at large text, stacks the account's pair full width", async () => {
+    mockLargeText = true;
+    await renderMe();
+    for (const name of ["Sign in", "Create an account"]) {
+      expect(StyleSheet.flatten(screen.getByRole("button", { name }).props.style)).toMatchObject({ flexGrow: 1, flexBasis: "100%" });
+    }
+  });
+
+  it("keeps a row's divider on the column, not under its pressed fill's overhang", async () => {
+    await renderMe();
+    const row = screen.getByRole("link", { name: "Door check-in, For hosts and their door staff" });
+    expect(row).not.toHaveStyle({ borderBottomWidth: 1 });
+    expect(row.parent).toHaveStyle({ borderBottomWidth: 1 });
+  });
+
+  it("while the session loads, shows a busy placeholder and no account buttons", async () => {
+    await renderMe(fakeAuth({ status: "loading" }));
+    expect(screen.getByLabelText("Loading your account").props.accessibilityState).toMatchObject({ busy: true });
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  });
+
+  it("asks once however often Sign out is tapped, is busy while signing out, then focuses Your account and says Signed out", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const focus = jest.spyOn(AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => undefined).mockClear();
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined).mockClear();
+    let count: (value: number) => void = () => undefined;
+    mockDoor.pendingCount.mockImplementation(() => new Promise<number>((resolve) => (count = resolve)));
+    let finish: () => void = () => undefined;
+    let setState: (state: AuthState) => void = () => undefined;
+    const signOut = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            setState({ status: "signed-out" });
+            resolve();
+          };
+        }),
+    );
+    function Harness() {
+      const [state, set] = useState<AuthState>(SIGNED_IN);
+      useEffect(() => {
+        setState = set;
+      }, []);
+      return (
+        <AuthContext.Provider value={fakeAuth(state, { signOut })}>
+          <PaletteScope palette={dark}>
+            <MeScreen />
+          </PaletteScope>
+        </AuthContext.Provider>
+      );
+    }
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <Harness />
+      </SafeAreaProvider>,
+    );
+
+    // Tapped twice while the door's let-ins are counted: one question.
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await act(async () => count(0));
+    expect(alert).toHaveBeenCalledTimes(1);
+    // While it's up, another tap asks nothing more.
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    expect(alert).toHaveBeenCalledTimes(1);
+
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => buttons.find((button) => button.text === "Sign out")?.onPress?.());
+    const busy = screen.getByRole("button", { name: "Signing out…" });
+    expect(busy.props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+    await fireEvent.press(busy);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish());
+    expect(await screen.findByRole("header", { name: "Your account" })).toBeTruthy();
+    await waitFor(() => expect(announce).toHaveBeenCalledWith("Signed out", { queue: true }));
+    expect(announce.mock.calls.filter(([message]) => message === "Signed out")).toHaveLength(1);
+    // Focus went to the heading first (its words, not the element: only its identity matters to the mock).
+    const focused = focus.mock.calls.map(([target, kind]: [unknown, string]) =>
+      kind === "focus" && target && typeof target === "object" && "props" in target ? (target.props as { children?: unknown }).children : undefined,
+    );
+    expect(focused).toEqual(["Your account"]);
+    expect(focus.mock.invocationCallOrder[0]).toBeLessThan(announce.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it("a cancelled question lets Sign out ask again", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    await renderMe(fakeAuth(SIGNED_IN));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => buttons.find((button) => button.text === "Cancel")?.onPress?.());
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
   });
 
   it("opens the door from Door check-in (its own sign-in decides the rest)", async () => {

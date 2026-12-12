@@ -1,16 +1,18 @@
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { fieldStroke } from "~/ui/fan-look";
+import { fieldStroke, thumbRadius } from "~/ui/fan-look";
 import { Icon } from "~/ui/Icon";
 import { TextLink } from "~/ui/TextLink";
 import type { FeedNext } from "./useEventFeed";
 
-/** Two static placeholder cards while the first page loads: no shimmer. */
+/** Two static placeholder feed items (a host row, the card) while the first page loads: no shimmer. */
 export function FeedPlaceholder() {
+  const look = useFanLook();
   const palette = usePalette();
   const bar = (height: number, width: `${number}%` | number) => (
     <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />
@@ -19,10 +21,34 @@ export function FeedPlaceholder() {
     <View accessible accessibilityLabel="Loading events" accessibilityState={{ busy: true }} style={styles.placeholders}>
       {[0, 1].map((key) => (
         <View key={key} style={styles.placeholder}>
+          <View style={styles.hostPlaceholder}>
+            <View style={{ width: 32, height: 32, borderRadius: thumbRadius(look, 32), backgroundColor: palette.surface }} />
+            {bar(16, "40%")}
+          </View>
           <View style={{ width: "100%", aspectRatio: 2, borderRadius: radius.card, backgroundColor: palette.surface }} />
           {bar(24, 72)}
           {bar(20, "70%")}
           {bar(14, "50%")}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Three static placeholder rows (an 80 box and bars) while a list of EventRows loads: "Searching", "Loading saved events". */
+export function RowPlaceholders({ label }: { label: string }) {
+  const palette = usePalette();
+  const bar = (height: number, width: `${number}%`) => <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />;
+  return (
+    <View accessible accessibilityLabel={label} accessibilityState={{ busy: true }}>
+      {[0, 1, 2].map((key) => (
+        <View key={key} style={styles.rowPlaceholder}>
+          <View style={[styles.rowPlaceholderImage, { backgroundColor: palette.surface }]} />
+          <View style={styles.rowPlaceholderText}>
+            {bar(14, "40%")}
+            {bar(20, "80%")}
+            {bar(14, "60%")}
+          </View>
         </View>
       ))}
     </View>
@@ -93,9 +119,10 @@ export function FeedFooter({
   return <View style={styles.footer}>{body}</View>;
 }
 
-/** Looks like the search field (its resting stroke: fanLook.fieldStroke) and opens Search (B1.3 focuses its field). */
+/** Looks like the search field (its resting stroke: FanLook.fieldStroke) and opens Search, its field focused (src/fan/search-focus.ts). */
 export function SearchEntry({ onPress }: { onPress: () => void }) {
   const palette = usePalette();
+  const fanLook = useFanLook();
   return (
     <Pressable
       accessibilityRole="button"
@@ -104,7 +131,7 @@ export function SearchEntry({ onPress }: { onPress: () => void }) {
       onPress={onPress}
       style={({ pressed }) => [
         styles.search,
-        { backgroundColor: pressed ? palette.hover : palette.card, ...fieldStroke(palette, false) },
+        { backgroundColor: pressed ? palette.hover : palette.card, ...fieldStroke(fanLook, palette, false) },
       ]}
     >
       <Icon name="search" size={20} color={palette.muted} />
@@ -117,7 +144,11 @@ export function SearchEntry({ onPress }: { onPress: () => void }) {
 
 const styles = StyleSheet.create({
   placeholders: { rowGap: space(3) },
+  rowPlaceholder: { flexDirection: "row", columnGap: space(2), paddingVertical: space(2), minHeight: 112 },
+  rowPlaceholderImage: { width: 80, height: 80, borderRadius: radius.control },
+  rowPlaceholderText: { flex: 1, rowGap: space(1) },
   placeholder: { padding: space(1), rowGap: space(1) },
+  hostPlaceholder: { minHeight: 48, flexDirection: "row", alignItems: "center", columnGap: space(1.5) },
   notice: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
   noticeLine: { flex: 1, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingVertical: space(1) },
   noticeText: { flex: 1 },

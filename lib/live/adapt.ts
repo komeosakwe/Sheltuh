@@ -35,6 +35,8 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     organiserName: event.organiserName,
     // Only while the organiser has a logo (and is approved): absent means initials.
     ...(event.organiserLogoThumbUrl ? { organiserLogoThumbUrl: event.organiserLogoThumbUrl } : {}),
+    // Only on feed events with at least 3 going: absent means no count to show.
+    ...(typeof event.goingCount === "number" ? { goingCount: event.goingCount } : {}),
     // Host card extras, only on the single-event route and only when set.
     ...(event.organiserWebsiteUrl ? { organiserWebsiteUrl: event.organiserWebsiteUrl } : {}),
     ...(event.organiserSocialLinks && Object.keys(event.organiserSocialLinks).length > 0

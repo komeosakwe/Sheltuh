@@ -1,33 +1,99 @@
 import { adaptPublicEvent } from "~/shared";
 import {
+  ANY_PRICE,
   feedHeading,
   filterQuery,
   filtersKey,
   hasFilters,
   NO_FILTERS,
   otherFiltersLine,
+  PRICE_OPEN_STOP,
+  priceAtStop,
+  priceLabel,
+  priceRangeTitle,
+  priceSpoken,
+  stopLabel,
+  stopOfPrice,
   stripDays,
-  UNDER_PRICE_LABEL,
   type EventFilters,
+  type PriceFilter,
 } from "~/fan/filters";
 import { publicEvent, ticket } from "./fan-fixtures";
 
 /** Wed 11 Nov 2026, noon in Melbourne. */
 const NOW = new Date("2026-11-11T01:00:00.000Z");
 const at = (filters: Partial<EventFilters>) => ({ ...NO_FILTERS, ...filters });
+const range = (minCents: number, maxCents: number | null): PriceFilter => ({ minCents, maxCents });
+const FREE = range(0, 0);
+/** A$23 buyer-pays: A$24.88 all in. */
+const at23 = adaptPublicEvent(publicEvent(1));
+const costing = (priceCents: number) => adaptPublicEvent(publicEvent(priceCents, { ticketTypes: [ticket({ priceCents })] }));
 
 describe("the feed's filters", () => {
-  it("asks the API for what it can filter: the category, Free and a day's onOrAfter", () => {
+  it("asks the API for what it can filter: the category, free events only and a day's onOrAfter", () => {
     expect(filterQuery(NO_FILTERS, NOW)).toEqual({ params: {} });
-    expect(filterQuery(at({ category: "art", price: "free" }), NOW)).toEqual({ params: { category: "art", pricing: "free" } });
+    expect(filterQuery(at({ category: "art", price: FREE }), NOW)).toEqual({ params: { category: "art", pricing: "free" } });
     expect(filterQuery(at({ when: { kind: "day", date: "2026-11-14" } }), NOW).params).toEqual({ onOrAfter: "2026-11-14" });
   });
 
-  it("checks Under A$25 on the buyer's all-inclusive total: A$23 (A$24.88) is in, A$24 (A$25.94) isn't", () => {
-    const { predicate } = filterQuery(at({ price: "under25" }), NOW);
-    expect(UNDER_PRICE_LABEL).toBe("Under A$25");
-    expect(predicate?.(adaptPublicEvent(publicEvent(1)))).toBe(true);
-    expect(predicate?.(adaptPublicEvent(publicEvent(2, { ticketTypes: [ticket({ priceCents: 2400 })] })))).toBe(false);
+  it("checks a price range on the buyer's all-inclusive total, both ends in: A$23 (A$24.88) is up to A$25, A$24 (A$25.94) isn't", () => {
+    const { params, predicate } = filterQuery(at({ price: range(0, 2500) }), NOW);
+    expect(params).toEqual({});
+    expect(predicate?.(at23)).toBe(true);
+    expect(predicate?.(costing(2400))).toBe(false);
+    // Free events are A$0: in any range from Free.
+    expect(predicate?.(costing(0))).toBe(true);
+    // A$27 is A$29.12 all in, A$28 is A$30.18: the fee decides it, not the ticket's face value.
+    const { predicate: to30 } = filterQuery(at({ price: range(2500, 3000) }), NOW);
+    expect([costing(2300), costing(2400), costing(2700), costing(2800), costing(0)].map((event) => to30?.(event))).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("asks the API for paid events once the range starts above Free, and leaves no upper end at A$100+", () => {
+    const { params, predicate } = filterQuery(at({ price: range(1000, null) }), NOW);
+    expect(params).toEqual({ pricing: "paid" });
+    expect(predicate?.(costing(20000))).toBe(true);
+    expect(predicate?.(costing(500))).toBe(false);
+  });
+
+  it("never matches an event with no price to compare: no ticket types yet, or an external event's own price", () => {
+    const { predicate } = filterQuery(at({ price: range(0, 10000) }), NOW);
+    expect(predicate?.(adaptPublicEvent(publicEvent(3, { ticketTypes: [] })))).toBe(false);
+    const external = adaptPublicEvent(publicEvent(4, { ticketingMode: "external", ticketTypes: [], externalPriceFromCents: 2000 }));
+    expect(predicate?.(external)).toBe(false);
+    const externalFree = adaptPublicEvent(publicEvent(5, { ticketingMode: "external", ticketTypes: [], externalFree: true }));
+    expect(predicate?.(externalFree)).toBe(true);
+  });
+
+  it("runs from Free to A$100+ in A$5 stops", () => {
+    expect(priceAtStop(0)).toBe(0);
+    expect(priceAtStop(6)).toBe(3000);
+    expect(priceAtStop(PRICE_OPEN_STOP - 1)).toBe(10000);
+    expect(priceAtStop(PRICE_OPEN_STOP)).toBeNull();
+    expect([stopLabel(0), stopLabel(6), stopLabel(PRICE_OPEN_STOP)]).toEqual(["Free", "A$30", "A$100+"]);
+    expect([stopOfPrice(0), stopOfPrice(3000), stopOfPrice(null)]).toEqual([0, 6, PRICE_OPEN_STOP]);
+  });
+
+  it("words the range for the chip, a screen reader and the sheet's button", () => {
+    expect([priceLabel(ANY_PRICE), priceSpoken(ANY_PRICE), priceRangeTitle(ANY_PRICE)]).toEqual([null, "any", "Any price"]);
+    expect([priceLabel(FREE), priceSpoken(FREE), priceRangeTitle(FREE)]).toEqual(["Free", "Free", "Free only"]);
+    expect([priceLabel(range(0, 3000)), priceSpoken(range(0, 3000)), priceRangeTitle(range(0, 3000))]).toEqual([
+      "Free – A$30",
+      "Free to A$30",
+      "Free → A$30",
+    ]);
+    expect([priceLabel(range(1000, 3000)), priceRangeTitle(range(1000, 3000))]).toEqual(["A$10 – A$30", "A$10 → A$30"]);
+    expect([priceLabel(range(1000, null)), priceSpoken(range(1000, null)), priceRangeTitle(range(1000, null))]).toEqual([
+      "A$10+",
+      "A$10 or more",
+      "A$10 → A$100+",
+    ]);
+    expect(priceRangeTitle(range(10000, null))).toBe("A$100+");
   });
 
   it("checks Tonight in each event's own zone, and stops after the last zone's midnight", () => {
@@ -38,12 +104,57 @@ describe("the feed's filters", () => {
     expect(windowEnd).toBeGreaterThan(Date.parse("2026-11-11T15:59:59.999Z"));
   });
 
+  it("sends Search's words as q, trimmed, alongside the filters", () => {
+    expect(filterQuery(at({ price: FREE, category: "art" }), NOW, "  zine fair ")).toEqual({ params: { category: "art", pricing: "free", q: "zine fair" } });
+    expect(filterQuery(NO_FILTERS, NOW, "   ")).toEqual({ params: {} });
+  });
+
+  it("checks a single day in each event's own zone: Perth's late Saturday is in, Melbourne's early Sunday isn't", () => {
+    const { params, predicate, windowEnd } = filterQuery(at({ when: { kind: "day", date: "2026-11-14" } }), NOW);
+    expect(params).toEqual({ onOrAfter: "2026-11-14" });
+    const perthLate = adaptPublicEvent(
+      publicEvent(1, { timeZone: "Australia/Perth", state: "WA", startsAt: "2026-11-14T15:00:00.000Z", endsAt: "2026-11-14T15:30:00.000Z" }),
+    );
+    const melbourneEarlySunday = adaptPublicEvent(publicEvent(2, { startsAt: "2026-11-14T14:00:00.000Z", endsAt: "2026-11-14T16:00:00.000Z" }));
+    const brisbaneSaturday = adaptPublicEvent(publicEvent(3, { timeZone: "Australia/Brisbane", state: "QLD" }));
+    expect(predicate?.(perthLate)).toBe(true);
+    expect(predicate?.(melbourneEarlySunday)).toBe(false);
+    expect(predicate?.(brisbaneSaturday)).toBe(true);
+    expect(windowEnd).toBeGreaterThanOrEqual(Date.parse("2026-11-14T15:59:59.999Z"));
+  });
+
+  it("keeps This weekend to each zone's own weekend over the DST change (start: 4 Oct 2026; end: 5 Apr 2026)", () => {
+    const fridayBeforeStart = new Date("2026-10-02T02:00:00.000Z");
+    const start = filterQuery(at({ when: { kind: "weekend" } }), fridayBeforeStart);
+    // Sunday 11:30pm in Melbourne (AEDT, +11 from that morning) is in; 12:30am Monday isn't.
+    expect(start.predicate?.(adaptPublicEvent(publicEvent(1, { startsAt: "2026-10-04T12:30:00.000Z", endsAt: "2026-10-04T12:45:00.000Z" })))).toBe(true);
+    expect(start.predicate?.(adaptPublicEvent(publicEvent(2, { startsAt: "2026-10-04T13:30:00.000Z", endsAt: "2026-10-04T14:00:00.000Z" })))).toBe(false);
+    // Brisbane has no DST: Sunday 11:30pm there is 13:30Z, and it's in.
+    expect(
+      start.predicate?.(
+        adaptPublicEvent(publicEvent(3, { timeZone: "Australia/Brisbane", state: "QLD", startsAt: "2026-10-04T13:30:00.000Z", endsAt: "2026-10-04T13:45:00.000Z" })),
+      ),
+    ).toBe(true);
+
+    const fridayBeforeEnd = new Date("2026-04-03T02:00:00.000Z");
+    const end = filterQuery(at({ when: { kind: "weekend" } }), fridayBeforeEnd);
+    // Sunday 11:30pm in Melbourne (AEST, +10 from that morning) is 13:30Z, and it's in; 12:30am Monday isn't.
+    expect(end.predicate?.(adaptPublicEvent(publicEvent(4, { startsAt: "2026-04-05T13:30:00.000Z", endsAt: "2026-04-05T13:45:00.000Z" })))).toBe(true);
+    expect(end.predicate?.(adaptPublicEvent(publicEvent(5, { startsAt: "2026-04-05T14:30:00.000Z", endsAt: "2026-04-05T15:00:00.000Z" })))).toBe(false);
+    // The read stops after Perth's Sunday night (+8): later than Melbourne's.
+    expect(end.windowEnd).toBeGreaterThanOrEqual(Date.parse("2026-04-05T15:59:59.999Z"));
+  });
+
   it("names the feed for its When, and lists the rest under it", () => {
     expect(feedHeading(NO_FILTERS)).toBe("For you");
     expect(feedHeading(at({ when: { kind: "tonight" } }))).toBe("For you tonight");
     expect(feedHeading(at({ when: { kind: "weekend" } }))).toBe("For you this weekend");
     expect(feedHeading(at({ when: { kind: "day", date: "2026-11-14" } }))).toBe("For you on Sat 14 Nov");
-    expect(otherFiltersLine(at({ price: "free", category: "live-music" }))).toBe("Free · Live music");
+    expect(otherFiltersLine(at({ price: FREE, category: "live-music" }))).toBe("Free · Live music");
+    expect(otherFiltersLine(at({ price: range(0, 3000) }))).toBe("Free – A$30");
+    expect(hasFilters(at({ price: range(0, 3000) }))).toBe(true);
+    expect(filtersKey(at({ price: range(0, 3000) }))).not.toBe(filtersKey(at({ price: range(0, 3500) })));
+    expect(filtersKey(at({ price: range(0, null) }))).toBe(filtersKey(NO_FILTERS));
     expect(otherFiltersLine(NO_FILTERS)).toBe("");
     expect(hasFilters(NO_FILTERS)).toBe(false);
     expect(filtersKey(at({ when: { kind: "day", date: "2026-11-14" } }))).not.toBe(filtersKey(at({ when: { kind: "day", date: "2026-11-15" } })));

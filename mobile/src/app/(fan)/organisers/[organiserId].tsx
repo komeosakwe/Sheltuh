@@ -7,9 +7,11 @@ import { useNow } from "~/ui/useNow";
 import { useBackTo } from "~/fan/back-to";
 import { FanHeader } from "~/fan/FanHeader";
 import { RefreshNotice } from "~/fan/FeedParts";
+import { HostActions } from "~/fan/HostActions";
 import { HostProfileView } from "~/fan/HostProfile";
 import { hostShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { useOrganiserProfile, type HostState } from "~/fan/useOrganiserProfile";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { thumbRadius } from "~/ui/fan-look";
@@ -17,8 +19,8 @@ import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 
 /**
- * A host's page (docs/design/app-fan-b1.md §6.6, F5): their profile and events, read with no token. Share sends
- * their public page. A host that isn't approved, or an id that isn't one, is "not available".
+ * A host's page (docs/design/app-fan-b1.md §6.6, F5): their profile and events, read with no token. Follow and Share
+ * sit under the bio (one Share per screen, none in the header); Share sends their public page. A host that isn't approved, or an id that isn't one, is "not available".
  */
 export default function HostScreen() {
   const router = useRouter();
@@ -35,20 +37,9 @@ export default function HostScreen() {
   const backTo = useBackTo();
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
-  const profile = state.status === "ready" ? state.profile : null;
-  const share = profile
-    ? {
-        label: `Share ${profile.displayName}`,
-        onPress: () => {
-          setShareFailed(false);
-          openShareSheet(hostShareContent(profile, siteUrl(""))).catch(() => setShareFailed(true));
-        },
-      }
-    : undefined;
-
   return (
     <View style={[styles.fill, { backgroundColor: palette.background }]}>
-      <FanHeader onBack={back} share={share} divided={scrolled} />
+      <FanHeader onBack={back} divided={scrolled} />
       <ScrollView
         style={styles.fill}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space(6) }]}
@@ -64,11 +55,22 @@ export default function HostScreen() {
           {state.status === "ready" ? (
             <>
               {state.refreshError ? <RefreshNotice onRetry={reload} /> : null}
-              {shareFailed ? <RefreshNotice alert text={SHARE_FAILED_MESSAGE} /> : null}
               <HostProfileView
                 profile={state.profile}
                 assetUrl={(path) => api?.assetUrl(path)}
                 now={now}
+                actions={
+                  <HostActions
+                    organiserId={state.profile.organiserId}
+                    displayName={state.profile.displayName}
+                    error={shareFailed ? SHARE_FAILED_MESSAGE : null}
+                    onAction={() => setShareFailed(false)}
+                    onShare={() => {
+                      const host = state.profile;
+                      openShareSheet(hostShareContent(host, siteUrl(""))).catch(() => setShareFailed(true));
+                    }}
+                  />
+                }
                 // Opened from this event's page: back to it, rather than another copy on top.
                 onEvent={(event) => {
                   if (!backTo("events/[slug]", { slug: event.slug })) router.push({ pathname: "/events/[slug]", params: { slug: event.slug } });
@@ -86,6 +88,7 @@ export default function HostScreen() {
 
 function Status({ state, onRetry, onBackToScene }: { state: Exclude<HostState, { status: "ready" }>; onRetry: () => void; onBackToScene: () => void }) {
   const palette = usePalette();
+  const look = useFanLook();
   if (state.status === "not-found") {
     return (
       <StateMessage
@@ -101,7 +104,7 @@ function Status({ state, onRetry, onBackToScene }: { state: Exclude<HostState, {
   const bar = (height: number, width: `${number}%`) => <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />;
   return (
     <View accessible accessibilityLabel="Loading host" accessibilityState={{ busy: true }} style={styles.placeholder}>
-      <View style={{ width: 96, height: 96, borderRadius: thumbRadius(96), backgroundColor: palette.surface }} />
+      <View style={{ width: 96, height: 96, borderRadius: thumbRadius(look, 96), backgroundColor: palette.surface }} />
       {bar(32, "70%")}
       {bar(14, "50%")}
       {bar(14, "90%")}

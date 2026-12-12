@@ -45,6 +45,7 @@ export type {
   FeaturedVideo,
   AccountSummary,
   FollowedOrganiser,
+  FollowingIds,
   FollowStatus,
   MemberPhoto,
   MemberPhotoResult,

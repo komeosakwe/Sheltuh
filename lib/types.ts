@@ -201,6 +201,12 @@ export interface SheltuhEvent {
    */
   organiserLogoThumbUrl?: string;
   /**
+   * How many people are going (PublicEvent.goingCount): only on a live feed
+   * event with at least 3 going, absent in the demo and otherwise. The web
+   * doesn't show it.
+   */
+  goingCount?: number;
+  /**
    * The Host card's extras (live event pages only, from GET /events/slug/{slug};
    * never on list events): the organiser's website, their social links (https
    * URLs built by the server) and a short excerpt of their bio. Each is absent

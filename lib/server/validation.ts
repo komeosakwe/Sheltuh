@@ -1,5 +1,6 @@
 import { MIN_PAID_TICKET_CENTS } from "@/lib/fees";
 import { groupTicketsEnabled } from "@/lib/group-tickets-flag";
+import { stripDirectionControls } from "@/lib/text-direction";
 import { MAX_GROUP_SIZE } from "@/lib/ticket-groups";
 import { URL_DISALLOWED } from "@/lib/ticketing";
 import { localToUtcIso, PLATFORM_TIME_ZONE } from "@/lib/time-zones";
@@ -225,11 +226,13 @@ export function requireTicketTypes(
       return;
     }
     const t = raw as Record<string, unknown>;
-    const name = typeof t.name === "string" ? t.name.trim() : "";
+    // Text-direction control characters removed first (lib/text-direction.ts), as for the event's own text.
+    const name = typeof t.name === "string" ? stripDirectionControls(t.name).trim() : "";
+    const description = typeof t.description === "string" ? stripDirectionControls(t.description).trim() : "";
     if (!name) errors[`${prefix}.name`] = "Enter a ticket name.";
     else if (name.length > 150) errors[`${prefix}.name`] = "Must be 150 characters or fewer.";
 
-    if (typeof t.description === "string" && t.description.trim().length > MAX_TICKET_DESCRIPTION_LENGTH) {
+    if (description.length > MAX_TICKET_DESCRIPTION_LENGTH) {
       errors[`${prefix}.description`] = `Must be ${MAX_TICKET_DESCRIPTION_LENGTH} characters or fewer.`;
     }
 
@@ -294,7 +297,7 @@ export function requireTicketTypes(
     result.push({
       id,
       name,
-      description: typeof t.description === "string" && t.description.trim() ? t.description.trim() : undefined,
+      description: description || undefined,
       priceCents: priceCents as number,
       feePolicy: feePolicy as FeePolicy,
       quantityAvailable: quantityAvailable as number,

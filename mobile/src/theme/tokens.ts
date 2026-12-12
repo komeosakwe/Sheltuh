@@ -221,7 +221,8 @@ export const type = {
 /**
  * The fan side's looks where docs/design/app-fan-b1.md §9 and designer Latte's Figma (App v5) differ. The owner
  * chose the Figma: each default below is the Figma's value, and the other value is the brand rule's alternative.
- * Each difference is one switch here, so the owner can flip any one back and every screen follows. Not switches
+ * Each difference is one switch here, so the owner can flip any one back and every screen follows; a screen can also
+ * take a whole other look (`FanLookProvider`, theme/fan-look.tsx: Search uses `brandGuideLook`). Not switches
  * (the brand or the law decides them): all-inclusive prices with no fee figure or stepper, the Instrument Sans
  * tabular "mono", no Bootzy, no facet counts, and the features B1 leaves out.
  */
@@ -274,6 +275,10 @@ export interface FanLook {
   fieldStroke: "foreground" | "hairline";
 }
 
+/**
+ * The app's default look: Latte's Figma, except the search field's resting stroke (§9 #19). Screens read the look
+ * in scope through `useFanLook()` (theme/fan-look.tsx); this is its value wherever no `FanLookProvider` sets another.
+ */
 export const fanLook: FanLook = {
   selectedChip: "signal",
   chipShape: "pill",
@@ -285,5 +290,25 @@ export const fanLook: FanLook = {
   thumbShape: "round",
   hostSections: "tabs",
   sheetFooter: "pair",
+  fieldStroke: "foreground",
+};
+
+/**
+ * The brand guide's look (every switch's alternative), which the owner chose for the whole Search screen: its
+ * field, suggestions, results and filter sheet (§9). Wrap a screen in `<FanLookProvider value={brandGuideLook}>`.
+ * The tab bar stays the Figma's floating bar everywhere (the owner's pick; it also sits outside any screen's
+ * scope), so `tabBar` keeps the default.
+ */
+export const brandGuideLook: FanLook = {
+  selectedChip: "mark",
+  chipShape: "control",
+  tabBar: "floating",
+  factTone: "foreground",
+  sheet: "dark",
+  textLink: "underline",
+  focusStroke: "foreground",
+  thumbShape: "control",
+  hostSections: "stacked",
+  sheetFooter: "single",
   fieldStroke: "foreground",
 };

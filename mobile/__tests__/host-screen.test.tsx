@@ -1,19 +1,21 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
 import { AccessibilityInfo, Share, StyleSheet, type RefreshControlProps } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
+import type { AuthContextValue } from "~/auth/AuthProvider";
 import { eventCache } from "~/fan/event-cache";
 import { hostFacts, hostLinks, memberSinceLabel } from "~/fan/HostProfile";
 import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import type { PublicOrganiserProfile } from "~/shared";
-import { PaletteScope } from "~/theme/palette";
-import { brand, dark, fanLook, radius, TARGET_MIN, type FanLook } from "~/theme/tokens";
+import { FanLookProvider } from "~/theme/fan-look";
+import { brand, brandGuideLook, dark, fanLook, radius, TARGET_MIN, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { fakeApi, HOST_ID, publicEvent, type Call } from "./fan-fixtures";
+import { fakeAuth } from "./fake-auth";
+import { FanProviders, SIGNED_IN, SIGNED_OUT } from "./member-harness";
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
@@ -27,6 +29,10 @@ jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ 
 
 let mockApi: ApiClient & { calls: Call[] };
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+
+// The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
 
 const openBrowser = jest.mocked(WebBrowser.openBrowserAsync);
 
@@ -49,15 +55,33 @@ function profile(overrides: Partial<PublicOrganiserProfile> = {}): PublicOrganis
   };
 }
 
-async function openHost(answer: PublicOrganiserProfile | (() => unknown), organiserId = HOST_ID) {
+/** The account the page is shown to (signed out unless a test signs in), and its own host (GET /organisers/me). */
+let auth: AuthContextValue = fakeAuth(SIGNED_OUT);
+let ownHost: string | null = null;
+
+async function openHost(answer: PublicOrganiserProfile | (() => unknown), organiserId = HOST_ID, look?: FanLook) {
   mockParams = { organiserId };
-  mockApi = fakeApi(() => (typeof answer === "function" ? answer() : answer));
+  mockApi = fakeApi((path, options) => {
+    // A signed-in account's own reads, and its follow.
+    if (path === "/favourites/ids") return { eventIds: [] };
+    if (path === "/me/following/ids") return { organiserIds: [] };
+    if (path === "/organisers/me") {
+      if (!ownHost) throw new ApiError(404, "Not found.");
+      return { organiserId: ownHost, displayName: "Mine", status: "approved" };
+    }
+    if (path.endsWith("/follow")) return options.method === "POST" ? { following: true } : undefined;
+    return typeof answer === "function" ? answer() : answer;
+  });
   await render(
-    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
-      <PaletteScope palette={dark}>
+    <FanProviders auth={auth}>
+      {look ? (
+        <FanLookProvider value={look}>
+          <HostScreen />
+        </FanLookProvider>
+      ) : (
         <HostScreen />
-      </PaletteScope>
-    </SafeAreaProvider>,
+      )}
+    </FanProviders>,
   );
 }
 
@@ -73,13 +97,77 @@ describe("the host page", () => {
   beforeEach(() => {
     jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
     eventCache.clear();
+    auth = fakeAuth(SIGNED_OUT);
+    ownHost = null;
     mockReplace.mockClear();
     mockPush.mockClear();
     openBrowser.mockClear();
+    mockLargeText = false;
   });
   afterEach(() => {
     jest.useRealTimers();
     Object.assign(fanLook, LOOK);
+  });
+
+  describe("Follow and Share", () => {
+    it("pairs an orange Follow with an outline Share under the bio, and has no Share in the header", async () => {
+      await openHost(profile());
+      const follow = await screen.findByRole("button", { name: "Follow Here & Now Collective" });
+      expect(StyleSheet.flatten(follow.props.style)).toMatchObject({ backgroundColor: brand.signal, flexGrow: 1, flexBasis: 144 });
+      const shares = screen.getAllByRole("button", { name: /^Share/ });
+      expect(shares).toHaveLength(1);
+      expect(StyleSheet.flatten(shares[0]?.props.style)).toMatchObject({ backgroundColor: "transparent", flexGrow: 1, flexBasis: 144 });
+      // Reading order: Back, then (past the name, facts and bio) Follow, then Share.
+      const buttons = screen.getAllByRole("button").map((button) => button.props.accessibilityLabel as string);
+      expect(buttons.slice(0, 3)).toEqual(["Back", "Follow Here & Now Collective", "Share Here & Now Collective"]);
+    });
+
+    it("at large text, stacks Follow and Share full width", async () => {
+      mockLargeText = true;
+      await openHost(profile());
+      const follow = await screen.findByRole("button", { name: "Follow Here & Now Collective" });
+      expect(StyleSheet.flatten(follow.props.style)).toMatchObject({ flexGrow: 1, flexBasis: "100%" });
+      const share = screen.getByRole("button", { name: "Share Here & Now Collective" });
+      expect(StyleSheet.flatten(share.props.style)).toMatchObject({ flexGrow: 1, flexBasis: "100%" });
+    });
+
+    it("signed out, Follow opens the sign-in prompt", async () => {
+      await openHost(profile());
+      await fireEvent.press(await screen.findByRole("button", { name: "Follow Here & Now Collective" }));
+      expect(await screen.findByRole("header", { name: "Sign in to follow hosts" })).toBeTruthy();
+      expect(mockApi.calls.some((call) => call.path.endsWith("/follow"))).toBe(false);
+    });
+
+    it("signed in, flips to an outline Following at once and follows with an empty body", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openHost(profile());
+      const follow = await screen.findByRole("button", { name: "Follow Here & Now Collective" });
+      await waitFor(() => expect(follow.props.accessibilityState).toMatchObject({ busy: false }));
+      await fireEvent.press(follow);
+      const following = screen.getByRole("button", { name: "Following Here & Now Collective" });
+      expect(following.props.accessibilityHint).toBe("Unfollows");
+      expect(within(following).getByText("Following")).toBeTruthy();
+      expect(StyleSheet.flatten(following.props.style)).toMatchObject({ backgroundColor: "transparent", borderColor: dark.foreground });
+      expect(mockApi.calls.find((call) => call.path === `/organisers/${HOST_ID}/follow`)?.options).toMatchObject({ method: "POST", body: {} });
+    });
+
+    it("on the account's own host page, hides Follow and Share hugs the left", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      ownHost = HOST_ID;
+      await openHost(profile());
+      await screen.findByRole("header", { name: "Here & Now Collective" });
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^Follow/ })).toBeNull());
+      const share = screen.getByRole("button", { name: "Share Here & Now Collective" });
+      expect(StyleSheet.flatten(share.props.style)).toMatchObject({ alignSelf: "flex-start", minWidth: 160 });
+    });
+
+    it("isn't there while loading or for a host that isn't available", async () => {
+      await openHost(() => {
+        throw new ApiError(404, "Organiser not found.");
+      });
+      await screen.findByRole("header", { name: "This host isn’t available" });
+      expect(screen.queryByRole("button", { name: /^Follow/ })).toBeNull();
+    });
   });
 
   it("shows the profile, read with no token: name, one line of facts and the bio", async () => {
@@ -91,12 +179,12 @@ describe("the host page", () => {
   });
 
   it("shows followers only when the API sends a count", async () => {
-    expect(hostFacts({ eventCount: 24, followerCount: 1200, memberSince: "2026-03" })).toBe("24 events · 1,200 followers · Member since Mar 2026");
-    expect(hostFacts({ eventCount: 1, followerCount: null, memberSince: "2026-03" })).toBe("1 event · Member since Mar 2026");
-    expect(hostFacts({ eventCount: undefined, followerCount: undefined, memberSince: "2026-03" })).toBe("Member since Mar 2026");
+    expect(hostFacts({ eventCount: 24, followerCount: 1200, memberSince: "2026-03" })).toBe("24 events · 1,200 followers · Member since Mar\u00a02026");
+    expect(hostFacts({ eventCount: 1, followerCount: null, memberSince: "2026-03" })).toBe("1 event · Member since Mar\u00a02026");
+    expect(hostFacts({ eventCount: undefined, followerCount: undefined, memberSince: "2026-03" })).toBe("Member since Mar\u00a02026");
     expect(memberSinceLabel("2026-13")).toBe("2026-13");
     await openHost(profile({ followerCount: 1200 }));
-    expect(await screen.findByText("24 events · 1,200 followers · Member since Mar 2026")).toBeTruthy();
+    expect(await screen.findByText("24 events · 1,200 followers · Member since Mar\u00a02026")).toBeTruthy();
   });
 
   it("links only https addresses, the website first, opening in the in-app browser", async () => {
@@ -187,9 +275,10 @@ describe("the host page", () => {
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     await openHost(profile());
     await fireEvent.press(await screen.findByRole("button", { name: "Share Here & Now Collective" }));
-    const notice = await screen.findByLabelText(SHARE_FAILED_MESSAGE);
-    expect(notice.props.accessibilityRole).toBe("alert");
-    expect(announce).toHaveBeenCalledWith(SHARE_FAILED_MESSAGE);
+    expect(await screen.findByText(SHARE_FAILED_MESSAGE)).toBeTruthy();
+    // Said once: announced, not also a role alert (which some screen readers say again).
+    expect(announce.mock.calls.filter(([message]) => message === SHARE_FAILED_MESSAGE)).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
     share.mockRestore();
     announce.mockRestore();
   });
@@ -318,6 +407,14 @@ describe("the host page", () => {
       const logo = screen.getByTestId("host-logo", { includeHiddenElements: true });
       expect(logo).toHaveStyle({ borderRadius: radius.control });
       expect(logo.parent).toHaveStyle({ borderRadius: radius.control + 4 });
+    });
+
+    it("follows the look in scope: under brandGuideLook, stacked sections and a radius-8 logo", async () => {
+      await openHost(profile({ logoUrl: "/assets/logo.png", websiteUrl: "https://herenow.example" }), HOST_ID, brandGuideLook);
+      expect(await screen.findByRole("header", { name: "Upcoming, 2 events" })).toBeTruthy();
+      expect(screen.queryAllByRole("tab")).toHaveLength(0);
+      expect(screen.getByRole("link", { name: "Website: herenow.example" })).toBeTruthy();
+      expect(screen.getByTestId("host-logo", { includeHiddenElements: true })).toHaveStyle({ borderRadius: radius.control });
     });
 
     it("keeps the event rows' photos radius 8 either way, as F5 draws them", async () => {

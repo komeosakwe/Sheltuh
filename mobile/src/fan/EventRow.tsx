@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { cardState, cardWhereLabel, type SheltuhEvent } from "~/shared";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -16,33 +18,36 @@ interface Props {
   onPress: () => void;
   /** No divider under the list's last row. */
   last?: boolean;
+  /**
+   * A control beside the link, its sibling (Saved's SaveButton, §5.6): centred on the photo, the divider under both,
+   * the link's pressed fill stopping 8 before it.
+   */
+  trailing?: ReactNode;
 }
 
 /**
  * A list row (docs/design/app-fan-b1.md §5.6: search results, a host's events, Coming up): an 80pt photo, then
  * when, the title, where and the all-inclusive price, or a "Sold out" / "Ended" tag. One link, one label.
  */
-export function EventRow({ event, imageUri, now, onPress, last = false }: Props) {
+export function EventRow({ event, imageUri, now, onPress, last = false, trailing }: Props) {
   const palette = usePalette();
+  const fanLook = useFanLook();
   const large = useLargeText();
   const state = cardState(event, now);
   const price = cardPrice(event, now);
   const where = cardWhereLabel(event);
   const status = state === "ended" ? "Ended" : state === "sold-out" ? "Sold out" : null;
-  return (
+  const divider = !last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder };
+  const link = (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={rowAccessibilityLabel(event, now)}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        !last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder },
-        pressed && { backgroundColor: palette.hover },
-      ]}
+      style={({ pressed }) => [styles.row, trailing ? styles.linkBeside : null, pressed && { backgroundColor: palette.hover }]}
     >
       <EventImage event={event} uri={imageUri} size={80} radius={radius.control} dimmed={status !== null} />
       <View style={styles.text}>
-        <AppText variant="metaM" style={{ color: factColor(palette) }}>
+        <AppText variant="metaM" style={{ color: factColor(fanLook, palette) }}>
           {cardWhen(event, now)}
         </AppText>
         <AppText variant="itemTitle" numberOfLines={large ? 4 : 2}>
@@ -58,12 +63,20 @@ export function EventRow({ event, imageUri, now, onPress, last = false }: Props)
             <CategoryTag label={status} tone="neutral" />
           </View>
         ) : price ? (
-          <AppText variant="metaM" style={{ color: factColor(palette) }}>
+          <AppText variant="metaM" style={{ color: factColor(fanLook, palette) }}>
             {price}
           </AppText>
         ) : null}
       </View>
     </Pressable>
+  );
+  // The divider is on a wrapper, the column's width: the link's pressed fill overhangs it by 8 each side, the line doesn't.
+  if (!trailing) return <View style={divider}>{link}</View>;
+  return (
+    <View style={[styles.withTrailing, divider]}>
+      {link}
+      <View style={styles.trailing}>{trailing}</View>
+    </View>
   );
 }
 
@@ -79,5 +92,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: space(1),
   },
   text: { flex: 1, rowGap: 2 },
+  withTrailing: { flexDirection: "row", alignItems: "flex-start" },
+  // Its pressed fill stops 8 before the control beside it (the row's own 8 of padding, kept on the right).
+  linkBeside: { flex: 1, marginRight: space(1) },
+  // Centred on the 80pt photo: 16 + (80 − 48) / 2 from the row's top; its 48 target overhangs the column by 12.
+  trailing: { marginTop: space(2) + (80 - 48) / 2, marginRight: -12 },
   status: { flexDirection: "row", marginTop: 2 },
 });

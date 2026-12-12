@@ -4,30 +4,38 @@ import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 
-/** A row that goes somewhere (Me's): a title, an optional line under it, and a chevron. */
-export function MenuRow({ title, detail, onPress, last = false }: { title: string; detail?: string; onPress: () => void; last?: boolean }) {
+interface Props {
+  title: string;
+  detail?: string;
+  onPress: () => void;
+  last?: boolean;
+  /** "link" goes somewhere (a chevron); "button" acts here (Sign out), with no chevron. */
+  role?: "link" | "button";
+}
+
+/** A row of Me's: a title, an optional line under it, and a chevron when it goes somewhere. */
+export function MenuRow({ title, detail, onPress, last = false, role = "link" }: Props) {
   const palette = usePalette();
+  // The divider is on a wrapper, the column's width: the row's pressed fill overhangs it by 8 each side, the line doesn't.
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={detail ? `${title}, ${detail}` : title}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        !last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder },
-        pressed && { backgroundColor: palette.hover },
-      ]}
-    >
-      <View style={styles.text}>
-        <AppText variant="itemTitle">{title}</AppText>
-        {detail ? (
-          <AppText variant="bodyS" tone="muted">
-            {detail}
-          </AppText>
-        ) : null}
-      </View>
-      <Icon name="chevronRight" color={palette.muted} />
-    </Pressable>
+    <View style={!last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder }}>
+      <Pressable
+        accessibilityRole={role}
+        accessibilityLabel={detail ? `${title}, ${detail}` : title}
+        onPress={onPress}
+        style={({ pressed }) => [styles.row, pressed && { backgroundColor: palette.hover }]}
+      >
+        <View style={styles.text}>
+          <AppText variant="itemTitle">{title}</AppText>
+          {detail ? (
+            <AppText variant="bodyS" tone="muted">
+              {detail}
+            </AppText>
+          ) : null}
+        </View>
+        {role === "link" ? <Icon name="chevronRight" color={palette.muted} /> : null}
+      </Pressable>
+    </View>
   );
 }
 
