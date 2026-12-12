@@ -14,7 +14,7 @@ import { TicketRows } from "./checkout/TicketRows";
 import { useSelection } from "./checkout/useSelection";
 import { WaitlistAction, WAITLIST_UNAVAILABLE, type WaitlistView } from "./checkout/WaitlistAction";
 import { useLargeText } from "./large-text";
-import { ticketPanel, type PanelRow, type PanelTier, type SeatedPanel } from "./ticket-panel";
+import type { PanelRow, PanelTier, SeatedPanel, TicketPanel } from "./ticket-panel";
 
 export const OPEN_FAILED_MESSAGE = "Couldn’t open checkout. Try again.";
 /** The chevron's name; its expanded state says whether the ticket details show. */
@@ -28,6 +28,8 @@ const LIST_MAX_SHARE = 0.3;
 interface Props {
   event: SheltuhEvent;
   target: TicketTarget;
+  /** What the panel shows for `event` and `target` (ticket-panel.ts ticketPanel), worked out once by the page. */
+  panel: TicketPanel | null;
   /** An external event's button (its host's site) and a seated event's (Choose seats): opens `target`. */
   onOpen: (target: TicketTarget) => Promise<void>;
   /**
@@ -85,11 +87,14 @@ function usePressWork(failedMessage: string) {
 export function BuyBar(props: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
-  const panel = ticketPanel(props.event, props.target);
+  const { panel } = props;
+  // Keyed by the event: another event's panel starts expanded, with nothing of this one's (its selection is kept
+  // per event in checkout-store).
+  const key = props.event.id;
   let body: ReactNode;
-  if (panel?.kind === "select") body = <SelectPanel {...props} rows={panel.rows} />;
-  else if (panel?.kind === "waitlist") body = <WaitlistPanel {...props} rows={panel.rows} />;
-  else body = <OpenPanel target={props.target} seated={panel?.kind === "seated" ? panel.seated : null} onOpen={props.onOpen} />;
+  if (panel?.kind === "select") body = <SelectPanel key={key} {...props} rows={panel.rows} />;
+  else if (panel?.kind === "waitlist") body = <WaitlistPanel key={key} {...props} rows={panel.rows} />;
+  else body = <OpenPanel key={key} target={props.target} seated={panel?.kind === "seated" ? panel.seated : null} onOpen={props.onOpen} />;
   return (
     <View style={[styles.strip, { backgroundColor: palette.background, paddingBottom: insets.bottom + space(1.5) }]}>
       <View testID="buy-panel" style={[styles.card, { backgroundColor: palette.card, borderColor: palette.surfaceBorder }]}>

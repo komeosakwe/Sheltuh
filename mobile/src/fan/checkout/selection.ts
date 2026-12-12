@@ -1,5 +1,6 @@
 import {
   calculateOrderSummary,
+  formatAud,
   formatAudExact,
   isGroupTicket,
   opensWhenText,
@@ -96,11 +97,13 @@ export function orderWords(ticketTypes: TicketType[], quantities: Quantities): s
     .join(", ");
 }
 
-/** "Total A$51.88 incl. booking fee.", "Total A$50.00." (no fee to pay), or "Total: Free." */
+/**
+ * "Total A$51.88 incl. booking fees." or "Total: Free.": exactly the web selector's words (components/TicketSelector.tsx,
+ * `formatAud`, the same when the host absorbs the fee), so a screen-reader user hears the same total on both.
+ */
 export function totalWords(totals: OrderSummary): string {
   if (totals.totalCents === 0) return "Total: Free.";
-  const amount = formatAudExact(totals.totalCents);
-  return totals.buyerFeeCents > 0 ? `Total ${amount} incl. booking fee.` : `Total ${amount}.`;
+  return `Total ${formatAud(totals.totalCents)} incl. booking fees.`;
 }
 
 /** The line above Checkout, once something is chosen: the fee stated once, as an inclusion, never added on. */
@@ -108,11 +111,18 @@ export function feeInclusionLine(totals: OrderSummary): string {
   return totals.buyerFeeCents > 0 ? `Includes ${formatAudExact(totals.buyerFeeCents)} in booking fees.` : "No booking fee.";
 }
 
+/**
+ * What Checkout does, in its hint. Until the app's own checkout screen lands, Checkout opens the web's checkout in a
+ * browser, where the buyer chooses the tickets again (the web's can't be opened with a selection); then it's
+ * "Opens checkout" (§5.3).
+ */
+export const OPENS_CHECKOUT = "Opens checkout in a browser, where you choose again";
+
 /** The panel's one orange button: the total is the button (§1.1, §5.3). */
 export function checkoutButton(ticketTypes: TicketType[], quantities: Quantities): { label: string; hint: string } {
   if (chosenCount(quantities) === 0) return { label: "Checkout", hint: "Choose tickets first" };
   const totals = selectionTotals(ticketTypes, quantities);
-  const hint = `${feeInclusionLine(totals)} Opens checkout`;
+  const hint = `${feeInclusionLine(totals)} ${OPENS_CHECKOUT}`;
   if (totals.totalCents === 0) return { label: "Checkout · Free", hint };
   return { label: `Checkout · ${formatAudExact(totals.totalCents)}`, hint };
 }

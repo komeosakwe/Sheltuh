@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import type { ReactElement } from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { BuyBar, CHECKOUT_UNAVAILABLE, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
+import { BuyBar, CHECKOUT_UNAVAILABLE, DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { QuantityStepper } from "~/fan/checkout/QuantityStepper";
 import type { CheckoutSelection } from "~/fan/checkout/selection";
@@ -16,6 +16,7 @@ import {
   type WaitlistView,
 } from "~/fan/checkout/WaitlistAction";
 import { ticketTarget } from "~/fan/checkout-link";
+import { ticketPanel } from "~/fan/ticket-panel";
 import { adaptPublicEvent, type PublicEvent, type SheltuhEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
@@ -58,6 +59,7 @@ async function showPanel(raw: PublicEvent, handlers: Handlers = {}) {
       <BuyBar
         event={event}
         target={target}
+        panel={ticketPanel(event, target)}
         onOpen={async () => undefined}
         onCheckout={handlers.onCheckout}
         onJoinWaitlist={handlers.onJoinWaitlist}
@@ -105,6 +107,21 @@ describe("the buy panel's checkout", () => {
     expect(panel.getByText("Includes A$1.88 in booking fees.", { includeHiddenElements: true })).toBeTruthy();
     expect(panel.getByText(CHECKOUT_UNAVAILABLE)).toHaveStyle({ color: dark.muted });
     expect(panel.queryByRole("button", { name: /^Checkout/ })).toBeNull();
+  });
+
+  it("starts another event's panel expanded, though this one was collapsed", async () => {
+    const element = (raw: PublicEvent) => {
+      const event = adaptPublicEvent(raw);
+      const target = ticketTarget(event, "https://sheltuh.example", null, NOW);
+      if (!target) throw new Error("expected a ticket target");
+      return shown(<BuyBar event={event} target={target} panel={ticketPanel(event, target)} onOpen={async () => undefined} />);
+    };
+    await render(element(publicEvent(1)));
+    await fireEvent.press(screen.getByRole("button", { name: DETAILS_TOGGLE_LABEL }));
+    expect(screen.getByRole("button", { name: DETAILS_TOGGLE_LABEL })).toHaveProp("accessibilityState", { expanded: false });
+    await screen.rerender(element(publicEvent(2)));
+    expect(screen.getByRole("button", { name: DETAILS_TOGGLE_LABEL })).toHaveProp("accessibilityState", { expanded: true });
+    expect(screen.getByText("Tickets")).toBeTruthy();
   });
 
   it("stacks a row at large text, the stepper under its words", async () => {
@@ -184,7 +201,8 @@ describe("the waitlist action", () => {
   it.each(states)("once %s, says so with Leave the waitlist, outlined", async (_name, state) => {
     await render(shown(<WaitlistAction state={state} onJoin={() => undefined} onLeave={() => undefined} />));
     const title = state.kind === "joined" && state.already ? "You’re already on the waitlist" : "You’re on the waitlist";
-    expect(screen.getByText(title)).toHaveProp("accessibilityLiveRegion", "polite");
+    // Not a live region: the page moves focus to it and says it once (event-waitlist.test.tsx).
+    expect(screen.getByText(title)).not.toHaveProp("accessibilityLiveRegion");
     expect(screen.getByText("We’ll email f***@example.com if tickets come up.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Leave the waitlist" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Join waitlist" })).toBeNull();

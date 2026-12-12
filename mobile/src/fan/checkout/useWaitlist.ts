@@ -13,6 +13,7 @@ import {
   WAITLIST_JOIN_FAILED,
   WAITLIST_LEAVE_FAILED,
   WAITLIST_LEFT,
+  WAITLIST_UNAVAILABLE,
   type WaitlistState,
   type WaitlistView,
 } from "./WaitlistAction";
@@ -60,11 +61,14 @@ function sayFailure(words: string) {
  *   (never an `email` field). Joined: focus goes to the new title, which is said. A 400 for the missing email means
  *   the account's email isn't confirmed: the confirm-email alert (Send code), not an error line. A 409: closed, in
  *   the server's words.
+ * - **Account not known yet** (the stored session still loading): Join shows busy, and the press goes on once it's
+ *   known (the join, the prompt, or the offline alert), rather than doing nothing.
  * - **Leave:** back to not joined; focus goes to Join waitlist, and "You’ve left the waitlist." is said.
  * - A failure shows above the button (the API's words, or "Couldn’t join …" / "Couldn’t take you off …") and is said.
  *
  * Everything is held per account and event: a sign-out, another account or another event starts afresh, and an answer
- * that lands after one of those is dropped. A status read that started before a join or leave never overwrites it.
+ * that lands after one of those is dropped. A status read never overwrites a join or leave: none starts while one is
+ * out, and one that was out while one started or settled is dropped.
  */
 export function useWaitlist(api: ApiClient | null, eventId: string | null, open: boolean): WaitlistControl {
   const { state: auth } = useAuth();
@@ -81,9 +85,23 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
   useEffect(() => {
     latest.current = { api, eventId, key, email: auth.status === "signed-in" ? auth.email : undefined, member };
   });
-  // A join or leave is out (taps meanwhile are ignored); `actions` counts them, so an older status read is dropped.
-  const busy = useRef(false);
-  const actions = useRef(0);
+  // The account and event whose join or leave is out (taps for it meanwhile are ignored; another event's still work).
+  const busyFor = useRef<string | null>(null);
+  // Joins and leaves started or settled, per account and event: a status read that saw a different count is dropped
+  // (it may have been read before the change landed).
+  const actions = useRef(new Map<string, number>());
+  /** A join or leave for `forKey` starts: false when one is already out. */
+  const start = useCallback((forKey: string) => {
+    if (busyFor.current === forKey) return false;
+    busyFor.current = forKey;
+    actions.current.set(forKey, (actions.current.get(forKey) ?? 0) + 1);
+    return true;
+  }, []);
+  /** It settled: not busy (unless another has started since), and older status reads are dropped. */
+  const settle = useCallback((forKey: string) => {
+    if (busyFor.current === forKey) busyFor.current = null;
+    actions.current.set(forKey, (actions.current.get(forKey) ?? 0) + 1);
+  }, []);
 
   /** Updates what's held for `forKey`, unless the account or event has changed since. */
   const update = useCallback((forKey: string, change: (was: Held) => Held) => {
@@ -95,13 +113,11 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
 
   const runJoin = useCallback(() => {
     const { api: client, eventId: id, key: forKey } = latest.current;
-    if (!client || !id || busy.current) return;
-    busy.current = true;
-    actions.current += 1;
+    if (!client || !id || !start(forKey)) return;
     update(forKey, (was) => ({ ...was, busy: true, error: null }));
     joinWaitlist(client, id).then(
       (result) => {
-        busy.current = false;
+        settle(forKey);
         if (latest.current.key !== forKey) return;
         if (result.status === "joined") {
           update(forKey, () => ({
@@ -118,7 +134,7 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
         }
       },
       (error: unknown) => {
-        busy.current = false;
+        settle(forKey);
         if (latest.current.key !== forKey) return;
         if (error instanceof WaitlistError && error.kind === "unconfirmed") {
           update(forKey, (was) => ({ ...was, busy: false }));
@@ -136,41 +152,60 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
         sayFailure(words);
       },
     );
-  }, [update]);
+  }, [update, start, settle]);
+
+  // A Join pressed while the account is still being read (the stored session loading): the event it was for. The
+  // button is busy meanwhile, and the press goes on once the account is known (the join, or the sign-in prompt).
+  const [joinWhenKnown, setJoinWhenKnown] = useState<{ eventId: string | null } | null>(null);
+  // The press above that has gone on (each press is its own object), so it goes on once.
+  const goneOn = useRef<{ eventId: string | null } | null>(null);
 
   const join = useCallback(() => {
-    if (busy.current) return;
-    const askedFor = latest.current.eventId;
+    const { eventId: askedFor, key: forKey, member: now } = latest.current;
+    if (busyFor.current === forKey) return;
+    if (now.status === "loading") {
+      if (auth.status === "unconfigured") {
+        // A build without its public env can't sign in (the app says so before any event shows; this is a backstop).
+        update(forKey, (was) => ({ ...was, error: WAITLIST_UNAVAILABLE }));
+        sayFailure(WAITLIST_UNAVAILABLE);
+      } else setJoinWhenKnown({ eventId: askedFor });
+      return;
+    }
     // Signed out: the prompt, and the join once they've signed in from it (for this event, if the page still shows it).
     const resume = () => {
       if (latest.current.eventId === askedFor) runJoin();
     };
-    if (!latest.current.member.requireMember("waitlist", joinRef, resume)) return;
+    if (!now.requireMember("waitlist", joinRef, resume)) return;
     runJoin();
-  }, [runJoin]);
+  }, [runJoin, update, auth.status]);
+
+  useEffect(() => {
+    if (joinWhenKnown === null || member.status === "loading" || goneOn.current === joinWhenKnown) return;
+    goneOn.current = joinWhenKnown;
+    if (joinWhenKnown.eventId === eventId) join();
+  }, [joinWhenKnown, member.status, eventId, join]);
+  const waitingOnAccount = joinWhenKnown !== null && joinWhenKnown.eventId === eventId && member.status === "loading";
 
   const leave = useCallback(() => {
     const { api: client, eventId: id, key: forKey } = latest.current;
-    if (!client || !id || busy.current) return;
-    busy.current = true;
-    actions.current += 1;
+    if (!client || !id || !start(forKey)) return;
     update(forKey, (was) => ({ ...was, busy: true, error: null }));
     leaveWaitlist(client, id).then(
       () => {
-        busy.current = false;
+        settle(forKey);
         if (latest.current.key !== forKey) return;
         update(forKey, () => ({ key: forKey, state: NOT_JOINED, busy: false, error: null }));
         focusOn(joinRef, () => announceQueued(WAITLIST_LEFT));
       },
       (error: unknown) => {
-        busy.current = false;
+        settle(forKey);
         if (latest.current.key !== forKey) return;
         const words = failureWords(error, WAITLIST_LEAVE_FAILED);
         update(forKey, (was) => ({ ...was, busy: false, error: words }));
         sayFailure(words);
       },
     );
-  }, [update]);
+  }, [update, start, settle]);
 
   // The status: when the panel mounts signed in, and on each return to the app. A failed read keeps what's shown.
   useEffect(() => {
@@ -178,13 +213,16 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
     const forKey = `${account}:${eventId}`;
     const controller = new AbortController();
     const read = () => {
-      const startedAfter = actions.current;
+      // Not while a join or leave is out: its answer is what counts.
+      if (busyFor.current === forKey) return;
+      const seen = actions.current.get(forKey) ?? 0;
       getWaitlistStatus(api, eventId, controller.signal).then(
         (status) => {
-          if (controller.signal.aborted || actions.current !== startedAfter || busy.current) return;
+          if (controller.signal.aborted || (actions.current.get(forKey) ?? 0) !== seen || busyFor.current === forKey) return;
           update(forKey, (was) => {
             if (status.joined && status.maskedEmail) {
-              const already = was.state.kind === "joined" && was.state.already;
+              // On the list from before (as the web's WaitlistBlock says it): "already", unless joined just now.
+              const already = was.state.kind === "joined" ? was.state.already : true;
               return { ...was, state: { kind: "joined", already, maskedEmail: status.maskedEmail } };
             }
             // Off the list (left from an email, say): Join again. A closed waitlist or a sent link stays as it was.
@@ -205,7 +243,7 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
   }, [api, eventId, open, account, update]);
 
   return {
-    view: { state: current.state, busy: current.busy, error: current.error, joinRef, titleRef },
+    view: { state: current.state, busy: current.busy || waitingOnAccount, error: current.error, joinRef, titleRef },
     join: api ? join : undefined,
     leave: api ? leave : undefined,
   };

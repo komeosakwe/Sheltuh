@@ -60,7 +60,8 @@ interface Props {
 
 /**
  * The sold-out panel's action (docs/design/app-fan-b4.md §5.4, §6.5), below the panel's divider: "Join waitlist" is
- * the panel's one orange button; once joined, the panel has none ("Leave the waitlist" is outlined).
+ * the panel's one orange button; once joined, the panel has none ("Leave the waitlist" is outlined). The titles aren't
+ * live regions: the page moves focus to a new one and says it once (useWaitlist), so it isn't read twice.
  */
 export function WaitlistAction({ state, busy = false, error = null, onJoin, onLeave, compact = false, joinRef, titleRef }: Props) {
   const errorLine = error ? (
@@ -78,7 +79,7 @@ export function WaitlistAction({ state, busy = false, error = null, onJoin, onLe
   if (state.kind === "confirmation-sent") {
     return (
       <View style={styles.block}>
-        <AppText ref={titleRef} variant="itemTitle" accessibilityLiveRegion="polite" style={styles.centred}>
+        <AppText ref={titleRef} variant="itemTitle" style={styles.centred}>
           {CONFIRMATION_SENT_TITLE}
         </AppText>
         <AppText variant="bodyS" tone="muted" style={styles.centred}>
@@ -92,7 +93,7 @@ export function WaitlistAction({ state, busy = false, error = null, onJoin, onLe
       <View style={styles.block}>
         {compact ? null : (
           <>
-            <AppText ref={titleRef} variant="itemTitle" accessibilityLiveRegion="polite" style={styles.centred}>
+            <AppText ref={titleRef} variant="itemTitle" style={styles.centred}>
               {joinedTitle(state.already)}
             </AppText>
             <AppText variant="bodyS" tone="muted" style={styles.centred}>

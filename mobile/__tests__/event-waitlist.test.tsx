@@ -45,23 +45,38 @@ interface WaitlistAnswers {
 
 const answer = (value: unknown) => (typeof value === "function" ? (value as () => unknown)() : value);
 
+/** Sold-out event n (event-1, event-2). */
+const soldOut = (n: number) => publicEvent(n, { soldOut: true, ticketTypes: [ticket({ id: `a${n}`, name: "Early", soldOut: true })] });
+
 function route(answers: WaitlistAnswers) {
-  const soldOut = publicEvent(1, { soldOut: true, ticketTypes: [ticket({ id: "a", name: "Early", soldOut: true })] });
   return (path: string, options: RequestOptions = {}) => {
     if (path === "/favourites/ids") return { eventIds: [] };
     if (path === "/me/following/ids") return { organiserIds: [] };
     if (path === "/organisers/me") throw new ApiError(404, "Not found.");
-    if (path.startsWith("/events/slug/")) return soldOut;
+    if (path.startsWith("/events/slug/event-")) return soldOut(Number(path.slice("/events/slug/event-".length)));
     if (path.endsWith("/going")) return { count: 0, closed: false, countHidden: true };
     if (path.endsWith("/view")) return undefined;
-    if (path === STATUS) return answer(answers.status ?? { joined: false });
-    if (path === WAITLIST && options.method === "POST") return answer(answers.join ?? { status: "joined", maskedEmail: MASKED, alreadyJoined: false });
-    if (path === WAITLIST && options.method === "DELETE") return answer(answers.leave);
+    if (path.endsWith("/waitlist/status")) return answer(answers.status ?? { joined: false });
+    if (path.endsWith("/waitlist") && options.method === "POST") return answer(answers.join ?? { status: "joined", maskedEmail: MASKED, alreadyJoined: false });
+    if (path.endsWith("/waitlist") && options.method === "DELETE") return answer(answers.leave);
     throw new Error(`unexpected ${options.method ?? "GET"} ${path}`);
   };
 }
 
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 let setAuth: (state: AuthState) => void = () => undefined;
+/** Shows event n on the same mounted page (new params, then a render). */
+async function moveTo(n: number, auth: AuthState) {
+  mockParams = { slug: `event-${n}` };
+  await act(async () => setAuth({ ...auth }));
+}
 const resendSignUpCode = jest.fn(async () => undefined);
 
 /** The sold-out event's page, as the app shows it, for an account that can change mid-test. */
@@ -125,9 +140,9 @@ describe("the event page's waitlist", () => {
 
   const saidQueued = (words: string) => said.mock.calls.some(([message]) => message === words);
 
-  it("signed in, reads the status once the panel shows, and again on coming back to the app", async () => {
+  it("signed in, reads the status once the panel shows (on the list from before: already), and again on coming back", async () => {
     const panel = await openSoldOut(SIGNED_IN, { status: { joined: true, maskedEmail: MASKED } });
-    expect(await panel.findByText("You’re on the waitlist")).toBeTruthy();
+    expect(await panel.findByText("You’re already on the waitlist")).toBeTruthy();
     expect(panel.getByText(`We’ll email ${MASKED} if tickets come up.`)).toBeTruthy();
     expect(panel.queryByRole("button", { name: "Join waitlist" })).toBeNull();
     expect(calls(STATUS)).toHaveLength(1);
@@ -154,7 +169,10 @@ describe("the event page's waitlist", () => {
     expect(panel.queryByRole("button", { name: "Join waitlist" })).toBeNull();
     await nextFrame();
     expect(focused).toHaveBeenCalledWith(expect.anything(), "focus");
-    expect(saidQueued("You’re on the waitlist")).toBe(true);
+    // Said once: the title isn't a live region as well.
+    expect(said.mock.calls.filter(([message]) => message === "You’re on the waitlist")).toHaveLength(1);
+    expect(saidNow).not.toHaveBeenCalledWith("You’re on the waitlist");
+    expect(panel.getByText("You’re on the waitlist")).not.toHaveProp("accessibilityLiveRegion");
 
     focused.mockClear();
     await fireEvent.press(panel.getByRole("button", { name: "Leave the waitlist" }));
@@ -199,7 +217,7 @@ describe("the event page's waitlist", () => {
     await fireEvent.press(await panel.findByRole("button", { name: "Leave the waitlist" }));
     expect(await panel.findByRole("alert")).toHaveTextContent(WAITLIST_LEAVE_FAILED);
     expect(saidNow).toHaveBeenCalledWith(WAITLIST_LEAVE_FAILED);
-    expect(panel.getByText("You’re on the waitlist")).toBeTruthy();
+    expect(panel.getByText("You’re already on the waitlist")).toBeTruthy();
   });
 
   it("a closed waitlist (409) says so in the server's words, with no button", async () => {
@@ -283,9 +301,72 @@ describe("the event page's waitlist", () => {
 
   it("forgets the account's place on sign-out", async () => {
     const panel = await openSoldOut(SIGNED_IN, { status: { joined: true, maskedEmail: MASKED } });
-    expect(await panel.findByText("You’re on the waitlist")).toBeTruthy();
+    expect(await panel.findByText("You’re already on the waitlist")).toBeTruthy();
     await act(async () => setAuth(SIGNED_OUT));
     expect(panel.getByRole("button", { name: "Join waitlist" })).toBeTruthy();
     expect(panel.queryByText(MASKED, { exact: false })).toBeNull();
+  });
+
+  it("reads no status while a join is out, so the join's answer stands", async () => {
+    const held = deferred<unknown>();
+    const panel = await openSoldOut(SIGNED_IN, { join: () => held.promise });
+    await fireEvent.press(await panel.findByRole("button", { name: "Join waitlist" }));
+    expect(panel.getByRole("button", { name: "Joining…" })).toBeTruthy();
+    await act(async () => listeners.forEach((listener) => listener("active")));
+    expect(calls(STATUS)).toHaveLength(1);
+    await act(async () => held.resolve({ status: "joined", maskedEmail: MASKED, alreadyJoined: false }));
+    expect(panel.getByText("You’re on the waitlist")).toBeTruthy();
+  });
+
+  it("another event's Join works while one event's join is still out", async () => {
+    const held = deferred<unknown>();
+    let first = true;
+    const panel = await openSoldOut(SIGNED_IN, {
+      join: () => {
+        if (!first) return { status: "joined", maskedEmail: MASKED, alreadyJoined: false };
+        first = false;
+        return held.promise;
+      },
+    });
+    await fireEvent.press(await panel.findByRole("button", { name: "Join waitlist" }));
+    await moveTo(2, SIGNED_IN);
+    expect(await screen.findByRole("header", { name: "Event 2" })).toBeTruthy();
+    const second = within(screen.getByTestId("buy-panel"));
+    await fireEvent.press(second.getByRole("button", { name: "Join waitlist" }));
+    expect(calls(`/events/${eventId(2)}/waitlist`, "POST")).toHaveLength(1);
+    expect(await second.findByText("You’re on the waitlist")).toBeTruthy();
+    // The first event's answer, landing late, isn't shown on this one.
+    await act(async () => held.resolve({ status: "joined", maskedEmail: "x***@example.com", alreadyJoined: true }));
+    expect(second.queryByText("You’re already on the waitlist")).toBeNull();
+  });
+
+  it("a join asked for signed out isn't done for it once the page has moved to another event", async () => {
+    const panel = await openSoldOut(SIGNED_OUT);
+    await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+    await moveTo(2, SIGNED_OUT);
+    expect(await screen.findByRole("header", { name: "Event 2" })).toBeTruthy();
+    await act(async () => setAuth(SIGNED_IN));
+    await act(async () => undefined);
+    expect(mockApi.calls.filter((call) => call.path.endsWith("/waitlist"))).toHaveLength(0);
+    expect(within(screen.getByTestId("buy-panel")).getByRole("button", { name: "Join waitlist" })).toBeTruthy();
+  });
+
+  it("while the account is still loading, Join shows busy and goes on once it's known", async () => {
+    const panel = await openSoldOut({ status: "loading" });
+    await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
+    expect(panel.getByRole("button", { name: "Joining…" })).toHaveProp("accessibilityState", expect.objectContaining({ busy: true }));
+    expect(calls(WAITLIST, "POST")).toHaveLength(0);
+    await act(async () => setAuth(SIGNED_IN));
+    expect(await panel.findByText("You’re on the waitlist")).toBeTruthy();
+    expect(calls(WAITLIST, "POST")).toHaveLength(1);
+  });
+
+  it("while the account is still loading, a press that turns out signed out opens the prompt", async () => {
+    const panel = await openSoldOut({ status: "loading" });
+    await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
+    await act(async () => setAuth(SIGNED_OUT));
+    expect(await screen.findByRole("header", { name: "Sign in to join the waitlist" })).toBeTruthy();
+    expect(calls(WAITLIST, "POST")).toHaveLength(0);
   });
 });

@@ -767,8 +767,8 @@ selector's (`components/TicketSelector.tsx`), so a screen-reader user hears the 
 
 | Change | Said |
 | --- | --- |
-| One type in the order | "{name}: {count}. Total A$51.88 incl. booking fee." (free: "Total: Free."; no fee: "Total A$50.00.") |
-| Several types | "Added 1 {name}. Your order: Early × 1, Group of 4 × 1 group. Total A$X incl. booking fee." ("Removed 1 …") |
+| One type in the order | "{name}: {count}. Total A$51.88 incl. booking fees." (free: "Total: Free."; the same words when the host pays the fee: "Total A$50 incl. booking fees.") |
+| Several types | "Added 1 {name}. Your order: Early × 1, Group of 4 × 1 group. Total A$X incl. booking fees." ("Removed 1 …") |
 | Back to nothing | "{name}: 0. No tickets chosen." |
 | Reached a cap with this press | the change's words + " " + the reason |
 | Pressed at a cap | "{name}: {count}. {reason}" |

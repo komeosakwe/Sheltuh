@@ -85,14 +85,14 @@ describe("the buy panel's selection", () => {
       expect(feeInclusionLine(totals)).toBe("Includes A$6.06 in booking fees.");
       expect(checkoutButton(ticketTypes, { a: 2, b: 1, f: 1 })).toEqual({
         label: "Checkout · A$82.06",
-        hint: "Includes A$6.06 in booking fees. Opens checkout",
+        hint: "Includes A$6.06 in booking fees. Opens checkout in a browser, where you choose again",
       });
     });
 
     it("says no booking fee when the host pays it, and Free for a free order", () => {
       const ticketTypes = types(ticket({ id: "a", feePolicy: "organiser-absorbs" }), ticket({ id: "f", priceCents: 0 }));
-      expect(checkoutButton(ticketTypes, { a: 2 })).toEqual({ label: "Checkout · A$46.00", hint: "No booking fee. Opens checkout" });
-      expect(checkoutButton(ticketTypes, { f: 2 })).toEqual({ label: "Checkout · Free", hint: "No booking fee. Opens checkout" });
+      expect(checkoutButton(ticketTypes, { a: 2 })).toEqual({ label: "Checkout · A$46.00", hint: "No booking fee. Opens checkout in a browser, where you choose again" });
+      expect(checkoutButton(ticketTypes, { f: 2 })).toEqual({ label: "Checkout · Free", hint: "No booking fee. Opens checkout in a browser, where you choose again" });
       expect(checkoutButton(ticketTypes, {})).toEqual({ label: "Checkout", hint: "Choose tickets first" });
     });
 
@@ -117,21 +117,21 @@ describe("the buy panel's selection", () => {
     });
 
     it("says the total with the fee, without one, or Free", () => {
-      expect(totalWords({ subtotalCents: 4600, buyerFeeCents: 376, totalCents: 4976 })).toBe("Total A$49.76 incl. booking fee.");
-      expect(totalWords({ subtotalCents: 5000, buyerFeeCents: 0, totalCents: 5000 })).toBe("Total A$50.00.");
+      expect(totalWords({ subtotalCents: 4600, buyerFeeCents: 376, totalCents: 4976 })).toBe("Total A$49.76 incl. booking fees.");
+      expect(totalWords({ subtotalCents: 5000, buyerFeeCents: 0, totalCents: 5000 })).toBe("Total A$50 incl. booking fees.");
       expect(totalWords({ subtotalCents: 0, buyerFeeCents: 0, totalCents: 0 })).toBe("Total: Free.");
     });
 
     it("says one type's new count and the total", () => {
-      expect(stepTo(only(ticketTypes, "a"), ticketTypes, {}, 1)).toEqual({ quantities: { a: 1 }, announcement: "Early: 1. Total A$24.88 incl. booking fee." });
+      expect(stepTo(only(ticketTypes, "a"), ticketTypes, {}, 1)).toEqual({ quantities: { a: 1 }, announcement: "Early: 1. Total A$24.88 incl. booking fees." });
     });
 
     it("says what changed and what the order holds with several types", () => {
       expect(stepTo(only(ticketTypes, "g"), ticketTypes, { a: 1 }, 1).announcement).toBe(
-        "Added 1 Group of 4. Your order: Early × 1, Group of 4 × 1 group. Total A$110.18 incl. booking fee.",
+        "Added 1 Group of 4. Your order: Early × 1, Group of 4 × 1 group. Total A$110.18 incl. booking fees.",
       );
       expect(stepTo(only(ticketTypes, "a"), ticketTypes, { a: 2, g: 1 }, 1).announcement).toBe(
-        "Removed 1 Early. Your order: Early × 1, Group of 4 × 1 group. Total A$110.18 incl. booking fee.",
+        "Removed 1 Early. Your order: Early × 1, Group of 4 × 1 group. Total A$110.18 incl. booking fees.",
       );
     });
 
@@ -140,7 +140,7 @@ describe("the buy panel's selection", () => {
     });
 
     it("adds the reason when a press reaches the cap, and says only the reason at it", () => {
-      expect(stepTo(only(ticketTypes, "l"), ticketTypes, { l: 1 }, 2).announcement).toBe("Last: 2. Total A$49.76 incl. booking fee. Only 2 left.");
+      expect(stepTo(only(ticketTypes, "l"), ticketTypes, { l: 1 }, 2).announcement).toBe("Last: 2. Total A$49.76 incl. booking fees. Only 2 left.");
       expect(stepTo(only(ticketTypes, "l"), ticketTypes, { l: 2 }, 3)).toEqual({ quantities: null, announcement: "Last: 2. Only 2 left." });
       expect(stepTo(only(ticketTypes, "a"), ticketTypes, {}, -1)).toEqual({ quantities: null, announcement: "Early: 0." });
     });

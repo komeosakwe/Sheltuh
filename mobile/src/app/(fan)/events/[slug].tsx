@@ -79,8 +79,8 @@ export default function EventScreen() {
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const target = event ? ticketTarget(event, siteUrl(""), ref, now) : null;
   // Every type sold out: the panel shows the waitlist, whose status is read for a signed-in fan.
-  const waitlistOpen = event !== null && target !== null && ticketPanel(event, target)?.kind === "waitlist";
-  const waitlist = useWaitlist(api, eventId, waitlistOpen);
+  const panel = event && target ? ticketPanel(event, target) : null;
+  const waitlist = useWaitlist(api, eventId, panel?.kind === "waitlist");
 
   const open = async (chosen: TicketTarget) => {
     // An external event's tap is counted before its ticket site opens (never waited on, never shown if it fails).
@@ -144,6 +144,7 @@ export default function EventScreen() {
             <BuyBar
               event={event}
               target={target}
+              panel={panel}
               onOpen={open}
               // The chosen tickets' checkout. Until the app's own checkout screen plugs in here, it opens the web's,
               // where the buyer chooses again (the web's checkout can't be opened with a selection).

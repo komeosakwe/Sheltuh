@@ -459,7 +459,7 @@ describe("the event page", () => {
       expect(panel.queryByText(/A\$23\b/)).toBeNull();
       expect(screen.queryByText(/\+ A\$|fee ·/)).toBeNull();
       const checkout = panel.getByRole("button", { name: "Checkout · A$24.88" });
-      expect(checkout).toHaveProp("accessibilityHint", "Includes A$1.88 in booking fees. Opens checkout");
+      expect(checkout).toHaveProp("accessibilityHint", "Includes A$1.88 in booking fees. Opens checkout in a browser, where you choose again");
       expect(panel.getByRole("button", { name: "Add one Second release" })).toHaveProp("accessibilityValue", { text: "1" });
     });
 
@@ -468,7 +468,7 @@ describe("the event page", () => {
       const panel = await buyPanel();
       expect(panel.getByLabelText("Entry, Free")).toBeTruthy();
       expect(panel.getByText("No booking fee.", HIDDEN)).toBeTruthy();
-      expect(panel.getByRole("button", { name: "Checkout · Free" })).toHaveProp("accessibilityHint", "No booking fee. Opens checkout");
+      expect(panel.getByRole("button", { name: "Checkout · Free" })).toHaveProp("accessibilityHint", "No booking fee. Opens checkout in a browser, where you choose again");
     });
 
     it("has no booking fee when the host pays it", async () => {
@@ -531,10 +531,10 @@ describe("the event page", () => {
       );
       const panel = await buyPanel();
       await fireEvent.press(panel.getByRole("button", { name: "Add one Early" }));
-      expect(announce).toHaveBeenLastCalledWith("Early: 1. Total A$24.88 incl. booking fee.");
+      expect(announce).toHaveBeenLastCalledWith("Early: 1. Total A$24.88 incl. booking fees.");
       await fireEvent.press(panel.getByRole("button", { name: "Add one Door" }));
       // A$24.88 + (A$30 + A$1.80 + A$0.50).
-      expect(announce).toHaveBeenLastCalledWith("Added 1 Door. Your order: Early × 1, Door × 1. Total A$57.18 incl. booking fee.");
+      expect(announce).toHaveBeenLastCalledWith("Added 1 Door. Your order: Early × 1, Door × 1. Total A$57.18 incl. booking fees.");
       expect(panel.getByRole("button", { name: "Checkout · A$57.18" })).toBeTruthy();
       expect(panel.getByText("Includes A$4.18 in booking fees.", HIDDEN)).toBeTruthy();
       await fireEvent.press(panel.getByRole("button", { name: "Remove one Early" }));
@@ -552,7 +552,7 @@ describe("the event page", () => {
       const add = panel.getByRole("button", { name: "Add one Early" });
       expect(add).toHaveProp("accessibilityHint", "Only 2 left.");
       await fireEvent.press(add);
-      expect(announce).toHaveBeenLastCalledWith("Early: 2. Total A$49.76 incl. booking fee. Only 2 left.");
+      expect(announce).toHaveBeenLastCalledWith("Early: 2. Total A$49.76 incl. booking fees. Only 2 left.");
       expect(panel.getByRole("button", { name: "Add one Early" })).toHaveProp("accessibilityState", { disabled: true });
       await fireEvent.press(panel.getByRole("button", { name: "Add one Early" }));
       expect(announce).toHaveBeenLastCalledWith("Early: 2. Only 2 left.");
@@ -646,6 +646,43 @@ describe("the event page", () => {
       await openEvent(publicEvent(1, { ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" }));
       const panel = await buyPanel();
       expect(panel.getAllByRole("button").map((button) => button.props.accessibilityLabel)).toEqual(["Buy tickets"]);
+    });
+
+    it("shows a sold-out seated event's waitlist, not Choose seats", async () => {
+      await openEvent(
+        publicEvent(1, {
+          soldOut: true,
+          seating: { version: 1 },
+          ticketTypes: [ticket({ id: "a", name: "Stalls", seated: true, soldOut: true }), ticket({ id: "b", name: "Standing", soldOut: true })],
+        }),
+      );
+      const panel = await buyPanel();
+      expect(panel.getByLabelText("Stalls, A$24.88, Sold out")).toBeTruthy();
+      expect(panel.getByText(WAITLIST_NOTE)).toBeTruthy();
+      expect(panel.getByRole("button", { name: "Join waitlist" })).toBeTruthy();
+      expect(panel.queryByRole("button", { name: /Choose seats|Add one/ })).toBeNull();
+    });
+
+    it("lowers a count in place when the page reads the event again, and says why", async () => {
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+      const listeners: ((state: AppStateStatus) => void)[] = [];
+      jest.spyOn(AppState, "addEventListener").mockImplementation((type, listener) => {
+        if (type === "change") listeners.push(listener);
+        return { remove: () => undefined };
+      });
+      const early = ticket({ id: "a", name: "Early" });
+      let door = ticket({ id: "b", name: "Door" });
+      await openEvent(() => publicEvent(1, { ticketTypes: [early, door] }));
+      const panel = await buyPanel();
+      for (let n = 0; n < 3; n += 1) await fireEvent.press(panel.getByRole("button", { name: "Add one Door" }));
+      expect(panel.getByRole("button", { name: "Checkout · A$74.64" })).toBeTruthy();
+
+      // Back in front: the same page reads the event again (no new screen), now with 2 Door left.
+      door = ticket({ id: "b", name: "Door", remaining: 2 });
+      await act(async () => listeners.forEach((listener) => listener("active")));
+      expect(await panel.findByRole("button", { name: "Checkout · A$49.76" })).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith("Door: now 2. Only 2 left.");
+      expect(panel.getByRole("button", { name: "Add one Door" })).toHaveProp("accessibilityValue", { text: "2" });
     });
 
     it("keeps a seated event's tiers and its Choose seats button, with no steppers (until the app has seats)", async () => {
