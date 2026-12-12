@@ -29,7 +29,8 @@ Rules for this spec:
 - **Owner rules:** fan copy says "host", never "organiser". Copy is short, in sentence case and Australian English.
 - **Prices:** always all-inclusive, from `lib/fees.ts` through the shared modules. The app never writes a fee rate
   into its copy.
-- **No browser:** nothing in the purchase or ticket path opens a web browser. The one exception is pending (§0 P2).
+- **No browser:** nothing in the purchase or ticket path opens a web browser. The exceptions are pending (§0 P2) or
+  interim (§0.1).
 - **Accessibility:** WCAG 2.2 AA.
 
 Units are points (pt). `space(n)` is `n × 8`. Colours are tokens only.
@@ -46,7 +47,20 @@ Units are points (pt). `space(n)` is `n × 8`. Colours are tokens only.
 | P6 | Raise screen brightness on the ticket | **No.** That needs `expo-brightness`, a new native module and a store-review note. Keep-awake ships (`expo-keep-awake` is installed) | `ticketBrightness: true`, after the owner approves the module |
 
 Put the constants in `mobile/src/fan/checkout/options.ts` (P1 to P4) and `mobile/src/fan/tickets/options.ts` (P5,
-P6), each with a comment linking to this table.
+P6), each with a comment linking to this table. P1 is built as `PRESELECT_SINGLE`.
+
+### 0.1 Interim states (build stages, not owner choices)
+
+| Constant | Now | Until | Then |
+| --- | --- | --- | --- |
+| `checkoutLook.opensWeb` (`mobile/src/fan/checkout/options.ts`) | `true`: Checkout opens the web's checkout in the in-app browser (`WebBrowser.openBrowserAsync`), where the buyer chooses tickets again. The web can't be opened with a selection, so the button doesn't promise a total (§5.3) | the native checkout screen (§6.2) plugs into `BuyBar`'s `onCheckout` | `false`: the total is the button ("Checkout · A$51.88"), and Checkout goes through the gates (§5.6) to the modal |
+
+While `opensWeb` is true:
+- the steppers, the live fee line and the announcements (§7.1) all work as specified;
+- there's no sign-in or email gate in the app: the web's checkout runs its own;
+- the event reloads silently when the browser closes (iOS) or the app comes back to the front (Android).
+
+It's an object, so tests can switch it.
 
 ## 1. Principles
 
@@ -56,6 +70,8 @@ P6), each with a comment linking to this table.
    - Fees are stated once, as an inclusion ("Includes A$3.76 in booking fees."), never added on ("+ fee").
    - Every figure comes from `lib/fees.ts` through the shared modules.
    - Once an order exists, every figure comes from the server.
+   - The one exception is interim (§0.1): while Checkout opens the web, the button is plain "Checkout", because the
+     web starts its selection afresh.
 2. **One orange action per surface.** Each surface has exactly one `signal` button:
    - the panel: Checkout or Join waitlist;
    - the checkout footer: Pay or Get free tickets;
@@ -290,11 +306,16 @@ This replaces fan §6.3's read-only "Buy panel" for **general-admission Sheltüh
 **Anatomy** (inside fan §6.3's panel: `card`, 1pt `surfaceBorder`, radius 16, padding 16, at most 560):
 
 1. **Head row** (`minHeight` 48, row, `alignItems: "center"`):
-   - "Tickets" in `itemTitle`, with `flex: 1`;
+   - "Tickets" in `itemTitle`, with `flex: 1`. It's a header, read as "Buy tickets" (`PANEL_HEADING_LABEL`), so it
+     says what the panel is for;
    - the chevron toggle on the right (fan §6.3: 48 round, 1pt `surfaceBorder`, `chevronDown` 24, label "Ticket
      details", `expanded`).
 
-   This applies with one ticket type too. The B1 "single" heading kind and `CHOOSE_AT_CHECKOUT` go away.
+   This applies with one ticket type too. The B1 "single" heading kind and `CHOOSE_AT_CHECKOUT` go away (seated
+   panels keep them until increment 6).
+
+   **The chevron keeps focus.** Collapsing moves it from the head row to beside the button (and expanding moves it
+   back), which remounts it, so focus is put back on it once it has moved. Its `expanded` state says what changed.
 2. **Rows**, one per ticket type in `event.ticketTypes` order. 1pt `surfaceBorder` divider above each,
    `paddingVertical` 12, `minHeight` 72, row with `alignItems: "center"`, `columnGap` 12. The list scrolls past 30%
    of the window's height (fan §6.3).
@@ -317,24 +338,31 @@ This replaces fan §6.3's read-only "Buy panel" for **general-admission Sheltüh
    - **Free cap reached:** under the last row, 8 above, `metaS` `muted` "Up to 4 free tickets per booking." (only
      while some free type is in the selection at the cap).
 3. 1pt `surfaceBorder` line across the panel (fan §6.3).
-4. **Total line** (only when something is chosen), `metaS` `muted`, centred, 4 above the button:
+4. **Total line** (only when something is chosen and the panel is expanded), `metaS` `muted`, centred, 4 above the
+   button:
    - "Includes A$3.76 in booking fees." when `buyerFeeCents > 0`;
    - otherwise "No booking fee.".
 
    Hidden from screen readers here, because the button's hint carries it.
 5. **The button**, `signal`, filling the panel width. When the panel is collapsed it sits beside the chevron (fan
    §6.3), with `flex: 1`.
+6. **Interim line** (only while `checkoutLook.opensWeb`, §0.1): `metaS` `muted`, centred, 4 below the button, "You'll
+   choose tickets again on sheltuh.com.au." It shows whether the panel is expanded or collapsed, and is read after the
+   button.
 
 | Selection | Label | `accessibilityHint` | Press |
 | --- | --- | --- | --- |
-| Nothing chosen | "Checkout" | "Choose tickets first" | Focus moves to the first on-sale row's +, and "Choose a ticket first." is announced. Nothing opens |
+| Nothing chosen | "Checkout" | "Choose tickets first" | The panel expands if collapsed, focus moves to the first on-sale row's +, and "Choose a ticket first." is announced. Nothing opens |
 | Paid total | "Checkout · A$51.88" (`formatAudExact(totalCents)`) | "Includes A$3.76 in booking fees. Opens checkout" (or "No booking fee. Opens checkout") | The sign-in gate (§5.6), then the checkout modal |
 | Free total (A$0) | "Checkout · Free" | "No booking fee. Opens checkout" | As above |
+| **Interim** (`opensWeb`), anything chosen | "Checkout" | "{fee line} Opens checkout in a browser" ("Includes A$3.76 in booking fees. Opens checkout in a browser", or "No booking fee. Opens checkout in a browser") | Opens the web's checkout in the in-app browser. No gates (§0.1) |
 
-The button is never busy: opening the modal is instant.
+The button is never busy once the native checkout ships: opening the modal is instant. While interim it's busy
+"Opening…" until the browser is up. If the browser can't open, `bodyS` `danger` (role alert) above the button says
+"Couldn't open checkout. Try again.", and it's said each time it happens.
 
-**Reading order:** "Tickets", chevron, each row (name and price as one element, then −, then +), the free-cap line,
-the button.
+**Reading order:** "Buy tickets" (header), chevron, each row (name and price as one element, then −, then +), the
+free-cap line, the button, the interim line.
 
 **Each row's text element:** `accessible`, labelled "{name}, {price}, {notes joined by ', '}". For example "Early,
 A$24.88, Only 3 left.".
@@ -342,20 +370,26 @@ A$24.88, Only 3 left.".
 ### 5.4 `WaitlistAction` (`mobile/src/fan/checkout/WaitlistAction.tsx`, new; inside the panel)
 
 **Signed in:** reads `GET /events/{id}/waitlist/status` once when the panel mounts and again on foreground. Until it
-answers, "Join waitlist" shows and taps work (joining is idempotent: `alreadyJoined`).
+answers (or if the read fails), "Join waitlist" shows and taps work (joining is idempotent: `alreadyJoined`). A status
+read never overwrites a join or leave that's under way, and never moves focus or says anything.
 
 | State | Content (below the panel's divider, `rowGap` 8, centred) |
 | --- | --- |
 | Not joined | `metaS` `muted` "We'll email you if tickets come up. Joining doesn't hold a ticket." then `signal` "Join waitlist" (fill), busy "Joining…" |
-| Joined / already | `itemTitle` "You're on the waitlist" / "You're already on the waitlist" (with `accessibilityLiveRegion="polite"`); `bodyS` `muted` "We'll email {maskedEmail} if tickets come up."; `outline` "Leave the waitlist", busy "Leaving…" |
-| Left | back to Not joined; announce "You've left the waitlist." |
+| Joined / already | `itemTitle` "You're on the waitlist" / "You're already on the waitlist"; `bodyS` `muted` "We'll email {maskedEmail} if tickets come up."; `outline` "Leave the waitlist", busy "Leaving…". Neither text is a live region: focus moves instead (§7.2) |
+| Left | back to Not joined; focus and "You've left the waitlist." as §7.2 |
 | Closed (409) | `bodyS` `muted` the server's message, or "The waitlist for this event is closed." No button |
-| Error | `bodyS` `danger` (role alert) above the button: the API's message, or "Couldn't join the waitlist. Try again." ("Couldn't take you off the waitlist. Try again." for Leave) |
+| Error | `bodyS` `danger` (role alert) above the button: the API's message, or "Couldn't join the waitlist. Try again." ("Couldn't take you off the waitlist. Try again." for Leave). Said every time it happens |
 | `confirmation_sent` (only if the email turns out to be unconfirmed despite §5.6) | `itemTitle` "Check your inbox", `bodyS` `muted` "We sent a link to {email}. Press Confirm in the email within {n} hours." |
+
+**Collapsed panel:** the button alone. The not-joined note and the joined title and line are hidden; "Leave the
+waitlist" sits beside the chevron.
 
 - **Signed out:** "Join waitlist" opens the sign-in gate with reason `waitlist`. After the sign-in, the join is
   performed once and announced (fan 5.10 pending action, kind `waitlist`).
-- **Signed in, unconfirmed email:** the confirm-email alert (§5.6), not the API call.
+- **Session still loading:** "Join waitlist" shows busy, and the press goes on once the account is known.
+- **Signed in, unconfirmed email:** the confirm-email alert (§5.6), not the API call. This includes the join that
+  resumes after a sign-in.
 - **The app never sends an `email` field:** the account's verified email joins at once.
 
 ### 5.5 `CheckoutCountdown` (`mobile/src/fan/checkout/CheckoutCountdown.tsx`, new)
@@ -391,18 +425,32 @@ The plan's countdown, using the shared `lib/checkout-countdown` (`localDeadline`
 - **Buttons and focus:** as fan 5.10 (`signal` "Sign in", `outline` "Create an account"). Closing returns focus to
   the panel's button.
 - **Offline** (a stored session that can't be refreshed): MemberProvider's alert, "You're offline".
-- **Email gate.** A signed-in account whose email isn't confirmed gets the existing alert pattern. This covers
-  Checkout, Join waitlist and the Tickets list:
+- **Email gate** (`useConfirmEmailGate`). **Client-side first:** the session's `emailConfirmed` decides, before any
+  call. A signed-in account whose email isn't confirmed gets the existing alert pattern, one alert at a time:
   - title "Confirm your email to get tickets" (or "… to join the waitlist");
   - message `CONFIRM_EMAIL_MESSAGE` ("We'll email you a code. Enter it, then try again.");
-  - actions Cancel and "Send code", which opens `/account/verify-email` with `confirming: "1"` and returns here.
+  - actions Cancel and "Send code", which emails a code and opens `/account/verify-email` with `confirming: "1"`,
+    returning here once it's accepted.
+
+  Signed out or offline, the gate lets the press through: the sign-in gate comes first.
+
+  **The server is the fallback**, for a session whose flag is stale either way:
+  - **Join waitlist, 400** (the server wanted an `email`): if the session says unconfirmed, the alert. Otherwise the
+    session is checked again (the next press gates on what it finds) and the join fails plainly: "Couldn't join the
+    waitlist. Try again.";
+  - **Checkout** (once native): a free order's 202 `confirmation_sent` shows "Check your inbox" (§6.4);
+  - **Tickets list, 403:** `ConfirmEmailState`. The list isn't gated in the app: the API decides, so an account
+    confirmed since the session was read gets its tickets.
+
+  Where the gate applies: Join waitlist now, and Checkout once `opensWeb` is false (§0.1). The interim web checkout
+  runs its own.
 
   Why the gate is needed (see "Plan corrections" in §9):
   - a free order by an unconfirmed account answers 202 with an emailed link, which opens the web;
   - `GET /me/tickets` refuses it with 403;
   - the waitlist sends it a link.
 
-  **Dependency:** `AuthProvider`'s signed-in state gains `emailConfirmed: boolean`, from the session user's
+  **Built:** `AuthProvider`'s signed-in state carries `emailConfirmed: boolean`, from the session user's
   `email_confirmed_at`.
 
 ### 5.7 Order summary (`mobile/src/fan/checkout/OrderSummary.tsx`, new)
@@ -473,6 +521,7 @@ A spinner state (confirming) shows a 48 `ActivityIndicator` (`foreground`) above
 | Order, paid, none checked in | "{heldCount} tickets · {ticketTypeName}" ("1 ticket" singular; no type when mixed) | `muted` |
 | Order, some checked in | "Checked in · {checkedInCount} of {heldCount}" (just "Checked in" when all are) | `foreground` |
 | Order, some on offer | append " · {pendingCount} on offer" | as above |
+| Order, every ticket sent on (`heldCount` 0) | "Sent. This QR code no longer works." ("{n} sent. These QR codes no longer work." for more than one), as the web's `lib/my-tickets.ts` | `foreground` |
 | Order, refunded | "Refunded" | `foreground` |
 | Order, oversold | "Refunded · no tickets issued" | `foreground` |
 | Received, valid | "From {fromName}" ("Checked in" when `checkedInAt`) | `muted` / `foreground` |
@@ -498,28 +547,31 @@ The row's label is "{title}, {when}, {venue}, {status}" and its hint is "Opens y
      The status row is hidden while the stamp shows.
   3. **Holder line:** `metaM` `brand.ink` "{buyerName} · {ticketNameWithGroup(type, group)}". The name is left out
      when absent.
-  4. **Code:** `metaS` `light.muted` "Backup code", 4 gap, the code in `itemTitle` tabular `brand.ink`,
+  4. **Seat line** (reserved seating only): `metaM` `brand.ink`, centred, `formatSeatLine(seat)` ("Stalls · Row F ·
+     Seat 12"), read as `speakSeatLine(seat)` ("Stalls, Row F, Seat 12").
+  5. **Code:** `metaS` `light.muted` "Backup code", 4 gap, the code in `itemTitle` tabular `brand.ink`,
      `letterSpacing` 1, `selectable`.
 - **Accessibility:** the plate is not one element. Reading order is status, QR (role image, label
-  `ticketQrLabel(code)` "QR code for ticket 7KQM-2HXD"), holder, "Backup code 7KQM-2HXD".
+  `ticketQrLabel(code)` "QR code for ticket 7KQM-2HXD"; once checked in "QR code for ticket 7KQM-2HXD, checked in"),
+  the stamp when there is one ("Checked in, {time}", one element), holder, seat, "Backup code 7KQM-2HXD".
 
 **`TicketQr.tsx`** (react-native-svg, P5 default):
-- `ticketQrSymbol(code)` → `ticketQrSvgPath(matrix)`. `Svg` with `viewBox="0 0 {side} {side}"` and
-  `shapeRendering="crispEdges"`.
+- `ticketQrSymbol(code)` → `ticketQrSvgPath(matrix)`. `Svg` with `viewBox="0 0 {side} {side}"`.
+  react-native-svg has no `shapeRendering`: whole pixels per module keep every edge sharp instead (below).
 - A `Rect` `#ffffff` with the modules `Path` `#000000`.
 - The ü mark (`mobile/src/ui/UMark.tsx`'s paths) in a nested `Svg` at `symbol.mark`, offset by
   `QR_QUIET_ZONE_MODULES`.
 - **Literal black and white** (the only literals allowed, as the web's `TicketQr`): no theme can tint a scannable
   code.
 - **Size: whole points per module.** 33 modules × 7 = **231** when the window is narrower than 328; × 8 = **264**
-  otherwise.
+  otherwise. Each module is rounded to whole screen pixels (unchanged at 1×, 2× and 3×).
 - Returns null for a code that fails `TICKET_CODE_PATTERN`; the code line then stands alone.
 
 **`tickets-cache.ts`** is the encrypted cache (plan §2.6) on `createEncryptedStorage` with its own key,
 `sheltuh.tickets.v1`, per account id. It stores:
 - the first list page (`items`, `counts`);
 - per opened order: `{ reference, eventTitle, event fields, buyerName, tickets: [{ ticketCode, ticketTypeName,
-  group, checkedInAt, ticketNumber, transfer?.toName }] }`;
+  seat, group, checkedInAt, ticketNumber, transfer?.toName }] }`;
 - per received ticket: its `ticket`;
 - `savedAt` for each.
 
@@ -540,7 +592,8 @@ As fan §6.3, with these changes:
 - The buy panel is §5.3.
 - Item 9's ticket list keeps its read-only rows but drops "No steppers": the steppers are in the panel. The list
   stays the full description.
-- `open()` no longer opens a browser for `kind: "checkout"`. Checkout opens `/checkout` (modal) after the gates.
+- `open()` no longer opens a browser for `kind: "checkout"` once `checkoutLook.opensWeb` is false. Checkout then
+  opens `/checkout` (modal) after the gates. Until then it opens the web's checkout (§0.1).
 - **On return from the modal** (closed, time up, sold out, start again): the event reloads silently, quantities are
   clamped (§5.2), and focus goes to the panel's button.
 - **"Checkout closed. You haven't been charged."** is announced when an open order was cancelled. Nothing is
@@ -584,8 +637,8 @@ It's hidden in `starting` and `paying`. In those phases Android back is swallowe
 
      One element, labelled "Email, {email}".
    - 16 gap. **Details notice:** `bodyS` `muted` "Your name and email are shared with the host of this event."
-     This is `DETAILS_NOTICE` with "organiser" → "host". A Jest test pins it to the shared string with that one
-     word swapped.
+     This is `DETAILS_NOTICE` with "organiser" → "host" (`HOST_DETAILS_NOTICE`, `checkout/words.ts`). A Jest test
+     pins it to the shared string with that one word swapped.
 5. 24 gap. **Legal line** (`bodyS` `muted`, wrapping row of text and `TextLink`s, as `LegalNote`):
    - paid: "By paying you agree to the **Purchase Terms**. See our **Privacy Policy**. Card details go to Stripe,
      not Sheltüh.";
@@ -691,22 +744,27 @@ wipe as the door's `alsoWipe` (plan increment 5, `AuthProvider.tsx`).
 ### 6.7 Tickets list (`(fan)/tickets/index.tsx` → `mobile/src/fan/tickets/TicketsScreen.tsx`)
 
 - FanHeader (Back). 24 top, h1 `title` "Tickets" (header role).
-- A `FlatList` of `GET /me/tickets` pages (`nextCursor`, infinite scroll; footer as Scene's).
+- A `FlatList` of `GET /me/tickets` pages (`nextCursor`, infinite scroll; footer as Scene's, its loading label
+  "Loading more tickets"). There's no paging footer while the saved copy is shown.
 - **Sections:** `heading` "Upcoming" with `metaM` `muted` "{counts.upcoming}" 8 to its right. It's a header labelled
   "Upcoming, 3". Then `TicketRow`s, then 32 gap and "Past" the same way (hidden when 0).
 - **Pull to refresh.** It's also read again when the screen comes into focus more than 30 s after the last read (the
   web's `REFRESH_AFTER_MS`).
-- **One status announcement per load** (polite): "Your tickets: 3 upcoming, 2 past." or "No tickets yet.".
+- **One status announcement per load** (polite): "Your tickets: 3 upcoming, 2 past." or "No tickets yet.". A read
+  that changes nothing isn't said again.
+- **No email gate in the app** (§5.6): the API decides, and its 403 shows the confirm state.
 
 | State | Content |
 | --- | --- |
 | Loading, no cache | three placeholder rows (80 box + bars, static), container label "Loading your tickets", busy |
 | Loading, cache | the cached list at once, then revalidate silently |
 | Empty | fan §6.8's state layout: `heading` "No tickets yet", `body` `muted` "Tickets you get in the app or on sheltuh.com.au show up here.", `solid` hug-start "Browse Scene" (switches to the Scene tab) |
-| Offline or failed, with cache | the cached list, with a notice row at the top: `recent` 20 + `bodyS` `muted` "Offline. Showing tickets saved on this phone, updated {Sat 14 Nov, 7:41 pm}." (polite) and a 48pt "Try again" text button (`textActionLook`) |
+| Offline or failed, with cache | the cached list, with a notice row at the top: `recent` 20 + `bodyS` `muted` and a 48pt "Try again" text button (`textActionLook`). The notice is polite on Android and said once on iOS. It starts **"Offline."** when the stored session can't be refreshed (nothing was asked), or **"Couldn't reach Sheltüh."** when a read failed: "Couldn't reach Sheltüh. Showing tickets saved on this phone, updated {Sat 14 Nov, 7:41 pm}." |
 | Offline or failed, no cache | `StateMessage alert` "Couldn't load your tickets", body the error message (`OFFLINE_MESSAGE` offline), action "Try again" |
 | 403 (unconfirmed) | `ConfirmEmailState purpose="to see your tickets"` |
 | 401 confirmed signed out | back to Me, which shows its signed-out state |
+
+While the session is offline, "Try again" reads the session again first.
 
 ### 6.8 Ticket (`(fan)/tickets/view.tsx` → `mobile/src/fan/tickets/TicketScreen.tsx`)
 
@@ -724,13 +782,17 @@ FanHeader (Back) has no actions: the codes are private, so there's no Share. Con
    - "Last entry {time}" (`metaM` `muted`) when sent;
    - `ticketNote` (`bodyS` `foreground`) when sent, 8 above.
 2. **Unlisted** (`eventListed: false`): in place of item 1's date and venue, `bodyS` `foreground` "This event is no
-   longer listed. Contact support@sheltuh.com.au if you have questions." The address is a `TextLink` to `mailto:`,
-   which opens the mail app, not a browser.
+   longer listed. Contact support@sheltuh.com.au if you have questions." The address is a link to `mailto:`, which
+   opens the mail app, not a browser. The sentence is selectable. If no mail app can open it, `bodyS` `muted` (role
+   alert, said) under it: "No mail app on this phone. Press and hold the address to copy it."
 3. 24 gap. **Pager**, when there's more than one ticket:
-   - a row, `minHeight` 48: `IconButton` `back` ("Previous ticket"), then `label` `foreground` "Ticket 2 of 4"
-     (centred, `flex: 1`, tabular, polite live region), then `IconButton` `chevronRight` ("Next ticket");
+   - a row, `minHeight` 48: `chevronLeft` button ("Previous ticket"), then `label` `foreground` "Ticket 2 of 4"
+     (centred, `flex: 1`, tabular), then `chevronRight` button ("Next ticket"), both 48 × 48;
    - at the ends, the button's glyph is `disabled` with `accessibilityState.disabled`, still focusable;
-   - the passes are a horizontal `FlatList` with `pagingEnabled`, one pass per page;
+   - the passes are a horizontal `FlatList` with `pagingEnabled`, one pass per page. The pager line follows the
+     scroll as it moves;
+   - **only the pass in view is exposed to screen readers**; the others are hidden (`accessibilityElementsHidden`,
+     `no-hide-descendants`), so the pager is the way between them;
    - a swipe and the buttons move together, so the buttons are the non-drag alternative (WCAG 2.5.7).
 4. 16 gap. **`TicketPass`** (§5.10).
 5. 16 gap. `bodyS` `muted`, centred: "Show this at the door. Your screen stays on while it's open."
@@ -749,8 +811,9 @@ released on blur and on the states without a QR.
 | --- | --- |
 | Loading, no cache | a `surface` box, column width at most 360 × 360, radius 16, + two bars; label "Loading your ticket", busy |
 | Ready | as above, "Ready to scan" per pass |
+| Pending (order still `pending`) | `StateMessage` "Your tickets are on their way", "We're still confirming your payment. Try again in a moment.", "Try again" |
 | Checked in | that pass's stamp (§5.10); the pager says "Ticket 2 of 4, checked in" |
-| Offline or failed, with cache | the notice row of 6.7 at the top ("Offline. Showing your ticket saved on this phone, updated {time}. Check-in status may be out of date."); the passes are drawn from the cache and keep-awake still runs |
+| Offline or failed, with cache | the notice row of 6.7 at the top, with the same lead ("Offline." or "Couldn't reach Sheltüh."): "Couldn't reach Sheltüh. Showing your ticket saved on this phone, updated {time}. Check-in status may be out of date."; the passes are drawn from the cache and keep-awake still runs |
 | Offline or failed, no cache | `StateMessage alert` "Couldn't load your ticket", body the message, "Try again" |
 | Refunded (`refundReason: "refunded"`) | no pass: `heading` "This order has been refunded", `body` `muted` "Your payment for {eventTitle} was refunded, so these tickets are no longer valid." The cache entry is dropped |
 | Oversold | `heading` "We couldn't reserve your tickets", body as §6.3 |
@@ -763,7 +826,9 @@ released on blur and on the states without a QR.
 ### 7.1 Stepper announcements
 
 Use `AccessibilityInfo.announceForAccessibility`, which iOS speaks even when the text repeats. The words are the web
-selector's (`components/TicketSelector.tsx`), so a screen-reader user hears the same thing on both:
+selector's (`components/TicketSelector.tsx`), so a screen-reader user hears the same thing on both. The spoken total
+is `totalWords`: `formatAud`, as the web says it ("A$50", not "A$50.00"). The button and fee line show
+`formatAudExact`; only the spoken words use `formatAud`.
 
 | Change | Said |
 | --- | --- |
@@ -787,8 +852,17 @@ A group's count is said as "1 group" / "2 groups" (`quantityWords`).
 | Field error | the name field | the error |
 | Modal closed or "Start again" | the event panel's button | "Checkout closed. You haven't been charged." when an order was cancelled |
 | Sign-in returned (`buy`) | the event panel's button | "Signed in. Your tickets are still chosen." |
-| Waitlist joined or left | the panel's new title / the Join button | the result |
-| Pager moved | stays on the button | "Ticket 3 of 4" (live region) |
+| Checkout pressed with nothing chosen | the first on-sale row's + | "Choose a ticket first." |
+| Chevron pressed (expand or collapse) | stays on the chevron (put back after it moves) | its `expanded` state |
+| Waitlist joined, panel expanded | the title ("You're on the waitlist" / "You're already on the waitlist") | the email line ("We'll email {maskedEmail} if tickets come up.") |
+| Waitlist joined, panel collapsed | "Leave the waitlist" | "{title}. {email line}" |
+| Waitlist "Check your inbox" | the title | its line ("We sent a link to {email}. Press Confirm in the email within {n} hours.") |
+| Waitlist closed (409) | the message | nothing: it says it all |
+| Waitlist left | "Join waitlist" | "You've left the waitlist." |
+| Waitlist status read | doesn't move | nothing |
+| Pager moved | stays on the button | "Ticket 3 of 4" (", checked in" when it is): a polite live region on Android, announced on iOS |
+
+Only what the focused element doesn't say is announced, so nothing is read twice.
 
 ### 7.3 Other requirements
 
@@ -812,8 +886,8 @@ A group's count is said as "1 group" / "2 groups" (`quantityWords`).
 - **Name field:** label "Your name" (not a placeholder). The error is part of the field's accessible name (`TextField`
   already does this).
 - **Reduce Transparency, Bold Text and Dark Mode:** nothing relies on them.
-- **The QR:** role image, labelled "QR code for ticket {code}". The backup code is selectable text after it, so a door
-  can type it.
+- **The QR:** role image, labelled "QR code for ticket {code}" (", checked in" once it is). The backup code is
+  selectable text after it, so a door can type it.
 
 ## 8. Motion
 
@@ -840,7 +914,8 @@ Nothing pulses, loops or shimmers. There's no confetti on Done.
 - `lib/checkout-window`, `lib/checkout-countdown`, `lib/checkout-pay`;
 - `lib/buyer-details`;
 - `lib/refund-policy`;
-- `lib/ticket-qr`, `lib/ticket-code`.
+- `lib/ticket-qr`, `lib/ticket-code`;
+- `lib/seating/format` (`formatSeatLine`, `speakSeatLine`).
 
 **Still to add to `mobile/src/shared/index.ts`:**
 - `formatAudExact` and `formatEventWhen` (`lib/format`);
@@ -849,7 +924,7 @@ Nothing pulses, loops or shimmers. There's no confetti on Done.
 
 **App plumbing:**
 - `@stripe/stripe-react-native` (plan increment 3; owner approval of the native module, D4);
-- `AuthProvider` `emailConfirmed` (§5.6);
+- `AuthProvider` `emailConfirmed` (§5.6; built);
 - `MemberReason` `buy` / `waitlist` and pending kind `waitlist`;
 - `FanHeader` `leading: "close"`;
 - `Icon` `minus` / `plus`;
@@ -870,7 +945,8 @@ waitlist `status` / join / leave.
    §5.6's email gate fixes all three. It needs `emailConfirmed` from `AuthProvider`. Plan §2.5's "immediate 201" is
    true only after that gate.
 2. **The ticket screen must not put the order id in route params** (§3). Plan §2.3 says this only for checkout.
-3. **The legal links still open a browser** (P2). Everything else in the purchase path is native.
+3. **The legal links still open a browser** (P2), and so does Checkout while `opensWeb` is true (§0.1). Everything
+   else in the purchase path is native.
 4. **`DETAILS_NOTICE` says "organiser"**, so the app shows a host-worded copy pinned by a test.
 5. **There's no Stripe receipt** (plan §3: no `receipt_email`), so the web's "check your email for a Stripe receipt"
    copy can't be reused. §6.3 says "check Tickets and your email".
@@ -902,7 +978,7 @@ waitlist `status` / join / leave.
 
 | # | Frame | Figma | This spec | Rule | Now |
 | --- | --- | --- | --- | --- | --- |
-| 1 | B1 (fan §9 row 16) | Stepper, "A$23 + A$2.94 fee · ends Fri", "Get 2 tickets · A$51.88" | Steppers in the panel; all-inclusive price per ticket; "Checkout · A$51.88"; "Includes A$3.76 in booking fees." once | ACL all-inclusive; no sales end in the API | **Mixed**: the Figma's stepper and total-in-button; the law's price wording. Fan §9 row 16's "No stepper" is superseded. No "ends Fri" |
+| 1 | B1 (fan §9 row 16) | Stepper, "A$23 + A$2.94 fee · ends Fri", "Get 2 tickets · A$51.88" | Steppers in the panel; all-inclusive price per ticket; "Checkout · A$51.88"; "Includes A$3.76 in booking fees." once | ACL all-inclusive; no sales end in the API | **Mixed**: the Figma's stepper and total-in-button; the law's price wording. Fan §9 row 16's "No stepper" is superseded. No "ends Fri". Plain "Checkout" while interim (§0.1) |
 | 2 | (none) | No checkout, outcome or ticket frames | App v5's language carried over (§1) | | **Spec** |
 | 3 | A6, A7, F2, G2 | Light sheets (`fanLook.sheet: "light"`) | The PaymentSheet is dark (§2.4) | The plan's dark appearance; one surface for payment | **Spec** by default; P3 is the switch |
 | 4 | B1 | Orange price text (`factTone`) | Panel and checkout figures in `foreground`; dates keep `factColor` | Working figures, as the poster spec §1.2 | **Spec** |
