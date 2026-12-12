@@ -202,6 +202,23 @@ describe("Google", () => {
     }
   });
 
+  it("opens the chooser anyway when the first Google sign-out hangs, after PROVIDER_SIGN_OUT_TIMEOUT_MS", async () => {
+    const token = idToken({ email: "fan@example.com" });
+    google.signIn.mockResolvedValueOnce(googleUser(token));
+    jest.useFakeTimers();
+    try {
+      google.signOut.mockImplementationOnce(() => new Promise<null>(() => undefined));
+      const result = getProviderToken("google", BOTH);
+      await jest.advanceTimersByTimeAsync(PROVIDER_SIGN_OUT_TIMEOUT_MS - 1);
+      expect(google.signIn).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toEqual({ type: "token", token: { provider: "google", idToken: token, email: "fan@example.com" } });
+      expect(google.signIn).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("is cancelled when the person closes Google's chooser, or a sign-in is already showing", async () => {
     google.signIn.mockResolvedValueOnce({ type: "cancelled", data: null });
     await expect(getProviderToken("google", BOTH)).resolves.toEqual({ type: "cancelled" });

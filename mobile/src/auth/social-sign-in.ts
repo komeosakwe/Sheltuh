@@ -211,8 +211,9 @@ async function googleToken(env: SocialSignInEnv): Promise<ProviderTokenResult> {
       throw new SocialSignInError("google", "play-services");
     }
     // Signed out of Google first, so the account chooser always shows (as the web's prompt=select_account)
-    // rather than the last account being picked silently.
-    await GoogleSignin.signOut().catch(() => undefined);
+    // rather than the last account being picked silently. Bounded, as after the sign-in: a hung SDK call mustn't
+    // keep the chooser from opening and AuthProvider's sign-in lock held.
+    await signOutWithin(() => GoogleSignin.signOut());
     const response = await GoogleSignin.signIn();
     if (response.type === "cancelled") return CANCELLED;
     const idToken = response.data.idToken;
@@ -248,15 +249,23 @@ export const PROVIDER_SIGN_OUT_TIMEOUT_MS = 3000;
  */
 export async function endProviderSession(provider: OAuthProvider): Promise<void> {
   if (provider !== "google" || !googleModule) return;
+  const { GoogleSignin } = googleModule;
+  await signOutWithin(() => GoogleSignin.signOut());
+}
+
+/** Runs an SDK sign-out, waiting at most PROVIDER_SIGN_OUT_TIMEOUT_MS. Never rejects (a failed sign-out is ignored). */
+async function signOutWithin(signOut: () => Promise<unknown>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, PROVIDER_SIGN_OUT_TIMEOUT_MS);
   });
   try {
-    const signedOut = googleModule.GoogleSignin.signOut().then(
-      () => undefined,
-      () => undefined,
-    );
+    const signedOut = Promise.resolve()
+      .then(signOut)
+      .then(
+        () => undefined,
+        () => undefined,
+      );
     await Promise.race([signedOut, timeout]);
   } finally {
     clearTimeout(timer);
