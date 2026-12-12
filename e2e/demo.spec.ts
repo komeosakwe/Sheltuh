@@ -86,13 +86,14 @@ for (const vp of [
     }) => {
       const checkNoApiCalls = noApiCalls(page);
       // A sample event that hasn't ended (its list closes once it has, as in live: V4), with a sample
-      // member among the six names shown before "Show more". The samples have fixed dates, so pick one
-      // that's still a day away rather than a fixed slug.
+      // member among the six names shown before "Show more". The samples have fixed dates, so the page's
+      // clock starts an hour before the first one begins and every sample is upcoming whatever the real date.
+      await page.clock.install({ time: SAMPLES_UPCOMING_AT });
       const firstMember = (eventId: string) => getSampleGoing(eventId).attendees.slice(0, 6).find((a) => a.profileId);
       const event = sampleEvents.find(
         (e) =>
           e.ticketingMode !== "external" &&
-          Date.parse(e.endsAt ?? e.startsAt) > Date.now() + 24 * 3600_000 &&
+          Date.parse(e.endsAt ?? e.startsAt) > SAMPLES_UPCOMING_AT + 24 * 3600_000 &&
           firstMember(e.id) !== undefined,
       );
       if (!event) throw new Error("no upcoming sample event with a sample member in its first six names");
