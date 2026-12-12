@@ -28,7 +28,8 @@ The header and footer are specified in `navigation-search.md`. The QR rules are 
   (`/tickets`, `components/tickets/MyTicketsList.tsx`; `docs/design/account-dashboard.md`, "My tickets") lists
   them, with generic words for orders (the list has counts, not names or dates: §5.14).
 - **Sheets and dialogs** on one component, `components/ui/Sheet.tsx` (a bottom sheet below 768, a 480 dialog from
-  768): Add to calendar, Directions, Order receipt and Manage order (`components/tickets/TicketSheets.tsx`).
+  768): Add to calendar, Directions and Manage order (`components/tickets/TicketSheets.tsx`). The Order receipt
+  sheet is retired: the page shows the order summary itself (below).
 - **The full-screen ticket** on phones, with the Wake Lock and pager of §5.12: `components/tickets/TicketFullScreen.tsx`.
 - **Several tickets show one at a time on the page too, at every width** (owner request, 22 Nov 2026): Previous /
   Next (the full-screen pager's 44px arrows, `components/tickets/TicketPagerButton.tsx`) round "TICKET 1 of 2",
@@ -39,6 +40,30 @@ The header and footer are specified in `navigation-search.md`. The QR rules are 
   order's send, rename, resend and contact rows, "Send" on the full-screen ticket, and the desktop "Add to your
   phone's wallet" QR dialog (§5.8 needs its handoff route).
 Where this section and the sections below disagree, the 1120 frames and the owner rule win.
+
+**The details follow the ticket email (Dec 2026, Figma "Ticket email v3").** The owner asked for the ticket page to
+match the email. The cream poster ticket (`FullTicket`), the web chrome and the transfer states stay; what's around
+the ticket is now the email's, in its order. This replaces §5.2 (Add to calendar, Getting there and Ticket details
+cards), §5.3 (map card and rows card) and §5.9 (Order receipt) for the buyer's page:
+- **Intro, first in the source at every width** (`TicketIntro`): the order line in orange Mono, then the h1, the
+  email's headline counting the tickets the buyer still holds ("Hi, you’re in. Here are your 2 tickets."; a free
+  order drops "Hi,"; "You’ve sent your tickets." once none are held). The event's name ends it for screen readers
+  only. The tab title is "{Event} · Your ticket — Sheltüh". From 768 a grid puts the tickets left across both rows,
+  the intro and the details right; on phones it reads intro, ticket, details.
+- **The ticket column:** the pager, the ticket, wallet badges, then "Show ticket →" (full screen) and "Manage order"
+  (the §5.5 sheet).
+- **Event rows** (`components/tickets/TicketInfoList.tsx`), each with a round grey icon tile: the date in full and
+  its times with "Add to calendar: Google · Apple · Outlook"; the venue and its address with "Get directions" (the
+  Directions sheet); "Event info" with "View event page"; "Hosted by {host}" with "View host profile"; and, on the
+  web only, Who’s Going.
+- **Before you go** (`TicketBeforeYouGo`), when the event has rows.
+- **Order summary** (`TicketOrderSummary`): reference, the tickets, booking fee, Support Sheltüh, "Total paid" (a free
+  order: "Total", "Free", and no tax invoice), then the refund policy. Order date, card and GST/ABN aren't in the
+  order API, so they're left out.
+- **Going with friends?** (`components/tickets/TicketTellAFriend.tsx`, cream in every theme): WhatsApp, Messages
+  (touch screens only) and Email invites to the event's public page (`lib/tell-a-friend.ts`, shared with the
+  emails), and Copy link. Only for a listed event that hasn't ended.
+- **Help line:** "Need a hand? support@sheltuh.com.au".
 
 **What it replaces.** Today a buyer's tickets live on `/checkout/success?session_id={orderId}`
 (`components/CheckoutConfirmation.tsx`, `components/tickets/TicketStub.tsx`, `TicketQr.tsx`, `WalletButtons.tsx`).

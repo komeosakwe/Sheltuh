@@ -63,6 +63,16 @@ export function InfoIcon({ className = "size-5 shrink-0" }: { className?: string
   );
 }
 
+/** One person: a host, an account. */
+export function UserIcon({ className = "size-5 shrink-0" }: { className?: string }) {
+  return (
+    <svg {...common} className={className}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 21a7.5 7.5 0 0 1 15 0" />
+    </svg>
+  );
+}
+
 export function UsersIcon({ className = "size-5 shrink-0" }: { className?: string }) {
   return (
     <svg {...common} className={className}>
