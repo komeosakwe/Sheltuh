@@ -80,6 +80,8 @@ describe("PATCH /events/{id} with expectedUpdatedAt", () => {
     expect(event.updatedAt).toBe("2026-01-01T00:00:00.123Z");
     const res = await patch(event.eventId, eventInput({ title: "Neon Static II", expectedUpdatedAt: event.updatedAt }));
     expect(res.status).toBe(200);
+    // The organiser's own draft: never stored by a shared cache.
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.body.title).toBe("Neon Static II");
     expect(res.body.updatedAt).not.toBe(event.updatedAt);
     // The new version saves again; the same instant in another zone matches too.

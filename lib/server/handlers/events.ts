@@ -11,7 +11,7 @@ import { EVENT_EDIT_CONFLICT_CODE } from "@/lib/api/types";
 import { REFUND_POLICY_TIGHTENED_CODE } from "@/lib/refund-policy";
 import { sendReviewEmailsSoon } from "../email-outbox";
 import { parseEventInput, storedAdmitsOf, storedPlaceOf, type EventInput, type LocationInput } from "../event-input";
-import { created, HttpError, ok, okPrivate, readJson } from "../http";
+import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import {
   ADMIN_PAYOUTS_REQUIRED,
@@ -179,7 +179,7 @@ export const createEventDraft: Handler = async (req, _params, deps) => {
     );
     return row.id;
   });
-  return created(await requireEvent(db, id));
+  return createdPrivate(await requireEvent(db, id));
 };
 
 /**
@@ -359,7 +359,7 @@ export const updateEventDraft: Handler<{ eventId: string }> = async (req, { even
     throw new HttpError(409, TICKETING_FROZEN, fieldErrors);
   }
   if (result === "refund_policy_tightened") throw refundPolicyTightened();
-  return ok(await requireEvent(db, eventId));
+  return okPrivate(await requireEvent(db, eventId));
 };
 
 /**
@@ -398,7 +398,7 @@ export const submitEventForReview: Handler<{ eventId: string }> = async (req, { 
   if (result === "payouts_required") throw payoutsRequired(PAYOUTS_REQUIRED_TO_SUBMIT);
   if (result === "location_required") throw locationRequired();
   sendReviewEmailsSoon(deps, "event_review");
-  return ok(await requireEvent(deps.db, eventId));
+  return okPrivate(await requireEvent(deps.db, eventId));
 };
 
 /**

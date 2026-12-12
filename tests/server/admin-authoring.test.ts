@@ -447,6 +447,15 @@ describe("PATCH /admin/events/{id}", () => {
     expect(Object.keys(res.body.fieldErrors).sort()).toEqual(["expectedUpdatedAt", "publish", "reason", "suburb", "ticketingMode"]);
   });
 
+  it("an expectedUpdatedAt the database couldn't read (an offset past 14 hours, a 30 February, null) is a 400, not a 500", async () => {
+    const event = await adminEvent(organiser.organiserId);
+    for (const expectedUpdatedAt of ["2026-01-01T00:00:00+16:00", "2026-02-30T00:00:00.000Z", null]) {
+      const res = await patch(event.eventId, { ...editBody(event), expectedUpdatedAt });
+      expect(res.status).toBe(400);
+      expect(Object.keys(res.body.fieldErrors)).toEqual(["expectedUpdatedAt"]);
+    }
+  });
+
   it("changes ticketing through the ticketing path, and needs a reason once the event has been approved", async () => {
     const published = await publishedEvent(api, organiser, admin);
     const event = (await api.call(adminGetEvent, { token: admin.token, params: { eventId: published.eventId } })).body;

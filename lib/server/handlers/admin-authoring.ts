@@ -17,7 +17,7 @@ import { ADMIN_EVENT_SELECT, ADMIN_ORGANISER_SELECT, toAdminEvent, toAdminOrgani
 import type { Handler } from "../route";
 import { MAX_TICKETING_REASON_LENGTH } from "../ticketing-input";
 import type { AdminEventRecord } from "../types";
-import { fail, parseFocusQuery, parseImageDisplayBody } from "../validation";
+import { EXPECTED_UPDATED_AT_MESSAGE, fail, parseFocusQuery, parseImageDisplayBody, parseOptionalExpectedUpdatedAt } from "../validation";
 import { readEventImage } from "./event-images";
 import {
   ADMIN_PAYOUTS_REQUIRED,
@@ -149,15 +149,11 @@ function parsePublish(value: unknown, errors: Errors): boolean {
   return value;
 }
 
-/** An ISO 8601 instant with a zone, as EventRecord.updatedAt is sent. */
-const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
-
+/** Required here: the version the admin opened (the same rules as the organiser's optional one). */
 function parseExpectedUpdatedAt(value: unknown, errors: Errors): string {
-  if (typeof value !== "string" || !ISO_INSTANT.test(value) || !Number.isFinite(Date.parse(value))) {
-    errors.expectedUpdatedAt = "Send the updatedAt of the version you're editing.";
-    return "";
-  }
-  return value;
+  const parsed = parseOptionalExpectedUpdatedAt(value, errors);
+  if (parsed === null) errors.expectedUpdatedAt = EXPECTED_UPDATED_AT_MESSAGE;
+  return parsed ?? "";
 }
 
 /** Optional (absent, null or blank: none); otherwise cleaned like any reason, at most 500 characters. */
