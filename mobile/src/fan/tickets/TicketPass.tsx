@@ -48,7 +48,7 @@ export function TicketPass({ ticket, holderName, timeZone, now, width }: Props) 
       )}
       <View style={styles.qr}>
         <View style={checkedIn ? styles.faded : null}>
-          <TicketQr code={ticket.ticketCode} />
+          <TicketQr code={ticket.ticketCode} checkedIn={checkedIn} />
         </View>
         {ticket.checkedInAt !== null ? (
           <View style={styles.stampLayer}>

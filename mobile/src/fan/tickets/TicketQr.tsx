@@ -24,7 +24,7 @@ export function qrSide(modules: number, windowWidth: number, pixelRatio: number)
  * door must read. An image named "QR code for ticket {code}". Nothing for a code that isn't a real one.
  * react-native-svg has no `shapeRendering`: whole points per module (7 or 8) keep every edge on a pixel instead.
  */
-export function TicketQr({ code }: { code: string }) {
+export function TicketQr({ code, checkedIn = false }: { code: string; checkedIn?: boolean }) {
   const { width } = useWindowDimensions();
   const drawn = useMemo(() => {
     const symbol = ticketQrSymbol(code);
@@ -34,7 +34,7 @@ export function TicketQr({ code }: { code: string }) {
   const { symbol, d, size } = drawn;
   const side = qrSide(size, width, PixelRatio.get());
   return (
-    <View accessible accessibilityRole="image" accessibilityLabel={ticketQrLabel(code)} style={{ width: side, height: side }} testID="ticket-qr">
+    <View accessible accessibilityRole="image" accessibilityLabel={checkedIn ? `${ticketQrLabel(code)}, checked in` : ticketQrLabel(code)} style={{ width: side, height: side }} testID="ticket-qr">
       <Svg width={side} height={side} viewBox={`0 0 ${size} ${size}`}>
         <Rect width={size} height={size} fill="#ffffff" />
         <Path d={d} fill="#000000" />

@@ -79,11 +79,14 @@ export function TicketsScreen({ cache = deviceTicketsCache() }: { cache?: Ticket
   // One announcement per read that lands.
   const loads = state.status === "ready" ? state.loads : 0;
   const counts = state.status === "ready" ? state.counts : null;
-  const announced = useRef(0);
+  // A read that changes nothing (coming back to the screen) isn't said again.
+  const announced = useRef({ loads: 0, words: "" });
   useEffect(() => {
-    if (loads <= announced.current || !counts) return;
-    announced.current = loads;
-    announceQueued(listAnnouncement(counts));
+    if (loads <= announced.current.loads || !counts) return;
+    const words = listAnnouncement(counts);
+    const repeat = words === announced.current.words;
+    announced.current = { loads, words };
+    if (!repeat) announceQueued(words);
   }, [loads, counts]);
 
   const ready = state.status === "ready" ? state : null;
@@ -99,7 +102,7 @@ export function TicketsScreen({ cache = deviceTicketsCache() }: { cache?: Ticket
   if (ready?.refreshError || (ready && auth.status === "offline")) {
     notice =
       ready.cachedAt !== null ? (
-        <CachedNotice text={cachedListNotice(formatDayTime(new Date(ready.cachedAt).toISOString()))} onRetry={retry} />
+        <CachedNotice text={cachedListNotice(formatDayTime(new Date(ready.cachedAt).toISOString()), ready.refreshError !== null && auth.status !== "offline")} onRetry={retry} />
       ) : (
         <RefreshNotice onRetry={retry} />
       );
@@ -170,7 +173,7 @@ export function TicketsScreen({ cache = deviceTicketsCache() }: { cache?: Ticket
         ListEmptyComponent={body}
         ListFooterComponent={
           ready && rows.length > 0 && ready.cachedAt === null ? (
-            <FeedFooter next={ready.nextCursor ? "auto" : "end"} loadingMore={ready.loadingMore} moreError={ready.moreError} onLoadMore={loadMore} />
+            <FeedFooter loadingLabel="Loading more tickets" next={ready.nextCursor ? "auto" : "end"} loadingMore={ready.loadingMore} moreError={ready.moreError} onLoadMore={loadMore} />
           ) : undefined
         }
         onEndReached={() => {

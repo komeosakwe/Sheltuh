@@ -1,7 +1,20 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FlatList, Linking, Pressable, ScrollView, useWindowDimensions, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import {
+  AccessibilityInfo,
+  FlatList,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { accountOf, useAuth } from "~/auth/AuthProvider";
@@ -9,6 +22,7 @@ import { eventZone, formatAud, formatDayTime, formatEventPageLastEntry, refundTe
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 import { StateMessage } from "~/ui/StateMessage";
@@ -25,6 +39,7 @@ import {
   AT_THE_DOOR,
   cachedTicketNotice,
   LOAD_TICKET_FAILED,
+  NO_MAIL_APP,
   oversoldBody,
   pagerLine,
   paidLine,
@@ -94,7 +109,7 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
     content = (
       <>
         {state.cachedAt !== null && (state.refreshError || auth.status === "offline") ? (
-          <CachedNotice text={cachedTicketNotice(formatDayTime(new Date(state.cachedAt).toISOString(), now))} onRetry={retry} />
+          <CachedNotice text={cachedTicketNotice(formatDayTime(new Date(state.cachedAt).toISOString(), now), state.refreshError !== null && auth.status !== "offline")} onRetry={retry} />
         ) : null}
         <TicketBody view={state.view} passes={passes} now={now} onEventPage={(slug) => router.push({ pathname: "/events/[slug]", params: { slug } })} />
       </>
@@ -175,6 +190,12 @@ function TicketBody({ view, passes, now, onEventPage }: { view: TicketView; pass
 
 function EventBlock({ view }: { view: TicketView }) {
   const palette = usePalette();
+  const [noMail, setNoMail] = useState(false);
+  useAnnouncement(noMail ? NO_MAIL_APP : null);
+  const mail = () => {
+    setNoMail(false);
+    Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => setNoMail(true));
+  };
   const look = useFanLook();
   const zone = eventZone(view.eventTimeZone);
   const listed = view.eventListed && Boolean(view.eventStartsAt);
@@ -208,13 +229,21 @@ function EventBlock({ view }: { view: TicketView }) {
           ) : null}
         </>
       ) : (
-        <AppText variant="bodyS">
-          {"This event is no longer listed. Contact "}
-          <AppText variant="bodyS" accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => undefined)}>
-            {SUPPORT_EMAIL}
+        <>
+          {/* Selectable, so the address can be copied when there's no mail app to open it. */}
+          <AppText variant="bodyS" selectable>
+            {"This event is no longer listed. Contact "}
+            <AppText variant="bodyS" accessibilityRole="link" style={styles.link} onPress={mail}>
+              {SUPPORT_EMAIL}
+            </AppText>
+            {" if you have questions."}
           </AppText>
-          {" if you have questions."}
-        </AppText>
+          {noMail ? (
+            <AppText variant="bodyS" tone="muted" accessibilityRole="alert" accessibilityLiveRegion="polite">
+              {NO_MAIL_APP}
+            </AppText>
+          ) : null}
+        </>
       )}
     </View>
   );
@@ -244,12 +273,18 @@ function Passes({ passes, holderName, timeZone, now }: { passes: PassTicket[]; h
   const shown = Math.min(index, passes.length - 1);
 
   const go = (next: number) => {
-    if (next < 0 || next >= passes.length) return;
+    const ticket = passes[next];
+    if (!ticket) return;
     setIndex(next);
     list.current?.scrollToIndex({ index: next, animated: !reducedMotion });
+    // Android says the line through its live region; iOS has none, so it's said here.
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(pagerLine(next, passes.length, ticket.checkedInAt !== null));
   };
-  const settled = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (width > 0) setIndex(Math.max(0, Math.min(passes.length - 1, Math.round(event.nativeEvent.contentOffset.x / width))));
+  // The page in view follows the scroll as it moves (a swipe, or the buttons' scroll), not only when it settles.
+  const scrolled = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (width <= 0) return;
+    const at = Math.max(0, Math.min(passes.length - 1, Math.round(event.nativeEvent.contentOffset.x / width)));
+    setIndex((current) => (current === at ? current : at));
   };
 
   const pass = (ticket: PassTicket) => <TicketPass ticket={ticket} holderName={holderName} timeZone={timeZone} now={now} width={passWidth} />;
@@ -258,8 +293,8 @@ function Passes({ passes, holderName, timeZone, now }: { passes: PassTicket[]; h
     <View onLayout={onLayout}>
       {passes.length > 1 && current ? (
         <View style={styles.pager}>
-          <PagerButton icon="back" label="Previous ticket" disabled={shown === 0} onPress={() => go(shown - 1)} />
-          <AppText variant="label" style={styles.pagerLine} accessibilityLiveRegion="polite">
+          <PagerButton icon="chevronLeft" label="Previous ticket" disabled={shown === 0} onPress={() => go(shown - 1)} />
+          <AppText variant="label" style={styles.pagerLine} accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}>
             {pagerLine(shown, passes.length, current.checkedInAt !== null)}
           </AppText>
           <PagerButton icon="chevronRight" label="Next ticket" disabled={shown === passes.length - 1} onPress={() => go(shown + 1)} />
@@ -276,15 +311,27 @@ function Passes({ passes, holderName, timeZone, now }: { passes: PassTicket[]; h
           data={passes}
           keyExtractor={(_, at) => `pass:${at}`}
           getItemLayout={(_, at) => ({ length: width, offset: width * at, index: at })}
-          onMomentumScrollEnd={settled}
-          renderItem={({ item: ticket }) => <View style={{ width }}>{pass(ticket)}</View>}
+          onScroll={scrolled}
+          scrollEventThrottle={16}
+          extraData={shown}
+          renderItem={({ item: ticket, index: at }) => (
+            // Only the pass in view is there for a screen reader: the pager is the way between them.
+            <View
+              style={{ width }}
+              accessibilityElementsHidden={at !== shown}
+              importantForAccessibility={at !== shown ? "no-hide-descendants" : "auto"}
+              testID={`pass-page-${at}`}
+            >
+              {pass(ticket)}
+            </View>
+          )}
         />
       )}
     </View>
   );
 }
 
-function PagerButton({ icon, label, disabled, onPress }: { icon: "back" | "chevronRight"; label: string; disabled: boolean; onPress: () => void }) {
+function PagerButton({ icon, label, disabled, onPress }: { icon: "chevronLeft" | "chevronRight"; label: string; disabled: boolean; onPress: () => void }) {
   const palette = usePalette();
   // Still focusable at the ends (said as dimmed), its glyph in `disabled`, so the pager's shape stays the same.
   return (
