@@ -28,6 +28,9 @@ export function settledWords(action: MemberAction, on: boolean, name?: string): 
 
 export const CONFIRM_EMAIL_TO_FOLLOW = "Confirm your email to follow hosts";
 export const CONFIRM_EMAIL_TO_SAVE = "Confirm your email to save events";
+/** The email gate's titles (docs/design/app-fan-b4.md §5.6): checkout, and the waitlist. */
+export const CONFIRM_EMAIL_TO_BUY = "Confirm your email to get tickets";
+export const CONFIRM_EMAIL_TO_WAITLIST = "Confirm your email to join the waitlist";
 export const SESSION_ENDED = "You’ve been signed out. Sign in again.";
 /** A 403's line: its alert offers "Send code" (MemberProvider). */
 export const CONFIRM_EMAIL_MESSAGE = "We’ll email you a code. Enter it, then try again.";

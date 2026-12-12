@@ -154,6 +154,51 @@ describe("AuthProvider", () => {
       await expect(auth.getAccessToken()).rejects.toMatchObject({ name: "SignedOutError" });
     });
 
+    it("says whether the account's email is confirmed (Supabase's email_confirmed_at)", async () => {
+      const fake = fakeBackend();
+      await mount(fake);
+      await act(async () => fake.emit("SIGNED_IN", session()));
+      expect(auth.state).toMatchObject({ status: "signed-in", emailConfirmed: false });
+      const confirmed = session();
+      await act(async () => fake.emit("USER_UPDATED", { ...confirmed, user: { ...confirmed.user, email_confirmed_at: "2026-12-01T00:00:00Z" } }));
+      expect(auth.state).toMatchObject({ status: "signed-in", emailConfirmed: true });
+    });
+
+    it("wipes the account's own data on this phone (the Tickets cache) with the session, whichever way it ends", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await screen.findByText("signed-out");
+      // The launch's wipe (no session) takes it too.
+      await waitFor(() => expect(accountData.wipe).toHaveBeenCalledTimes(1));
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      expect(accountData.wipe).toHaveBeenCalledTimes(1);
+      await act(() => auth.signOut());
+      expect(accountData.wipe).toHaveBeenCalledTimes(2);
+      expect(fake.storage.wipe).toHaveBeenCalled();
+    });
+
+    it("says the phone couldn't clear its data when the Tickets cache's wipe fails", async () => {
+      const fake = fakeBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      await render(
+        <AuthProvider backend={{ ...fake.backend, accountData }}>
+          <Probe />
+        </AuthProvider>,
+      );
+      await screen.findByText("signed-out");
+      await act(() => auth.signIn("door@example.com", "Secret123"));
+      accountData.wipe.mockRejectedValueOnce(new Error("disk"));
+      await act(async () => {
+        await expect(auth.signOut()).rejects.toBeInstanceOf(CleanupFailedError);
+      });
+      expect(screen.getByText("signed-out:cleanup-failed")).toBeTruthy();
+    });
+
     it("says so, and stays signed in, when the session is still there after signing out", async () => {
       const fake = fakeBackend();
       await mount(fake);

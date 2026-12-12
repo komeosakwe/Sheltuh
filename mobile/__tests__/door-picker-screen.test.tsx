@@ -37,7 +37,7 @@ function fakeApi(route: (path: string) => unknown): ApiClient {
 }
 
 async function renderScreen(screenElement: React.ReactElement, overrides: Partial<AuthContextValue> = {}, isAdmin = false) {
-  const auth = fakeAuth({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin }, overrides);
+  const auth = fakeAuth({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin, emailConfirmed: true }, overrides);
   await render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
       <AuthContext.Provider value={auth}>{screenElement}</AuthContext.Provider>

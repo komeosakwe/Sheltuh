@@ -10,6 +10,7 @@ import { MenuRow } from "~/fan/MenuRow";
 import { FAN_SIGN_IN, FAN_SIGN_UP } from "~/fan/member/MemberProvider";
 import { TabPlaceholder, TabState } from "~/fan/member/TabState";
 import { TabScreen } from "~/fan/TabScreen";
+import { useTicketsRow } from "~/fan/tickets/useTicketsRow";
 import { space } from "~/theme/tokens";
 import { announceQueued, focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
@@ -39,6 +40,7 @@ export default function MeScreen() {
   const large = useLargeText();
   // "Create an account" needs 189 to stay on one line: the pairs stack on phones, and full width at large text.
   const paired = large ? "full" : 189;
+  const tickets = useTicketsRow();
 
   useEffect(() => {
     if (!justSignedOut || state.status !== "signed-out") return;
@@ -104,6 +106,7 @@ export default function MeScreen() {
         <TabPlaceholder label="Loading your account" />
       ) : null}
       <View style={styles.rows}>
+        {tickets.shown ? <MenuRow title="Tickets" detail={tickets.detail} onPress={() => router.push("/tickets")} /> : null}
         <MenuRow title="Door check-in" detail="For hosts and their door staff" onPress={() => router.push("/door")} />
         <MenuRow title="About and legal" onPress={() => router.push("/acknowledgements")} last />
       </View>

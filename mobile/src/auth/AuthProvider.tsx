@@ -6,6 +6,7 @@ import { deviceSessionStorage } from "./device-storage";
 import type { EncryptedStorage } from "./encrypted-storage";
 import { createAccessTokenReader } from "./session-token";
 import { createAuthClient } from "./supabase";
+import { deviceAccountData } from "./account-data";
 
 export type AuthState =
   /** The build is missing its public env: nothing can sign in. */
@@ -21,7 +22,11 @@ export type AuthState =
    * clear, but Supabase didn't end a reset code's session (it's still good elsewhere). The sign-in screen says each.
    */
   | { status: "signed-out"; cleanupFailed?: boolean; resetSessionKept?: boolean }
-  | { status: "signed-in"; userId: string; email: string | undefined; isAdmin: boolean };
+  /**
+   * `emailConfirmed`: the account's email is confirmed (Supabase's `email_confirmed_at`). The API refuses Tickets
+   * (403), and a free order or a waitlist join sends a link instead, until it is (docs/design/app-fan-b4.md §5.6).
+   */
+  | { status: "signed-in"; userId: string; email: string | undefined; isAdmin: boolean; emailConfirmed: boolean };
 
 /** Sign out didn't happen: the session is still on this phone (the screen still shows it). */
 export class SignOutFailedError extends Error {
@@ -119,6 +124,7 @@ function stateOf(session: Session | null): AuthState {
     email: session.user.email,
     // As the web's AuthContext: the API decides what an admin may do; this only picks what to ask it for.
     isAdmin: session.user.app_metadata?.role === "admin",
+    emailConfirmed: Boolean(session.user.email_confirmed_at),
   };
 }
 
@@ -133,22 +139,30 @@ function keepsRecovery(error: Error): boolean {
   return isAuthApiError(error) && (error.code === "weak_password" || error.code === "same_password");
 }
 
+/** This phone's copy of the signed-in account's own data (the Tickets cache): wiped with the session, every time. */
+export interface AccountData {
+  wipe(): Promise<void>;
+}
+
 interface Backend {
   client: SupabaseClient;
   storage: EncryptedStorage;
+  /** Wiped with `storage` whenever the session ends (a sign-out, a refused session, none found at launch). */
+  accountData?: AccountData;
 }
 
 function createBackend(): Backend | { problems: string[] } {
   const problems = envProblems(appEnv);
   if (problems.length > 0 || !appEnv.supabaseUrl || !appEnv.supabasePublishableKey) return { problems };
   const storage = deviceSessionStorage();
-  return { client: createAuthClient(appEnv.supabaseUrl, appEnv.supabasePublishableKey, storage), storage };
+  return { client: createAuthClient(appEnv.supabaseUrl, appEnv.supabasePublishableKey, storage), storage, accountData: deviceAccountData() };
 }
 
 export function AuthProvider({ children, backend: given }: { children: ReactNode; backend?: Backend }) {
   const [backend] = useState(() => given ?? createBackend());
   const client = "client" in backend ? backend.client : null;
   const storage = "storage" in backend ? backend.storage : null;
+  const accountData = "storage" in backend ? backend.accountData : undefined;
   const [state, setState] = useState<AuthState>(() =>
     "problems" in backend ? { status: "unconfigured", problems: backend.problems } : { status: "loading" },
   );
@@ -176,16 +190,16 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   }, []);
 
   /**
-   * Wipes this phone's session storage (and `alsoWipe`'s data, the door's on a sign-out on purpose); resolves to
-   * whether all of it worked. Called inside a queued operation (inTurn), so nothing else changes the session
-   * meanwhile.
+   * Wipes this phone's session storage and the account's own data on it (the Tickets cache, whichever way the session
+   * ended), and `alsoWipe`'s data (the door's, on a sign-out on purpose); resolves to whether all of it worked. Called
+   * inside a queued operation (inTurn), so nothing else changes the session meanwhile.
    */
   const wipeStorage = useCallback(async (alsoWipe?: () => Promise<void>): Promise<boolean> => {
-    const tasks = [storage?.wipe(), alsoWipe?.()].filter((task): task is Promise<void> => task !== undefined);
+    const tasks = [storage?.wipe(), accountData?.wipe(), alsoWipe?.()].filter((task): task is Promise<void> => task !== undefined);
     if (tasks.length === 0) return true;
     const results = await Promise.allSettled(tasks);
     return results.every((result) => result.status === "fulfilled");
-  }, [storage]);
+  }, [storage, accountData]);
 
   /**
    * Reads the stored session again: signed in, "offline" when a refresh couldn't reach Supabase (it keeps the
