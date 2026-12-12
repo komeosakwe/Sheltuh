@@ -8,12 +8,21 @@
 export type {
   AdminEventRecord,
   AustralianTimeZone,
+  CancelOrderResult,
   CheckInInput,
   CheckInLogEntry,
   CheckInOutcome,
   CheckInResult,
   CheckInSummary,
   CheckInTicket,
+  CheckoutClosedReason,
+  CheckoutErrorCode,
+  CheckoutPaymentUi,
+  CheckoutResult,
+  CheckoutSeatsInput,
+  CustomerOrder,
+  CustomerOrderLookup,
+  CustomerTicket,
   ExternalGoingSummary,
   FavouriteEvent,
   FavouriteIds,
@@ -23,6 +32,15 @@ export type {
   GoingSummary,
   MAX_UNDO_REASON_LENGTH,
   MIN_UNDO_REASON_LENGTH,
+  MyTicketItem,
+  MyTicketOrderItem,
+  MyTicketReceivedItem,
+  MyTicketSection,
+  MyTicketsPage,
+  OrderPaymentLine,
+  OrderPaymentLookup,
+  OrderPaymentSheet,
+  OrderPaymentSummary,
   OrganiserEventFilter,
   OrganiserEventSummary,
   OrganiserEventSummaryPage,
@@ -30,7 +48,9 @@ export type {
   OrganiserSocialLinks,
   Paginated,
   PublicOrganiserProfile,
+  ReceivedTicket,
   StateCode,
+  TicketGroup,
   TicketingMode,
   TicketSeat,
   UndoCheckInInput,
@@ -71,6 +91,7 @@ export { formatSeatLine, speakSeatLine } from "@/lib/seating/format";
 export {
   eventZone,
   formatAud,
+  formatAudExact,
   formatDayTime,
   formatEventDateKey,
   formatEventDateShort,
@@ -78,6 +99,7 @@ export {
   formatEventPageLastEntry,
   formatEventPageWhen,
   formatEventTime,
+  formatEventWhen,
   formatLongWeekdayDate,
   formatMessageTime,
   zoneSuffix,
@@ -85,7 +107,14 @@ export {
 export { localToUtcIso, PLATFORM_TIME_ZONE, zoneLabel } from "@/lib/time-zones";
 export { EVENT_CATEGORIES, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
 export { adaptPublicEvent } from "@/lib/live/adapt";
-export { calculateOrderSummary } from "@/lib/fees";
+export { assignPoster } from "@/lib/live/assign-poster";
+export {
+  calculateBookingFeeCents,
+  calculateOrderSummary,
+  describeBookingFeeNote,
+  sumOrderSummaries,
+  type OrderSummary,
+} from "@/lib/fees";
 export {
   EXTERNAL_NO_PRICE_LABEL,
   externalProviderLabel,
@@ -103,8 +132,74 @@ export { goesToSeatPage, quickBuyHref, quickBuyLabel, type QuickBuyLabel } from 
 export { isSafeTicketUrl, organiserPageLink, publicEventUrl } from "@/lib/event-url";
 export { parseTrackingRef } from "@/lib/tracking-ref";
 export { DEFAULT_REFUND_POLICY, refundPolicySummary, refundTermsLine, REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
-export { admitsOf, groupSavingLabel, groupTicketsLabel } from "@/lib/ticket-groups";
-export { isLow, opensWhenText, ownLimitHint } from "@/lib/ticket-limits";
+export {
+  admitsOf,
+  groupOfLabel,
+  groupPositionLabel,
+  groupSavingLabel,
+  groupsIn,
+  groupTicketsLabel,
+  isGroupTicket,
+  peopleFor,
+  ticketNameWithGroup,
+} from "@/lib/ticket-groups";
+export {
+  FREE_TICKETS_LIMIT_TEXT,
+  freeTicketsIn,
+  isLow,
+  MAX_PEOPLE_PER_TYPE,
+  MAX_QUANTITY_PER_TYPE,
+  opensWhenText,
+  ownLimit,
+  ownLimitHint,
+  remainingUnits,
+  stepperLimit,
+  type Quantities,
+  type StepperLimit,
+} from "@/lib/ticket-limits";
+export { CHECKOUT_PAY_MINUTES, MAX_FREE_TICKETS_PER_ORDER } from "@/lib/checkout-window";
+export {
+  clockOffsetMs,
+  COUNTDOWN_TIME_UP_ANNOUNCEMENT,
+  COUNTDOWN_URGENT_MS,
+  countdownAnnouncement,
+  formatCountdown,
+  isCountdownUrgent,
+  localDeadline,
+  msUntilNextSecond,
+} from "@/lib/checkout-countdown";
+export {
+  canonicalBasket,
+  CHECKOUT_KEY_TTL_MS,
+  createCheckoutAttempts,
+  IN_PROGRESS_RETRY,
+  type CheckoutApiFailure,
+  type CheckoutAttemptDeps,
+  type CheckoutAttempts,
+} from "@/lib/checkout-attempt-runner";
+export {
+  CHECKOUT_CLOSED_LABEL,
+  CHECKOUT_TIME_UP_TITLE,
+  CHECKOUT_UNAVAILABLE_BODY,
+  CHECKOUT_UNCONFIRMED_BODY,
+  CHECKOUT_UNCONFIRMED_TITLE,
+  checkoutClosedBody,
+  checkoutSoldOutBody,
+  checkoutSoldOutLabel,
+  checkoutTimeUpBody,
+  formatHoldDeadline,
+} from "@/lib/checkout-pay";
+export { BUYER_NAME_MAX, buyerNameError, DETAILS_NOTICE } from "@/lib/buyer-details";
+export {
+  QR_LOGO_CLEAR_MODULES,
+  QR_LOGO_MARK_MODULES,
+  QR_QUIET_ZONE_MODULES,
+  ticketQrLabel,
+  ticketQrSvgPath,
+  ticketQrSymbol,
+  type QrSquare,
+  type TicketQrSymbol,
+} from "@/lib/ticket-qr";
 export { eventPlaceName, venueLines } from "@/lib/place";
 export { appleMapsHref, directionsHref, googlePlaceHref } from "@/lib/maps";
 export { formatRuns, type TextRun } from "@/lib/formatted-text";

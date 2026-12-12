@@ -110,8 +110,10 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
   `src/shared`); `__tests__/event-card.test.tsx` fails on fee maths in this folder.
 - `src/ui/`: shared components: `AppText`, `Button`, `Chip`, `Sheet`, `TabBar`, `Icon`, `StateMessage`, ….
 - `src/auth/`: Supabase auth, the encrypted session storage (AES-GCM, its key in the keychain) and the provider.
-- `src/api/`: the app's own client for Sheltüh's API (it names itself `Sheltuh-app/<version> (<os>)`), and
-  `events.ts`: the fan side's public calls, never with the door's token.
+- `src/api/`: the app's own client for Sheltüh's API (it names itself `Sheltuh-app/<version> (<os>)`),
+  `events.ts`: the fan side's public calls, never with the door's token, and `checkout.ts`: a signed-in fan's
+  checkout (paid with Stripe's PaymentSheet, an Idempotency-Key per attempt from the web's
+  `lib/checkout-attempt-runner.ts`), its payment view and cancel, the order, and Me → Tickets.
 - `src/door/`: the door. `picker.ts` (which events the picker offers); `scan-machine.ts` (the web's scan rules,
   ported: no React, no native module); `door-words.ts` (the web's words, plus the Offline door's);
   `CameraScanner`, `ResultPanel`, `ManualEntry`, `RecentScans`, `UndoSheet`, `Counters`, `DoorSettings`,

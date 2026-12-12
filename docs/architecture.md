@@ -1587,9 +1587,11 @@ Session, so a double click or a retry after a lost response made two of each
   Seated checkouts keep their own limits (`SEAT_HOLD_LIMITS`: per client in
   `begin_checkout_attempt`, per event in `hold_seats`): nothing is counted
   twice.
-- **Client** (`lib/api/checkout-attempt.ts`, used by `createCheckoutSession`
-  and `createSeatedCheckout`; components unchanged): one key per event and
-  basket (`crypto.randomUUID()`), at most 15 minutes old (the pay window); a request in
+- **Client** (`lib/checkout-attempt-runner.ts`, shared with the native app;
+  the web's set is `lib/api/checkout-attempt.ts`, used by `createCheckoutSession`
+  and `createSeatedCheckout`, with `crypto.randomUUID()`; the app's is
+  `mobile/src/api/checkout.ts`, with expo-crypto's): one key per event and
+  basket, at most 15 minutes old (the pay window); a request in
   flight is shared, so a double click sends one request; a network failure
   or 503 is retried once, and an in-progress 409 after its Retry-After (each
   wait at most 5 seconds) up to 20 times and 35 seconds of waiting in all,
