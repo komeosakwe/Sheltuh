@@ -76,15 +76,26 @@ export function upcomingDetail(upcoming: number): string {
   return upcoming === 0 ? "None upcoming" : `${upcoming.toLocaleString("en-AU")} upcoming`;
 }
 
-/** The offline notice above the cached list (§6.7). `updated`: when it was saved ("Sat 14 Nov, 7:41 pm"). */
-export function cachedListNotice(updated: string): string {
-  return `Offline. Showing tickets saved on this phone, updated ${updated}.`;
+/**
+ * How a saved-copy notice starts: "Offline." while the session can't be refreshed (nothing was asked), "Couldn't
+ * reach Sheltüh." when a read failed (no connection, or the server's own error).
+ */
+function noticeLead(readFailed: boolean): string {
+  return readFailed ? "Couldn’t reach Sheltüh." : "Offline.";
 }
 
-/** The offline notice above a cached ticket (§6.8). */
-export function cachedTicketNotice(updated: string): string {
-  return `Offline. Showing your ticket saved on this phone, updated ${updated}. Check-in status may be out of date.`;
+/** The notice above the cached list (§6.7). `updated`: when it was saved ("Sat 14 Nov, 7:41 pm"). */
+export function cachedListNotice(updated: string, readFailed: boolean): string {
+  return `${noticeLead(readFailed)} Showing tickets saved on this phone, updated ${updated}.`;
 }
+
+/** The notice above a cached ticket (§6.8). */
+export function cachedTicketNotice(updated: string, readFailed: boolean): string {
+  return `${noticeLead(readFailed)} Showing your ticket saved on this phone, updated ${updated}. Check-in status may be out of date.`;
+}
+
+/** Said when the support address can't be opened (no mail app). */
+export const NO_MAIL_APP = "No mail app on this phone. Press and hold the address to copy it.";
 
 /** The pager's line (§6.8): "Ticket 2 of 4", ", checked in" when it is. */
 export function pagerLine(index: number, total: number, checkedIn: boolean): string {

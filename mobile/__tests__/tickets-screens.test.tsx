@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useKeepAwake } from "expo-keep-awake";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, Alert, Text } from "react-native";
+import { AccessibilityInfo, Alert, Linking, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import { AuthContext, type AuthContextValue, type AuthState } from "~/auth/AuthProvider";
@@ -146,6 +146,27 @@ describe("Tickets list", () => {
     expect(chosenTicket("acct-2")).toBeNull();
   });
 
+  it("doesn't say the same counts again when a read changes nothing, and says the saved list's notice once", async () => {
+    const queued = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined);
+    mockRequest.mockResolvedValue(PAGE);
+    await render(wrap(<TicketsScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
+    await screen.findByRole("header", { name: "Upcoming, 1" });
+    await act(async () => screen.getByTestId("tickets-list").props.refreshControl.props.onRefresh());
+    await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(2));
+    expect(queued.mock.calls.filter(([words]) => words === "Your tickets: 1 upcoming, 1 past.")).toHaveLength(1);
+  });
+
+  it("with a stored session that can't be refreshed, the saved list's notice says Offline (and iOS hears it once)", async () => {
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+    const cache = memoryCache();
+    cache.lists.set("acct-1", { ...PAGE, savedAt: Date.parse("2026-11-14T08:41:00Z") });
+    mockRequest.mockRejectedValue(new ApiError(0, "Couldn’t reach Sheltüh. Check your connection, then try again."));
+    await render(wrap(<TicketsScreen cache={cache} />, fakeAuth({ status: "offline", userId: "acct-1" })));
+    const text = "Offline. Showing tickets saved on this phone, updated Sat 14 Nov, 7:41 pm.";
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(announce.mock.calls.filter(([words]) => words === text)).toHaveLength(1);
+  });
+
   it("asks for the next page with the cursor at the list's end", async () => {
     mockRequest.mockResolvedValueOnce({ ...PAGE, items: [ITEM], nextCursor: "next-1" }).mockResolvedValueOnce({ items: [PAST], counts: PAGE.counts });
     await render(wrap(<TicketsScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
@@ -169,11 +190,11 @@ describe("Tickets list", () => {
     cache.lists.set("acct-1", { ...PAGE, savedAt: Date.parse("2026-11-14T08:41:00Z") });
     mockRequest.mockRejectedValue(new ApiError(0, "Couldn’t reach Sheltüh. Check your connection, then try again."));
     await render(wrap(<TicketsScreen cache={cache} />, fakeAuth(SIGNED_IN)));
-    expect(await screen.findByText("Offline. Showing tickets saved on this phone, updated Sat 14 Nov, 7:41 pm.")).toBeTruthy();
+    expect(await screen.findByText("Couldn’t reach Sheltüh. Showing tickets saved on this phone, updated Sat 14 Nov, 7:41 pm.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /^Neon Static/ })).toBeTruthy();
     mockRequest.mockResolvedValue(PAGE);
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText(/^Offline\./)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/^Couldn’t reach Sheltüh\./)).toBeNull());
   });
 
   it("offline with nothing saved says it couldn't load them", async () => {
@@ -220,10 +241,12 @@ describe("Ticket", () => {
     expect(await screen.findByRole("header", { name: "Neon Static" })).toBeTruthy();
     expect(mockRequest).toHaveBeenCalledWith(`/orders/by-session/${ORDER_ID}`, expect.not.objectContaining({ auth: false }));
     expect(screen.getAllByRole("image", { name: "QR code for ticket 7KQM-2HXD" })).toHaveLength(1);
-    expect(screen.getAllByRole("image", { name: "QR code for ticket 8LRN-3JYE" })).toHaveLength(1);
+    // The checked-in pass's faded QR says so.
+    // (Its page isn't in view, so it's hidden from screen readers until the pager moves to it.)
+    expect(screen.getAllByRole("image", { name: "QR code for ticket 8LRN-3JYE, checked in", includeHiddenElements: true })).toHaveLength(1);
     expect(screen.getByText("Ready to scan")).toBeTruthy();
-    expect(screen.getByText("Checked in")).toBeTruthy();
-    expect(screen.getAllByText("Alex · General")).toHaveLength(2);
+    expect(screen.getByText("Checked in", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getAllByText("Alex · General", { includeHiddenElements: true })).toHaveLength(2);
     expect(screen.getByLabelText("Backup code 7KQM-2HXD")).toBeTruthy();
     expect(screen.getByText("Ticket 1 of 2")).toBeTruthy();
     expect(screen.getByText("Show this at the door. Your screen stays on while it’s open.")).toBeTruthy();
@@ -262,10 +285,38 @@ describe("Ticket", () => {
     mockRequest.mockRejectedValue(new ApiError(0, "Couldn’t reach Sheltüh. Check your connection, then try again."));
     await render(wrap(<TicketScreen cache={cache} />, fakeAuth(SIGNED_IN)));
     expect(
-      await screen.findByText("Offline. Showing your ticket saved on this phone, updated Sat 14 Nov, 7:41 pm. Check-in status may be out of date."),
+      await screen.findByText("Couldn’t reach Sheltüh. Showing your ticket saved on this phone, updated Sat 14 Nov, 7:41 pm. Check-in status may be out of date."),
     ).toBeTruthy();
-    expect(screen.getAllByRole("image", { name: /^QR code for ticket/ })).toHaveLength(2);
+    expect(screen.getAllByRole("image", { name: /^QR code for ticket/, includeHiddenElements: true })).toHaveLength(2);
     expect(useKeepAwake).toHaveBeenCalled();
+  });
+
+  it("the pager is the way between passes: only the pass in view is for a screen reader, and a move is said", async () => {
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+    chooseTicket("acct-1", ITEM);
+    mockRequest.mockResolvedValue(ORDER);
+    await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
+    await screen.findByText("Ticket 1 of 2");
+    expect(screen.getByTestId("pass-page-0", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(false);
+    expect(screen.getByTestId("pass-page-1", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
+    expect(screen.getByTestId("pass-page-1", { includeHiddenElements: true }).props.importantForAccessibility).toBe("no-hide-descendants");
+    await fireEvent.press(screen.getByRole("button", { name: "Next ticket" }));
+    expect(screen.getByText("Ticket 2 of 2, checked in")).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith("Ticket 2 of 2, checked in");
+    expect(screen.getByTestId("pass-page-0", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
+    expect(screen.getByTestId("pass-page-1", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(false);
+  });
+
+  it("an unlisted event's support address can be copied, and says when there's no mail app", async () => {
+    chooseTicket("acct-1", ITEM);
+    mockRequest.mockResolvedValue({ ...ORDER, eventListed: false, eventStartsAt: undefined, eventEndsAt: undefined });
+    const open = jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no handler"));
+    await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
+    const address = await screen.findByRole("link", { name: "support@sheltuh.com.au" });
+    await fireEvent.press(address);
+    expect(open).toHaveBeenCalledWith("mailto:support@sheltuh.com.au");
+    expect(await screen.findByText("No mail app on this phone. Press and hold the address to copy it.")).toBeTruthy();
+    expect(screen.getByText(/^This event is no longer listed\. Contact /).props.selectable).toBe(true);
   });
 
   it("a refunded order shows no pass, drops its saved copy, and doesn't keep the screen on", async () => {
@@ -277,7 +328,7 @@ describe("Ticket", () => {
     expect(await screen.findByRole("header", { name: "This order has been refunded" })).toBeTruthy();
     expect(screen.getByText("Your payment for Neon Static was refunded, so these tickets are no longer valid.")).toBeTruthy();
     expect(screen.queryByRole("image")).toBeNull();
-    expect(cache.dropView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`);
+    expect(cache.dropView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, 0);
     expect(useKeepAwake).not.toHaveBeenCalled();
   });
 

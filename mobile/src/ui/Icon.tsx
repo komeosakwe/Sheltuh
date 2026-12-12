@@ -9,6 +9,7 @@ export type IconName =
   | "savedFilled"
   | "me"
   | "back"
+  | "chevronLeft"
   | "chevronRight"
   | "chevronDown"
   | "close"
@@ -65,6 +66,8 @@ function drawing(name: IconName, color: string, os: string) {
       );
     case "back":
       return <Path d="M15.5 5 8.5 12l7 7" {...line} />;
+    case "chevronLeft":
+      return <Path d="M14.5 7l-5 5 5 5" {...line} />;
     case "chevronRight":
       return <Path d="M9.5 7l5 5-5 5" {...line} />;
     case "chevronDown":

@@ -5,7 +5,7 @@ import { appEnv, envProblems } from "~/config/env";
 import { deviceSessionStorage } from "./device-storage";
 import type { EncryptedStorage } from "./encrypted-storage";
 import { createAccessTokenReader } from "./session-token";
-import { createAuthClient } from "./supabase";
+import { authStorageKey, createAuthClient } from "./supabase";
 import { deviceAccountData } from "./account-data";
 
 export type AuthState =
@@ -19,8 +19,8 @@ export type AuthState =
   | {
       status: "offline";
       /**
-       * The stored session's account, from this phone's own record of it (wiped with the session); unset when it
-       * couldn't be read. Only for reading what this phone keeps for that account (the Tickets cache).
+       * The stored session's account (its `user.id`, from supabase-js's own stored copy); unset when it couldn't be
+       * read. Only for reading what this phone keeps for that account (the Tickets cache).
        */
       userId?: string;
     }
@@ -45,8 +45,20 @@ export function accountOf(state: AuthState): string | null {
   return null;
 }
 
-/** This phone's record of which account its stored session is, kept in the session's own (encrypted) storage. */
-export const ACCOUNT_RECORD = "sheltuh.account.v1";
+/** The account of a session as supabase-js stores it (JSON with `user.id`), or null when it isn't one. */
+export function storedSessionAccount(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const user: unknown = Reflect.get(parsed, "user");
+    if (typeof user !== "object" || user === null) return null;
+    const id: unknown = Reflect.get(user, "id");
+    return typeof id === "string" && id.length > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Sign out didn't happen: the session is still on this phone (the screen still shows it). */
 export class SignOutFailedError extends Error {
@@ -169,13 +181,20 @@ interface Backend {
   storage: EncryptedStorage;
   /** Wiped with `storage` whenever the session ends (a sign-out, a refused session, none found at launch). */
   accountData?: AccountData;
+  /** The session's name in `storage` (src/auth/supabase.ts authStorageKey): whose it is, when it can't be refreshed. */
+  sessionKey?: string;
 }
 
 function createBackend(): Backend | { problems: string[] } {
   const problems = envProblems(appEnv);
   if (problems.length > 0 || !appEnv.supabaseUrl || !appEnv.supabasePublishableKey) return { problems };
   const storage = deviceSessionStorage();
-  return { client: createAuthClient(appEnv.supabaseUrl, appEnv.supabasePublishableKey, storage), storage, accountData: deviceAccountData() };
+  return {
+    client: createAuthClient(appEnv.supabaseUrl, appEnv.supabasePublishableKey, storage),
+    storage,
+    accountData: deviceAccountData(),
+    sessionKey: authStorageKey(appEnv.supabaseUrl),
+  };
 }
 
 export function AuthProvider({ children, backend: given }: { children: ReactNode; backend?: Backend }) {
@@ -183,6 +202,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const client = "client" in backend ? backend.client : null;
   const storage = "storage" in backend ? backend.storage : null;
   const accountData = "storage" in backend ? backend.accountData : undefined;
+  const sessionKey = "storage" in backend ? backend.sessionKey : undefined;
   const [state, setState] = useState<AuthState>(() =>
     "problems" in backend ? { status: "unconfigured", problems: backend.problems } : { status: "loading" },
   );
@@ -198,7 +218,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
   const generation = useRef(0);
   // Counts Supabase's auth events: a session read that finishes after a newer event mustn't overwrite it.
   const authEvents = useRef(0);
-  // The account of the last session Supabase reported (and recorded on the phone), for telling an account change.
+  // The account of the last session Supabase reported (or found stored, offline), for telling an account change.
   const lastAccount = useRef<string | null>(null);
   // Set while this provider ends the session itself (endSession wipes after it): Supabase's SIGNED_OUT is ours then.
   const endingSession = useRef(0);
@@ -243,11 +263,14 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       // The stored session couldn't be read: as the access-token reader does, that's offline, not signed out.
       next = { status: "offline" };
     }
-    if (next.status === "offline") {
-      const recorded = await storage?.getItem(ACCOUNT_RECORD).catch(() => null);
-      if (recorded) next = { status: "offline", userId: recorded };
+    if (next.status === "offline" && storage && sessionKey) {
+      // Whose session is stored: Supabase's own copy of it (kept, unrefreshed, for want of a connection).
+      const stored = storedSessionAccount(await storage.getItem(sessionKey).catch(() => null));
+      if (stored) next = { status: "offline", userId: stored };
     }
     if (generation.current !== mine || resetting.current) return;
+    // The stored session's account is the last one seen: another account's session arriving later wipes its data.
+    if (next.status === "offline" && next.userId && authEvents.current === events) lastAccount.current = next.userId;
     // A newer auth event decides what's shown; a signed-out answer still wipes (a refused refresh fires SIGNED_OUT
     // while it's read), unless a sign-in or a session has come since.
     if (authEvents.current === events) setState(next);
@@ -259,7 +282,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       if (superseded()) return;
       setState({ status: "signed-out", cleanupFailed: true });
     });
-  }, [client, inTurn, wipeStorage, storage]);
+  }, [client, inTurn, wipeStorage, storage, sessionKey]);
 
   useEffect(() => {
     if (!client) return;
@@ -280,7 +303,7 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
         lastAccount.current = null;
         // Supabase ended the session itself (a refresh it refused, a stored session it found invalid): this phone's
         // copy of it and the account's data go too, as on a sign-out. A sign-out of ours wipes in its own turn.
-        if (event === "INITIAL_SESSION" || endingSession.current > 0) return;
+        if (endingSession.current > 0) return;
         void inTurn(async () => {
           if (authEvents.current !== events || resetting.current) return;
           if (await wipeStorage()) return;
@@ -294,10 +317,9 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
       lastAccount.current = account;
       // Another account than the last: nothing of the last one's may show for it.
       if (previous !== null && accountData) void inTurn(() => accountData.wipe()).catch(() => undefined);
-      void storage?.setItem(ACCOUNT_RECORD, account).catch(() => undefined);
     });
     return () => data.subscription.unsubscribe();
-  }, [client, retrySession, inTurn, wipeStorage, accountData, storage]);
+  }, [client, retrySession, inTurn, wipeStorage, accountData]);
 
   // Refresh tokens only while the app is in the foreground (Supabase's advice for React Native).
   useEffect(() => {

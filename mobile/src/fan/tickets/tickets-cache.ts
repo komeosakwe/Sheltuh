@@ -48,7 +48,8 @@ export interface TicketsCache {
   writeList(account: string, page: Pick<MyTicketsPage, "items" | "counts">, since: number): Promise<void>;
   readView(account: string | null, key: string): Promise<CachedView | null>;
   writeView(account: string, key: string, view: TicketView, since: number): Promise<void>;
-  dropView(account: string, key: string): Promise<void>;
+  /** Forgets one ticket; nothing when there's no value for `account`, or a wipe came after `since`. */
+  dropView(account: string, key: string, since: number): Promise<void>;
   /** Everything, and the key. */
   wipe(): Promise<void>;
 }
@@ -132,14 +133,16 @@ export function createTicketsCache(storage: EncryptedStorage, now: () => number 
     readView: (account, key) => inTurn(async () => (await docFor(account))?.views[key] ?? null),
     writeView: (account, key, view, since) =>
       inTurn(() => update(account, (doc) => ({ ...doc, views: { ...doc.views, [key]: { view, savedAt: now() } } }), since)),
-    dropView: (account, key) =>
-      inTurn(() =>
-        update(account, (doc) => {
-          const views = { ...doc.views };
-          delete views[key];
-          return { ...doc, views };
-        }),
-      ),
+    dropView: (account, key, since) =>
+      inTurn(async () => {
+        // A drop never makes a value: none for this account (wiped, or another's) means nothing to forget.
+        if (since !== wipes) return;
+        const doc = await docFor(account);
+        if (!doc || !(key in doc.views)) return;
+        const views = { ...doc.views };
+        delete views[key];
+        await storage.setItem(TICKETS_CACHE_NAME, JSON.stringify(prune({ ...doc, views })));
+      }),
     wipe: () => {
       wipes += 1;
       return inTurn(() => storage.wipe());
