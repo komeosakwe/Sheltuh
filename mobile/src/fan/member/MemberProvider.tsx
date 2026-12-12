@@ -30,7 +30,7 @@ import type { ProviderOutcome, ProviderTap } from "~/auth/ProviderButtons";
 import { announceQueued } from "~/ui/announce";
 import { SIGNED_IN_ANNOUNCEMENT } from "./leave-account";
 import { MemberStore, type MemberAction, type MemberCalls, type MemberFailure, type MemberSnapshot } from "./member-store";
-import { failureWords, settledWords, type MemberReason } from "./member-words";
+import { CONFIRM_EMAIL_MESSAGE, failureWords, settledWords, type MemberReason } from "./member-words";
 import { SignInPrompt } from "./SignInPrompt";
 
 /** Where the prompt's Sign in goes: the fan side's own sign-in, which comes back to where the fan was. */
@@ -72,12 +72,20 @@ export interface MemberContextValue {
   /** Follows or unfollows, as toggleSave. `hostName` is said once it's settled ("Following {host}"). */
   toggleFollow(organiserId: string, opener?: RefObject<HostInstance | null>, hostName?: string): void;
   /** A save or follow for this id is out (for a button's busy state). */
-  isPending(action: MemberReason, id: string): boolean;
+  isPending(action: MemberAction, id: string): boolean;
   /**
    * True when signed in. Otherwise false: signed out, it opens the sign-in prompt ("Sign in to save events" /
-   * "… follow hosts"; `opener` gets focus back when it closes); offline, it says so; loading, nothing.
+   * "… follow hosts" / "… join the waitlist"; `opener` gets focus back when it closes); offline, it says so; loading,
+   * nothing. `afterSignIn` is the pending action (§5.10): run once, as soon as the fan has signed in (or created an
+   * account) from this prompt; dropped as a pending save is (backing out of the account screens, a sign-out or
+   * another account first).
    */
-  requireMember(reason: MemberReason, opener?: RefObject<HostInstance | null>): boolean;
+  requireMember(reason: MemberReason, opener?: RefObject<HostInstance | null>, afterSignIn?: () => void): boolean;
+  /**
+   * The signed-in account's email isn't confirmed (the API said so): the alert titled `title` offering "Send code",
+   * which emails a code and opens the code screen (as a refused Save's 403). OK only without the account's address.
+   */
+  askToConfirmEmail(title: string): void;
 }
 
 const MemberContext = createContext<MemberContextValue | null>(null);
@@ -122,14 +130,28 @@ const EMPTY: MemberSnapshot = { saved: new Set(), following: new Set(), pending:
 const noSubscribe = () => () => undefined;
 const emptySnapshot = () => EMPTY;
 
-/** What Save or Follow was tapped on, signed out: done once the fan signs in from the prompt (§5.10). */
-interface PendingAction {
-  kind: MemberAction;
-  id: string;
-  /** The host's name, for "Following {host}". */
-  name?: string;
+/**
+ * What was asked for signed out, done once the fan signs in from the prompt (§5.10): a save or follow (done here, once
+ * the account's ids are read), or another screen's action (`run`: a waitlist join, run as soon as they've signed in).
+ */
+type PromptTarget =
+  | {
+      kind: MemberAction;
+      id: string;
+      /** The host's name, for "Following {host}". */
+      name?: string;
+    }
+  | { kind: "run"; run: () => void };
+
+type PendingAction = PromptTarget & {
   /** The account that signed in since it was asked for: null until one has. */
   account: string | null;
+};
+
+/** The same save or follow (of the same id), or the same other screen's action. */
+function sameTarget(a: PromptTarget, b: PromptTarget): boolean {
+  if (a.kind === "run" || b.kind === "run") return a.kind === "run" && b.kind === "run" && a.run === b.run;
+  return a.kind === b.kind && a.id === b.id;
 }
 
 /** Where a 403's "Send code" goes: the code screen, for a signed-in account confirming its email. */
@@ -171,16 +193,24 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
 
   // One alert at a time: failures that land while one is up (several taps offline) aren't stacked on it.
   const alerts = useRef(new AlertGate());
+  // "Send code": emails a code to the account's address and opens the code screen, or says it couldn't.
+  const sendCode = useCallback(async (address: string) => {
+    try {
+      await latest.current.resendSignUpCode(address);
+      latest.current.router.push({ pathname: CONFIRM_EMAIL_ROUTE, params: { email: address, confirming: "1" } });
+    } catch (error) {
+      alerts.current.show("Couldn’t send the code", resendSignUpCodeErrorCopy(error).message);
+    }
+  }, []);
+  const askToConfirmEmail = useCallback(
+    (title: string) => {
+      const address = latest.current.email;
+      alerts.current.show(title, CONFIRM_EMAIL_MESSAGE, address ? { text: "Send code", onPress: () => void sendCode(address) } : undefined);
+    },
+    [sendCode],
+  );
   useEffect(() => {
     if (!store) return;
-    const sendCode = async (address: string) => {
-      try {
-        await latest.current.resendSignUpCode(address);
-        latest.current.router.push({ pathname: CONFIRM_EMAIL_ROUTE, params: { email: address, confirming: "1" } });
-      } catch (error) {
-        alerts.current.show("Couldn’t send the code", resendSignUpCodeErrorCopy(error).message);
-      }
-    };
     const stopFailures = store.onFailure((failure) => {
       const address = latest.current.email;
       void tellFailure(failure, {
@@ -202,7 +232,7 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
       stopFailures();
       stopSettled();
     };
-  }, [store]);
+  }, [store, sendCode]);
 
   useEffect(() => {
     if (!store) return;
@@ -242,7 +272,7 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
 
   // The pending save or follow: kept for the account that signs in next, done once its ids are read (or their read
   // failed: PUT and POST are idempotent), only if it isn't already so, and said. Dropped on a sign-out or another
-  // account first.
+  // account first. Another screen's action runs as soon as the account has signed in.
   useEffect(() => {
     const wanted = pendingAction.current;
     if (!wanted) return;
@@ -252,6 +282,11 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
     } else if (wanted.account !== account) {
       // Offline or still loading: the same account may come back. Signed out, or another account: dropped.
       if (account || state.status === "signed-out") pendingAction.current = null;
+      return;
+    }
+    if (wanted.kind === "run") {
+      pendingAction.current = null;
+      wanted.run();
       return;
     }
     if (!store || !(snapshot.loaded || snapshot.readFailed)) return;
@@ -284,7 +319,8 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
     visible: boolean;
     reason: MemberReason;
     opener?: RefObject<HostInstance | null>;
-    target?: { id: string; name?: string };
+    /** What to do once signed in: a save or follow of this id, or another screen's action. */
+    target?: PromptTarget;
   }>({ visible: false, reason: "save" });
   // The Continue with Apple or Google taps from the prompt that are under way (one tap object each, from
   // ProviderButtons): what each recorded, and whether the prompt has been closed since (its error line has gone with
@@ -292,10 +328,10 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
   // then ends at once as "cancelled": one sign-in at a time). Emptied when the fan leaves the prompt for Sign in or
   // Create an account (that flow is theirs now).
   const providerTaps = useRef(new Map<ProviderTap, { pending: PendingAction | null; closed: boolean }>());
-  /** Drops the pending save or follow if it's still the one a provider tap recorded. */
+  /** Drops the pending action if it's still the one a provider tap recorded (its account may have been noted since). */
   const dropTapPending = useCallback((recorded: PendingAction | null) => {
     const current = pendingAction.current;
-    if (recorded && current && current.kind === recorded.kind && current.id === recorded.id) pendingAction.current = null;
+    if (recorded && current && sameTarget(current, recorded)) pendingAction.current = null;
   }, []);
   const closePrompt = useCallback(() => {
     // Closed while it signs in: the sign-in still completes and is said, but what the prompt was opened for isn't
@@ -310,11 +346,11 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
   // stays open (busy) under the provider's own.
   const startProvider = useCallback(
     (tap: ProviderTap) => {
-      const pending = prompt.target ? { kind: prompt.reason, id: prompt.target.id, name: prompt.target.name, account: null } : null;
+      const pending = prompt.target ? { ...prompt.target, account: null } : null;
       pendingAction.current = pending;
       providerTaps.current.set(tap, { pending, closed: false });
     },
-    [prompt.reason, prompt.target],
+    [prompt.target],
   );
   // Signed in: the sheet closes (focus back to the Save or Follow; also a sheet opened again since), it's said, then
   // the pending action runs once (the effect above). Cancelled or failed: the sheet stays and the pending action is
@@ -347,17 +383,17 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
     (route: typeof FAN_SIGN_IN | typeof FAN_SIGN_UP) => {
       // A provider sign-in still under way is no longer the prompt's: its outcome changes nothing here.
       providerTaps.current.clear();
-      pendingAction.current = prompt.target ? { kind: prompt.reason, id: prompt.target.id, name: prompt.target.name, account: null } : null;
+      pendingAction.current = prompt.target ? { ...prompt.target, account: null } : null;
       setPrompt((current) => ({ ...current, visible: false, opener: undefined }));
       router.push(route);
     },
-    [prompt.reason, prompt.target, router],
+    [prompt.target, router],
   );
 
   const signedIn = store !== null;
   const status: MemberStatus = signedIn ? "signed-in" : state.status === "signed-out" ? "signed-out" : state.status === "offline" ? "offline" : "loading";
   const ask = useCallback(
-    (reason: MemberReason, opener?: RefObject<HostInstance | null>, target?: { id: string; name?: string }) => {
+    (reason: MemberReason, opener?: RefObject<HostInstance | null>, target?: PromptTarget) => {
       if (status === "signed-in") return true;
       // Only a fan who is really signed out is asked to sign in. A stored session that couldn't be refreshed
       // (offline) says so; one still loading ignores the tap (the buttons show busy).
@@ -367,7 +403,11 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
     },
     [status],
   );
-  const requireMember = useCallback((reason: MemberReason, opener?: RefObject<HostInstance | null>) => ask(reason, opener), [ask]);
+  const requireMember = useCallback(
+    (reason: MemberReason, opener?: RefObject<HostInstance | null>, afterSignIn?: () => void) =>
+      ask(reason, opener, afterSignIn ? { kind: "run", run: afterSignIn } : undefined),
+    [ask],
+  );
 
   const refresh = useCallback(() => {
     store?.refresh().catch((error: unknown) => {
@@ -389,15 +429,16 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
       isFollowing: (organiserId) => snapshot.following.has(organiserId),
       isPending: (action, id) => snapshot.pending.has(`${action}:${id}`),
       toggleSave: (eventId, opener) => {
-        if (ask("save", opener, { id: eventId })) store?.toggle("save", eventId);
+        if (ask("save", opener, { kind: "save", id: eventId })) store?.toggle("save", eventId);
       },
       toggleFollow: (organiserId, opener, hostName) => {
         if (hostName) names.current.set(organiserId, hostName);
-        if (ask("follow", opener, { id: organiserId, name: hostName })) store?.toggle("follow", organiserId);
+        if (ask("follow", opener, { kind: "follow", id: organiserId, name: hostName })) store?.toggle("follow", organiserId);
       },
       requireMember,
+      askToConfirmEmail,
     }),
-    [signedIn, status, snapshot, store, ask, requireMember, ownOrganiserId, refresh, markSaved],
+    [signedIn, status, snapshot, store, ask, requireMember, askToConfirmEmail, ownOrganiserId, refresh, markSaved],
   );
 
   return (

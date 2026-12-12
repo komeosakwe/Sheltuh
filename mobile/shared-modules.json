@@ -33,7 +33,14 @@
     "lib/initials.ts",
     "lib/tracking-ref.ts",
     "lib/event-labels.ts",
-    "lib/event-filters.ts"
+    "lib/event-filters.ts",
+    "lib/checkout-window.ts",
+    "lib/checkout-countdown.ts",
+    "lib/checkout-attempt-runner.ts",
+    "lib/checkout-pay.ts",
+    "lib/buyer-details.ts",
+    "lib/ticket-qr.ts",
+    "lib/qr/qrcodegen.ts"
   ],
   "typeOnly": ["lib/api/types.ts", "lib/api/public-events.ts"]
 }

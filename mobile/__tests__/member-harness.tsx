@@ -7,7 +7,7 @@ import { dark } from "~/theme/tokens";
 import { fakeAuth } from "./fake-auth";
 
 export const SIGNED_OUT: AuthState = { status: "signed-out" };
-export const SIGNED_IN: AuthState = { status: "signed-in", userId: "fan-1", email: "fan@example.com", isAdmin: false };
+export const SIGNED_IN: AuthState = { status: "signed-in", userId: "fan-1", email: "fan@example.com", isAdmin: false, emailConfirmed: true };
 
 /** A phone `width` wide (390 by default), with an iPhone's insets. */
 export function metrics(width = 390) {
