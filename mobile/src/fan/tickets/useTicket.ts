@@ -56,6 +56,7 @@ export function useTicket(
       if (!item) return;
       const key = itemKey(item);
       if (!api || !account) return;
+      const since = cache.epoch();
       const request: Promise<TicketView | "pending"> =
         item.kind === "order"
           ? getOrder(api, item.orderId, mine.signal).then((order) => (order.status === "pending" ? "pending" : orderView(order)))
@@ -67,7 +68,7 @@ export function useTicket(
             setState({ status: "pending" });
             return;
           }
-          if (keepsCache(view)) void cache.writeView(account, key, view).catch(() => undefined);
+          if (keepsCache(view)) void cache.writeView(account, key, view, since).catch(() => undefined);
           else void cache.dropView(account, key).catch(() => undefined);
           setState({ status: "ready", view, cachedAt: null, refreshError: null });
         },

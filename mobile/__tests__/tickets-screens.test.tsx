@@ -81,6 +81,7 @@ function memoryCache(): TicketsCache & { lists: Map<string | null, MyTicketsPage
   return {
     lists,
     views,
+    epoch: () => 0,
     readList: jest.fn(async (account: string | null) => {
       const saved = lists.get(account);
       return saved ? { items: saved.items, counts: saved.counts, savedAt: saved.savedAt } : null;
@@ -133,7 +134,7 @@ describe("Tickets list", () => {
     expect(screen.getByRole("header", { name: "Tickets" })).toBeTruthy();
     expect(mockRequest).toHaveBeenCalledWith("/me/tickets", expect.anything());
     expect(announce).toHaveBeenCalledWith("Your tickets: 1 upcoming, 1 past.", { queue: true });
-    expect(cache.writeList).toHaveBeenCalledWith("acct-1", PAGE);
+    expect(cache.writeList).toHaveBeenCalledWith("acct-1", PAGE, 0);
     const row = screen.getByRole("link", { name: /^Neon Static, .*The Tote, 2 tickets · General$/ });
     expect(row.props.accessibilityHint).toBe("Opens your tickets");
     await fireEvent.press(row);
@@ -180,10 +181,11 @@ describe("Tickets list", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
-  it("an unconfirmed email is asked to confirm first, with no request", async () => {
+  it("lets the API decide on the email: a session that still says unconfirmed gets its tickets once it is", async () => {
+    mockRequest.mockResolvedValue(PAGE);
     await render(wrap(<TicketsScreen cache={memoryCache()} />, fakeAuth({ ...SIGNED_IN, emailConfirmed: false })));
-    expect(screen.getByText("Confirm fan@example.com to see your tickets.")).toBeTruthy();
-    expect(mockRequest).not.toHaveBeenCalled();
+    expect(await screen.findByRole("header", { name: "Upcoming, 1" })).toBeTruthy();
+    expect(screen.queryByText("Confirm fan@example.com to see your tickets.")).toBeNull();
   });
 
   it("a 403 asks to confirm the email too", async () => {
@@ -226,7 +228,7 @@ describe("Ticket", () => {
     expect(screen.getByText("Order #7C1F2E0A")).toBeTruthy();
     expect(screen.getByText("A$49.76 paid")).toBeTruthy();
     expect(useKeepAwake).toHaveBeenCalledWith("ticket");
-    expect(cache.writeView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, orderView(ORDER));
+    expect(cache.writeView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, orderView(ORDER), 0);
     // The pager's ends are said as dimmed; Next moves on.
     expect(screen.getByRole("button", { name: "Previous ticket" }).props.accessibilityState).toMatchObject({ disabled: true });
   });

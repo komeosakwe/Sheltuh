@@ -39,15 +39,16 @@ function rowsOf(items: MyTicketItem[], counts: { upcoming: number; past: number 
   return rows;
 }
 
-function rowKey(row: Row): string {
-  if (row.kind === "heading") return `heading:${row.section}`;
-  return row.item.kind === "order" ? `order:${row.item.orderId}` : `received:${row.item.transferId}`;
+/** A row's key: its place, never an order or transfer id (ids are credentials, kept out of the view tree). */
+function rowKey(row: Row, index: number): string {
+  return row.kind === "heading" ? `heading:${row.section}` : `row:${index}`;
 }
 
 /**
  * Me → Tickets (docs/design/app-fan-b4.md §6.7): the account's orders and received tickets, Upcoming then Past, a page
  * at a time, pulled to refresh and read again on coming back after 30 s. The phone's saved copy shows at once and
- * when Sheltüh can't be reached (said, with when it was saved). An unconfirmed email is asked to confirm first;
+ * when Sheltüh can't be reached (said, with when it was saved). The API decides whether the email is confirmed
+ * (the session's own flag can be stale): its 403 asks to confirm first;
  * signed out, it goes back to Me. A tap holds the ticket in memory (never a route param) and opens it.
  */
 export function TicketsScreen({ cache = deviceTicketsCache() }: { cache?: TicketsCache }) {
@@ -57,8 +58,7 @@ export function TicketsScreen({ cache = deviceTicketsCache() }: { cache?: Ticket
   const insets = useSafeAreaInsets();
   const { state: auth, recheckSession, retrySession } = useAuth();
   const account = accountOf(auth);
-  const unconfirmed = auth.status === "signed-in" && !auth.emailConfirmed;
-  const enabled = (auth.status === "signed-in" && auth.emailConfirmed) || auth.status === "offline";
+  const enabled = auth.status === "signed-in" || auth.status === "offline";
   const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);
   const { state, reload, loadMore, lastReadAt } = useMyTickets(api, account, cache, { enabled, onSignedOut });
 
@@ -115,8 +115,7 @@ export function TicketsScreen({ cache = deviceTicketsCache() }: { cache?: Ticket
   );
 
   let body: ReactElement | undefined;
-  if (unconfirmed) body = <ConfirmEmailState purpose="to see your tickets" />;
-  else if (state.status === "loading") body = <RowPlaceholders label="Loading your tickets" />;
+  if (state.status === "loading") body = <RowPlaceholders label="Loading your tickets" />;
   else if (state.status === "error") {
     body = state.failure.unverified ? (
       <ConfirmEmailState purpose="to see your tickets" />
@@ -148,7 +147,7 @@ export function TicketsScreen({ cache = deviceTicketsCache() }: { cache?: Ticket
           styles.content,
           { paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right, paddingBottom: insets.bottom + space(4) },
         ]}
-        data={unconfirmed ? [] : rows}
+        data={rows}
         keyExtractor={rowKey}
         renderItem={({ item: row }) =>
           row.kind === "heading" ? (

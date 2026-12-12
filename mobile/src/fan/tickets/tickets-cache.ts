@@ -10,7 +10,9 @@ import type { TicketView } from "./ticket-view";
  * - an entry whose event ended more than 30 days ago is dropped when the value is next written;
  * - `wipe()` (every sign-out, src/auth/account-data.ts) deletes the key, then the value.
  *
- * Reads and writes run in turn, so two writes never lose each other's entries. A value that can't be read (another
+ * Reads and writes run in turn, so two writes never lose each other's entries. A write passes the `epoch()` it read
+ * at the start of its request: one whose request began before a wipe is dropped, so a slow answer can't put a
+ * signed-out account's tickets back on the phone. A value that can't be read (another
  * key, damage, an older shape) is the same as none.
  */
 
@@ -41,9 +43,11 @@ interface TicketsDoc {
 export interface TicketsCache {
   /** The account's saved list, or null (always for `account` null: an account that isn't known sees nothing). */
   readList(account: string | null): Promise<CachedList | null>;
-  writeList(account: string, page: Pick<MyTicketsPage, "items" | "counts">): Promise<void>;
+  /** Bumped by every wipe: read it when a request starts, and pass it to the write its answer makes. */
+  epoch(): number;
+  writeList(account: string, page: Pick<MyTicketsPage, "items" | "counts">, since: number): Promise<void>;
   readView(account: string | null, key: string): Promise<CachedView | null>;
-  writeView(account: string, key: string, view: TicketView): Promise<void>;
+  writeView(account: string, key: string, view: TicketView, since: number): Promise<void>;
   dropView(account: string, key: string): Promise<void>;
   /** Everything, and the key. */
   wipe(): Promise<void>;
@@ -71,6 +75,8 @@ function fresh(account: string): TicketsDoc {
 
 export function createTicketsCache(storage: EncryptedStorage, now: () => number = Date.now): TicketsCache {
   let tail: Promise<unknown> = Promise.resolve();
+  // Counts wipes, as called (not as run): a write whose request began before one is dropped.
+  let wipes = 0;
   function inTurn<T>(operation: () => Promise<T>): Promise<T> {
     const run = tail.then(operation);
     tail = run.catch(() => undefined);
@@ -112,18 +118,20 @@ export function createTicketsCache(storage: EncryptedStorage, now: () => number 
     return { ...doc, views };
   }
 
-  async function update(account: string, change: (doc: TicketsDoc) => TicketsDoc): Promise<void> {
+  async function update(account: string, change: (doc: TicketsDoc) => TicketsDoc, since = wipes): Promise<void> {
+    if (since !== wipes) return;
     const doc = (await docFor(account)) ?? fresh(account);
     await storage.setItem(TICKETS_CACHE_NAME, JSON.stringify(prune(change(doc))));
   }
 
   return {
     readList: (account) => inTurn(async () => (await docFor(account))?.list ?? null),
-    writeList: (account, page) =>
-      inTurn(() => update(account, (doc) => ({ ...doc, list: { items: page.items, counts: page.counts, savedAt: now() } }))),
+    epoch: () => wipes,
+    writeList: (account, page, since) =>
+      inTurn(() => update(account, (doc) => ({ ...doc, list: { items: page.items, counts: page.counts, savedAt: now() } }), since)),
     readView: (account, key) => inTurn(async () => (await docFor(account))?.views[key] ?? null),
-    writeView: (account, key, view) =>
-      inTurn(() => update(account, (doc) => ({ ...doc, views: { ...doc.views, [key]: { view, savedAt: now() } } }))),
+    writeView: (account, key, view, since) =>
+      inTurn(() => update(account, (doc) => ({ ...doc, views: { ...doc.views, [key]: { view, savedAt: now() } } }), since)),
     dropView: (account, key) =>
       inTurn(() =>
         update(account, (doc) => {
@@ -132,6 +140,9 @@ export function createTicketsCache(storage: EncryptedStorage, now: () => number 
           return { ...doc, views };
         }),
       ),
-    wipe: () => inTurn(() => storage.wipe()),
+    wipe: () => {
+      wipes += 1;
+      return inTurn(() => storage.wipe());
+    },
   };
 }

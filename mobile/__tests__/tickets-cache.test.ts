@@ -79,8 +79,8 @@ function view(endsAt?: string): OrderTicketView {
 describe("tickets cache", () => {
   it("keeps the list and opened tickets for the account, encrypted at rest under its own name", async () => {
     const { cache, data, clock } = setup();
-    await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } });
-    await cache.writeView("acct-1", "order:x", view("2026-12-20T10:00:00Z"));
+    await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } }, cache.epoch());
+    await cache.writeView("acct-1", "order:x", view("2026-12-20T10:00:00Z"), cache.epoch());
     await expect(cache.readList("acct-1")).resolves.toEqual({ items: [ITEM], counts: { upcoming: 1, past: 0 }, savedAt: clock.now });
     await expect(cache.readView("acct-1", "order:x")).resolves.toMatchObject({ view: { reference: "#7C1F2E0A" }, savedAt: clock.now });
     // Sealed: neither the code nor the title is readable on disk.
@@ -92,7 +92,7 @@ describe("tickets cache", () => {
 
   it("never hands one account's tickets to another: they're wiped on the account change", async () => {
     const { cache, data, keyBox } = setup();
-    await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } });
+    await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } }, cache.epoch());
     await expect(cache.readList("acct-2")).resolves.toBeNull();
     expect(data.size).toBe(0);
     expect(keyBox.value).toBeNull();
@@ -101,16 +101,16 @@ describe("tickets cache", () => {
 
   it("a write for another account replaces the first account's entries", async () => {
     const { cache } = setup();
-    await cache.writeView("acct-1", "order:x", view());
-    await cache.writeView("acct-2", "order:y", view());
+    await cache.writeView("acct-1", "order:x", view(), cache.epoch());
+    await cache.writeView("acct-2", "order:y", view(), cache.epoch());
     await expect(cache.readView("acct-2", "order:x")).resolves.toBeNull();
     await expect(cache.readView("acct-2", "order:y")).resolves.not.toBeNull();
   });
 
   it("an unknown account (null) is never handed anyone's tickets", async () => {
     const { cache } = setup();
-    await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } });
-    await cache.writeView("acct-1", "order:x", view());
+    await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } }, cache.epoch());
+    await cache.writeView("acct-1", "order:x", view(), cache.epoch());
     await expect(cache.readList(null)).resolves.toBeNull();
     await expect(cache.readView(null, "order:x")).resolves.toBeNull();
     // And it isn't wiped by asking: the account's own read still has it.
@@ -119,10 +119,10 @@ describe("tickets cache", () => {
 
   it("drops tickets whose event ended more than 30 days ago, and dropped or refunded ones on request", async () => {
     const { cache, clock } = setup();
-    await cache.writeView("acct-1", "order:old", view("2026-12-13T00:00:00Z"));
-    await cache.writeView("acct-1", "order:keep", view("2026-12-20T00:00:00Z"));
+    await cache.writeView("acct-1", "order:old", view("2026-12-13T00:00:00Z"), cache.epoch());
+    await cache.writeView("acct-1", "order:keep", view("2026-12-20T00:00:00Z"), cache.epoch());
     clock.now = Date.parse("2026-12-13T00:00:00Z") + KEEP_AFTER_END_MS + 1;
-    await cache.writeView("acct-1", "order:new", view("2027-02-20T00:00:00Z"));
+    await cache.writeView("acct-1", "order:new", view("2027-02-20T00:00:00Z"), cache.epoch());
     await expect(cache.readView("acct-1", "order:old")).resolves.toBeNull();
     await expect(cache.readView("acct-1", "order:keep")).resolves.not.toBeNull();
     await cache.dropView("acct-1", "order:keep");
@@ -132,7 +132,7 @@ describe("tickets cache", () => {
 
   it("wipe (sign-out) deletes the key and every value", async () => {
     const { cache, data, keyBox } = setup();
-    await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } });
+    await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } }, cache.epoch());
     expect(keyBox.value).not.toBeNull();
     await cache.wipe();
     expect(keyBox.value).toBeNull();
@@ -140,9 +140,20 @@ describe("tickets cache", () => {
     await expect(cache.readList("acct-1")).resolves.toBeNull();
   });
 
+  it("drops a write whose request began before a wipe (a slow answer after sign-out)", async () => {
+    const { cache, data } = setup();
+    const since = cache.epoch();
+    await cache.wipe();
+    await cache.writeList("acct-1", { items: [ITEM], counts: { upcoming: 1, past: 0 } }, since);
+    await cache.writeView("acct-1", "order:x", view(), since);
+    expect(data.size).toBe(0);
+    await cache.writeView("acct-1", "order:x", view(), cache.epoch());
+    await expect(cache.readView("acct-1", "order:x")).resolves.not.toBeNull();
+  });
+
   it("two writes at once both land (they run in turn)", async () => {
     const { cache } = setup();
-    await Promise.all([cache.writeView("acct-1", "order:a", view()), cache.writeView("acct-1", "order:b", view())]);
+    await Promise.all([cache.writeView("acct-1", "order:a", view(), cache.epoch()), cache.writeView("acct-1", "order:b", view(), cache.epoch())]);
     await expect(cache.readView("acct-1", "order:a")).resolves.not.toBeNull();
     await expect(cache.readView("acct-1", "order:b")).resolves.not.toBeNull();
   });

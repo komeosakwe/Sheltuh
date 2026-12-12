@@ -34,6 +34,11 @@ export function rowStatus(item: MyTicketItem): RowStatus {
     return { text: "Refunded · no tickets issued", tone: "foreground" };
   }
   if (item.status === "refunded") return { text: "Refunded", tone: "foreground" };
+  if (item.ticketCount > 0 && item.heldCount === 0) {
+    // Every ticket was sent to someone who accepted it (the web's lib/my-tickets.ts).
+    const sent = item.ticketCount;
+    return { text: sent === 1 ? "Sent. This QR code no longer works." : `${sent} sent. These QR codes no longer work.`, tone: "foreground" };
+  }
   const onOffer = item.pendingCount > 0 ? ` · ${item.pendingCount} on offer` : "";
   if (item.checkedInCount > 0) {
     const checkedIn = item.checkedInCount >= item.heldCount ? "Checked in" : `Checked in · ${item.checkedInCount} of ${item.heldCount}`;

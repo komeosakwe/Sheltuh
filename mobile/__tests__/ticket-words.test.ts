@@ -1,3 +1,4 @@
+import { qrSide } from "~/fan/tickets/TicketQr";
 import { listAnnouncement, pagerLine, rowLabel, rowStatus, upcomingDetail, whenLine } from "~/fan/tickets/ticket-words";
 import { orderView, passesOf, receivedView } from "~/fan/tickets/ticket-view";
 import type { CustomerOrder, MyTicketOrderItem, MyTicketReceivedItem, ReceivedTicket } from "~/shared";
@@ -43,6 +44,8 @@ describe("Tickets words", () => {
     ["all checked in", { checkedInCount: 2 }, "Checked in", "foreground"],
     ["some on offer", { pendingCount: 1 }, "2 tickets · General · 1 on offer", "muted"],
     ["refunded", { status: "refunded", refundReason: "refunded" }, "Refunded", "foreground"],
+    ["all sent away (one)", { heldCount: 0, ticketCount: 1 }, "Sent. This QR code no longer works.", "foreground"],
+    ["all sent away (several)", { heldCount: 0 }, "2 sent. These QR codes no longer work.", "foreground"],
     ["oversold", { status: "oversold_refund_required", refundReason: "oversold" }, "Refunded · no tickets issued", "foreground"],
   ])("an order's status line: %s", (_name, change, text, tone) => {
     expect(rowStatus({ ...order, ...change })).toEqual({ text, tone });
@@ -67,6 +70,19 @@ describe("Tickets words", () => {
     expect(pagerLine(1, 4, true)).toBe("Ticket 2 of 4, checked in");
     expect(upcomingDetail(0)).toBe("None upcoming");
     expect(upcomingDetail(3)).toBe("3 upcoming");
+  });
+});
+
+describe("QR size", () => {
+  it("is 7 or 8 points a module, as whole pixels on the screen", () => {
+    expect(qrSide(33, 390, 3)).toBe(264);
+    expect(qrSide(33, 320, 2)).toBe(231);
+    expect(qrSide(33, 390, 1)).toBe(264);
+    // 8pt at 2.625× is 21px: 33 × 21 = 693px, 264pt.
+    expect(qrSide(33, 412, 2.625) * 2.625).toBe(693);
+    // 8pt at 2.75× is 22px (not 22.0 exactly 8pt): each module stays whole pixels.
+    expect((qrSide(33, 412, 2.75) * 2.75) / 33).toBe(22);
+    expect(Number.isInteger((qrSide(33, 412, 1.5) * 1.5) / 33)).toBe(true);
   });
 });
 

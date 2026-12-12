@@ -274,7 +274,7 @@ function Passes({ passes, holderName, timeZone, now }: { passes: PassTicket[]; h
           pagingEnabled
           showsHorizontalScrollIndicator={false}
           data={passes}
-          keyExtractor={(ticket) => ticket.ticketCode}
+          keyExtractor={(_, at) => `pass:${at}`}
           getItemLayout={(_, at) => ({ length: width, offset: width * at, index: at })}
           onMomentumScrollEnd={settled}
           renderItem={({ item: ticket }) => <View style={{ width }}>{pass(ticket)}</View>}

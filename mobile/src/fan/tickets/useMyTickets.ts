@@ -81,11 +81,12 @@ export function useMyTickets(
   const readFirst = useCallback(
     (mine: AbortController) => {
       if (!api || !account) return;
+      const since = cache.epoch();
       getMyTickets(api, { signal: mine.signal }).then((page) => {
         if (mine.signal.aborted) return;
         readAt.current = Date.now();
         setUpcomingCount(account, page.counts.upcoming);
-        void cache.writeList(account, page).catch(() => undefined);
+        void cache.writeList(account, page, since).catch(() => undefined);
         setState((current) => ({
           status: "ready",
           items: page.items,
