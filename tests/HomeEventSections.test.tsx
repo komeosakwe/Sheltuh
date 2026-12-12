@@ -296,6 +296,41 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(screen.getByRole("heading", { level: 2, name: "All events" })).toHaveFocus();
   });
 
+  it("a chip brings what it filters into view: the chips scroll to the top, smoothly unless motion is reduced; the dropdowns don't scroll", async () => {
+    loadHomeEvents.mockResolvedValue(EVENTS);
+    loadHomeTrending.mockResolvedValue(TRENDING_LATER);
+    const scrollIntoView = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderHome();
+      await flush();
+
+      fireEvent.click(screen.getByRole("button", { name: "Live music" }));
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+      const chips = scrollIntoView.mock.contexts[0] as HTMLElement;
+      expect(chips).toHaveAttribute("data-home-chips");
+      expect(within(chips).getByRole("group", { name: "Browse by category" })).toBeInTheDocument();
+
+      // All events' own Category dropdown filters in place.
+      fireEvent.change(screen.getByRole("combobox", { name: "Category" }), { target: { value: "art" } });
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+      // Reduced motion: it jumps.
+      const matchMedia = window.matchMedia;
+      window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+      try {
+        fireEvent.click(screen.getByRole("button", { name: "Free" }));
+        expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "start", behavior: "auto" });
+      } finally {
+        window.matchMedia = matchMedia;
+      }
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+
   it("on error: the banner shows For organisers alone, an alert with Try again in the first section's place loads again; the event sections and chips are hidden", async () => {
     loadHomeEvents.mockRejectedValueOnce(new Error("down"));
     renderHome();

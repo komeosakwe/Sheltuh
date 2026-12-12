@@ -1035,3 +1035,20 @@ test.describe("the banner badge at 1280px", () => {
     expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([64, 64]);
   });
 });
+
+test.describe("the category chips on a 390px phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+
+  test("a tap on a chip scrolls the chips under the header, with the events it filtered straight below", async ({ page }) => {
+    await openHome(page);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    const chips = page.locator("[data-home-chips]");
+    const before = (await chips.boundingBox())?.y ?? 0;
+    await page.getByRole("button", { name: "Live music" }).tap();
+    await expect(page.getByRole("button", { name: "Live music" })).toHaveAttribute("aria-pressed", "true");
+    // Under the sticky 64px header, with 8px of air.
+    expect(before).toBeGreaterThan(72);
+    await expect.poll(async () => Math.round((await chips.boundingBox())?.y ?? -1)).toBe(72);
+    await expect(page.getByRole("banner")).toBeInViewport();
+  });
+});
