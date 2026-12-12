@@ -439,6 +439,58 @@ describe("slugify", () => {
   it("truncates to 80 characters", () => {
     expect(slugify("x".repeat(200)).length).toBeLessThanOrEqual(80);
   });
+
+  // The events.slug check: lowercase words joined by single hyphens.
+  const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+  it("never ends in a hyphen when the cut at 80 lands on a word break", () => {
+    // 79 letters, then a space: the 80th character of the hyphenated slug is "-".
+    const slug = slugify(`${"a".repeat(79)} bcd`);
+    expect(slug).toBe("a".repeat(79));
+    expect(slug).toMatch(SLUG);
+  });
+
+  it("keeps a slug of exactly 80 characters whole, and cuts one character longer to 80", () => {
+    expect(slugify("a".repeat(80))).toBe("a".repeat(80));
+    expect(slugify(`${"a".repeat(39)} ${"b".repeat(40)}`)).toBe(`${"a".repeat(39)}-${"b".repeat(40)}`);
+    expect(slugify(`${"a".repeat(40)} ${"b".repeat(40)}`)).toBe(`${"a".repeat(40)}-${"b".repeat(39)}`);
+  });
+
+  it("cuts after the punctuation runs collapse, so a long run at the cut still leaves no hyphen", () => {
+    const slug = slugify(`${"a".repeat(79)} — !!! ${"b".repeat(60)}`);
+    expect(slug).toBe("a".repeat(79));
+    expect(slug).toMatch(SLUG);
+  });
+
+  it("drops leading and trailing punctuation, and leading punctuation doesn't count towards the 80", () => {
+    expect(slugify("  ...Neon Static!!!  ")).toBe("neon-static");
+    expect(slugify(`... ${"a".repeat(80)} !!!`)).toBe("a".repeat(80));
+  });
+
+  it("is empty for a title with no letters or digits (the caller supplies a fallback)", () => {
+    expect(slugify("!!! — ???")).toBe("");
+    expect(slugify("🎉🎶")).toBe("");
+  });
+
+  it("folds accents and drops other scripts", () => {
+    expect(slugify("Café Señor Zoë")).toBe("cafe-senor-zoe");
+    expect(slugify("東京 Night")).toBe("night");
+  });
+
+  it("matches the events.slug format for every long title of words and punctuation", () => {
+    const words = ["a", "bb", "ccc", "dddd", "!", "—", "Zoë", "&", "x".repeat(17)];
+    for (let seed = 0; seed < 500; seed += 1) {
+      let title = "";
+      let n = seed;
+      while (title.length < 150) {
+        title += `${words[n % words.length]} `;
+        n = Math.floor(n / 3) + seed + title.length;
+      }
+      const slug = slugify(title.slice(0, 150));
+      expect(slug.length).toBeLessThanOrEqual(80);
+      expect(slug).toMatch(SLUG);
+    }
+  });
 });
 
 describe("fail", () => {
