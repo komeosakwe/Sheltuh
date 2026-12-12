@@ -8,7 +8,7 @@ import { AuthContext, type AuthState } from "~/auth/AuthProvider";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { WAITLIST_JOIN_FAILED, WAITLIST_LEAVE_FAILED, WAITLIST_LEFT, WAITLIST_NOTE } from "~/fan/checkout/WaitlistAction";
 import { eventCache } from "~/fan/event-cache";
-import { CONFIRM_EMAIL_MESSAGE, CONFIRM_EMAIL_TO_JOIN_WAITLIST } from "~/fan/member/member-words";
+import { CONFIRM_EMAIL_MESSAGE, CONFIRM_EMAIL_TO_WAITLIST } from "~/fan/member/member-words";
 import { MemberProvider } from "~/fan/member/MemberProvider";
 import { viewBeacons } from "~/fan/beacons";
 import { PaletteScope } from "~/theme/palette";
@@ -240,7 +240,7 @@ describe("the event page's waitlist", () => {
     });
     await fireEvent.press(await panel.findByRole("button", { name: "Join waitlist" }));
     await act(async () => undefined);
-    expect(Alert.alert).toHaveBeenCalledWith(CONFIRM_EMAIL_TO_JOIN_WAITLIST, CONFIRM_EMAIL_MESSAGE, expect.any(Array), expect.any(Object));
+    expect(Alert.alert).toHaveBeenCalledWith(CONFIRM_EMAIL_TO_WAITLIST, CONFIRM_EMAIL_MESSAGE, expect.any(Array), expect.any(Object));
     expect(panel.queryByRole("alert")).toBeNull();
     const buttons = jest.mocked(Alert.alert).mock.lastCall?.[2] ?? [];
     expect(buttons.map((button) => button.text)).toEqual(["Cancel", "Send code"]);

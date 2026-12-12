@@ -39,35 +39,36 @@ export const aesGcm: Cipher = {
   },
 };
 
-/** The session's own folder in the app's sandbox, so sign-out can clear exactly it. */
-function sessionDirectory(): Directory {
-  return new Directory(Paths.document, "session");
+/**
+ * Encrypted values as files in one folder of the app's sandbox, so a wipe clears exactly that folder: the session's
+ * ("session"), and the Tickets cache's ("tickets", src/fan/tickets/device.ts).
+ */
+export function folderBlobs(folder: string): BlobStore {
+  const directory = () => new Directory(Paths.document, folder);
+  // A storage name ("sb-<ref>-auth-token") as a file name: letters, digits, dot, dash and underscore only.
+  const fileFor = (name: string) => new File(directory(), `${name.replace(/[^A-Za-z0-9._-]/g, "_")}.enc`);
+  return {
+    async read(name) {
+      const file = fileFor(name);
+      return file.exists ? file.text() : null;
+    },
+    async write(name, value) {
+      const dir = directory();
+      if (!dir.exists) dir.create({ intermediates: true });
+      await fileFor(name).write(value);
+    },
+    async remove(name) {
+      const file = fileFor(name);
+      if (file.exists) file.delete();
+    },
+    async clear() {
+      const dir = directory();
+      if (dir.exists) dir.delete();
+    },
+  };
 }
 
-/** A storage name ("sb-<ref>-auth-token") as a file name: letters, digits, dot, dash and underscore only. */
-function fileFor(name: string): File {
-  return new File(sessionDirectory(), `${name.replace(/[^A-Za-z0-9._-]/g, "_")}.enc`);
-}
-
-const files: BlobStore = {
-  async read(name) {
-    const file = fileFor(name);
-    return file.exists ? file.text() : null;
-  },
-  async write(name, value) {
-    const dir = sessionDirectory();
-    if (!dir.exists) dir.create({ intermediates: true });
-    await fileFor(name).write(value);
-  },
-  async remove(name) {
-    const file = fileFor(name);
-    if (file.exists) file.delete();
-  },
-  async clear() {
-    const dir = sessionDirectory();
-    if (dir.exists) dir.delete();
-  },
-};
+const files: BlobStore = folderBlobs("session");
 
 let storage: EncryptedStorage | undefined;
 

@@ -1,0 +1,107 @@
+import { formatEventWhen, type MyTicketItem, type MyTicketsPage } from "~/shared";
+
+/**
+ * Me → Tickets' words (docs/design/app-fan-b4.md §5.10, §6.7, §6.8), pure so they're tested on their own.
+ */
+
+export const NO_TICKETS_TITLE = "No tickets yet";
+export const NO_TICKETS_BODY = "Tickets you get in the app or on sheltuh.com.au show up here.";
+export const LOAD_TICKETS_FAILED = "Couldn’t load your tickets";
+export const LOAD_TICKET_FAILED = "Couldn’t load your ticket";
+export const NOT_LISTED_WHEN = "No longer listed";
+export const ROW_HINT = "Opens your tickets";
+export const AT_THE_DOOR = "Show this at the door. Your screen stays on while it’s open.";
+export const SUPPORT_EMAIL = "support@sheltuh.com.au";
+
+/** A row's status line and its tone. */
+export interface RowStatus {
+  text: string;
+  tone: "muted" | "foreground";
+}
+
+function ticketsWord(n: number): string {
+  return n === 1 ? "1 ticket" : `${n.toLocaleString("en-AU")} tickets`;
+}
+
+/** The status line under a Tickets row (§5.10's table). */
+export function rowStatus(item: MyTicketItem): RowStatus {
+  if (item.kind === "received") {
+    if (item.status === "void") return { text: "No longer valid", tone: "foreground" };
+    if (item.checkedInAt) return { text: "Checked in", tone: "foreground" };
+    return { text: `From ${item.fromName}`, tone: "muted" };
+  }
+  if (item.status === "oversold_refund_required" || item.refundReason === "oversold") {
+    return { text: "Refunded · no tickets issued", tone: "foreground" };
+  }
+  if (item.status === "refunded") return { text: "Refunded", tone: "foreground" };
+  if (item.ticketCount > 0 && item.heldCount === 0) {
+    // Every ticket was sent to someone who accepted it (the web's lib/my-tickets.ts).
+    const sent = item.ticketCount;
+    return { text: sent === 1 ? "Sent. This QR code no longer works." : `${sent} sent. These QR codes no longer work.`, tone: "foreground" };
+  }
+  const onOffer = item.pendingCount > 0 ? ` · ${item.pendingCount} on offer` : "";
+  if (item.checkedInCount > 0) {
+    const checkedIn = item.checkedInCount >= item.heldCount ? "Checked in" : `Checked in · ${item.checkedInCount} of ${item.heldCount}`;
+    return { text: checkedIn + onOffer, tone: "foreground" };
+  }
+  const type = item.ticketTypeName ? ` · ${item.ticketTypeName}` : "";
+  return { text: ticketsWord(item.heldCount) + type + onOffer, tone: "muted" };
+}
+
+/** A row's (or a ticket's) date line: the event's dates in its zone, or "No longer listed". */
+export function whenLine(item: Pick<MyTicketItem, "eventListed" | "eventStartsAt" | "eventEndsAt" | "eventTimeZone" | "eventState">): string {
+  if (!item.eventListed || !item.eventStartsAt) return NOT_LISTED_WHEN;
+  return formatEventWhen(item.eventStartsAt, item.eventEndsAt, item.eventTimeZone, item.eventState);
+}
+
+/** The venue and suburb, or null when neither is sent. */
+export function venueLine(item: { venueName?: string; suburb?: string }): string | null {
+  const parts = [item.venueName, item.suburb].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+/** A row's accessible name: "{title}, {when}, {venue}, {status}" (no venue when absent). */
+export function rowLabel(item: MyTicketItem): string {
+  return [item.eventTitle, whenLine(item), venueLine(item), rowStatus(item).text].filter((part): part is string => Boolean(part)).join(", ");
+}
+
+/** Said once per load (§6.7): "Your tickets: 3 upcoming, 2 past." or "No tickets yet.". */
+export function listAnnouncement(counts: MyTicketsPage["counts"]): string {
+  if (counts.upcoming === 0 && counts.past === 0) return `${NO_TICKETS_TITLE}.`;
+  return `Your tickets: ${counts.upcoming} upcoming, ${counts.past} past.`;
+}
+
+/** Me's Tickets row detail (§6.6): "{n} upcoming", "None upcoming" at 0. */
+export function upcomingDetail(upcoming: number): string {
+  return upcoming === 0 ? "None upcoming" : `${upcoming.toLocaleString("en-AU")} upcoming`;
+}
+
+/** The offline notice above the cached list (§6.7). `updated`: when it was saved ("Sat 14 Nov, 7:41 pm"). */
+export function cachedListNotice(updated: string): string {
+  return `Offline. Showing tickets saved on this phone, updated ${updated}.`;
+}
+
+/** The offline notice above a cached ticket (§6.8). */
+export function cachedTicketNotice(updated: string): string {
+  return `Offline. Showing your ticket saved on this phone, updated ${updated}. Check-in status may be out of date.`;
+}
+
+/** The pager's line (§6.8): "Ticket 2 of 4", ", checked in" when it is. */
+export function pagerLine(index: number, total: number, checkedIn: boolean): string {
+  return `Ticket ${index + 1} of ${total}${checkedIn ? ", checked in" : ""}`;
+}
+
+/** The order section's paid line (§6.8): "A$51.88 paid", "Free" for 0. */
+export function paidLine(totalCents: number, formatAud: (cents: number) => string): string {
+  return totalCents === 0 ? "Free" : `${formatAud(totalCents)} paid`;
+}
+
+/** The refunded state's line (§6.8). */
+export function refundedBody(eventTitle: string): string {
+  return `Your payment for ${eventTitle} was refunded, so these tickets are no longer valid.`;
+}
+
+/** The oversold state's line (§6.3, "Couldn't reserve"). */
+export function oversoldBody(eventTitle: string): string {
+  return `${eventTitle} sold out or stopped taking bookings before your payment was confirmed. You’re being refunded in full. No tickets were issued.`;
+}

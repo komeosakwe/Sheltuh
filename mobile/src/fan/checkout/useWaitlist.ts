@@ -4,7 +4,7 @@ import type { ApiClient } from "~/api/client";
 import { getWaitlistStatus, joinWaitlist, leaveWaitlist, WaitlistError } from "~/api/waitlist";
 import { useAuth } from "~/auth/AuthProvider";
 import { announceQueued, focusOn } from "~/ui/announce";
-import { CONFIRM_EMAIL_TO_JOIN_WAITLIST } from "../member/member-words";
+import { CONFIRM_EMAIL_TO_WAITLIST } from "../member/member-words";
 import { useMember } from "../member/MemberProvider";
 import {
   CONFIRMATION_SENT_TITLE,
@@ -138,7 +138,7 @@ export function useWaitlist(api: ApiClient | null, eventId: string | null, open:
         if (latest.current.key !== forKey) return;
         if (error instanceof WaitlistError && error.kind === "unconfirmed") {
           update(forKey, (was) => ({ ...was, busy: false }));
-          latest.current.member.askToConfirmEmail(CONFIRM_EMAIL_TO_JOIN_WAITLIST);
+          latest.current.member.askToConfirmEmail(CONFIRM_EMAIL_TO_WAITLIST);
           return;
         }
         if (error instanceof WaitlistError && error.kind === "closed") {
