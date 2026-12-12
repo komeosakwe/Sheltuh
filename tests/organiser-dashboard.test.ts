@@ -6,6 +6,8 @@ import {
   formatDashMoney,
   formatWeekCount,
   highlightLine,
+  isNewOrganiserOverview,
+  organiserProfileComplete,
   salesLine,
 } from "@/lib/organiser-dashboard";
 
@@ -60,5 +62,33 @@ describe("organiser dashboard words", () => {
     expect(formatLongWeekdayDate(NOW)).toBe("Tuesday, 17 November");
     // 11:30 pm UTC on the 16th is already the 17th in Melbourne.
     expect(formatLongWeekdayDate(new Date("2026-11-16T23:30:00.000Z"))).toBe("Tuesday, 17 November");
+  });
+});
+
+describe("isNewOrganiserOverview", () => {
+  const none = { highlight: null, upcoming: [], draftsCount: 0, eventsCount: 0 };
+
+  it("only for an organiser who has never created an event", () => {
+    expect(isNewOrganiserOverview(none)).toBe(true);
+    expect(isNewOrganiserOverview({ ...none, draftsCount: 1, eventsCount: 1 })).toBe(false);
+  });
+
+  it("an organiser whose events have all ended isn't new: nothing selling, upcoming or in draft, but events created", () => {
+    expect(isNewOrganiserOverview({ ...none, eventsCount: 3 })).toBe(false);
+  });
+
+  it("isn't new with anything selling, upcoming or in draft, whatever the count says", () => {
+    expect(isNewOrganiserOverview({ ...none, draftsCount: 1 })).toBe(false);
+  });
+});
+
+describe("organiserProfileComplete", () => {
+  const base = { description: "Warehouse nights.", logoUrl: "/api/organisers/o/logo?v=1" };
+  it("needs a logo, a bio and a link (website or any social profile)", () => {
+    expect(organiserProfileComplete({ ...base, websiteUrl: "https://hereandnow.example" })).toBe(true);
+    expect(organiserProfileComplete({ ...base, soundcloudHandle: "hereandnow" })).toBe(true);
+    expect(organiserProfileComplete(base)).toBe(false);
+    expect(organiserProfileComplete({ ...base, logoUrl: undefined, websiteUrl: "https://hereandnow.example" })).toBe(false);
+    expect(organiserProfileComplete({ ...base, description: "  ", websiteUrl: "https://hereandnow.example" })).toBe(false);
   });
 });

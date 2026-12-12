@@ -5,6 +5,7 @@ import JoinedWelcome, { useJoinedWelcome } from "@/components/dashboard/JoinedWe
 import OrganiserGate from "@/components/dashboard/OrganiserGate";
 import OrgEventCard from "@/components/dashboard/OrgEventCard";
 import { DashButton, DashButtonLink } from "@/components/dashboard/ui/DashButton";
+import { TicketIcon } from "@/components/dashboard/ui/icons";
 import { useToday } from "@/components/dashboard/useToday";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { getOrganiserOverview } from "@/lib/api/organiser-summary";
@@ -15,8 +16,10 @@ import { useAccountToken } from "@/lib/auth/useAccountToken";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { useFramedHint } from "@/lib/organiser-frame-hint";
 import { isKnownOrganiser, NEW_EVENT_HREF } from "@/lib/organiser-nav";
-import { formatLongWeekdayDate } from "@/lib/format";
+import { formatEventDateShort, formatLongWeekdayDate } from "@/lib/format";
+import { isNewOrganiserOverview } from "@/lib/organiser-dashboard";
 import DraftsBar from "./DraftsBar";
+import GetStarted from "./GetStarted";
 import HighlightBanner from "./HighlightBanner";
 import OverviewStats from "./OverviewStats";
 
@@ -75,9 +78,17 @@ function useOverview(enabled: boolean) {
  * the organiser's own, from the API's Overview (no buyer data; followers a count only). Latte's grey
  * "3" circle by the greeting is left out: nothing it would count is defined.
  *
- * Not drawn, and so in the frames' own pieces: loading (the site's loader under the greeting), an
- * error (what went wrong and Try again), and a new organiser with nothing yet (no banner or drafts
- * bar, zeros on the cards, and an Upcoming card inviting them to create an event).
+ * A new organiser (never created an event: isNewOrganiserOverview) gets FINAL 807:11605 instead: "Welcome to Sheltüh,
+ * {name}", the date (in mono) and "Let's get your first event live", the three get-started steps (GetStarted), the
+ * stat cards, and Upcoming's grey "No events yet" well.
+ *
+ * Not drawn, and so in the frames' own pieces: loading (the site's loader under the greeting), and an error (what
+ * went wrong and Try again). Until the numbers say which Overview it is, the greeting is a neutral "Welcome, {name}"
+ * over the date, in the same line style as both Overviews' sublines, so nothing jumps when they arrive.
+ *
+ * Just joined (`?welcome=organiser`): a returning organiser's Overview says "Welcome" and shows the welcome notice
+ * (JoinedWelcome), which takes focus. A new organiser's heading already welcomes them and the steps say the rest, so
+ * there's no notice: focus goes to the heading instead.
  */
 export default function OverviewContent() {
   // One account's from start to finish: the dashboard's frame stays mounted across a sign-out and a
@@ -123,15 +134,37 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
     retry();
   }
 
+  const isNew = data !== null && isNewOrganiserOverview(data);
+
+  // Just joined as a new organiser: no notice (the heading welcomes them), so arriving puts focus on the heading.
+  const arrivalFocused = useRef(false);
+  useLayoutEffect(() => {
+    if (!welcome || !isNew || arrivalFocused.current) return;
+    arrivalFocused.current = true;
+    headingRef.current?.focus();
+  }, [welcome, isNew]);
+
+  const name = organiser.displayName;
+  const heading =
+    data === null ? `Welcome, ${name}` : isNew ? `Welcome to Sheltüh, ${name}` : `${welcome ? "Welcome" : "Welcome back"}, ${name}!`;
+
   return (
-    <div data-overview="" className="flex flex-col gap-8">
+    <div data-overview="" data-new-organiser={isNew ? "" : undefined} className="flex flex-col gap-8">
       <div className="flex flex-col gap-1">
         <h1 ref={headingRef} tabIndex={-1} className="heading-dash break-words focus:outline-none!">
-          {welcome ? "Welcome" : "Welcome back"}, {organiser.displayName}!
+          {heading}
         </h1>
-        <p className="body-m text-muted">{formatLongWeekdayDate(now)}</p>
+        <p data-overview-subline="" className="body-m break-words text-muted">
+          {isNew ? (
+            <>
+              <span className="font-mono">{formatEventDateShort(now.toISOString())}</span> · Let’s get your first event live
+            </>
+          ) : (
+            formatLongWeekdayDate(now)
+          )}
+        </p>
       </div>
-      {welcome && <JoinedWelcome name={organiser.displayName} />}
+      {welcome && data !== null && !isNew && <JoinedWelcome name={name} />}
       {load.status === "loading" && <LoadingState text="Loading your overview…" />}
       {load.status === "error" && (
         <div data-overview-error="" className="flex flex-col items-start gap-4 rounded-card border border-surface-border p-6">
@@ -146,9 +179,10 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
       )}
       {data && (
         <>
+          {isNew && <GetStarted organiser={organiser} />}
           {data.highlight && <HighlightBanner event={data.highlight} now={now} />}
           <OverviewStats week={data.thisWeek} />
-          <UpcomingEvents events={data.upcoming} now={now} />
+          <UpcomingEvents events={data.upcoming} now={now} isNew={isNew} />
           <DraftsBar count={data.draftsCount} href={DRAFTS_HREF} />
         </>
       )}
@@ -158,9 +192,11 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
 
 /**
  * "Upcoming events" (Heading/H3) and the next two live or sold-out events as event cards, two
- * across from 640px; with none, a card in the same edge saying so, with Create event.
+ * across from 640px. With none, a grey well (FINAL 807:11605): a ticket in a white disc and what
+ * will show here. A new organiser's says "No events yet" (Create event is in their steps above);
+ * anyone else's "No upcoming events", with Create event.
  */
-function UpcomingEvents({ events, now }: { events: OrganiserOverview["upcoming"]; now: Date }) {
+function UpcomingEvents({ events, now, isNew }: { events: OrganiserOverview["upcoming"]; now: Date; isNew: boolean }) {
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-8">
@@ -176,14 +212,21 @@ function UpcomingEvents({ events, now }: { events: OrganiserOverview["upcoming"]
           ))}
         </ul>
       ) : (
-        <div data-upcoming-empty="" className="flex flex-col items-start gap-4 rounded-card border border-surface-border bg-card p-6">
-          <div className="flex flex-col gap-1">
-            <p className="label-button">No upcoming events</p>
-            <p className="body-s text-muted">Your next events show here once they’re live, with their sales.</p>
-          </div>
-          <DashButtonLink href={NEW_EVENT_HREF} variant="primary" className="pointer-coarse:min-h-11">
-            Create event
-          </DashButtonLink>
+        <div data-upcoming-empty="" className="flex flex-col items-center gap-2 rounded-card bg-surface px-6 py-10 text-center">
+          <span aria-hidden="true" className="mb-2 flex size-12 items-center justify-center rounded-full bg-card text-foreground">
+            <TicketIcon className="size-5" />
+          </span>
+          <p className="label-button break-words">{isNew ? "No events yet" : "No upcoming events"}</p>
+          <p className="body-s break-words text-muted">
+            {isNew
+              ? "Your events show up here with tickets sold, page views and check-ins."
+              : "Your next events show here once they’re live, with their sales."}
+          </p>
+          {!isNew && (
+            <DashButtonLink href={NEW_EVENT_HREF} variant="primary" className="mt-2 pointer-coarse:min-h-11">
+              Create event
+            </DashButtonLink>
+          )}
         </div>
       )}
     </section>

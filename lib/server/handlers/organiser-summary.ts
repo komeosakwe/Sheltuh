@@ -363,6 +363,7 @@ async function buildOverview(db: Db, organiserId: string): Promise<OrganiserOver
     highlight: highlightRow ? toSummary(highlightRow, gross) : null,
     upcoming: upcomingRows.map((r) => toSummary(r, gross)),
     draftsCount: counts.drafts,
+    eventsCount: counts.all,
     performance,
   };
 }

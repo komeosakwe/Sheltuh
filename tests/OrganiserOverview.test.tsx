@@ -19,8 +19,9 @@ vi.mock("@/lib/api/organiser-summary", () => ({
   getOrganiserOverview: (...args: unknown[]) => getOrganiserOverview(...args),
 }));
 
-type Organiser = Pick<OrganiserRecord, "organiserId" | "status" | "displayName">;
-let organiser: Organiser | null = { organiserId: "org-1", status: "approved", displayName: "Here & Now" };
+type Organiser = Pick<OrganiserRecord, "organiserId" | "status" | "displayName" | "description"> &
+  Partial<Pick<OrganiserRecord, "logoUrl" | "websiteUrl" | "instagramHandle" | "payoutsEnabled">>;
+let organiser: Organiser | null = { organiserId: "org-1", status: "approved", displayName: "Here & Now", description: "Warehouse nights." };
 let organiserError: string | null = null;
 let organiserLoading = false;
 /** Per account (by user id), when set: that account's record, or loading for an account not in it. */
@@ -109,6 +110,7 @@ function overview(overrides: Partial<OrganiserOverview> = {}): OrganiserOverview
       }),
     ],
     draftsCount: 2,
+    eventsCount: 5,
     performance: [
       performance(),
       performance({ eventId: "evt-open", title: "Open Studio", free: true, ticketsSold: 12, capacity: 40, grossCents: 0, deltaPct: -10 }),
@@ -122,7 +124,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   getOrganiserOverview.mockReset();
-  organiser = { organiserId: "org-1", status: "approved", displayName: "Here & Now" };
+  organiser = { organiserId: "org-1", status: "approved", displayName: "Here & Now", description: "Warehouse nights." };
   organiserError = null;
   organiserLoading = false;
   organisersByAccount = null;
@@ -155,12 +157,17 @@ async function loaded() {
 }
 
 describe("Overview — the drawn page, from the API's numbers", () => {
-  it("greets the organiser by name with today's date in Melbourne", async () => {
+  it("greets the organiser by name with today's date in Melbourne: neutral until the numbers arrive, in one line style", async () => {
     getOrganiserOverview.mockResolvedValue(overview());
     renderOverview();
-    expect(screen.getByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeInTheDocument();
-    expect(screen.getByText("Tuesday, 17 November")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome, Here & Now" })).toBeInTheDocument();
+    const subline = screen.getByText("Tuesday, 17 November");
+    expect(subline).toHaveClass("body-m", "text-muted");
     await loaded();
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeInTheDocument();
+    // The same line, in the same style: nothing jumps when the numbers arrive.
+    expect(screen.getByText("Tuesday, 17 November")).toBe(subline);
+    expect(subline).toHaveClass("body-m", "text-muted");
     // Latte's grey "3" circle counts nothing defined: not drawn.
     expect(screen.queryByText("3", { exact: true })).toBeNull();
   });
@@ -284,30 +291,145 @@ describe("Overview — the drawn page, from the API's numbers", () => {
   });
 });
 
-describe("Overview — a new organiser, loading and errors (not drawn)", () => {
-  it("nothing yet: zeros, no banner or drafts bar, and an Upcoming card to create an event", async () => {
-    getOrganiserOverview.mockResolvedValue(
-      overview({
-        thisWeek: { ...overview().thisWeek, ticketsSold: 0, views: 0, newFollowers: 0 },
-        highlight: null,
-        upcoming: [],
-        draftsCount: 0,
-        performance: [],
-      }),
-    );
+/** A new organiser's Overview: nothing selling, nothing upcoming, no drafts. */
+function nothingYet(overrides: Partial<OrganiserOverview> = {}) {
+  return overview({
+    thisWeek: { ...overview().thisWeek, ticketsSold: 0, views: 0, newFollowers: 0 },
+    highlight: null,
+    upcoming: [],
+    draftsCount: 0,
+    eventsCount: 0,
+    performance: [],
+    ...overrides,
+  });
+}
+
+function step(key: string) {
+  const row = document.querySelector<HTMLElement>(`[data-get-started-step="${key}"]`);
+  if (!row) throw new Error(`no ${key} step`);
+  return row;
+}
+
+describe("Overview — a new organiser (FINAL 807:11605)", () => {
+  it("welcomes them to Sheltüh with the date (in mono) and \"Let's get your first event live\"; zeros, no banner or drafts bar", async () => {
+    getOrganiserOverview.mockResolvedValue(nothingYet());
     renderOverview();
-    const week = await screen.findByRole("region", { name: "This week" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Welcome to Sheltüh, Here & Now" })).toBeInTheDocument();
+    const line = document.querySelector("[data-overview-subline]");
+    expect(line).toHaveTextContent("Tue 17 Nov · Let’s get your first event live");
+    // The returning organiser's line style (and the loading one's), with only the date in mono.
+    expect(line).toHaveClass("body-m", "text-muted");
+    expect(line).not.toHaveClass("font-mono");
+    expect(screen.getByText("Tue 17 Nov")).toHaveClass("font-mono");
+    const week = screen.getByRole("region", { name: "This week" });
     expect(within(week).getAllByText("0")).toHaveLength(3);
     expect(screen.queryByText("Nice work!")).toBeNull();
     expect(document.querySelector("[data-drafts-bar]")).toBeNull();
-    expect(screen.getByText("No upcoming events")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
   });
 
-  it("loading: the greeting, then the loader in place of the numbers", () => {
+  it("three steps in order, each saying whether it's done: profile, first event (Create event), payouts (Add bank account →)", async () => {
+    getOrganiserOverview.mockResolvedValue(nothingYet());
+    renderOverview();
+    const steps = await screen.findByRole("region", { name: "Get started" });
+    const list = within(steps).getByRole("list");
+    // Said in so many words: Safari drops the list's semantics once its bullets are styled away.
+    expect(list).toHaveAttribute("role", "list");
+    const items = within(list).getAllByRole("listitem");
+    expect(items.map((item) => item.getAttribute("data-get-started-step"))).toEqual(["profile", "event", "payouts"]);
+    // No logo or links yet, no payouts: nothing is done.
+    expect(within(step("profile")).getByText(/^Organiser profile/)).toHaveTextContent("Organiser profile (to do)");
+    expect(within(step("profile")).getByRole("link", { name: "Edit profile" })).toHaveAttribute("href", "/dashboard/profile");
+    expect(within(step("event")).getByText(/^Create your first event/)).toHaveTextContent("(to do)");
+    expect(within(step("event")).getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
+    expect(step("event")).toHaveTextContent("Your first paid event is checked by Sheltüh before it goes live.");
+    expect(within(step("payouts")).getByText(/^Connect payouts/)).toHaveTextContent("(to do)");
+    expect(within(step("payouts")).getByRole("link", { name: "Add bank account" })).toHaveAttribute("href", "/dashboard/payouts");
+    for (const key of ["profile", "event", "payouts"]) expect(step(key)).not.toHaveAttribute("data-done");
+    // Create event is the steps' (the Upcoming well doesn't repeat it).
+    expect(screen.getAllByRole("link", { name: "Create event" })).toHaveLength(1);
+  });
+
+  it("the profile step is done with a logo, a bio and a link; payouts with payouts enabled (as the Payouts page reads it)", async () => {
+    organiser = {
+      organiserId: "org-1",
+      status: "approved",
+      displayName: "Print Club",
+      description: "Risograph nights.",
+      logoUrl: "/api/organisers/org-1/logo?v=1",
+      instagramHandle: "printclub",
+      payoutsEnabled: true,
+    };
+    getOrganiserOverview.mockResolvedValue(nothingYet());
+    renderOverview();
+    await screen.findByRole("region", { name: "Get started" });
+    expect(step("profile")).toHaveAttribute("data-done");
+    expect(step("profile")).toHaveTextContent("Organiser profile (done)Done — buyers see your name, logo and links.");
+    expect(within(step("profile")).queryByRole("link")).toBeNull();
+    expect(step("payouts")).toHaveAttribute("data-done");
+    expect(within(step("payouts")).queryByRole("link")).toBeNull();
+    expect(step("event")).not.toHaveAttribute("data-done");
+  });
+
+  it("a logo without any link isn't a complete profile", async () => {
+    organiser = { organiserId: "org-1", status: "approved", displayName: "Print Club", description: "Risograph nights.", logoUrl: "/api/organisers/org-1/logo?v=1" };
+    getOrganiserOverview.mockResolvedValue(nothingYet());
+    renderOverview();
+    await screen.findByRole("region", { name: "Get started" });
+    expect(step("profile")).not.toHaveAttribute("data-done");
+  });
+
+  it("Upcoming is a grey well: No events yet, and what will show there", async () => {
+    getOrganiserOverview.mockResolvedValue(nothingYet());
+    renderOverview();
+    await loaded();
+    const well = document.querySelector("[data-upcoming-empty]");
+    expect(well).toHaveClass("bg-surface");
+    expect(well).toHaveTextContent("No events yet");
+    expect(well).toHaveTextContent("Your events show up here with tickets sold, page views and check-ins.");
+  });
+
+  it("with drafts (or anything upcoming) it isn't new: Welcome back, no steps, and Upcoming's well offers Create event", async () => {
+    getOrganiserOverview.mockResolvedValue(nothingYet({ draftsCount: 1, eventsCount: 1 }));
+    renderOverview();
+    expect(await screen.findByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
+    const well = document.querySelector<HTMLElement>("[data-upcoming-empty]");
+    if (!well) throw new Error("no well");
+    expect(well).toHaveTextContent("No upcoming events");
+    expect(within(well).getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
+    expect(document.querySelector("[data-drafts-bar]")).not.toBeNull();
+  });
+
+  it("an organiser whose events have all ended isn't new: Welcome back, no steps, and Upcoming's well offers Create event", async () => {
+    // Nothing selling, upcoming or in draft, as for a new organiser: only eventsCount tells them apart.
+    getOrganiserOverview.mockResolvedValue(nothingYet({ eventsCount: 3 }));
+    renderOverview();
+    expect(await screen.findByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeInTheDocument();
+    expect(screen.getByText("Tuesday, 17 November")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
+    expect(document.querySelector("[data-new-organiser]")).toBeNull();
+    const well = document.querySelector<HTMLElement>("[data-upcoming-empty]");
+    if (!well) throw new Error("no well");
+    expect(well).toHaveTextContent("No upcoming events");
+    expect(within(well).getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
+  });
+
+  it("an organiser with events has no steps", async () => {
+    getOrganiserOverview.mockResolvedValue(overview());
+    renderOverview();
+    await loaded();
+    expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
+    expect(document.querySelector("[data-new-organiser]")).toBeNull();
+  });
+});
+
+describe("Overview — loading and errors (not drawn)", () => {
+  it("loading: a neutral greeting over the date (new or returning isn't known yet), then the loader in place of the numbers", () => {
     getOrganiserOverview.mockReturnValue(new Promise(() => {}));
     renderOverview();
-    expect(screen.getByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome, Here & Now" })).toBeInTheDocument();
+    expect(screen.getByText("Tuesday, 17 November")).toHaveClass("body-m");
+    expect(screen.queryByText(/Let’s get your first event live/)).toBeNull();
     expect(screen.getByRole("progressbar", { name: "Loading your overview" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "This week" })).toBeNull();
   });
@@ -320,6 +442,9 @@ describe("Overview — a new organiser, loading and errors (not drawn)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Your overview couldn’t load.");
     expect(alert).toHaveTextContent("Too many requests. Try again in a minute.");
+    // Neutral: whether they're new isn't known.
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome, Here & Now" })).toBeInTheDocument();
+    expect(screen.getByText("Tuesday, 17 November")).toHaveClass("body-m");
     const again = screen.getByRole("button", { name: "Try again" });
     again.focus();
     fireEvent.click(again);
@@ -371,8 +496,8 @@ describe("Overview — a new organiser, loading and errors (not drawn)", () => {
 });
 
 describe("Overview — the welcome after joining with an organiser link", () => {
-  it("says welcome once (?welcome=organiser), focused, and takes the parameter out of the address bar", async () => {
-    organiser = { organiserId: "org-1", status: "approved", displayName: "Neon Collective" };
+  it("an organiser with events: says welcome once (?welcome=organiser), focused, and takes the parameter out of the address bar", async () => {
+    organiser = { organiserId: "org-1", status: "approved", displayName: "Neon Collective", description: "Warehouse nights." };
     getOrganiserOverview.mockResolvedValue(overview());
     window.history.replaceState(null, "", "/dashboard?welcome=organiser");
     renderOverview();
@@ -384,6 +509,34 @@ describe("Overview — the welcome after joining with an organiser link", () => 
     expect(within(box as HTMLElement).getByRole("link", { name: "your profile" })).toHaveAttribute("href", "/dashboard/profile");
     expect(window.location.search).toBe("");
     expect(window.location.pathname).toBe("/dashboard");
+  });
+
+  it("a new organiser: one welcome (the heading, focused on arrival), no notice; the steps say the first paid event is checked", async () => {
+    organiser = { organiserId: "org-1", status: "approved", displayName: "Neon Collective", description: "Warehouse nights." };
+    getOrganiserOverview.mockResolvedValue(nothingYet());
+    window.history.replaceState(null, "", "/dashboard?welcome=organiser");
+    renderOverview();
+    const heading = await screen.findByRole("heading", { level: 1, name: "Welcome to Sheltüh, Neon Collective" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(document.querySelector("[data-joined-welcome]")).toBeNull();
+    expect(screen.getAllByText(/Welcome/)).toEqual([heading]);
+    expect(step("event")).toHaveTextContent("Your first paid event is checked by Sheltüh before it goes live.");
+    expect(window.location.search).toBe("");
+  });
+
+  it("while the numbers load, no notice yet (new or not isn't known), and nothing takes focus", () => {
+    getOrganiserOverview.mockReturnValue(new Promise(() => {}));
+    window.history.replaceState(null, "", "/dashboard?welcome=organiser");
+    renderOverview();
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome, Here & Now" })).not.toHaveFocus();
+    expect(document.querySelector("[data-joined-welcome]")).toBeNull();
+  });
+
+  it("a new organiser's heading isn't focused without it", async () => {
+    getOrganiserOverview.mockResolvedValue(nothingYet());
+    window.history.replaceState(null, "", "/dashboard");
+    renderOverview();
+    expect(await screen.findByRole("heading", { level: 1, name: "Welcome to Sheltüh, Here & Now" })).not.toHaveFocus();
   });
 
   it("says nothing without it", async () => {
@@ -411,7 +564,7 @@ describe("Overview — anyone who isn't an approved organiser", () => {
   });
 
   it("an applicant: their application's state and the way to it", () => {
-    organiser = { organiserId: "org-1", status: "pending", displayName: "Here & Now" };
+    organiser = { organiserId: "org-1", status: "pending", displayName: "Here & Now", description: "Warehouse nights." };
     renderOverview();
     expect(screen.getByText("Your organiser application is still pending review.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View application" })).toHaveAttribute("href", "/organisers/apply");
@@ -449,7 +602,7 @@ describe("Overview — asked for alongside the organiser record", () => {
     renderOverview(auth());
     expect(getOrganiserOverview).toHaveBeenCalledTimes(1);
     // The gate still waits for the record before showing anything of the organiser's.
-    expect(screen.queryByRole("heading", { name: /Welcome back/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Welcome/ })).toBeNull();
   });
 
   it("without the hint, or for anyone who isn't an approved organiser, nothing is asked for", () => {
@@ -460,7 +613,7 @@ describe("Overview — asked for alongside the organiser record", () => {
     cleanup();
 
     organiserLoading = false;
-    organiser = { organiserId: "org-1", status: "pending", displayName: "Here & Now" };
+    organiser = { organiserId: "org-1", status: "pending", displayName: "Here & Now", description: "Warehouse nights." };
     rememberFramed("u1", true);
     renderOverview(auth());
     expect(getOrganiserOverview).not.toHaveBeenCalled();
@@ -470,8 +623,8 @@ describe("Overview — asked for alongside the organiser record", () => {
 describe("Overview — a switch of accounts (the frame stays mounted)", () => {
   const A = fakeAuthValue({ userId: "u-a", email: "a@example.com" });
   const B = fakeAuthValue({ userId: "u-b", email: "b@example.com" });
-  const aOrganiser: Organiser = { organiserId: "org-a", status: "approved", displayName: "Here & Now" };
-  const bOrganiser: Organiser = { organiserId: "org-b", status: "approved", displayName: "Other Rooms" };
+  const aOrganiser: Organiser = { organiserId: "org-a", status: "approved", displayName: "Here & Now", description: "Warehouse nights." };
+  const bOrganiser: Organiser = { organiserId: "org-b", status: "approved", displayName: "Other Rooms", description: "Warehouse nights." };
   const aNumbers = () => overview();
   const bNumbers = () => overview({ thisWeek: { ...overview().thisWeek, ticketsSold: 3, views: 7, newFollowers: 1 } });
   const noAs = () => {
@@ -509,11 +662,12 @@ describe("Overview — a switch of accounts (the frame stays mounted)", () => {
     const { rerender } = await aWithNumbers();
     organisersByAccount = { "u-a": aOrganiser, "u-b": bOrganiser };
     const answer = await bArrives(rerender);
-    expect(screen.getByRole("heading", { level: 1, name: "Welcome back, Other Rooms!" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome, Other Rooms" })).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Loading your overview" })).toBeInTheDocument();
     expect(getOrganiserOverview).toHaveBeenCalledTimes(2);
     answer(bNumbers());
     const week = await screen.findByRole("region", { name: "This week" });
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome back, Other Rooms!" })).toBeInTheDocument();
     expect(within(week).getByText("+3")).toBeInTheDocument();
     noAs();
   });

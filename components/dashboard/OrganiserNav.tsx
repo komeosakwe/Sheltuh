@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { useEffect, useId, useRef, useState, type ComponentType } from "react";
 import DashDrawer from "@/components/dashboard/ui/DashDrawer";
-import DashSidebar, { ariaCurrent, DashSidebarBody, SIDEBAR_COLUMN, type DashNavItem } from "@/components/dashboard/ui/DashSidebar";
+import { ariaCurrent, type DashNavItem } from "@/components/dashboard/ui/DashSidebar";
 import {
   CalendarIcon,
   ChartIcon,
@@ -15,11 +15,18 @@ import {
   StoreIcon,
   WalletIcon,
 } from "@/components/dashboard/ui/icons";
-import type { OrganiserRecord } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useSignOutEverywhere, type SignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { ORGANISER_NAV, organiserCurrent, type OrganiserNavIcon } from "@/lib/organiser-nav";
+import { useOrganiserSidebarCollapsed } from "@/lib/organiser-sidebar-pref";
 import OrganiserAvatar from "./OrganiserAvatar";
+import {
+  CURRENT_FORCED_COLORS,
+  OrganiserSidebarHeader,
+  OrganiserSidebarPlaces,
+  SIDEBAR_TOGGLE_CLASS,
+  type SidebarOrganiser,
+} from "./OrganiserSidebarBody";
 
 const ICONS: Record<OrganiserNavIcon, ComponentType<{ className?: string }>> = {
   grid: GridIcon,
@@ -33,13 +40,8 @@ const ICONS: Record<OrganiserNavIcon, ComponentType<{ className?: string }>> = {
 const ASIDE_LABEL = "Organiser account";
 /** The places' nav, in the sidebar, the rail and the drawer (only one is ever shown). */
 const NAV_LABEL = "Organiser";
-/**
- * The line under the organiser's name. The frames draw "Organiser · Naarm": organisers have no
- * city on file, so the city is left out until they do (organiser-dashboard plan §2.1).
- */
-const ORGANISER_META = "Organiser";
 
-type Organiser = Pick<OrganiserRecord, "displayName" | "logoUrl">;
+type Organiser = SidebarOrganiser;
 
 function useOrganiserNav(pathname: string) {
   const router = useRouter();
@@ -55,34 +57,82 @@ function useOrganiserNav(pathname: string) {
   return { items, auth, goHome };
 }
 
-/** DashSidebarBody's Log out failure, from a useSignOutEverywhere. */
+/** OrganiserSidebarPlaces' Log out failure, from a useSignOutEverywhere. */
 function failureOf(logOut: SignOutEverywhere) {
   return logOut.error ? { error: logOut.error, thisDeviceOnly: () => void logOut.signOutThisDevice() } : null;
 }
 
 /**
- * The organiser's desktop sidebar (Latte's "Org / Sidebar" 466:7547, from 1024px): the shared
- * dashboard sidebar with their logo or initials (112px, orange), their name, "Organiser", the
- * places, and "→ Log out" in white (as the organiser frames draw it).
+ * The collapsed sidebar's » on the panel: a black 48px square (radius 8) with white chevrons, black in both themes, with
+ * a 1.5px edge in the text colour so it has a boundary on Dark's black panel too (on Light's white it's black on black).
+ */
+const COLLAPSED_TOGGLE_CLASS =
+  "border-control flex size-12 shrink-0 items-center justify-center rounded-control border-foreground bg-ink text-paper hover:bg-ink/80 motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out";
+
+/** The desktop sidebar's « / » and the phone drawer: one name for what they show and hide. */
+const MENU_LABEL = "Organiser menu";
+
+/**
+ * The organiser's desktop sidebar (Latte's FINAL "Org / Sidebar" 807:16303, from 1024px): a 264px black column (black
+ * in both themes) down the panel's left, 24px above and 16 at the sides: their initials tile, name and "Organiser",
+ * the « that collapses it, the places (the current one a full-width orange block), and "Log out" in orange at the
+ * foot. Collapsed it's only a black » button at the panel's top left, and the page takes the width; the choice is
+ * remembered in this browser (lib/organiser-sidebar-pref.ts). The toggle is one button throughout (named "Organiser
+ * menu", with aria-expanded, its tooltip "Hide organiser menu" / "Show organiser menu" as the phone's), so focus stays
+ * on it; it controls the places and Log out, which stay mounted (hidden) while collapsed. If Log out fails it comes
+ * back out, to say why; collapsing it again puts the failure away.
  */
 export function OrganiserSidebar({ organiser, pathname }: { organiser: Organiser; pathname: string }) {
   const { items, auth, goHome } = useOrganiserNav(pathname);
   // Signs out everywhere; if that fails they're still signed in, and it says so under Log out.
   const logOut = useSignOutEverywhere(auth, goHome);
+  const [tuckedIn, toggle] = useOrganiserSidebarCollapsed();
+  const collapsed = tuckedIn && !logOut.error;
+  const id = useId();
+  function onToggle() {
+    // Shown open to say why Log out failed: « collapses it (whatever was chosen before) and puts the failure away.
+    if (logOut.error) {
+      logOut.dismiss();
+      if (!tuckedIn) toggle();
+      return;
+    }
+    toggle();
+  }
   return (
-    <DashSidebar
-      area="organiser"
-      label={ASIDE_LABEL}
-      navLabel={NAV_LABEL}
-      avatar={<OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="sidebar" />}
-      name={organiser.displayName}
-      meta={ORGANISER_META}
-      items={items}
-      onLogOut={logOut.signOut}
-      logOutTone="plain"
-      logOutPending={logOut.pending}
-      logOutFailure={failureOf(logOut)}
-    />
+    <aside
+      data-surface={collapsed ? undefined : "ink"}
+      data-organiser-sidebar=""
+      data-collapsed={collapsed ? "" : undefined}
+      aria-label={ASIDE_LABEL}
+      className={`hidden shrink-0 flex-col lg:flex ${collapsed ? "pt-6 pl-4" : "w-66 gap-14 px-4 pt-6 pb-6"}`}
+    >
+      <OrganiserSidebarHeader
+        organiser={collapsed ? null : organiser}
+        button={
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={!collapsed}
+            aria-controls={id}
+            aria-label={MENU_LABEL}
+            title={collapsed ? "Show organiser menu" : "Hide organiser menu"}
+            data-organiser-sidebar-toggle=""
+            className={collapsed ? COLLAPSED_TOGGLE_CLASS : SIDEBAR_TOGGLE_CLASS}
+          >
+            {collapsed ? <ExpandIcon className="size-5" /> : <CollapseIcon className="size-5" />}
+          </button>
+        }
+      />
+      <div id={id} hidden={collapsed} data-organiser-sidebar-places="" className="flex w-full flex-1 flex-col">
+        <OrganiserSidebarPlaces
+          navLabel={NAV_LABEL}
+          items={items}
+          onLogOut={logOut.signOut}
+          logOutPending={logOut.pending}
+          logOutFailure={failureOf(logOut)}
+        />
+      </div>
+    </aside>
   );
 }
 
@@ -94,11 +144,12 @@ const RAIL_BUTTON =
  * A rail place (and Log out): its icon over its short label (Label/Tag), 56px wide and at least
  * 56px tall. The rail's sizes are in px, not rem, so larger text grows the labels (which wrap) but
  * not the rail itself, which would otherwise take a phone's width from the page. Under the pointer or keyboard focus it fills #333 (border/subtle on ink); the current
- * place fills #1f1f1f with the orange dot, so the two never look alike.
+ * place fills #1f1f1f with the orange dot, so the two never look alike, and is outlined in forced colours (which drop
+ * both the fill and the dot).
  */
 function railItemClass(current: boolean) {
   return `relative flex min-h-[56px] w-[56px] flex-col items-center justify-center gap-[2px] rounded-control px-0 py-[6px] text-center text-foreground motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out ${
-    current ? "bg-surface" : "hover:bg-surface-border focus-visible:bg-surface-border"
+    current ? `bg-surface ${CURRENT_FORCED_COLORS}` : "hover:bg-surface-border focus-visible:bg-surface-border"
   }`;
 }
 
@@ -216,27 +267,27 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
           {railLogOut.pending ? "Logging out…" : ""}
         </span>
       </aside>
-      <DashDrawer open={open} onClose={close} side="left" label="Organiser menu" name="organiser-drawer">
-        <div className={`relative flex min-h-full ${SIDEBAR_COLUMN}`}>
-          <button
-            type="button"
-            aria-label="Hide organiser menu"
-            title="Hide organiser menu"
-            onClick={close}
-            data-organiser-collapse=""
-            className={`absolute top-4 right-2 ${RAIL_BUTTON}`}
-          >
-            <CollapseIcon />
-          </button>
-          <DashSidebarBody
-            area="organiser"
-            avatar={<OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="sidebar" />}
-            name={organiser.displayName}
-            meta={ORGANISER_META}
+      <DashDrawer open={open} onClose={close} side="left" label={MENU_LABEL} name="organiser-drawer">
+        <div className="flex min-h-full w-66 flex-col gap-14 px-4 pt-6 pb-6">
+          <OrganiserSidebarHeader
+            organiser={organiser}
+            button={
+              <button
+                type="button"
+                aria-label="Hide organiser menu"
+                title="Hide organiser menu"
+                onClick={close}
+                data-organiser-collapse=""
+                className={SIDEBAR_TOGGLE_CLASS}
+              >
+                <CollapseIcon className="size-5" />
+              </button>
+            }
+          />
+          <OrganiserSidebarPlaces
             navLabel={NAV_LABEL}
             items={items}
             onLogOut={drawerLogOut.signOut}
-            logOutTone="plain"
             logOutPending={drawerLogOut.pending}
             logOutFailure={failureOf(drawerLogOut)}
             onNavigate={chose}

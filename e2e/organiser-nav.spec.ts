@@ -76,6 +76,7 @@ async function signedInOrganiser(page: Page, { hinted = false, recordDelayMs = 0
           highlight: null,
           upcoming: [],
           draftsCount: 0,
+          eventsCount: 0,
           performance: [],
         },
       });
@@ -102,7 +103,8 @@ async function heroSeen(page: Page): Promise<boolean> {
 
 async function expectOverview(page: Page) {
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome back, Here & Now Collective!" })).toBeVisible({
+  // The mocked Overview has no events or drafts: a new organiser's welcome (FINAL 807:11605).
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome to Sheltüh, Here & Now Collective" })).toBeVisible({
     timeout: 30_000,
   });
 }

@@ -1,6 +1,7 @@
 import { formatCount } from "./analytics-format";
-import type { OrganiserEventSummary } from "./api/types";
+import type { OrganiserEventSummary, OrganiserOverview, OrganiserRecord } from "./api/types";
 import { eventZone, formatDayWithYear, formatEventDateKey, formatEventDateShort } from "./format";
+import { SOCIAL_HANDLE_FIELDS } from "./organiser-profile";
 import { cachedDateTimeFormat } from "./time-zones";
 
 /**
@@ -107,4 +108,27 @@ export function highlightLine(
 /** "2 events", "1 event". */
 export function eventCount(n: number): string {
   return `${formatCount(n)} ${n === 1 ? "event" : "events"}`;
+}
+
+/**
+ * A new organiser's Overview (Latte's FINAL frame 807:11605, "Welcome to Sheltüh" and the get-started steps): one who
+ * has never created an event (`eventsCount` 0, every stage counted), so nothing selling, upcoming or in draft either.
+ * An organiser whose events have all ended isn't new: they get the returning organiser's Overview.
+ */
+export function isNewOrganiserOverview(
+  overview: Pick<OrganiserOverview, "highlight" | "upcoming" | "draftsCount" | "eventsCount">,
+): boolean {
+  return overview.eventsCount === 0 && overview.highlight === null && overview.upcoming.length === 0 && overview.draftsCount === 0;
+}
+
+type ProfileFields = Pick<OrganiserRecord, "description" | "logoUrl" | "websiteUrl"> &
+  Partial<Pick<OrganiserRecord, (typeof SOCIAL_HANDLE_FIELDS)[number]["field"]>>;
+
+/**
+ * The get-started "Organiser profile" step is done ("buyers see your name, logo and links"): a logo, a bio, and at
+ * least one link (their website or a social profile). Their name they have from applying.
+ */
+export function organiserProfileComplete(organiser: ProfileFields): boolean {
+  const hasLink = Boolean(organiser.websiteUrl?.trim()) || SOCIAL_HANDLE_FIELDS.some(({ field }) => Boolean(organiser[field]?.trim()));
+  return Boolean(organiser.logoUrl) && organiser.description.trim() !== "" && hasLink;
 }

@@ -50,6 +50,7 @@ const OVERVIEW = {
   highlight: HERE,
   upcoming: [HERE, OPEN],
   draftsCount: 2,
+  eventsCount: 5,
   performance: [
     { eventId: "evt-here", title: "Here & Now", stage: "live", free: false, ticketsSold: 86, capacity: 120, grossCents: 223_000, netCents: 210_000, ticketsThisWeek: 23, ticketsPreviousWeek: 20, deltaPct: 15 },
     { eventId: "evt-open", title: "Open Studio", stage: "live", free: true, ticketsSold: 12, capacity: 40, grossCents: 0, netCents: 0, ticketsThisWeek: 9, ticketsPreviousWeek: 10, deltaPct: -10 },
@@ -285,31 +286,93 @@ for (const width of [320, 390, 768, 1440]) {
   });
 }
 
-test("a new organiser: no banner or drafts bar, an invitation to create an event", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await signedInOrganiser(page, {
-    ...OVERVIEW,
-    thisWeek: { ...OVERVIEW.thisWeek, ticketsSold: 0, views: 0, newFollowers: 0 },
-    highlight: null,
-    upcoming: [],
-    draftsCount: 0,
-    performance: [],
-  });
-  await page.goto("/dashboard");
-  await expect(page.getByText("No upcoming events")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("region", { name: "Performance" })).toHaveCount(0);
-  await expect(page.getByText("Nice work!")).toHaveCount(0);
-  await expect(page.locator("[data-drafts-bar]")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
-  await noSidewaysScroll(page);
-});
+const NOTHING_YET = {
+  ...OVERVIEW,
+  thisWeek: { ...OVERVIEW.thisWeek, ticketsSold: 0, views: 0, newFollowers: 0 },
+  highlight: null,
+  upcoming: [],
+  draftsCount: 0,
+  eventsCount: 0,
+  performance: [],
+};
 
-test("an error is shown with Try again", async ({ page }) => {
+for (const vp of [
+  { width: 1440, height: 1100 },
+  { width: 390, height: 844 },
+  { width: 320, height: 640 },
+]) {
+  test(`a new organiser at ${vp.width} (FINAL 807:11605): the welcome, three steps, the stats and the No events yet well`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await signedInOrganiser(page, NOTHING_YET);
+    await page.goto("/dashboard");
+    const main = page.locator("[data-organiser-main]");
+    await expect(main.getByRole("heading", { level: 1, name: "Welcome to Sheltüh, Here & Now" })).toBeVisible({ timeout: 30_000 });
+    const subline = main.locator("[data-overview-subline]");
+    await expect(subline).toHaveText(/· Let’s get your first event live$/);
+    // Body M, the returning organiser's line style; only the date is in mono.
+    await expect(subline).toHaveCSS("font-size", "16px");
+    expect(await subline.evaluate((el) => getComputedStyle(el).fontFamily)).not.toMatch(/mono/i);
+    expect(await subline.locator(".font-mono").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/mono/i);
+    const steps = main.getByRole("region", { name: "Get started" });
+    await expect(steps.getByRole("listitem")).toHaveCount(3);
+    // The mocked record: a bio but no logo or links (profile to do); payouts enabled (done).
+    await expect(steps.locator('[data-get-started-step="profile"]')).not.toHaveAttribute("data-done");
+    await expect(steps.locator('[data-get-started-step="payouts"]')).toHaveAttribute("data-done", "");
+    await expect(steps.getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
+    await expect(steps.locator('[data-get-started-step="event"]')).toContainText("Your first paid event is checked by Sheltüh before it goes live.");
+    await expect(steps.getByRole("link", { name: "Edit profile" })).toHaveAttribute("href", "/dashboard/profile");
+    await expect(main.getByRole("region", { name: "This week" }).locator("[data-stat-card]")).toHaveCount(3);
+    await expect(main.locator("[data-upcoming-empty]")).toContainText("No events yet");
+    await expect(main.getByText("Nice work!")).toHaveCount(0);
+    await expect(main.locator("[data-drafts-bar]")).toHaveCount(0);
+    for (const target of [steps.getByRole("link", { name: "Create event" }), steps.getByRole("link", { name: "Edit profile" })]) {
+      const box = await target.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(vp.width);
+    }
+    await noSidewaysScroll(page);
+  });
+}
+
+test("an error is shown with Try again, under a neutral greeting", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await signedInOrganiser(page, "error");
   await page.goto("/dashboard");
   await expect(page.locator("[data-overview-error] [role=alert]")).toContainText("Your overview couldn’t load.", { timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Here & Now" })).toBeVisible();
+});
+
+test("an organiser whose events have all ended isn't new: Welcome back, no steps", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await signedInOrganiser(page, { ...NOTHING_YET, eventsCount: 4 });
+  await page.goto("/dashboard");
+  const main = page.locator("[data-organiser-main]");
+  await expect(main.getByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeVisible({ timeout: 30_000 });
+  await expect(main.getByRole("region", { name: "Get started" })).toHaveCount(0);
+  await expect(main.locator("[data-upcoming-empty]")).toContainText("No upcoming events");
+});
+
+test("while the numbers load: a neutral greeting over the date, in the same line style, so nothing moves when they arrive", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await signedInOrganiser(page);
+  // Hold the Overview's numbers until the loading state has been looked at.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/organisers/me/overview", async (route) => {
+    await held;
+    await route.fulfill({ json: OVERVIEW });
+  });
+  await page.goto("/dashboard");
+  const main = page.locator("[data-organiser-main]");
+  await expect(main.getByRole("heading", { level: 1, name: "Welcome, Here & Now" })).toBeVisible({ timeout: 30_000 });
+  const subline = main.locator("[data-overview-subline]");
+  const before = await subline.boundingBox();
+  const style = await subline.evaluate((el) => [getComputedStyle(el).fontFamily, getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight]);
+  release();
+  await expect(main.getByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeVisible();
+  expect(await subline.boundingBox()).toEqual(before);
+  expect(await subline.evaluate((el) => [getComputedStyle(el).fontFamily, getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(style);
 });
 
 // OVERVIEW_SHOTS=<dir> saves full-page pictures at the frames' widths (for the side-by-sides with Latte's frames).

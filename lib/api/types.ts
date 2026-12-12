@@ -3035,6 +3035,14 @@ export interface OrganiserOverview {
   upcoming: OrganiserEventSummary[];
   /** The Events tab's `drafts` count. */
   draftsCount: number;
+  /**
+   * Every event this organiser has ever created, in any stage: live, sold
+   * out, ended, drafts, in review, changes needed (rejected) and unpublished.
+   * The Events tab's `all` count. 0 only for an organiser who has never
+   * created an event (events aren't deleted), so it tells a brand-new
+   * organiser apart from one whose events have all ended.
+   */
+  eventsCount: number;
   /** Live and sold-out Sheltüh-ticketed events, soonest first, at most 10. */
   performance: OrganiserEventPerformance[];
 }
