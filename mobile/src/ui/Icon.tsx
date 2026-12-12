@@ -20,7 +20,9 @@ export type IconName =
   | "directions"
   | "external"
   | "check"
-  | "alert";
+  | "alert"
+  | "minus"
+  | "plus";
 
 /** Each icon's drawing on the 24-unit grid (a 20-unit live area, 2 in from each edge). */
 function drawing(name: IconName, color: string, os: string) {
@@ -109,6 +111,12 @@ function drawing(name: IconName, color: string, os: string) {
       return <Path d="M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9" {...line} />;
     case "check":
       return <Path d="M5 12.5 9.5 17 19 7" {...line} />;
+    case "minus":
+      // The quantity stepper's −: a 12-long line, centred.
+      return <Path d="M6 12h12" {...line} />;
+    case "plus":
+      // The stepper's +: the post icon's inner cross alone, 12 × 12, centred.
+      return <Path d="M12 6v12M6 12h12" {...line} />;
     case "alert":
       return (
         <>

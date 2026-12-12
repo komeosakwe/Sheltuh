@@ -8,13 +8,15 @@ import HostScreen from "~/app/(fan)/organisers/[organiserId]";
 import type { AuthContextValue } from "~/auth/AuthProvider";
 import { viewBeacons } from "~/fan/beacons";
 import { DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
+import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { eventCache } from "~/fan/event-cache";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
-import { ALL_SOLD_OUT, CHOOSE_AT_CHECKOUT } from "~/fan/ticket-panel";
+import { WAITLIST_NOTE } from "~/fan/checkout/WaitlistAction";
+import { CHOOSE_AT_CHECKOUT } from "~/fan/ticket-panel";
 import { FEE_INCLUDED_NOTE } from "~/fan/TicketList";
 import { trackingRefs } from "~/fan/tracking-refs";
-import { adaptPublicEvent, eventZone, formatAud, formatEventPageWhen, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
+import { adaptPublicEvent, eventZone, formatAud, FREE_TICKETS_LIMIT_TEXT, formatEventPageWhen, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
 import { brand, dark, fanLook, radius, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { eventId, fakeApi, HOST_ID, publicEvent, ticket, type Call } from "./fan-fixtures";
@@ -112,11 +114,13 @@ function pageWhen(event: PublicEvent): string {
 
 /** The looks as shipped: a test that flips one (fanLook) gets them back after it. */
 const LOOK: FanLook = { ...fanLook };
-const buyButton = (name: RegExp | string = /^(Buy tickets|Choose seats|Free tickets)/) => screen.findByRole("button", { name });
+const buyButton = (name: RegExp | string = /^(Buy tickets|Choose seats|Checkout)/) => screen.findByRole("button", { name });
 /** The page's Tickets section (the buy panel below the page lists the tiers too). */
 const ticketList = async () => within(await screen.findByTestId("ticket-list"));
 /** The buy panel at the bottom. */
 const buyPanel = async () => within(await screen.findByTestId("buy-panel"));
+/** The total line above Checkout is hidden from screen readers (the button's hint says it): seen, not read. */
+const HIDDEN = { includeHiddenElements: true };
 
 describe("the event page", () => {
   beforeEach(() => {
@@ -124,6 +128,7 @@ describe("the event page", () => {
     eventCache.clear();
     viewBeacons.clear();
     trackingRefs.clear();
+    checkoutSelections.clearAll();
     auth = fakeAuth(SIGNED_OUT);
     mockReplace.mockClear();
     mockPush.mockClear();
@@ -310,7 +315,7 @@ describe("the event page", () => {
 
     it("says how few are left and the per-booking limit when both bite", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Early", priceCents: 2300, remaining: 9 })] }));
-      expect(await screen.findByLabelText("Early, A$24.88, Only 9 left. Up to 8 per booking.")).toBeTruthy();
+      expect((await ticketList()).getByLabelText("Early, A$24.88, Only 9 left. Up to 8 per booking.")).toBeTruthy();
     });
 
     it("shows the ticket price alone when the host pays the booking fee", async () => {
@@ -443,43 +448,47 @@ describe("the event page", () => {
   });
 
   describe("the buy panel", () => {
-    it("heads a lone ticket type with its all-inclusive price and the fee inside it, never price + fee", async () => {
+    it("starts a lone ticket type at 1, its total in Checkout and the fee stated once, never price + fee", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Second release", priceCents: 2300 })] }));
       const panel = await buyPanel();
       // A$23 + 6% (A$1.38) + A$0.50 = A$24.88, from lib/fees.ts.
-      expect(panel.getByLabelText("Second release, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
+      expect(panel.getByText("Tickets")).toBeTruthy();
+      expect(panel.getByLabelText("Second release, A$24.88")).toBeTruthy();
       expect(panel.getByText("A$24.88")).toHaveStyle({ color: dark.foreground });
-      // The fee line is secondary: muted, never orange.
-      expect(panel.getByText("Incl. A$1.88 booking fee")).toHaveStyle({ color: dark.muted });
+      expect(panel.getByText("Includes A$1.88 in booking fees.", HIDDEN)).toHaveStyle({ color: dark.muted });
       expect(panel.queryByText(/A\$23\b/)).toBeNull();
       expect(screen.queryByText(/\+ A\$|fee ·/)).toBeNull();
-      expect(panel.getByRole("button", { name: "Buy tickets · From A$24.88" })).toBeTruthy();
-      expect(panel.queryByRole("button", { name: /fewer|more/i })).toBeNull();
+      const checkout = panel.getByRole("button", { name: "Checkout · A$24.88" });
+      expect(checkout).toHaveProp("accessibilityHint", "Includes A$1.88 in booking fees. Opens checkout");
+      expect(panel.getByRole("button", { name: "Add one Second release" })).toHaveProp("accessibilityValue", { text: "1" });
     });
 
-    it("says Free with no fee line for a free ticket", async () => {
+    it("says Checkout · Free with no booking fee for a free ticket", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Entry", priceCents: 0 })] }));
       const panel = await buyPanel();
       expect(panel.getByLabelText("Entry, Free")).toBeTruthy();
-      expect(panel.queryByText(/booking fee/)).toBeNull();
-      expect(panel.getByRole("button", { name: "Free tickets" })).toBeTruthy();
+      expect(panel.getByText("No booking fee.", HIDDEN)).toBeTruthy();
+      expect(panel.getByRole("button", { name: "Checkout · Free" })).toHaveProp("accessibilityHint", "No booking fee. Opens checkout");
     });
 
-    it("has no fee line when the host pays the booking fee", async () => {
+    it("has no booking fee when the host pays it", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Absorbed", priceCents: 2300, feePolicy: "organiser-absorbs" })] }));
       const panel = await buyPanel();
       expect(panel.getByLabelText("Absorbed, A$23")).toBeTruthy();
-      expect(panel.queryByText(/booking fee/)).toBeNull();
-      expect(panel.getByRole("button", { name: "Buy tickets · From A$23" })).toBeTruthy();
+      expect(panel.getByText("No booking fee.", HIDDEN)).toBeTruthy();
+      expect(panel.getByRole("button", { name: "Checkout · A$23.00" })).toBeTruthy();
     });
 
-    it("prices a group ticket as the whole group's, with the group's fee", async () => {
+    it("prices a group ticket as the whole group's, says what it admits, and counts groups", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Group of 4", priceCents: 8000, admits: 4, quantityAvailable: 40 })] }));
+      const panel = await buyPanel();
       // A$80 + 6% (A$4.80) + A$0.50 = A$85.30 for the group.
-      expect((await buyPanel()).getByLabelText("Group of 4, A$85.30 for 4, Incl. A$5.30 booking fee")).toBeTruthy();
+      expect(panel.getByLabelText("Group of 4, A$85.30 for 4, Admits 4")).toBeTruthy();
+      expect(panel.getByRole("button", { name: "Add one Group of 4" })).toHaveProp("accessibilityValue", { text: "1 group" });
+      expect(panel.getByRole("button", { name: "Checkout · A$85.30" })).toBeTruthy();
     });
 
-    it("lists several ticket types, chosen at checkout, sold out and waiting ones muted", async () => {
+    it("lists several ticket types at 0, steppers on those on sale, sold out and waiting ones muted", async () => {
       await openEvent(
         publicEvent(1, {
           ticketTypes: [
@@ -492,21 +501,109 @@ describe("the event page", () => {
         }),
       );
       const panel = await buyPanel();
-      expect(panel.getByLabelText(`Tickets, ${CHOOSE_AT_CHECKOUT}`)).toBeTruthy();
-      expect(panel.getByLabelText("Early, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
-      expect(panel.getByLabelText("Door, Sold out")).toBeTruthy();
+      expect(panel.getByLabelText("Early, A$24.88")).toBeTruthy();
+      // A$30 + A$1.80 + A$0.50: still advertised, muted, with its tag.
+      expect(panel.getByLabelText("Door, A$32.30, Sold out")).toBeTruthy();
       expect(panel.getByText("Door")).toHaveStyle({ color: dark.muted });
-      expect(panel.getByText("Sold out")).toHaveStyle({ color: dark.muted });
       // A$28 + A$1.68 + A$0.50.
       expect(panel.getByLabelText("Second release, A$30.18, Opens after Early")).toBeTruthy();
       expect(panel.getByText("Second release")).toHaveStyle({ color: dark.muted });
       expect(panel.getByLabelText("Absorbed, A$20")).toBeTruthy();
       expect(panel.getByLabelText("Community, Free")).toBeTruthy();
-      // Nothing to pick in the app: rows aren't buttons. The cheapest on sale is free, so the button names no price.
-      expect(panel.getAllByRole("button").map((button) => button.props.accessibilityLabel)).toEqual([DETAILS_TOGGLE_LABEL, "Buy tickets"]);
+      expect(panel.getAllByRole("button").map((button) => button.props.accessibilityLabel)).toEqual([
+        DETAILS_TOGGLE_LABEL,
+        "Remove one Early",
+        "Add one Early",
+        "Remove one Absorbed",
+        "Add one Absorbed",
+        "Remove one Community",
+        "Add one Community",
+        "Checkout",
+      ]);
+      expect(panel.getByRole("button", { name: "Checkout" })).toHaveProp("accessibilityHint", "Choose tickets first");
+      expect(panel.queryByText(/booking fee/, HIDDEN)).toBeNull();
     });
 
-    it("says sold out over the list and offers the waitlist when every type is sold out", async () => {
+    it("keeps the total live as tickets are added and removed, saying each change", async () => {
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+      await openEvent(
+        publicEvent(1, { ticketTypes: [ticket({ id: "a", name: "Early", priceCents: 2300 }), ticket({ id: "b", name: "Door", priceCents: 3000 })] }),
+      );
+      const panel = await buyPanel();
+      await fireEvent.press(panel.getByRole("button", { name: "Add one Early" }));
+      expect(announce).toHaveBeenLastCalledWith("Early: 1. Total A$24.88 incl. booking fee.");
+      await fireEvent.press(panel.getByRole("button", { name: "Add one Door" }));
+      // A$24.88 + (A$30 + A$1.80 + A$0.50).
+      expect(announce).toHaveBeenLastCalledWith("Added 1 Door. Your order: Early × 1, Door × 1. Total A$57.18 incl. booking fee.");
+      expect(panel.getByRole("button", { name: "Checkout · A$57.18" })).toBeTruthy();
+      expect(panel.getByText("Includes A$4.18 in booking fees.", HIDDEN)).toBeTruthy();
+      await fireEvent.press(panel.getByRole("button", { name: "Remove one Early" }));
+      await fireEvent.press(panel.getByRole("button", { name: "Remove one Door" }));
+      expect(announce).toHaveBeenLastCalledWith("Door: 0. No tickets chosen.");
+      expect(panel.getByRole("button", { name: "Checkout" })).toBeTruthy();
+      expect(panel.queryByText(/booking fee/, HIDDEN)).toBeNull();
+    });
+
+    it("stops at a type's limit, says why, and dims its +", async () => {
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+      await openEvent(publicEvent(1, { ticketTypes: [ticket({ name: "Early", remaining: 2 })] }));
+      const panel = await buyPanel();
+      expect(panel.getByLabelText("Early, A$24.88, Only 2 left.")).toBeTruthy();
+      const add = panel.getByRole("button", { name: "Add one Early" });
+      expect(add).toHaveProp("accessibilityHint", "Only 2 left.");
+      await fireEvent.press(add);
+      expect(announce).toHaveBeenLastCalledWith("Early: 2. Total A$49.76 incl. booking fee. Only 2 left.");
+      expect(panel.getByRole("button", { name: "Add one Early" })).toHaveProp("accessibilityState", { disabled: true });
+      await fireEvent.press(panel.getByRole("button", { name: "Add one Early" }));
+      expect(announce).toHaveBeenLastCalledWith("Early: 2. Only 2 left.");
+      expect(panel.getByRole("button", { name: "Checkout · A$49.76" })).toBeTruthy();
+    });
+
+    it("holds free tickets to 4 per booking across free types, and says so under the rows", async () => {
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+      await openEvent(
+        publicEvent(1, { ticketTypes: [ticket({ id: "a", name: "Entry", priceCents: 0 }), ticket({ id: "b", name: "Friend", priceCents: 0 })] }),
+      );
+      const panel = await buyPanel();
+      for (let n = 0; n < 3; n += 1) await fireEvent.press(panel.getByRole("button", { name: "Add one Entry" }));
+      expect(panel.queryByText(FREE_TICKETS_LIMIT_TEXT)).toBeNull();
+      await fireEvent.press(panel.getByRole("button", { name: "Add one Friend" }));
+      expect(announce).toHaveBeenLastCalledWith(`Added 1 Friend. Your order: Entry × 3, Friend × 1. Total: Free. ${FREE_TICKETS_LIMIT_TEXT}`);
+      expect(panel.getByText(FREE_TICKETS_LIMIT_TEXT)).toHaveStyle({ color: dark.muted });
+      await fireEvent.press(panel.getByRole("button", { name: "Add one Entry" }));
+      expect(announce).toHaveBeenLastCalledWith(`Entry: 3. ${FREE_TICKETS_LIMIT_TEXT}`);
+      expect(panel.getByRole("button", { name: "Checkout · Free" })).toBeTruthy();
+    });
+
+    it("with nothing chosen, Checkout opens nothing and says to choose a ticket first", async () => {
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+      const focus = jest.spyOn(AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => undefined);
+      await openEvent(
+        publicEvent(1, { ticketTypes: [ticket({ id: "a", name: "Early", soldOut: true }), ticket({ id: "b", name: "Door" }), ticket({ id: "c", name: "Late" })] }),
+      );
+      const panel = await buyPanel();
+      await fireEvent.press(panel.getByRole("button", { name: "Checkout" }));
+      await act(async () => jest.runOnlyPendingTimers());
+      expect(openBrowser).not.toHaveBeenCalled();
+      expect(focus).toHaveBeenCalledWith(expect.anything(), "focus");
+      expect(announce).toHaveBeenLastCalledWith("Choose a ticket first.");
+    });
+
+    it("keeps the selection when the page is opened again, and lowers a count the reload can't hold", async () => {
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+      const early = ticket({ id: "a", name: "Early" });
+      await openEvent(publicEvent(1, { ticketTypes: [early, ticket({ id: "b", name: "Door" })] }));
+      let panel = await buyPanel();
+      for (let n = 0; n < 3; n += 1) await fireEvent.press(panel.getByRole("button", { name: "Add one Door" }));
+      expect(panel.getByRole("button", { name: "Checkout · A$74.64" })).toBeTruthy();
+
+      await openEvent(publicEvent(1, { ticketTypes: [early, ticket({ id: "b", name: "Door", remaining: 2 })] }));
+      panel = await buyPanel();
+      expect(await panel.findByRole("button", { name: "Checkout · A$49.76" })).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith("Door: now 2. Only 2 left.");
+    });
+
+    it("lists every type sold out over the waitlist, its one orange button", async () => {
       await openEvent(
         publicEvent(1, {
           soldOut: true,
@@ -514,10 +611,10 @@ describe("the event page", () => {
         }),
       );
       const panel = await buyPanel();
-      expect(panel.getByLabelText(`Tickets, ${ALL_SOLD_OUT}`)).toBeTruthy();
-      expect(panel.getByLabelText("Early, Sold out")).toBeTruthy();
-      expect(panel.getByLabelText("Door, Sold out")).toBeTruthy();
-      expect(panel.queryByText(/A\$/)).toBeNull();
+      expect(panel.getByLabelText("Early, A$24.88, Sold out")).toBeTruthy();
+      expect(panel.getByLabelText("Door, A$32.30, Sold out")).toBeTruthy();
+      expect(panel.getByText(WAITLIST_NOTE)).toHaveStyle({ color: dark.muted });
+      expect(panel.queryByRole("button", { name: /Add one|Checkout/ })).toBeNull();
       await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
       expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/event-1#tickets"));
     });
@@ -530,11 +627,12 @@ describe("the event page", () => {
 
       await fireEvent.press(toggle);
       expect(panel.queryByLabelText(/^Second release, /)).toBeNull();
+      expect(panel.queryByText(/booking fees/, HIDDEN)).toBeNull();
       expect(panel.getByRole("button", { name: DETAILS_TOGGLE_LABEL })).toHaveProp("accessibilityState", { expanded: false });
-      expect(panel.getByRole("button", { name: "Buy tickets · From A$24.88" })).toBeTruthy();
+      expect(panel.getByRole("button", { name: "Checkout · A$24.88" })).toBeTruthy();
 
       await fireEvent.press(panel.getByRole("button", { name: DETAILS_TOGGLE_LABEL }));
-      expect(panel.getByLabelText("Second release, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
+      expect(panel.getByLabelText("Second release, A$24.88")).toBeTruthy();
     });
 
     it("is a dark card with the surface border, its tiers above a single orange button", async () => {
@@ -548,10 +646,18 @@ describe("the event page", () => {
       expect(panel.getAllByRole("button").map((button) => button.props.accessibilityLabel)).toEqual(["Buy tickets"]);
     });
 
-    it("keeps a seated event's tiers and its Choose seats button", async () => {
-      await openEvent(publicEvent(1, { slug: "here-and-now", seating: { version: 1 }, ticketTypes: [ticket({ name: "Stalls", seated: true })] }));
+    it("keeps a seated event's tiers and its Choose seats button, with no steppers (until the app has seats)", async () => {
+      await openEvent(
+        publicEvent(1, {
+          slug: "here-and-now",
+          seating: { version: 1 },
+          ticketTypes: [ticket({ id: "a", name: "Stalls", seated: true }), ticket({ id: "b", name: "Standing" })],
+        }),
+      );
       const panel = await buyPanel();
+      expect(panel.getByLabelText(`Tickets, ${CHOOSE_AT_CHECKOUT}`)).toBeTruthy();
       expect(panel.getByLabelText("Stalls, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
+      expect(panel.queryByRole("button", { name: /Add one/ })).toBeNull();
       await fireEvent.press(panel.getByRole("button", { name: "Choose seats · From A$24.88" }));
       expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats"));
     });
@@ -560,7 +666,7 @@ describe("the event page", () => {
   describe("Get tickets", () => {
     it("opens the web's ticket section in the in-app browser, then reads the event again", async () => {
       await openEvent(publicEvent(1, { slug: "here-and-now" }));
-      await fireEvent.press(await buyButton("Buy tickets · From A$24.88"));
+      await fireEvent.press(await buyButton("Checkout · A$24.88"));
       expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now#tickets"));
       expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now", "/events/slug/here-and-now"]);
     });
@@ -638,16 +744,16 @@ describe("the event page", () => {
       expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats?ref=abc234"));
     });
 
-    it("says Free tickets for a free event", async () => {
+    it("says Checkout · Free for a free event", async () => {
       await openEvent(publicEvent(1, { ticketTypes: [ticket({ priceCents: 0 })] }));
-      expect(await buyButton("Free tickets")).toBeTruthy();
+      expect(await buyButton("Checkout · Free")).toBeTruthy();
     });
 
     it("has no Get tickets and no price once the event has ended", async () => {
       jest.setSystemTime(Date.parse("2026-11-15T00:00:00.000Z"));
       await openEvent(publicEvent(1, { title: "Last week" }));
       expect(await screen.findByRole("header", { name: "Last week" })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: /tickets|seats/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /tickets|seats|checkout/i })).toBeNull();
       expect(screen.queryByText(/A\$/)).toBeNull();
       expect(screen.getByText("This event has ended.")).toBeTruthy();
     });

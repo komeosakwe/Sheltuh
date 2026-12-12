@@ -307,7 +307,7 @@ describe("Scene", () => {
     mockParams = { slug: "here-and-now" };
     await show(<EventScreen />);
     expect(screen.getByRole("header", { name: "Here & Now" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Buy tickets · From A$24.88" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Checkout · A$24.88" })).toBeTruthy();
     // ...and reads it again (alongside the page's going count and view beacon).
     expect(mockApi.calls.map((call) => call.path)).toContain("/events/slug/here-and-now");
   });

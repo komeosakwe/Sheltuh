@@ -27,7 +27,8 @@ import { StateMessage } from "~/ui/StateMessage";
 
 /**
  * An event (docs/design/app-fan-b1.md §6.3, frames B1 and F1): shown at once from the feed's copy, then read again.
- * Get tickets opens the web's checkout in an in-app browser (no in-app payment before B4); Share sends the page's
+ * The buy panel chooses tickets (docs/design/app-fan-b4.md §5.3); its Checkout and Join waitlist open the web's checkout in an
+ * in-app browser until the app's own checkout plugs in (B4), as Choose seats does; Share sends the page's
  * public address; Save keeps it in Saved. A view is counted once per event per run of the app, crediting a
  * tracking link's code.
  */
@@ -133,7 +134,17 @@ export default function EventScreen() {
               />
             </View>
           </ScrollView>
-          {target ? <BuyBar event={event} target={target} onOpen={open} /> : null}
+          {target ? (
+            <BuyBar
+              event={event}
+              target={target}
+              onOpen={open}
+              // The chosen tickets' checkout. Until the app's own checkout screen plugs in here, it opens the web's,
+              // where the buyer chooses again (the web's checkout can't be opened with a selection).
+              onCheckout={api ? () => open(target) : undefined}
+              onJoinWaitlist={() => open(target)}
+            />
+          ) : null}
         </>
       ) : (
         <ScrollView style={styles.fill} contentContainerStyle={styles.content}>
