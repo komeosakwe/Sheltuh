@@ -49,7 +49,7 @@ export const STEPS_EYEBROW = "How Sheltüh works";
 export const STEPS_TITLE = "Publish your first event in four steps";
 export const PUBLISH_STEPS: readonly { title: string; body: string }[] = [
   { title: "Apply", body: "Sign in and tell us about you and your events." },
-  { title: "Get checked", body: "A person reviews every organiser before you go live." },
+  { title: "Get approved", body: "A person reviews every organiser before you go live." },
   { title: "Publish", body: "Add tickets, times, venue and photos." },
   { title: "Sell & connect", body: "Fans buy tickets, save your event and see who’s going." },
 ];

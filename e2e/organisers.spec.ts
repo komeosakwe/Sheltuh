@@ -75,7 +75,13 @@ for (const theme of ["light", "dark"] as const) {
         }
         await page.getByRole("link", { name: "See how it works" }).click();
         await expect(page).toHaveURL(/#how-it-works$/);
-        await expect(page.getByRole("region", { name: "Publish your first event in four steps" })).toBeInViewport();
+        const steps = page.getByRole("region", { name: "Publish your first event in four steps" });
+        await expect(steps).toBeInViewport();
+        // Its heading is clear of the sticky header too (html's scroll-padding-top, globals.css).
+        const stepsTitle = await steps.getByRole("heading", { level: 2 }).boundingBox();
+        const headerNow = await page.getByRole("banner").boundingBox();
+        if (!stepsTitle || !headerNow) throw new Error("not laid out");
+        expect(stepsTitle.y).toBeGreaterThanOrEqual(headerNow.y + headerNow.height);
       });
 
       test("/login: the card's copy, Continue, the links, the photo where it fits, no sideways scroll", async ({ page }) => {

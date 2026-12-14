@@ -90,13 +90,13 @@ describe("/organisers/apply (For organisers)", () => {
     const steps = within(screen.getByRole("region", { name: "Publish your first event in four steps" })).getAllByRole("listitem");
     expect(steps.map((li) => within(li).getByRole("heading", { level: 3 }).textContent)).toEqual([
       "Apply",
-      "Get checked",
+      "Get approved",
       "Publish",
       "Sell & connect",
     ]);
     expect(steps.map(parts)).toEqual([
       "01 Apply Sign in and tell us about you and your events.",
-      "02 Get checked A person reviews every organiser before you go live.",
+      "02 Get approved A person reviews every organiser before you go live.",
       "03 Publish Add tickets, times, venue and photos.",
       "04 Sell & connect Fans buy tickets, save your event and see who’s going.",
     ]);

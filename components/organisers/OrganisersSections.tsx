@@ -36,7 +36,12 @@ export function OrganiserPillars({ className = "" }: { className?: string }) {
   );
 }
 
-/** "Publish your first event in four steps": a numbered list, one column on phones, two at 640px, four at 1024px. */
+/**
+ * "Publish your first event in four steps": a numbered list, one column on phones, two at 640px,
+ * four at 1024px. Each step is a row under a 1px rule (--surface-border, as Why Sheltüh?'s rows):
+ * the number on the heading's baseline to its left (tabular figures, so every heading starts at the
+ * same x), and the description under the heading, aligned with its text.
+ */
 export function PublishSteps({ className = "" }: { className?: string }) {
   return (
     <section id={HOW_IT_WORKS_ID} aria-labelledby="how-it-works-title" className={className}>
@@ -44,14 +49,17 @@ export function PublishSteps({ className = "" }: { className?: string }) {
       <h2 id="how-it-works-title" className="mt-4 heading-xl text-balance">
         {STEPS_TITLE}
       </h2>
-      <ol className="mt-8 grid gap-8 sm:grid-cols-2 sm:gap-x-6 lg:mt-12 lg:grid-cols-4">
+      <ol className="mt-8 grid sm:grid-cols-2 sm:gap-x-6 lg:mt-12 lg:grid-cols-4">
         {PUBLISH_STEPS.map((step, i) => (
-          <li key={step.title} className="border-t-2 border-foreground pt-6">
-            <span aria-hidden="true" className={`mono-s ${ACCENT_TEXT}`}>
+          <li
+            key={step.title}
+            className="grid grid-cols-[auto_minmax(0,1fr)] content-start items-baseline gap-x-3 border-t border-surface-border py-5"
+          >
+            <span aria-hidden="true" className={`mono-m ${ACCENT_TEXT}`}>
               {String(i + 1).padStart(2, "0")}
             </span>
-            <h3 className="mt-4 heading-h3">{step.title}</h3>
-            <p className="mt-2 body-m text-muted">{step.body}</p>
+            <h3 className="heading-h3">{step.title}</h3>
+            <p className="col-start-2 mt-1 body-m text-muted">{step.body}</p>
           </li>
         ))}
       </ol>
