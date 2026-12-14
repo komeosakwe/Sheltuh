@@ -123,11 +123,11 @@ describe("free checkout (member, own verified email)", () => {
     const email = api.sendEmail.mock.calls[0][0];
     expect(email.to).toBe("fan@example.com");
     expect(email.subject).toBe("You’re in: Neon Static");
-    // The first ticket's code; the others are rows pointing at the ticket page, which holds their codes.
+    // Every ticket in full (Figma "Ticket email v3"), each with its own code.
     const codes = (order.body.tickets as { ticketCode: string }[]).map((t) => t.ticketCode);
-    expect(codes.filter((code) => email.text.includes(code))).toEqual(codes.filter((code) => email.text.includes(`Entry code: ${code}`)));
-    expect(codes.filter((code) => email.text.includes(code))).toHaveLength(1);
-    expect(email.text).toContain("Ticket 2 of 2 · RSVP — View: ");
+    expect(codes.filter((code) => email.text.includes(`Entry code: ${code}`))).toEqual(codes);
+    expect(codes).toHaveLength(2);
+    expect(email.text).toMatch(/Ticket 2 of 2 · [^\n]*RSVP — Entry code: /);
     expect(email.text).toContain(`https://sheltuh.test/checkout/success?session_id=${orderId}`);
   });
 

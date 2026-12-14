@@ -277,11 +277,14 @@ describe("every transactional email uses the shared brand layout", () => {
     for (const cta of html.match(/<a class="kbp" [^>]*style="[^"]*"/g) ?? []) expect(cta).toContain(`color:${INK}`);
   });
 
-  it.each(TICKET_EMAILS)("%s: the ticket keeps its orange-framed card (owner rule 21 Nov) and the orange call to action", (name) => {
+  it.each(TICKET_EMAILS)("%s: the ticket is the cream poster ticket (Figma \"Ticket email v3\") with its orange tabs and title, and the orange call to action", (name) => {
     const { html } = emails[name]();
-    expect(html).toContain(`bgcolor="${SIGNAL}" class="ticket"`);
+    expect(html).toContain(`bgcolor="${TICKET_EMAIL_COLOURS.cream}" class="ticket"`);
+    expect(html).not.toContain(`bgcolor="${SIGNAL}" class="ticket"`);
+    expect(html.match(new RegExp(`bgcolor="${SIGNAL}" style="width:24px;height:24px;background-color:${SIGNAL};`, "g"))?.length).toBeGreaterThanOrEqual(2);
+    expect(html).toMatch(new RegExp(`<p class="tt" style="[^"]*font-weight:700;color:${SIGNAL};`));
     expect(html).toMatch(new RegExp(`<td align="center" bgcolor="${SIGNAL}" [^>]*><a class="kbp" [^>]*style="[^"]*color:${INK}`));
-    expect(html).toMatch(new RegExp(`color:${TICKET_EMAIL_COLOURS.signalText};letter-spacing:0\\.12em`));
+    expect(html).toContain(`<span style="color:${TICKET_EMAIL_COLOURS.signalText}">Backup code</span>`);
   });
 
   it.each(ADMIN_EMAILS)("%s: no remote image and no tracking: the inline wordmark (header and footer) and the button's arrow are its only images", (name) => {
@@ -319,8 +322,8 @@ describe("every transactional email uses the shared brand layout", () => {
       expect(emails[name]().html).toContain(title);
     }
     expect(emails.followerOne().html).toContain(`>${escapeHtml(event.title)}</a></p>`);
-    // The ticket card's title.
-    expect(emails.ticketPaid().html).toContain(`font-size:32px;line-height:38px;font-weight:700;color:${INK};overflow-wrap:break-word;word-wrap:break-word">${escapeHtml(event.title)}</p>`);
+    // The poster ticket's title is the one in orange (the frame's display title), never black.
+    expect(emails.ticketPaid().html).toMatch(new RegExp(`font-weight:700;color:${SIGNAL};[^"]*">${escapeHtml(event.title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</p>`));
   });
 
   it("the reminder and the holder message: escaped text, an automatic message, why it came; only the message names its sender and has a stop link", () => {
@@ -353,11 +356,11 @@ describe("every transactional email uses the shared brand layout", () => {
 
   it("keeps each email's own content: QR tickets, seat lines, totals with booking fees, footer banner", () => {
     const paid = emails.ticketPaid();
-    // One inline QR, the first ticket's (the others are rows: their QR codes are on the ticket page), plus the
-    // inline wordmark (header and footer, the only other cid image).
-    expect(paid.html.match(/<img class="qr" src="cid:ticket-qr-/g)).toHaveLength(1);
-    expect(paid.html).toContain(">TICKET 2 of 2</p>");
-    expect(paid.html.match(/src="cid:/g)).toHaveLength(3);
+    // An inline QR for each ticket (Figma "Ticket email v3": every ticket in full), plus the inline wordmark
+    // (header and footer, the only other cid image).
+    expect(paid.html.match(/<img src="cid:ticket-qr-/g)).toHaveLength(2);
+    expect(paid.html).toContain(">Ticket 2 of 2</p>");
+    expect(paid.html.match(/src="cid:/g)).toHaveLength(4);
     expect(paid.html).toContain('<img src="cid:sheltuh-wordmark@sheltuh.com.au"');
     expect(paid.html).toContain("Incl. booking fees");
     expect(paid.html).toContain("Get directions");

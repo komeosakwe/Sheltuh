@@ -494,25 +494,23 @@ describe("the ticket email's wallet links (lib/server/ticket-email.ts, ticketWal
       });
   }
 
-  it("the email's links are the first ticket's, numbered as the route takes them: ?ticket=1 is the pass of the ticket the email shows", async () => {
+  it("the email's links are the first ticket's, numbered as the route takes them: ?ticket=1 is the pass of the first ticket the email shows", async () => {
     const { orderId } = await paidOrder(3);
     const { text, html } = await sentEmail();
-    // The first ticket's full card (its code and wallet links); the others a row each, with neither.
-    const tickets = textTickets(text).filter((t) => t.code !== null);
-    expect(tickets.map((t) => t.number)).toEqual([1]);
-    expect(text).toMatch(/\nTicket 2 of 3 · [^\n]* — View: /);
-    expect(text).toMatch(/\nTicket 3 of 3 · [^\n]* — View: /);
+    // Every ticket in full with its code (Figma "Ticket email v3"); the wallet links are the first ticket's only.
+    const tickets = textTickets(text);
+    expect(tickets.map((t) => t.number)).toEqual([1, 2, 3]);
     // The email's order is the ticket page's (the API's), which is the route's.
     const codes = ((await page(orderId)).tickets as { ticketCode: string }[]).map((t) => t.ticketCode);
-    const [{ code, links }] = tickets;
-    expect(code).toBe(codes[0]);
+    expect(tickets.map((t) => t.code)).toEqual(codes);
+    const [{ code, links }, ...others] = tickets;
     const panels = html.split('class="ticket"').slice(1);
-    expect(panels).toHaveLength(1);
+    expect(panels).toHaveLength(3);
     const base = `${SITE_URL}/api/orders/by-session/${orderId}/wallet`;
     expect(links).toEqual({ "Add to Apple Wallet": `${base}/apple?ticket=1`, "Add to Google Wallet": `${base}/google?ticket=1` });
-    expect(panels[0]).toContain(code);
+    for (const other of others) expect(other.links).toEqual({});
+    for (const [i, panel] of panels.entries()) expect(panel).toContain(codes[i]);
     expect(html.match(/\/wallet\/(?:apple|google)\?ticket=(\d+)/g)).toEqual([`/wallet/apple?ticket=1`, `/wallet/google?ticket=1`]);
-    for (const other of codes.slice(1)) expect(`${html}${text}`).not.toContain(other);
 
     // Following the links gives this ticket's pass, from both wallets.
     const google = await pass(getGoogleWalletPass, orderId, "1");

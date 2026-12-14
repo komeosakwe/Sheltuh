@@ -209,23 +209,41 @@ export interface KitDetailRow {
   lines?: ReadonlyArray<string>;
   /** The underlined link under the lines (trusted markup), e.g. calendar links. */
   linkHtml?: string;
+  /**
+   * The title and lines in IBM Plex Mono Regular 14/24 (the title black, the lines muted), as Figma "Ticket email
+   * v3" sets the ticket emails' date and venue rows; the link stays Instrument Sans. Left out: Instrument Sans.
+   */
+  mono?: boolean;
 }
 
-/** Detail rows (date, venue, event info, host): a 40px grey icon tile, then the title, muted lines and a link; 24px apart. */
+/** Each icon's tile: the grey rounded square and the black icon in one image (dark mode can't lose either). */
+const ICON_TILES: Record<KitIcon, string> = {
+  calendar: TICKET_EMAIL_ASSETS.calendarTile,
+  pin: TICKET_EMAIL_ASSETS.pinTile,
+  info: TICKET_EMAIL_ASSETS.infoTile,
+};
+
+/**
+ * Detail rows (date, venue, event info, host): a 40px grey icon tile, then the title, muted lines and a link; 24px
+ * apart. The tile is the image itself (ICON_TILES), not a cell colour behind a transparent icon: a client that
+ * darkens the page in dark mode recolours cells but never images, so the black icon keeps its light tile.
+ */
 export function kitDetails(siteUrl: string, rows: ReadonlyArray<KitDetailRow>): string {
   const row = (r: KitDetailRow) =>
     `<table ${FULL}><tr>` +
-    `<td width="40" valign="top" style="width:40px"><table ${TABLE}><tr><td width="40" height="40" align="center" valign="middle" bgcolor="${KIT.surface}" style="width:40px;height:40px;border-radius:20px;background-color:${KIT.surface}">` +
-    `<img src="${escapeHtml(ticketAssetUrl(siteUrl, TICKET_EMAIL_ASSETS[r.icon]))}" width="20" height="20" alt="" style="display:block;border:0;width:20px;height:20px;margin:0 auto"></td></tr></table></td>` +
+    `<td width="40" valign="top" style="width:40px;font-size:0;line-height:0">` +
+    `<img src="${escapeHtml(ticketAssetUrl(siteUrl, ICON_TILES[r.icon]))}" width="40" height="40" alt="" style="display:block;border:0;width:40px;height:40px"></td>` +
     `<td width="16" style="width:16px;font-size:0;line-height:0">&nbsp;</td>` +
     `<td valign="top">` +
     kitStack(
       [
-        kitP(escapeHtml(r.title), kitType("sans", 16, 24, 600, KIT.black, WRAP)),
-        ...(r.lines ?? []).map((l) => kitP(escapeHtml(l), kitType("sans", 16, 24, 400, KIT.muted, WRAP))),
+        r.mono
+          ? kitP(escapeHtml(r.title), kitType("mono", 14, 24, 400, KIT.black, WRAP))
+          : kitP(escapeHtml(r.title), kitType("sans", 16, 24, 600, KIT.black, WRAP)),
+        ...(r.lines ?? []).map((l) => kitP(escapeHtml(l), r.mono ? kitType("mono", 14, 24, 400, KIT.muted, WRAP) : kitType("sans", 16, 24, 400, KIT.muted, WRAP))),
         r.linkHtml ? kitP(r.linkHtml, kitType("sans", 15, 22, 600, KIT.black)) : "",
       ],
-      4,
+      r.mono ? 2 : 4,
     ) +
     `</td></tr></table>`;
   return kitStack(rows.map(row), 24);

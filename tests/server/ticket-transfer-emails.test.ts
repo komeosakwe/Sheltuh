@@ -457,6 +457,38 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
     }
   });
 
+  it("both carry the poster ticket (Figma \"Ticket email v3\"): locked in the offer, live with the recipient's own QR and code in theirs", () => {
+    for (const message of [offerEmail(), ticketEmail()]) {
+      expect(message.html.split('bgcolor="#fffae7" class="ticket"')).toHaveLength(2);
+      expect(message.html).toContain(">Sat 14 Nov &middot; 5–9 pm</p>");
+      expect(message.html).toContain(">Interconnect Studio, 16 Catherine St, Coburg North VIC</p>");
+      expect(message.html).toContain(">Here &#38; Now</p>");
+      expect(message.html).toContain(">Find your place, find your people.</p>");
+      expect(message.html).not.toContain("ADMIT ONE");
+      // The title's phone size goes with the ticket.
+      expect(message.html).toMatch(/\.tt\{font-size:\d+px!important/);
+    }
+    const offer = offerEmail();
+    expect(offer.html).toContain(`src="${SITE_URL}/email/ticket/qr-locked.png" width="198" height="198" alt=""`);
+    expect(offer.html).toContain(">Accept the ticket to get your QR code</p>");
+    expect(offer.html).not.toContain("Backup code");
+    expect(offer.html).not.toContain("cid:ticket-qr");
+    const mine = ticketEmail();
+    expect(mine.html).toContain('<img src="cid:ticket-qr-1@sheltuh.com.au" width="198" height="198"');
+    expect(mine.html).toContain('Second release&nbsp;&nbsp; <span style="white-space:nowrap"><span style="color:#d03e00">Backup code</span>&nbsp;<span style="letter-spacing:0.04em">BPT7-7P6W</span>');
+    expect(mine.text).toContain("Here & Now\nSat 14 Nov · 5–9 pm\nInterconnect Studio, 16 Catherine St, Coburg North VIC\nTicket: Second release");
+    expect(mine.inlineImages?.filter((i) => i.cid.startsWith("ticket-qr")).map((i) => i.cid)).toEqual(["ticket-qr-1@sheltuh.com.au"]);
+  });
+
+  it("the organiser's ticket note is for holders: on the recipient's ticket, never on the offer's locked one", () => {
+    const noted = { ...event, ticketNote: "Secret door round the back <3" } as EventRecord;
+    const offer = buildTransferOfferEmail({ to: "sam@example.com", siteUrl: SITE_URL, token: "t".repeat(43), senderName: "Alex Chen", event: noted, ticket });
+    for (const body of [offer.html, offer.text]) expect(body).not.toContain("Secret door");
+    const mine = buildTransferTicketEmail({ to: "sam@example.com", siteUrl: SITE_URL, transferId: "3f2b9c4e-8a1d-4f6b-9e0c-7a5d2b8e1f43", senderName: "Alex Chen", code: "BPT7-7P6W", event: noted, ticket });
+    expect(mine.html).toContain(">Secret door round the back &#60;3</p>");
+    expect(mine.text).toContain("Secret door round the back <3");
+  });
+
   it("the recipient's ticket: eyebrow, heading, ticket, then its own button; the footer names the sender, escaped", () => {
     const message = ticketEmail("Alex <b>Chen</b>");
     const order = ["From Alex &#60;b&#62;Chen&#60;/b&#62;", ">Your ticket to HERE &#38; NOW.</h1>", "BPT7-7P6W", ">View your ticket<img ", ">Saturday 14 November 2026<"];

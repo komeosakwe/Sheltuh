@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import nodemailer from "nodemailer";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { googleCalendarUrl, outlookCalendarUrl } from "@/lib/calendar";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
 import { SUPPORT_REFUND_NOTE } from "@/lib/support";
@@ -9,7 +9,8 @@ import { mailOptions } from "@/lib/server/email";
 import { KIT, KIT_ARROW_PATH } from "@/lib/server/email-kit";
 import { TICKET_EMAIL_ASSETS, TICKET_EMAIL_COLOURS, TICKET_EMAIL_FONTS, TICKET_EMAIL_WALLET_BADGES } from "@/lib/server/email-ticket-layout";
 import { TICKET_EMAIL_WORDMARK } from "@/lib/server/email-ticket-wordmark";
-import { ticketQrPng } from "@/lib/server/qr-image";
+import { ticketPosterQrPng } from "@/lib/server/qr-image";
+import { ticketQrMatrix } from "@/lib/ticket-qr";
 import {
   buildTicketEmail,
   eventImageEmailUrl,
@@ -19,24 +20,29 @@ import {
   formatTicketDate,
   formatTicketTime,
   orderReference,
+  otherTicketsNote,
+  SCREENSHOT_NOTE,
   ticketAddressLine,
   ticketCalendarLinks,
   ticketDirectionsLink,
   TICKET_EMAIL_HTML_BUDGET,
+  TICKET_EMAIL_MAX_FULL_TICKETS,
   ticketEmailLineItems,
   ticketEmailRefundPolicy,
   ticketPageLink,
   ticketQrAlt,
-  ticketVenueLine,
+  ticketSendingOpen,
+  ticketTitleSizes,
   ticketWalletLinks,
   ticketWhen,
+  walletCaption,
   walletPassLink,
 } from "@/lib/server/ticket-email";
 import type { EventRecord, OrderRecord } from "@/lib/server/types";
 
 /*
- * The ticket email (docs/design/ticket-email.md): "You're in. Here's your
- * ticket.", one full ticket card per issued code. Structure, copy, links,
+ * The ticket email (docs/design/ticket-email.md; Figma "Ticket email v3"):
+ * "You're in. Here's your ticket.", a poster ticket per issued code. Structure, copy, links,
  * group orders, the size budget and the plain-text part; the QR's decoding is
  * tests/ticket-qr-decode.test.tsx.
  */
@@ -95,14 +101,19 @@ const mockOrder = {
 } as OrderRecord;
 const BUILT = new Date("2026-11-01T00:00:00.000Z");
 const BOTH = { google: true, apple: true };
+
+// Tests that stub NEXT_PUBLIC_TICKET_TRANSFERS (sending on) put it back.
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 const NO_WALLETS = { google: false, apple: false };
 
 const IMAGE_PATH = "/api/events/00000000-0000-4000-8000-000000000001/image?v=1730000000";
 const withImage = { ...event, imageUrl: IMAGE_PATH } as EventRecord;
 const WORDMARK_CID = "sheltuh-wordmark@sheltuh.com.au";
-/** Each ticket card's opening, so cards can be counted and split. */
-const CARD = 'bgcolor="#ff4800" class="ticket"';
-const cardsOf = (html: string) => html.split(CARD).slice(1);
+/** Each poster ticket's opening (its cream paper), so tickets can be counted and split. */
+const CARD = 'bgcolor="#fffae7" class="ticket"';
+const cardsOf = (html: string) => html.split(CARD).slice(1).map((rest) => rest.slice(0, rest.indexOf("</table><!--[if mso]></td></tr></table><![endif]-->")));
 const qrImages = (email: ReturnType<typeof buildTicketEmail>) => (email.inlineImages ?? []).filter((image) => image.cid.startsWith("ticket-qr-"));
 const visibleText = (html: string) =>
   html
@@ -117,28 +128,38 @@ const visibleText = (html: string) =>
     .replace(/&Uuml;/g, "Ü")
     .replace(/&uuml;/g, "ü")
     .replace(/&#8599;/g, "↗")
+    .replace(/&#8594;/g, "→")
     .replace(/\s+/g, " ");
 const esc = (s: string) => s.replaceAll("&", "&#38;");
 
+/** Figma "Ticket email v3"'s extras on the design's fixture: last entry, the line on the ticket, Before you go. */
+const figmaEvent = {
+  ...mockEvent,
+  imageUrl: IMAGE_PATH,
+  lastEntryAt: "2026-11-14T09:00:00.000Z", // 8:00 pm AEDT
+  ticketNote: "Be here. Be now. Phones stay in the pouch.",
+  beforeYouGo: [
+    { label: "Entry", value: "Doors open 5:00 pm · last entry 8:00 pm" },
+    { label: "Age", value: "18+ event, bring photo ID" },
+  ],
+} as EventRecord;
+
 describe("buildTicketEmail: the design's fixture, top to bottom", () => {
-  const email = buildTicketEmail(mockOrder, { ...mockEvent, imageUrl: IMAGE_PATH } as EventRecord, SITE, BUILT, BOTH);
+  const email = buildTicketEmail(mockOrder, figmaEvent, SITE, BUILT, BOTH, { buyerName: "Alex Chen" });
   const text = visibleText(email.html);
 
   it("reads in the design's order, word for word", () => {
     const sequence = [
       "Order #A90133C9 · Confirmed",
       "Hi, you’re in. Here’s your ticket.",
-      "ADMIT ONE · SHELTÜH",
+      // The poster ticket (Figma "Ticket email v3", FINAL 1201).
+      "Sat 14 Nov · 5–9 pm · Last entry 8 pm",
+      "Interconnect Studio, 16 Catherine St, Coburg North VIC",
+      "Alex Chen · Second release",
+      "Backup code BPT7-7P6W",
       "HERE & NOW",
-      "Interconnect Studio · Coburg North",
-      "Date",
-      "Sat 14 Nov",
-      "Time",
-      "5–9 pm",
-      "Ticket",
-      "Second release",
-      "BPT7-7P6W",
-      "Show this at the door · ticket 1 of 1",
+      "Be here. Be now. Phones stay in the pouch.",
+      "Find your place, find your people.",
       // The wallet badges' words are their images' alt text (the "official badges" test below), then Apple's note.
       "To add your ticket to Apple Wallet, open this email on your iPhone or Mac.",
       "View your ticket",
@@ -155,6 +176,9 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       "Hosted by Here & Now Collective",
       "Questions about the event? Ask the organiser.",
       "Contact organiser",
+      "Before you go",
+      "Entry: Doors open 5:00 pm · last entry 8:00 pm",
+      "Age: 18+ event, bring photo ID",
       "Order summary",
       "Order reference",
       "#A90133C9",
@@ -185,10 +209,13 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       expect(next, piece).toBeGreaterThan(at);
       at = next;
     }
+    // One ticket: no label above it, and no line about the others.
+    expect(text).not.toContain("Ticket 1 of 1");
+    expect(text).not.toContain("Not arriving together?");
   });
 
-  it("has no footer legal line, no Copy link, and nothing from the mock that isn't real", () => {
-    for (const gone of ["Pty Ltd", "ABN", "Naarm", "Copy link", "XX XXX", "2nd release", "lorem"]) {
+  it("has no footer legal line, no Copy link, and nothing from the mock that isn't real (no card, GST or ABN data exists)", () => {
+    for (const gone of ["Pty Ltd", "ABN", "Naarm", "Copy link", "XX XXX", "2nd release", "lorem", "Visa", "GST", "tax invoice", "Release your ticket"]) {
       expect(email.html).not.toContain(gone);
       expect(email.text).not.toContain(gone);
     }
@@ -212,37 +239,45 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
     for (const licence of ["public/fonts/instrument-sans/OFL.txt", "public/fonts/ibm-plex-mono/OFL.txt"]) {
       expect(readFileSync(path.join(process.cwd(), licence), "utf8")).toContain("SIL Open Font License");
     }
-    // Never a third-party font host; the mso block pins Outlook to Arial.
-    expect(html).not.toMatch(/fonts\.googleapis|fonts\.gstatic|@import/);
+    // Never a third-party font host, and never the site's licensed display face (Bootzy is named, never embedded).
+    expect(html).not.toMatch(/fonts\.googleapis|fonts\.gstatic|@import|Bootzy-Regular|\.otf/);
+    expect(html).not.toMatch(/@font-face\{font-family:'?Bootzy/);
     expect(html).toContain("<!--[if mso]><style>body,table,td,p,a,h1,h2,span{font-family:Arial,sans-serif!important}</style><![endif]-->");
     // No layout email clients drop.
-    expect(html).not.toMatch(/display:\s*(flex|grid)|<script|background-image/i);
+    expect(html).not.toMatch(/display:\s*(flex|grid)|<script|background-image|<svg/i);
     // A local http site gets no web fonts (the fallbacks alone).
     expect(buildTicketEmail(order, event, "http://127.0.0.1:3000").html).not.toContain("@font-face");
   });
 
-  it("has the phone values in one @media (max-width:620px) block", () => {
+  it("has the phone values in one @media (max-width:620px) block, the title's sized to fit", () => {
     const media = email.html.match(/@media only screen and \(max-width:620px\)\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    const { desktop, phone } = ticketTitleSizes("HERE & NOW");
+    expect([desktop, phone]).toEqual([52, 39]);
     for (const rule of [
-      ".pg{padding:34px 16px 40px 16px!important}",
       ".tx{padding-left:16px!important;padding-right:16px!important}",
-      ".qr{width:231px!important;height:231px!important}",
-      ".ei{max-height:144px!important}",
-      ".sd{display:none!important}",
-      ".bt{padding:14px 4px!important}",
+      ".pf{padding-left:6px!important;padding-right:6px!important}",
+      ".tt{font-size:39px!important;line-height:41px!important}",
+      ".wb{width:166px!important;height:auto!important}",
     ]) {
       expect(media).toContain(rule);
     }
+    // A long word steps the title down so it fits the ticket (and a 320px phone).
+    const long = ticketTitleSizes("Supercalifragilistic");
+    expect(long.desktop * 20 * 0.62).toBeLessThanOrEqual(400);
+    expect(long.phone * 20 * 0.62).toBeLessThanOrEqual(256);
+    expect(long.phone).toBeLessThan(39);
   });
 
-  it("uses only the design's colours, Signal Orange as text only in the eyebrow", () => {
+  it("uses only the design's colours, Signal Orange as text only in the eyebrow and the ticket's big title", () => {
     const colours = new Set(email.html.match(/#[0-9a-fA-F]{6}\b/g)?.map((c) => c.toLowerCase()));
     for (const colour of colours) expect(Object.values<string>(TICKET_EMAIL_COLOURS)).toContain(colour);
     // Latte's eyebrow: IBM Plex Mono Medium 14/20, Signal Orange (owner rule 21 Nov: the frames win; contrast logged for the owner).
     expect(email.html).toMatch(/font-size:14px;line-height:20px;font-weight:500;color:#ff4800;letter-spacing:0\.56px[^"]*">Order #A90133C9 · Confirmed<\/p>/);
-    expect(email.html.match(/(?<!-)color:#ff4800/g)).toHaveLength(1);
-    // The ticket card keeps its darker orange venue line (the card is unchanged).
-    expect(email.html).toMatch(/font-size:11px;line-height:16px;font-weight:500;color:#d03e00;letter-spacing:0\.12em;text-transform:uppercase[^"]*">Interconnect Studio · Coburg North<\/p>/);
+    expect(email.html.match(/(?<!-)color:#ff4800/g)).toHaveLength(2);
+    expect(email.html).toMatch(/font-size:52px;line-height:55px;font-weight:700;color:#ff4800;[^"]*text-align:center[^"]*">HERE &#38; NOW<\/p>/);
+    // The ticket's small orange texts are the darker orange (4.6:1 on the cream paper).
+    expect(email.html).toContain('<span style="color:#d03e00">Backup code</span>');
+    expect(email.html).toMatch(/font-size:12px;line-height:16px;font-weight:400;color:#d03e00;text-align:right">Find your place, find your people\.<\/p>/);
   });
 
   it("one h1, and h2s for Order summary and Going with friends?", () => {
@@ -262,31 +297,35 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
   });
 });
 
-describe("the ticket card", () => {
-  it("an orange frame (a cell's bgcolor, so Outlook draws it) round a white inside: stripes, ADMIT ONE · SHELTÜH, image, title, venue, perforation, stub, QR, code, note", () => {
-    const { html } = buildTicketEmail(mockOrder, { ...mockEvent, imageUrl: IMAGE_PATH } as EventRecord, SITE, BUILT);
-    const [card] = cardsOf(html);
-    expect(html).toContain(`<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" ${CARD} style="background-color:#ff4800;border-radius:15px;border-collapse:separate"><tr><td style="padding:12px">`);
-    expect(card).toContain('bgcolor="#ffffff" style="background-color:#ffffff;border-radius:7px');
+describe("the poster ticket (Figma \"Ticket email v3\", the site's FullTicket)", () => {
+  it("cream paper (bgcolor, so Outlook draws it), 448 wide, centred: tabs, image, date line, address, perforation with notches, QR, who and backup code, dashed rule, title, note, tagline, teeth", () => {
+    const { html } = buildTicketEmail(mockOrder, figmaEvent, SITE, BUILT, NO_WALLETS, { buyerName: "Alex Chen" });
+    const cards = cardsOf(html);
+    expect(cards).toHaveLength(1);
+    const [card] = cards;
+    expect(html).toContain(
+      `<!--[if mso]><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="448" align="center"><tr><td><![endif]--><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" ${CARD} style="width:100%;max-width:448px;background-color:#fffae7;border-radius:16px 16px 8px 8px;border-collapse:separate">`,
+    );
+    const tab = 'bgcolor="#ff4800" style="width:24px;height:24px;background-color:#ff4800;';
     const sequence = [
-      `src="${SITE}${TICKET_EMAIL_ASSETS.stripesDesktop}" width="112" height="14" alt=""`,
-      `src="${SITE}${TICKET_EMAIL_ASSETS.stripesPhone}" width="72" height="14" alt=""`,
-      ">ADMIT ONE &middot; SHELT&Uuml;H</td>",
+      tab,
+      tab,
       `src="${SITE}${IMAGE_PATH}"`,
-      ">HERE &#38; NOW</p>",
-      ">Interconnect Studio · Coburg North</p>",
-      `src="${SITE}${TICKET_EMAIL_ASSETS.notchLeft}" width="12" height="24" alt=""`,
-      "border-top:1.5px dashed #000000",
-      `src="${SITE}${TICKET_EMAIL_ASSETS.notchRight}" width="12" height="24" alt=""`,
-      ">Date</p>",
-      ">Sat 14 Nov</p>",
-      ">Time</p>",
-      ">5–9 pm</p>",
-      ">Ticket</p>",
-      ">Second release</p>",
+      ">Sat 14 Nov &middot; 5–9 pm &middot; Last entry 8 pm</p>",
+      ">Interconnect Studio, 16 Catherine St, Coburg North VIC</p>",
+      // The notches: borders in the white behind the ticket, left out for Outlook.
+      "<!--[if !mso]><!--><div style=\"width:0;height:0;border-top:14px solid #fffae7;border-bottom:14px solid #fffae7;border-left:14px solid #ffffff",
+      "border-top:4px dotted #000000",
+      "border-right:14px solid #ffffff",
       'src="cid:ticket-qr-1@sheltuh.com.au"',
-      ">BPT7-7P6W</p>",
-      ">Show this at the door &middot; ticket 1 of 1</p>",
+      "Alex Chen &middot; Second release",
+      '<span style="color:#d03e00">Backup code</span>&nbsp;<span style="letter-spacing:0.04em">BPT7-7P6W</span>',
+      "border-top:2px dashed #000000",
+      ">HERE &#38; NOW</p>",
+      ">Be here. Be now. Phones stay in the pouch.</p>",
+      ">Find your place, find your people.</p>",
+      // The teeth: 14 white notches, 16 of every 32px, as shares of the ticket's width.
+      'width="3.571%" height="8" bgcolor="#ffffff"',
     ];
     let at = -1;
     for (const piece of sequence) {
@@ -294,21 +333,24 @@ describe("the ticket card", () => {
       expect(next, piece).toBeGreaterThan(at);
       at = next;
     }
-    // The phone's stripes stay hidden unless the media query shows them, and Outlook never draws them.
-    expect(card).toContain('<!--[if !mso]><!--><div class="sm" style="display:none;max-height:0;overflow:hidden;mso-hide:all">');
+    expect(card.match(/width="3\.571%" height="8" bgcolor="#ffffff"/g)).toHaveLength(14);
+    // Nothing of the old orange-framed card.
+    for (const old of ["ADMIT ONE", "stripes-", "notch-left.png", "Show this at the door", ">Date</p>"]) expect(html).not.toContain(old);
+    // The title is a paragraph, never a heading (the email's h1 is its headline).
+    expect(card).not.toMatch(/<h[1-6]/);
   });
 
-  it("the event image: the site's own https URL, 464 wide, cropped to 2:1 where the client can, with alt text", () => {
+  it("the event image: the site's own https URL, 400 wide, cropped square where the client can, with alt text", () => {
     const { html } = buildTicketEmail(order, withImage, SITE);
     const tag = html.match(/<img src="https:\/\/sheltuh\.com\.au\/api\/events\/[^"]+"[^>]*>/)?.[0] ?? "";
-    expect(tag).toContain('width="464"');
+    expect(tag).toContain('width="400"');
     expect(tag).not.toContain("height=");
     expect(tag).toContain('alt="Event image for Paint &#38; &#60;Sip&#62;"');
-    expect(tag).toContain("width:100%;max-width:464px;height:auto;aspect-ratio:2/1;object-fit:cover;border-radius:4px;");
-    expect(html).toContain('<div class="ei" style="max-height:232px;overflow:hidden;border-radius:4px">');
+    expect(tag).toContain("width:100%;max-width:400px;height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:16px;");
+    expect(html).toContain('<div class="ei" style="max-height:400px;overflow:hidden;border-radius:16px">');
     // Its subject stays in frame where it's cropped.
     const focused = buildTicketEmail(order, { ...withImage, imageFocus: { x: 30, y: 70 } } as EventRecord, SITE).html;
-    expect(focused).toContain("object-fit:cover;object-position:30% 70%;border-radius:4px;");
+    expect(focused).toContain("object-fit:cover;object-position:30% 70%;border-radius:16px;");
     // Remote images are only on our own origin, and none carries anything about the order or buyer.
     const remote = [...html.matchAll(/src="(https?:[^"]+)"/g)].map((m) => m[1]);
     expect(remote.length).toBeGreaterThan(0);
@@ -331,60 +373,189 @@ describe("the ticket card", () => {
     }
   });
 
-  it("one full card, the first ticket's (its QR and code); the others a cream row each: TICKET n of N, the buyer's name and type, View; no code, no QR", () => {
+  it("leaves Last entry and the line on the ticket out when the event has neither", () => {
+    const { html, text } = buildTicketEmail(mockOrder, mockEvent, SITE);
+    const [card] = cardsOf(html);
+    expect(card).toContain(">Sat 14 Nov &middot; 5–9 pm</p>");
+    expect(`${html}${text}`).not.toContain("Last entry");
+    expect(`${html}${text}`).not.toContain("Before you go");
+    expect(text).toContain("HERE & NOW\nSat 14 Nov · 5–9 pm\nInterconnect Studio, 16 Catherine St, Coburg North VIC\n");
+  });
+
+  it("every ticket in full with its own QR and code (Figma's 2-ticket frame): Ticket n of N above each, (you) on the buyer's first, the send link and the note", () => {
+    vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "1");
     const codes = ["K7QM-2XPD", "R4TN-9WJC", "B8VF-3HLZ", "M2GD-6SYA"];
     const four = { ...order, tickets: codes.map((code, i) => ({ ticketCode: code, ticketTypeId: "t", ticketTypeName: i === 3 ? "VIP" : "GA" })) } as OrderRecord;
     const email = buildTicketEmail(four, event, SITE, BUILT, NO_WALLETS, { buyerName: "Alex <Chen>" });
     const cards = cardsOf(email.html);
-    expect(cards).toHaveLength(1);
-    const [card] = cards;
-    expect(card).toContain(`>${codes[0]}</p>`);
-    expect(card).toContain("ticket 1 of 4</p>");
-    expect(card.match(/<img class="qr" src="cid:ticket-qr-/g)).toHaveLength(1);
-    expect(card).toContain("cid:ticket-qr-1@sheltuh.com.au");
-    for (const piece of [">Paint &#38; &#60;Sip&#62;</p>", ">Studio 5 · Fitzroy</p>", ">Sat 6 Mar</p>", ">8–10 pm</p>"]) expect(card).toContain(piece);
-    // The other tickets: a row each, in order, linking the ticket page; their codes and QR codes are on that page only.
+    expect(cards).toHaveLength(4);
     const page = ticketPageLink(SITE, four.orderId);
-    let at = email.html.indexOf(CARD);
-    for (const [n, type] of [[2, "GA"], [3, "GA"], [4, "VIP"]] as const) {
-      const label = email.html.indexOf(`>TICKET ${n} of 4</p>`, at);
-      expect(label, `ticket ${n}`).toBeGreaterThan(at);
-      expect(email.html.indexOf(`>Alex &#60;Chen&#62; · ${type}</p>`, label)).toBeGreaterThan(label);
-      expect(email.html).toContain(`<a href="${page}" aria-label="View ticket ${n} of 4"`);
+    let at = -1;
+    for (const [i, card] of cards.entries()) {
+      const n = i + 1;
+      const label = email.html.indexOf(`>Ticket ${n} of 4${n === 1 ? " · Alex &#60;Chen&#62; (you)" : ""}</p>`, at + 1);
+      expect(label, `label ${n}`).toBeGreaterThan(at);
+      expect(email.html.indexOf(card)).toBeGreaterThan(label);
       at = label;
+      expect(card.match(/<img src="cid:ticket-qr-/g)).toHaveLength(1);
+      expect(card).toContain(`cid:ticket-qr-${n}@sheltuh.com.au`);
+      expect(card).toContain(`>${codes[i]}</span>`);
+      expect(card).toContain(`Alex &#60;Chen&#62; &middot; ${n === 4 ? "VIP" : "GA"}`);
+      for (const piece of [">Paint &#38; &#60;Sip&#62;</p>", ">Sat 6 Mar &middot; 8–10 pm</p>", ">Studio 5, 5 Smith St, Fitzroy</p>"]) expect(card).toContain(piece);
     }
-    expect(email.html.match(new RegExp(`bgcolor="${KIT.cream}" style="background-color:${KIT.cream};border-radius:8px`, "g"))).toHaveLength(3);
-    expect(email.html).toContain(">Each ticket has its own QR code. Swipe between them in your ticket.</p>");
-    for (const code of codes.slice(1)) {
+    expect(qrImages(email).map((q) => q.cid)).toEqual(codes.map((_, i) => `ticket-qr-${i + 1}@sheltuh.com.au`));
+    // No rows: every ticket fits in full.
+    expect(email.html).not.toContain(">TICKET ");
+    // Under the tickets: send ticket 2 from the ticket page, and the note.
+    const send = `${page}&send=2`;
+    expect(email.html).toContain(`Not arriving together? <a href="${esc(send)}" style="color:#000000;text-decoration:underline;text-underline-offset:2px">Send a friend their ticket&nbsp;&#8594;</a>`);
+    expect(email.html).toContain(">Each ticket has its own QR code, one scan per person. Show them all at the door, or send each friend theirs so you can arrive separately.</p>");
+    // More than one QR in the email: the line about screenshots, right after.
+    expect(email.html).toContain(`>${esc(SCREENSHOT_NOTE)}</p>`);
+    expect(email.html.indexOf(esc(SCREENSHOT_NOTE))).toBeGreaterThan(email.html.indexOf("Show them all at the door"));
+    expect(email.html.indexOf("Not arriving together?")).toBeGreaterThan(email.html.indexOf(cards[3]));
+    expect(email.html).toContain(">Hi, you’re in. Here are your 4 tickets.</h1>");
+    expect(email.html).toContain(">View your tickets<img ");
+    // The plain text: each ticket's code, then the send link and the note.
+    expect(email.text).toContain(
+      [
+        "Ticket 1 of 4 · Alex <Chen> · GA — Entry code: K7QM-2XPD (show this at the door; the QR code is in the full email)",
+        "",
+        "Ticket 2 of 4 · Alex <Chen> · GA — Entry code: R4TN-9WJC (show this at the door; the QR code is in the full email)",
+        "",
+        "Ticket 3 of 4 · Alex <Chen> · GA — Entry code: B8VF-3HLZ (show this at the door; the QR code is in the full email)",
+        "",
+        "Ticket 4 of 4 · Alex <Chen> · VIP — Entry code: M2GD-6SYA (show this at the door; the QR code is in the full email)",
+        "",
+        `Not arriving together? Send a friend their ticket: ${send}`,
+        otherTicketsNote(4, true),
+        SCREENSHOT_NOTE,
+      ].join("\n"),
+    );
+    // Two tickets: "both", "your friend"; one live ticket (or none): no note.
+    expect(otherTicketsNote(2, true)).toBe("Each ticket has its own QR code, one scan per person. Show both at the door, or send your friend theirs so you can arrive separately.");
+    expect(otherTicketsNote(2, false)).toBe("Each ticket has its own QR code, one scan per person. Show both at the door.");
+    expect([otherTicketsNote(1, true), otherTicketsNote(0, false)]).toEqual(["", ""]);
+    // No name given (or cleared by support): the labels alone, the who lines the type alone.
+    const unnamed = buildTicketEmail(four, event, SITE);
+    expect(unnamed.html).toContain(">Ticket 1 of 4</p>");
+    expect(unnamed.html).toContain(">Ticket 2 of 4</p>");
+    expect(unnamed.text).toContain("Ticket 2 of 4 · GA — Entry code: R4TN-9WJC");
+  });
+
+  it("past TICKET_EMAIL_MAX_FULL_TICKETS, the rest a cream row each: TICKET n of N, the buyer's name and type, View; no code, no QR", () => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const codes = Array.from({ length: TICKET_EMAIL_MAX_FULL_TICKETS + 2 }, (_, n) => `${alphabet[n]}${alphabet[n + 1]}QM-2XP${alphabet[n + 2]}`);
+    const many = { ...order, tickets: codes.map((code) => ({ ticketCode: code, ticketTypeId: "t", ticketTypeName: "GA" })) } as OrderRecord;
+    const email = buildTicketEmail(many, event, SITE, BUILT, NO_WALLETS, { buyerName: "Alex Chen" });
+    const total = codes.length;
+    expect(cardsOf(email.html)).toHaveLength(TICKET_EMAIL_MAX_FULL_TICKETS);
+    expect(qrImages(email)).toHaveLength(TICKET_EMAIL_MAX_FULL_TICKETS);
+    const page = ticketPageLink(SITE, many.orderId);
+    for (const n of [total - 1, total]) {
+      expect(email.html).toContain(`>TICKET ${n} of ${total}</p>`);
+      expect(email.html).toContain(`<a href="${page}" aria-label="View ticket ${n} of ${total}"`);
+      expect(email.text).toContain(`Ticket ${n} of ${total} · Alex Chen · GA — View: ${page}`);
+    }
+    expect(email.html.match(new RegExp(`bgcolor="${KIT.cream}" style="background-color:${KIT.cream};border-radius:8px`, "g"))).toHaveLength(2);
+    for (const code of codes.slice(TICKET_EMAIL_MAX_FULL_TICKETS)) {
       expect(email.html).not.toContain(code);
       expect(email.text).not.toContain(code);
     }
-    expect(email.html).toContain(">Hi, you’re in. Here are your 4 tickets.</h1>");
-    expect(email.html).toContain(">View your tickets<img ");
+  });
+
+  it("past the cap, live tickets take the full places before sent ones: a resend whose first tickets were all sent still shows the working QR", () => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const codes = Array.from({ length: TICKET_EMAIL_MAX_FULL_TICKETS + 1 }, (_, n) => `${alphabet[n]}${alphabet[n + 1]}QM-2XP${alphabet[n + 2]}`);
+    const sent = { holderName: "Sam Lee", acceptedAt: "2027-03-01T00:00:00.000Z" };
+    const many = {
+      ...order,
+      tickets: codes.map((code, n) => ({ ticketCode: code, ticketTypeId: "t", ticketTypeName: "GA", ...(n < TICKET_EMAIL_MAX_FULL_TICKETS ? { sent } : {}) })),
+    } as OrderRecord;
+    const email = buildTicketEmail(many, event, SITE, BUILT, NO_WALLETS, { buyerName: "Alex Chen" });
+    const total = codes.length;
+    const live = codes[total - 1];
+    const cards = cardsOf(email.html);
+    expect(cards).toHaveLength(TICKET_EMAIL_MAX_FULL_TICKETS);
+    // The live ticket is shown in full, in its own place (last), with its QR and its code in both parts.
+    expect(cards[cards.length - 1]).toContain(live);
+    expect(qrImages(email)).toHaveLength(1);
+    expect(email.text).toContain(`Ticket ${total} of ${total} · Alex Chen · GA — Entry code: ${live}`);
+    // The one sent ticket left over is a row; it isn't the run to the last ticket, so the line names no range.
+    expect(email.html).toContain(`>TICKET ${TICKET_EMAIL_MAX_FULL_TICKETS} of ${total}</p>`);
+    expect(email.html).not.toContain(`>TICKET ${total} of ${total}</p>`);
+  });
+
+  it("a single ticket has no label, rows, send link or line about the others", () => {
+    const email = buildTicketEmail(mockOrder, mockEvent, SITE, BUILT, NO_WALLETS, { buyerName: "Alex Chen" });
+    expect(email.html).not.toContain("Ticket 1 of 1");
+    for (const body of [email.html, email.text]) {
+      expect(body).not.toContain("TICKET 2");
+      expect(body).not.toContain("Each ticket has its own QR code");
+      expect(body).not.toContain("Not arriving together");
+      expect(body).not.toContain("&send=");
+    }
+    expect(email.text).toContain("Ticket 1 of 1 · Alex Chen · Second release — Entry code: BPT7-7P6W");
+  });
+
+  it("no send link, note or screenshot line when only one ticket is still the buyer's; no send link when the event isn't listed", () => {
+    vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "1");
+    const sentOn = {
+      ...order,
+      tickets: [order.tickets[0], { ...order.tickets[1], sent: { holderName: "Sam Lee", acceptedAt: "2027-03-01T00:00:00.000Z" } }],
+    } as OrderRecord;
+    const email = buildTicketEmail(sentOn, event, SITE, BUILT);
+    for (const body of [email.html, email.text]) {
+      expect(body).not.toContain("Not arriving together");
+      expect(body).not.toContain("Each ticket has its own QR code");
+      expect(body).not.toContain("screenshots");
+    }
+    // The sent ticket's label names who has it; its card shows no code and no QR.
+    expect(email.html).toContain(">Ticket 2 of 2 · Sam Lee</p>");
+    const [, sent] = cardsOf(email.html);
+    expect(sent).not.toContain("JKLM-NPQR");
+    expect(sent).not.toContain("cid:ticket-qr");
+    expect(sent).toContain("This QR code no longer works");
     expect(qrImages(email).map((q) => q.cid)).toEqual(["ticket-qr-1@sheltuh.com.au"]);
-    expect(email.text).toContain(
-      [
-        "Ticket 2 of 4 · Alex <Chen> · GA — View: " + page,
-        "Ticket 3 of 4 · Alex <Chen> · GA — View: " + page,
-        "Ticket 4 of 4 · Alex <Chen> · VIP — View: " + page,
-        "Each ticket has its own QR code. Swipe between them in your ticket.",
-      ].join("\n"),
-    );
-    // No name given (or cleared by support): the type alone.
-    const unnamed = buildTicketEmail(four, event, SITE);
-    expect(unnamed.html).toContain(">TICKET 2 of 4</p>");
-    expect(unnamed.html).toContain(">GA</p></td>");
-    expect(unnamed.text).toContain(`Ticket 2 of 4 · GA — View: ${page}`);
+    expect(buildTicketEmail(order, { ...event, status: "draft" }, SITE, BUILT).html).not.toContain("Not arriving together");
+    // The two live tickets of the same order do get the link (so the checks above aren't vacuous).
+    expect(buildTicketEmail(order, event, SITE, BUILT).html).toContain("Not arriving together");
   });
 
-  it("a single ticket has no rows and no line about the others", () => {
-    const email = buildTicketEmail(mockOrder, mockEvent, SITE);
-    expect(email.html).not.toContain("TICKET 2");
-    expect(email.html).not.toContain("Each ticket has its own QR code");
-    expect(email.text).not.toContain("Each ticket has its own QR code");
+  describe("the send link only while sending is open (ticketSendingOpen)", () => {
+    const startsAt = Date.parse(event.startsAt);
+    const noSending = (email: { html: string; text: string }) => {
+      for (const body of [email.html, email.text]) {
+        expect(body).not.toContain("Not arriving together");
+        expect(body).not.toContain("&send=");
+        expect(body).not.toContain("send your friend theirs");
+      }
+      // The note stays, without the sending half; two QRs, so the screenshot line too.
+      expect(email.html).toContain(">Each ticket has its own QR code, one scan per person. Show both at the door.</p>");
+      expect(email.html).toContain(`>${esc(SCREENSHOT_NOTE)}</p>`);
+      expect(email.text).toContain(`Each ticket has its own QR code, one scan per person. Show both at the door.\n${SCREENSHOT_NOTE}`);
+    };
+
+    it("not with sending switched off (NEXT_PUBLIC_TICKET_TRANSFERS)", () => {
+      vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "");
+      noSending(buildTicketEmail(order, event, SITE, BUILT));
+      vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "0");
+      noSending(buildTicketEmail(order, event, SITE, BUILT));
+    });
+
+    it("not from the cut-off (TICKET_TRANSFER_RULES.cutoffBeforeStart before the start) on", () => {
+      vi.stubEnv("NEXT_PUBLIC_TICKET_TRANSFERS", "1");
+      const cutoff = startsAt - 2 * 3600 * 1000;
+      expect(ticketSendingOpen(order, order.tickets[1], event, new Date(cutoff - 1000))).toBe(true);
+      expect(buildTicketEmail(order, event, SITE, new Date(cutoff - 1000)).html).toContain("Not arriving together");
+      for (const at of [cutoff, cutoff + 60_000, startsAt + 3600 * 1000]) {
+        expect(ticketSendingOpen(order, order.tickets[1], event, new Date(at))).toBe(false);
+        noSending(buildTicketEmail(order, event, SITE, new Date(at)));
+      }
+    });
   });
 
-  it("group tickets: the first person's card (ADMIT ONE, the group position in the TICKET column), the rest rows with theirs", () => {
+  it("group tickets: a ticket per person, each with its group position in the who line", () => {
     const group = {
       ...order,
       tickets: ["A2B3-C4D5", "E6F7-G8H9", "J2K3-L4M5"].map((code, i) => ({
@@ -396,49 +567,44 @@ describe("the ticket card", () => {
     } as unknown as OrderRecord;
     const { html, text } = buildTicketEmail(group, event, SITE);
     const cards = cardsOf(html);
-    expect(cards).toHaveLength(1);
-    expect(cards[0]).toContain("ADMIT ONE");
-    expect(cards[0]).toContain("ticket 1 of 3</p>");
-    expect(cards[0]).toMatch(/>Group of 3 \([^)]*\)<\/p>/);
-    expect(html).toMatch(/>TICKET 2 of 3<\/p><p [^>]*>Group of 3 \([^)]*\)<\/p>/);
+    expect(cards).toHaveLength(3);
+    for (const card of cards) expect(card).toMatch(/>Group of 3 \([^)]*\)&nbsp;&nbsp; /);
     expect(text).toMatch(/Ticket 1 of 3 · Group of 3 \([^)]*\) — Entry code: A2B3-C4D5/);
-    expect(text).toMatch(/Ticket 2 of 3 · Group of 3 \([^)]*\) — View: /);
-    expect(text).not.toContain("E6F7-G8H9");
+    expect(text).toMatch(/Ticket 2 of 3 · Group of 3 \([^)]*\) — Entry code: E6F7-G8H9/);
   });
 
-  it("a seated ticket's card has a SEAT row after the stub, before the QR (HTML and plain text)", () => {
+  it("a seated ticket's seat is under its who line, before the dashed rule (HTML and plain text)", () => {
     const seated = { ...order, tickets: [{ ...order.tickets[0], seat: { section: "Stalls", row: "F", seat: "12", kind: "standard" } }] } as OrderRecord;
     const { html, text } = buildTicketEmail(seated, event, SITE);
     const [card] = cardsOf(html);
     const seatAt = card.indexOf(">Stalls · Row F · Seat 12</p>");
-    expect(card.indexOf(">Seat</p>")).toBeGreaterThan(card.indexOf(">GA</p>"));
-    expect(seatAt).toBeGreaterThan(card.indexOf(">Seat</p>"));
-    expect(card.indexOf("cid:ticket-qr-1@")).toBeGreaterThan(seatAt);
-    expect(text).toContain("Ticket 1 of 1 — Entry code: ABCD-EFGH (show this at the door; the QR code is in the full email)\nSeat: Stalls, Row F, Seat 12");
+    expect(seatAt).toBeGreaterThan(card.indexOf("ABCD-EFGH"));
+    expect(seatAt).toBeGreaterThan(card.indexOf("cid:ticket-qr-1@"));
+    expect(card.indexOf("border-top:2px dashed")).toBeGreaterThan(seatAt);
+    expect(text).toContain("Ticket 1 of 1 · GA — Entry code: ABCD-EFGH (show this at the door; the QR code is in the full email)\nSeat: Stalls, Row F, Seat 12");
   });
 
-  it("prints the ticket type as entered, never abbreviated, and leaves the column out when there's none", () => {
+  it("prints the ticket type as entered, never abbreviated, and leaves it out when there's none", () => {
     const long = { ...mockOrder, tickets: [{ ...mockOrder.tickets[0], ticketTypeName: "Second release (limited)" }] } as OrderRecord;
-    expect(buildTicketEmail(long, mockEvent, SITE).html).toContain(">Second release (limited)</p>");
+    expect(buildTicketEmail(long, mockEvent, SITE).html).toContain("Second release (limited)&nbsp;&nbsp; ");
     const untyped = buildTicketEmail({ ...order, tickets: [{ ...order.tickets[0], ticketTypeName: "" }] }, event, SITE);
     const [card] = cardsOf(untyped.html);
-    expect(card).not.toContain(">Ticket</p>");
-    expect(card).toContain(">Date</p>");
-    expect(untyped.text).not.toContain("Ticket: ");
+    expect(card).toContain('text-align:center;overflow-wrap:break-word;word-wrap:break-word"><span style="white-space:nowrap"><span style="color:#d03e00">Backup code</span>');
+    expect(untyped.text).toContain("Ticket 1 of 1 — Entry code: ABCD-EFGH");
   });
 
-  it("a code that isn't a real one: no QR or attachment, the code larger as the Entry code", () => {
+  it("a code that isn't a real one: no QR or attachment, the code as the Entry code", () => {
     const bad = { ...order, tickets: [{ ticketCode: "abcd-efgh", ticketTypeId: "t", ticketTypeName: "GA" }] } as OrderRecord;
     const email = buildTicketEmail(bad, event, SITE);
     expect(email.inlineImages?.map((i) => i.cid)).toEqual([WORDMARK_CID]);
     expect(email.html).not.toContain("cid:ticket-qr");
-    expect(email.html).toContain(">Entry code</p>");
-    expect(email.html).toMatch(/font-size:24px;line-height:32px;font-weight:600[^"]*">abcd-efgh<\/p>/);
+    expect(email.html).not.toContain("Backup code");
+    expect(email.html).toContain('<span style="color:#d03e00">Entry code</span>&nbsp;<span style="font-weight:600;letter-spacing:0.04em;word-break:break-all">abcd-efgh</span>');
     expect(email.html).toContain("Order #ABC&nbsp;&zwnj;"); // the preheader
     expect(email.text).toContain("Entry code: abcd-efgh (show this at the door)");
   });
 
-  it("only the first ticket's code gets a QR, and only a real one", () => {
+  it("each real code gets its own QR, a code that isn't real none", () => {
     const mixed = {
       ...order,
       tickets: [
@@ -447,35 +613,53 @@ describe("the ticket card", () => {
       ],
     } as OrderRecord;
     const email = buildTicketEmail(mixed, event, SITE);
-    expect(qrImages(email)).toEqual([]);
-    expect(email.html).not.toContain("cid:ticket-qr");
-    expect(email.html).not.toContain("BBBB-2222");
-    const swapped = buildTicketEmail({ ...mixed, tickets: [...mixed.tickets].reverse() } as OrderRecord, event, SITE);
-    expect(qrImages(swapped).map((i) => i.cid)).toEqual(["ticket-qr-1@sheltuh.com.au"]);
-    expect(swapped.html).toContain('alt="QR code for ticket BBBB-2222. If it doesn&#39;t show, use the backup code below."');
-    expect(swapped.html).not.toContain("AAAA-1111");
+    expect(qrImages(email).map((i) => i.cid)).toEqual(["ticket-qr-2@sheltuh.com.au"]);
+    const [first, second] = cardsOf(email.html);
+    expect(first).not.toContain("cid:ticket-qr");
+    expect(first).toContain(">Entry code</span>");
+    expect(second).toContain('alt="QR code for ticket BBBB-2222. If it doesn&#39;t show, use the backup code below."');
   });
 });
 
 describe("QR codes", () => {
-  it("the first ticket's QR (with the centre ü) inline under a numbered cid, shown at 264px (231 on a phone), on white, with alt text pointing at the backup code", () => {
+  it("each ticket's QR inline under a numbered cid: the plain symbol on its own white square with a 24px (4-module) margin, 198px, with alt text pointing at the backup code", () => {
     const email = buildTicketEmail(order, event, SITE);
     const images = qrImages(email);
-    expect(images.map((i) => i.cid)).toEqual(["ticket-qr-1@sheltuh.com.au"]);
-    for (const [i, code] of ["ABCD-EFGH"].entries()) {
-      const tag = email.html.match(new RegExp(`<img class="qr" src="cid:ticket-qr-${i + 1}@sheltuh\\.com\\.au"[^>]*>`))?.[0] ?? "";
+    expect(images.map((i) => i.cid)).toEqual(["ticket-qr-1@sheltuh.com.au", "ticket-qr-2@sheltuh.com.au"]);
+    for (const [i, code] of ["ABCD-EFGH", "JKLM-NPQR"].entries()) {
+      const tag = email.html.match(new RegExp(`<img src="cid:ticket-qr-${i + 1}@sheltuh\\.com\\.au"[^>]*>`))?.[0] ?? "";
       expect(tag).toContain(`alt="QR code for ticket ${code}. If it doesn&#39;t show, use the backup code below."`);
       expect(ticketQrAlt(code)).toBe(`QR code for ticket ${code}. If it doesn't show, use the backup code below.`);
-      expect(tag).toContain('width="264" height="264"');
-      expect(tag).toContain("width:264px;max-width:100%;height:auto");
+      expect(tag).toContain('width="198" height="198"');
+      expect(tag).toContain("width:198px;max-width:100%;height:auto");
       expect(tag).toContain("background-color:#ffffff");
-      // The backup code straight under it: the PNG's own 4-module white margin is the space (owner decision P2).
+      // The backup code under it.
       const card = cardsOf(email.html)[i];
-      expect(card.indexOf(`>${code}</p>`)).toBeGreaterThan(card.indexOf(tag));
+      expect(card.indexOf(`>${code}</span>`)).toBeGreaterThan(card.indexOf(tag));
       expect(images[i].contentType).toBe("image/png");
       expect(images[i].filename).toBe(`ticket-${i + 1}-qr.png`);
       expect(images[i].filename).not.toContain(code);
-      expect(images[i].content.equals(ticketQrPng(code)!.png)).toBe(true);
+      expect(images[i].content.equals(ticketPosterQrPng(code)!.png)).toBe(true);
+    }
+  });
+
+  it("the PNG: 594px (3x), pure black and white, the plain symbol (no centre mark) inside a 72px (24px shown, 4 modules) white margin", async () => {
+    const code = "7KQM-2HXD";
+    const image = ticketPosterQrPng(code)!;
+    expect(image.side).toBe(594);
+    expect(ticketPosterQrPng("abcd-efgh")).toBeNull();
+    const png = image.png;
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([594, 594]);
+    const { default: sharp } = await import("sharp");
+    const { data } = await sharp(png).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const matrix = ticketQrMatrix(code)!;
+    for (let y = 0; y < 594; y++) {
+      for (let x = 0; x < 594; x++) {
+        const value = data[y * 594 + x];
+        const [mx, my] = [Math.floor((x - 72) / 18), Math.floor((y - 72) / 18)];
+        const dark = x >= 72 && y >= 72 && mx < 25 && my < 25 && matrix[my][mx];
+        if ((value === 0) !== dark || (value !== 0 && value !== 255)) throw new Error(`pixel ${x},${y} isn't its module's`);
+      }
     }
   });
 
@@ -497,8 +681,8 @@ describe("QR codes", () => {
       expect(raw).toContain(`Content-ID: <${image.cid}>`);
       expect(raw).toContain(image.content.toString("base64").slice(0, 60));
     }
-    // The wordmark and the first ticket's QR: the other tickets' are on the ticket page.
-    expect(raw.match(/Content-Disposition: inline/g)?.length).toBe(2);
+    // The wordmark and each ticket's QR.
+    expect(raw.match(/Content-Disposition: inline/g)?.length).toBe(3);
     expect(raw).not.toMatch(/Content-Disposition: attachment/);
   });
 });
@@ -534,11 +718,39 @@ describe("the wordmark and the hosted images", () => {
       calendar: [40, 40],
       pin: [40, 40],
       info: [40, 40],
+      calendarTile: [80, 80],
+      pinTile: [80, 80],
+      infoTile: [80, 80],
       qrLocked: [400, 400],
     };
     for (const [name, file] of Object.entries(TICKET_EMAIL_ASSETS)) {
       const png = readFileSync(path.join(process.cwd(), "public", file));
       expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual(sizes[name]);
+    }
+  });
+});
+
+describe("the info rows' icon tiles (Figma's dark-mode rule 6)", () => {
+  it("each tile is one small PNG: an opaque grey rounded square with the black icon on it, transparent only past the corners", async () => {
+    const { default: sharp } = await import("sharp");
+    for (const file of [TICKET_EMAIL_ASSETS.calendarTile, TICKET_EMAIL_ASSETS.pinTile, TICKET_EMAIL_ASSETS.infoTile]) {
+      const bytes = readFileSync(path.join(process.cwd(), "public", file));
+      expect(bytes.length, file).toBeLessThan(4096);
+      const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      expect([info.width, info.height]).toEqual([80, 80]);
+      const at = (x: number, y: number) => Array.from(data.subarray((y * 80 + x) * 4, (y * 80 + x) * 4 + 4));
+      expect(at(0, 0)[3], `${file} corner`).toBe(0);
+      expect(at(40, 2), `${file} edge`).toEqual([0xf2, 0xf1, 0xee, 255]);
+      // Every pixel inside the tile is opaque, and the icon's strokes are dark: it reads on light and dark pages alike.
+      let dark = 0;
+      for (let y = 12; y < 68; y++) {
+        for (let x = 12; x < 68; x++) {
+          const [r, g, b, a] = at(x, y);
+          expect(a).toBe(255);
+          if (r + g + b < 150) dark++;
+        }
+      }
+      expect(dark, file).toBeGreaterThan(100);
     }
   });
 });
@@ -555,16 +767,17 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
     }
   });
 
-  it("under each ticket's card, its own number's route (1-based), Apple's then Google's, in the vendors' wording", () => {
+  it("under the tickets, the first ticket's route (1-based), Apple's then Google's, in the vendors' wording", () => {
     const { html, text } = buildTicketEmail(order, event, SITE, BUILT, BOTH);
-    for (const [i, card] of cardsOf(html).entries()) {
-      const n = i + 1;
-      const apple = card.indexOf(`href="${link("apple", n)}"`);
-      expect(apple).toBeGreaterThan(card.indexOf(`ticket ${n} of 2</p>`));
-      expect(card.indexOf(`href="${link("google", n)}"`)).toBeGreaterThan(apple);
-      expect(card).toContain(`aria-label="Add to Apple Wallet: ticket ${n} of 2"`);
-      expect(card).toContain(`aria-label="Add to Google Wallet: ticket ${n} of 2"`);
-    }
+    const cards = cardsOf(html);
+    const apple = html.indexOf(`href="${link("apple", 1)}"`);
+    expect(apple).toBeGreaterThan(html.indexOf(cards[cards.length - 1]));
+    expect(apple).toBeGreaterThan(html.indexOf("Each ticket has its own QR code"));
+    expect(html.indexOf(`href="${link("google", 1)}"`)).toBeGreaterThan(apple);
+    expect(html).toContain(`aria-label="Add to Apple Wallet: ticket 1 of 2"`);
+    expect(html).toContain(`aria-label="Add to Google Wallet: ticket 1 of 2"`);
+    // The other tickets' passes are on the ticket page.
+    expect(html.match(/\/wallet\/(?:apple|google)\?ticket=(\d+)/g)).toEqual(["/wallet/apple?ticket=1", "/wallet/google?ticket=1"]);
     expect(text).toContain(
       [
         "Ticket 1 of 2 · GA — Entry code: ABCD-EFGH (show this at the door; the QR code is in the full email)",
@@ -575,18 +788,37 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
     expect(walletPassLink(SITE, "ord_abc", "google", 2)).toBe(link("google", 2));
   });
 
-  it("both are the vendors' official badges (hosted PNGs of their SVGs), never text: alt in their words, in their pass links, the same width", () => {
+  it("with several tickets, a visible caption over the badges says which ticket they add; none with one ticket", () => {
     const { html } = buildTicketEmail(order, event, SITE, BUILT, BOTH);
-    for (const [i, card] of cardsOf(html).entries()) {
-      const n = i + 1;
+    expect(walletCaption(0, 2)).toBe("Adds ticket 1 of 2");
+    const caption = html.indexOf(">Adds ticket 1 of 2</p>");
+    expect(caption).toBeGreaterThan(html.indexOf("Each ticket has its own QR code"));
+    expect(html.indexOf(`href="${link("apple", 1)}"`)).toBeGreaterThan(caption);
+    expect(visibleText(html)).toContain("Adds ticket 1 of 2");
+    // The first live ticket's: with ticket 1 sent on, ticket 2's.
+    const sentFirst = { ...order, tickets: [{ ...order.tickets[0], sent: { holderName: "Sam Lee", acceptedAt: "2027-03-01T00:00:00.000Z" } }, order.tickets[1]] } as OrderRecord;
+    const second = buildTicketEmail(sentFirst, event, SITE, BUILT, BOTH).html;
+    expect(second).toContain(">Adds ticket 2 of 2</p>");
+    expect(second).toContain(`href="${link("apple", 2)}"`);
+    const single = buildTicketEmail({ ...order, tickets: [order.tickets[0]] } as OrderRecord, event, SITE, BUILT, BOTH).html;
+    expect(single).not.toContain("Adds ticket");
+  });
+
+  it("both are the vendors' official badges (hosted PNGs of their SVGs), never text: alt in their words, in their pass links, the same width", () => {
+    for (const [o, n, label] of [
+      [order, 1, ": ticket 1 of 2"],
+      [{ ...order, tickets: [order.tickets[0]] } as OrderRecord, 1, ""],
+    ] as const) {
+      const { html } = buildTicketEmail(o, event, SITE, BUILT, BOTH);
       for (const [provider, words, file, height] of [
         ["apple", "Add to Apple Wallet", "apple-wallet-badge", 55],
         ["google", "Add to Google Wallet", "google-wallet-badge", 48],
       ] as const) {
-        const anchor = card.match(new RegExp(`<a class="wa" href="${pattern(link(provider, n))}"[^>]*>([\\s\\S]*?)</a>`));
+        const anchor = html.match(new RegExp(`<a class="wa" href="${pattern(link(provider, n))}"[^>]*>([\\s\\S]*?)</a>`));
         expect(anchor, `${provider} ${n}`).not.toBeNull();
         const [whole, inside] = anchor!;
-        expect(whole).toContain(`aria-label="${words}: ticket ${n} of 2"`);
+        if (label) expect(whole).toContain(`aria-label="${words}${label}"`);
+        else expect(whole).not.toContain("aria-label");
         // No words of its own: one image, the badge.
         expect(inside.replace(/<[^>]+>/g, "").trim()).toBe("");
         expect(inside.match(/<img [^>]*>/g)).toEqual([
@@ -596,11 +828,11 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
         ]);
       }
       // No colour behind them (their corners are transparent): plain cells.
-      expect(card).not.toMatch(/<td bgcolor="#000000"[^>]*><a class="wa"/);
+      expect(html).not.toMatch(/<td bgcolor="#000000"[^>]*><a class="wa"/);
+      // On a phone both are 166px wide, at their own proportions.
+      expect(html.match(/@media only screen and \(max-width:620px\)\{([\s\S]*?)\n\}/)?.[1]).toContain(".wb{width:166px!important;height:auto!important}");
+      expect(visibleText(html)).not.toMatch(/Add to (Apple|Google) Wallet/);
     }
-    // On a phone both are 166px wide, at their own proportions.
-    expect(html.match(/@media only screen and \(max-width:620px\)\{([\s\S]*?)\n\}/)?.[1]).toContain(".wb{width:166px!important;height:auto!important}");
-    expect(visibleText(html)).not.toMatch(/Add to (Apple|Google) Wallet/);
   });
 
   it("Apple's note, once under the badges and in the plain text: how to add from a device without Wallet", () => {
@@ -745,17 +977,32 @@ describe("the info rows", () => {
     expect(email.text).toContain(`Interconnect Studio, 16 Catherine St, Coburg North VIC\nGet directions: ${directions}`);
   });
 
-  it("Event info: links the event's public page; Hosted by links the organiser's page; hosted, decorative icons in 40px grey circles", () => {
+  it("the date and venue rows in IBM Plex Mono (Figma \"Ticket email v3\"): the title black, its lines muted; the links and the other rows Instrument Sans", () => {
+    const { html } = buildTicketEmail(mockOrder, mockEvent, SITE, BUILT);
+    const mono = (colour: string, text: string) =>
+      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:14px;line-height:24px;font-weight:400;color:${colour};overflow-wrap:break-word;word-wrap:break-word">${text}</p>`;
+    expect(html).toContain(mono("#000000", "Saturday 14 November 2026"));
+    expect(html).toContain(mono("#5c5c5c", "5:00 – 9:00 pm AEDT"));
+    expect(html).toContain(mono("#000000", "Interconnect Studio"));
+    expect(html).toContain(mono("#5c5c5c", "16 Catherine St, Coburg North VIC"));
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:15px;line-height:22px;font-weight:600;color:#000000">Add to calendar: /);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:15px;line-height:22px;font-weight:600;color:#000000"><a [^>]*>Get directions&nbsp;&#8599;<\/a>/);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:24px;font-weight:600;color:#000000;[^"]*">Event info<\/p>/);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:24px;font-weight:600;color:#000000;[^"]*">Hosted by Here &#38; Now Collective<\/p>/);
+  });
+
+  it("Event info: links the event's public page; Hosted by links the organiser's page; hosted, decorative icons on their own 40px grey tiles", () => {
     const email = buildTicketEmail(mockOrder, mockEvent, SITE);
     expect(email.html).toContain(`<a href="${SITE}/events/here-and-now" style="color:#000000;text-decoration:underline;text-underline-offset:2px">View event info</a>`);
     expect(email.html).toContain(`<a href="${SITE}/organisers/org_herenow" style="color:#000000;text-decoration:underline;text-underline-offset:2px">Contact organiser</a>`);
     expect(email.text).toContain(`Hosted by Here & Now Collective. Questions about the event? Ask the organiser: ${SITE}/organisers/org_herenow`);
     expect(email.text).toContain(`Event info (line-up, door times and what to bring): ${SITE}/events/here-and-now`);
-    for (const icon of [TICKET_EMAIL_ASSETS.calendar, TICKET_EMAIL_ASSETS.pin, TICKET_EMAIL_ASSETS.info]) {
-      expect(email.html).toContain(
-        `<td width="40" height="40" align="center" valign="middle" bgcolor="#f2f1ee" style="width:40px;height:40px;border-radius:20px;background-color:#f2f1ee"><img src="${SITE}${icon}" width="20" height="20" alt=""`,
-      );
+    // The tile is part of the image (Figma's dark-mode rule 6): no cell colour behind a transparent icon.
+    for (const icon of [TICKET_EMAIL_ASSETS.calendarTile, TICKET_EMAIL_ASSETS.pinTile, TICKET_EMAIL_ASSETS.infoTile]) {
+      expect(email.html).toContain(`<td width="40" valign="top" style="width:40px;font-size:0;line-height:0"><img src="${SITE}${icon}" width="40" height="40" alt=""`);
     }
+    for (const old of [TICKET_EMAIL_ASSETS.calendar, TICKET_EMAIL_ASSETS.pin, TICKET_EMAIL_ASSETS.info]) expect(email.html).not.toContain(`${SITE}${old}"`);
+    expect(email.html).not.toContain('bgcolor="#f2f1ee" style="width:40px;height:40px;border-radius:20px');
   });
 
   it("an overnight or multi-day event keeps its Starts / Ends lines, each in its own zone", () => {
@@ -764,8 +1011,8 @@ describe("the info rows", () => {
     expect(email.html).toContain(">Starts Friday 2 April, 8:00 pm AEDT</p>");
     expect(email.html).toContain(">Ends Sunday 4 April, 4:00 pm AEST</p>");
     expect(email.text).toContain("Friday 2 April – Sunday 4 April 2027\nStarts Friday 2 April, 8:00 pm AEDT\nEnds Sunday 4 April, 4:00 pm AEST");
-    // The stub shows the start alone (its days are in the When row).
-    expect(email.html).toContain(">8 pm</p>");
+    // The ticket's date line shows the start alone (its days are in the When row).
+    expect(email.html).toContain(">Fri 2 Apr &middot; 8 pm</p>");
   });
 
   it("leaves Get directions out when there's nothing to route to", () => {
@@ -952,29 +1199,37 @@ describe("the footer", () => {
 });
 
 describe("an event that's no longer listed", () => {
-  it("sends the tickets (title, TICKET, QR, code, note) but no image, venue line, DATE, TIME, address, links or wallet buttons", () => {
+  it("sends the tickets (title, who, QR, code) but no image, date line, address, ticket line, Before you go, links or wallet buttons", () => {
     for (const status of ["draft", "pending_review", "rejected"] as const) {
-      const email = buildTicketEmail(order, { ...withImage, status }, SITE, BUILT, BOTH);
+      const unlisted = {
+        ...withImage,
+        status,
+        lastEntryAt: "2027-03-06T10:00:00.000Z",
+        ticketNote: "Secret line on the ticket",
+        beforeYouGo: [{ label: "Entry", value: "Secret door" }],
+      } as EventRecord;
+      const email = buildTicketEmail(order, unlisted, SITE, BUILT, BOTH);
       for (const body of [email.text, email.html]) {
-        for (const detail of ["Saturday 6 March", "Sat 6 Mar", "8:00 pm", "AEDT", "Studio 5", "Smith St", "Fitzroy", "/events/paint-and-sip", "google.com/maps", "calendar", "/wallet/"]) {
+        for (const detail of ["Saturday 6 March", "Sat 6 Mar", "8:00 pm", "AEDT", "Studio 5", "Smith St", "Fitzroy", "/events/paint-and-sip", "google.com/maps", "calendar", "/wallet/", "Last entry", "Secret", "Before you go", "&send="]) {
           expect(body, detail).not.toContain(detail);
         }
+        // Every ticket is still sent, with its code.
         expect(body).toContain("ABCD-EFGH");
-        expect(body).not.toContain("JKLM-NPQR");
+        expect(body).toContain("JKLM-NPQR");
         expect(body).toContain(`${SITE}/checkout/success?session_id=ord_abc`);
       }
-      const [card] = cardsOf(email.html);
-      expect(card).toContain(">Paint &#38; &#60;Sip&#62;</p>");
-      expect(card).toContain(">Ticket</p>");
-      expect(card).not.toContain(">Date</p>");
-      expect(card).not.toContain(">Time</p>");
-      expect(card).not.toContain('class="tv"');
+      const cards = cardsOf(email.html);
+      expect(cards).toHaveLength(2);
+      for (const card of cards) {
+        expect(card).toContain(">Paint &#38; &#60;Sip&#62;</p>");
+        expect(card).toContain("GA&nbsp;&nbsp; ");
+      }
       expect(email.text).toContain(EVENT_UNLISTED_TEXT);
       expect(email.html).toContain(
         'This event is no longer listed. Contact <a href="mailto:support@sheltuh.com.au" style="color:#000000;text-decoration:underline;text-underline-offset:2px">support@sheltuh.com.au</a> if you have questions.',
       );
-      expect(qrImages(email)).toHaveLength(1);
-      expect(email.html).toContain(">TICKET 2 of 2</p>");
+      expect(qrImages(email)).toHaveLength(2);
+      expect(email.html).toContain(">Ticket 2 of 2</p>");
     }
     // A published event never gets the line.
     expect(buildTicketEmail(order, event, SITE).text).not.toContain("no longer listed");
@@ -983,7 +1238,7 @@ describe("an event that's no longer listed", () => {
 
 describe("plain text (docs/design/ticket-email.md §9)", () => {
   it("follows the design's order, with every link and code, and no HTML", () => {
-    const { text } = buildTicketEmail(mockOrder, mockEvent, SITE, BUILT, BOTH);
+    const { text } = buildTicketEmail(mockOrder, figmaEvent, SITE, BUILT, BOTH, { buyerName: "Alex Chen" });
     const page = ticketPageLink(SITE, mockOrder.orderId);
     expect(
       text.startsWith(
@@ -994,10 +1249,11 @@ describe("plain text (docs/design/ticket-email.md §9)", () => {
           "Hi, you're in. Here's your ticket.",
           "",
           "HERE & NOW",
-          "Interconnect Studio · Coburg North",
-          "Date: Sat 14 Nov · Time: 5–9 pm · Ticket: Second release",
+          "Sat 14 Nov · 5–9 pm · Last entry 8 pm",
+          "Interconnect Studio, 16 Catherine St, Coburg North VIC",
+          "Be here. Be now. Phones stay in the pouch.",
           "",
-          "Ticket 1 of 1 — Entry code: BPT7-7P6W (show this at the door; the QR code is in the full email)",
+          "Ticket 1 of 1 · Alex Chen · Second release — Entry code: BPT7-7P6W (show this at the door; the QR code is in the full email)",
           `Add to Apple Wallet: ${walletPassLink(SITE, mockOrder.orderId, "apple", 1)}`,
           `Add to Google Wallet: ${walletPassLink(SITE, mockOrder.orderId, "google", 1)}`,
           "",
@@ -1012,7 +1268,7 @@ describe("plain text (docs/design/ticket-email.md §9)", () => {
       ),
     ).toBe(true);
     expect(text).toContain(
-      `ORDER SUMMARY\nOrder reference: #A90133C9\nOrder date: 12 Nov 2026, 9:41 pm\n1 × Second release: A$23.00\nBooking fee: A$2.94\nTotal paid: A$25.94\nNo refunds for change of mind. ${REFUND_ACL_STATEMENT}`,
+      `Hosted by Here & Now Collective. Questions about the event? Ask the organiser: ${SITE}/organisers/org_herenow\n\nBEFORE YOU GO\nEntry: Doors open 5:00 pm · last entry 8:00 pm\nAge: 18+ event, bring photo ID\n\nORDER SUMMARY\nOrder reference: #A90133C9\nOrder date: 12 Nov 2026, 9:41 pm\n1 × Second release: A$23.00\nBooking fee: A$2.94\nTotal paid: A$25.94\nNo refunds for change of mind. ${REFUND_ACL_STATEMENT}`,
     );
     expect(text).not.toMatch(/<\/?(?:td|tr|table|img|a|br|p|h1|span|div)\b|cid:|&#|&rsquo;|&middot;/i);
   });
@@ -1032,6 +1288,36 @@ describe("escaping", () => {
     expect(html).toContain("destination=%3Cb%3EVenue%3C%2Fb%3E%2C%20%3Cu%3E1%20St%3C%2Fu%3E");
   });
 
+  it("escapes the organiser's ticket note and Before you go, the buyer's name and a seat's names", () => {
+    const tickets = [
+      { ticketCode: "ABCD-EFGH", ticketTypeId: "ga", ticketTypeName: "GA", seat: { section: "<b>Stalls</b>", row: "F&G", seat: '"12"', kind: "standard" } },
+      { ticketCode: "JKLM-NPQR", ticketTypeId: "ga", ticketTypeName: "GA" },
+    ];
+    const { html, text } = buildTicketEmail(
+      { ...order, tickets } as OrderRecord,
+      {
+        ...event,
+        ticketNote: '<img src=x onerror="alert(1)"> & bring <ID>',
+        beforeYouGo: [{ label: "<script>Entry</script>", value: "<a href=\"https://evil.example\">Doors</a> & 5pm" }],
+      } as EventRecord,
+      SITE,
+      BUILT,
+      NO_WALLETS,
+      { buyerName: '<b onclick="x">Alex</b> & Co' },
+    );
+    for (const raw of ["<img src=x", 'onerror="', "<ID>", "<script>", "<a href=\"https://evil", "<b onclick", "<b>Stalls", '"12"']) {
+      expect(html, raw).not.toContain(raw);
+    }
+    expect(html).toContain(">&#60;img src=x onerror=&#34;alert(1)&#34;&#62; &#38; bring &#60;ID&#62;</p>");
+    expect(html).toContain(">&#60;script&#62;Entry&#60;/script&#62;: &#60;a href=&#34;https://evil.example&#34;&#62;Doors&#60;/a&#62; &#38; 5pm</p>");
+    expect(html).toContain(">Ticket 1 of 2 · &#60;b onclick=&#34;x&#34;&#62;Alex&#60;/b&#62; &#38; Co (you)</p>");
+    expect(html).toContain("&#60;b onclick=&#34;x&#34;&#62;Alex&#60;/b&#62; &#38; Co &middot; GA");
+    expect(html).toMatch(/&#60;b&#62;Stalls&#60;\/b&#62;[^<]*F&#38;G[^<]*&#34;12&#34;/);
+    // The plain text carries them as typed (it isn't HTML).
+    expect(text).toContain('<img src=x onerror="alert(1)"> & bring <ID>');
+    expect(text).toContain('<b onclick="x">Alex</b> & Co');
+  });
+
   it("shows no internal ids or buyer data outside links", () => {
     const shown = buildTicketEmail(order, event, SITE).html.replace(/href="[^"]*"/g, "");
     expect(shown).not.toContain("ord_abc");
@@ -1040,7 +1326,7 @@ describe("escaping", () => {
 });
 
 describe("the size budget (Gmail clips HTML over 102KB)", () => {
-  it("the largest order checkout allows (20 ticket types of 20 people) stays under 90KB: one card, rows while they fit, the rest one line", () => {
+  it("the largest order checkout allows (20 ticket types of 20 people) stays under 90KB: the first tickets in full, rows while they fit, the rest one line", () => {
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     const code = (n: number) => {
       const chars = [Math.floor(n / 32) % 32, n % 32, 3, 5, 7, 11, (n * 7) % 32, (n * 13) % 32].map((i) => alphabet[i]);
@@ -1050,29 +1336,67 @@ describe("the size budget (Gmail clips HTML over 102KB)", () => {
     expect(new Set(tickets.map((t) => t.ticketCode)).size).toBe(400);
     const lineItems = Array.from({ length: 20 }, (_, t) => ({ ticketTypeId: `t${t}`, ticketTypeName: `Release ${t + 1}`, unitPriceCents: 2400, feePolicy: "buyer-pays", quantity: 20 }));
     const big = { ...mockOrder, totalCents: 2594 * 400, lineItems, tickets } as OrderRecord;
-    const email = buildTicketEmail(big, { ...mockEvent, imageUrl: IMAGE_PATH } as EventRecord, SITE, BUILT, BOTH, { buyerName: "Alex Chen" });
+    const email = buildTicketEmail(big, figmaEvent, SITE, BUILT, BOTH, { buyerName: "Alex Chen" });
     expect(Buffer.byteLength(email.html)).toBeLessThanOrEqual(TICKET_EMAIL_HTML_BUDGET);
-    expect(cardsOf(email.html)).toHaveLength(1);
-    expect(qrImages(email)).toHaveLength(1);
+    const full = cardsOf(email.html).length;
+    expect(full).toBeGreaterThan(0);
+    expect(full).toBeLessThanOrEqual(TICKET_EMAIL_MAX_FULL_TICKETS);
+    expect(qrImages(email)).toHaveLength(full);
+    // Rows for the next tickets while they fit (with eight full tickets of this event, none do), then one line.
     const rows = email.html.match(/>TICKET \d+ of 400<\/p>/g) ?? [];
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.length).toBeLessThan(399);
-    expect(rows[0]).toBe(">TICKET 2 of 400</p>");
-    expect(email.html).toContain(`>Tickets ${rows.length + 2}&ndash;400 are on <a href="${ticketPageLink(SITE, big.orderId)}"`);
-    // Only the first code is in the email; the text has a line for every other ticket, pointing at the ticket page.
-    expect(email.html).toContain(tickets[0].ticketCode);
-    expect(email.text).toContain(`Entry code: ${tickets[0].ticketCode}`);
-    for (const t of tickets.slice(1)) {
+    expect(rows.length).toBeLessThan(400 - full);
+    expect(rows).toEqual(Array.from({ length: rows.length }, (_, i) => `>TICKET ${full + i + 1} of 400</p>`));
+    expect(email.html).toContain(`>Tickets ${full + rows.length + 1}&ndash;400 are on <a href="${ticketPageLink(SITE, big.orderId)}"`);
+    // Only the full tickets' codes are in the email; the text has a line for every other ticket, pointing at the ticket page.
+    for (const t of tickets.slice(0, full)) {
+      expect(email.html).toContain(t.ticketCode);
+      expect(email.text).toContain(`Entry code: ${t.ticketCode}`);
+    }
+    for (const t of tickets.slice(full)) {
       expect(email.html).not.toContain(t.ticketCode);
       expect(email.text).not.toContain(t.ticketCode);
     }
     const lines = email.text.split("\n").filter((line) => /^Ticket \d+ of 400 /.test(line));
     expect(lines).toHaveLength(400);
-    for (const line of lines.slice(1)) expect(line).toMatch(new RegExp(` — View: ${ticketPageLink(SITE, big.orderId).replace(/[.?]/g, "\\$&")}$`));
+    for (const line of lines.slice(full)) expect(line).toMatch(new RegExp(` — View: ${ticketPageLink(SITE, big.orderId).replace(/[.?]/g, "\\$&")}$`));
     expect(email.text).toContain(`View your tickets: ${ticketPageLink(SITE, big.orderId)}`);
+    // A plainer event leaves room for rows after the full tickets, until the budget: the rest one line.
+    const plain = buildTicketEmail(big, event, SITE, BUILT, BOTH, { buyerName: "Alex Chen" });
+    expect(Buffer.byteLength(plain.html)).toBeLessThanOrEqual(TICKET_EMAIL_HTML_BUDGET);
+    expect(cardsOf(plain.html)).toHaveLength(TICKET_EMAIL_MAX_FULL_TICKETS);
+    const plainRows = plain.html.match(/>TICKET \d+ of 400<\/p>/g) ?? [];
+    expect(plainRows.length).toBeGreaterThan(0);
+    expect(plainRows[0]).toBe(`>TICKET ${TICKET_EMAIL_MAX_FULL_TICKETS + 1} of 400</p>`);
+    expect(plain.html).toContain(`>Tickets ${TICKET_EMAIL_MAX_FULL_TICKETS + plainRows.length + 1}&ndash;400 are on <a href="${ticketPageLink(SITE, big.orderId)}"`);
   });
 
-  it("a usual order (8 tickets, both wallets): one card and seven rows, well under the budget", () => {
+  it("one ticket left over is \"Ticket N is on your ticket page\", never \"Tickets N–N\"; rows use the space a smaller order leaves", () => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const code = (n: number) => `${alphabet[Math.floor(n / 32) % 32]}${alphabet[n % 32]}QM-2XP${alphabet[(n * 7) % 32]}`;
+    const orderOf = (count: number) =>
+      ({
+        ...mockOrder,
+        totalCents: 2594 * count,
+        lineItems: [{ ...mockOrder.lineItems[0], quantity: count }],
+        tickets: Array.from({ length: count }, (_, n) => ({ ticketCode: code(n), ticketTypeId: "t2", ticketTypeName: "Second release" })),
+      }) as OrderRecord;
+    // The smallest order whose rows don't all fit leaves exactly one ticket to the line.
+    let single: { count: number; html: string } | null = null;
+    for (let count = TICKET_EMAIL_MAX_FULL_TICKETS + 1; count <= 200 && !single; count++) {
+      const { html } = buildTicketEmail(orderOf(count), event, SITE, BUILT, BOTH, { buyerName: "Alex Chen" });
+      expect(Buffer.byteLength(html)).toBeLessThanOrEqual(TICKET_EMAIL_HTML_BUDGET);
+      if (html.includes(" on <a href=")) single = { count, html };
+    }
+    expect(single).not.toBeNull();
+    const { count, html } = single ?? { count: 0, html: "" };
+    // Every full ticket and every row but the last: the budget's space is used before anything goes to the line.
+    expect(cardsOf(html)).toHaveLength(TICKET_EMAIL_MAX_FULL_TICKETS);
+    expect(html.match(new RegExp(`>TICKET \\d+ of ${count}</p>`, "g"))).toHaveLength(count - TICKET_EMAIL_MAX_FULL_TICKETS - 1);
+    expect(html).toContain(`>Ticket ${count} is on <a href="${ticketPageLink(SITE, mockOrder.orderId)}"`);
+    expect(html).not.toContain(`&ndash;${count} are on`);
+  });
+
+  it("a usual order (8 tickets, both wallets): every ticket in full, no rows, well under the budget", () => {
     const codes = ["K7QM-2XPD", "R4TN-9WJC", "B8VF-3HLZ", "M2GD-6SYA", "A2B3-C4D5", "E6F7-G8H9", "J2K3-L4M5", "N6P7-Q8R9"];
     const eight = {
       ...mockOrder,
@@ -1080,9 +1404,10 @@ describe("the size budget (Gmail clips HTML over 102KB)", () => {
       lineItems: [{ ...mockOrder.lineItems[0], quantity: 8 }],
       tickets: codes.map((c) => ({ ticketCode: c, ticketTypeId: "t2", ticketTypeName: "Second release" })),
     } as OrderRecord;
-    const email = buildTicketEmail(eight, { ...mockEvent, imageUrl: IMAGE_PATH } as EventRecord, SITE, BUILT, BOTH);
-    expect(cardsOf(email.html)).toHaveLength(1);
-    expect(email.html.match(/>TICKET \d of 8<\/p>/g)).toHaveLength(7);
+    const email = buildTicketEmail(eight, figmaEvent, SITE, BUILT, BOTH, { buyerName: "Alex Chen" });
+    expect(cardsOf(email.html)).toHaveLength(8);
+    expect(qrImages(email)).toHaveLength(8);
+    expect(email.html).not.toMatch(/>TICKET \d of 8<\/p>/);
     expect(Buffer.byteLength(email.html)).toBeLessThan(TICKET_EMAIL_HTML_BUDGET);
     expect(email.html).not.toContain("are on <a");
   });
@@ -1116,10 +1441,7 @@ describe("times, dates and places", () => {
     expect(orderReference("ord_9f86d081884c7d659a2feaa0c55ad015")).toBe("#9F86D081");
   });
 
-  it("the venue line and the address line", () => {
-    expect(ticketVenueLine(mockEvent)).toBe("Interconnect Studio · Coburg North");
-    expect(ticketVenueLine({ venueName: "Studio 5", suburb: "" })).toBe("Studio 5");
-    expect(ticketVenueLine({ venueName: "", suburb: "" })).toBe("");
+  it("the address line", () => {
     expect(ticketAddressLine(mockEvent)).toBe("16 Catherine St, Coburg North VIC");
     expect(ticketAddressLine({ venueAddress: "5 Smith St, Fitzroy", suburb: "Fitzroy", state: "VIC" })).toBe("5 Smith St, Fitzroy VIC");
     expect(ticketAddressLine({ venueAddress: "88 Smith Street, Collingwood VIC 3066", suburb: "Collingwood", state: "VIC" })).toBe("88 Smith Street, Collingwood VIC 3066");

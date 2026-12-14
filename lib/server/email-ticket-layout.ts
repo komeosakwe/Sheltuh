@@ -4,10 +4,11 @@ import { TICKET_EMAIL_WORDMARK } from "./email-ticket-wordmark";
 import { WALLET_BADGE_EMAIL_PHONE_WIDTH, WALLET_BADGE_EMAIL_WIDTH, walletBadgeHeight } from "@/lib/wallet-badges";
 
 /**
- * The ticket email's own look (docs/design/ticket-email.md): white, black
- * type, Signal Orange as the ticket's frame, notches and stripes and the
- * primary button's fill, and a darker orange (#D03E00, 4.8:1 on white) for
- * the two small orange texts (owner decision P1). Instrument Sans and IBM
+ * The ticket email's own look (docs/design/ticket-email.md; the poster ticket
+ * from Figma "Ticket email v3", the site's FullTicket): white, black type,
+ * cream ticket paper, Signal Orange for the ticket's tabs, its big title and
+ * the primary button's fill, and a darker orange (#D03E00, 4.8:1 on white,
+ * 4.6:1 on cream) for the small orange texts (owner decision P1). Instrument Sans and IBM
  * Plex Mono, self-hosted on the site's own https origin (never a third-party
  * font host), with Arial / Courier New where a client ignores web fonts
  * (Gmail, Outlook). Light only.
@@ -23,7 +24,7 @@ import { WALLET_BADGE_EMAIL_PHONE_WIDTH, WALLET_BADGE_EMAIL_WIDTH, walletBadgeHe
  *
  * Its colours, fonts, assets, phone rules and wordmark are shared by the
  * one layout every email uses (lib/server/email-kit.ts) and the ticket
- * email's full ticket card (lib/server/ticket-email.ts).
+ * email's poster ticket (lib/server/ticket-email.ts ticketCard).
  */
 
 export const TICKET_EMAIL_COLOURS = {
@@ -31,9 +32,9 @@ export const TICKET_EMAIL_COLOURS = {
   white: "#ffffff",
   /** Text, the perforation, the outline button and chips' strokes (21:1 on white). */
   ink: "#000000",
-  /** Signal Orange: the ticket's border, notches and stripes, the primary button (black text on it, 6.18:1). Never small text. */
+  /** Signal Orange: the ticket's tabs and big title, the primary button (black text on it, 6.18:1). Never small text. */
   signal: "#ff4800",
-  /** The order label and the venue line: small orange text at 4.8:1 on white (owner decision P1). */
+  /** The ticket's small orange texts ("Backup code", the tagline): 4.8:1 on white, 4.6:1 on cream (owner decision P1). */
   signalText: "#d03e00",
   /** Secondary text: 6.69:1 on white, 6.48:1 on cream. */
   muted: "#5c5c5c",
@@ -41,7 +42,7 @@ export const TICKET_EMAIL_COLOURS = {
   line: "#e5e3de",
   /** The info rows' icon circles. */
   surface: "#f2f1ee",
-  /** The "Going with friends?" box. */
+  /** The ticket's paper and the "Going with friends?" box. */
   cream: "#fffae7",
 } as const;
 
@@ -58,13 +59,21 @@ export const TICKET_EMAIL_FONTS = {
 
 /** The decorative PNGs, hosted on the site's origin (scripts/render-ticket-email-assets.ts draws them at 2x). */
 export const TICKET_EMAIL_ASSETS = {
+  // The old orange-framed card's stripes and notches: no longer in new emails, but kept (and still served) for the
+  // emails already sent, which load them from the site.
   stripesDesktop: "/email/ticket/stripes-112.png",
   stripesPhone: "/email/ticket/stripes-72.png",
   notchLeft: "/email/ticket/notch-left.png",
   notchRight: "/email/ticket/notch-right.png",
+  // The info rows' icons on a transparent ground: what emails sent before Dec 2026 load (kept, never overwritten).
   calendar: "/email/ticket/calendar.png",
   pin: "/email/ticket/pin.png",
   info: "/email/ticket/info.png",
+  // The info rows' icons on their own grey tile (40 x 40, radius 10), the tile part of the image: a client's dark
+  // mode never recolours an image, so the black icon stays on its light tile (Figma's dark-mode rule 6).
+  calendarTile: "/email/ticket/calendar-tile.png",
+  pinTile: "/email/ticket/pin-tile.png",
+  infoTile: "/email/ticket/info-tile.png",
   /** A ticket offer's QR placeholder (scripts/render-ticket-qr-locked.ts): a faded pattern that doesn't decode. */
   qrLocked: "/email/ticket/qr-locked.png",
 } as const;
@@ -125,27 +134,16 @@ export function ticketFontFace(siteUrl: string): string {
 
 /**
  * The phone values (≤620px), as classes on the elements whose inline style
- * holds the desktop value (the ticket card's too, so the shared layout,
- * lib/server/email-kit.ts, adds them wherever the card appears). Kept short:
- * Gmail clips a message over 102KB.
+ * holds the desktop value (the poster ticket's too, so the shared layout,
+ * lib/server/email-kit.ts, adds them wherever the ticket appears; its title's
+ * phone size is ticketPhoneRules', lib/server/ticket-email.ts). `.ei` caps
+ * the event photo's box on a phone (a portrait upload is cropped, not run
+ * tall). Kept short: Gmail clips a message over 102KB.
  */
-export const TICKET_PHONE_RULES = `.pg{padding:34px 16px 40px 16px!important}
-.h1{font-size:22px!important;line-height:28px!important}
-.tx{padding-left:16px!important;padding-right:16px!important}
-.pf{padding-left:4px!important;padding-right:4px!important}
-.g16{padding-top:18px!important}.g25{padding-top:25px!important}.gp{padding-top:24px!important}
-.gl{padding-bottom:10px!important}.gv{padding-top:8px!important}
-.tt{font-size:22px!important;line-height:28px!important}
-.tv{font-size:10px!important;line-height:14px!important}
-.sv{font-size:13px!important;line-height:20px!important}
-.sc{width:92px!important}
-.qr{width:231px!important;height:231px!important}
-.ei{max-height:144px!important}
-.sd{display:none!important}
+export const TICKET_PHONE_RULES = `.tx{padding-left:16px!important;padding-right:16px!important}
+.ei{max-height:360px!important}
+.pf{padding-left:6px!important;padding-right:6px!important}
 .wb{width:${WALLET_BADGE_EMAIL_PHONE_WIDTH}px!important;height:auto!important}
-.sm{display:block!important;width:72px!important;height:14px!important;max-height:none!important;overflow:visible!important}
-.bt{padding:14px 4px!important}
-.bo{padding:12.5px 4px!important}
 .bl{padding-right:4px!important}.br{padding-left:4px!important}
 .wt{width:100%!important}.wh{width:50%!important}.wa{width:auto!important}`;
 

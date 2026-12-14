@@ -8,7 +8,10 @@
  *   public/email/ticket/notch-right.png   flat edge against the orange border
  *   public/email/ticket/calendar.png      the info rows' icons, 20 x 20 (40 x 40),
  *   public/email/ticket/pin.png           black, 1.5 px strokes, round caps,
- *   public/email/ticket/info.png          on a transparent ground
+ *   public/email/ticket/info.png          on a transparent ground (the emails sent before Dec 2026 load these)
+ *   public/email/ticket/calendar-tile.png the same icons on their own grey tile (#F2F1EE, 40 x 40, radius 10;
+ *   public/email/ticket/pin-tile.png      80 x 80), the tile part of the image: a client's dark mode never
+ *   public/email/ticket/info-tile.png     recolours an image, so the black icon stays on its light tile
  *   public/email/ticket/wordmark.png      the uppercase wordmark, Signal Orange on transparent, 106 x 24 (212 x 48)
  *   public/email/ticket/{apple,google}-wallet-badge@2x.png / @3x.png   the vendors' official "Add to … Wallet"
  *                                         badges, rasterised unmodified from public/wallet/badges/
@@ -59,16 +62,32 @@ function iconSvg(shapes: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${20 * SCALE}" height="${20 * SCALE}" viewBox="0 0 24 24" fill="none" stroke="${INK}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${shapes}</svg>`;
 }
 
+/** The tile's grey (surface/muted, KIT.surface). */
+const TILE = "#F2F1EE";
+
+/** An icon centred on its 40 x 40 grey tile (radius 10), drawn into the image, so client dark mode can't lose it. */
+function tileSvg(shapes: string): string {
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${40 * SCALE}" height="${40 * SCALE}" viewBox="0 0 40 40">` +
+    `<rect width="40" height="40" rx="10" fill="${TILE}"/>` +
+    `<g transform="translate(10 10) scale(${20 / 24})" fill="none" stroke="${INK}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${shapes}</g>` +
+    `</svg>`
+  );
+}
+
 /**
- * Strokes are 1.8 units of the 24-unit grid: 1.5 px at the shown 20 px.
- * Drawn here (no icon set's paths): a calendar with its rings and a day, a
- * map pin, an "i" in a circle.
+ * The icons' shapes, for the plain icons and the tiles. Strokes are 1.8 units
+ * of the 24-unit grid: 1.5 px at the shown 20 px. Drawn here (no icon set's
+ * paths): a calendar with its rings and a day, a map pin, an "i" in a circle.
  */
-const ICONS: Record<string, string> = {
-  calendar: iconSvg('<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/><rect x="7" y="13" width="4" height="4" rx="0.5"/>'),
-  pin: iconSvg('<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.5"/>'),
-  info: iconSvg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r="0.4" fill="#000000"/>'),
+const ICON_SHAPES: Record<string, string> = {
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/><rect x="7" y="13" width="4" height="4" rx="0.5"/>',
+  pin: '<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r="0.4" fill="#000000"/>',
 };
+
+const ICONS: Record<string, string> = Object.fromEntries(Object.entries(ICON_SHAPES).map(([name, shapes]) => [name, iconSvg(shapes)]));
+const TILES: Record<string, string> = Object.fromEntries(Object.entries(ICON_SHAPES).map(([name, shapes]) => [name, tileSvg(shapes)]));
 
 const png = (svg: string) => sharp(Buffer.from(svg)).png({ compressionLevel: 9, palette: false }).toBuffer();
 
@@ -80,6 +99,7 @@ async function main() {
     ["notch-left.png", await png(notchSvg("left"))],
     ["notch-right.png", await png(notchSvg("right"))],
     ...(await Promise.all(Object.entries(ICONS).map(async ([name, svg]) => [`${name}.png`, await png(svg)] as [string, Buffer]))),
+    ...(await Promise.all(Object.entries(TILES).map(async ([name, svg]) => [`${name}-tile.png`, await png(svg)] as [string, Buffer]))),
   ];
 
   // The wordmark: the official SVG in Signal Orange on a transparent ground (the brand's email wordmark).
