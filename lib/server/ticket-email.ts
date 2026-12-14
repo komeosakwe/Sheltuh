@@ -903,6 +903,7 @@ export function ticketDetails(event: EventRecord, siteUrl: string): { rows: KitD
       icon: "calendar",
       title: when.date,
       lines: when.lines,
+      mono: true,
       ...(calendarLinks.length ? { linkHtml: `Add to calendar: ${calendarLinks.join(" &middot; ")}` } : {}),
     },
     ...(venueName || address
@@ -911,6 +912,7 @@ export function ticketDetails(event: EventRecord, siteUrl: string): { rows: KitD
             icon: "pin" as const,
             title: venueName || address,
             lines: venueName && address ? [address] : [],
+            mono: true,
             ...(directions ? { linkHtml: anchor(directions, "Get directions&nbsp;&#8599;") } : {}),
           },
         ]
@@ -1226,6 +1228,7 @@ export function buildTicketEmail(
           icon: "calendar",
           title: when.date,
           lines: when.lines,
+          mono: true,
           ...(calendarLinks.length ? { linkHtml: `Add to calendar: ${calendarLinks.join(" &middot; ")}` } : {}),
         },
         ...(venueName || address
@@ -1234,6 +1237,7 @@ export function buildTicketEmail(
                 icon: "pin" as const,
                 title: venueName || address,
                 lines: venueName && address ? [address] : [],
+                mono: true,
                 ...(directions ? { linkHtml: anchor(directions, "Get directions&nbsp;&#8599;") } : {}),
               },
             ]

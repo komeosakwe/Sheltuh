@@ -65,9 +65,15 @@ export const TICKET_EMAIL_ASSETS = {
   stripesPhone: "/email/ticket/stripes-72.png",
   notchLeft: "/email/ticket/notch-left.png",
   notchRight: "/email/ticket/notch-right.png",
+  // The info rows' icons on a transparent ground: what emails sent before Dec 2026 load (kept, never overwritten).
   calendar: "/email/ticket/calendar.png",
   pin: "/email/ticket/pin.png",
   info: "/email/ticket/info.png",
+  // The info rows' icons on their own grey tile (40 x 40, radius 10), the tile part of the image: a client's dark
+  // mode never recolours an image, so the black icon stays on its light tile (Figma's dark-mode rule 6).
+  calendarTile: "/email/ticket/calendar-tile.png",
+  pinTile: "/email/ticket/pin-tile.png",
+  infoTile: "/email/ticket/info-tile.png",
   /** A ticket offer's QR placeholder (scripts/render-ticket-qr-locked.ts): a faded pattern that doesn't decode. */
   qrLocked: "/email/ticket/qr-locked.png",
 } as const;

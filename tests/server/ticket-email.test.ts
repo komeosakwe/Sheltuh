@@ -643,11 +643,39 @@ describe("the wordmark and the hosted images", () => {
       calendar: [40, 40],
       pin: [40, 40],
       info: [40, 40],
+      calendarTile: [80, 80],
+      pinTile: [80, 80],
+      infoTile: [80, 80],
       qrLocked: [400, 400],
     };
     for (const [name, file] of Object.entries(TICKET_EMAIL_ASSETS)) {
       const png = readFileSync(path.join(process.cwd(), "public", file));
       expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual(sizes[name]);
+    }
+  });
+});
+
+describe("the info rows' icon tiles (Figma's dark-mode rule 6)", () => {
+  it("each tile is one small PNG: an opaque grey rounded square with the black icon on it, transparent only past the corners", async () => {
+    const { default: sharp } = await import("sharp");
+    for (const file of [TICKET_EMAIL_ASSETS.calendarTile, TICKET_EMAIL_ASSETS.pinTile, TICKET_EMAIL_ASSETS.infoTile]) {
+      const bytes = readFileSync(path.join(process.cwd(), "public", file));
+      expect(bytes.length, file).toBeLessThan(4096);
+      const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      expect([info.width, info.height]).toEqual([80, 80]);
+      const at = (x: number, y: number) => Array.from(data.subarray((y * 80 + x) * 4, (y * 80 + x) * 4 + 4));
+      expect(at(0, 0)[3], `${file} corner`).toBe(0);
+      expect(at(40, 2), `${file} edge`).toEqual([0xf2, 0xf1, 0xee, 255]);
+      // Every pixel inside the tile is opaque, and the icon's strokes are dark: it reads on light and dark pages alike.
+      let dark = 0;
+      for (let y = 12; y < 68; y++) {
+        for (let x = 12; x < 68; x++) {
+          const [r, g, b, a] = at(x, y);
+          expect(a).toBe(255);
+          if (r + g + b < 150) dark++;
+        }
+      }
+      expect(dark, file).toBeGreaterThan(100);
     }
   });
 });
@@ -858,17 +886,32 @@ describe("the info rows", () => {
     expect(email.text).toContain(`Interconnect Studio, 16 Catherine St, Coburg North VIC\nGet directions: ${directions}`);
   });
 
-  it("Event info: links the event's public page; Hosted by links the organiser's page; hosted, decorative icons in 40px grey circles", () => {
+  it("the date and venue rows in IBM Plex Mono (Figma \"Ticket email v3\"): the title black, its lines muted; the links and the other rows Instrument Sans", () => {
+    const { html } = buildTicketEmail(mockOrder, mockEvent, SITE, BUILT);
+    const mono = (colour: string, text: string) =>
+      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:14px;line-height:24px;font-weight:400;color:${colour};overflow-wrap:break-word;word-wrap:break-word">${text}</p>`;
+    expect(html).toContain(mono("#000000", "Saturday 14 November 2026"));
+    expect(html).toContain(mono("#5c5c5c", "5:00 – 9:00 pm AEDT"));
+    expect(html).toContain(mono("#000000", "Interconnect Studio"));
+    expect(html).toContain(mono("#5c5c5c", "16 Catherine St, Coburg North VIC"));
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:15px;line-height:22px;font-weight:600;color:#000000">Add to calendar: /);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:15px;line-height:22px;font-weight:600;color:#000000"><a [^>]*>Get directions&nbsp;&#8599;<\/a>/);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:24px;font-weight:600;color:#000000;[^"]*">Event info<\/p>/);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:24px;font-weight:600;color:#000000;[^"]*">Hosted by Here &#38; Now Collective<\/p>/);
+  });
+
+  it("Event info: links the event's public page; Hosted by links the organiser's page; hosted, decorative icons on their own 40px grey tiles", () => {
     const email = buildTicketEmail(mockOrder, mockEvent, SITE);
     expect(email.html).toContain(`<a href="${SITE}/events/here-and-now" style="color:#000000;text-decoration:underline;text-underline-offset:2px">View event info</a>`);
     expect(email.html).toContain(`<a href="${SITE}/organisers/org_herenow" style="color:#000000;text-decoration:underline;text-underline-offset:2px">Contact organiser</a>`);
     expect(email.text).toContain(`Hosted by Here & Now Collective. Questions about the event? Ask the organiser: ${SITE}/organisers/org_herenow`);
     expect(email.text).toContain(`Event info (line-up, door times and what to bring): ${SITE}/events/here-and-now`);
-    for (const icon of [TICKET_EMAIL_ASSETS.calendar, TICKET_EMAIL_ASSETS.pin, TICKET_EMAIL_ASSETS.info]) {
-      expect(email.html).toContain(
-        `<td width="40" height="40" align="center" valign="middle" bgcolor="#f2f1ee" style="width:40px;height:40px;border-radius:20px;background-color:#f2f1ee"><img src="${SITE}${icon}" width="20" height="20" alt=""`,
-      );
+    // The tile is part of the image (Figma's dark-mode rule 6): no cell colour behind a transparent icon.
+    for (const icon of [TICKET_EMAIL_ASSETS.calendarTile, TICKET_EMAIL_ASSETS.pinTile, TICKET_EMAIL_ASSETS.infoTile]) {
+      expect(email.html).toContain(`<td width="40" valign="top" style="width:40px;font-size:0;line-height:0"><img src="${SITE}${icon}" width="40" height="40" alt=""`);
     }
+    for (const old of [TICKET_EMAIL_ASSETS.calendar, TICKET_EMAIL_ASSETS.pin, TICKET_EMAIL_ASSETS.info]) expect(email.html).not.toContain(`${SITE}${old}"`);
+    expect(email.html).not.toContain('bgcolor="#f2f1ee" style="width:40px;height:40px;border-radius:20px');
   });
 
   it("an overnight or multi-day event keeps its Starts / Ends lines, each in its own zone", () => {
