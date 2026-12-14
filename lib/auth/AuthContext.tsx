@@ -86,6 +86,11 @@ export interface OAuthSignInResult {
 
 type AuthStatus = "loading" | "signed-out" | "signed-in";
 
+/** What a sign-up found: `existing` when the address already has a verified account (no code was sent). */
+export interface SignUpResult {
+  existing: boolean;
+}
+
 export type SignOutScope = "global" | "local";
 
 /**
@@ -134,9 +139,18 @@ export interface AuthContextValue extends AuthState {
    * HumanCheckError (lib/auth/turnstile.ts).
    */
   signIn: (email: string, password: string, captchaToken?: string) => Promise<void>;
-  signUp: (email: string, password: string, captchaToken?: string) => Promise<void>;
+  /**
+   * Resolves `{ existing: true }` when the address already has a verified account: Supabase then answers as if it
+   * had signed up (a user with no identities) and sends no code, so the form says so instead of going to /verify.
+   */
+  signUp: (email: string, password: string, captchaToken?: string) => Promise<SignUpResult>;
   /** Confirms a new account with the code from its confirmation email, which also signs it in. */
   confirmSignUp: (email: string, code: string) => Promise<void>;
+  /**
+   * The sign-up email's Verify email button (/verify?token_hash=…): confirms the address from the code's hash
+   * (verifyOtp, type `signup`), which also signs the new account in. Needs no address.
+   */
+  confirmSignUpLink: (tokenHash: string) => Promise<void>;
   resendConfirmationCode: (email: string, captchaToken?: string) => Promise<void>;
   forgotPassword: (email: string, captchaToken?: string) => Promise<void>;
   confirmForgotPassword: (email: string, code: string, newPassword: string) => Promise<void>;
@@ -533,12 +547,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signUp = useCallback(async (email: string, password: string, captchaToken?: string) => {
-    const { error } = await requireClient().auth.signUp({ email, password, ...captchaOptions(captchaToken) });
+    const { data, error } = await requireClient().auth.signUp({ email, password, ...captchaOptions(captchaToken) });
     throwIfError(error);
+    // An address with a verified account comes back as a user with an empty identities list (and no code is sent).
+    return { existing: Array.isArray(data.user?.identities) && data.user.identities.length === 0 };
   }, []);
 
   const confirmSignUp = useCallback(async (email: string, code: string) => {
     const { error } = await requireClient().auth.verifyOtp({ email, token: code.trim(), type: "signup" });
+    throwIfError(error);
+  }, []);
+
+  const confirmSignUpLink = useCallback(async (tokenHash: string) => {
+    const { error } = await requireClient().auth.verifyOtp({ token_hash: tokenHash, type: "signup" });
     throwIfError(error);
   }, []);
 
@@ -718,6 +739,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       configured: isSupabaseConfigured,
       signIn,
       signUp,
+      confirmSignUpLink,
       confirmSignUp,
       resendConfirmationCode,
       forgotPassword,
@@ -738,6 +760,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       state,
       signIn,
       signUp,
+      confirmSignUpLink,
       confirmSignUp,
       resendConfirmationCode,
       forgotPassword,

@@ -8,8 +8,8 @@ scripts/render-auth-email-templates.ts`, and commit the output
 
 Paste each into Supabase → Authentication → Emails → Templates (the
 "Security" ones under its Security notifications): the subject into
-"Subject", the whole file into "Message body" (Source). Keep `{{ .Token }}`
-and `{{ .Email }}` exactly as they are.
+"Subject", the whole file into "Message body" (Source). Keep `{{ .Token }}`,
+`{{ .TokenHash }}` and `{{ .Email }}` exactly as they are.
 
 | Supabase template | Subject | File |
 | --- | --- | --- |

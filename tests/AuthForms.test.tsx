@@ -271,6 +271,26 @@ describe("SignupForm", () => {
     await waitFor(() => expect(document.activeElement).toBe(email));
   });
 
+  it("an address that already has an account: says so, with Sign in and reset links, and stays on the page", async () => {
+    const auth = renderWith(<SignupForm next="/events/x" />, { signUp: vi.fn().mockResolvedValue({ existing: true }) });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "mia@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Hunter222" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("You already have an account with this email. Sign in or reset your password.");
+    expect(within(alert).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=%2Fevents%2Fx");
+    expect(within(alert).getByRole("link", { name: "reset your password" })).toHaveAttribute("href", "/forgot-password?next=%2Fevents%2Fx");
+    expect(auth.signUp).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    const email = screen.getByLabelText("Email");
+    expect(email).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(document.activeElement).toBe(email));
+    // Editing the address clears it.
+    fireEvent.change(email, { target: { value: "new@example.com" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(email).not.toHaveAttribute("aria-invalid", "true");
+  });
+
   // Round 2 (the owner's iPhone screenshot): the page's one privacy line, right under Sign up, for the email form and
   // Apple and Google alike.
   it("puts the one privacy line right under the Sign up button", () => {
@@ -287,6 +307,47 @@ describe("SignupForm", () => {
 });
 
 describe("VerifyForm", () => {
+  it("the email's one-tap link: one Verify email button, the hash out of the address bar, then signed in and on", async () => {
+    window.history.replaceState(null, "", "/verify?token_hash=abc123&next=%2Fevents%2Fx");
+    searchParams = new URLSearchParams("token_hash=abc123&next=%2Fevents%2Fx");
+    const auth = renderWith(<VerifyForm />);
+    expect(screen.queryByLabelText("Verification code")).toBeNull();
+    await waitFor(() => expect(window.location.search).toBe("?next=%2Fevents%2Fx"));
+    // Nothing is used up until it's tapped.
+    expect(auth.confirmSignUpLink).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Verify email" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/events/x"));
+    expect(auth.confirmSignUpLink).toHaveBeenCalledWith("abc123");
+  });
+
+  it("says how long codes last, and Paste code fills in the clipboard's code", async () => {
+    const readText = vi.fn().mockResolvedValue("Your code is 4843 9188");
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { readText } });
+    try {
+      renderWith(<VerifyForm />);
+      const code = screen.getByLabelText("Verification code");
+      expect(describedBy(code)).toContain("Codes last 10 minutes.");
+      fireEvent.click(await screen.findByRole("button", { name: "Paste code" }));
+      await waitFor(() => expect(code).toHaveValue("48439188"));
+      // Nothing code-like on the clipboard: says so, and leaves the field alone.
+      readText.mockResolvedValueOnce("hello");
+      fireEvent.click(screen.getByRole("button", { name: "Paste code" }));
+      await waitFor(() => expect(describedBy(code)).toContain("No code to paste. Copy the code from the email first."));
+      expect(code).toHaveValue("48439188");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a used or expired link: back to the code form, saying why", async () => {
+    searchParams = new URLSearchParams("token_hash=old");
+    renderWith(<VerifyForm />, { confirmSignUpLink: vi.fn().mockRejectedValue(new Error("Email link is invalid or has expired")) });
+    fireEvent.click(screen.getByRole("button", { name: "Verify email" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That link has expired or was already used.");
+    expect(screen.getByLabelText("Verification code")).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("reads ?email= into the field, then takes it out of the address bar, keeping next and the fragment", async () => {
     const before = window.location.href;
     window.history.replaceState(null, "", "/verify?email=mia%40example.com&next=%2Fevents%2Fneon-static#code");
@@ -325,7 +386,7 @@ describe("VerifyForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Verify email" }));
     const code = screen.getByLabelText("Verification code");
     await waitFor(() => expect(document.activeElement).toBe(code));
-    expect(describedBy(code)).toBe("Enter the verification code");
+    expect(describedBy(code)).toBe("Enter the verification code | Codes last 10 minutes.");
     expect(auth.confirmSignUp).not.toHaveBeenCalled();
   });
 
@@ -366,7 +427,7 @@ describe("VerifyForm", () => {
     expect(resend).toHaveBeenCalledTimes(1);
 
     resolve();
-    expect(await screen.findByText("New code sent.")).toHaveAttribute("role", "status");
+    expect(await screen.findByText("If this email still needs verifying, a new code is on its way.")).toHaveAttribute("role", "status");
   });
 });
 
@@ -386,7 +447,7 @@ describe("ForgotPasswordForm", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
     await waitFor(() => expect(document.activeElement).toBe(code));
-    expect(describedBy(code)).toBe("Enter the reset code");
+    expect(describedBy(code)).toBe("Enter the reset code | Codes last 10 minutes.");
     const newPassword = screen.getByLabelText("New password");
     expect(newPassword).toHaveAttribute("aria-invalid", "true");
     expect(describedBy(newPassword)).toMatch(/^Enter your new password \| .*8\+ characters/);

@@ -11,6 +11,8 @@ import {
   EMAIL,
   FORGOT_PASSWORD_PATH,
   TOKEN,
+  TOKEN_HASH,
+  VERIFY_LINK_PATH,
 } from "@/lib/server/auth-email-templates";
 import { KIT } from "@/lib/server/email-kit";
 import { TICKET_EMAIL_WORDMARK } from "@/lib/server/email-ticket-wordmark";
@@ -80,18 +82,25 @@ describe.each(codeTemplates)("$supabaseTemplate (code)", (t) => {
     expect(stub![1]).toContain("letter-spacing:7px");
     expect(t.html).toContain(`border:2px solid ${KIT.orange}`);
     expect(t.html).toContain(`border-top:2px dashed ${KIT.orange}`);
-    expect(t.html).toContain("EXPIRES SOON");
+    expect(t.html).toContain("EXPIRES IN 10 MIN");
   });
 
-  it("uses Supabase's Token and Email placeholders only", () => {
-    expect(new Set(t.html.match(/\{\{[^}]*\}\}/g))).toEqual(new Set([TOKEN, EMAIL]));
+  it("uses Supabase's Token and Email placeholders only, and TokenHash only in Confirm signup's Verify email link", () => {
+    const link = t.supabaseTemplate === "Confirm signup";
+    expect(new Set(t.html.match(/\{\{[^}]*\}\}/g))).toEqual(new Set(link ? [TOKEN, EMAIL, TOKEN_HASH] : [TOKEN, EMAIL]));
     expect(count(t.html, EMAIL)).toBe(1);
+    if (link) {
+      // Once, ending a fixed https URL on the site: the verify page's one-tap link.
+      expect(count(t.html, TOKEN_HASH)).toBe(1);
+      expect(existsSync(path.join(process.cwd(), "app", "verify", "page.tsx"))).toBe(true);
+      expect(t.html).toMatch(new RegExp(`<a[^>]* href="${AUTH_EMAIL_SITE_URL}${VERIFY_LINK_PATH.replace("?", "\\?")}\\{\\{ \\.TokenHash \\}\\}"[^>]*>Verify email`));
+    }
   });
 
   it("says why it came, what to do if it wasn’t them, and that the code expires", () => {
     expect(t.html).toContain("You’re getting this because someone ");
     expect(t.html).toContain("If this wasn’t you, ignore this email.");
-    expect(t.html).toContain("This code expires soon.");
+    expect(t.html).toContain("This code expires in 10 minutes.");
     // Apple Mail would link an 8-digit code as a phone number.
     expect(t.html).toContain('<meta name="format-detection" content="telephone=no,date=no,address=no">');
   });
@@ -102,7 +111,7 @@ describe.each(noticeTemplates)("$supabaseTemplate (notice)", (t) => {
     expect(t.subject).toBe("Your Sheltüh password was changed");
     expect(t.subject).not.toContain("{{");
     expect(t.html).not.toContain(TOKEN);
-    expect(t.html).not.toContain("EXPIRES SOON");
+    expect(t.html).not.toContain("EXPIRES IN");
     expect(t.html).not.toContain("user-select:all");
   });
 
@@ -130,7 +139,8 @@ describe.each(templates)("$supabaseTemplate", (t) => {
     // No other Go template delimiters anywhere (a stray one is a parse error, or worse, an action).
     expect(count(t.html, "{{")).toBe(actions.length);
     expect(count(t.html, "}}")).toBe(actions.length);
-    expect(t.html).not.toMatch(/<[^>]*\{\{/);
+    // In a tag only as Confirm signup's link (above), at the end of its href.
+    expect(t.html.replace(`${VERIFY_LINK_PATH}${TOKEN_HASH}"`, `${VERIFY_LINK_PATH}"`)).not.toMatch(/<[^>]*\{\{/);
   });
 
   it("has nothing Supabase can't send: no comments (html/template drops them) and no cid: attachments", () => {

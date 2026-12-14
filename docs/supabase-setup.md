@@ -104,10 +104,15 @@ email, rather than click a link. Supabase sends links by default, so:
     once the app is live there (before that, the alt text "Sheltüh" and
     Arial). Outlook for Windows shows the column full width: Supabase
     removes the HTML comments Outlook's fixed width relies on.
-  - The emails say "This code expires soon" rather than a time, because
-    the expiry isn't set here. If you want a time in them, check "Email OTP
-    Expiration" (Sign In / Providers → Email) and change the copy in
-    `lib/server/auth-email-templates.ts`.
+  - **Set "Email OTP Expiration" (Sign In / Providers → Email) to 600
+    seconds.** The emails and the sign-up and reset pages say codes last
+    10 minutes, the usual lifetime for an emailed code
+    (`lib/auth/code-expiry.ts`). Supabase's default is 3600 (an hour), which
+    is longer than the emails say. Change the number in both places together.
+  - "Confirm signup" has a **Verify email** button as well as the code. It
+    opens `/verify?token_hash=…`, and one more tap there confirms the
+    address (no typing). It uses `{{ .TokenHash }}`, so paste the whole new
+    file.
   - The code is as long as "Email OTP Length" says (8 today); the box fits
     6 to 10 digits.
   - To change them, edit `lib/server/auth-email-templates.ts`, run

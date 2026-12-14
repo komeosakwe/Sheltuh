@@ -8,6 +8,7 @@ import HumanCheckField from "@/components/auth/HumanCheckField";
 import { Button } from "@/components/ui/Button";
 import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { EMAIL_CODE_LIFETIME } from "@/lib/auth/code-expiry";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { DEFAULT_AFTER_SIGN_IN, safeNextPath, withNext } from "@/lib/safe-next-path";
 
@@ -24,6 +25,12 @@ const FORM_ERROR_ID = "verify-error";
  * syncs with useSearchParams), so the address isn't left in the URL, history
  * or a copied link. `next` stays.
  *
+ * The sign-up email's Verify email button lands here with `?token_hash=`
+ * (lib/server/auth-email-templates.ts): read once and taken out of the address
+ * bar the same way, it shows one Verify email button (a tap, not on load, so a
+ * mail scanner opening the link can't use it up) that confirms with the hash
+ * alone. If that fails (used or expired), the code form is back, with why.
+ *
  * Cloudflare Turnstile (lib/auth/useHumanCheck.ts) guards only "Resend code",
  * so its widget (and Cloudflare's script) is added only once that's pressed.
  */
@@ -35,6 +42,8 @@ export default function VerifyForm() {
   // Where to go once verified (and signed in): a safe ?next= path, or the dashboard.
   const next = searchParams.get("next") ?? undefined;
   const [code, setCode] = useState("");
+  // The email's one-tap link, until it's used or fails.
+  const [tokenHash, setTokenHash] = useState<string | null>(searchParams.get("token_hash") || null);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; code?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<AuthErrorField[]>([]);
@@ -46,17 +55,25 @@ export default function VerifyForm() {
   const focusAfterRender = useFocusAfterRender();
   // For "Resend code" only: confirming the code (verifyOtp) isn't guarded.
   const humanCheck = useHumanCheck("resend-code");
+  // "Paste code", where the browser lets a page read the clipboard (after mount: the server can't know).
+  const [canPaste, setCanPaste] = useState(false);
+  useEffect(() => {
+    setCanPaste(typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function");
+  }, []);
   // The widget is rendered (and Cloudflare's script loaded) from the first "Resend code" on.
   const [checkShown, setCheckShown] = useState(false);
 
   // Once read into the field, the email leaves the address bar.
+  // So does the link's token_hash.
   const emailInUrl = searchParams.has("email");
+  const hashInUrl = searchParams.has("token_hash");
   useEffect(() => {
-    if (!emailInUrl) return;
+    if (!emailInUrl && !hashInUrl) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("email");
+    url.searchParams.delete("token_hash");
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  }, [emailInUrl]);
+  }, [emailInUrl, hashInUrl]);
 
   if (!auth.configured) {
     return (
@@ -102,6 +119,43 @@ export default function VerifyForm() {
     }
   }
 
+  /** "Paste code": the clipboard's digits into the field (copied from the email). Nothing usable: says so. */
+  async function handlePaste() {
+    setFieldErrors((errors) => ({ ...errors, code: undefined }));
+    try {
+      const digits = (await navigator.clipboard.readText()).replace(/\D/g, "");
+      if (digits.length < 6 || digits.length > 10) {
+        setFieldErrors((errors) => ({ ...errors, code: "No code to paste. Copy the code from the email first." }));
+        focusAfterRender(codeRef.current);
+        return;
+      }
+      setCode(digits);
+      focusAfterRender(codeRef.current);
+    } catch {
+      // Refused (or dismissed): they can still type or long-press paste.
+      focusAfterRender(codeRef.current);
+    }
+  }
+
+  async function handleLink(hash: string) {
+    if (loading) return;
+    setError(null);
+    setErrorFields([]);
+    setLoading(true);
+    try {
+      await auth.confirmSignUpLink(hash);
+      track("sign_up_completed", { signup_method: "email" });
+      router.push(safeNextPath(next) ?? DEFAULT_AFTER_SIGN_IN);
+    } catch {
+      // Used, expired or not a link we sent: back to the code form, saying so.
+      setTokenHash(null);
+      setError("That link has expired or was already used. Enter the code from the email, or resend it.");
+      focusAfterRender(emailRef.current);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleResend() {
     if (resending) return;
     setError(null);
@@ -124,7 +178,8 @@ export default function VerifyForm() {
       await auth.resendConfirmationCode(address, token);
       // Verify email then confirms with the address the new code went to.
       setEmail(address);
-      setResendMessage("New code sent.");
+      // Supabase answers the same whether or not it sent one (none for an address that's already verified).
+      setResendMessage("If this email still needs verifying, a new code is on its way.");
     } catch (err) {
       showServerError(err instanceof Error ? err.message : "Couldn't resend the code.", ["email"]);
     } finally {
@@ -135,6 +190,17 @@ export default function VerifyForm() {
   }
 
   const invalidBy = (field: AuthErrorField) => (errorFields.includes(field) ? FORM_ERROR_ID : undefined);
+
+  if (tokenHash) {
+    return (
+      <div className="flex flex-col gap-4">
+        <p className="text-base text-foreground">Tap below to finish creating your account.</p>
+        <Button type="button" busy={loading} className="w-full" onClick={() => void handleLink(tokenHash)}>
+          {loading ? "Verifying…" : "Verify email"}
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
@@ -163,6 +229,18 @@ export default function VerifyForm() {
         required
         value={code}
         onChange={(e) => setCode(e.target.value)}
+        hint={`Codes last ${EMAIL_CODE_LIFETIME}.`}
+        labelAside={
+          canPaste ? (
+            <button
+              type="button"
+              onClick={() => void handlePaste()}
+              className="inline-flex min-h-11 items-center text-sm text-accent underline underline-offset-2"
+            >
+              Paste code
+            </button>
+          ) : undefined
+        }
         error={fieldErrors.code}
         invalidBy={invalidBy("code")}
       />

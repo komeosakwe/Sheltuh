@@ -472,7 +472,7 @@ describe("Turnstile on", () => {
     expect(turnstile.last().options.action).toBe("resend-code");
     expect(auth.resendConfirmationCode).not.toHaveBeenCalled();
     turnstile.pass("token-resend");
-    expect(await screen.findByText("New code sent.")).toBeInTheDocument();
+    expect(await screen.findByText("If this email still needs verifying, a new code is on its way.")).toBeInTheDocument();
     expect(auth.resendConfirmationCode).toHaveBeenCalledWith("mia@example.com", "token-resend");
     expect(turnstile.api.reset).toHaveBeenCalledWith("widget-1");
   });
@@ -485,7 +485,7 @@ describe("Turnstile on", () => {
     await loadScript(turnstile.api);
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "typo@example.com" } });
     turnstile.pass("token-resend");
-    expect(await screen.findByText("New code sent.")).toBeInTheDocument();
+    expect(await screen.findByText("If this email still needs verifying, a new code is on its way.")).toBeInTheDocument();
     expect(auth.resendConfirmationCode).toHaveBeenCalledWith("mia@example.com", "token-resend");
     expect(screen.getByLabelText("Email")).toHaveValue("mia@example.com");
 

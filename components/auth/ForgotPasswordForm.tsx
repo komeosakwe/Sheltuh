@@ -8,6 +8,7 @@ import HumanCheckField from "@/components/auth/HumanCheckField";
 import PasswordField from "@/components/auth/PasswordField";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { SessionAlreadyEndedError, SignOutEverywhereError, useAuth } from "@/lib/auth/AuthContext";
+import { EMAIL_CODE_LIFETIME } from "@/lib/auth/code-expiry";
 import { emailError, passwordError } from "@/lib/auth/password-rules";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { withNext } from "@/lib/safe-next-path";
@@ -275,6 +276,7 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
         required
         value={code}
         onChange={(e) => setCode(e.target.value)}
+        hint={`Codes last ${EMAIL_CODE_LIFETIME}.`}
         error={fieldErrors.code}
         invalidBy={invalidBy("code")}
       />

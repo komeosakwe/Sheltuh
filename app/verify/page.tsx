@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Verify your email — Sheltüh" };
 
 export default function VerifyPage() {
   return (
-    <AuthShell title="Verify your email" intro="Enter the code we emailed you.">
+    <AuthShell title="Verify your email" intro="Use the code or the button in the email we sent you.">
       <Suspense fallback={<LoadingIndicator />}>
         <VerifyForm />
       </Suspense>

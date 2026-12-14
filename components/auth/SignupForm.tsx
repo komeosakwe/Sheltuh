@@ -34,6 +34,8 @@ export default function SignupForm({ next }: { next?: string } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<AuthErrorField[]>([]);
   const [loading, setLoading] = useState(false);
+  /** The address already has an account (Supabase sent no code): say so, with the ways in, instead of /verify. */
+  const [existing, setExisting] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const focusAfterRender = useFocusAfterRender();
@@ -71,6 +73,7 @@ export default function SignupForm({ next }: { next?: string } = {}) {
     if (loading) return;
     setError(null);
     setErrorFields([]);
+    setExisting(false);
     const errors = validate();
     setFieldErrors(errors);
     const firstInvalid = (["email", "password"] as const).find((field) => errors[field]);
@@ -84,7 +87,13 @@ export default function SignupForm({ next }: { next?: string } = {}) {
       const token = await humanCheck.getToken();
       // The form went while it waited: send nothing.
       if (token === HUMAN_CHECK_CANCELLED) return;
-      await auth.signUp(email.trim(), password, token);
+      const result = await auth.signUp(email.trim(), password, token);
+      if (result.existing) {
+        setExisting(true);
+        setErrorFields(["email"]);
+        focusAfterRender(emailRef.current);
+        return;
+      }
       router.push(withNext("/verify", next, { email: email.trim() }));
     } catch (err) {
       const message = err instanceof Error ? err.message : "Couldn't sign up.";
@@ -116,6 +125,10 @@ export default function SignupForm({ next }: { next?: string } = {}) {
         value={email}
         onChange={(e) => {
           setEmail(e.target.value);
+          if (existing) {
+            setExisting(false);
+            setErrorFields([]);
+          }
           checkField("email", e.target.value, "change");
         }}
         onBlur={() => checkField("email", email, "blur")}
@@ -143,6 +156,19 @@ export default function SignupForm({ next }: { next?: string } = {}) {
       {error && (
         <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger">
           {error}
+        </p>
+      )}
+      {existing && (
+        <p id={FORM_ERROR_ID} role="alert" className="text-sm text-foreground">
+          You already have an account with this email.{" "}
+          <Link href={withNext("/login", next)} className="text-accent underline underline-offset-2">
+            Sign in
+          </Link>{" "}
+          or{" "}
+          <Link href={withNext("/forgot-password", next)} className="text-accent underline underline-offset-2">
+            reset your password
+          </Link>
+          .
         </p>
       )}
 

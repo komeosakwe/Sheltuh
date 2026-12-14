@@ -89,6 +89,22 @@ describe("AuthProvider: the CAPTCHA token goes to Supabase Auth", () => {
     expect(bodyOf("/auth/v1/signup")).toMatchObject({ email: "a@example.com", gotrue_meta_security: { captcha_token: "cf-token-2" } });
   });
 
+  it("sign-up to an address with a verified account (no identities back, no code sent) resolves existing", async () => {
+    const auth = await mountAuth();
+    respond = () => ({ status: 200, json: { ...USER, identities: [], confirmation_sent_at: "" } });
+    await expect(auth.signUp("a@example.com", "pw-1234567")).resolves.toEqual({ existing: true });
+    respond = () => ({ status: 200, json: { ...USER, identities: [{ id: "i1", provider: "email" }], confirmation_sent_at: "" } });
+    await expect(auth.signUp("a@example.com", "pw-1234567")).resolves.toEqual({ existing: false });
+  });
+
+  it("the sign-up email's link confirms with the hash alone (verifyOtp, type signup)", async () => {
+    const auth = await mountAuth();
+    respond = () => ({ status: 200, json: SESSION });
+    await act(() => auth.confirmSignUpLink("hash-1"));
+    expect(bodyOf("/auth/v1/verify")).toMatchObject({ token_hash: "hash-1", type: "signup" });
+    expect(bodyOf("/auth/v1/verify")).not.toHaveProperty("email");
+  });
+
   it("password reset request", async () => {
     const auth = await mountAuth();
     await act(() => auth.forgotPassword("a@example.com", "cf-token-3"));

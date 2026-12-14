@@ -1,4 +1,5 @@
 import { kitButtons, kitFooter, kitHeader, kitHelp, kitIntro, KIT, kitLink, kitPage, kitStack, kitText, kitType } from "./email-kit";
+import { EMAIL_CODE_LIFETIME, EMAIL_CODE_MINUTES } from "../auth/code-expiry";
 import { escapeHtml, WORDMARK_CID } from "./email-layout";
 
 /**
@@ -11,7 +12,9 @@ import { escapeHtml, WORDMARK_CID } from "./email-layout";
  *
  * The app uses two code emails: "Confirm signup" (signUp and "Resend code")
  * and "Reset password" (resetPasswordForEmail), each a code the person types
- * (verifyOtp), so each body carries `{{ .Token }}`, never a link. And one
+ * (verifyOtp), so each body carries `{{ .Token }}`. "Confirm signup" also has
+ * a Verify email button (`{{ .TokenHash }}`, verifyOtp with token_hash on
+ * /verify), because copying a code out of the Gmail app is fiddly. And one
  * Security notification, "Password changed", which follows any password
  * update (a reset, or an invitee's first password). Nothing here sends Magic
  * link, Change email address, Reauthentication or Invite user, and with no
@@ -21,7 +24,9 @@ import { escapeHtml, WORDMARK_CID } from "./email-layout";
  * Supabase renders the subject and body with Go's html/template, which
  * changes what can go in them:
  * - The only actions are `{{ .Token }}` (code emails) and `{{ .Email }}`, in text only
- *   (never an attribute), so its escaping can't change a URL or a style.
+ *   (never an attribute), so its escaping can't change a URL or a style, and
+ *   `{{ .TokenHash }}` once, at the end of "Confirm signup"'s Verify email link
+ *   (a fixed https URL on the site), where html/template query-escapes it.
  *   Plain text passes through `escapeHtml`, which leaves them alone.
  * - It drops HTML comments, so the page's Outlook conditional comments are
  *   taken out here: the committed file is what Supabase sends. Outlook for
@@ -52,13 +57,15 @@ export const AUTH_EMAIL_WORDMARK_PATH = "/email/ticket/wordmark.png";
 /** Supabase's placeholders: the code, and the address it was sent to. */
 export const TOKEN = "{{ .Token }}";
 export const EMAIL = "{{ .Email }}";
+/** Supabase's hash of the sign-up code, for the one-tap link (verifyOtp with `token_hash`; no address in the link). */
+export const TOKEN_HASH = "{{ .TokenHash }}";
 
-/**
- * How long a code works. The app doesn't set or document Supabase's "Email
- * OTP Expiration", so the emails don't promise a time.
- */
-const EXPIRY_LABEL = "EXPIRES SOON";
-const EXPIRY_LINE = "This code expires soon. If it stops working, ask for a new one.";
+/** The verify page's one-tap link (components/auth/VerifyForm.tsx reads `token_hash`). */
+export const VERIFY_LINK_PATH = "/verify?token_hash=";
+
+/** How long a code works (lib/auth/code-expiry.ts; Supabase's "Email OTP Expiration" is set to match). */
+const EXPIRY_LABEL = `EXPIRES IN ${EMAIL_CODE_MINUTES} MIN`;
+const EXPIRY_LINE = `This code expires in ${EMAIL_CODE_LIFETIME}. If it stops working, ask for a new one.`;
 
 /**
  * iOS Mail and Apple Mail would otherwise turn an 8-digit code into a phone
@@ -116,6 +123,12 @@ interface CodeEmailCopy {
   notYou: string;
   /** The footer's reason line. */
   reason: string;
+  /**
+   * A button that does what the code does in one tap (the code stays for typing, and for the app): its label, and
+   * the path on the site, which the template ends with TOKEN_HASH. The only placeholder in a tag, in a URL's query,
+   * where html/template query-escapes it.
+   */
+  link?: { label: string; path: string };
 }
 
 const CODE_EMAILS: ReadonlyArray<CodeEmailCopy> = [
@@ -127,11 +140,12 @@ const CODE_EMAILS: ReadonlyArray<CodeEmailCopy> = [
     preheader: "Enter it on the sign-up page to finish creating your account.",
     eyebrow: "Welcome to Sheltüh",
     heading: "Confirm your email",
-    instruction: "Enter this code on the sign-up page to finish creating your account.",
+    instruction: "Tap the button to finish creating your account, or enter the code below on the sign-up page.",
     codeLine: "Your Sheltüh code is",
     stubLabel: "VERIFICATION CODE",
     notYou: "If this wasn’t you, ignore this email. The account can’t be used without the code.",
     reason: `You’re getting this because someone signed up to Sheltüh with ${EMAIL}.`,
+    link: { label: "Verify email", path: VERIFY_LINK_PATH },
   },
   {
     supabaseTemplate: "Reset password",
@@ -187,6 +201,9 @@ function renderCode(c: CodeEmailCopy, siteUrl: string): string {
       kitStack(
         [
           kitText(escapeHtml(c.instruction)),
+          ...(c.link
+            ? [kitButtons(siteUrl, [{ label: c.link.label, href: `${siteUrl.replace(/\/+$/, "")}${c.link.path}${TOKEN_HASH}`, kind: "primary" }])]
+            : []),
           kitStack([kitText(`${escapeHtml(c.codeLine)} ${TOKEN}.`, { muted: true }), codeStub(c.stubLabel)], 8),
           kitStack([kitText(escapeHtml(EXPIRY_LINE), { muted: true }), kitText(escapeHtml(c.notYou), { muted: true })], 8),
         ],
@@ -269,8 +286,8 @@ scripts/render-auth-email-templates.ts\`, and commit the output
 
 Paste each into Supabase → Authentication → Emails → Templates (the
 "Security" ones under its Security notifications): the subject into
-"Subject", the whole file into "Message body" (Source). Keep \`{{ .Token }}\`
-and \`{{ .Email }}\` exactly as they are.
+"Subject", the whole file into "Message body" (Source). Keep \`{{ .Token }}\`,
+\`{{ .TokenHash }}\` and \`{{ .Email }}\` exactly as they are.
 
 | Supabase template | Subject | File |
 | --- | --- | --- |
