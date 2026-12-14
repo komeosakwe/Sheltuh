@@ -196,6 +196,7 @@ export const DENIED_PROPERTIES = [
  */
 export const PERSONAL_QUERY_PARAMS = [
   "token",
+  "token_hash",
   "code",
   "session_id",
   "order",

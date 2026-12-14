@@ -99,7 +99,7 @@ describe.each(codeTemplates)("$supabaseTemplate (code)", (t) => {
 
   it("says why it came, what to do if it wasn’t them, and that the code expires", () => {
     expect(t.html).toContain("You’re getting this because someone ");
-    expect(t.html).toContain("If this wasn’t you, ignore this email.");
+    expect(t.html).toContain("If this wasn’t you, ignore this email");
     expect(t.html).toContain("This code expires in 10 minutes.");
     // Apple Mail would link an 8-digit code as a phone number.
     expect(t.html).toContain('<meta name="format-detection" content="telephone=no,date=no,address=no">');

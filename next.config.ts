@@ -189,6 +189,15 @@ export const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
+      // The sign-up email's Verify email link (/verify#token_hash=…) carries its token in the fragment: the same
+      // headers as the other emailed-link pages.
+      {
+        source: "/verify",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
       // An account invite's link (/invite#token=…) carries its token in the
       // fragment: the same headers as the other emailed-link pages.
       {

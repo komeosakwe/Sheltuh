@@ -8,7 +8,8 @@ import InlineReauth from "@/components/auth/InlineReauth";
 import LoginForm from "@/components/auth/LoginForm";
 import SignupForm from "@/components/auth/SignupForm";
 import VerifyForm from "@/components/auth/VerifyForm";
-import { SessionAlreadyEndedError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { LinkTryAgainError, SessionAlreadyEndedError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { clearPendingSignup, hasFreshPendingSignup, isPendingSignupFor, rememberPendingSignup } from "@/lib/auth/pending-signup";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 /*
@@ -34,6 +35,8 @@ afterEach(() => {
   push.mockReset();
   track.mockReset();
   searchParams = new URLSearchParams();
+  clearPendingSignup();
+  window.history.replaceState(null, "", "/");
 });
 
 function renderWith(ui: ReactElement, overrides: Partial<AuthContextValue> = {}) {
@@ -271,6 +274,18 @@ describe("SignupForm", () => {
     await waitFor(() => expect(document.activeElement).toBe(email));
   });
 
+  it("a sign-up that sent a code marks this browser for the email's Verify email button, then goes to /verify", async () => {
+    renderWith(<SignupForm />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "Mia@Example.com " } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Hunter222" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(await isPendingSignupFor("mia@example.com")).toBe(true);
+    expect(await isPendingSignupFor("other@example.com")).toBe(false);
+    // The address itself isn't stored, only its hash.
+    expect(JSON.stringify(localStorage)).not.toContain("example.com");
+  });
+
   it("an address that already has an account: says so, with Sign in and reset links, and stays on the page", async () => {
     const auth = renderWith(<SignupForm next="/events/x" />, { signUp: vi.fn().mockResolvedValue({ existing: true }) });
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "mia@example.com" } });
@@ -307,17 +322,63 @@ describe("SignupForm", () => {
 });
 
 describe("VerifyForm", () => {
-  it("the email's one-tap link: one Verify email button, the hash out of the address bar, then signed in and on", async () => {
-    window.history.replaceState(null, "", "/verify?token_hash=abc123&next=%2Fevents%2Fx");
-    searchParams = new URLSearchParams("token_hash=abc123&next=%2Fevents%2Fx");
+  const HASH = "a".repeat(56);
+  /** The one-tap view's button (the code form shows first, for a moment, while the fragment is read). */
+  const oneTapButton = async () => {
+    await screen.findByText("Tap below to finish creating your account.");
+    return screen.getByRole("button", { name: "Verify email" });
+  };
+  /** As SignupForm leaves it after a sign-up in this browser. */
+  const markSignedUpHere = (email = "mia@example.com") => rememberPendingSignup(email);
+
+  it("the email's one-tap link in the browser that signed up: one button, the fragment gone, then signed in and on", async () => {
+    await markSignedUpHere();
+    window.history.replaceState(null, "", `/verify?next=%2Fevents%2Fx#token_hash=${HASH}`);
+    searchParams = new URLSearchParams("next=%2Fevents%2Fx");
     const auth = renderWith(<VerifyForm />);
+    const button = (await oneTapButton());
     expect(screen.queryByLabelText("Verification code")).toBeNull();
-    await waitFor(() => expect(window.location.search).toBe("?next=%2Fevents%2Fx"));
+    expect(window.location.hash).toBe("");
+    expect(window.location.search).toBe("?next=%2Fevents%2Fx");
     // Nothing is used up until it's tapped.
     expect(auth.confirmSignUpLink).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Verify email" }));
+    fireEvent.click(button);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/events/x"));
-    expect(auth.confirmSignUpLink).toHaveBeenCalledWith("abc123");
+    expect(auth.confirmSignUpLink).toHaveBeenCalledWith(HASH);
+    expect(auth.signOut).not.toHaveBeenCalled();
+    // The marker is used up.
+    expect(hasFreshPendingSignup()).toBe(false);
+  });
+
+  it("the link in another browser (no sign-up here): the code form, saying the button works only where they signed up", async () => {
+    clearPendingSignup();
+    window.history.replaceState(null, "", `/verify#token_hash=${HASH}`);
+    const auth = renderWith(<VerifyForm />);
+    expect(await screen.findByText(/only works in the browser you signed up in/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Verification code")).toBeInTheDocument();
+    expect(auth.confirmSignUpLink).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe("");
+  });
+
+  it("a link that confirms a different address than the one signed up here: signs this browser out again", async () => {
+    await markSignedUpHere("mia@example.com");
+    window.history.replaceState(null, "", `/verify#token_hash=${HASH}`);
+    const auth = renderWith(<VerifyForm />, { confirmSignUpLink: vi.fn().mockResolvedValue("someone@else.com") });
+    fireEvent.click((await oneTapButton()));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That link is for a different sign-up.");
+    expect(auth.signOut).toHaveBeenCalledWith("local");
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Verification code")).toBeInTheDocument();
+  });
+
+  it("offline or rate limited: says so and keeps the button (the link may still work)", async () => {
+    await markSignedUpHere();
+    window.history.replaceState(null, "", `/verify#token_hash=${HASH}`);
+    renderWith(<VerifyForm />, { confirmSignUpLink: vi.fn().mockRejectedValue(new LinkTryAgainError()) });
+    fireEvent.click((await oneTapButton()));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t reach Sheltüh.");
+    expect(screen.getByRole("button", { name: "Verify email" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Verification code")).toBeNull();
   });
 
   it("says how long codes last, and Paste code fills in the clipboard's code", async () => {
@@ -340,9 +401,10 @@ describe("VerifyForm", () => {
   });
 
   it("a used or expired link: back to the code form, saying why", async () => {
-    searchParams = new URLSearchParams("token_hash=old");
+    await markSignedUpHere();
+    window.history.replaceState(null, "", `/verify#token_hash=${HASH}`);
     renderWith(<VerifyForm />, { confirmSignUpLink: vi.fn().mockRejectedValue(new Error("Email link is invalid or has expired")) });
-    fireEvent.click(screen.getByRole("button", { name: "Verify email" }));
+    fireEvent.click((await oneTapButton()));
     expect(await screen.findByRole("alert")).toHaveTextContent("That link has expired or was already used.");
     expect(screen.getByLabelText("Verification code")).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();

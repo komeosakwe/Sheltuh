@@ -86,6 +86,14 @@ export interface OAuthSignInResult {
 
 type AuthStatus = "loading" | "signed-out" | "signed-in";
 
+/** The Verify email link couldn't be checked just now (offline, rate limited, Supabase failing): it may still work. */
+export class LinkTryAgainError extends Error {
+  constructor() {
+    super("Couldn’t reach Sheltüh. Check your connection and try again.");
+    this.name = "LinkTryAgainError";
+  }
+}
+
 /** What a sign-up found: `existing` when the address already has a verified account (no code was sent). */
 export interface SignUpResult {
   existing: boolean;
@@ -147,10 +155,12 @@ export interface AuthContextValue extends AuthState {
   /** Confirms a new account with the code from its confirmation email, which also signs it in. */
   confirmSignUp: (email: string, code: string) => Promise<void>;
   /**
-   * The sign-up email's Verify email button (/verify?token_hash=…): confirms the address from the code's hash
-   * (verifyOtp, type `signup`), which also signs the new account in. Needs no address.
+   * The sign-up email's Verify email button (/verify#token_hash=…): confirms the address from the code's hash
+   * (verifyOtp, type `signup`), which also signs the new account in. Resolves the confirmed address (for the
+   * same-browser check, lib/auth/pending-signup.ts). Rejects with LinkTryAgainError when Supabase couldn't be reached
+   * or was busy (the link may still work), else with Supabase's message.
    */
-  confirmSignUpLink: (tokenHash: string) => Promise<void>;
+  confirmSignUpLink: (tokenHash: string) => Promise<string>;
   resendConfirmationCode: (email: string, captchaToken?: string) => Promise<void>;
   forgotPassword: (email: string, captchaToken?: string) => Promise<void>;
   confirmForgotPassword: (email: string, code: string, newPassword: string) => Promise<void>;
@@ -559,8 +569,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const confirmSignUpLink = useCallback(async (tokenHash: string) => {
-    const { error } = await requireClient().auth.verifyOtp({ token_hash: tokenHash, type: "signup" });
+    const { data, error } = await requireClient().auth.verifyOtp({ token_hash: tokenHash, type: "signup" });
+    if (error && (isAuthRetryableFetchError(error) || (isAuthApiError(error) && (error.status === 429 || error.status >= 500)))) {
+      throw new LinkTryAgainError();
+    }
     throwIfError(error);
+    return data.user?.email ?? "";
   }, []);
 
   const resendConfirmationCode = useCallback(async (email: string, captchaToken?: string) => {

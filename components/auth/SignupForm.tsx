@@ -9,6 +9,7 @@ import { AgreeNote } from "@/components/auth/LegalNote";
 import PasswordField from "@/components/auth/PasswordField";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { rememberPendingSignup } from "@/lib/auth/pending-signup";
 import { emailError, passwordError } from "@/lib/auth/password-rules";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { withNext } from "@/lib/safe-next-path";
@@ -94,6 +95,8 @@ export default function SignupForm({ next }: { next?: string } = {}) {
         focusAfterRender(emailRef.current);
         return;
       }
+      // So the email's Verify email button works in this browser (and only here: lib/auth/pending-signup.ts).
+      await rememberPendingSignup(email.trim());
       router.push(withNext("/verify", next, { email: email.trim() }));
     } catch (err) {
       const message = err instanceof Error ? err.message : "Couldn't sign up.";

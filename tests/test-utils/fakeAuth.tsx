@@ -17,7 +17,7 @@ export function fakeAuthValue(overrides: Partial<AuthContextValue> = {}): AuthCo
     signIn: vi.fn().mockResolvedValue(undefined),
     signUp: vi.fn().mockResolvedValue({ existing: false }),
     confirmSignUp: vi.fn().mockResolvedValue(undefined),
-    confirmSignUpLink: vi.fn().mockResolvedValue(undefined),
+    confirmSignUpLink: vi.fn().mockResolvedValue("mia@example.com"),
     resendConfirmationCode: vi.fn().mockResolvedValue(undefined),
     forgotPassword: vi.fn().mockResolvedValue(undefined),
     confirmForgotPassword: vi.fn().mockResolvedValue(undefined),

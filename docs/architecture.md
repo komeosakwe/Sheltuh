@@ -7614,6 +7614,52 @@ picked plus their own pin, or their pin alone (owner decisions A-D1 to A-D6,
 - **Run the location tests on a real Postgres** too (the checks and
   `admin_edit_event`'s log are database-side).
 
+## Sign-up email: code and one-tap link
+
+Sign-up confirms the address with Supabase's emailed code (`verifyOtp`,
+type `signup`), typed on `/verify`. Copying a code out of the Gmail app is
+fiddly, so the "Confirm signup" email also has a **Verify email** button:
+`https://sheltuh.com.au/verify#token_hash={{ .TokenHash }}`
+(`lib/server/auth-email-templates.ts`).
+
+- **Same browser only.** Anyone can sign up someone else's address with a
+  password of their own. If the address's owner then confirmed it with one
+  tap, the other person would hold a confirmed account that sees that
+  address's ticket orders (paid orders match by confirmed email). So
+  SignupForm leaves a marker in localStorage (a SHA-256 of the lower-cased
+  address and the time, never the address itself:
+  `lib/auth/pending-signup.ts`). `/verify` offers the button only while a
+  marker under an hour old is there, and after confirming checks that the
+  confirmed address hashes to the marked one. If it doesn't, it signs this
+  browser out again (`signOut("local")`). Anywhere else, the link shows the
+  code form and says why. The same check stops a link someone else sent
+  from signing you into their account.
+- **Fragment, tapped.** The hash is in the fragment, so it never reaches a
+  server, log or Referer. It's read once and taken off the address bar, and
+  `/verify` has the no-referrer and noindex headers of the other
+  emailed-link pages. `token_hash` is in `PERSONAL_QUERY_PARAMS` as well.
+  Nothing is used up until the button is tapped, so a mail scanner opening
+  the link does nothing. Offline, rate limited or a Supabase failure keeps
+  the button (it may still work). Used or expired goes back to the code form.
+- **Lifetime.** The emails and pages say codes last 10 minutes
+  (`lib/auth/code-expiry.ts`); Supabase's "Email OTP Expiration" is set to
+  600 to match (`docs/supabase-setup.md`).
+- **"Paste code"** on `/verify` reads the clipboard on a tap and fills in
+  the digits (6 to 10), where the browser allows it.
+
+### Accepted risk: sign-up says when an account exists
+
+At the owner's request (14 Dec 2026), signing up with an address that
+already has a confirmed account says "You already have an account with this
+email", with Sign in and reset links. Supabase answers such a sign-up as if
+it worked (a user with no identities) and sends no code, which left people
+waiting for an email that never came. This tells anyone whether an address
+has an account. That's no more than Supabase's own public sign-up endpoint
+already reveals to anyone with the publishable key: Turnstile guards both
+the same way, so keep it on in production. The email-change wording ("without
+saying an account exists") and the "No enumeration" notes elsewhere protect
+nothing that `/signup` doesn't now show.
+
 ## Sign in with Google and Apple
 
 People can create an account or sign in with Google or Apple as well as

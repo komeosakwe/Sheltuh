@@ -2,17 +2,26 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import AuthField, { fieldsForAuthError, useFocusAfterRender, type AuthErrorField } from "@/components/auth/AuthField";
 import HumanCheckField from "@/components/auth/HumanCheckField";
 import { Button } from "@/components/ui/Button";
 import { track } from "@/lib/analytics";
-import { useAuth } from "@/lib/auth/AuthContext";
+import { LinkTryAgainError, useAuth } from "@/lib/auth/AuthContext";
 import { EMAIL_CODE_LIFETIME } from "@/lib/auth/code-expiry";
+import { clearPendingSignup, hasFreshPendingSignup, isPendingSignupFor } from "@/lib/auth/pending-signup";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { DEFAULT_AFTER_SIGN_IN, safeNextPath, withNext } from "@/lib/safe-next-path";
 
 const FORM_ERROR_ID = "verify-error";
+
+/** Supabase's token hash (hex today): anything else in the fragment is ignored. */
+const TOKEN_HASH_PATTERN = /^[A-Za-z0-9_-]{20,128}$/;
+
+/** The link's state: still reading the fragment, none, or a hash, and whether this browser did the sign-up. */
+type LinkState = { status: "reading" } | { status: "none" } | { status: "ready"; hash: string; sameBrowser: boolean };
+
+const noSubscribe = () => () => {};
 
 /**
  * Fields are checked here before Supabase is called; on any error, focus goes
@@ -25,11 +34,14 @@ const FORM_ERROR_ID = "verify-error";
  * syncs with useSearchParams), so the address isn't left in the URL, history
  * or a copied link. `next` stays.
  *
- * The sign-up email's Verify email button lands here with `?token_hash=`
- * (lib/server/auth-email-templates.ts): read once and taken out of the address
- * bar the same way, it shows one Verify email button (a tap, not on load, so a
- * mail scanner opening the link can't use it up) that confirms with the hash
- * alone. If that fails (used or expired), the code form is back, with why.
+ * The sign-up email's Verify email button lands here with `#token_hash=`
+ * (lib/server/auth-email-templates.ts; a fragment, so it never reaches a
+ * server or a log): read once and taken out of the address bar. In the
+ * browser that signed up (lib/auth/pending-signup.ts) it shows one Verify
+ * email button (a tap, not on load, so a mail scanner opening the link can't
+ * use it up), and after confirming checks the address is the one signed up
+ * here, else signs this browser out again. Anywhere else, and if the link is
+ * used or expired, it's the code form, saying why.
  *
  * Cloudflare Turnstile (lib/auth/useHumanCheck.ts) guards only "Resend code",
  * so its widget (and Cloudflare's script) is added only once that's pressed.
@@ -43,7 +55,8 @@ export default function VerifyForm() {
   const next = searchParams.get("next") ?? undefined;
   const [code, setCode] = useState("");
   // The email's one-tap link, until it's used or fails.
-  const [tokenHash, setTokenHash] = useState<string | null>(searchParams.get("token_hash") || null);
+  const [link, setLink] = useState<LinkState>({ status: "reading" });
+  const capturedLink = useRef<LinkState | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; code?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<AuthErrorField[]>([]);
@@ -55,25 +68,37 @@ export default function VerifyForm() {
   const focusAfterRender = useFocusAfterRender();
   // For "Resend code" only: confirming the code (verifyOtp) isn't guarded.
   const humanCheck = useHumanCheck("resend-code");
-  // "Paste code", where the browser lets a page read the clipboard (after mount: the server can't know).
-  const [canPaste, setCanPaste] = useState(false);
-  useEffect(() => {
-    setCanPaste(typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function");
-  }, []);
+  // "Paste code", where the browser lets a page read the clipboard (false on the server, which can't know).
+  const canPaste = useSyncExternalStore(
+    noSubscribe,
+    () => typeof navigator.clipboard?.readText === "function",
+    () => false,
+  );
   // The widget is rendered (and Cloudflare's script loaded) from the first "Resend code" on.
   const [checkShown, setCheckShown] = useState(false);
 
   // Once read into the field, the email leaves the address bar.
-  // So does the link's token_hash.
   const emailInUrl = searchParams.has("email");
-  const hashInUrl = searchParams.has("token_hash");
   useEffect(() => {
-    if (!emailInUrl && !hashInUrl) return;
+    if (!emailInUrl) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("email");
-    url.searchParams.delete("token_hash");
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  }, [emailInUrl, hashInUrl]);
+  }, [emailInUrl]);
+
+  // The link's #token_hash, read once (kept in a ref for StrictMode's second run) and taken off the address bar.
+  useEffect(() => {
+    if (!capturedLink.current) {
+      const hash = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token_hash");
+      capturedLink.current =
+        hash && TOKEN_HASH_PATTERN.test(hash) ? { status: "ready", hash, sameBrowser: hasFreshPendingSignup() } : { status: "none" };
+      // Only a link's fragment goes; any other one stays.
+      if (hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    const state = capturedLink.current;
+    // Deferred so the effect body itself never calls setState.
+    queueMicrotask(() => setLink(state));
+  }, []);
 
   if (!auth.configured) {
     return (
@@ -143,12 +168,26 @@ export default function VerifyForm() {
     setErrorFields([]);
     setLoading(true);
     try {
-      await auth.confirmSignUpLink(hash);
+      const confirmed = await auth.confirmSignUpLink(hash);
+      if (!(await isPendingSignupFor(confirmed))) {
+        // Not the address signed up here: don't stay signed in to it.
+        await auth.signOut("local").catch(() => {});
+        setLink({ status: "none" });
+        setError("That link is for a different sign-up. Enter the code from the email instead.");
+        focusAfterRender(emailRef.current);
+        return;
+      }
+      clearPendingSignup();
       track("sign_up_completed", { signup_method: "email" });
       router.push(safeNextPath(next) ?? DEFAULT_AFTER_SIGN_IN);
-    } catch {
+    } catch (err) {
+      if (err instanceof LinkTryAgainError) {
+        // The link may still work: keep the button.
+        setError(err.message);
+        return;
+      }
       // Used, expired or not a link we sent: back to the code form, saying so.
-      setTokenHash(null);
+      setLink({ status: "none" });
       setError("That link has expired or was already used. Enter the code from the email, or resend it.");
       focusAfterRender(emailRef.current);
     } finally {
@@ -191,19 +230,33 @@ export default function VerifyForm() {
 
   const invalidBy = (field: AuthErrorField) => (errorFields.includes(field) ? FORM_ERROR_ID : undefined);
 
-  if (tokenHash) {
+  if (link.status === "ready" && link.sameBrowser) {
+    const hash = link.hash;
     return (
       <div className="flex flex-col gap-4">
         <p className="text-base text-foreground">Tap below to finish creating your account.</p>
-        <Button type="button" busy={loading} className="w-full" onClick={() => void handleLink(tokenHash)}>
+        {error && (
+          <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <Button type="button" busy={loading} className="w-full" onClick={() => void handleLink(hash)}>
           {loading ? "Verifying…" : "Verify email"}
         </Button>
       </div>
     );
   }
+  // From the email, but not in the browser that signed up: the code, with why.
+  const otherBrowser = link.status === "ready";
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+      {otherBrowser && (
+        <p className="text-sm text-foreground">
+          The Verify email button only works in the browser you signed up in. Here, enter your email and the code from
+          the email.
+        </p>
+      )}
       <AuthField
         ref={emailRef}
         id="email"

@@ -14,7 +14,8 @@ import { escapeHtml, WORDMARK_CID } from "./email-layout";
  * and "Reset password" (resetPasswordForEmail), each a code the person types
  * (verifyOtp), so each body carries `{{ .Token }}`. "Confirm signup" also has
  * a Verify email button (`{{ .TokenHash }}`, verifyOtp with token_hash on
- * /verify), because copying a code out of the Gmail app is fiddly. And one
+ * /verify, only in the browser that signed up), because copying a code out of
+ * the Gmail app is fiddly. And one
  * Security notification, "Password changed", which follows any password
  * update (a reset, or an invitee's first password). Nothing here sends Magic
  * link, Change email address, Reauthentication or Invite user, and with no
@@ -26,7 +27,7 @@ import { escapeHtml, WORDMARK_CID } from "./email-layout";
  * - The only actions are `{{ .Token }}` (code emails) and `{{ .Email }}`, in text only
  *   (never an attribute), so its escaping can't change a URL or a style, and
  *   `{{ .TokenHash }}` once, at the end of "Confirm signup"'s Verify email link
- *   (a fixed https URL on the site), where html/template query-escapes it.
+ *   (a fixed https URL on the site), where html/template escapes it.
  *   Plain text passes through `escapeHtml`, which leaves them alone.
  * - It drops HTML comments, so the page's Outlook conditional comments are
  *   taken out here: the committed file is what Supabase sends. Outlook for
@@ -60,8 +61,8 @@ export const EMAIL = "{{ .Email }}";
 /** Supabase's hash of the sign-up code, for the one-tap link (verifyOtp with `token_hash`; no address in the link). */
 export const TOKEN_HASH = "{{ .TokenHash }}";
 
-/** The verify page's one-tap link (components/auth/VerifyForm.tsx reads `token_hash`). */
-export const VERIFY_LINK_PATH = "/verify?token_hash=";
+/** The verify page's one-tap link, in the fragment so it never reaches a server (components/auth/VerifyForm.tsx). */
+export const VERIFY_LINK_PATH = "/verify#token_hash=";
 
 /** How long a code works (lib/auth/code-expiry.ts; Supabase's "Email OTP Expiration" is set to match). */
 const EXPIRY_LABEL = `EXPIRES IN ${EMAIL_CODE_MINUTES} MIN`;
@@ -125,8 +126,8 @@ interface CodeEmailCopy {
   reason: string;
   /**
    * A button that does what the code does in one tap (the code stays for typing, and for the app): its label, and
-   * the path on the site, which the template ends with TOKEN_HASH. The only placeholder in a tag, in a URL's query,
-   * where html/template query-escapes it.
+   * the path on the site, which the template ends with TOKEN_HASH. The only placeholder in a tag, in the URL's
+   * fragment, where html/template escapes it (hex is unchanged).
    */
   link?: { label: string; path: string };
 }
@@ -143,7 +144,7 @@ const CODE_EMAILS: ReadonlyArray<CodeEmailCopy> = [
     instruction: "Tap the button to finish creating your account, or enter the code below on the sign-up page.",
     codeLine: "Your Sheltüh code is",
     stubLabel: "VERIFICATION CODE",
-    notYou: "If this wasn’t you, ignore this email. The account can’t be used without the code.",
+    notYou: "If this wasn’t you, ignore this email and don’t tap the button. The account can’t be used without it or the code.",
     reason: `You’re getting this because someone signed up to Sheltüh with ${EMAIL}.`,
     link: { label: "Verify email", path: VERIFY_LINK_PATH },
   },
