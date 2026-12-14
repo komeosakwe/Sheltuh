@@ -260,6 +260,9 @@ const others: Record<string, EmailMessage> = {
 /** When the previews are built: before the events, so their refund lines read as they would at purchase. */
 const BUILT = new Date("2026-11-12T10:41:00.000Z");
 
+// The previews show sending on (the Figma's "Send a friend their ticket"), unless the shell says otherwise.
+process.env.NEXT_PUBLIC_TICKET_TRANSFERS ??= "1";
+
 const PINNED_CHROMIUM = "/opt/pw-browsers/chromium";
 
 /** Full-page screenshots at each width; returns the widths at which the page overflows horizontally. */

@@ -16,13 +16,16 @@
 >   is the site's only), so most readers see bold Instrument Sans or Arial. Then the event's line on the ticket
 >   (`ticketNote`), "Find your place, find your people." (Mono 12, `#D03E00`, right) and the teeth along the foot.
 > - **The QR:** `ticketPosterQrPng` in `lib/server/qr-image.ts`. It's the plain symbol (no centre ü, as on the
->   site) on its own white square with a 16px margin, 182px shown and drawn at 3x. Mail clients never recolour
->   an image in dark mode, so it scans in light and dark.
+>   site) on its own white square with a 24px (4-module quiet zone) margin, 198px shown and drawn at 3x. Mail
+>   clients never recolour an image in dark mode, so it scans in light and dark.
 > - **Several tickets:** each ticket is a full poster with its own QR, up to `TICKET_EMAIL_MAX_FULL_TICKETS` (8)
 >   and the 90KB HTML budget; any more are cream rows, then one line. Above each ticket goes "Ticket n of N",
 >   with "· {name} (you)" on the buyer's first and the holder's name on a ticket they've sent on. Under the tickets:
->   "Not arriving together? Send a friend their ticket →" (the ticket page's `&send=n`) and the
->   one-scan-per-person note.
+>   "Not arriving together? Send a friend their ticket →" (the ticket page's `&send=n`; only while sending is
+>   open: the flag on and before the cut-off), the one-scan-per-person note (two or more live tickets) and, with
+>   more than one QR shown, "Each QR gets one person in, once. Don't post screenshots of your tickets." The
+>   wallet badges (the first live ticket's) are captioned "Adds ticket n of N" when there are several. On a
+>   phone the event image's box is capped at 360px tall.
 > - **Around it:** the info rows' date and venue are in Mono 14/24 (black title, muted lines; `KitDetailRow.mono`),
 >   with their links in Instrument Sans. Each icon is its own grey-tile PNG (`*-tile.png`), so client dark mode
 >   can't lose it. "Before you go" sits under the rows. The summary's amounts are in Mono. The transfer offer
@@ -510,11 +513,10 @@ lists all four links.
 4. **Part of the image, never an overlay** (an email client could drop an overlay):
    - Email PNG: composited on the server with `sharp` (already a dependency). Render the matrix (today's
      `encodePng`), rasterise `sheltuh-u.svg` to 5 modules × 16px, then composite it at the centre.
-     *As built:* `scripts/render-ticket-qr-mark.ts` rasterises the ü with sharp once (80×80, thresholded at half
-     coverage) into `lib/server/ticket-qr-mark.ts`, and `lib/server/qr-image.ts` composites it into the 1-bit
-     PNG synchronously, so `buildTicketEmail` stays synchronous (sharp has no synchronous API) and every pixel
-     stays pure black or white. The decode suite re-rasterises the SVG with sharp and checks the stored bitmap
-     still matches.
+     *As built until Dec 2026:* a script rasterised the ü with sharp once (80×80) into a stored bitmap that
+     `lib/server/qr-image.ts` composited into the 1-bit PNG. *Since the poster ticket (Dec 2026):* the email's QR
+     is the plain symbol with no ü (`ticketPosterQrPng`: a 4-module white quiet zone, 594 px shown at 198), so
+     the script and the bitmap are gone; the ticket page's SVG keeps the ü.
    - Page SVG: draw the cleared matrix plus the mark as a `<path>` in a nested `<svg>` at the centre.
 5. **Sizes.** A version 2 symbol is 33 modules wide including the quiet zone.
 

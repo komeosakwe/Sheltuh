@@ -358,7 +358,7 @@ describe("every transactional email uses the shared brand layout", () => {
     const paid = emails.ticketPaid();
     // An inline QR for each ticket (Figma "Ticket email v3": every ticket in full), plus the inline wordmark
     // (header and footer, the only other cid image).
-    expect(paid.html.match(/<img class="qr" src="cid:ticket-qr-/g)).toHaveLength(2);
+    expect(paid.html.match(/<img src="cid:ticket-qr-/g)).toHaveLength(2);
     expect(paid.html).toContain(">Ticket 2 of 2</p>");
     expect(paid.html.match(/src="cid:/g)).toHaveLength(4);
     expect(paid.html).toContain('<img src="cid:sheltuh-wordmark@sheltuh.com.au"');

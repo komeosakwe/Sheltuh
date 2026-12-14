@@ -149,10 +149,12 @@ export function buildTransferOfferEmail(input: TransferOfferEmailInput): EmailMe
     { label: "Accept ticket", href: ticketOfferLink(siteUrl, input.token), kind: "primary" },
     { label: "Decline", href: ticketOfferLink(siteUrl, input.token, true), kind: "secondary" },
   ];
+  // The organiser's ticket note is for holders only: the offer's card leaves it out until the ticket is accepted.
+  const cardEvent = ticketCardEvent(event, siteUrl);
   const card = ticketCard({
     siteUrl,
     title: event.title,
-    event: ticketCardEvent(event, siteUrl),
+    event: cardEvent ? { ...cardEvent, ticketNote: null } : null,
     code: "",
     typeName: typeLabel(ticket),
     ...(ticket.seat ? { seat: ticket.seat } : {}),

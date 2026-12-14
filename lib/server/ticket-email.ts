@@ -14,11 +14,14 @@ import { ticketNameWithGroup } from "@/lib/ticket-groups";
 import { TICKET_CODE_PATTERN } from "@/lib/ticket-code";
 import { ticketQrLabel } from "@/lib/ticket-qr";
 import { ticketLastEntry } from "@/lib/ticket-times";
+import { TICKET_TRANSFER_RULES } from "@/lib/ticket-transfer-rules";
+import { ticketTransfersEnabled } from "@/lib/ticket-transfers-flag";
 import { ticketVenue } from "@/lib/ticket-venue";
 import { appleWalletDeviceNote, WALLET_BADGES } from "@/lib/wallet-badges";
 import { cachedDateTimeFormat, PLATFORM_TIME_ZONE, zoneLabel, type StateCode } from "@/lib/time-zones";
 import { subjectLine, type EmailMessage, type InlineImage } from "./email";
 import { escapeHtml } from "./email-layout";
+import { windowSeconds } from "./http";
 import {
   KIT,
   type KitDetailRow,
@@ -70,11 +73,14 @@ import type { EventRecord, IssuedTicket, OrderRecord, TicketSeat, WalletAvailabi
  * (a PNG with its own white margin), "{name} · {type}  Backup code {code}",
  * a dashed rule, the big orange title, the event's line on the ticket, "Find
  * your place, find your people." and the teeth along its foot; with several,
- * "Ticket n of N · Alex Chen (you)" above each, then "Not arriving together?
- * Send a friend their ticket →" (the ticket page's `?send=n`) and the
- * one-scan-per-person note; any tickets past the cap a cream row each; the
- * first ticket's "Add to Apple / Google Wallet" badges when the wallets are
- * on (ticketWalletLinks); "View your ticket(s)" and "Manage order" (both the
+ * "Ticket n of N · Alex Chen (you)" above each (a ticket already sent on
+ * shows as sent, with no QR), then "Not arriving together? Send a friend
+ * their ticket →" (the ticket page's `?send=n`; only while sending is open:
+ * ticketSendingOpen) and, with two or more live tickets, the note about
+ * them (otherTicketsNote; SCREENSHOT_NOTE with more than one QR shown); any
+ * tickets past the cap a cream row each; the first live ticket's "Add to
+ * Apple / Google Wallet" badges when the wallets are on (ticketWalletLinks),
+ * captioned "Adds ticket n of N" when there are several; "View your ticket(s)" and "Manage order" (both the
  * order's ticket page, the link earlier emails carried); the date, venue,
  * event info and "Hosted by" rows (with Google / Apple / Outlook calendar
  * links, Get directions and the organiser's page); "Before you go" when the
@@ -106,10 +112,11 @@ import type { EventRecord, IssuedTicket, OrderRecord, TicketSeat, WalletAvailabi
  *
  * Size: Gmail clips a message whose HTML passes 102KB. When the tickets would
  * take the HTML past TICKET_EMAIL_HTML_BUDGET (90KB: the largest order
- * checkout allows is 20 ticket types of 20 people), the rows past the full
- * tickets go first (the rest one line pointing at the ticket page), then full
- * tickets. The plain-text part has a line for every ticket, with the code of
- * each one shown in full.
+ * checkout allows is 20 ticket types of 20 people), full tickets give way
+ * only if even no rows fit, then as many rows as the space left takes; the
+ * rest are one line pointing at the ticket page. The plain-text part has a
+ * line for every ticket: the entry code for each full ticket (the ones with
+ * a QR in the HTML), a "View" link for the rest.
  */
 
 const MELBOURNE_TZ = PLATFORM_TIME_ZONE;
@@ -390,14 +397,6 @@ function suburbParts(event: Pick<EventRecord, "suburb" | "state">) {
 }
 
 /**
- * The ticket's venue line: "{venue} · {suburb}", or whichever exists, or ""
- * (printed in capitals by the email's CSS; the text stays as entered).
- */
-export function ticketVenueLine(event: Pick<EventRecord, "venueName" | "suburb" | "state">): string {
-  return [event.venueName?.trim() ?? "", suburbParts(event)?.suburb ?? ""].filter(Boolean).join(" · ");
-}
-
-/**
  * The Where row's address: "16 Catherine St, Coburg North VIC" (the suburb
  * left out when the address already names it, as the wallet pass does, and
  * the state left out when it's already there); with no street address, the
@@ -658,7 +657,7 @@ export function ticketCard(card: CardInput): string {
   }
   if (event) {
     const when = [event.date, event.time, event.lastEntry ? `Last entry ${event.lastEntry}` : ""].filter(Boolean).map(escapeHtml).join(" &middot; ");
-    const lines = [when ? p(when, type("mono", 14, 20, 400, C.ink, wrap), "tw") : "", event.address ? p(escapeHtml(event.address), type("mono", 14, 20, 400, C.ink, `padding-top:6px;${wrap}`)) : ""].join("");
+    const lines = [when ? p(when, type("mono", 14, 20, 400, C.ink, wrap)) : "", event.address ? p(escapeHtml(event.address), type("mono", 14, 20, 400, C.ink, `padding-top:6px;${wrap}`)) : ""].join("");
     if (lines) rows.push(`<tr><td ${side(event.imageUrl ? 16 : 8)}>${lines}</td></tr>`);
   }
   rows.push(
@@ -675,7 +674,7 @@ export function ticketCard(card: CardInput): string {
       : "";
   const orange = (label: string) => `<span style="color:${C.signalText}">${label}</span>`;
   if (state === "locked") {
-    rows.push(`<tr><td align="center" ${side(8)}>${deco(ticketAssetUrl(siteUrl, TICKET_EMAIL_ASSETS.qrLocked), POSTER_QR_SHOWN_PX, POSTER_QR_SHOWN_PX, "margin:0 auto", "ql")}</td></tr>`);
+    rows.push(`<tr><td align="center" ${side(8)}>${deco(ticketAssetUrl(siteUrl, TICKET_EMAIL_ASSETS.qrLocked), POSTER_QR_SHOWN_PX, POSTER_QR_SHOWN_PX, "margin:0 auto")}</td></tr>`);
     rows.push(whoLine(""));
     rows.push(`<tr><td align="center" ${side(8)}>${p(escapeHtml(card.lockedCaption ?? ""), type("sans", 14, 20, 600, C.ink, "text-align:center"))}</td></tr>`);
   } else if (state === "sent") {
@@ -687,11 +686,11 @@ export function ticketCard(card: CardInput): string {
     rows.push(whoLine(""));
   } else if (qr) {
     rows.push(
-      `<tr><td align="center" style="padding:8px 0 0 0;font-size:0;line-height:0"><img class="qr" src="cid:${escapeHtml(qr.cid)}" width="${qr.px}" height="${qr.px}" alt="${escapeHtml(qr.alt)}" style="display:block;margin:0 auto;border:0;width:${qr.px}px;max-width:100%;height:auto;image-rendering:pixelated;-ms-interpolation-mode:nearest-neighbor;background-color:${C.white};${type("sans", 13, 18, 400, C.ink)}"></td></tr>`,
+      `<tr><td align="center" style="padding:8px 0 0 0;font-size:0;line-height:0"><img src="cid:${escapeHtml(qr.cid)}" width="${qr.px}" height="${qr.px}" alt="${escapeHtml(qr.alt)}" style="display:block;margin:0 auto;border:0;width:${qr.px}px;max-width:100%;height:auto;image-rendering:pixelated;-ms-interpolation-mode:nearest-neighbor;background-color:${C.white};${type("sans", 13, 18, 400, C.ink)}"></td></tr>`,
     );
-    rows.push(whoLine(`<span style="white-space:nowrap">${orange("Backup code")}&nbsp;<span class="cd" style="letter-spacing:0.04em">${escapeHtml(card.code)}</span></span>`));
+    rows.push(whoLine(`<span style="white-space:nowrap">${orange("Backup code")}&nbsp;<span style="letter-spacing:0.04em">${escapeHtml(card.code)}</span></span>`));
   } else {
-    rows.push(whoLine(`<span style="white-space:nowrap">${orange("Entry code")}&nbsp;<span class="cd" style="font-weight:600;letter-spacing:0.04em;word-break:break-all">${escapeHtml(card.code)}</span></span>`));
+    rows.push(whoLine(`<span style="white-space:nowrap">${orange("Entry code")}&nbsp;<span style="font-weight:600;letter-spacing:0.04em;word-break:break-all">${escapeHtml(card.code)}</span></span>`));
   }
   if (card.seat) rows.push(`<tr><td align="center" ${side(4)}>${p(escapeHtml(formatSeatLine(card.seat)), type("mono", 12, 16, 400, C.ink, "text-align:center"))}</td></tr>`);
   const size = ticketTitleSizes(card.title).desktop;
@@ -714,6 +713,11 @@ export function ticketCard(card: CardInput): string {
   );
 }
 
+/** The caption over the wallet badges of an order with several tickets: "Adds ticket 1 of 2". */
+export function walletCaption(index: number, total: number): string {
+  return `Adds ticket ${index + 1} of ${total}`;
+}
+
 /**
  * A ticket's wallet badges, under its card: the vendors' official artwork
  * (TICKET_EMAIL_WALLET_BADGES, hosted PNGs of their SVGs), Apple's then
@@ -724,7 +728,8 @@ export function ticketCard(card: CardInput): string {
  * alt text is the vendor's wording, shown in black with images off. Their
  * links are ticketWalletLinks'. With `deviceNote` (the last card's row) and
  * Apple's on, Apple's note follows: how to add the pass from a device
- * without Wallet (Apple's badge rules).
+ * without Wallet (Apple's badge rules). With several tickets a visible
+ * caption over them says which ticket they add (walletCaption).
  */
 function walletButtons(siteUrl: string, links: WalletLink[], index: number, total: number, deviceNote: boolean): string {
   if (links.length === 0) return "";
@@ -743,7 +748,9 @@ function walletButtons(siteUrl: string, links: WalletLink[], index: number, tota
     cells[0] = cells[0].replace('<td class="wh" align="center" valign="middle">', '<td class="wh bl" align="center" valign="middle" style="padding-right:6px">');
     cells[1] = cells[1].replace('<td class="wh" align="center" valign="middle">', '<td class="wh br" align="center" valign="middle" style="padding-left:6px">');
   }
-  const row = `<table ${TABLE} align="center" class="wt"><tr>${cells.join("")}</tr></table>`;
+  // With several tickets the badges sit under them all, so a visible caption says which ticket they add.
+  const caption = total > 1 ? p(escapeHtml(walletCaption(index, total)), type("sans", 13, 16, 400, C.muted, "text-align:center;padding-bottom:12px")) : "";
+  const row = `${caption}<table ${TABLE} align="center" class="wt"><tr>${cells.join("")}</tr></table>`;
   if (!deviceNote || !links.some((l) => l.provider === "apple")) return row;
   return row + p(escapeHtml(appleWalletDeviceNote("email", 1)), type("sans", 13, 16, 400, C.muted, "text-align:center;padding-top:12px"));
 }
@@ -954,12 +961,37 @@ export function ticketDetails(event: EventRecord, siteUrl: string): { rows: KitD
 export const TICKET_EMAIL_MAX_FULL_TICKETS = 8;
 
 /**
- * The line under several full tickets (Latte's 2-ticket frame): each QR is one person's, and (when another ticket
- * can be sent from the ticket page) they needn't arrive together.
+ * The line under several tickets (Latte's 2-ticket frame), for `live` tickets still the buyer's (2 or more; none
+ * for fewer): each QR is one person's, and, only when another ticket can be sent now (ticketSendingOpen), they
+ * needn't arrive together.
  */
-export function otherTicketsNote(count: number, canSend: boolean): string {
-  const show = count === 2 ? "both" : "them all";
-  return `Each ticket has its own QR code, one scan per person. Show ${show} at the door${canSend ? `, or send ${count === 2 ? "your friend theirs" : "each friend theirs"} so you can arrive separately` : ""}.`;
+export function otherTicketsNote(live: number, canSend: boolean): string {
+  if (live < 2) return "";
+  const show = live === 2 ? "both" : "them all";
+  return `Each ticket has its own QR code, one scan per person. Show ${show} at the door${canSend ? `, or send ${live === 2 ? "your friend theirs" : "each friend theirs"} so you can arrive separately` : ""}.`;
+}
+
+/** After the note when the email shows more than one working QR. */
+export const SCREENSHOT_NOTE = "Each QR gets one person in, once. Don’t post screenshots of your tickets.";
+
+/**
+ * Whether the email may offer to send `ticket` on now: sending is switched on (ticketTransfersEnabled), its kind
+ * may be sent (TICKET_TRANSFER_RULES allowPaid / allowFree, by its line's price as the database's send does: no
+ * line counts as paid), and it's before the cut-off (the event's start less cutoffBeforeStart; the same sum as
+ * ticket-transfers.ts transfersCloseAt, done here to keep that module, which imports the outbox, out of this one).
+ * The ticket page and the send itself still decide for themselves.
+ */
+export function ticketSendingOpen(
+  order: Pick<OrderRecord, "lineItems">,
+  ticket: Pick<IssuedTicket, "ticketTypeId">,
+  event: Pick<EventRecord, "startsAt">,
+  now: Date,
+): boolean {
+  if (!ticketTransfersEnabled()) return false;
+  const price = (order.lineItems ?? []).find((l) => l.ticketTypeId === ticket.ticketTypeId)?.unitPriceCents ?? 1;
+  if (!(price > 0 ? TICKET_TRANSFER_RULES.allowPaid : TICKET_TRANSFER_RULES.allowFree)) return false;
+  const closes = Date.parse(event.startsAt) - windowSeconds(TICKET_TRANSFER_RULES.cutoffBeforeStart) * 1000;
+  return Number.isFinite(closes) && now.getTime() < closes;
 }
 
 /** The link's words under several tickets (Latte's "Not arriving together? Send Sam their ticket →", without a name we don't have). */
@@ -1039,8 +1071,10 @@ export function buildTicketEmail(
   const firstLive: IssuedTicket | undefined = order.tickets.find((t) => !t.sent);
   const firstIndex = firstLive ? numberOf(firstLive) - 1 : 0;
   const walletLinks = firstLive ? ticketWalletLinks(order, event, siteUrl, wallet, firstIndex) : [];
-  // "Send a friend their ticket": the ticket page with `?send=n` opens Send for ticket n when it can be sent.
-  const sendable = listed ? order.tickets.find((t) => !t.sent && t !== firstLive) : undefined;
+  // "Send a friend their ticket": the ticket page with `?send=n` opens Send for ticket n when it can be sent. Only
+  // offered while sending is open (ticketSendingOpen).
+  const live = order.tickets.filter((t) => !t.sent).length;
+  const sendable = listed ? order.tickets.find((t) => !t.sent && t !== firstLive && ticketSendingOpen(order, t, event, now)) : undefined;
   const sendLink = sendable ? `${link}&send=${numberOf(sendable)}` : null;
   const sentName = (t: IssuedTicket) => subjectLine(t.sent?.holderName ?? "");
   /** The label above a ticket of several: "Ticket 1 of 2 · Alex Chen (you)", "Ticket 2 of 2 · Sam Lee" (sent to Sam). */
@@ -1062,7 +1096,9 @@ export function buildTicketEmail(
     `sent to ${t.sent?.holderName ?? ""}, accepted ${t.sent ? formatEventDateShort(t.sent.acceptedAt, zoneOf(event)) : ""}. ${SENT_TICKET_LINE}`;
   const qrOf = (t: IssuedTicket) => (t.sent ? null : ticketQr(t.ticketCode, numberOf(t) - 1));
   const footerInput = { siteUrl, tone: "customer" as const, reason: free ? TICKET_EMAIL_FREE_REASON : TICKET_EMAIL_REASON };
-  const note = otherTicketsNote(total, sendLink !== null);
+  const note = otherTicketsNote(live, sendLink !== null);
+  /** How many working QR codes the email shows with its first `full` tickets. */
+  const qrsShown = (full: number) => order.tickets.slice(0, full).filter((t) => qrOf(t) !== null).length;
 
   // --- Plain text ---
   const whereText = [venueName, address].filter(Boolean).join(", ");
@@ -1100,7 +1136,9 @@ export function buildTicketEmail(
             ),
           ]
         : []),
-      ...(one ? [] : ["", ...(sendLink ? [`${SEND_TICKET_PROMPT} ${SEND_TICKET_LABEL}: ${sendLink}`] : []), note]),
+      ...(note
+        ? ["", ...(sendLink ? [`${SEND_TICKET_PROMPT} ${SEND_TICKET_LABEL}: ${sendLink}`] : []), note, ...(qrsShown(full) > 1 ? [SCREENSHOT_NOTE] : [])]
+        : []),
       ...(walletLinks.some((l) => l.provider === "apple") ? ["", appleWalletDeviceNote("email", 1)] : []),
       "",
       `${viewLabel}: ${link}`,
@@ -1200,22 +1238,31 @@ export function buildTicketEmail(
     return kitStack(
       [
         kitStack(shown.map(row), 8),
-        left > 0 ? p(`Tickets ${from}&ndash;${total} are on ${anchor(link, "your ticket page")}.`, type("sans", 15, 22, 400, C.muted)) : "",
+        left > 0
+          ? p(
+              from === total ? `Ticket ${total} is on ${anchor(link, "your ticket page")}.` : `Tickets ${from}&ndash;${total} are on ${anchor(link, "your ticket page")}.`,
+              type("sans", 15, 22, 400, C.muted),
+            )
+          : "",
       ].filter(Boolean),
       16,
     );
   };
 
-  /** Under several tickets (Latte's 2-ticket frame): "Not arriving together? Send a friend their ticket →" and the note. */
-  const severalNote = one
-    ? ""
-    : kitStack(
-        [
-          sendLink ? p(`${escapeHtml(SEND_TICKET_PROMPT)} ${anchor(sendLink, `${escapeHtml(SEND_TICKET_LABEL)}&nbsp;&#8594;`)}`, type("sans", 15, 22, 500, C.ink)) : "",
-          p(escapeHtml(note), type("sans", 15, 22, 400, C.muted)),
-        ],
-        16,
-      );
+  /**
+   * Under several live tickets (Latte's 2-ticket frame): "Not arriving together? Send a friend their ticket →" and
+   * the note, then, with more than one working QR shown, SCREENSHOT_NOTE.
+   */
+  const severalNote = (full: number) =>
+    note
+      ? kitStack(
+          [
+            sendLink ? p(`${escapeHtml(SEND_TICKET_PROMPT)} ${anchor(sendLink, `${escapeHtml(SEND_TICKET_LABEL)}&nbsp;&#8594;`)}`, type("sans", 15, 22, 500, C.ink)) : "",
+            kitStack([p(escapeHtml(note), type("sans", 15, 22, 400, C.muted)), qrsShown(full) > 1 ? p(escapeHtml(SCREENSHOT_NOTE), type("sans", 15, 22, 400, C.muted)) : ""], 8),
+          ],
+          16,
+        )
+      : "";
 
   const calendarLinks = [
     calendar.google ? anchor(calendar.google, "Google", "", ` title="Add to Google Calendar"`) : "",
@@ -1284,7 +1331,7 @@ export function buildTicketEmail(
     const body = kitStack([
       kitHeader(),
       kitIntro(eyebrow, headline),
-      kitStack([kitStack(order.tickets.slice(0, full).map(fullTicket), 32), otherRows(order.tickets.slice(full), rows), severalNote], 24),
+      kitStack([kitStack(order.tickets.slice(0, full).map(fullTicket), 32), otherRows(order.tickets.slice(full), rows), severalNote(full)], 24),
       // As the frames place them: under the tickets. The first ticket's only.
       firstLive ? walletButtons(siteUrl, walletLinks, firstIndex, total, true) : "",
       kitButtons(siteUrl, [
@@ -1317,12 +1364,9 @@ export function buildTicketEmail(
   let rows = total - full;
   let html = render(full, rows);
   if (!fits(html)) {
-    if (fits(render(full, 0))) {
-      rows = most(0, rows - 1, (n) => fits(render(full, n)));
-    } else {
-      rows = 0;
-      full = most(Math.min(1, full), full - 1, (n) => fits(render(n, 0)));
-    }
+    // Fewer full tickets first only if even no rows don't fit; then as many rows as the space left takes.
+    if (!fits(render(full, 0))) full = most(Math.min(1, full), full - 1, (n) => fits(render(n, 0)));
+    rows = most(0, total - full, (n) => fits(render(full, n)));
     html = render(full, rows);
   }
 

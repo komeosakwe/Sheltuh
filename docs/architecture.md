@@ -666,64 +666,94 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      order by its short reference (`#7C1F2E0A`), never its id.
    - The email (`lib/server/ticket-email.ts`) is rebuilt from the order on
      every attempt, images included, so the outbox stores no content. It
-     has its own layout (`lib/server/email-ticket-layout.ts`,
-     docs/design/ticket-email.md: white, Instrument Sans and IBM Plex Mono
-     self-hosted under `public/fonts/` with Arial / Courier New fallbacks,
-     light only): the wordmark, "ORDER #…" and "You're in. Here's your
-     ticket.", one full ticket card per issued code (an orange-framed card:
-     corner stripes, "ADMIT ONE · SHELTÜH", the event's image, title and
-     venue line, a perforation with a notch each side, DATE / TIME / TICKET,
-     the seat, the QR, the backup code, "Show this at the door · ticket n of
-     N") with that ticket's wallet buttons under it, "View your ticket(s) →"
-     and "Manage order" (both `/checkout/success` for the order, the same
-     link as ever), when / where / event info rows (Google, Apple `.ics` and
-     Outlook calendar links: `lib/calendar.ts`), the order summary (each
-     line's all-inclusive amount from `lib/fees.ts`, left out if the lines
-     don't add up to the total), the refund policy with `REFUND_ACL_STATEMENT`,
-     "Going with friends?" (WhatsApp, Messages, Email, Share page), support,
-     and a footer with no legal line. For an event that's no longer
-     published (unpublished, back in draft or review, rejected) the image,
-     venue line, date, time, address, links and wallet buttons are replaced
-     by "This event is no longer listed. Contact support@…" (the ticket
-     page's rule, and the public routes' `status = 'published'`); the
-     tickets still go out, and a resend follows the event's status at the
-     time. The wordmark is a PNG (Signal Orange on transparent, 212×48 shown at 106×24 and
-     88×20, `public/email/ticket/wordmark.png`, embedded as base64 in
+     is built on the shared layout (`lib/server/email-kit.ts`, below) with
+     its own poster ticket (`lib/server/email-ticket-layout.ts`,
+     docs/design/ticket-email.md; Figma "Ticket email v3", FINAL 1201,
+     Dec 2026): white, Instrument Sans and IBM Plex Mono self-hosted under
+     `public/fonts/` with Arial / Courier New fallbacks, light only. Top to
+     bottom: the wordmark, "Order #… · Confirmed" and "Hi, you're in.
+     Here's your ticket."; then a cream poster ticket for each live ticket
+     (the site's `FullTicket` in email-safe tables: the two orange tabs,
+     the event's square image, "date · time · Last entry", the address, a
+     dotted perforation with a notch each side, the QR, "{name} · {type}
+     Backup code {code}", the seat, a dashed rule, the big orange title,
+     the organiser's line on the ticket, the tagline and the teeth), up to
+     `TICKET_EMAIL_MAX_FULL_TICKETS` (8), each labelled "Ticket n of N"
+     (the buyer's checkout name and "(you)" on the first) when there are
+     several. A ticket already sent on (see "Ticket transfers") is drawn as
+     sent ("Sent to {name} · accepted {date}", "This QR code no longer works"), with no code
+     and no QR. Under them, only while sending is actually open
+     (`ticketSendingOpen`: `NEXT_PUBLIC_TICKET_TRANSFERS` on, the ticket's
+     price allowed by `TICKET_TRANSFER_RULES`, before the cut-off), "Not
+     arriving together? Send a friend their ticket →" (the ticket page's
+     `?send=n`); with two or more live tickets, a line that each QR is one
+     person's (`otherTicketsNote`), and, with more than one QR shown, "Each
+     QR gets one person in, once. Don't post screenshots of your tickets."
+     Tickets past the cap are a cream row each ("TICKET n of N", name and
+     type, View: the ticket page), with no code. Then the first live
+     ticket's wallet badges (`ticketWalletLinks`), captioned "Adds ticket n
+     of N" when there are several (the others' passes are on the ticket
+     page); "View your ticket(s)" and "Manage order" (both `/checkout/success`
+     for the order, the same link as ever); the date and venue rows (mono)
+     and event info rows (Google, Apple `.ics` and Outlook calendar links:
+     `lib/calendar.ts`); "Before you go" when the organiser wrote it; the
+     order summary (each line's all-inclusive amount from `lib/fees.ts`,
+     left out if the lines don't add up to the total), the refund policy
+     with `REFUND_ACL_STATEMENT`, "Going with friends?" (WhatsApp, Messages,
+     Email, Share page), support, and the shared footer. The buyer's name is
+     passed in only when support hasn't changed the order's email (the
+     ticket page's `withBuyerName` rule; `ticketEmailBuyerName` in
+     `lib/server/email-outbox.ts`). For an event that's no longer published
+     (unpublished, back in draft or review, rejected) the image, date line,
+     address, ticket line, Before you go, links, send link and wallet badges
+     are replaced by "This event is no longer listed. Contact support@…"
+     (the ticket page's rule, and the public routes' `status =
+     'published'`); the tickets still go out, and a resend follows the
+     event's status at the time. The wordmark is a PNG (Signal Orange on
+     transparent, 212×48 shown at 106×24 and 88×20,
+     `public/email/ticket/wordmark.png`, embedded as base64 in
      `lib/server/email-ticket-wordmark.ts`, both written by
      `scripts/render-ticket-email-assets.ts`) attached inline (`cid:`) like
      the QR codes, so it shows where Outlook blocks remote images; alt text
      "Sheltüh". The remote images are decorative and on the site's own
-     origin, the same for everyone with no order data: the stripes, notches
-     and icons in `public/email/ticket/`, and the event's own image. Gmail
-     clips HTML over 102 KB. Only the first ticket gets the full card (with
-     its QR code, backup code and wallet buttons; Latte's 2-ticket frame,
-     owner decision, Nov 2026); each other ticket is a row ("TICKET n of N",
-     the buyer's checkout name and the ticket type, View: the ticket page,
-     which holds every code and QR code), with no code. Past 90 KB
+     origin, the same for everyone with no order data: the icon tiles and
+     wallet badges in `public/email/ticket/`, and the event's own image
+     (cropped square where the client can, capped at 400px tall, 360px on a
+     phone). Gmail clips HTML over 102 KB: past 90 KB
      (`TICKET_EMAIL_HTML_BUDGET`; the largest order checkout allows is 400
-     people) the first rows are kept and the rest are one line pointing at
-     the ticket page; the plain-text part has a line for every ticket and
-     only the first code. The first ticket, when its code matches
-     `TICKET_CODE_PATTERN`, gets a QR code
-     (`SH1:` + code, level H, version 2, the centre 7 × 7 modules cleared for
-     the brand's ü: `ticketQrSymbol` in `lib/ticket-qr.ts` over the vendored
-     encoder `lib/qr/qrcodegen.ts`, the same symbol the ticket page's
-     `TicketQr` draws; docs/design/ticket-email.md §6) as a 1-bit PNG with
-     the ü composited in (`lib/server/qr-image.ts`, 528 px shown at 264 px;
-     `tests/ticket-qr-decode.test.tsx` decodes it with ZXing at every shown
-     size) attached inline (`cid:`, a
-     multipart/related part, `EmailMessage.inlineImages`, named
-     `ticket-<n>-qr.png`, never after the code), so it shows even where
-     remote images are blocked. Alt text names the ticket and points at the
-     backup code printed beneath it, and the plain-text part gives the first code and tells
-     text-only readers to show the entry code (the QR is in the full email). A code
-     that doesn't match the pattern gets no QR. Emails sent before QR codes
-     (and the plain-text part) rely on the door typing in the code, which
-     check-in accepts the same way. The encoder was verified by decoding
-     over a thousand codes, as matrices, PNGs and rendered email, with two
-     independent decoders (jsQR, ZXing) outside the repo; the tests check the
-     symbol's structure against the standard and pin a decoder-verified
-     matrix. Email clients themselves aren't tested. Every customer and
+     people) full tickets give way only if even no rows fit, then as many
+     rows as the space left takes, and the rest are one line pointing at
+     the ticket page ("Tickets n–N are on your ticket page", or "Ticket N
+     is…" for one). The plain-text part has a line for every ticket: the
+     entry code for each full ticket (the ones with a QR in the HTML), a
+     View link for the rest. Each full ticket whose code matches
+     `TICKET_CODE_PATTERN` gets its QR code (`SH1:` + code, level H,
+     version 2, the plain symbol with nothing cleared: `ticketQrMatrix` in
+     `lib/ticket-qr.ts` over the vendored encoder `lib/qr/qrcodegen.ts`; the
+     ticket page's `TicketQr` adds the ü, the email doesn't) as a 1-bit PNG
+     on its own white square, a 4-module (24px shown) quiet zone that keeps
+     it scannable when a client darkens the cells around it
+     (`ticketPosterQrPng` in `lib/server/qr-image.ts`, 594 px shown at 198
+     px; `tests/ticket-qr-decode.test.tsx` decodes it with ZXing at every
+     shown size) attached inline (`cid:`, a multipart/related part,
+     `EmailMessage.inlineImages`, named `ticket-<n>-qr.png`, never after the
+     code), so it shows even where remote images are blocked. Alt text
+     names the ticket and points at the backup code printed beneath it, and
+     the plain-text part tells text-only readers to show the entry code
+     (the QR is in the full email). A code that doesn't match the pattern
+     gets no QR. Emails sent before QR codes (and the plain-text part) rely
+     on the door typing in the code, which check-in accepts the same way;
+     emails sent before Dec 2026 carry the earlier QR with the ü, which
+     still scans. **Pending owner confirmation:** every live ticket's QR in
+     the email (earlier, Latte's 2-ticket frame and an owner decision of
+     Nov 2026 put only the first ticket's QR in it). Accepted risk: the
+     buyer's original ticket email keeps every ticket's original QR, so a
+     ticket sent on later still has its old QR in that email; the door
+     refuses the old code as `transferred`. The encoder was verified by
+     decoding over a thousand codes, as matrices, PNGs and rendered email,
+     with two independent decoders (jsQR, ZXing) outside the repo; the tests
+     check the symbol's structure against the standard and pin a
+     decoder-verified matrix. Email clients themselves aren't tested. Every customer and
      organiser email (the ticket email around its own card, the reminder,
      the holder message, free-ticket confirmation, waitlist, follower,
      invites and the welcome / onboarding emails) is built on one layout,
@@ -1335,9 +1365,12 @@ migration `20261208000000_ticket_note_last_entry.sql`).
   `ReceivedTicket` (both through `eventShape` in
   `lib/server/handlers/ticket-transfers.ts`), each only for a paid order (a
   valid received ticket) of a published event, like the date and venue.
-  Absent everywhere when there is none. The ticket email, the reminder and
-  the wallet passes don't show them (owner decision); the email could, as
-  its event is an `EventRecord`.
+  Absent everywhere when there is none. The ticket email shows both on
+  each poster ticket (Dec 2026, Figma "Ticket email v3"; listed events
+  only), and so does the recipient's ticket email after a transfer; the
+  offer email's locked ticket leaves the ticket note out (it's for
+  holders). The reminder and the wallet passes don't show them (owner
+  decision).
 
 ## Support Sheltüh
 
@@ -5716,8 +5749,8 @@ UI, the emails, the organiser's view and the admin log (below) are in;
 reminders to holders and recipients' wallet passes follow.
 
 **The emails** (`lib/server/ticket-transfer-email.ts`, on the shared 1120 kit
-`lib/server/email-kit.ts`, to Latte's frames; the full ticket is the ticket
-email's own orange-outline card, owner decision). Each is an outbox job
+`lib/server/email-kit.ts`, to Latte's frames; the ticket is the ticket
+email's own poster ticket, `ticketCard`, Figma "Ticket email v3"). Each is an outbox job
 (`transfer_offer`, `transfer_accepted`, `transfer_declined`,
 `transfer_expired`, `transfer_ticket`), drained after the organiser emails in
 the cron and, kind by kind, straight after a send, accept or decline
@@ -5726,9 +5759,10 @@ the cron and, kind by kind, straight after a send, accept or decline
 quoted in them are held to the person-name rules (`parsePersonName`) and,
 for the sender's and the holder's, refused if only Sheltüh may use them
 (`isReserved`, as for member names: "Sheltüh Support", "Admin"):
-- **The offer**, to the address typed: the ticket card *locked* (a faded
+- **The offer**, to the address typed: the poster ticket *locked* (a faded
   pattern that doesn't decode, `public/email/ticket/qr-locked.png`, checked
-  with ZXing; no code of any kind), Accept and Decline
+  with ZXing; no code of any kind; no organiser's ticket note, which is for
+  holders), Accept and Decline
   (`/tickets/accept#token=…`, `&decline=1`), "How it works", "Don't forward
   this email: whoever accepts first gets the ticket.", the event's details
   ("View event page"), host and "Before you go" (the organiser's rows as plain
@@ -5741,14 +5775,20 @@ for the sender's and the holder's, refused if only Sheltüh may use them
   on."), to the order's current
   `buyer_email` (a holder's re-send: the address they accepted with).
 - **The recipient's ticket**, to the accepting account's address, in the
-  offer's pattern: "From {sender}", "Your ticket to {EVENT}.", the live card
-  with their issued code and its QR (`cid:`), "Show this at the door", their
+  offer's pattern: "From {sender}", "Your ticket to {EVENT}.", the live poster
+  ticket with their issued code and its QR (`cid:`), their
   received page, the details and "Before you go"; no order, amounts, or
   "ticket n of N". Its footer, like the offer's, names the sender ("…because
   {sender} sent you a ticket on Sheltüh.").
-- **The buyer's ticket email** shows a sent ticket as sent ("Sent to {name} ·
-  accepted {date}", "This QR code no longer works"): no code, no QR, no wallet
-  link; the full card is the first ticket still theirs; numbers are kept.
+- **The buyer's ticket email** (built or resent after the send) shows a sent
+  ticket as sent ("Sent to {name} · accepted {date}", "This QR code no longer
+  works"): no code, no QR, no wallet link; the wallet badges are the first
+  ticket still theirs; numbers are kept. It offers "Send a friend their
+  ticket" only while sending is open (`ticketSendingOpen`: the flag, the
+  ticket's price allowed, before the cut-off). Accepted risk (pending owner
+  confirmation of "all QRs in the email"): the buyer's original ticket email,
+  sent before the transfer, keeps every ticket's original QR; the door refuses
+  a sent-on ticket's old code as `transferred`.
 
 Every kind is checked against its transfer's state when the job is read and
 again straight before the mail provider (`stillToSendTransfer`: the lease,
@@ -5896,7 +5936,7 @@ let the old address's account through. `tests/server/ticket-transfer-races.test.
 refund, an opt-in and the sweep, two accepts of one account at the cap less
 one, and two sends.
 
-**The UI** (Latte's 1120 frames; owner rule: the full ticket is the orange-outline one everywhere):
+**The UI** (Latte's 1120 frames; the full ticket is the poster ticket, `components/tickets/FullTicket.tsx`, which the emails draw too since Dec 2026):
 - **Sending**, on the ticket page (`/checkout/success`, `components/CheckoutConfirmation.tsx` and
   `components/tickets/MyTicketView.tsx`): Manage order's "Send ticket to a friend" and the full-screen ticket's
   Send, for a ticket the API says `canSend`, open `components/tickets/SendTicketDialog.tsx` (the 480 dialog

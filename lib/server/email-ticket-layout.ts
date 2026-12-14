@@ -136,10 +136,12 @@ export function ticketFontFace(siteUrl: string): string {
  * The phone values (≤620px), as classes on the elements whose inline style
  * holds the desktop value (the poster ticket's too, so the shared layout,
  * lib/server/email-kit.ts, adds them wherever the ticket appears; its title's
- * phone size is ticketPhoneRules', lib/server/ticket-email.ts). Kept short:
- * Gmail clips a message over 102KB.
+ * phone size is ticketPhoneRules', lib/server/ticket-email.ts). `.ei` caps
+ * the event photo's box on a phone (a portrait upload is cropped, not run
+ * tall). Kept short: Gmail clips a message over 102KB.
  */
 export const TICKET_PHONE_RULES = `.tx{padding-left:16px!important;padding-right:16px!important}
+.ei{max-height:360px!important}
 .pf{padding-left:6px!important;padding-right:6px!important}
 .wb{width:${WALLET_BADGE_EMAIL_PHONE_WIDTH}px!important;height:auto!important}
 .bl{padding-right:4px!important}.br{padding-left:4px!important}
