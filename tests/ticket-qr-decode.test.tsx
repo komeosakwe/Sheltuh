@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TicketQr from "@/components/tickets/TicketQr";
 import { encodePng } from "@/lib/server/png";
-import { TICKET_QR_PNG_PX_PER_MODULE, ticketQrPng } from "@/lib/server/qr-image";
+import { POSTER_QR_SHOWN_PX, TICKET_QR_PNG_PX_PER_MODULE, ticketPosterQrPng, ticketQrPng } from "@/lib/server/qr-image";
 import { TICKET_QR_MARK } from "@/lib/server/ticket-qr-mark";
 import { TICKET_CODE_ALPHABET, TICKET_CODE_PATTERN, ticketQrPayload } from "@/lib/ticket-code";
 import {
@@ -72,6 +72,20 @@ describe("ticket QR codes with the centre ü decode with ZXing", () => {
       expect(image?.modules).toBe(33);
       for (const side of [528, 264, 231, 141, 116]) {
         const decoded = await decodeQrImage(await shownAt(image!.png, side));
+        if (decoded.length !== 1 || decoded[0] !== ticketQrPayload(code)) failures.push(`${code} at ${side}px: ${JSON.stringify(decoded)}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 120_000);
+
+  it("the poster ticket's email PNG (no centre mark, a 16px white margin: 546 px at 3x) as shown: 182 (desktop and phone), 364 (2x), 137 (Gmail scaling 600 px onto 450)", async () => {
+    expect(POSTER_QR_SHOWN_PX).toBe(182);
+    const failures: string[] = [];
+    for (const code of CODES) {
+      const image = ticketPosterQrPng(code)!;
+      for (const side of [546, 364, 182, 137]) {
+        const shown = side === 546 ? image.png : await sharp(image.png).resize(side, side, { kernel: "lanczos3" }).png().toBuffer();
+        const decoded = await decodeQrImage(shown);
         if (decoded.length !== 1 || decoded[0] !== ticketQrPayload(code)) failures.push(`${code} at ${side}px: ${JSON.stringify(decoded)}`);
       }
     }

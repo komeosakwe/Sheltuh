@@ -553,9 +553,10 @@ describe("emails say the event's own time", () => {
     const created = (await create(eventInput({ ...PERTH, refundPolicy: "days_before", refundDays: 7 }))).body as EventRecord;
     const event = { ...(await findEventById(api.db, created.eventId))!, status: "published" } as EventRecord;
     const email = buildTicketEmail(order, event, "https://sheltuh.com.au", new Date("2027-01-01T00:00:00Z"));
-    // The redesigned email (docs/design/ticket-email.md §5.2): the When row, and the card's short stub time.
+    // The redesigned email (docs/design/ticket-email.md §5.2): the When row, and the ticket's short date line.
     expect(email.text).toContain("Saturday 6 March 2027, 8:00 – 11:30 pm Perth time (AWST)");
-    expect(email.text).toContain("Date: Sat 6 Mar · Time: 8–11:30 pm");
+    expect(email.text).toContain("\nSat 6 Mar · 8–11:30 pm\n");
+    expect(email.html).toContain(">Sat 6 Mar &middot; 8–11:30 pm</p>");
     expect(email.html).toContain(">8:00 – 11:30 pm Perth time (AWST)</p>");
     expect(ticketEmailRefundPolicy(order, event, new Date("2027-01-01T00:00:00Z"))).toBe(
       "Refunds available until Sat 27 Feb, 8:00 pm (7 days before the event).",

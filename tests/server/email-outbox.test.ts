@@ -173,7 +173,7 @@ describe("queueing", () => {
     expect(order.emailed).toBe(true);
   });
 
-  it("an order with several tickets: one full card and QR, the other ticket a row with the buyer's checkout name, its code left out", async () => {
+  it("an order with several tickets: each in full with its own QR and code, the buyer's checkout name on each (and in the first's label)", async () => {
     /** A paid order of two GA tickets, its email sent; the order's ticket codes, in the email's order. */
     const pairOrder = async (body: Record<string, unknown>) => {
       session += 1;
@@ -186,18 +186,18 @@ describe("queueing", () => {
     const codes = await pairOrder({ buyerName: "Alex Chen" });
     expect(codes).toHaveLength(2);
     const { html, text, inlineImages } = api.sendEmail.mock.calls[0][0];
-    expect(html).toContain(">TICKET 2 of 2</p>");
-    expect(html).toContain(">Alex Chen · GA</p>");
-    expect(text).toContain("Ticket 2 of 2 · Alex Chen · GA — View: ");
-    expect((inlineImages ?? []).filter((i: { cid: string }) => i.cid.startsWith("ticket-qr-"))).toHaveLength(1);
-    expect(`${html}${text}`).toContain(codes[0]);
-    expect(`${html}${text}`).not.toContain(codes[1]);
+    expect(html).toContain(">Ticket 1 of 2 · Alex Chen (you)</p>");
+    expect(html).toContain(">Ticket 2 of 2</p>");
+    expect(html.match(/>Alex Chen &middot; GA&nbsp;&nbsp; /g)).toHaveLength(2);
+    expect(text).toContain(`Ticket 1 of 2 · Alex Chen · GA — Entry code: ${codes[0]}`);
+    expect(text).toContain(`Ticket 2 of 2 · Alex Chen · GA — Entry code: ${codes[1]}`);
+    expect((inlineImages ?? []).filter((i: { cid: string }) => i.cid.startsWith("ticket-qr-"))).toHaveLength(2);
 
     // No name given at checkout: the ticket type alone.
     await pairOrder({});
     const unnamed = api.sendEmail.mock.calls[1][0];
-    expect(unnamed.html).toContain(">TICKET 2 of 2</p>");
-    expect(unnamed.text).toContain("Ticket 2 of 2 · GA — View: ");
+    expect(unnamed.html).toContain(">Ticket 1 of 2</p>");
+    expect(unnamed.text).toMatch(/Ticket 2 of 2 · GA — Entry code: [A-Z0-9]{4}-[A-Z0-9]{4}/);
   });
 
   it("the email says the event's refund policy, as stored on the event (docs/architecture.md, Refund policy)", async () => {

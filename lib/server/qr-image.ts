@@ -1,4 +1,4 @@
-import { QR_LOGO_MARK_MODULES, QR_QUIET_ZONE_MODULES, ticketQrSymbol } from "@/lib/ticket-qr";
+import { QR_LOGO_MARK_MODULES, QR_QUIET_ZONE_MODULES, ticketQrMatrix, ticketQrSymbol } from "@/lib/ticket-qr";
 import { encodeBitmapPng } from "./png";
 import { TICKET_QR_MARK } from "./ticket-qr-mark";
 
@@ -43,6 +43,36 @@ export interface TicketQrPng {
   png: Buffer;
   /** 33 for a version 2 symbol: 25 modules plus 4 each side. */
   modules: number;
+}
+
+/**
+ * The poster ticket's QR (the 1201 ticket, as the site's FullTicket draws it with `mark={false}`): the plain
+ * symbol (ticketQrMatrix: nothing cleared, no ü), on its own white square with a 16px white margin (the ticket
+ * email's dark-mode rules: an image is never recoloured, so it scans in light and dark mode alike). Shown at 6px a
+ * module (150px of code, 182px with the margin) and drawn at 3x, so it stays sharp at 2x and 3x.
+ */
+export const POSTER_QR_SHOWN_PX_PER_MODULE = 6;
+/** The white margin round the poster QR, in shown pixels. */
+export const POSTER_QR_MARGIN_PX = 16;
+/** The poster QR PNG's pixels per shown pixel. */
+export const POSTER_QR_SCALE = 3;
+/** The poster QR's shown width (= height): 25 modules at 6px plus the margin both sides. */
+export const POSTER_QR_SHOWN_PX = 25 * POSTER_QR_SHOWN_PX_PER_MODULE + POSTER_QR_MARGIN_PX * 2;
+
+/** The poster ticket's QR as a PNG (no centre mark, 16px white margin, at 3x: 546 x 546), or null for a code that isn't a real one. */
+export function ticketPosterQrPng(code: string): { png: Buffer; side: number } | null {
+  const matrix = ticketQrMatrix(code);
+  if (!matrix) return null;
+  if (matrix.length !== 25) throw new Error("A ticket QR is always version 2.");
+  const modulePx = POSTER_QR_SHOWN_PX_PER_MODULE * POSTER_QR_SCALE;
+  const margin = POSTER_QR_MARGIN_PX * POSTER_QR_SCALE;
+  const side = matrix.length * modulePx + margin * 2;
+  const png = encodeBitmapPng(side, side, (px, py) => {
+    const mx = Math.floor((px - margin) / modulePx);
+    const my = Math.floor((py - margin) / modulePx);
+    return px >= margin && py >= margin && my < matrix.length && mx < matrix.length && matrix[my][mx];
+  });
+  return { png, side };
 }
 
 /** The ticket's QR as a PNG with the ü in its centre, or null for a code that isn't a real one. */

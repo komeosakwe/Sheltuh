@@ -6,7 +6,7 @@
  * shared brand layout (lib/server/email-layout.ts) can be compared side by
  * side. Sends nothing and touches no service.
  *
- *   node --import tsx scripts/preview-ticket-email.ts [siteUrl] [--out=dir] [--screenshots]
+ *   node --import tsx scripts/preview-ticket-email.ts [siteUrl] [--out=dir] [--photo=file.jpg] [--screenshots]
  *
  * Output: email-previews/*.html and *.txt (git-ignored), or `--out`'s
  * directory. `siteUrl` (default https://sheltuh.com.au) is used for the links
@@ -18,7 +18,9 @@
  * PNGs for the `cid:` images, the files in public/email/ticket and
  * public/fonts for the ticket email's decorations and web fonts,
  * public/brand/sheltuh-email-footer.png for the other emails' footer, and a
- * sample photo from public/events/ for the event image.
+ * sample photo from public/events/ for the event image (or `--photo`'s file).
+ * The here-and-now-* scenarios are Figma "Ticket email v3"'s data (HERE & NOW,
+ * Alex Chen, Second release, both wallets): 1 ticket, 2 tickets and free.
  * qr-svg.html shows the SVG version (lib/ticket-qr.ts `ticketQrSvgPath`, as
  * the ticket page draws it) beside the PNG. email-preview.html is the
  * multiple-tickets scenario.
@@ -44,6 +46,7 @@ import { QR_QUIET_ZONE_MODULES, ticketQrLabel, ticketQrSvgPath, ticketQrSymbol }
 
 const args = process.argv.slice(2);
 const outArg = args.find((a) => a.startsWith("--out="));
+const photoArg = args.find((a) => a.startsWith("--photo="));
 const screenshots = args.includes("--screenshots");
 const siteUrl = args.find((a) => !a.startsWith("--")) ?? "https://sheltuh.com.au";
 const outDir = outArg ? path.resolve(outArg.slice("--out=".length)) : path.join(process.cwd(), "email-previews");
@@ -51,7 +54,7 @@ const outDir = outArg ? path.resolve(outArg.slice("--out=".length)) : path.join(
 /** A fictional event's image path, the shape the API gives it (records.ts EVENT_COLUMNS). */
 const PREVIEW_IMAGE_PATH = "/api/events/00000000-0000-4000-8000-00000000e001/image?v=1";
 /** The local photo the preview shows in its place. */
-const PREVIEW_PHOTO = path.join(process.cwd(), "public/events/record-shop-dj.jpg");
+const PREVIEW_PHOTO = photoArg ? path.resolve(photoArg.slice("--photo=".length)) : path.join(process.cwd(), "public/events/record-shop-dj.jpg");
 
 const baseEvent = {
   eventId: "00000000-0000-4000-8000-00000000e001",
@@ -75,7 +78,58 @@ const ticket = (code: string, typeName = "General admission", seat?: OrderRecord
 const baseOrder = (tickets: ReturnType<typeof ticket>[], totalCents: number) =>
   ({ orderId: "ord_7c1f2e0a5b3d4f6e9a182d4c6b8e0f13", buyerEmail: "fan@example.com", totalCents, tickets }) as OrderRecord;
 
-const scenarios: Record<string, { order: OrderRecord; event: EventRecord }> = {
+/** Figma "Ticket email v3" (FINAL 1201): HERE & NOW at Interconnect Studio, Alex Chen's Second release tickets, #A90133C9. */
+const hereAndNow = {
+  ...baseEvent,
+  slug: "here-and-now",
+  title: "Here & Now",
+  venueName: "Interconnect Studio",
+  venueAddress: "16 Catherine St",
+  suburb: "Coburg North",
+  state: "VIC",
+  startsAt: "2026-11-14T06:00:00.000Z", // Sat 14 Nov 2026, 5:00 pm AEDT
+  endsAt: "2026-11-14T10:00:00.000Z", // 9:00 pm AEDT
+  lastEntryAt: "2026-11-14T09:00:00.000Z", // 8:00 pm AEDT
+  ticketNote: "Be here. Be now. Phones stay in the pouch.",
+  beforeYouGo: [
+    { label: "Entry", value: "Doors open 5:00 pm · last entry 8:00 pm" },
+    { label: "Age", value: "18+ event — bring photo ID that matches the ticket holder name" },
+    { label: "Phones", value: "Scan in with your phone, then it goes into a locked pouch" },
+  ],
+  organiserId: "org_herenow",
+  organiserName: "Here & Now Collective",
+} as EventRecord;
+const second = (quantity: number, unitPriceCents: number, name = "Second release") => ({
+  ticketTypeId: "t2",
+  ticketTypeName: name,
+  unitPriceCents,
+  feePolicy: "buyer-pays" as const,
+  quantity,
+});
+const hereAndNowOrder = (codes: string[], unitPriceCents: number, feeCents: number, name = "Second release") =>
+  ({
+    orderId: "ord_a90133c95b3d4f6e9a182d4c6b8e0f13",
+    buyerEmail: "alex@example.com",
+    status: "paid",
+    subtotalCents: unitPriceCents * codes.length,
+    buyerFeeCents: feeCents * codes.length,
+    totalCents: (unitPriceCents + feeCents) * codes.length,
+    createdAt: "2026-11-12T10:41:00.000Z", // 12 Nov 2026, 9:41 pm AEDT
+    lineItems: [second(codes.length, unitPriceCents, name)],
+    tickets: codes.map((code) => ({ ticketCode: code, ticketTypeId: "t2", ticketTypeName: name })),
+  }) as OrderRecord;
+
+/** The Figma frames' extras: both wallets on, and the buyer's checkout name. */
+const FIGMA = { wallet: { google: true, apple: true }, buyerName: "Alex Chen" };
+
+const scenarios: Record<string, { order: OrderRecord; event: EventRecord; wallet?: { google: boolean; apple: boolean }; buyerName?: string }> = {
+  "here-and-now-1": { order: hereAndNowOrder(["BPT7-7P6W"], 2300, 294), event: hereAndNow, ...FIGMA },
+  "here-and-now-2": { order: hereAndNowOrder(["BPT7-7P6W", "K3QD-9XLM"], 2300, 294), event: hereAndNow, ...FIGMA },
+  "here-and-now-free": {
+    order: { ...hereAndNowOrder(["BPT7-7P6W"], 0, 0, "Free entry"), orderId: "ord_b21877k2c3d4f6e9a182d4c6b8e0f13" } as OrderRecord,
+    event: hereAndNow,
+    ...FIGMA,
+  },
   "1-single-paid": { order: baseOrder([ticket("K7QM-2XPD")], 3500), event: baseEvent },
   "2-multiple-types": {
     order: baseOrder([ticket("K7QM-2XPD"), ticket("R4TN-9WJC", "Early bird"), ticket("B8VF-3HLZ", "VIP"), ticket("M2GD-6SYA")], 11690),
@@ -203,6 +257,9 @@ const others: Record<string, EmailMessage> = {
   }),
 };
 
+/** When the previews are built: before the events, so their refund lines read as they would at purchase. */
+const BUILT = new Date("2026-11-12T10:41:00.000Z");
+
 const PINNED_CHROMIUM = "/opt/pw-browsers/chromium";
 
 /** Full-page screenshots at each width; returns the widths at which the page overflows horizontally. */
@@ -231,8 +288,8 @@ async function main() {
   mkdirSync(outDir, { recursive: true });
   let written = 0;
   const htmlFiles: Record<string, string> = {};
-  for (const [name, { order, event }] of Object.entries(scenarios)) {
-    const email = buildTicketEmail(order, event, siteUrl);
+  for (const [name, { order, event, wallet, buyerName }] of Object.entries(scenarios)) {
+    const email = buildTicketEmail(order, event, siteUrl, BUILT, wallet, { buyerName });
     htmlFiles[name] = path.join(outDir, `${name}.html`);
     writeFileSync(htmlFiles[name], withDataUris(email));
     writeFileSync(path.join(outDir, `${name}.txt`), email.text);

@@ -1,4 +1,3 @@
-import { BEFORE_YOU_GO_TITLE } from "@/lib/before-you-go";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { formatEventDateShort } from "@/lib/format";
 import { firstName } from "@/lib/person-name";
@@ -26,9 +25,19 @@ import {
   KIT,
   type KitButton,
 } from "./email-kit";
-import { TICKET_PHONE_RULES, ticketWordmarkImage } from "./email-ticket-layout";
+import { ticketWordmarkImage } from "./email-ticket-layout";
 import { orderReference } from "./order-reference";
-import { qrImage, ticketCard, ticketCardEvent, ticketDetails, ticketPageLink, ticketQr } from "./ticket-email";
+import {
+  qrImage,
+  ticketBeforeYouGo,
+  ticketCard,
+  ticketCardEvent,
+  ticketCardEventText,
+  ticketDetails,
+  ticketPageLink,
+  ticketPhoneRules,
+  ticketQr,
+} from "./ticket-email";
 import { transferReference } from "./transfer-reference";
 import type { EventRecord, TicketGroup, TicketSeat } from "./types";
 
@@ -38,7 +47,7 @@ import type { EventRecord, TicketGroup, TicketSeat } from "./types";
  * "Ticket received (sent by a friend)", "Transfer accepted" and "Transfer
  * declined" (the expired one built like declined; the recipient's own ticket
  * email in the offer's pattern, with its live ticket). The full ticket is the ticket email's own
- * orange-outline card (owner decision): locked (a placeholder that doesn't
+ * poster ticket (ticketCard, Figma "Ticket email v3"): locked (a placeholder that doesn't
  * decode, never any code) in the offer, live with the recipient's issued code
  * in theirs. Transactional, about one ticket (Spam Act): no promotion, no
  * unsubscribe. Every name is the database-checked text a person typed
@@ -86,22 +95,6 @@ export function receivedTicketLink(siteUrl: string, transferId: string): string 
   return `${site(siteUrl)}/tickets/received/${encodeURIComponent(transferId)}`;
 }
 
-/**
- * "Before you go", Latte's box under the details, when the organiser wrote one
- * and the event is listed: one plain line per row, as Latte draws them (no
- * bold label): "Entry: Doors open 5:00 pm". The label stays, as plain text,
- * because a value alone ("7:30 pm – 10:30 pm") doesn't say what it is.
- */
-function beforeYouGo(event: EventRecord): { html: string; text: string[] } {
-  const items = listed(event) ? (event.beforeYouGo ?? []) : [];
-  if (items.length === 0) return { html: "", text: [] };
-  const lines = items.map((i) => `${i.label}: ${i.value}`);
-  return {
-    html: kitNotice(BEFORE_YOU_GO_TITLE, lines.map(escapeHtml)),
-    text: ["", BEFORE_YOU_GO_TITLE.toUpperCase(), ...lines],
-  };
-}
-
 /** The event's details and "Before you go", or the unlisted line. */
 function eventBlocks(event: EventRecord, siteUrl: string): { html: string[]; text: string[] } {
   if (!listed(event)) {
@@ -112,12 +105,13 @@ function eventBlocks(event: EventRecord, siteUrl: string): { html: string[]; tex
     };
   }
   const details = ticketDetails(event, siteUrl);
-  const before = beforeYouGo(event);
+  const before = ticketBeforeYouGo(event);
   return { html: [kitDetails(siteUrl, details.rows), before.html], text: [...details.text, ...before.text] };
 }
 
-function page(title: string, preheader: string, siteUrl: string, blocks: string[]): string {
-  return kitPage({ title, preheader, siteUrl, body: kitStack(blocks), tone: "customer", phoneCss: TICKET_PHONE_RULES });
+/** The page; `ticketTitle`: the event's, when the email carries its ticket (the title's phone size). */
+function page(title: string, preheader: string, siteUrl: string, blocks: string[], ticketTitle = ""): string {
+  return kitPage({ title, preheader, siteUrl, body: kitStack(blocks), tone: "customer", phoneCss: ticketPhoneRules(ticketTitle) });
 }
 
 function buttonsText(buttons: ReadonlyArray<KitButton>): string[] {
@@ -163,8 +157,6 @@ export function buildTransferOfferEmail(input: TransferOfferEmailInput): EmailMe
     typeName: typeLabel(ticket),
     ...(ticket.seat ? { seat: ticket.seat } : {}),
     qr: null,
-    index: 0,
-    total: 1,
     state: "locked",
     lockedCaption: "Accept the ticket to get your QR code",
   });
@@ -179,7 +171,7 @@ export function buildTransferOfferEmail(input: TransferOfferEmailInput): EmailMe
     ...blocks.html,
     kitHelp("customer"),
     kitFooter(footer),
-  ]);
+  ], event.title);
   const text = [
     "SHELTÜH",
     "",
@@ -353,9 +345,6 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
     typeName: typeLabel(ticket),
     ...(ticket.seat ? { seat: ticket.seat } : {}),
     qr,
-    index: 0,
-    total: 1,
-    note: "Show this at the door",
   });
   const buttons: KitButton[] = [{ label: "View your ticket", href: receivedTicketLink(siteUrl, input.transferId), kind: "primary" }];
   const blocks = eventBlocks(event, siteUrl);
@@ -371,7 +360,7 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
     ...blocks.html,
     kitHelp("customer"),
     kitFooter(footer),
-  ]);
+  ], event.title);
   const text = [
     "SHELTÜH",
     "",
@@ -379,7 +368,7 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
     heading,
     "",
     subjectLine(event.title),
-    ...(cardEvent ? [cardEvent.venueLine, `Date: ${cardEvent.date} · Time: ${cardEvent.time}`] : []),
+    ...(cardEvent ? ticketCardEventText(cardEvent) : []),
     ...(typeLabel(ticket) ? [`Ticket: ${typeLabel(ticket)}`] : []),
     ...(ticket.seat ? [`Seat: ${formatSeatLine(ticket.seat)}`] : []),
     `Show this code at the door: ${input.code}${qr ? " (the QR code is in the full email)" : ""}`,
