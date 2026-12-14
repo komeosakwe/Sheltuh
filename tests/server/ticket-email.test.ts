@@ -464,6 +464,28 @@ describe("the poster ticket (Figma \"Ticket email v3\", the site's FullTicket)",
     }
   });
 
+  it("past the cap, live tickets take the full places before sent ones: a resend whose first tickets were all sent still shows the working QR", () => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const codes = Array.from({ length: TICKET_EMAIL_MAX_FULL_TICKETS + 1 }, (_, n) => `${alphabet[n]}${alphabet[n + 1]}QM-2XP${alphabet[n + 2]}`);
+    const sent = { holderName: "Sam Lee", acceptedAt: "2027-03-01T00:00:00.000Z" };
+    const many = {
+      ...order,
+      tickets: codes.map((code, n) => ({ ticketCode: code, ticketTypeId: "t", ticketTypeName: "GA", ...(n < TICKET_EMAIL_MAX_FULL_TICKETS ? { sent } : {}) })),
+    } as OrderRecord;
+    const email = buildTicketEmail(many, event, SITE, BUILT, NO_WALLETS, { buyerName: "Alex Chen" });
+    const total = codes.length;
+    const live = codes[total - 1];
+    const cards = cardsOf(email.html);
+    expect(cards).toHaveLength(TICKET_EMAIL_MAX_FULL_TICKETS);
+    // The live ticket is shown in full, in its own place (last), with its QR and its code in both parts.
+    expect(cards[cards.length - 1]).toContain(live);
+    expect(qrImages(email)).toHaveLength(1);
+    expect(email.text).toContain(`Ticket ${total} of ${total} · Alex Chen · GA — Entry code: ${live}`);
+    // The one sent ticket left over is a row; it isn't the run to the last ticket, so the line names no range.
+    expect(email.html).toContain(`>TICKET ${TICKET_EMAIL_MAX_FULL_TICKETS} of ${total}</p>`);
+    expect(email.html).not.toContain(`>TICKET ${total} of ${total}</p>`);
+  });
+
   it("a single ticket has no label, rows, send link or line about the others", () => {
     const email = buildTicketEmail(mockOrder, mockEvent, SITE, BUILT, NO_WALLETS, { buyerName: "Alex Chen" });
     expect(email.html).not.toContain("Ticket 1 of 1");

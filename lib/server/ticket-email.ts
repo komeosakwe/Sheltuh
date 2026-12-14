@@ -1097,15 +1097,22 @@ export function buildTicketEmail(
   const qrOf = (t: IssuedTicket) => (t.sent ? null : ticketQr(t.ticketCode, numberOf(t) - 1));
   const footerInput = { siteUrl, tone: "customer" as const, reason: free ? TICKET_EMAIL_FREE_REASON : TICKET_EMAIL_REASON };
   const note = otherTicketsNote(live, sendLink !== null);
-  /** How many working QR codes the email shows with its first `full` tickets. */
-  const qrsShown = (full: number) => order.tickets.slice(0, full).filter((t) => qrOf(t) !== null).length;
+  /**
+   * The `full` tickets shown in full and the rest, both in the order's own order. Live tickets take the full places
+   * before sent ones, so a resent order whose first tickets were all sent still shows the working QRs.
+   */
+  const split = (full: number): [IssuedTicket[], IssuedTicket[]] => {
+    const chosen = new Set([...order.tickets.filter((t) => !t.sent), ...order.tickets.filter((t) => t.sent)].slice(0, full));
+    return [order.tickets.filter((t) => chosen.has(t)), order.tickets.filter((t) => !chosen.has(t))];
+  };
+  /** How many working QR codes the email shows with `full` tickets in full. */
+  const qrsShown = (full: number) => split(full)[0].filter((t) => qrOf(t) !== null).length;
 
   // --- Plain text ---
   const whereText = [venueName, address].filter(Boolean).join(", ");
   /** The plain text: each full ticket's code (its QR code is in the full email), then a line for each other ticket (no code). */
   const plainText = (full: number) => {
-    const shown = order.tickets.slice(0, full);
-    const rest = order.tickets.slice(full);
+    const [shown, rest] = split(full);
     return [
       "SHELTÜH",
       "",
@@ -1233,14 +1240,21 @@ export function buildTicketEmail(
           `</td>`) +
       `</tr></table>`;
     const shown = rest.slice(0, rows);
-    const left = rest.length - shown.length;
-    const from = left > 0 ? numberOf(rest[shown.length]) : 0;
+    const remaining = rest.slice(rows);
+    const left = remaining.length;
+    const from = left > 0 ? numberOf(remaining[0]) : 0;
+    // "Tickets 9–12" only when the rest run on to the last ticket (live tickets shown first can leave gaps).
+    const run = remaining.every((t, i) => numberOf(t) === from + i) && from + left - 1 === total;
     return kitStack(
       [
         kitStack(shown.map(row), 8),
         left > 0
           ? p(
-              from === total ? `Ticket ${total} is on ${anchor(link, "your ticket page")}.` : `Tickets ${from}&ndash;${total} are on ${anchor(link, "your ticket page")}.`,
+              !run
+                ? `Your other tickets are on ${anchor(link, "your ticket page")}.`
+                : from === total
+                  ? `Ticket ${total} is on ${anchor(link, "your ticket page")}.`
+                  : `Tickets ${from}&ndash;${total} are on ${anchor(link, "your ticket page")}.`,
               type("sans", 15, 22, 400, C.muted),
             )
           : "",
@@ -1331,7 +1345,7 @@ export function buildTicketEmail(
     const body = kitStack([
       kitHeader(),
       kitIntro(eyebrow, headline),
-      kitStack([kitStack(order.tickets.slice(0, full).map(fullTicket), 32), otherRows(order.tickets.slice(full), rows), severalNote(full)], 24),
+      kitStack([kitStack(split(full)[0].map(fullTicket), 32), otherRows(split(full)[1], rows), severalNote(full)], 24),
       // As the frames place them: under the tickets. The first ticket's only.
       firstLive ? walletButtons(siteUrl, walletLinks, firstIndex, total, true) : "",
       kitButtons(siteUrl, [
@@ -1370,7 +1384,7 @@ export function buildTicketEmail(
     html = render(full, rows);
   }
 
-  const inlineImages = [ticketWordmarkImage(), ...order.tickets.slice(0, full).flatMap((t) => {
+  const inlineImages = [ticketWordmarkImage(), ...split(full)[0].flatMap((t) => {
     const qr = qrOf(t);
     return qr ? qrImage(qr) : [];
   })];
