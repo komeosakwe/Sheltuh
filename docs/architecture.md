@@ -744,9 +744,9 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      gets no QR. Emails sent before QR codes (and the plain-text part) rely
      on the door typing in the code, which check-in accepts the same way;
      emails sent before Dec 2026 carry the earlier QR with the ü, which
-     still scans. **Pending owner confirmation:** every live ticket's QR in
-     the email (earlier, Latte's 2-ticket frame and an owner decision of
-     Nov 2026 put only the first ticket's QR in it). Accepted risk: the
+     still scans. **Owner decision (14 Dec 2026):** every live ticket's QR in
+     the email, as Figma "Ticket email v3" shows (this replaces the Nov 2026
+     decision to put only the first ticket's QR in it). Accepted risk: the
      buyer's original ticket email keeps every ticket's original QR, so a
      ticket sent on later still has its old QR in that email; the door
      refuses the old code as `transferred`. The encoder was verified by
@@ -5785,8 +5785,8 @@ for the sender's and the holder's, refused if only Sheltüh may use them
   works"): no code, no QR, no wallet link; the wallet badges are the first
   ticket still theirs; numbers are kept. It offers "Send a friend their
   ticket" only while sending is open (`ticketSendingOpen`: the flag, the
-  ticket's price allowed, before the cut-off). Accepted risk (pending owner
-  confirmation of "all QRs in the email"): the buyer's original ticket email,
+  ticket's price allowed, before the cut-off). Accepted risk (owner decision,
+  14 Dec 2026, "all QRs in the email"): the buyer's original ticket email,
   sent before the transfer, keeps every ticket's original QR; the door refuses
   a sent-on ticket's old code as `transferred`.
 
