@@ -92,11 +92,11 @@ type Slide =
  * region off while it plays (so it isn't announced every few seconds) and polite otherwise.
  * Slides out of view are inert: out of the tab order and hidden from assistive tech.
  *
- * The controls, bare on the photo as the frames draw them: the dots at the bottom centre, 24px from the bottom edge
- * (the current one a 28 × 8px orange bar, the rest 8px white squares, radius 8), each in a 44px target below 1024px or
- * with a touch screen (brand-supplement.md §1.4) and a 24px one from 1024px with a fine pointer (WCAG 2.5.8, so they
- * sit 16px apart rather than the frames' 8); Pause/Play (WCAG 2.2.2), a small white icon in its own target (44px, or
- * 24px as the dots') just left of the dots. Before the slides in the DOM (tab order: Pause, the dots, the title, the ticket action). A
+ * The controls, bare on the photo as the frames draw them: the dots at the bottom centre (the current one a 28 × 8px
+ * orange bar, the rest 8px white squares, radius 8), each in a 44px target 12px from the bottom edge below 1024px or
+ * with a touch screen (brand-supplement.md §1.4; the dots 30px up, in the banner's 56px bottom padding) and a 24px one
+ * 24px from it from 1024px with a fine pointer (WCAG 2.5.8, so they sit 16px apart rather than the frames' 8);
+ * Pause/Play (WCAG 2.2.2), a small white icon in its own target (44px, or 24px as the dots') just left of the dots. Before the slides in the DOM (tab order: Pause, the dots, the title, the ticket action). A
  * touch on it (other than on Pause/Play), or a swipe or any scroll the carousel didn't make, stops it; new slides start
  * again from the first.
  */

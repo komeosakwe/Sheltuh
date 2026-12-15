@@ -196,6 +196,12 @@ describe("OrganiserShell — an approved organiser", () => {
     // Filled, its dot orange and its label white (small orange text only on black: brand-supplement.md §1.1).
     expect(within(sidebar()).getByRole("link", { name: label })).toHaveClass("bg-surface", "text-foreground");
     expect(within(sidebar()).getByRole("link", { name: label })).not.toHaveClass("text-signal");
+    // And not colour alone: its label is underlined, as the header's current page is; the others aren't.
+    const underlined = within(sidebar())
+      .getAllByRole("link")
+      .filter((link) => link.querySelector(".underline.decoration-2"))
+      .map((link) => link.getAttribute("aria-current"));
+    expect(underlined).toEqual([state]);
     const railLink = within(rail()).getByRole("link", { name: label });
     expect(railLink).toHaveClass("bg-surface");
     // The rail's orange dot, only on the current place.

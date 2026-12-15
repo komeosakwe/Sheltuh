@@ -17,10 +17,14 @@ describe("titleFace", () => {
     expect(titleFace("  Rock  &  roll  –  a  night  of  it  ")).toBe("display");
   });
 
-  it("falls back for any digit (any script) or a dollar sign: no numbers, prices or dates in Bootzy", () => {
+  it("falls back for any number (any script, fractions, numerals) or currency sign: no numbers, prices or dates in Bootzy", () => {
     expect(titleFace("NYE 2027 Rooftop Countdown")).toBe("sans");
     expect(titleFace("Club ٣")).toBe("sans");
     expect(titleFace("$ Night")).toBe("sans");
+    expect(titleFace("Pints for ½")).toBe("sans");
+    expect(titleFace("Louis Ⅻ Ball")).toBe("sans");
+    expect(titleFace("€ Night")).toBe("sans");
+    expect(titleFace("Market £ Day")).toBe("sans");
   });
 
   it("falls back under the size floor at each width given", () => {

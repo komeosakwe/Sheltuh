@@ -390,6 +390,9 @@
   --surface-border: #3a3833;
   --foreground: #f3f0e8;
   --muted: #a39e93;
+  /* Pinned so the door keeps its own greys whatever the theme's warm scale (brand-supplement.md §2.1: the door doesn't change). */
+  --hover: #1a1a1a;
+  --disabled: #5c5c5c;
   --accent: #f3f0e8;
   --accent-strong: #d3cec1;
   --accent-foreground: #0b0b0b;
@@ -901,11 +904,27 @@ h4 {
   line-height: 1.05;
   font-size: min(calc(3.25rem * var(--title-scale, 1)), calc(100cqi / (var(--title-word, 8) * 0.66)));
   overflow-wrap: anywhere;
+  /* The face below 1024px (data-face) and from 1024px (data-face-desktop), as FullTicket's titleFit chose them against
+     each width's floor (28px, 40px). */
   &[data-face="sans"] {
     font-family: var(--face-sans);
     font-weight: 700;
     letter-spacing: var(--display-fallback-tracking);
     font-synthesis-weight: auto;
+  }
+  @media (width >= 64rem) {
+    &[data-face-desktop="display"] {
+      font-family: var(--face-display);
+      font-weight: var(--display-weight);
+      letter-spacing: var(--display-tracking);
+      font-synthesis-weight: none;
+    }
+    &[data-face-desktop="sans"] {
+      font-family: var(--face-sans);
+      font-weight: 700;
+      letter-spacing: var(--display-fallback-tracking);
+      font-synthesis-weight: auto;
+    }
   }
 }
 
@@ -1338,6 +1357,9 @@ h4 {
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
+  /* The 40px circle centred in the 44px target (below 1024px or on a coarse pointer); the two match from lg-fine. */
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   width: 2.75rem;
   height: 2.75rem;
@@ -1486,8 +1508,9 @@ textarea[aria-invalid="true"] {
 /* Errors carry an icon, never colour alone (brand-supplement.md §2.2): `error-icon` on an inline field error or a
    load-error line puts a 16px alert glyph before its words (the repo's own, as PublishChecklist and the door's
    DoorIcon draw it), in the text's colour, 8px from them. It hangs in the line's start padding, so wrapped lines stay
-   aligned under the words; a line with nothing in it (a live region waiting for words) shows no glyph. Drawn by CSS,
-   so the line's text, role and aria wiring don't change; screen readers get the words. */
+   aligned under the words; a line with nothing in it (a live region waiting for words) shows no glyph. It's centred
+   on the first line from the element's own top edge, so vertical padding goes on a wrapper. Drawn by CSS, so the
+   line's text, role and aria wiring don't change; screen readers get the words. */
 @utility error-icon {
   position: relative;
   /* :not(:empty) also outranks a padding utility on the same element (give that one a margin instead). */
@@ -1498,7 +1521,6 @@ textarea[aria-invalid="true"] {
     content: "";
     position: absolute;
     inset-inline-start: 0;
-    top: 0.125rem;
     top: calc((1lh - 1rem) / 2);
     width: 1rem;
     height: 1rem;

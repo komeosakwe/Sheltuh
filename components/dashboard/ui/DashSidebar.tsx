@@ -37,8 +37,8 @@ export const SIDEBAR_COLUMN = "w-66 shrink-0 flex-col items-center gap-3 px-8 pt
  * 12/16, text/secondary: "@handle · 3 upcoming", "Organiser"), the places, and "→ Log out" at the
  * bottom (orange in the customer frames, white in the organiser's). Not an icon sidebar: each
  * place is an 8px dot and its label (Label/Button), 48px tall, radius 16; the current one is
- * filled surface/muted (grey-800 on ink), its dot orange and its label white (small orange text
- * only on black: brand-supplement.md §1.1), with aria-current. Counts are
+ * filled surface/muted (grey-800 on ink), its dot orange and its label white and underlined (small
+ * orange text only on black, and never colour alone: brand-supplement.md §1.1), with aria-current. Counts are
  * Label/Tag pills: grey, or orange with a black number for unread messages. No hover is drawn:
  * hover and keyboard focus fill the row as the current one is filled, and focus also has the
  * global ring. Drawn by DashSidebar on a desktop and by the organiser's nav drawer below 1024px.
@@ -97,7 +97,9 @@ export function DashSidebarBody({
                 >
                   <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${on ? "bg-signal" : "bg-foreground"}`} />
                   {/* The count's words sit in the label's box, so the link is named "Saved, 12 events". */}
-                  <span className="min-w-0 flex-1 truncate">
+                  {/* The current label is underlined, as the header's current page is: the place doesn't rest on the dot's
+                      colour and the faint fill alone. */}
+                  <span className={`min-w-0 flex-1 truncate ${on ? "underline decoration-2 underline-offset-4" : ""}`.trim()}>
                     {item.label}
                     {item.countText && <span className="sr-only">{item.countText}</span>}
                   </span>

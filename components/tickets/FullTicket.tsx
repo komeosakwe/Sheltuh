@@ -177,28 +177,38 @@ const TITLE_PX = 52;
 /** A character's share of an em in the fit formula (`ticket-title`): 0.66 for Bootzy at +4% tracking. */
 const TITLE_CHAR_EM = 0.66;
 /**
- * The narrowest box the title sits in, in px: a 320px phone, less the page's 16px margins and the paper's 16px sides.
- * The face is chosen once for every width, so it's chosen for this one: the title is never set in Bootzy where it
- * would shrink under the floor.
+ * The narrowest box the title sits in below 1024px, in px: the full-screen ticket on a 320px phone (TicketFullScreen's
+ * px-6 slides, 272 wide) less the paper's 16px sides.
  */
-const TITLE_MIN_BOX_PX = 256;
+const TITLE_MIN_BOX_PX = 240;
+/**
+ * The narrowest box the title sits in from 1024px, in px: the ticket pages' 360px column (ticketColumnClass, lg:w-90)
+ * less the paper's 16px sides.
+ */
+const TITLE_DESKTOP_MIN_BOX_PX = 328;
+
+/** The title's size in px in a box `boxPx` wide (the `ticket-title` formula). */
+function titlePx(scale: number, longestWord: number, boxPx: number): number {
+  return Math.min(TITLE_PX * scale, boxPx / (longestWord * TITLE_CHAR_EM));
+}
 
 /**
  * The closing title's size: Bootzy 52 for a short title (the 1201 page frames'), a step down as it gets longer, and
- * never wider than the ticket for its longest word (the `ticket-title` utility, app/globals.css). Its face: Bootzy
- * only while it's 7 words or fewer, has no digits and stays at 28px or more in the narrowest ticket; otherwise
- * Instrument Sans Bold at the same size (lib/display-title.ts, brand-supplement.md §1.2).
+ * never wider than the ticket for its longest word (the `ticket-title` utility, app/globals.css). Its face, below and
+ * from 1024px: Bootzy only while it's 7 words or fewer, has no digits and stays at or above the floor (28px below
+ * 1024px, 40px from it) in that width's narrowest ticket; otherwise Instrument Sans Bold at the same size
+ * (lib/display-title.ts, brand-supplement.md §1.2). `data-face` sets the face below 1024px, `data-face-desktop` from it.
  */
-function titleFit(title: string): { style: CSSProperties; face: TitleFace } {
+function titleFit(title: string): { style: CSSProperties; face: TitleFace; faceDesktop: TitleFace } {
   const longestWord = Math.max(
     title.split(/\s+/).reduce((n, word) => Math.max(n, word.length), 0),
     4,
   );
   const scale = title.length <= 14 ? 1 : title.length <= 28 ? 0.78 : title.length <= 48 ? 0.61 : 0.5;
-  const narrowestPx = Math.min(TITLE_PX * scale, TITLE_MIN_BOX_PX / (longestWord * TITLE_CHAR_EM));
   return {
     style: { "--title-scale": String(scale), "--title-word": String(longestWord) } as CSSProperties,
-    face: titleFace(title, { phone: narrowestPx }),
+    face: titleFace(title, { phone: titlePx(scale, longestWord, TITLE_MIN_BOX_PX) }),
+    faceDesktop: titleFace(title, { desktop: titlePx(scale, longestWord, TITLE_DESKTOP_MIN_BOX_PX) }),
   };
 }
 
@@ -388,6 +398,7 @@ export default function FullTicket(props: FullTicketProps) {
             <Heading
               role={headingLevel === null ? "none" : undefined}
               data-face={title.face}
+              data-face-desktop={title.faceDesktop}
               className="ticket-title text-center text-signal"
               style={title.style}
             >

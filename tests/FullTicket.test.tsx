@@ -174,25 +174,34 @@ describe("FullTicket (Latte's \"UI / Ticket · 1201\")", () => {
   });
 });
 
-// brand-supplement.md §1.2: Bootzy only while the title has 7 words or fewer, no digits, and stays at 28px or more in the
-// narrowest ticket (256px of box at 320px, at 0.66em a character); otherwise Instrument Sans Bold at the same size.
+// brand-supplement.md §1.2: Bootzy only while the title has 7 words or fewer, no digits, and stays at or above the floor in
+// that width's narrowest ticket; otherwise Instrument Sans Bold at the same size. Below 1024px (data-face) the floor is
+// 28px in a 240px box (the full-screen ticket at 320px); from 1024px (data-face-desktop) it's 40px in a 328px box (the
+// ticket column). A character is 0.66em; the size is 52px × the length's scale (1, 0.78, 0.61, 0.5) at most.
 describe("FullTicket: the title's face", () => {
   const title = () => screen.getByRole("heading", { level: 2 });
 
   it.each([
-    ["Here & Now", "display"],
-    ["Neon Static", "display"],
+    ["Here & Now", "display", "display"],
+    ["Neon Static", "display", "display"],
+    // 21 characters: 52 × 0.78 = 40.56px, over both floors.
+    ["The Last Tram Cabaret", "display", "display"],
     // Digits.
-    ["NYE 2027 Rooftop Countdown", "sans"],
-    // Five words, but over 48 characters: 26px, under the floor.
-    ["Wonderland Masquerade Celebration Nightclub Spectacular", "sans"],
-    // A 14-character word: 256 / (14 × 0.66) is about 27.7px, under the floor; 13 characters (29.8px) hold.
-    ["Unforgettable", "display"],
-    ["Extraordinary!", "sans"],
-  ] as const)("sets %j in the %s face", (eventTitle, face) => {
+    ["NYE 2027 Rooftop Countdown", "sans", "sans"],
+    // Five words, but over 48 characters: 26px, under both floors.
+    ["Wonderland Masquerade Celebration Nightclub Spectacular", "sans", "sans"],
+    // 32 characters: 52 × 0.61 = 31.72px, over the phone's 28 but under the desktop's 40.
+    ["Midsummer Masquerade Under Stars", "display", "sans"],
+    // A 12-character word: 240 / (12 × 0.66) is 30.3px and 328 / (12 × 0.66) 41.4px, over both floors.
+    ["Masquerading", "display", "display"],
+    // A 13-character word: 240 / (13 × 0.66) is 27.97px and 328 / (13 × 0.66) 38.2px, under both floors.
+    ["Unforgettable", "sans", "sans"],
+    ["Extraordinary!", "sans", "sans"],
+  ] as const)("sets %j in the %s face below 1024px and the %s face from 1024px", (eventTitle, face, faceDesktop) => {
     render(<FullTicket {...base} eventTitle={eventTitle} />);
     expect(title()).toHaveClass("ticket-title", "text-signal");
     expect(title()).toHaveAttribute("data-face", face);
+    expect(title()).toHaveAttribute("data-face-desktop", faceDesktop);
   });
 
   it("sizes the title for its longest word, whatever the face", () => {

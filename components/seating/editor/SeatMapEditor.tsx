@@ -287,7 +287,7 @@ export default function SeatMapEditor({
     [event, usedTiers],
   );
 
-  const toolbarButton = "btn btn-outline btn-sm min-h-10";
+  const toolbarButton = "btn btn-outline btn-sm";
   return (
     // From lg, one grid (§3.4): the toolbar and its notices across the top, then the three panels fill the rest.
     <div

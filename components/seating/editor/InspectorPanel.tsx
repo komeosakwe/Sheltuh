@@ -207,7 +207,10 @@ export default function InspectorPanel({
                     </span>
                   </button>
                 ) : (
-                  <p className="py-2 text-sm text-danger error-icon">{issue.message}</p>
+                  // The padding on a wrapper: error-icon's glyph is placed from the line's own top edge.
+                  <div className="py-2">
+                    <p className="text-sm text-danger error-icon">{issue.message}</p>
+                  </div>
                 )}
               </li>
             ))}

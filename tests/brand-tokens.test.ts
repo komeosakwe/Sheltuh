@@ -484,6 +484,8 @@ describe("current page in the nav", () => {
     // frames' 14px above it would leave the 64px row).
     const avatar = block("nav-avatar");
     expect(avatar).toMatch(/width: 2\.75rem;\s*height: 2\.75rem;/);
+    // The 40px circle sits in the middle of the 44px target, not its corner.
+    expect(avatar).toMatch(/align-items: center;\s*justify-content: center;/);
     expect(avatar).toMatch(/@media \(width >= 64rem\) and \(pointer: fine\) \{\s*--umlaut-top: -0\.625rem;\s*width: 2\.5rem;\s*height: 2\.5rem;/);
     expect(avatar).toContain("padding: 0;");
     expect(avatar).not.toContain("background:");
@@ -722,6 +724,12 @@ describe("the brand supplement (docs/design/brand-supplement.md, approved 15 Dec
     expect(css).toMatch(/\.qr-sign-title\[data-face="sans"\] \{\s*font-family: var\(--face-sans\);\s*font-weight: 700;\s*letter-spacing: var\(--display-fallback-tracking\);/);
   });
 
+  it("chooses the ticket title's face again from 1024px, against the 40px floor (§1.2)", () => {
+    const desktop = utility("ticket-title").slice(utility("ticket-title").indexOf("@media (width >= 64rem)"));
+    expect(desktop).toMatch(/&\[data-face-desktop="display"\] \{\s*font-family: var\(--face-display\);\s*font-weight: var\(--display-weight\);\s*letter-spacing: var\(--display-tracking\);/);
+    expect(desktop).toMatch(/&\[data-face-desktop="sans"\] \{\s*font-family: var\(--face-sans\);\s*font-weight: 700;\s*letter-spacing: var\(--display-fallback-tracking\);/);
+  });
+
   it("spaces Instrument Sans by size: 0 at 12–14px, -0.5% at 16px, -0.75% at 18px, -1% at 20px (§3)", () => {
     for (const name of ["body-s", "label-tag", "mono-m", "mono-s", "meta", "eyebrow"]) expect(utility(name), name).toContain("letter-spacing: 0;");
     for (const name of ["body-m", "label-button", "label-header"]) expect(utility(name), name).toContain("letter-spacing: -0.005em;");
@@ -746,6 +754,8 @@ describe("the brand supplement (docs/design/brand-supplement.md, approved 15 Dec
     const icon = utility("error-icon");
     expect(icon).toMatch(/&:not\(:empty\) \{\s*padding-inline-start: 1\.5rem;/);
     expect(icon).toMatch(/&:not\(:empty\)::before \{[^}]*width: 1rem;\s*height: 1rem;\s*background-color: currentColor;/);
+    // Centred on the first line (from the element's own top edge, so its padding goes on a wrapper).
+    expect(icon).toMatch(/inset-inline-start: 0;\s*top: calc\(\(1lh - 1rem\) \/ 2\);\s*width: 1rem;/);
     // Unlayered (outside every @layer), so it beats border-foreground on AuthField and DashField.
     const rule = css.indexOf('textarea[aria-invalid="true"] {\n  border-color: var(--danger);');
     expect(rule).toBeGreaterThan(0);

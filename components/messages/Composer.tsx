@@ -173,8 +173,8 @@ export default function Composer({
         onSubmitShortcut={() => void send()}
         trailing={
           // busy, not disabled: focus stays on the button through the send. Orange, as Latte's
-          // Messages frames draw Send (Label/Tag, 40px; 44px to touch).
-          <Button type="submit" variant="signal" size="sm" busy={busy} disabled={waiting} className="label-tag min-h-11 shrink-0 px-5 lg-fine:min-h-10">
+          // Messages frames draw Send (Label/Tag), and 44px at every width: the field beside it is 44px from 640px.
+          <Button type="submit" variant="signal" size="sm" busy={busy} disabled={waiting} className="label-tag min-h-11 shrink-0 px-5">
             {busy ? "Sending…" : "Send"}
           </Button>
         }
