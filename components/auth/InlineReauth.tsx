@@ -240,13 +240,13 @@ export default function InlineReauth({ expectedAccount, onSignedIn }: Props) {
         compact
       />
       {error && (
-        <p id={FORM_ERROR_ID} role="alert" className="text-xs text-danger">
+        <p id={FORM_ERROR_ID} role="alert" className="text-xs text-danger error-icon">
           {error}
         </p>
       )}
       {otherAccount && !error && expectedAccount && (
         // Focused when it's the answer to the new-tab sign-in (so not an alert as well: it would be read twice).
-        <p ref={otherAccountRef} tabIndex={-1} className="text-xs text-danger outline-offset-2">
+        <p ref={otherAccountRef} tabIndex={-1} className="text-xs text-danger error-icon outline-offset-2">
           {differentAccountMessage(expectedAccount)}
         </p>
       )}

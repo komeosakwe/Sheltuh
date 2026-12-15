@@ -416,7 +416,7 @@ export default function VenuePinMap({
             />
             <div className="flex flex-col gap-3 border-t border-surface-border px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
               <NearestSuburb pin={draft.centre} live />
-              <p id={statusId} aria-live="polite" className="text-sm leading-5 text-danger empty:sr-only">
+              <p id={statusId} aria-live="polite" className="text-sm leading-5 text-danger error-icon empty:sr-only">
                 {nudge && !placed(draft) ? MOVE_PIN_FIRST : ""}
               </p>
               <div className="flex gap-3">

@@ -270,7 +270,7 @@ export default function EventClipField({
             </p>
           </div>
           {errors.description && (
-            <p id="event-clip-description-error" role="alert" className="text-sm text-danger">
+            <p id="event-clip-description-error" role="alert" className="text-sm text-danger error-icon">
               {errors.description}
             </p>
           )}
@@ -294,7 +294,7 @@ export default function EventClipField({
             I own this clip or have permission to use it, including from everyone who appears in it.
           </label>
           {errors.rightsConfirmed && (
-            <p id="event-clip-rights-error" role="alert" className="text-sm text-danger">
+            <p id="event-clip-rights-error" role="alert" className="text-sm text-danger error-icon">
               {errors.rightsConfirmed}
             </p>
           )}
@@ -345,7 +345,7 @@ export default function EventClipField({
 
       {errors.clip && (
         <div className="flex flex-col items-start gap-2">
-          <p id="event-clip-error" role="alert" tabIndex={-1} className="text-sm text-danger outline-offset-2">
+          <p id="event-clip-error" role="alert" tabIndex={-1} className="text-sm text-danger error-icon outline-offset-2">
             {errors.clip}
           </p>
           {state.networkFailed && (

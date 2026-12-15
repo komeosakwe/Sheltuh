@@ -279,7 +279,7 @@ export default function Nav() {
           ref={menuButtonRef}
           type="button"
           popoverTarget={MENU_ID}
-          className="flex h-12 w-10 shrink-0 items-center justify-center rounded-control lg:hidden"
+          className="flex h-12 w-11 shrink-0 items-center justify-center rounded-control lg:hidden"
         >
           <MenuIcon open={menuOpen} />
           <span className="sr-only">{menuOpen ? "Close" : "Menu"}</span>

@@ -172,7 +172,7 @@ function ConfirmForm({
           This is about the event, not promotion
         </label>
         {shownError && (
-          <p id={ATTEST_ERROR_ID} className="text-sm text-danger">
+          <p id={ATTEST_ERROR_ID} className="text-sm text-danger error-icon">
             {shownError}
           </p>
         )}

@@ -20,12 +20,13 @@ import Toggle from "@/components/dashboard/ui/Toggle";
 afterEach(cleanup);
 
 describe("DashButton", () => {
-  it("is the site's .btn at the dashboard's 40px Label/Tag size, in its three looks", () => {
+  it("is the site's .btn at the dashboard's Label/Tag size, 44px (40px from 1024px with a fine pointer), in its three looks", () => {
     expect(dashButtonClass("primary")).toContain("btn-signal");
     expect(dashButtonClass("dark")).toContain("btn-solid");
     expect(dashButtonClass("outline")).toContain("btn-outline");
     for (const variant of ["primary", "dark", "outline"] as const) {
-      expect(dashButtonClass(variant)).toEqual(expect.stringContaining("min-h-10"));
+      // brand-supplement.md §1.4: 44px targets, 40px only from 1024px with a fine pointer.
+      expect(dashButtonClass(variant).split(" ")).toEqual(expect.arrayContaining(["min-h-11", "lg-fine:min-h-10"]));
       expect(dashButtonClass(variant)).toEqual(expect.stringContaining("label-tag"));
     }
     // The dialogs' call to action: full width, 48px, Label/Button (no Label/Tag).

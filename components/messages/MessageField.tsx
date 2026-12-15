@@ -142,7 +142,7 @@ export default function MessageField({
         </p>
       )}
       {error && (
-        <p id={errorId} role={errorAnnounced ? "alert" : undefined} className="text-sm text-danger">
+        <p id={errorId} role={errorAnnounced ? "alert" : undefined} className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

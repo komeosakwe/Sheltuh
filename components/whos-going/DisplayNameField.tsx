@@ -56,7 +56,7 @@ export default function DisplayNameField({
         {length}/{DISPLAY_NAME_MAX}
       </p>
       {error && (
-        <p id={errorId} className="text-sm text-danger">
+        <p id={errorId} className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

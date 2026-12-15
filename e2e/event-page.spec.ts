@@ -299,10 +299,10 @@ for (const vp of [
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
       // The case it's for: a two-line title, and the venue's full group (its name with the address under it, one
-      // directions link). The title shows as entered (Round 2 §1.7: no CSS capitals), which is narrower: one line at
-      // 390, still two at 375 and 370.
+      // directions link). The title shows as entered (Round 2 §1.7: no CSS capitals); with Bootzy's +4% tracking
+      // (brand-supplement.md §1.2) it's two lines at 390, 375 and 370.
       const lines = (el: HTMLElement) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
-      expect(await h1.evaluate(lines)).toBe(vp.width >= 390 ? 1 : 2);
+      expect(await h1.evaluate(lines)).toBe(2);
       await expect(page.locator("[data-event-facts] [data-venue-address]")).toBeVisible();
 
       const bar = await page.locator("[data-buy-bar]").boundingBox();

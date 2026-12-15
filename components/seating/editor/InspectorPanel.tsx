@@ -201,13 +201,13 @@ export default function InspectorPanel({
               <li key={issue.path} className="border-t border-surface-border">
                 {issue.seatIds.length > 0 ? (
                   <button type="button" onClick={() => onSelectIssue(issue)} className="flex min-h-11 w-full flex-col items-start py-2 text-left">
-                    <span className="text-sm text-danger">{issue.message}</span>
+                    <span className="text-sm text-danger error-icon">{issue.message}</span>
                     <span className="meta text-muted">
                       {issue.path} · select {issue.seatIds.length} {issue.seatIds.length === 1 ? "seat" : "seats"}
                     </span>
                   </button>
                 ) : (
-                  <p className="py-2 text-sm text-danger">{issue.message}</p>
+                  <p className="py-2 text-sm text-danger error-icon">{issue.message}</p>
                 )}
               </li>
             ))}

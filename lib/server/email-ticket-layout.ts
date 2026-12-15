@@ -35,8 +35,8 @@ export const TICKET_EMAIL_COLOURS = {
   signal: "#ff4800",
   /** The order label and the venue line: small orange text at 4.8:1 on white (owner decision P1). */
   signalText: "#d03e00",
-  /** Secondary text: 6.69:1 on white, 6.48:1 on cream. */
-  muted: "#5c5c5c",
+  /** Secondary text (grey-600): 6.89:1 on white, 6.59:1 on cream. */
+  muted: "#5c5a55",
   /** Hairline dividers. */
   line: "#e5e3de",
   /** The info rows' icon circles. */
@@ -151,7 +151,7 @@ export const TICKET_PHONE_RULES = `.pg{padding:34px 16px 40px 16px!important}
 
 /** The wordmark, inline (`cid:`), at `width` x `height` (106 x 24 in the header, 88 x 20 in the footer). */
 export function wordmarkTag(width: number, height: number): string {
-  return `<img src="cid:${WORDMARK_CID}" width="${width}" height="${height}" alt="Sheltüh" style="display:block;border:0;width:${width}px;height:${height}px;font-family:${SANS};font-size:16px;line-height:20px;font-weight:700;color:${TICKET_EMAIL_COLOURS.ink}">`;
+  return `<img src="cid:${WORDMARK_CID}" width="${width}" height="${height}" alt="Sheltuh" style="display:block;border:0;width:${width}px;height:${height}px;font-family:${SANS};font-size:16px;line-height:20px;font-weight:700;color:${TICKET_EMAIL_COLOURS.ink}">`;
 }
 
 /** The wordmark's inline attachment: Signal Orange on transparent. Its name is the brand's, never anything about the order. */

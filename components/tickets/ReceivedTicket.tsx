@@ -115,7 +115,7 @@ export default function ReceivedTicket({ transferId }: { transferId: string }) {
   if (load.status === "error") {
     return (
       <Message title="Couldn’t load your ticket">
-        <p role="alert" className="body-m text-danger">
+        <p role="alert" className="body-m text-danger error-icon">
           {load.error instanceof ApiError && load.error.status === 429 ? "Too many tries. Wait a little, then try again." : "Something went wrong. Try again."}
         </p>
         <Button variant="outline" onClick={() => setAttempt((n) => n + 1)} className="w-full sm:w-auto">

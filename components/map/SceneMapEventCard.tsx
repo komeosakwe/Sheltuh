@@ -108,7 +108,7 @@ export default function SceneMapEventCard({
       {/* Stacked, full width: neither label is squeezed or wraps beside the other. */}
       <div className={`flex flex-col gap-2 ${sheet ? "px-3 pb-3" : "p-4 pt-3"}`}>
         <QuickBuyLink event={event} fill />
-        <Link href={detailsHref} className={buttonClass("outline", "md", "min-h-11 w-full sm:min-h-10")}>
+        <Link href={detailsHref} className={buttonClass("outline", "md", "min-h-11 w-full lg-fine:min-h-10")}>
           View event<span className="sr-only">: {event.title}</span>
         </Link>
         {sheet && onShowList && (

@@ -108,7 +108,7 @@ describe("the organiser look", () => {
     expect(chips.length).toBeGreaterThanOrEqual(3);
     expect(chips[0][1]).toBe("01");
     expect(html).not.toMatch(/bgcolor="#000000" style="width:48px/);
-    // Each card: the title Medium 16/1.3 black, 8px under it the description Regular 14/1.3 muted (#5c5c5c).
+    // Each card: the title Medium 16/1.3 black, 8px under it the description Regular 14/1.3 muted (#5c5a55).
     const sans = "font-family:'Instrument Sans',Arial,Helvetica,sans-serif";
     const cards = html.split(`style="width:48px;height:48px;`).slice(1);
     expect(cards.length).toBe(chips.length);

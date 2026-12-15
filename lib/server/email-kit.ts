@@ -6,7 +6,7 @@ import { MONO, SANS, TICKET_EMAIL_ASSETS, ticketAssetUrl, ticketFontFace, wordma
 /**
  * The one layout every customer and organiser email shares, built to the
  * designer's 20 Nov ("1120") frames: a white 600px column on a cream
- * (customer) or warm grey (organiser) page, the orange wordmark, an orange
+ * (customer) or warm grey (organiser) page, the orange wordmark, a black
  * mono eyebrow over a bold heading, notice boxes with a 1px black outline,
  * detail rows with a round grey icon tile, the 56px orange call to action
  * with a black arrow icon (48px on a phone) beside a white outlined one, "Need a
@@ -36,7 +36,7 @@ export const KIT = {
   black: "#000000",
   orange: "#ff4800",
   /** text/secondary */
-  muted: "#5c5c5c",
+  muted: "#5c5a55",
   /** border/subtle */
   line: "#e5e3de",
   /** surface/muted: the organiser page, the icon tiles. */
@@ -165,11 +165,14 @@ export function kitHeader(): string {
   return `<table ${TABLE}><tr><td style="padding:0 0 7px 0">${wordmarkTag(106, 24)}</td></tr></table>`;
 }
 
-/** The customer intro: an orange mono eyebrow (left out when empty) over a bold heading (24/32; 22/28 on a phone). Plain text. */
+/**
+ * The customer intro: a black mono eyebrow (left out when empty) over a bold heading (24/32; 22/28 on a phone). Plain
+ * text. Black, not orange: #ff4800 at 14px is 3.40:1 on white (brand-supplement.md §1.1).
+ */
 export function kitIntro(eyebrow: string, heading: string): string {
   return kitStack(
     [
-      eyebrow ? kitP(escapeHtml(eyebrow), kitType("mono", 14, 20, 500, KIT.orange, `letter-spacing:0.56px;${WRAP}`)) : "",
+      eyebrow ? kitP(escapeHtml(eyebrow), kitType("mono", 14, 20, 500, KIT.black, `letter-spacing:0.56px;${WRAP}`)) : "",
       `<h1 class="kh" style="margin:0;${kitType("sans", 24, 32, 700, KIT.black, WRAP)}">${escapeHtml(heading)}</h1>`,
     ],
     8,

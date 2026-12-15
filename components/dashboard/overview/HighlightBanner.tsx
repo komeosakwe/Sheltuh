@@ -39,7 +39,7 @@ export default function HighlightBanner({ event, now }: { event: OrganiserEventS
             title={event.title}
             label="Share event"
             className="max-w-full flex-wrap"
-            buttonClassName="label-tag inline-flex min-h-8 max-w-full flex-wrap items-center gap-1 rounded-control bg-ink px-4 py-2 text-left whitespace-normal text-paper hover:bg-accent-strong pointer-coarse:min-h-11"
+            buttonClassName="label-tag inline-flex min-h-11 max-w-full flex-wrap items-center gap-1 rounded-control bg-ink px-4 py-2 text-left whitespace-normal text-paper hover:bg-accent-strong lg-fine:min-h-10"
           />
         )}
       </div>

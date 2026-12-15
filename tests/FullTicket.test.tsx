@@ -174,6 +174,34 @@ describe("FullTicket (Latte's \"UI / Ticket · 1201\")", () => {
   });
 });
 
+// brand-supplement.md §1.2: Bootzy only while the title has 7 words or fewer, no digits, and stays at 28px or more in the
+// narrowest ticket (256px of box at 320px, at 0.66em a character); otherwise Instrument Sans Bold at the same size.
+describe("FullTicket: the title's face", () => {
+  const title = () => screen.getByRole("heading", { level: 2 });
+
+  it.each([
+    ["Here & Now", "display"],
+    ["Neon Static", "display"],
+    // Digits.
+    ["NYE 2027 Rooftop Countdown", "sans"],
+    // Five words, but over 48 characters: 26px, under the floor.
+    ["Wonderland Masquerade Celebration Nightclub Spectacular", "sans"],
+    // A 14-character word: 256 / (14 × 0.66) is about 27.7px, under the floor; 13 characters (29.8px) hold.
+    ["Unforgettable", "display"],
+    ["Extraordinary!", "sans"],
+  ] as const)("sets %j in the %s face", (eventTitle, face) => {
+    render(<FullTicket {...base} eventTitle={eventTitle} />);
+    expect(title()).toHaveClass("ticket-title", "text-signal");
+    expect(title()).toHaveAttribute("data-face", face);
+  });
+
+  it("sizes the title for its longest word, whatever the face", () => {
+    render(<FullTicket {...base} eventTitle="NYE 2027 Rooftop Countdown" />);
+    expect(title().style.getPropertyValue("--title-word")).toBe("9");
+    expect(title().style.getPropertyValue("--title-scale")).toBe("0.78");
+  });
+});
+
 describe("FullTicket: the event's line and last entry", () => {
   const NOTE = "Be here. Be now. Phones stay in the pouch.";
 

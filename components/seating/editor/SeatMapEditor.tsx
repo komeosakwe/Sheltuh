@@ -343,12 +343,12 @@ export default function SeatMapEditor({
             {preview ? "Back to editing" : "Preview as buyer"}
           </button>
           {!readOnly && saved && onRemove && (
-            <button type="button" onClick={() => setRemoveOpen(true)} className="btn btn-danger btn-sm min-h-10">
+            <button type="button" onClick={() => setRemoveOpen(true)} className="btn btn-danger btn-sm">
               Remove map
             </button>
           )}
           {!readOnly && (
-            <Button variant="solid" size="sm" busy={saving} onClick={save} className="min-h-10">
+            <Button variant="solid" size="sm" busy={saving} onClick={save}>
               {saving ? "Saving…" : "Save"}
             </Button>
           )}
@@ -616,7 +616,7 @@ function RenameForm({ initial, onCancel, onRename }: { initial: string; onCancel
         className="min-h-11 px-3 text-base sm:text-sm"
       />
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-danger">
+        <p id={`${id}-error`} role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       )}
@@ -685,7 +685,7 @@ function RelabelDialog({
           <option value="odd-even">Odd left, even right</option>
         </select>
         {error && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-danger error-icon">
             {error}
           </p>
         )}

@@ -46,7 +46,7 @@ export default function PayoutsPanel() {
   if (loading) return <LoadingState text="Loading…" />;
   if (error) {
     return (
-      <p role="alert" className="text-sm text-danger">
+      <p role="alert" className="text-sm text-danger error-icon">
         {error}
       </p>
     );
@@ -88,7 +88,7 @@ export default function PayoutsPanel() {
         </p>
 
         {actionError && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-danger error-icon">
             {actionError}
           </p>
         )}

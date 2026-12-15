@@ -321,7 +321,7 @@ function CurationForm({
             Multiplies its trending score, from ×{MIN_TRENDING_BOOST} to ×{MAX_TRENDING_BOOST}.
           </p>
           {errors.boost && (
-            <p id="curation-boost-error" className="text-sm text-danger">
+            <p id="curation-boost-error" className="text-sm text-danger error-icon">
               {errors.boost}
             </p>
           )}
@@ -341,7 +341,7 @@ function CurationForm({
             Keep out of Trending
           </label>
           {errors.excluded && (
-            <p id="curation-excluded-error" className="text-sm text-danger">
+            <p id="curation-excluded-error" className="text-sm text-danger error-icon">
               {errors.excluded}
             </p>
           )}

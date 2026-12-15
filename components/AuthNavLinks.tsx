@@ -22,7 +22,7 @@ export const navLinkClass =
  * same row as the buttons' and the avatar's (globals.css `umlaut-nav`; no underline). Sign in and Admin centre
  * their label in the 40px; the places (components/Nav.tsx) sit theirs 4px lower.
  */
-export const headerNavClass = "umlaut umlaut-nav flex min-h-10 items-center label-header text-foreground";
+export const headerNavClass = "umlaut umlaut-nav flex min-h-11 items-center label-header text-foreground lg-fine:min-h-10";
 
 /** The header's outlined nav button ("For organisers"): globals.css `nav-button`. */
 const headerButtonClass = "umlaut nav-button";

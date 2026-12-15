@@ -254,7 +254,7 @@ function SendTicketForm({
       />
       {formError && (
         <div role="alert" className="flex flex-wrap items-center gap-x-2">
-          <p className="body-s text-danger">{formError.message}</p>
+          <p className="body-s text-danger error-icon">{formError.message}</p>
           {formError.signIn && (
             <button
               type="button"
@@ -340,7 +340,7 @@ function TextField({
         </p>
       )}
       {error && (
-        <p id={errorId} role="alert" className="body-s text-danger">
+        <p id={errorId} role="alert" className="body-s text-danger error-icon">
           {error}
         </p>
       )}

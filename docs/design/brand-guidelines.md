@@ -62,9 +62,9 @@ Photography should feel candid, immersive and authentic: real people, interactio
 
 - **IBM Plex Mono for functional details.** The owner decided on 1 Dec 2026 that the guidelines rule applies from now on. Dates, locations, event information and captions go in Plex Mono in most places, unless the owner explicitly says otherwise for a surface. This replaces the 13 Nov 2026 rule (mono for machine codes only), which is recorded on `--face-mono` in `app/globals.css`. Before restyling an existing page, show the owner before and after screenshots and wait for approval. New surfaces follow the guidelines from the start.
 - **Extra tints.** `app/globals.css` has non-brand tints (`--peach`, `--lilac`, `--sand`, `--panel`, `--tint`, `--night`) and darker orange text shades (`--signal-text`, `--signal-ink`) used for AA small text. New work should stick to the four brand colours plus derived greys. Use the darker orange shades only where small orange text is unavoidable.
-- **Display tracking.** `--display-tracking` is 0. The guidelines' −6% applies to large Instrument Sans display text, not to Bootzy.
+- **Display tracking.** `--display-tracking` is +4% (`0.04em`, the supplement's §1.2). The guidelines' −6% applies to large Instrument Sans display text, not to Bootzy.
 
-## Supplement (proposal)
+## Supplement (approved 15 Dec 2026)
 
 [`brand-supplement.md`](brand-supplement.md) covers what the PDF doesn't:
 
@@ -75,4 +75,4 @@ Photography should feel candid, immersive and authentic: real people, interactio
 - **Imagery:** hand-drawn marks, photo consent and host-image rules.
 - **The Bootzy licence:** its status.
 
-It's a proposal pending the owner's approval. Until then, this page and the shipped tokens in `app/globals.css` stay authoritative.
+The owner approved it on 15 Dec 2026, and `app/globals.css` and the components follow it. Where it and this page differ, this page wins.

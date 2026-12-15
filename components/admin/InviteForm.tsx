@@ -231,7 +231,7 @@ export default function InviteForm({
 
   function errorLine(field: FormField) {
     return errors[field] ? (
-      <p id={`${controlId(field)}-error`} className="text-sm text-danger">
+      <p id={`${controlId(field)}-error`} className="text-sm text-danger error-icon">
         {errors[field]}
       </p>
     ) : null;

@@ -258,14 +258,15 @@ test.describe("desktop header at 1440px, signed in", () => {
       expect(await header.evaluate((el) => getComputedStyle(el).backgroundColor), theme).toBe(
         await themed.locator("footer").evaluate((el) => getComputedStyle(el).backgroundColor),
       );
-      // The 1px rule under it only where the black bar meets the black page (Dark), in ink's #333; none in Light.
+      // The 1px rule under it only where the black bar meets the black page (Dark), in ink's divider (grey-700 #353330,
+      // brand-supplement.md §2.1); none in Light.
       expect(await header.evaluate((el) => [getComputedStyle(el, "::after").display, getComputedStyle(el, "::after").backgroundColor]), theme).toEqual(
-        theme === "light" ? ["none", "rgb(51, 51, 51)"] : ["block", "rgb(51, 51, 51)"],
+        theme === "light" ? ["none", "rgb(53, 51, 48)"] : ["block", "rgb(53, 51, 48)"],
       );
       const primary = themed.getByRole("navigation", { name: "Primary" });
       // The wordmark 64px in, white (currentColor, ink's text colour); the places 16px, white, Discover's current
       // dots orange.
-      const wordmarkSvg = themed.locator("header [data-header-row]").getByRole("link", { name: "Sheltüh home" }).locator("svg");
+      const wordmarkSvg = themed.locator("header [data-header-row]").getByRole("link", { name: "Sheltuh home" }).locator("svg");
       const wordmark = await wordmarkSvg.boundingBox();
       expect(Math.round(wordmark?.x ?? 0)).toBe(64);
       expect(await wordmarkSvg.evaluate((el) => getComputedStyle(el).color), theme).toBe("rgb(255, 255, 255)");
@@ -294,7 +295,7 @@ test.describe("desktop header at 1440px, signed in", () => {
         theme,
       ).toEqual(["rgb(255, 255, 255)", "rgb(255, 255, 255)", "rgba(0, 0, 0, 0)"]);
       // Messages (Latte's 1201 frames): outlined, not filled. 40px and a 16px Medium label like For organisers, 24px sides
-      // inside the 1.5px stroke in text/secondary grey (#a3a3a3), radius 8, a white label, in both themes.
+      // inside the 1.5px stroke in text/secondary grey (#a3a09a), radius 8, a white label, in both themes.
       const chip = primary.getByRole("link", { name: READY.member });
       expect(
         await chip.evaluate((el) => {
@@ -313,7 +314,7 @@ test.describe("desktop header at 1440px, signed in", () => {
           ];
         }),
         theme,
-      ).toEqual([40, "16px", "500", "24px", "24px", "solid", "rgb(163, 163, 163)", "8px", "rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"]);
+      ).toEqual([40, "16px", "500", "24px", "24px", "solid", "rgb(163, 160, 154)", "8px", "rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"]);
       // The same height and label as For organisers beside it, on the same line.
       const [chipBox, organisersBox] = await Promise.all([chip.boundingBox(), organisers.boundingBox()]);
       expect([Math.round(chipBox?.height ?? 0), Math.round(chipBox?.y ?? 0)], theme).toEqual([Math.round(organisersBox?.height ?? 0), Math.round(organisersBox?.y ?? 0)]);
@@ -344,7 +345,7 @@ test.describe("desktop header at 1440px, signed in", () => {
   test("keyboard: the wordmark, Discover, Nearby, Community, the search (field, Where, Search), For organisers, Messages, then the avatar, each with a visible ring", async ({ page }) => {
     await as(page, "member");
     await measure(page, "member");
-    await page.locator("header").getByRole("link", { name: "Sheltüh home" }).focus();
+    await page.locator("header").getByRole("link", { name: "Sheltuh home" }).focus();
     const primary = page.getByRole("navigation", { name: "Primary" });
     const search = primary.getByRole("search", { name: "Search events" });
     const steps = [

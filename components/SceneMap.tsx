@@ -677,7 +677,7 @@ function SceneMapView({
       <header className="flex flex-col">
         <Strap label="Nearby" rule={false} className="rise mb-4" />
         <h1 className="display-l break-words lg:display-xl">
-          <BrandU spoken="Sheltüh near you.">SHELTÜH NEAR YOÜ.</BrandU>
+          <BrandU spoken="Sheltuh near you.">SHELTÜH NEAR YOÜ.</BrandU>
         </h1>
       </header>
 

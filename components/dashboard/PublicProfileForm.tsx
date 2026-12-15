@@ -244,7 +244,7 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
         />
         {/* The error first, straight under the field, so nothing below can push it out of view. */}
         {descriptionError && (
-          <p id={`${fieldId("description")}-error`} className="text-sm text-danger">
+          <p id={`${fieldId("description")}-error`} className="text-sm text-danger error-icon">
             {descriptionError}
           </p>
         )}
@@ -306,7 +306,7 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
           className={fieldClass}
         />
         {websiteError && (
-          <p id={`${fieldId("websiteUrl")}-error`} className="text-sm text-danger">
+          <p id={`${fieldId("websiteUrl")}-error`} className="text-sm text-danger error-icon">
             {websiteError}
           </p>
         )}
@@ -356,7 +356,7 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
         </div>
       )}
       {submitError && !sessionExpired && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {submitError}
         </p>
       )}

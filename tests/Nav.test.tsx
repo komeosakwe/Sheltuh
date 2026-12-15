@@ -242,7 +242,7 @@ describe("Nav — phone menu", () => {
     menu.hidePopover = hidePopover;
     const scrollTo = vi.fn();
     window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
-    for (const logo of screen.getAllByRole("link", { name: "Sheltüh home", hidden: true })) {
+    for (const logo of screen.getAllByRole("link", { name: "Sheltuh home", hidden: true })) {
       hidePopover.mockClear();
       scrollTo.mockClear();
       fireEvent.click(logo);
@@ -315,7 +315,7 @@ describe("Nav — desktop row", () => {
     renderNav(fakeAuthValue({ status: "signed-out" }));
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     for (const [name] of PLACES) {
-      expect(within(desktopNav).getByRole("link", { name })).toHaveClass("umlaut", "umlaut-nav", "label-header", "min-h-10");
+      expect(within(desktopNav).getByRole("link", { name })).toHaveClass("umlaut", "umlaut-nav", "label-header", "min-h-11", "lg-fine:min-h-10");
       expect(within(desktopNav).getByRole("link", { name })).not.toHaveClass("label-nav");
     }
     expect(within(desktopNav).getByRole("link", { name: "Discover" })).toHaveAttribute("aria-current", "page");
@@ -450,13 +450,14 @@ describe("Nav — header", () => {
     pathname = "/events";
     const { container } = renderNav(fakeAuthValue({ status: "signed-out" }));
     const bar = headerRow(container);
-    const logo = within(bar).getByRole("link", { name: "Sheltüh home" });
+    const logo = within(bar).getByRole("link", { name: "Sheltuh home" });
     expect(logo).toHaveClass("h-12");
     expect(logo.querySelector("svg")).toHaveClass("h-4.75", "text-signal");
     // Below 1024px the row shows the logo, the search icon and Menu (the places and account area are lg:flex).
     const search = within(bar).getByRole("button", { name: "Search events" });
     const menu = screen.getByRole("button", { name: "Menu" });
-    for (const control of [search, menu]) expect(control).toHaveClass("h-12", "w-10");
+    // 44px wide at least (brand-supplement.md §1.4).
+    for (const control of [search, menu]) expect(control).toHaveClass("h-12", "w-11");
     expect(search).toHaveClass("xl:hidden");
     expect(menu).toHaveClass("lg:hidden");
     for (const hidden of [bar.querySelector("[data-header-places]"), bar.querySelector("[data-header-account]")]) expect(hidden).toHaveClass("hidden", "lg:flex");

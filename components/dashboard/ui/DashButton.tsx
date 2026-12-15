@@ -22,9 +22,9 @@ export function dashButtonClass(variant: DashButtonVariant = "primary", classNam
   return buttonClass(VARIANTS[variant], block ? "md" : "sm", sizeClass(block, className));
 }
 
-/** What the dashboard's sizes add to `.btn`'s S (40) and M (48). */
+/** What the dashboard's sizes add to `.btn`'s S (44, or 40 from 1024px with a fine pointer) and M (48). */
 function sizeClass(block: boolean, className: string) {
-  return `${block ? "w-full" : "min-h-10 px-5 py-2.5 label-tag"} ${className}`.trim();
+  return `${block ? "w-full" : "min-h-11 px-5 py-2.5 label-tag lg-fine:min-h-10"} ${className}`.trim();
 }
 
 type DashButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {

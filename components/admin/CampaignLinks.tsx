@@ -124,7 +124,7 @@ function DestinationSearch({
           {status}
         </p>
         {state.status === "error" && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-danger error-icon">
             {state.message}
           </p>
         )}
@@ -295,7 +295,7 @@ export default function CampaignLinks() {
                 {copied === "copied" ? "Link copied." : ""}
               </p>
               {copied === "failed" && (
-                <p role="alert" className="text-sm text-danger">
+                <p role="alert" className="text-sm text-danger error-icon">
                   Couldn’t copy. Select the link above and copy it yourself.
                 </p>
               )}

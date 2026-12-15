@@ -1,6 +1,6 @@
 # Sheltüh brand supplement
 
-Status: **proposal, 15 Dec 2026, pending the owner's approval.** It adds six things the brand guidelines (`brand-guidelines.md`) don't cover: accessibility, neutral and state colours, body letter spacing, product rules, hand-drawn marks and imagery, and the Bootzy licence. Where it conflicts with an older file in `docs/design/`, this file wins once approved; `brand-guidelines.md` still wins over this one.
+Status: **approved 15 Dec 2026.** It adds six things the brand guidelines (`brand-guidelines.md`) don't cover: accessibility, neutral and state colours, body letter spacing, product rules, hand-drawn marks and imagery, and the Bootzy licence. Where it conflicts with an older file in `docs/design/`, this file wins; `brand-guidelines.md` still wins over this one.
 
 Every ratio here is WCAG 2.x contrast, computed from relative luminance. A few comments in `app/globals.css` are slightly off (`--muted` on `--surface` is 5.92:1, not 6.03; on cream 6.39, not 6.48; Dark `--muted` on `#1f1f1f` is 6.53, not 6.94). All of them still pass.
 

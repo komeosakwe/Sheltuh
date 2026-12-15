@@ -346,7 +346,7 @@ describe("EventQrSignPage", () => {
     renderWith(<EventQrSignPage eventId="evt-1" />);
     const sheet = await screen.findByRole("region", { name: "Sign preview, A4" });
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Printable sign");
-    expect(within(sheet).getByRole("img", { name: "Sheltüh" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("img", { name: "Sheltuh" })).toBeInTheDocument();
     expect(within(sheet).getByRole("heading", { level: 2 })).toHaveTextContent("Night Market");
     // 9:00 am UTC is 5:00 pm in Perth: the event's own zone, not Melbourne's 8:00 pm.
     expect(within(sheet).getByText("Sat 5 Dec, 5:00 pm – 8:00 pm")).toBeInTheDocument();
@@ -362,7 +362,7 @@ describe("EventQrSignPage", () => {
       within(sheet).getByRole("img", { name: "QR code" }),
       within(sheet).getByText("Scan for tickets"),
       within(sheet).getByText("sheltuh.com.au/events/night-market"),
-      within(sheet).getByRole("img", { name: "Sheltüh" }),
+      within(sheet).getByRole("img", { name: "Sheltuh" }),
     ];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

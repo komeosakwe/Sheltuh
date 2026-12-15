@@ -219,7 +219,7 @@ export default function SupportSheltuh({ choice, onChange, revealError = false, 
                 error fits in two lines in a 320px-wide page. */}
             <div className="min-h-10" data-support-other-message="">
               {shownOtherError ? (
-                <p id={otherErrorId} role="alert" className="text-sm text-danger">
+                <p id={otherErrorId} role="alert" className="text-sm text-danger error-icon">
                   {shownOtherError}
                 </p>
               ) : (
@@ -247,7 +247,7 @@ export default function SupportSheltuh({ choice, onChange, revealError = false, 
         </div>
 
         {serverError && (
-          <p id={serverErrorId} role="alert" className="text-sm text-danger">
+          <p id={serverErrorId} role="alert" className="text-sm text-danger error-icon">
             {serverError}
           </p>
         )}

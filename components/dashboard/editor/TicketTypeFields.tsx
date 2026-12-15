@@ -52,7 +52,7 @@ export default function TicketTypeFields({
   });
   const error = (key: string) =>
     errors[key] ? (
-      <p id={`${key}-error`} className="text-sm text-danger">
+      <p id={`${key}-error`} className="text-sm text-danger error-icon">
         {errors[key]}
       </p>
     ) : null;

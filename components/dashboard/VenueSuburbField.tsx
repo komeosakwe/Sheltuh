@@ -306,7 +306,7 @@ export default function VenueSuburbField({ venue, suburbError, timeZoneError, st
         </button>
       )}
       {fieldError && (
-        <p id={errorId} className="text-sm text-danger">
+        <p id={errorId} className="text-sm text-danger error-icon">
           {fieldError}
         </p>
       )}
@@ -378,7 +378,7 @@ export function VenueZoneField({ venue, timeZoneError, onZoneEdit }: VenueZoneFi
         ))}
       </select>
       {timeZoneError && (
-        <p id={errorId} className="text-sm text-danger">
+        <p id={errorId} className="text-sm text-danger error-icon">
           {timeZoneError}
         </p>
       )}

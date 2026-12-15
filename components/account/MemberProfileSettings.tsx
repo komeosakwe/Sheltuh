@@ -233,7 +233,7 @@ export default function MemberProfileSettings({
             {bioLeft >= 0 ? `${bioLeft} of ${MAX_MEMBER_BIO_LENGTH} characters left` : `${-bioLeft} characters too many`}
           </p>
           {errors.bio && (
-            <p id={`${fieldId("bio")}-error`} className="text-sm text-danger">
+            <p id={`${fieldId("bio")}-error`} className="text-sm text-danger error-icon">
               {errors.bio}
             </p>
           )}
@@ -261,7 +261,7 @@ export default function MemberProfileSettings({
             Without the @.
           </p>
           {errors.instagramHandle && (
-            <p id={`${fieldId("instagramHandle")}-error`} className="text-sm text-danger">
+            <p id={`${fieldId("instagramHandle")}-error`} className="text-sm text-danger error-icon">
               {errors.instagramHandle}
             </p>
           )}
@@ -295,7 +295,7 @@ export default function MemberProfileSettings({
             />
           </div>
           {errors.profileVisible && (
-            <p id={`${fieldId("profileVisible")}-error`} className="text-sm text-danger">
+            <p id={`${fieldId("profileVisible")}-error`} className="text-sm text-danger error-icon">
               {errors.profileVisible}
             </p>
           )}
