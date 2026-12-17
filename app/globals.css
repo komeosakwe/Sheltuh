@@ -84,8 +84,7 @@
   --face-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --face-display: var(--font-bootzy), var(--face-sans);
   --display-weight: 400;
-  --display-tracking: 0.04em; /* +4% at every size (brand-supplement.md §1.2) */
-  --display-fallback-tracking: -0.015em; /* a host's title that can't be Bootzy: Instrument Sans Bold at -1.5% */
+  --display-tracking: 0;
   /* The control stroke (the rules' Shape board): chips, filters, inputs and secondary buttons. */
   --stroke-control: 1.5px;
   --header-h: 4rem; /* 64px at every width: the "Header · 64" and "Header / Mobile" rows of Latte's 1203 homepage frames */
@@ -893,39 +892,15 @@ h4 {
 /* The ticket's closing title (Latte's "UI / Ticket · 1201"): Bootzy 52 / 1.05 in Signal Orange (as every 1201 page frame
    draws it, on tickets 343 to 558 wide), in the event's own case (not uppercase, unlike the other display styles).
    FullTicket sets --title-scale (smaller for long titles) and --title-word (its longest word's length), and the box
-   it sits in is an inline-size container, so the longest word always fits the ticket's width (0.66em a character:
-   Bootzy at +4% tracking). A title that breaks Bootzy's rules (data-face="sans": brand-supplement.md §1.2,
-   lib/display-title.ts) is Instrument Sans Bold at the same size and line height. */
+   it sits in is an inline-size container, so the longest word always fits the ticket's width. */
 @utility ticket-title {
   font-family: var(--face-display);
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);
   font-synthesis-weight: none;
   line-height: 1.05;
-  font-size: min(calc(3.25rem * var(--title-scale, 1)), calc(100cqi / (var(--title-word, 8) * 0.66)));
+  font-size: min(calc(3.25rem * var(--title-scale, 1)), calc(100cqi / (var(--title-word, 8) * 0.62)));
   overflow-wrap: anywhere;
-  /* The face below 1024px (data-face) and from 1024px (data-face-desktop), as FullTicket's titleFit chose them against
-     each width's floor (28px, 40px). */
-  &[data-face="sans"] {
-    font-family: var(--face-sans);
-    font-weight: 700;
-    letter-spacing: var(--display-fallback-tracking);
-    font-synthesis-weight: auto;
-  }
-  @media (width >= 64rem) {
-    &[data-face-desktop="display"] {
-      font-family: var(--face-display);
-      font-weight: var(--display-weight);
-      letter-spacing: var(--display-tracking);
-      font-synthesis-weight: none;
-    }
-    &[data-face-desktop="sans"] {
-      font-family: var(--face-sans);
-      font-weight: 700;
-      letter-spacing: var(--display-fallback-tracking);
-      font-synthesis-weight: auto;
-    }
-  }
 }
 
 /* The ticket's bottom edge (Latte's "UI / Ticket · 1201"): 16 x 8 notches every 32px, centred, cut out of the paper in
@@ -1983,8 +1958,7 @@ textarea[aria-invalid="true"] {
 
 /* The event page (redesign PR 4, the owner's event mock): the title in display type, 32/40 up to 1024px and
    40/48 beside the photo. The title shows as entered
-   (Round 2 §1.7: names are never upper-cased by CSS). A title that breaks Bootzy's rules (data-face="sans":
-   brand-supplement.md §1.2, lib/display-title.ts) is Instrument Sans Bold at the same size and line height. */
+   (Round 2 §1.7: names are never upper-cased by CSS). */
 @utility event-title {
   font-family: var(--face-display);
   font-weight: var(--display-weight);
@@ -1996,12 +1970,6 @@ textarea[aria-invalid="true"] {
   @media (width >= 64rem) {
     font-size: 2.5rem;
     line-height: 3rem;
-  }
-  &[data-face="sans"] {
-    font-family: var(--face-sans);
-    font-weight: 700;
-    letter-spacing: var(--display-fallback-tracking);
-    font-synthesis-weight: auto;
   }
 }
 
@@ -2114,13 +2082,6 @@ textarea[aria-invalid="true"] {
     text-transform: none;
     line-height: 1.05;
     text-wrap: balance;
-  }
-  /* An organiser's title that breaks Bootzy's rules (lib/display-title.ts): Instrument Sans Bold at the same size. */
-  .qr-sign-title[data-face="sans"] {
-    font-family: var(--face-sans);
-    font-weight: 700;
-    letter-spacing: var(--display-fallback-tracking);
-    font-synthesis-weight: auto;
   }
   .qr-sign-title[data-size="xl"] {
     font-size: 10cqw;

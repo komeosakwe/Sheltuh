@@ -73,13 +73,10 @@ describe("signCallToAction", () => {
 describe("signTitleSize", () => {
   it("steps down as the title gets longer (counted in characters, not UTF-16 units)", () => {
     expect(signTitleSize("Night Market")).toBe("xl");
-    // Each step about 6% shorter for Bootzy's +4% tracking (brand-supplement.md §1.2): 22, 45 and 85 characters.
-    expect(signTitleSize("🎶".repeat(22))).toBe("xl");
-    expect(signTitleSize("a".repeat(23))).toBe("lg");
-    expect(signTitleSize("a".repeat(45))).toBe("lg");
-    expect(signTitleSize("a".repeat(46))).toBe("md");
-    expect(signTitleSize("a".repeat(85))).toBe("md");
-    expect(signTitleSize("a".repeat(86))).toBe("sm");
+    expect(signTitleSize("🎶".repeat(24))).toBe("xl");
+    expect(signTitleSize("a".repeat(25))).toBe("lg");
+    expect(signTitleSize("a".repeat(48))).toBe("lg");
+    expect(signTitleSize("a".repeat(90))).toBe("md");
     expect(signTitleSize("a".repeat(150))).toBe("sm");
   });
 });

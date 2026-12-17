@@ -5,7 +5,6 @@ import SeatLine from "@/components/seating/SeatLine";
 import TicketQr, { PLAIN_SIZES } from "@/components/tickets/TicketQr";
 import type { TicketGroup, TicketSeat } from "@/lib/api/types";
 import { SUPPORT_EMAIL } from "@/lib/contact";
-import { titleFace, type TitleFace } from "@/lib/display-title";
 import { eventZone, formatMessageTime } from "@/lib/format";
 import { firstName } from "@/lib/person-name";
 import { TICKET_CODE_PATTERN } from "@/lib/ticket-code";
@@ -172,44 +171,14 @@ function Perforation() {
   );
 }
 
-/** The ticket title's full size in px (`ticket-title`, app/globals.css: 3.25rem). */
-const TITLE_PX = 52;
-/** A character's share of an em in the fit formula (`ticket-title`): 0.66 for Bootzy at +4% tracking. */
-const TITLE_CHAR_EM = 0.66;
-/**
- * The narrowest box the title sits in below 1024px, in px: the full-screen ticket on a 320px phone (TicketFullScreen's
- * px-6 slides, 272 wide) less the paper's 16px sides.
- */
-const TITLE_MIN_BOX_PX = 240;
-/**
- * The narrowest box the title sits in from 1024px, in px: the ticket pages' 360px column (ticketColumnClass, lg:w-90)
- * less the paper's 16px sides.
- */
-const TITLE_DESKTOP_MIN_BOX_PX = 328;
-
-/** The title's size in px in a box `boxPx` wide (the `ticket-title` formula). */
-function titlePx(scale: number, longestWord: number, boxPx: number): number {
-  return Math.min(TITLE_PX * scale, boxPx / (longestWord * TITLE_CHAR_EM));
-}
-
 /**
  * The closing title's size: Bootzy 52 for a short title (the 1201 page frames'), a step down as it gets longer, and
- * never wider than the ticket for its longest word (the `ticket-title` utility, app/globals.css). Its face, below and
- * from 1024px: Bootzy only while it's 7 words or fewer, has no digits and stays at or above the floor (28px below
- * 1024px, 40px from it) in that width's narrowest ticket; otherwise Instrument Sans Bold at the same size
- * (lib/display-title.ts, brand-supplement.md §1.2). `data-face` sets the face below 1024px, `data-face-desktop` from it.
+ * never wider than the ticket for its longest word (the `ticket-title` utility, app/globals.css).
  */
-function titleFit(title: string): { style: CSSProperties; face: TitleFace; faceDesktop: TitleFace } {
-  const longestWord = Math.max(
-    title.split(/\s+/).reduce((n, word) => Math.max(n, word.length), 0),
-    4,
-  );
+function titleFit(title: string): CSSProperties {
+  const longestWord = title.split(/\s+/).reduce((n, word) => Math.max(n, word.length), 0);
   const scale = title.length <= 14 ? 1 : title.length <= 28 ? 0.78 : title.length <= 48 ? 0.61 : 0.5;
-  return {
-    style: { "--title-scale": String(scale), "--title-word": String(longestWord) } as CSSProperties,
-    face: titleFace(title, { phone: titlePx(scale, longestWord, TITLE_MIN_BOX_PX) }),
-    faceDesktop: titleFace(title, { desktop: titlePx(scale, longestWord, TITLE_DESKTOP_MIN_BOX_PX) }),
-  };
+  return { "--title-scale": String(scale), "--title-word": String(Math.max(longestWord, 4)) } as CSSProperties;
 }
 
 const monoLine = "font-mono text-xs leading-4";
@@ -258,8 +227,8 @@ function Banner({ title, detail }: { title: string; detail?: string }) {
  * foot; 16 in on phones, 24 from 448px wide) with the orange two-dot mark at its top edge, right over the event's
  * square photo; the date and time and the full address (IBM Plex Mono 14); a dotted perforation with a V-notch cut
  * into each side; the QR (no centre ü, no white border: the paper is its quiet zone); one centred Mono 12 line with
- * the holder and ticket type and, in orange, the backup code; a dashed rule; the event's title in Bootzy (Instrument
- * Sans Bold when it breaks Bootzy's rules: titleFit), orange, centred; "Find your place, find your people." on the right; and a row of 16 x 8 teeth cut out of the foot. The
+ * the holder and ticket type and, in orange, the backup code; a dashed rule; the event's title in Bootzy, orange,
+ * centred; "Find your place, find your people." on the right; and a row of 16 x 8 teeth cut out of the foot. The
  * notches and teeth are cut-outs: drawn in the colour of whatever the ticket sits on (`--ticket-cut`,
  * app/globals.css), white or black.
  *
@@ -312,7 +281,6 @@ export default function FullTicket(props: FullTicketProps) {
   const to = props.state === "waiting" || props.state === "sent" ? firstName(props.toName) : "";
   const who = segments(holderName, ticketNameWithGroup(typeName, group), numbered);
   const banner = props.state === "waiting" || props.state === "sent";
-  const title = titleFit(eventTitle);
 
   return (
     <article data-ticket={state} data-ticket-size={size} className={`@container w-full print:break-inside-avoid ${className}`.trim()}>
@@ -395,13 +363,7 @@ export default function FullTicket(props: FullTicketProps) {
             )}
           </div>
           <div className="@container flex flex-col gap-4 border-t border-dashed border-ink pt-6">
-            <Heading
-              role={headingLevel === null ? "none" : undefined}
-              data-face={title.face}
-              data-face-desktop={title.faceDesktop}
-              className="ticket-title text-center text-signal"
-              style={title.style}
-            >
+            <Heading role={headingLevel === null ? "none" : undefined} className="ticket-title text-center text-signal" style={titleFit(eventTitle)}>
               {eventTitle}
             </Heading>
             {showEvent && ticketNote && (

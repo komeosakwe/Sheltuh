@@ -703,33 +703,6 @@ describe("the brand supplement (docs/design/brand-supplement.md, approved 15 Dec
     return start < 0 ? "" : css.slice(start, next < 0 ? undefined : next);
   };
 
-  it("tracks Bootzy +4% at every size, through --display-tracking (§1.2)", () => {
-    expect(block(":root")).toContain("--display-tracking: 0.04em;");
-    for (const name of ["display-xl", "display-l", "display-m", "title-lg", "font-display", "event-title", "ticket-title"]) {
-      expect(utility(name), name).toContain("letter-spacing: var(--display-tracking);");
-    }
-    expect(css).toMatch(/\.qr-sign-title \{[^}]*letter-spacing: var\(--display-tracking\);/);
-  });
-
-  it("fits the ticket's title at 0.66em a character, for the wider tracking (§1.2)", () => {
-    expect(utility("ticket-title")).toContain("calc(100cqi / (var(--title-word, 8) * 0.66))");
-    expect(css).not.toContain("* 0.62)");
-  });
-
-  it("sets a host's title that can't be Bootzy in Instrument Sans Bold at -1.5%, same size (§1.2)", () => {
-    expect(block(":root")).toContain("--display-fallback-tracking: -0.015em;");
-    const sans = /&\[data-face="sans"\] \{\s*font-family: var\(--face-sans\);\s*font-weight: 700;\s*letter-spacing: var\(--display-fallback-tracking\);/;
-    expect(utility("event-title")).toMatch(sans);
-    expect(utility("ticket-title")).toMatch(sans);
-    expect(css).toMatch(/\.qr-sign-title\[data-face="sans"\] \{\s*font-family: var\(--face-sans\);\s*font-weight: 700;\s*letter-spacing: var\(--display-fallback-tracking\);/);
-  });
-
-  it("chooses the ticket title's face again from 1024px, against the 40px floor (§1.2)", () => {
-    const desktop = utility("ticket-title").slice(utility("ticket-title").indexOf("@media (width >= 64rem)"));
-    expect(desktop).toMatch(/&\[data-face-desktop="display"\] \{\s*font-family: var\(--face-display\);\s*font-weight: var\(--display-weight\);\s*letter-spacing: var\(--display-tracking\);/);
-    expect(desktop).toMatch(/&\[data-face-desktop="sans"\] \{\s*font-family: var\(--face-sans\);\s*font-weight: 700;\s*letter-spacing: var\(--display-fallback-tracking\);/);
-  });
-
   it("spaces Instrument Sans by size: 0 at 12–14px, -0.5% at 16px, -0.75% at 18px, -1% at 20px (§3)", () => {
     for (const name of ["body-s", "label-tag", "mono-m", "mono-s", "meta", "eyebrow"]) expect(utility(name), name).toContain("letter-spacing: 0;");
     for (const name of ["body-m", "label-button", "label-header"]) expect(utility(name), name).toContain("letter-spacing: -0.005em;");

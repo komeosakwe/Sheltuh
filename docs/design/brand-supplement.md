@@ -39,11 +39,13 @@ Rules:
 
 ### 1.2 Bootzy
 
+The tracking, the size floors and the word and number fallback below are **not adopted (owner, 17 Dec 2026)**: `--display-tracking` stays 0, the ticket's fit formula stays at 0.62, and a host's title is set in Bootzy whatever its length or digits. The guidance is kept for reference.
+
 | Rule | Value |
 | --- | --- |
-| Minimum size | **28px below 1024px, 40px from 1024px** |
-| Length | **7 words at most** |
-| Letter spacing | **+4% (`0.04em`)** at every size: `--display-tracking: 0.04em` (today `0`) |
+| Minimum size | **28px below 1024px, 40px from 1024px**. *Not adopted: owner, 17 Dec 2026.* |
+| Length | **7 words at most**. *Not adopted: owner, 17 Dec 2026.* |
+| Letter spacing | **+4% (`0.04em`)** at every size: `--display-tracking: 0.04em` (today `0`). *Not adopted: owner, 17 Dec 2026.* |
 | Weight | Regular (400) only, `font-synthesis-weight: none` (as today) |
 | Content | **No numbers and no prices.** Digits, `$` and dates go in Instrument Sans or IBM Plex Mono |
 | Never in | Body copy, buttons, form labels, navigation, prices, dates, emails (as live text) |
@@ -51,8 +53,8 @@ Rules:
 Today's display styles already meet the size floor: `display-m` 40/56, `display-l` 48/72, `display-xl` 56/96, `event-title` 32 then 40 from 1024px. Two places can break the other rules, because they set text the host typed:
 
 - **The event page title** (`event-title`, `EventDetailsView`) and **the ticket title** (`ticket-title`, `FullTicket`, which shrinks to 26px for titles over 48 characters).
-- **Rule:** set a host's title in Bootzy only when it has 7 words or fewer, has no digits, and its rendered size is at or above the floor. Otherwise set it in Instrument Sans Bold at the same size and line height, with −1.5% tracking, in the same colour.
-- This needs a small check in the components (proposal for the manager, §7). The ticket's fit formula (`ticket-title`, `100cqi / (word × 0.62)`) needs its 0.62 raised to 0.66 for the +4% tracking.
+- **Rule:** set a host's title in Bootzy only when it has 7 words or fewer, has no digits, and its rendered size is at or above the floor. Otherwise set it in Instrument Sans Bold at the same size and line height, with −1.5% tracking, in the same colour. *Not adopted: owner, 17 Dec 2026.*
+- This needs a small check in the components (proposal for the manager, §7). The ticket's fit formula (`ticket-title`, `100cqi / (word × 0.62)`) needs its 0.62 raised to 0.66 for the +4% tracking. *Not adopted: owner, 17 Dec 2026.*
 
 ### 1.3 The Ü and screen readers
 
@@ -166,7 +168,7 @@ Instrument Sans body text is at **0 today** (`body-m`, `body-s`, `eyebrow`, `met
 | 28–32px | `heading-h1` (phones), `heading-h2`, `heading-dash`, `figure-dash` | −1.5% | Keep |
 | 40–56px | `heading-xl`, `heading-page`, `label-menu`, `heading-h1` (768px+) | −1% to −1.5% | **−1.5%** (`heading-page` moves from −1%) |
 | 28–72px display | `banner-slogan`, `heading-ticket` | −6% | Keep (the guidelines' large display rule) |
-| Bootzy, any size | `display-*`, `event-title`, `ticket-title`, `title-lg` | 0 | **+4%** |
+| Bootzy, any size | `display-*`, `event-title`, `ticket-title`, `title-lg` | 0 | **+4%**. *Not adopted: owner, 17 Dec 2026.* |
 
 IBM Plex Mono is unchanged: 0 in running text, and the existing +8 to +12% on uppercase labels in the ticket email.
 
@@ -317,7 +319,7 @@ When it arrives:
 
 ## 7. Dependencies and proposals for the manager
 
-- **Behaviour change:** the host-title check (§1.2). It decides between Bootzy and Instrument Sans Bold in `EventDetailsView` and `FullTicket`, and touches tests that assert the title's class.
+- **Behaviour change:** the host-title check (§1.2). It decides between Bootzy and Instrument Sans Bold in `EventDetailsView` and `FullTicket`, and touches tests that assert the title's class. *Not adopted: owner, 17 Dec 2026.*
 - **Tests to update:**
   - `tests/brand-tokens.test.ts`: `--danger`, `--display-tracking` and the new tokens.
   - `tests/Nav.test.tsx`: the "Sheltuh home" name.

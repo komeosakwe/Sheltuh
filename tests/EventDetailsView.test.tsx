@@ -469,24 +469,6 @@ describe("EventDetailsView brand layout (brand-direction-one.md §6.10)", () => 
     expect(tickets.querySelector(".btn-signal")).toBeNull();
   });
 
-  // brand-supplement.md §1.2: a host's title in Bootzy only with 7 words or fewer and no digits.
-  it.each([
-    ["NYE 2027 Rooftop Countdown", "sans"],
-    ["A very long title for a night that has far too many words", "sans"],
-    ["Neon Static", "display"],
-  ] as const)("sets the title %j in the %s face", (title, face) => {
-    render(
-      <FakeAuthProvider value={fakeAuthValue({ configured: false, status: "signed-out" })}>
-        <FavouritesProvider>
-          <EventDetailsView event={{ ...findEvent("neon-static"), title }} demo />
-        </FavouritesProvider>
-      </FakeAuthProvider>,
-    );
-    const heading = screen.getByRole("heading", { level: 1, name: title });
-    expect(heading).toHaveClass("event-title");
-    expect(heading).toHaveAttribute("data-face", face);
-  });
-
   // Option A (owner, 27 Nov 2026): each action on its object. Save and Share on the photo's top-right corner (as the heart
   // is on every card), no date chip on it (the date line says it), and no row of buttons at any width.
   it("puts Save and Share on the photo, before the title in reading order, each named with the title; no date chip and no action row", () => {
@@ -502,8 +484,6 @@ describe("EventDetailsView brand layout (brand-direction-one.md §6.10)", () => 
     const heading = screen.getByRole("heading", { level: 1, name: event.title });
     expect(heading).toHaveClass("event-title");
     expect(heading).not.toHaveClass("display-lg");
-    // Two words, no digits: Bootzy (brand-supplement.md §1.2).
-    expect(heading).toHaveAttribute("data-face", "display");
     const photo = container.querySelector("img, [aria-hidden='true'] svg");
     if (!photo) throw new Error("no photo");
     expect(photo.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

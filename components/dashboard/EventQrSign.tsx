@@ -1,5 +1,4 @@
 import Wordmark from "@/components/brand/Wordmark";
-import { titleFace } from "@/lib/display-title";
 import { SIGN_PAPER_LABEL, type SignPaper, type SignText } from "@/lib/qr-sign";
 import LinkQrImage from "./LinkQrImage";
 
@@ -24,9 +23,7 @@ export default function EventQrSign({ text, matrix, paper }: { text: SignText; m
       className="qr-sign border border-foreground print:border-0"
     >
       <div className="qr-sign-body">
-        {/* Bootzy only for a title of 7 words or fewer with no digits (lib/display-title.ts); the sheet's sizes are
-            print sizes, so there's no screen floor to check. */}
-        <h2 className="qr-sign-title" data-size={text.titleSize} data-face={titleFace(text.title)}>
+        <h2 className="qr-sign-title" data-size={text.titleSize}>
           {text.title}
         </h2>
         <div className="qr-sign-details">

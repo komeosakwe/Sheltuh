@@ -34,7 +34,6 @@ import type { PreviewMissing } from "@/components/dashboard/editor/preview-event
 import WhosGoingCard from "@/components/whos-going/WhosGoingCard";
 import { ageTagLabel } from "@/lib/age-tag";
 import { SUPPORT_EMAIL } from "@/lib/contact";
-import { EVENT_TITLE_PX, titleFace } from "@/lib/display-title";
 import { isSafeTicketUrl, reportEventHref } from "@/lib/event-url";
 import {
   eventZone,
@@ -410,9 +409,8 @@ export default function EventDetailsView({
               )}
             </div>
             {/* Display type as entered, a step under the home's (globals.css event-title): 32px up to 1024px (a long
-                title in two lines at 390), 40px beside the photo (the mock's). Instrument Sans Bold instead when the
-                title breaks Bootzy's rules (over 7 words, or digits: lib/display-title.ts). */}
-            <h1 data-face={missing?.title ? "display" : titleFace(event.title, EVENT_TITLE_PX)} className="event-title break-words">
+                title in two lines at 390), 40px beside the photo (the mock's). */}
+            <h1 className="event-title break-words">
               {missing?.title ? <Placeholder>Untitled event</Placeholder> : event.title}
             </h1>
             {/* Who's hosting, as a byline straight under the title at every width (owner, 27 Nov 2026: no View

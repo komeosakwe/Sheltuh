@@ -26,18 +26,14 @@ export const SIGN_PAGE_CSS: Readonly<Record<SignPaper, string>> = {
   a5: "@page { size: A5 portrait; margin: 0; }",
 };
 
-/**
- * The title's size step: longer titles step down so they fit in a few lines and leave the code its room. The steps
- * are about 6% shorter than they were (24, 48, 90) for Bootzy's +4% tracking (brand-supplement.md §1.2), which widens
- * a line by about that much, so a title that fitted its step's lines still does.
- */
+/** The title's size step: longer titles step down so they fit in a few lines and leave the code its room. */
 export type SignTitleSize = "xl" | "lg" | "md" | "sm";
 
 export function signTitleSize(title: string): SignTitleSize {
   const length = [...title].length;
-  if (length <= 22) return "xl";
-  if (length <= 45) return "lg";
-  if (length <= 85) return "md";
+  if (length <= 24) return "xl";
+  if (length <= 48) return "lg";
+  if (length <= 90) return "md";
   return "sm";
 }
 
