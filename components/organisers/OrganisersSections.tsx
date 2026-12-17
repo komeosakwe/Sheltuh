@@ -55,7 +55,7 @@ export function PublishSteps({ className = "" }: { className?: string }) {
             key={step.title}
             className="grid grid-cols-[auto_minmax(0,1fr)] content-start items-baseline gap-x-3 border-t border-surface-border py-5"
           >
-            <span aria-hidden="true" className={`mono-m ${ACCENT_TEXT}`}>
+            <span aria-hidden="true" className={`heading-h3 font-normal tabular-nums ${ACCENT_TEXT}`}>
               {String(i + 1).padStart(2, "0")}
             </span>
             <h3 className="heading-h3">{step.title}</h3>
