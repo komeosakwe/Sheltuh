@@ -141,9 +141,9 @@ describe("an event submitted for review", () => {
       expect(part).not.toContain("Four bands"); // the description
       expect(part).not.toContain("71 Johnston St"); // the venue address
     }
-    // No tracking pixel, no remote image: the only image is the inline (cid) wordmark (the 1125 admin buttons
-    // have no arrow).
-    expect([...message.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1])).toEqual([`cid:${WORDMARK_CID}`]);
+    // No tracking pixel, no remote image: the only image is the inline (cid) wordmark, in the header and the
+    // footer (the admin buttons have no arrow).
+    expect([...message.html.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1])).toEqual([`cid:${WORDMARK_CID}`, `cid:${WORDMARK_CID}`]);
     // No address in the text (not even the recipient's); support's, if any, is the only one allowed.
     expect(message.text.replaceAll(SUPPORT_EMAIL, "")).not.toMatch(/@/);
     const rows = await api.db.query<{ job: string }>(

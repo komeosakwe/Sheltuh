@@ -100,7 +100,7 @@ export function buildHolderMessageEmail(input: {
   // d1's line under the host's name: "Message from the host · Fri 11 Dec, 4:10 pm".
   const meta = sentAt ? `Message from the host · ${sentAt}` : "Message from the host";
   const paragraphs = paragraphsOf(body);
-  const card = event ? emailSummaryCard(event, siteUrl) : null;
+  const card = event ? emailSummaryCard(event, siteUrl, { heading: true }) : null;
   const details = event ? ticketDetails(event, siteUrl) : { rows: [], text: [] };
   const eventLink = event?.slug ? eventPublicLink(siteUrl, event.slug) : null;
   // No Reply-To, by design (docs/architecture.md, "Messages to ticket holders"): a reply would hand the host the
@@ -126,7 +126,7 @@ export function buildHolderMessageEmail(input: {
     tone: "customer",
     body: kitStack([
       // d1: the event chip first (no headline), then the host's message.
-      card?.html ?? kitEventSummary({ siteUrl, title: eventTitle, dateLine: "", venueLine: "", imageUrl: null }),
+      card?.html ?? kitEventSummary({ siteUrl, title: eventTitle, dateLine: "", venueLine: "", imageUrl: null, heading: true }),
       // The host's own words, escaped plain text, their line breaks kept.
       kitStack([kitOrganiserMessage({ name: organiserName, meta, paragraphs }), kitText(escapeHtml(sentTo), { muted: true })], 24),
       kitStack(

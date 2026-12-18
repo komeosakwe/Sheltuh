@@ -631,7 +631,7 @@ export function ticketCard(card: CardInput): string {
   const strip = EMAIL_DISPLAY.admitOne;
   rows.push(
     `<tr><td bgcolor="${C.signal}" style="padding:0;background-color:${C.signal};border-radius:14.5px 14.5px 0 0;overflow:hidden;font-size:0;line-height:0">` +
-      `<img src="${escapeHtml(ticketAssetUrl(siteUrl, strip.path))}" width="${TICKET_POSTER_WIDTH}" alt="${escapeHtml(strip.alt)}" style="display:block;border:0;width:100%;max-width:${TICKET_POSTER_WIDTH}px;height:auto;border-radius:14.5px 14.5px 0 0;${type("sans", 16, 20, 700, C.ink)}"></td></tr>`,
+      `<img src="${escapeHtml(ticketAssetUrl(siteUrl, strip.path))}" width="${TICKET_POSTER_WIDTH}" height="${Math.round((strip.height * TICKET_POSTER_WIDTH) / strip.width)}" alt="${escapeHtml(strip.alt)}" style="display:block;border:0;width:100%;max-width:${TICKET_POSTER_WIDTH}px;height:auto;border-radius:14.5px 14.5px 0 0;${type("sans", 16, 20, 700, C.ink)}"></td></tr>`,
   );
   if (event?.imageUrl) {
     rows.push(
@@ -660,7 +660,8 @@ export function ticketCard(card: CardInput): string {
     fields.push(field("Date", escapeHtml(event.date), false), field("Time", time || "&nbsp;", true));
     fields.push(field("Venue", escapeHtml(event.address) || "&nbsp;", false));
   }
-  fields.push(field("Ticket holder", who || "&nbsp;", fields.length % 2 === 1));
+  // No name and no type (a cleared name on an untyped ticket): no empty "Ticket holder" field.
+  if (who) fields.push(field("Ticket holder", who, fields.length % 2 === 1));
   if (card.seat) fields.push(field("Seat", escapeHtml(formatSeatLine(card.seat)), fields.length % 2 === 1));
   if (fields.length % 2 === 1) fields.push(`<td class="tf" width="50%" style="width:50%">&nbsp;</td>`);
   const fieldRows: string[] = [];
@@ -827,7 +828,7 @@ export function emailWeekdayTime(at: Date | string, where: EventZone = {}): stri
 export function emailSummaryCard(
   event: EventRecord,
   siteUrl: string,
-  options: { venueLine?: string; viewLink?: { label: string; href: string }; deadline?: string; noImage?: boolean } = {},
+  options: { venueLine?: string; viewLink?: { label: string; href: string }; deadline?: string; noImage?: boolean; heading?: boolean } = {},
 ): { html: string; text: string[] } {
   const card = {
     siteUrl,
@@ -837,6 +838,7 @@ export function emailSummaryCard(
     imageUrl: options.noImage ? null : eventImageEmailUrl(siteUrl, event.imageUrl),
     ...(options.viewLink ? { viewLink: options.viewLink } : {}),
     ...(options.deadline ? { deadline: options.deadline } : {}),
+    ...(options.heading ? { heading: true } : {}),
   };
   return { html: kitEventSummary(card), text: kitEventSummaryText(card) };
 }

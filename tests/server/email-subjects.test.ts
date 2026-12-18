@@ -241,8 +241,8 @@ describe("organiser-supplied names in the reminder and the holder message", () =
     expect(text.split("\n")[0]).toBe(`Message from ${CLEAN_NAME}`);
     expect(text.split("\n")[1]).toBe(`An update about ${CLEAN_TITLE}.`);
     expect(text).toContain(`Stop messages from ${CLEAN_NAME}: `);
-    // The organiser's page is the "Reply to organiser" link now (no Reply-To: docs/architecture.md).
-    expect(text).toContain("Reply to organiser (their page on Sheltüh): ");
+    // The host's page is the "About {host}" link (no Reply-To: docs/architecture.md; replies don't reach the host).
+    expect(text).toContain(`About ${CLEAN_NAME}: `);
   });
 
   it("the reminder's heading and title line carry the cleaned title", () => {

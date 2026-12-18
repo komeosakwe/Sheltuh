@@ -36,8 +36,8 @@ export const TICKET_EMAIL_COLOURS = {
   signal: "#ff4800",
   /** The ticket's small orange texts ("Backup code", the tagline): 4.8:1 on white, 4.6:1 on cream (owner decision P1). */
   signalText: "#d03e00",
-  /** Secondary text: 6.69:1 on white, 6.48:1 on cream. */
-  muted: "#5c5c5c",
+  /** Secondary text: grey-600, the Front page's muted (6.7:1 on white, 6.5:1 on cream). */
+  muted: "#5c5a55",
   /** Hairline dividers. */
   line: "#e5e3de",
   /** The info rows' icon circles. */

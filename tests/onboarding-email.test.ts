@@ -34,24 +34,31 @@ function routeExists(url: string): boolean {
 
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
 
-// The welcome and onboarding emails on the shared 1120 layout (lib/server/email-kit.ts). Latte's organiser frames
+// The welcome and onboarding emails on the Front page layout (lib/server/email-kit.ts). The organiser emails
 // (A1 pending welcome, A2 approved welcome, A3 next steps) are covered word for word in
-// tests/server/organiser-emails-1120.test.ts; this file holds the invariants every one of them keeps.
+// tests/server/organiser-emails.test.ts; this file holds the invariants every one of them keeps.
 
 /** The greeting word each email uses: Latte's A1 / A2 say "Hi", A3 and the member welcome "Hey". */
 const GREETING: Record<string, "Hi" | "Hey"> = { member: "Hey", organiserApproved: "Hi", organiserPending: "Hi", nextSteps: "Hey" };
 
 describe("subjects, headings and copy", () => {
-  it("member welcome (Figma 578:12753): eyebrow, heading with the name, lead, three numbered steps, two buttons", () => {
+  it("member welcome: the Come as you are band, label, Bootzy headline, the name in the summary, lead, three numbered steps, one button", () => {
     const e = all.member("Sam");
     expect(e.subject).toBe("Welcome to Sheltüh — find your people");
+    expect(e.html).toContain(`<img class="kim" src="${site}/email/display/band-come-as-u-are.png"`);
     expect(e.html).toContain(">Welcome</p>");
-    expect(e.html).toContain("Welcome to Sheltüh, Sam.");
+    expect(e.html).toContain('alt="Find your place. Find your people."');
+    expect(e.html).toContain(">Welcome to Sheltüh, Sam.</p>");
     expect(e.html).toContain("You’re in. Here’s how to make the most of it.");
-    for (const step of ["Find events near you", "Follow organisers", "Bring friends"]) expect(e.html).toContain(step);
+    for (const step of ["Find events near you", "Follow hosts", "Bring friends"]) expect(e.html).toContain(step);
     for (const n of ["01", "02", "03"]) expect(e.html).toContain(`>${n}</td>`);
     expect(e.text).toContain(`Discover events: ${site}/events`);
-    expect(e.text).toContain(`View order: ${site}/tickets`);
+    // A new account has no order: no View order, and nothing about buying a ticket; hosts, never organisers.
+    for (const body of [e.html, e.text]) {
+      expect(body).not.toContain("View order");
+      expect(body).not.toContain("because you bought a ticket");
+      expect(body).not.toMatch(/organiser/i);
+    }
     expect(e.html).toContain("You’re getting this email because you created a Sheltüh account.");
     expect(e.text).toContain("You’re getting this email because you created a Sheltüh account.");
   });
@@ -65,7 +72,8 @@ describe("subjects, headings and copy", () => {
     expect(pending.html).toContain("We review your application");
     expect(pending.html).not.toContain("Introduce yourself");
     expect(approved.subject).toBe("You’re in. Let’s get your first event live");
-    expect(approved.html).toContain("You make the space.<br><span style=\"color:#ff4800\">Bring your people together.</span>");
+    expect(approved.html).toContain('alt="You make the space."');
+    expect(approved.html).toContain(">Bring your people together.</p>");
     expect(approved.html).toContain("Open organiser dashboard");
     expect(approved.html).toContain("Introduce yourself");
     expect(approved.html).not.toContain("Thanks for applying");
@@ -92,7 +100,7 @@ describe("names", () => {
   it("member welcome: the name in the heading, or none for a missing, null or blank name", () => {
     for (const first of [undefined, null, "", "   "]) {
       const e = all.member(first);
-      expect(e.html).toContain("Welcome to Sheltüh.</h1>");
+      expect(e.html).toContain(">Welcome to Sheltüh.</p>");
       expect(e.text).toContain("\nWelcome to Sheltüh.\n");
     }
     const hostileOne = all.member(hostile);
@@ -134,16 +142,17 @@ describe("links and plain text", () => {
     }
     expect(hrefs(e.html)).toContain("mailto:support@sheltuh.com.au");
     expect(e.text).toContain("support@sheltuh.com.au");
-    expect(e.text).toContain("Sheltüh · Melbourne");
+    expect(e.text).toContain("Sheltüh · Naarm / Melbourne");
     expect(e.text).toContain(`${site}/privacy`);
     expect(e.text).toMatch(/You’re (receiving this|getting this email) because/);
   });
 
-  it("the help line follows the tone: the member welcome's is the customer one, the organiser emails' the organiser one", () => {
+  it("support is in the footer of the HTML; the plain text's help line follows the tone (customer for the member welcome, organiser otherwise)", () => {
     for (const [name, build] of Object.entries(all)) {
       const e = build("Sam");
       const [line, other] = name === "member" ? ["Need a hand?", "Need help?"] : ["Need help?", "Need a hand?"];
-      expect(e.html, name).toContain(`${line} <a href="mailto:support@sheltuh.com.au"`);
+      expect(e.html, name).toContain('<a href="mailto:support@sheltuh.com.au" style="color:#000000;text-decoration:underline;text-underline-offset:3px">support@sheltuh.com.au</a>');
+      expect(e.html, name).not.toContain(line);
       expect(e.text, name).toContain(`${line} support@sheltuh.com.au`);
       expect(`${e.html}${e.text}`, name).not.toContain(other);
     }
@@ -156,25 +165,26 @@ describe("links and plain text", () => {
   });
 });
 
-describe("layout rules (the 1120 layout)", () => {
-  it("member: one orange call to action with a black label, black step chips (Figma 578:12753), one black h1 Bold 24/28.8", () => {
+describe("layout rules (the Front page layout)", () => {
+  it("member: one orange call to action with a black label, orange mono step numbers (28px), one h1 (the Bootzy image)", () => {
     const { html } = all.member("Sam");
     expect(html.match(/<td align="center" bgcolor="#ff4800"/g)).toHaveLength(1);
     expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a [^>]*style="[^"]*color:#000000/);
     expect(html.match(/<h1 /g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 class="kh" style="[^"]*font-size:24px;line-height:28.8px;font-weight:700;color:#000000;letter-spacing:-0\.18px/);
+    expect(html).toMatch(/<h1 style="margin:0"><img class="kdi kd391" src="https:\/\/sheltuh\.test\/email\/display\/find-your-place\.png" width="391" height="102" alt="Find your place\. Find your people\."/);
+    expect(html).toMatch(/font-size:28px;line-height:32px;font-weight:500;color:#ff4800">01<\/td>/);
     const allowed = new Set<string>(Object.values(KIT));
     for (const m of html.matchAll(/(?:bgcolor="|color:\s*|solid\s+)(#[0-9a-f]{3,8}\b)/gi)) expect(allowed).toContain(m[1].toLowerCase());
   });
 
-  it.each(organiserEmails)("%s: one orange call to action with a black label; orange chips behind the step numbers; orange text only in the hero's eyebrow and second line", (_name, build) => {
+  it.each(organiserEmails)("%s: one orange call to action with a black label; orange text only as the 28px step numbers", (_name, build) => {
     const { html } = build("Sam");
     expect(html.match(/<td align="center" bgcolor="#ff4800"/g)).toHaveLength(1);
-    expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a href="[^"]*" style="[^"]*color:#000000/);
-    // The step chips: orange, the number black (the final Figma frames).
-    expect(html).toMatch(/bgcolor="#ff4800" style="width:48px;height:48px;border-radius:8px;background-color:#ff4800;[^"]*color:#000000">01<\/td>/);
-    expect(html.match(/(?<![-\w])color:\s*#ff4800/g)).toHaveLength(2);
-    // White text only inside the black hero.
+    expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a class="kbp" href="[^"]*" style="[^"]*color:#000000/);
+    const steps = html.match(/>0\d<\/td>/g)?.length ?? 0;
+    expect(steps).toBeGreaterThan(0);
+    expect(html.match(/(?<![-\w])color:\s*#ff4800/g)).toHaveLength(steps);
+    expect(html).toMatch(/font-size:28px;line-height:32px;font-weight:500;color:#ff4800">01<\/td>/);
     const allowed = new Set<string>(Object.values(KIT));
     for (const m of html.matchAll(/(?:bgcolor="|color:\s*|solid\s+)(#[0-9a-f]{3,8}\b)/gi)) expect(allowed).toContain(m[1].toLowerCase());
   });
@@ -183,8 +193,10 @@ describe("layout rules (the 1120 layout)", () => {
     const e = build("Sam");
     expect(SANS).toBe(FONT_STACK);
     for (const tag of ["h1", "h2", "p"]) {
-      for (const m of e.html.matchAll(new RegExp(`<${tag} [^>]*style="([^"]*)"`, "g"))) {
-        expect(m[1], `${tag}: ${m[1]}`).toMatch(/font-family:'(Instrument Sans|IBM Plex Mono)'/);
+      for (const m of e.html.matchAll(new RegExp(`<${tag} [^>]*style="([^"]*)">(<img [^>]*style="([^"]*)")?`, "g"))) {
+        // The h1 holds the Bootzy image: its alt text (shown with images off) carries the font.
+        const style = m[2] ? m[3] : m[1];
+        expect(style, `${tag}: ${style}`).toMatch(/font-family:'(Instrument Sans|IBM Plex Mono)'/);
       }
     }
     expect(e.html).toContain(`url('${site}${TICKET_EMAIL_FONTS.sans}') format('woff2')`);
@@ -192,11 +204,11 @@ describe("layout rules (the 1120 layout)", () => {
     expect(e.html).toContain("font-family:Arial,sans-serif!important"); // Outlook pinned
   });
 
-  it.each(organiserEmails)("%s: one h1 (the hero), Bold 24/29 (-0.18px); body 16/21 (-0.12px)", (_name, build) => {
+  it.each(organiserEmails)("%s: one h1 (the Bootzy headline image, sized for Outlook); body 17/26 (-0.085px)", (_name, build) => {
     const { html } = build("Sam");
     expect(html.match(/<h1 /g)).toHaveLength(1);
-    expect(html).toMatch(/<h1 class="khh" style="[^"]*font-size:24px;line-height:29px;font-weight:700;color:#ffffff;letter-spacing:-0\.18px/);
-    expect(html).toContain("font-size:16px;line-height:21px;font-weight:400;color:#000000;letter-spacing:-0.12px");
+    expect(html).toMatch(/<h1 style="margin:0"><img class="kdi kd\d+" src="https:\/\/sheltuh\.test\/email\/display\/[a-z-]+\.png" width="\d+" height="\d+" alt="[^"]+"/);
+    expect(html).toContain("font-size:17px;line-height:26px;font-weight:400;color:#000000;letter-spacing:-0.085px");
   });
 
   it.each(Object.entries(all))("%s: wordmark inline at the top and in the footer, no footer banner, privacy link", (_name, build) => {

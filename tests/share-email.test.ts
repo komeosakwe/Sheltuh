@@ -24,13 +24,13 @@ describe("Tell a friend (lib/server/share-email.ts)", () => {
     for (const l of links) expect(l.href).not.toContain("@");
   });
 
-  it("escapes the HTML block, Latte's 1120 \"Going with friends?\" box with a chip per link", () => {
+  it("escapes the HTML block, the Front page \"Going with friends?\" section (under a black rule) with an underlined link each", () => {
     const links = tellAFriendLinks("<b>x</b>", "Sat", LINK);
     const html = tellAFriendHtml(links);
     expect(html).toContain("Going with friends?</h2>");
+    expect(html).toContain(`border-top:1.5px solid ${KIT.black}`);
     expect(html).not.toContain("<b>x</b>");
-    for (const l of links) expect(html).toContain(`>${l.label}</a>`);
-    expect(html).toContain(`bgcolor="${KIT.cream}"`);
+    for (const l of links) expect(html).toContain(`style="color:${KIT.black};text-decoration:underline;text-underline-offset:3px">${l.label}</a>`);
   });
 });
 
@@ -51,13 +51,12 @@ describe("the ticket email's Tell a friend", () => {
     status: "published",
   } as EventRecord;
 
-  // The ticket email's redesign (docs/design/ticket-email.md §5.9) shows the same links as "Going with
-  // friends?" chips, plus "Share page" (the event's public page).
+  // The ticket email shows the same links under "Going with friends?", plus "Share page" (the event's public page).
   it("is in a published event's email, html and text, linking its page", () => {
     const email = buildTicketEmail(order, event, "https://sheltuh.com.au");
     expect(email.html).toContain("Going with friends?");
     expect(email.html).toContain(encodeURIComponent("https://sheltuh.com.au/events/paint-and-sip"));
-    expect(email.html).toContain('<a href="https://sheltuh.com.au/events/paint-and-sip" style="display:inline-block;');
+    expect(email.html).toContain('<a href="https://sheltuh.com.au/events/paint-and-sip" style="color:#000000;text-decoration:underline;text-underline-offset:3px">Share page</a>');
     expect(email.text).toContain("GOING WITH FRIENDS?");
     expect(email.text).toContain("Share page: https://sheltuh.com.au/events/paint-and-sip");
   });
@@ -70,7 +69,7 @@ describe("the ticket email's Tell a friend", () => {
 });
 
 describe("the reminder and sharing", () => {
-  it("the day-before reminder follows Latte's 1120 frame: no Tell a friend (sharing lives in the ticket email), but the calendar links", async () => {
+  it("the day-before reminder: no Tell a friend (sharing lives in the ticket email), but the calendar links", async () => {
     const { buildEventReminderEmail } = await import("@/lib/server/event-reminder-email");
     const email = buildEventReminderEmail({
       to: "fan@example.com",

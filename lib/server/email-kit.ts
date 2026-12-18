@@ -538,6 +538,8 @@ export interface KitEventSummaryInput {
   viewLink?: { label: string; href: string };
   /** A deadline line under the card: "Confirm by Sat 14 Nov, 3:12 pm" (mono, an orange square before it). */
   deadline?: string;
+  /** The title is the email's h1 (the holder message, which has no headline: d1). */
+  heading?: boolean;
 }
 
 /**
@@ -550,8 +552,9 @@ export function kitEventSummary(card: KitEventSummaryInput): string {
     ? `<td width="72" valign="top" style="width:72px;padding:0 16px 0 0"><img src="${escapeHtml(card.imageUrl)}" width="72" height="72" alt="" style="display:block;border:0;width:72px;height:72px;object-fit:cover;border-radius:8px"></td>`
     : "";
   const meta = [card.dateLine, card.venueLine].filter(Boolean).map(escapeHtml).join("<br>");
+  const titleStyle = kitType("sans", 18, 24, 700, KIT.black, `letter-spacing:-0.135px;${WRAP}`);
   const text =
-    kitP(escapeHtml(card.title), kitType("sans", 18, 24, 700, KIT.black, `letter-spacing:-0.135px;${WRAP}`)) +
+    (card.heading ? `<h1 style="margin:0;${titleStyle}">${escapeHtml(card.title)}</h1>` : kitP(escapeHtml(card.title), titleStyle)) +
     (meta ? kitP(meta, kitType("mono", 14, 21, 400, KIT.muted, `padding-top:4px;${WRAP}`)) : "") +
     (card.viewLink ? kitP(kitLink(card.viewLink.href, escapeHtml(card.viewLink.label)), kitType("sans", 15, 22, 500, KIT.black, "padding-top:8px")) : "");
   const deadline = card.deadline
