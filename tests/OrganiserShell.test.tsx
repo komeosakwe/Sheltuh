@@ -129,9 +129,12 @@ describe("organiser nav places", () => {
     expect(organiserCurrent(analytics, "/dashboard")).toBe(false);
   });
 
-  it("leave the door scanner and the seat-map editor full-screen", () => {
+  it("leave the door scanner, the seat-map editor and a new event's steps full-screen", () => {
     expect(isFullScreenOrganiserPath("/dashboard/evt-1/check-in")).toBe(true);
     expect(isFullScreenOrganiserPath("/dashboard/evt-1/seat-map")).toBe(true);
+    expect(isFullScreenOrganiserPath("/dashboard/new")).toBe(true);
+    expect(isFullScreenOrganiserPath("/dashboard/new/")).toBe(true);
+    expect(isFullScreenOrganiserPath("/dashboard/events")).toBe(false);
     expect(isFullScreenOrganiserPath("/dashboard/evt-1")).toBe(false);
     expect(isFullScreenOrganiserPath("/dashboard/payouts")).toBe(false);
   });
@@ -184,7 +187,6 @@ describe("OrganiserShell — an approved organiser", () => {
     ["/dashboard/payouts", "Payouts", "page"],
     ["/dashboard/profile", "Profile", "page"],
     ["/dashboard/analytics", "Analytics", "page"],
-    ["/dashboard/new", "Events", "true"],
     ["/dashboard/evt-1", "Events", "true"],
     ["/dashboard/events/evt-1/orders", "Events", "true"],
     ["/dashboard/events/evt-1/qr", "Events", "true"],
@@ -410,7 +412,7 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it.each(["/dashboard/evt-1/check-in", "/dashboard/evt-1/seat-map"])("%s is full-screen: no frame, no nav", (path) => {
+  it.each(["/dashboard/evt-1/check-in", "/dashboard/evt-1/seat-map", "/dashboard/new"])("%s is full-screen: no frame, no nav", (path) => {
     renderShell(path);
     expect(document.querySelector("[data-organiser-shell]")).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Organiser" })).toBeNull();

@@ -107,14 +107,14 @@ async function sentInput(): Promise<Record<string, unknown>> {
 }
 
 describe("EventEditor — Before you go", () => {
-  it("is an optional group of rows in Event details, after the description, with its hint, starting with three empty rows", () => {
+  it("is an optional group of rows in Basics, after the description, with its hint, starting with three empty rows", () => {
     renderEditor();
     expect(group()).toHaveAccessibleDescription(BEFORE_YOU_GO_HINT);
     expect(BEFORE_YOU_GO_HINT).toBe("What people should know before they arrive. Up to 5 short rows. No links.");
-    const details = screen.getByRole("heading", { name: "Event details" }).closest("section");
+    const details = screen.getByRole("heading", { name: "Basics" }).closest("section");
     expect(details).not.toBeNull();
     if (details) expect(within(details as HTMLElement).getByRole("group", { name: "Before you go (optional)" })).toBe(group());
-    expect(screen.getByLabelText("Description").compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByLabelText("Short description").compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Three empty rows, the owner's reference as their placeholders; each row a group with a labelled Label and Value.
     expect(rowCount()).toBe(3);
@@ -222,18 +222,18 @@ describe("EventEditor — Before you go", () => {
     createEventDraft.mockResolvedValue({ ...EVENT, eventId: "evt-new", beforeYouGo: ROWS });
     renderEditor(null);
     expect(rowCount()).toBe(3);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Neon Static" } });
-    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
+    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Four bands." } });
     type(0, "label", ROWS[0].label);
     type(0, "value", ROWS[0].value);
     type(1, "label", ROWS[1].label);
     type(1, "value", ROWS[1].value);
     fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote" } });
-    fireEvent.change(screen.getByLabelText("Venue address"), { target: { value: "71 Johnston St" } });
-    fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Collingwood" } });
-    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "71 Johnston St" } });
+    fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });
+    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General admission" } });
     save();

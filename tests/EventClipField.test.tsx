@@ -532,13 +532,13 @@ describe("EventClipField: when the clip step fails after the event saved (M2)", 
       </FakeAuthProvider>,
     );
     fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Test Event" } });
-    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "A test event." } });
+    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "A test event." } });
     fireEvent.change(screen.getByLabelText(/^Venue name/), { target: { value: "The Venue" } });
     fireEvent.change(screen.getByLabelText(/^Venue address/), { target: { value: "1 Test St" } });
     fireEvent.change(screen.getByLabelText(/^Suburb/), { target: { value: "Fitzroy" } });
-    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-12-01" } });
+    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2026-12-01" } });
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "19:00" } });
-    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2026-12-01" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2026-12-01" } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "22:00" } });
     fireEvent.change(document.getElementById("ticket-0-name") as HTMLElement, { target: { value: "General" } });
     await chooseValid();

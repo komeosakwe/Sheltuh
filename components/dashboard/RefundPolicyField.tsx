@@ -50,16 +50,15 @@ export function savedRefundTermsHint(saved: Partial<RefundTerms> | undefined): s
 }
 
 /**
- * The event editor's "Refund policy" section (Sheltüh-ticketed events only:
- * an external event's ticketing site has its own terms; docs/architecture.md,
- * "Refund policy"). A radio group of two cards, each with a line on what it
- * means (as Seating's are): no refunds for change of mind (the default), or
- * refunds up to a number of days before the event. The days input (1–30) is
- * always usable: focusing or typing in it chooses its option, as does a click
- * anywhere on its card. Once the days are valid, a preview says what buyers
- * will see. The help says the Australian Consumer Law line that always goes
- * with it, and that once tickets are sold the policy can only become more
- * generous; a refused tightening says what it is now.
+ * The event editor's "Refunds" field (Sheltüh-ticketed events only: an
+ * external event's ticketing site has its own terms; docs/architecture.md,
+ * "Refund policy"), as the New event frame draws it (807:12112): a select of
+ * two choices, only if the event is cancelled or moved (the default) or up to
+ * a number of days before the event, whose days (1–30) are asked for under it
+ * once chosen. Once the days are valid, a preview says what buyers will see.
+ * The help gives the frame's Australian Consumer Law line, and tells screen
+ * readers the line buyers always see and that once tickets are sold the policy
+ * can only become more generous; a refused tightening says what it is now.
  */
 export default function RefundPolicyField({
   policy,

@@ -82,7 +82,7 @@ describe("EventEditor — field errors are tied to their fields", () => {
     // The formatting hint (Bold, Italic, Underline) describes it too.
     ["description", "Description", "Enter a description.", "description-hint"],
     ["venueName", "Venue name", "Enter a venue name.", undefined],
-    ["venueAddress", "Venue address", "Enter a venue address.", undefined],
+    ["venueAddress", "Venue address", "Add the street address — buyers need it to find you.", undefined],
   ])("%s: aria-invalid, and described by its error", async (id, label, message, hint) => {
     renderEditor();
     const field = screen.getByLabelText(label);
@@ -100,7 +100,7 @@ describe("EventEditor — field errors are tied to their fields", () => {
 
   it("suburb: aria-invalid, and described by its place line and its error", async () => {
     renderEditor();
-    const field = screen.getByLabelText("Suburb or town");
+    const field = screen.getByLabelText("Suburb");
     expect(field).not.toHaveAttribute("aria-invalid");
     // The saved suburb's place and zone, under the field.
     expect(field).toHaveAttribute("aria-describedby", "suburb-hint");
@@ -118,11 +118,11 @@ describe("EventEditor — field errors are tied to their fields", () => {
   it("the start and end inputs: each pair is invalid with its own error", async () => {
     renderEditor();
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "" } });
-    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "" } });
     fireEvent.click(saveButton());
-    await waitFor(() => expect(screen.getByLabelText("Start date")).toHaveAttribute("aria-invalid", "true"));
+    await waitFor(() => expect(screen.getByLabelText("Starts · date")).toHaveAttribute("aria-invalid", "true"));
     expect(screen.getByLabelText("Start time")).toHaveAccessibleDescription("Enter a start date and time.");
-    expect(screen.getByLabelText("End date")).toHaveAccessibleDescription("Enter an end date and time.");
+    expect(screen.getByLabelText("Ends · date")).toHaveAccessibleDescription("Enter an end date and time.");
     expect(screen.getByLabelText("End time")).toHaveAttribute("aria-invalid", "true");
   });
 
@@ -155,12 +155,12 @@ describe("EventEditor — field errors are tied to their fields", () => {
 
   it("Publish focuses the first field to fix too, and publishes nothing", async () => {
     renderEditor(PINNED_EVENT);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: " " } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: " " } });
     showStep(3);
     fireEvent.click(screen.getByRole("button", { name: "Publish…" }));
     fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
     // The Event page step is shown again, and the title focused on it.
-    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("Event name")).toHaveFocus());
     expect(screen.getByRole("button", { name: /^Event page/ })).toHaveAttribute("aria-current", "step");
     expect(updateEventDraft).not.toHaveBeenCalled();
     expect(publishEvent).not.toHaveBeenCalled();

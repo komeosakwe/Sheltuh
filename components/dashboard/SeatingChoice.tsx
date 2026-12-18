@@ -56,8 +56,7 @@ interface Props {
 
 /**
  * The "Seating" section of the event editor (Sheltüh-ticketed events only):
- * a radio group with a one-line explanation per choice, then what the choice
- * means for this event, with a link to its seat map once the event exists.
+ * a select (807:12112 "Field · Seating"), then what the choice means for this event, with a link to its seat map once the event exists.
  * Choosing general admission never removes a map: it says where to remove it.
  */
 export default function SeatingChoiceField({ value, onChange, event, admin, locked, legendClassName }: Props) {
@@ -66,9 +65,9 @@ export default function SeatingChoiceField({ value, onChange, event, admin, lock
   const href = event ? seatMapHref(event.eventId, admin) : null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2" role="group" aria-labelledby={`${id}-seating-label`}>
       {/* A select, as the New event frame draws it (807:12112 "Field · Seating"). */}
-      <label htmlFor={`${id}-seating`} className={legendClassName}>
+      <label id={`${id}-seating-label`} htmlFor={`${id}-seating`} className={legendClassName}>
         Seating
       </label>
       <select

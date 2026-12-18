@@ -345,7 +345,7 @@ describe("EventEditor — last entry for an event of 24 hours or more", () => {
     updateEventDraft.mockResolvedValue(EVENT);
     renderEditor({ ...EVENT, lastEntryAt: "2027-03-06T11:30:00.000Z" });
     expect(document.getElementById("lastEntry-date")).toBeNull();
-    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-08" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-08" } });
     expect(dateInput()).toHaveValue("2027-03-06");
     expect(control("lastEntry")).toHaveValue("22:30");
     expect(control("lastEntry")).toHaveAccessibleName("Last entry time");

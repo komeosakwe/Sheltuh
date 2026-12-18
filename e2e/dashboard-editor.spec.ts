@@ -110,7 +110,7 @@ for (const vp of [
           expect(box?.x ?? -1, name).toBeGreaterThanOrEqual((formBox?.x ?? 0) - 1);
         }
       };
-      await inside(["Start date", "Start time", "End date", "End time"]);
+      await inside(["Starts · date", "Start time", "Ends · date", "End time"]);
       // Every step fits, too.
       await showStep(page, "Tickets");
       await inside(["Days before the event"]);
@@ -198,11 +198,11 @@ test.describe("/dashboard/new with reserved seating", () => {
     await form.getByLabel("Title", { exact: true }).fill("Neon Static");
     await form.getByLabel("Description", { exact: true }).fill("Four bands, one room.");
     await form.getByLabel("Venue name").fill("The Tote");
-    await form.getByLabel("Venue address").fill("71 Johnston St");
+    await form.getByLabel("Address", { exact: true }).fill("71 Johnston St");
     await form.getByLabel("Suburb").fill("Collingwood");
-    await form.getByLabel("Start date").fill("2027-03-06");
+    await form.getByLabel("Starts · date").fill("2027-03-06");
     await form.getByLabel("Start time").fill("20:00");
-    await form.getByLabel("End date").fill("2027-03-06");
+    await form.getByLabel("Ends · date").fill("2027-03-06");
     await form.getByLabel("End time").fill("23:30");
     // Last entry, named with the zone as Starts is. Clear is there before anything is typed (off), so nothing shifts.
     const lastEntry = form.getByLabel("Last entry (Melbourne time, optional)");
@@ -222,7 +222,7 @@ test.describe("/dashboard/new with reserved seating", () => {
     expect(await pageY()).toBe(clearBefore);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     // Made a festival (to Mon 8 Mar), it asks for the date too, starting from the one the time gave: then Sunday.
-    await form.getByLabel("End date").fill("2027-03-08");
+    await form.getByLabel("Ends · date").fill("2027-03-08");
     const lastEntryDate = form.getByLabel("Last entry date");
     await expect(lastEntryDate).toHaveValue("2027-03-06");
     await expect(form.getByLabel("Last entry time")).toHaveValue("22:30");
@@ -230,7 +230,7 @@ test.describe("/dashboard/new with reserved seating", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     // Both inputs inside the card at 320px, the date as wide as the start's.
     const dateBox = await lastEntryDate.boundingBox();
-    const startDateBox = await form.getByLabel("Start date").boundingBox();
+    const startDateBox = await form.getByLabel("Starts · date").boundingBox();
     expect(dateBox?.width).toBeCloseTo(startDateBox?.width ?? 0, 0);
     await showStep(page, "Tickets");
     await form.getByLabel("Name", { exact: true }).fill("Stalls");
@@ -285,8 +285,8 @@ test.describe("/dashboard/new: an event in Perth (owner plan S8)", () => {
     await form.getByLabel("Title", { exact: true }).fill("Northbridge Late Sketch");
     await form.getByLabel("Description", { exact: true }).fill("Life drawing with a jazz trio.");
     await form.getByLabel("Venue name").fill("James Street Studio");
-    await form.getByLabel("Venue address").fill("40 James Street");
-    const suburb = form.getByLabel("Suburb or town");
+    await form.getByLabel("Address", { exact: true }).fill("40 James Street");
+    const suburb = form.getByLabel("Suburb", { exact: true });
     await suburb.fill("Perth");
     // The place and its zone, and (a bare name, no state given) where else there's a Perth.
     const perthHint =
@@ -302,9 +302,9 @@ test.describe("/dashboard/new: an event in Perth (owner plan S8)", () => {
     expect((await form.getByLabel("Time zone").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
-    await form.getByLabel("Start date").fill("2027-03-06");
+    await form.getByLabel("Starts · date").fill("2027-03-06");
     await form.getByLabel("Start time").fill("18:30");
-    await form.getByLabel("End date").fill("2027-03-06");
+    await form.getByLabel("Ends · date").fill("2027-03-06");
     await form.getByLabel("End time").fill("21:30");
     await showStep(page, "Tickets");
     await form.getByLabel("Name", { exact: true }).fill("Drawing place");
@@ -331,7 +331,7 @@ test.describe("/dashboard/new: an event in Perth (owner plan S8)", () => {
     await page.goto("/dashboard/new");
     const form = page.locator("form").filter({ has: page.getByLabel("Title", { exact: true }) });
     await expect(form.getByLabel("Title", { exact: true })).toBeVisible({ timeout: 30_000 });
-    const suburb = form.getByLabel("Suburb or town");
+    const suburb = form.getByLabel("Suburb", { exact: true });
     await suburb.fill("Fremantel");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(form.locator("#suburb-error")).toHaveText(
@@ -817,7 +817,7 @@ for (const vp of [
       const form = page.locator("form").filter({ has: page.getByLabel("Title", { exact: true }) });
       await expect(form.getByLabel("Title", { exact: true })).toHaveValue("Neon Static", { timeout: 30_000 });
 
-      await form.getByRole("button", { name: "Can’t find it on Google Maps?" }).click();
+      await form.getByRole("button", { name: "Can’t find it? Enter it yourself" }).click();
       await expect(form.getByText(/^Not on Google Maps: put the pin on the venue below/)).toBeVisible();
       await expect(form.getByRole("heading", { name: "Check the pin" })).toBeFocused();
       await expect(form.getByRole("combobox", { name: "Find the venue on Google Maps" })).toHaveCount(0);
@@ -885,7 +885,7 @@ for (const vp of [
       await showStep(page, "Event page");
       // No smooth scrolling (it's only on without reduced motion), so each Tab has scrolled when it returns.
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.getByLabel("Venue address").focus();
+      await page.getByLabel("Address", { exact: true }).focus();
       for (let i = 0; i < 14; i++) {
         await page.keyboard.press("Tab");
         const { bottom, inBar } = await page.evaluate(() => {

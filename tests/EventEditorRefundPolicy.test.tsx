@@ -102,31 +102,36 @@ function renderAdmin(initial: AdminEventRecord = ADMIN_EVENT) {
   showStep(2);
 }
 
-const group = () => screen.getByRole("group", { name: "Refund policy" });
-const noRefunds = () => within(group()).getByRole("radio", { name: "No refunds for change of mind" });
-const daysBefore = () => within(group()).getByRole("radio", { name: "Refunds up to a number of days before the event" });
+const group = () => screen.getByRole("group", { name: "Refunds" });
+/** The frame's select (807:12112 "Field · Refunds"): two choices. */
+const policy = () => within(group()).getByRole("combobox", { name: "Refunds" });
+const choose = (value: "no_change_of_mind" | "days_before") => fireEvent.change(policy(), { target: { value } });
 const daysInput = () => within(group()).getByLabelText("Days before the event");
 const save = () => fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
 describe("EventEditor — refund policy (organiser)", () => {
-  it("defaults to no refunds for change of mind, and says what buyers see (the ACL line)", () => {
+  it("defaults to refunds only if the event is cancelled or moved, and says what buyers see (the ACL line)", () => {
     renderOrganiser();
-    expect(noRefunds()).toBeChecked();
-    expect(daysBefore()).not.toBeChecked();
-    // Never disabled: using it chooses its option.
-    expect(daysInput()).toBeEnabled();
+    expect(policy()).toHaveValue("no_change_of_mind");
+    expect(within(policy()).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Only if the event is cancelled or moved",
+      "Up to a number of days before the event",
+    ]);
+    // The days are asked for only once days are chosen.
+    expect(within(group()).queryByLabelText("Days before the event")).toBeNull();
     const help = document.getElementById("refund-policy-help");
+    expect(help).toHaveTextContent("Buyers are still covered by Australian Consumer Law if the event is cancelled or changes a lot.");
     expect(help).toHaveTextContent(REFUND_ACL_STATEMENT);
     expect(help).toHaveTextContent("After you publish, only Sheltüh can change it");
     expect(group()).toHaveAttribute("aria-describedby", "refund-policy-help");
-    expect(daysInput()).toHaveAttribute("min", "1");
-    expect(daysInput()).toHaveAttribute("max", "30");
+    expect(policy()).toHaveAccessibleDescription(expect.stringContaining("Australian Consumer Law"));
   });
 
-  it("is near the tickets: after the ticket types", () => {
+  it("is near the tickets: after the ticket types, in Seating and refunds", () => {
     renderOrganiser();
     const tickets = screen.getByRole("heading", { name: "Ticket types" });
     expect(tickets.compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(group().closest("section")).toHaveTextContent("Seating and refunds");
   });
 
   it("saves the default as no_change_of_mind, without days", async () => {
@@ -142,18 +147,19 @@ describe("EventEditor — refund policy (organiser)", () => {
   it("loads a days_before policy from the record, and saves it as it is", async () => {
     updateEventDraft.mockResolvedValue(EVENT);
     renderOrganiser({ refundPolicy: "days_before", refundDays: 14 });
-    expect(daysBefore()).toBeChecked();
-    expect(daysInput()).toBeEnabled();
+    expect(policy()).toHaveValue("days_before");
     expect(daysInput()).toHaveValue(14);
+    expect(daysInput()).toHaveAttribute("min", "1");
+    expect(daysInput()).toHaveAttribute("max", "30");
     save();
     await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
     expect(updateEventDraft.mock.calls[0][1]).toMatchObject({ refundPolicy: "days_before", refundDays: 14 });
   });
 
-  it("choosing days enables the input; it needs a whole number from 1 to 30 before anything is saved", async () => {
+  it("choosing days asks for them; it needs a whole number from 1 to 30 before anything is saved", async () => {
     updateEventDraft.mockResolvedValue(EVENT);
     renderOrganiser();
-    fireEvent.click(daysBefore());
+    choose("days_before");
     expect(daysInput()).toBeEnabled();
 
     for (const value of ["", "0", "31", "2.5"]) {
@@ -174,12 +180,14 @@ describe("EventEditor — refund policy (organiser)", () => {
     expect(updateEventDraft.mock.calls[0][1]).toMatchObject({ refundPolicy: "days_before", refundDays: 7 });
   });
 
-  it("switching back to no refunds sends no days, and keeps what was typed for switching again", async () => {
+  it("switching back sends no days, and keeps what was typed for switching again", async () => {
     updateEventDraft.mockResolvedValue(EVENT);
     renderOrganiser({ refundPolicy: "days_before", refundDays: 5 });
-    fireEvent.click(noRefunds());
-    expect(daysBefore()).not.toBeChecked();
+    choose("no_change_of_mind");
+    expect(within(group()).queryByLabelText("Days before the event")).toBeNull();
+    choose("days_before");
     expect(daysInput()).toHaveValue(5);
+    choose("no_change_of_mind");
     save();
     await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
     const [, input] = updateEventDraft.mock.calls[0];
@@ -199,59 +207,31 @@ describe("EventEditor — refund policy (organiser)", () => {
   it("a refused tightening (409): the reason by the policy, focus on it, a pointer by the buttons, and the form kept", async () => {
     updateEventDraft.mockRejectedValue(tightened());
     renderOrganiser({ refundPolicy: "days_before", refundDays: 7 });
-    fireEvent.click(noRefunds());
+    choose("no_change_of_mind");
     save();
 
     await waitFor(() => expect(document.getElementById("refundPolicy-error")).toHaveTextContent(TIGHTENED_MESSAGE));
     // What it is now, from the saved policy, and what it can become.
     expect(document.getElementById("refundPolicy-error")).toHaveTextContent("It’s currently 7 days: choose 7 or fewer, or keep it.");
-    // The fieldset keeps its help; each radio is described by the error.
+    // The group keeps its help; the select is described by the error too.
     expect(group()).toHaveAttribute("aria-describedby", "refund-policy-help");
-    expect(noRefunds().getAttribute("aria-describedby")?.split(" ")).toContain("refundPolicy-error");
-    expect(daysBefore()).toHaveAttribute("aria-describedby", "refundPolicy-error");
-    expect(noRefunds()).toHaveAccessibleDescription(expect.stringContaining(TIGHTENED_MESSAGE));
+    expect(policy().getAttribute("aria-describedby")?.split(" ")).toContain("refundPolicy-error");
+    expect(policy()).toHaveAttribute("aria-invalid", "true");
     // From days to no refunds: the choice is what to change, so it's focused.
-    await waitFor(() => expect(noRefunds()).toHaveFocus());
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Not saved: the refund policy can’t be made less generous now. See Refund policy.",
-    );
-    expect(noRefunds()).toBeChecked();
-    expect(daysInput()).toHaveValue(7);
+    await waitFor(() => expect(policy()).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Not saved: the refund policy can’t be made less generous now\./);
+    expect(policy()).toHaveValue("no_change_of_mind");
 
-    // Choosing again clears it.
-    fireEvent.click(daysBefore());
+    // Choosing again clears it, and the days typed are still there.
+    choose("days_before");
     expect(within(group()).queryByText(TIGHTENED_MESSAGE)).toBeNull();
-    expect(daysBefore()).not.toHaveAttribute("aria-describedby");
-  });
-
-  it("the days input chooses its option when focused or typed in, and a click anywhere on its card does too", () => {
-    renderOrganiser();
-    fireEvent.focus(daysInput());
-    expect(daysBefore()).toBeChecked();
-
-    fireEvent.click(noRefunds());
-    expect(noRefunds()).toBeChecked();
-    fireEvent.change(daysInput(), { target: { value: "4" } });
-    expect(daysBefore()).toBeChecked();
-    expect(daysInput()).toHaveValue(4);
-
-    fireEvent.click(noRefunds());
-    const card = daysBefore().closest("label")?.parentElement;
-    if (!card) throw new Error("No card around the days option.");
-    fireEvent.click(within(card).getByText("A whole number from 1 to 30.", { exact: false }));
-    expect(daysBefore()).toBeChecked();
+    expect(policy()).not.toHaveAttribute("aria-invalid");
+    expect(daysInput()).toHaveValue(7);
   });
 
   it("says a bigger number closes refunds earlier", () => {
-    renderOrganiser();
+    renderOrganiser({ refundPolicy: "days_before", refundDays: 3 });
     expect(daysInput()).toHaveAccessibleDescription(expect.stringContaining("A bigger number closes refunds earlier."));
-  });
-
-  it("each card says what it means (the first has its own help line), and they don't stretch to match", () => {
-    renderOrganiser();
-    expect(noRefunds()).toHaveAccessibleDescription("Buyers can’t get their money back for changing their mind.");
-    const grid = noRefunds().closest("label")?.parentElement;
-    expect(grid).toHaveClass("sm:grid-cols-2", "sm:items-start");
   });
 
   it("previews what buyers will see once the days are valid, dated from the start", () => {
@@ -282,6 +262,7 @@ describe("EventEditor — refund policy (organiser)", () => {
       </FakeAuthProvider>,
     );
     showStep(2);
+    choose("days_before");
     fireEvent.change(daysInput(), { target: { value: "3" } });
     expect(document.getElementById("refundDays-preview")).toHaveTextContent(
       "Buyers will see: Refunds available up to 3 days before the event.",
@@ -303,7 +284,7 @@ describe("EventEditor — refund policy (organiser)", () => {
       refundPolicy: "days_before",
       refundDays: 7,
     });
-    expect(screen.queryByRole("group", { name: "Refund policy" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Refunds" })).toBeNull();
     save();
     await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
     const [, input] = updateEventDraft.mock.calls[0];
@@ -321,7 +302,7 @@ describe("EventEditor — refund policy (admin)", () => {
     expect(document.getElementById("refund-policy-help")).toHaveTextContent(
       "Once tickets have been ordered, it can only become more generous",
     );
-    fireEvent.click(daysBefore());
+    choose("days_before");
     fireEvent.change(daysInput(), { target: { value: "3" } });
     saveChanges();
     await waitFor(() => expect(adminUpdateEvent).toHaveBeenCalledTimes(1));
@@ -332,7 +313,7 @@ describe("EventEditor — refund policy (admin)", () => {
     adminUpdateEvent.mockResolvedValue(ADMIN_EVENT);
     renderAdmin();
     fireEvent.click(screen.getByLabelText("On another site"));
-    expect(screen.queryByRole("group", { name: "Refund policy" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Refunds" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Ticket page address"), { target: { value: "https://events.humanitix.com/neon" } });
     saveChanges();
     await waitFor(() => expect(adminUpdateEvent).toHaveBeenCalledTimes(1));
@@ -349,14 +330,14 @@ describe("EventEditor — refund policy (admin)", () => {
     await waitFor(() => expect(daysInput()).toHaveFocus());
   });
 
-  it("from no refunds, a refused save (stale terms) focuses the chosen option and says nothing about days", async () => {
+  it("from no refunds, a refused save (stale terms) focuses the choice and says nothing about days", async () => {
     adminUpdateEvent.mockRejectedValue(tightened());
     renderAdmin({ ...ADMIN_EVENT, refundPolicy: "no_change_of_mind" });
-    fireEvent.click(daysBefore());
+    choose("days_before");
     fireEvent.change(daysInput(), { target: { value: "3" } });
     saveChanges();
     expect(await within(group()).findByText(TIGHTENED_MESSAGE)).toBeInTheDocument();
     expect(within(group()).queryByText(/It’s currently/)).toBeNull();
-    await waitFor(() => expect(daysBefore()).toHaveFocus());
+    await waitFor(() => expect(policy()).toHaveFocus());
   });
 });
