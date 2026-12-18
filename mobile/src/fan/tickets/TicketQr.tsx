@@ -1,8 +1,9 @@
 import { useMemo } from "react";
 import { PixelRatio, useWindowDimensions, View } from "react-native";
-import Svg, { Path, Rect } from "react-native-svg";
-import { U_MARK_PATH, U_MARK_VIEW_BOX } from "~/brand/u-mark-path";
-import { QR_QUIET_ZONE_MODULES, ticketQrLabel, ticketQrSvgPath, ticketQrSymbol } from "~/shared";
+import Svg, { G, Path, Rect } from "react-native-svg";
+import { U_MARK_PATH } from "~/brand/u-mark-path";
+import { ticketQrLabel, ticketQrSvgPath, ticketQrSymbol } from "~/shared";
+import { qrMarkPlacement } from "./qr-mark";
 
 /** Below this window width a module is 7pt (231 for the 33-module symbol); 8pt (264) otherwise. */
 export const QR_NARROW_WIDTH = 328;
@@ -38,15 +39,9 @@ export function TicketQr({ code, checkedIn = false }: { code: string; checkedIn?
       <Svg width={side} height={side} viewBox={`0 0 ${size} ${size}`}>
         <Rect width={size} height={size} fill="#ffffff" />
         <Path d={d} fill="#000000" />
-        <Svg
-          x={symbol.mark.start + QR_QUIET_ZONE_MODULES}
-          y={symbol.mark.start + QR_QUIET_ZONE_MODULES}
-          width={symbol.mark.size}
-          height={symbol.mark.size}
-          viewBox={U_MARK_VIEW_BOX}
-        >
+        <G transform={qrMarkPlacement(symbol.mark).transform} testID="ticket-qr-mark">
           <Path d={U_MARK_PATH} fill="#000000" />
-        </Svg>
+        </G>
       </Svg>
     </View>
   );

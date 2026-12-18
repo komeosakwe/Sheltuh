@@ -559,8 +559,9 @@ The row's label is "{title}, {when}, {venue}, {status}" and its hint is "Opens y
 - `ticketQrSymbol(code)` → `ticketQrSvgPath(matrix)`. `Svg` with `viewBox="0 0 {side} {side}"`.
   react-native-svg has no `shapeRendering`: whole pixels per module keep every edge sharp instead (below).
 - A `Rect` `#ffffff` with the modules `Path` `#000000`.
-- The ü mark (`mobile/src/ui/UMark.tsx`'s paths) in a nested `Svg` at `symbol.mark`, offset by
-  `QR_QUIET_ZONE_MODULES`.
+- The ü mark (`mobile/src/brand/u-mark-path.ts`) in a `G` whose `transform` (`qrMarkPlacement`) fits its view box
+  into `symbol.mark`, offset by `QR_QUIET_ZONE_MODULES` and centred. Never a nested `Svg` with `x`/`y`:
+  react-native-svg ignores them, which drew the ü in the top-left corner and left the centre empty.
 - **Literal black and white** (the only literals allowed, as the web's `TicketQr`): no theme can tint a scannable
   code.
 - **Size: whole points per module.** 33 modules × 7 = **231** when the window is narrower than 328; × 8 = **264**
