@@ -8,6 +8,16 @@ import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { adminSummary, FakeAdminSummaryProvider } from "./test-utils/fakeAdminSummary";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
+const { adminListEvents, adminListOrganisers } = vi.hoisted(() => ({
+  adminListEvents: vi.fn(),
+  adminListOrganisers: vi.fn(),
+}));
+vi.mock("@/lib/api/admin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/admin")>()),
+  adminListEvents,
+  adminListOrganisers,
+}));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin",
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -37,41 +47,65 @@ describe("Admin hub", () => {
       "Manage",
       "Done outside Sheltüh admin",
     ]);
-    expect(within(section("Needs you")).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Member reports",
-      "Event submissions",
-      "Organiser applications",
-      "Failed ticket emails",
+    // The Needs you tiles, in a fixed order, each named by its queue and count.
+    expect(within(section("Needs you")).getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual([
+      "/admin/reports",
+      "/admin/events",
+      "/admin/organisers",
+      "/admin/emails",
+    ]);
+    expect(within(section("Done outside Sheltüh admin")).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Refunds and disputes",
+      "Who’s Going suspensions and switches",
+      "Making someone an admin",
+      "Moving a seat, or removing personal details from logs",
     ]);
   });
 
-  it("each Needs you card links to its queue, says what's waiting and what to do", () => {
+  it("each Needs you tile links to its queue, names its count and says what's waiting", async () => {
+    adminListEvents.mockResolvedValue({
+      items: [
+        {
+          eventId: "e1",
+          moderationLog: [{ action: "submitted", at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString() }],
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+    });
+    adminListOrganisers.mockResolvedValue({
+      items: [{ organiserId: "o1", displayName: "Print Club", updatedAt: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString() }],
+    });
     renderHub(fakeAuthValue({ isAdmin: true }), {
       summary: adminSummary({
-        reportsOpen: { count: 3, oldestAt: "2026-10-20T01:00:00.000Z" },
-        eventsPending: { count: 4, soonestStartsAt: "2026-10-25T09:00:00.000Z", startingSoon: 1, startingSoonHours: 72 },
-        emailsRetrying: { count: 2 },
+        reportsOpen: { count: 3, oldestAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() },
+        eventsPending: { count: 1, soonestStartsAt: null, startingSoon: 0, startingSoonHours: 72 },
+        organisersPending: { count: 1, oldestAt: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString() },
+        emailsFailed: { count: 2 },
       }),
     });
     const needs = section("Needs you");
-    const reports = within(needs).getByRole("link", { name: /^Member reports/ });
+    const reports = within(needs).getByRole("link", { name: "Member reports: 3" });
     expect(reports).toHaveAttribute("href", "/admin/reports");
-    expect(reports).toHaveTextContent("3 open · oldest from");
-    // What to do is the link's description, not part of its name.
-    expect(reports).not.toHaveTextContent("Dismiss, or suspend the member");
-    expect(reports).toHaveAccessibleName(/^Member reports\s*3 open · oldest from/);
-    expect(reports).toHaveAccessibleDescription("Dismiss, or suspend the member.");
-    const events = within(needs).getByRole("link", { name: /^Event submissions/ });
-    expect(events).toHaveAttribute("href", "/admin/events");
-    expect(events).toHaveTextContent("4 waiting · 1 starts within 3 days");
-    // Nothing waiting: the card stays, says so, and is still a link.
-    expect(within(needs).getByRole("link", { name: /^Organiser applications/ })).toHaveTextContent("All clear");
-    expect(within(needs).getByRole("link", { name: /^Failed ticket emails/ })).toHaveTextContent(
-      "All clear · 2 retrying automatically",
+    expect(reports).toHaveAccessibleDescription("Oldest waiting 2 h · Review →");
+    // The oldest submission and application come from their queues once loaded.
+    expect(await within(needs).findByText("Oldest waiting 3 h · Review →")).toBeInTheDocument();
+    expect(await within(needs).findByText("Print Club · 4 h ago · Review →")).toBeInTheDocument();
+    expect(within(needs).getByRole("link", { name: "Failed ticket emails: 2" })).toHaveAccessibleDescription(
+      "Waiting for a resend · Review →",
     );
+    // The count is orange when something's waiting, text/disabled at 0.
+    expect(reports.querySelector("[data-needs-count]")).toHaveClass("text-signal");
   });
 
-  it("Manage links to the tools, with the door count", () => {
+  it("a tile with nothing waiting stays a link, says All clear, and its 0 is greyed", () => {
+    renderHub(fakeAuthValue({ isAdmin: true }), { summary: adminSummary() });
+    const reports = within(section("Needs you")).getByRole("link", { name: "Member reports: 0" });
+    expect(reports).toHaveAccessibleDescription("All clear");
+    expect(reports.querySelector("[data-needs-count]")).toHaveClass("text-disabled");
+    expect(screen.getByText(/· Nothing needs you$/)).toBeInTheDocument();
+  });
+
+  it("Manage links to the tools in the frame's order, each described by what it's for, with the door count", () => {
     renderHub(fakeAuthValue({ isAdmin: true }), {
       summary: adminSummary({ doorEvents: { count: 2, windowHours: 24 } }),
     });
@@ -82,75 +116,46 @@ describe("Admin hub", () => {
       "/admin/organisers?status=approved",
       "/admin/events/new",
       "/admin/invites",
-      "/admin/emails/send",
       "/admin/payouts",
-      "/admin/ticket-transfers",
       "/admin/trending",
       "/admin/campaign-links",
       "/admin/events?status=published&view=door",
     ]);
-    expect(within(manage).getByRole("link", { name: /^Door check-in/ })).toHaveTextContent("2 events in the next 24 hours");
-    expect(within(manage).getByRole("link", { name: "Invite someone" })).toHaveAccessibleDescription(
-      "As an organiser or a member.",
+    expect(within(manage).getByRole("link", { name: "Door check-in 2 events in the next 24 hours" })).toHaveAccessibleDescription(
+      "Sheltüh-run events only. Organisers run their own doors.",
     );
-    expect(within(manage).getByRole("link", { name: "Send an email" })).toHaveAccessibleDescription(
-      "Email an organiser after a meeting, from a template.",
-    );
-    expect(within(manage).getByRole("link", { name: "Ticket transfers" })).toHaveAccessibleDescription(
-      "See who a ticket was sent to, or cancel an offer.",
-    );
-    expect(within(section("Done outside Sheltüh admin")).getByText(/Stripe dashboard/)).toBeInTheDocument();
+    expect(within(manage).getByRole("link", { name: "Invite someone" })).toHaveAccessibleDescription("As an organiser or a member.");
+    expect(within(section("Done outside Sheltüh admin")).getByText(/Handled in Stripe/)).toBeInTheDocument();
   });
 
   it("Payouts: how many transfers are failed or held, as in the nav; All clear when none; no line from an older server", () => {
     const { unmount } = renderHub(fakeAuthValue({ isAdmin: true }), { summary: adminSummary({ transfersOpen: { count: 3 } }) });
-    const card = within(section("Manage")).getByRole("link", { name: /^Payouts/ });
+    const card = within(section("Manage")).getByRole("link", { name: "Payouts 3 to check" });
     expect(card).toHaveAttribute("href", "/admin/payouts");
-    expect(card).toHaveTextContent("3 to check");
-    expect(within(card).getByText("3 to check")).toHaveClass("text-foreground");
     expect(card).toHaveAccessibleDescription("Retry, release or cancel organiser transfers.");
     unmount();
-
     const one = renderHub(fakeAuthValue({ isAdmin: true }), { summary: adminSummary({ transfersOpen: { count: 0 } }) });
-    const clear = within(section("Manage")).getByRole("link", { name: /^Payouts/ });
-    expect(within(clear).getByText("All clear")).toHaveClass("text-muted");
+    expect(within(section("Manage")).getByRole("link", { name: "Payouts All clear" })).toBeInTheDocument();
     one.unmount();
-
     renderHub(fakeAuthValue({ isAdmin: true }), { summary: adminSummary({ transfersOpen: undefined }) });
-    expect(within(section("Manage")).getByRole("link", { name: /^Payouts/ })).toHaveTextContent(/^Payouts$/);
+    expect(within(section("Manage")).getByRole("link", { name: "Payouts" })).toBeInTheDocument();
   });
 
-  it("Recently published: how many organisers published themselves lately, linking to the recent view", () => {
+  it("Recently published: how many were published lately, linking to the recent view; None when none; nothing from an older server", () => {
     const { unmount } = renderHub(fakeAuthValue({ isAdmin: true }), {
       summary: adminSummary({ eventsPublishedByOrganisers: { count: 3, windowHours: 72 } }),
     });
-    const card = within(section("Manage")).getByRole("link", { name: /^Recently published/ });
+    const card = within(section("Manage")).getByRole("link", { name: "Recently published 3 in the last 3 days" });
     expect(card).toHaveAttribute("href", "/admin/events?status=published&view=recent");
-    expect(card).toHaveTextContent("3 by organisers in the last 3 days");
-    expect(card).toHaveAccessibleDescription(/Unpublish anything that shouldn’t be live/);
-    expect(within(card).getByText("3 by organisers in the last 3 days")).toHaveClass("text-foreground");
+    expect(card).toHaveAccessibleDescription("Unpublish anything that shouldn’t be live.");
     unmount();
-
-    renderHub(fakeAuthValue({ isAdmin: true }), {
-      summary: adminSummary({ eventsPublishedByOrganisers: { count: 1, windowHours: 72 } }),
-    });
-    expect(within(section("Manage")).getByRole("link", { name: /^Recently published/ })).toHaveTextContent(
-      "1 by an organiser in the last 3 days",
-    );
-  });
-
-  it("Recently published says None when there are none, and has no count from an older server (field absent)", () => {
-    const { unmount } = renderHub(fakeAuthValue({ isAdmin: true }), {
+    const none = renderHub(fakeAuthValue({ isAdmin: true }), {
       summary: adminSummary({ eventsPublishedByOrganisers: { count: 0, windowHours: 72 } }),
     });
-    const none = within(section("Manage")).getByRole("link", { name: /^Recently published/ });
-    expect(within(none).getByText("None by organisers in the last 3 days")).toHaveClass("text-muted");
-    unmount();
-
+    expect(within(section("Manage")).getByRole("link", { name: "Recently published None in the last 3 days" })).toBeInTheDocument();
+    none.unmount();
     renderHub(fakeAuthValue({ isAdmin: true }), { summary: adminSummary() });
-    const card = within(section("Manage")).getByRole("link", { name: /^Recently published/ });
-    expect(card).toHaveTextContent(/^Recently published$/);
-    expect(card).not.toHaveTextContent("Checking…");
+    expect(within(section("Manage")).getByRole("link", { name: "Recently published" })).toBeInTheDocument();
   });
 
   it("while the counts load the cards say so; if they fail, an alert offers to check again and the links still work", () => {
@@ -169,6 +174,7 @@ describe("Admin hub", () => {
     renderHub(fakeAuthValue({ isAdmin: true }), { summary: null, denied: true });
     expect(screen.getByRole("alert")).toHaveTextContent("this account no longer has admin access");
     expect(screen.queryByText("Checking…")).toBeNull();
+    expect(within(section("Needs you")).getAllByText("Couldn’t check")).toHaveLength(4);
     expect(within(section("Needs you")).getByRole("link", { name: /^Member reports/ })).toHaveAttribute("href", "/admin/reports");
   });
 
