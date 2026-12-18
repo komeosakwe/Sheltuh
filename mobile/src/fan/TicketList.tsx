@@ -1,7 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import {
   admitsOf,
-  externalProviderLabel,
   formatTicketHeadline,
   groupSavingLabel,
   groupTicketsLabel,
@@ -15,20 +14,12 @@ import {
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
+import { externalTicketsText } from "./checkout-link";
 import { useLargeText } from "./large-text";
-
-/** The web's fallback names the organiser; the app says "host" (docs/design/app-fan-b1.md §8). */
-const ORGANISER_SITE = "the organiser's site";
 
 export const FEE_INCLUDED_NOTE = "Prices include the booking fee.";
 export const NOT_ON_SALE_TEXT = "Tickets aren’t on sale yet.";
 export const ENDED_TEXT = "This event has ended.";
-
-/** "Tickets are sold on Humanitix." (or "the host’s site" when the ticketing site isn't a known one). */
-export function externalTicketsText(event: SheltuhEvent): string {
-  const provider = externalProviderLabel(event);
-  return `Tickets are sold on ${provider === ORGANISER_SITE ? "the host’s site" : provider}.`;
-}
 
 export interface TicketLine {
   ticket: TicketType;

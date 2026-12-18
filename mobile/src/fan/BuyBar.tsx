@@ -298,15 +298,22 @@ function OpenPanel({ target, seated, onOpen }: { target: TicketTarget; seated: S
           {OPEN_FAILED_MESSAGE}
         </AppText>
       ) : null}
+      {target.kind === "external" ? (
+        // Said before the button, so leaving Sheltüh for another site (Ticketmaster, Humanitix) is never a surprise.
+        <AppText variant="metaS" tone="muted" style={styles.centred} testID="external-site-note">
+          {`Tickets are sold on ${target.site}.`}
+        </AppText>
+      ) : null}
       <View style={styles.action}>
         <View style={styles.buttonSlot}>
           <Button
             hug
             variant="signal"
             label={target.buttonLabel}
+            icon={target.kind === "external" ? "external" : undefined}
             busy={work.busy}
             busyLabel="Opening…"
-            hint={target.kind === "external" ? "Opens the ticket site" : "Opens checkout in a browser"}
+            hint={target.kind === "external" ? `Opens ${target.site} in a browser` : "Opens checkout in a browser"}
             onPress={() => work.run(() => onOpen(target))}
           />
         </View>

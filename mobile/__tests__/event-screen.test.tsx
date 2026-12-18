@@ -687,6 +687,29 @@ describe("the event page", () => {
       expect(panel.getAllByRole("button").map((button) => button.props.accessibilityLabel)).toEqual(["Buy tickets"]);
     });
 
+    it("names the ticketing site over an external event's button, and the button says it leaves the app", async () => {
+      await openEvent(
+        publicEvent(1, { ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://www.ticketmaster.com.au/event/13006263" }),
+      );
+      const panel = await buyPanel();
+      expect(panel.getByTestId("external-site-note")).toHaveTextContent("Tickets are sold on Ticketmaster.");
+      const button = panel.getByRole("button", { name: "Buy tickets" });
+      expect(button.props.accessibilityHint).toBe("Opens Ticketmaster in a browser");
+    });
+
+    it("says the host's site for an external event on a site it doesn't know", async () => {
+      await openEvent(publicEvent(1, { ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" }));
+      const panel = await buyPanel();
+      expect(panel.getByTestId("external-site-note")).toHaveTextContent("Tickets are sold on the host’s site.");
+      expect(panel.getByRole("button", { name: "Buy tickets" }).props.accessibilityHint).toBe("Opens the host’s site in a browser");
+    });
+
+    it("has no ticketing-site note on a Sheltüh-ticketed event's panel", async () => {
+      await openEvent(publicEvent(1, { seating: { version: 1 }, ticketTypes: [ticket({ id: "a", name: "Stalls", seated: true })] }));
+      const panel = await buyPanel();
+      expect(panel.queryByTestId("external-site-note")).toBeNull();
+    });
+
     it("shows a sold-out seated event's waitlist, not Choose seats", async () => {
       await openEvent(
         publicEvent(1, {
@@ -850,7 +873,8 @@ describe("the event page", () => {
         if (path.endsWith("/outbound")) order.push("outbound");
         return request(path, options);
       };
-      expect(await screen.findByText("Tickets are sold on the host’s site.")).toBeTruthy();
+      // On the page and over the button.
+      expect(await screen.findAllByText("Tickets are sold on the host’s site.")).toHaveLength(2);
       await fireEvent.press(await buyButton("Buy tickets"));
       expect(openBrowser).toHaveBeenCalledWith("https://tickets.example/x");
       expect(order).toEqual(["outbound", "browser"]);

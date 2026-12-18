@@ -795,7 +795,9 @@ below the page on a `background` strip (padding 8 top, 16 sides, `insets.bottom 
 - A 1pt `surfaceBorder` line across the panel, then the one centred `signal` button: "{quickBuyLabel} ·
   {startingPrice}" when a price applies ("Buy tickets · From A$24.88", "Choose seats · From A$31.80"), the label
   alone for "Free tickets", "Join waitlist" and a free tier on sale. No quantity stepper, so no "Get 2 tickets ·
-  A$51.88" (#16). Hint "Opens checkout in a browser" (external: "Opens the ticket site"). Busy while opening:
+  A$51.88" (#16). Hint "Opens checkout in a browser". External: the button carries the `external` icon, its hint is "Opens {site} in
+  a browser", and `metaS` muted "Tickets are sold on {site}." sits over it ({site}: "Ticketmaster", or "the host’s
+  site"; never on the button itself, as the web's "Buy tickets ↗"). Busy while opening:
   spinner, `busyLabel` "Opening…". If opening fails: `bodyS` `danger` "Couldn't open checkout. Try again." above the
   button, `accessibilityRole="alert"`.
 

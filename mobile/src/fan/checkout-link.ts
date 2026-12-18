@@ -1,4 +1,5 @@
 import {
+  externalProviderLabel,
   formatFeedPriceParts,
   hasEnded,
   isSafeTicketUrl,
@@ -17,7 +18,28 @@ import {
  */
 export type TicketTarget =
   | { kind: "checkout"; url: string; label: QuickBuyLabel; buttonLabel: string }
-  | { kind: "external"; url: string; label: QuickBuyLabel; buttonLabel: string };
+  | {
+      kind: "external";
+      url: string;
+      label: QuickBuyLabel;
+      buttonLabel: string;
+      /** Where the button goes, by name: "Ticketmaster", or "the host’s site" for a site that isn't a known one. */
+      site: string;
+    };
+
+/** The web's fallback for an unknown ticketing site names the organiser; the app says "host" (docs/design/app-fan-b1.md §8). */
+const ORGANISER_SITE = "the organiser's site";
+
+/** An external event's ticketing site, by name ("Humanitix", "Ticketmaster"), or "the host’s site". */
+export function externalSiteName(event: SheltuhEvent): string {
+  const provider = externalProviderLabel(event);
+  return provider === ORGANISER_SITE ? "the host’s site" : provider;
+}
+
+/** "Tickets are sold on Ticketmaster." (or "the host’s site"): said on the page and over an external event's button. */
+export function externalTicketsText(event: SheltuhEvent): string {
+  return `Tickets are sold on ${externalSiteName(event)}.`;
+}
 
 /** The web page `path` (with any #fragment) on `origin`, with `ref` before the fragment. */
 export function withRef(origin: string, path: string, ref: string | null): string {
@@ -49,7 +71,9 @@ export function ticketTarget(event: SheltuhEvent, origin: string, ref: string | 
   if (!label) return null;
   const buttonLabel = buyButtonLabel(event, label);
   if (event.ticketingMode === "external") {
-    return isSafeTicketUrl(event.externalTicketUrl) ? { kind: "external", url: event.externalTicketUrl, label, buttonLabel } : null;
+    return isSafeTicketUrl(event.externalTicketUrl)
+      ? { kind: "external", url: event.externalTicketUrl, label, buttonLabel, site: externalSiteName(event) }
+      : null;
   }
   return { kind: "checkout", url: withRef(origin, quickBuyHref(event), ref), label, buttonLabel };
 }
