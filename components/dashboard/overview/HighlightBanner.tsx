@@ -1,21 +1,20 @@
 import { useId } from "react";
-import UMark from "@/components/brand/UMark";
 import ShareButton from "@/components/ShareButton";
 import type { OrganiserEventSummary } from "@/lib/api/types";
 import { highlightLine } from "@/lib/organiser-dashboard";
 
 /**
- * The Overview's "Highlight banner" (Latte 430:7340): orange, radius 16, 40px in on the left, 48
- * on the right and 32 above and below at every width (the 390 frame keeps them), "Nice work!" in Heading/H2, the line under it in Body/M,
- * the black "Share event →" chip, and the black Ü (96 tall) at the right; on phones the Ü sits under
- * the words, as the 390 frame places it. An orange section (data-surface="signal"), so everything in
- * it is black on orange (6.18:1). Shown only for the API's `highlight` (the soonest live event that
- * has sold at least one ticket and has some left); nothing else is drawn for the banner, so without
- * one there's no banner.
- * The padding is in px, as the rail is, so it doesn't double with larger text: in rem, at 320px with
- * 200% text it took all but 16px of the banner and the words and chip stood out past the orange. The
- * words and the Share chip are capped at their column (`max-w-full`), so a long word ("Wednesday.")
- * breaks rather than setting their width.
+ * The Overview's "Highlight banner" (Latte's FINAL 807:11407, and 807:11772 at 390): orange, radius 16, "Nice work!"
+ * with the line under it and the black "Share event →" chip at the top right.
+ *
+ * - From 768px: 32px above and below, 40 on the left and 48 on the right; "Nice work!" in Heading/H2 (Bold 32) over
+ *   the line in Body/M, 8px apart; the chip (Label/Tag, px 16 py 8, radius 8) level with the title's top.
+ * - Phones: 24 all round; "Nice work!" (Mobile/H3, Bold 20) and the chip (Body/S Strong) in one row, the line (Body/S)
+ *   16px under them.
+ *
+ * An orange section (data-surface="signal"), so everything in it is black on orange (6.18:1). Shown only for the API's
+ * `highlight` (the soonest live event that has sold at least one ticket and has some left); without one there's no
+ * banner. The padding is in px, so it doesn't double with larger text; the words break rather than run out.
  */
 export default function HighlightBanner({ event, now }: { event: OrganiserEventSummary; now: Date }) {
   const titleId = useId();
@@ -24,26 +23,22 @@ export default function HighlightBanner({ event, now }: { event: OrganiserEventS
       aria-labelledby={titleId}
       data-surface="signal"
       data-highlight-banner={event.eventId}
-      className="flex flex-col gap-6 rounded-card py-[32px] pr-[48px] pl-[40px] sm:flex-row sm:items-center sm:justify-between"
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-4 rounded-card p-[24px] md:items-start md:gap-y-2 md:py-[32px] md:pr-[48px] md:pl-[40px]"
     >
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-        {/* The region is named with its event: "Nice work! Here & Now is selling". */}
-        <h2 id={titleId} className="heading-dash max-w-full break-words">
-          Nice work!{" "}
-          <span className="sr-only">{event.title} is selling</span>
-        </h2>
-        <p className="body-m max-w-full break-words">{highlightLine(event, now)}</p>
-        {event.slug && (
-          <ShareButton
-            slug={event.slug}
-            title={event.title}
-            label="Share event"
-            className="max-w-full flex-wrap"
-            buttonClassName="label-tag inline-flex min-h-8 max-w-full flex-wrap items-center gap-1 rounded-control bg-ink px-4 py-2 text-left whitespace-normal text-paper hover:bg-accent-strong pointer-coarse:min-h-11"
-          />
-        )}
-      </div>
-      <UMark className="h-24 w-auto shrink-0 self-center" />
+      {/* The region is named with its event: "Nice work! Here & Now is selling". */}
+      <h2 id={titleId} className="dash-h4 min-w-0 break-words md:dash-h2">
+        Nice work! <span className="sr-only">{event.title} is selling</span>
+      </h2>
+      {event.slug ? (
+        <ShareButton
+          slug={event.slug}
+          title={event.title}
+          label="Share event"
+          className="col-start-2 row-start-1 max-w-full justify-self-end"
+          buttonClassName="dash-body-s md:dash-tag inline-flex max-w-full items-center gap-1 rounded-control bg-ink px-[16px] py-[8px] font-medium text-left whitespace-normal text-paper hover:bg-accent-strong pointer-coarse:min-h-11"
+        />
+      ) : null}
+      <p className="dash-body-s col-span-2 min-w-0 break-words md:dash-body-m md:col-span-1">{highlightLine(event, now)}</p>
     </section>
   );
 }

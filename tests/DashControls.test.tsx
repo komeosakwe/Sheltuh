@@ -71,7 +71,8 @@ describe("DashChip", () => {
     const all = screen.getByRole("button", { name: "All · 6" });
     const live = screen.getByRole("button", { name: "Live · 3" });
     expect(all).toHaveAttribute("aria-pressed", "true");
-    expect(all).toHaveClass("bg-foreground", "text-background", "min-h-8");
+    // Black with a white label in both themes (FINAL 816:38075).
+    expect(all).toHaveClass("bg-ink", "text-paper", "min-h-8");
     expect(live).toHaveAttribute("aria-pressed", "false");
     expect(live).toHaveClass("bg-background", "border-foreground");
     fireEvent.click(all);
@@ -100,10 +101,15 @@ describe("StatusPill", () => {
     ["red", "theatre"],
     ["lilac", "live-music"],
     ["yellow", "fashion"],
-    ["grey", "neutral"],
   ] as const)("the %s tone is the %s tag tint", (tone, tag) => {
     render(<StatusPill tone={tone}>Live</StatusPill>);
     expect(screen.getByText("Live")).toHaveAttribute("data-tag", tag);
+  });
+
+  it("grey is surface/muted with text/secondary, not a tag tint (FINAL 816:38087's Ended pill in Dark)", () => {
+    render(<StatusPill tone="grey">Ended</StatusPill>);
+    expect(screen.getByText("Ended")).toHaveClass("bg-surface", "text-muted");
+    expect(screen.getByText("Ended")).not.toHaveAttribute("data-tag");
   });
 
   it("white and black have no tint of their own", () => {

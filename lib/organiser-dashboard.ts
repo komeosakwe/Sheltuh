@@ -1,6 +1,7 @@
 import { formatCount } from "./analytics-format";
-import type { OrganiserEventSummary } from "./api/types";
+import type { OrganiserEventSummary, OrganiserOverview, OrganiserRecord } from "./api/types";
 import { eventZone, formatDayWithYear, formatEventDateKey, formatEventDateShort } from "./format";
+import { SOCIAL_HANDLE_FIELDS } from "./organiser-profile";
 import { cachedDateTimeFormat } from "./time-zones";
 
 /**
@@ -107,4 +108,24 @@ export function highlightLine(
 /** "2 events", "1 event". */
 export function eventCount(n: number): string {
   return `${formatCount(n)} ${n === 1 ? "event" : "events"}`;
+}
+
+type ProfileFields = Pick<OrganiserRecord, "description" | "logoUrl" | "websiteUrl"> &
+  Partial<Pick<OrganiserRecord, (typeof SOCIAL_HANDLE_FIELDS)[number]["field"]>>;
+
+/**
+ * The get-started "Organiser profile" step is done ("buyers see your name, logo and links"): a logo, a bio, and at
+ * least one link (their website or a social profile). Their name they have from applying.
+ */
+export function organiserProfileComplete(organiser: ProfileFields): boolean {
+  const hasLink = Boolean(organiser.websiteUrl?.trim()) || SOCIAL_HANDLE_FIELDS.some(({ field }) => Boolean(organiser[field]?.trim()));
+  return Boolean(organiser.logoUrl) && organiser.description.trim() !== "" && hasLink;
+}
+
+/**
+ * Whether the Overview alone shows the organiser has an event: one selling, upcoming or in draft. When it doesn't,
+ * the Events tab's `all` count settles it (an organiser whose events have all ended, or are in review, has some).
+ */
+export function overviewShowsEvents(overview: Pick<OrganiserOverview, "highlight" | "upcoming" | "draftsCount">): boolean {
+  return overview.highlight !== null || overview.upcoming.length > 0 || overview.draftsCount > 0;
 }

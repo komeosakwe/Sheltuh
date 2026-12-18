@@ -15,13 +15,16 @@ import StatusPill from "./ui/StatusPill";
  * (or if it fails to load) the cream block Latte draws for a draft with no image. Decorative: the
  * title beside it names the event.
  */
-function CardImage({ event }: { event: Pick<OrganiserEventSummary, "imageUrl" | "imageFocus"> }) {
+function CardImage({ event, rowOnPhone }: { event: Pick<OrganiserEventSummary, "imageUrl" | "imageFocus">; rowOnPhone: boolean }) {
   const [failed, setFailed] = useState<string | null>(null);
   const url = event.imageUrl && failed !== event.imageUrl ? event.imageUrl : null;
   // The Events tab's one, two and three columns; the Overview's two at most.
   const photo = url ? responsivePhoto(url, "(min-width: 1280px) 33vw, (min-width: 640px) 50vw, 100vw") : null;
   return (
-    <div data-card-image={url ? "photo" : "none"} className="h-35 w-full shrink-0 overflow-clip rounded-card bg-hover">
+    <div
+      data-card-image={url ? "photo" : "none"}
+      className={`shrink-0 overflow-clip bg-brand-cream ${rowOnPhone ? "size-18 rounded-control sm:h-35 sm:w-full sm:rounded-card" : "h-35 w-full rounded-card"}`}
+    >
       {url && photo && (
         // eslint-disable-next-line @next/next/no-img-element -- the event's own same-origin photo; sized by its box
         <img
@@ -41,73 +44,108 @@ function CardImage({ event }: { event: Pick<OrganiserEventSummary, "imageUrl" | 
 }
 
 /**
- * "Org / Event card" (Latte's dashboard frames, 466:8162: the Overview's Upcoming events and the
- * Events tab's grid): white, a 1px border/subtle edge, radius 16, 12px in (16 below); the photo; the
- * title (SemiBold 16/24) with its status pill; the date and place in Mono/S text/secondary; the
- * sales bar; and a foot of "86 / 120 sold · A$2,230" (Label/Tag, text/secondary) with "Manage →",
- * or "Continue →" for one still being made. The whole card takes a press (Latte draws it as one
- * link): "Manage →" is the link, named with the event ("Manage Here & Now"), and its hit area covers
- * the card, so the target is the card's size, and keyboard focus rings the whole card (as the site's event cards). `details` (the Events tab's next-step lines) sit above
- * the foot; `menu` (its other actions) beside the link, above the card's hit area.
+ * The card's foot as the FINAL Events frame (807:11451) writes it: sales and "Manage →" (or "Continue →" for one still
+ * being made); an event sent back, Sheltüh's note (or what it means) and "Fix and resubmit →"; one in review, how long
+ * a review takes and "View →".
+ */
+function footFor(event: OrganiserEventSummary): { line: ReactNode; action: string; actionName: string } {
+  const reason = event.rejectionReason?.trim();
+  switch (event.stage) {
+    case "changes_needed":
+      return { line: reason || "Sheltüh asked for changes", action: "Fix and resubmit", actionName: "Fix and resubmit" };
+    case "in_review":
+      return { line: "Sent for review · usually 1 business day", action: "View", actionName: "View" };
+    case "unpublished":
+      return { line: reason || "Taken off Sheltüh", action: "Continue", actionName: "Continue" };
+    default: {
+      const action = continuesStage(event.stage) ? "Continue" : "Manage";
+      const line = nothingTakenYet(event) ? (
+        <>
+          {soldLine(event)} · <span aria-hidden="true">—</span>
+          <span className="sr-only">nothing sold yet</span>
+        </>
+      ) : (
+        salesLine(event)
+      );
+      return { line, action, actionName: action };
+    }
+  }
+}
+
+/**
+ * "Org / Event card" (Latte's FINAL dashboard frames 807:11407 and 807:11451: the Overview's Upcoming events and the
+ * Events tab's grid): white, a 1px border/subtle edge, radius 16, 16px in and its parts 16px apart: the photo (140
+ * tall, radius 16), the title (Medium 16) with its status pill, the date and place in Mono/S text/secondary, the sales
+ * bar, and the foot in Label/Tag (footFor), each row but the date 8px in from the card's sides. At 390 (807:11772,
+ * `rowOnPhone`) it's a row: a 72px photo (radius 8) beside the title (Medium 14), date, a 4px bar and the foot in
+ * Body/S, 8px apart.
  *
- * The bar is decorative (the foot says the same in words); an event sold on another site has no
- * Sheltüh sales, so no bar.
+ * The whole card takes a press: the foot's link (named with the event, "Manage Here & Now") covers the card, so
+ * keyboard focus rings the whole card. `details` (the Events tab's payouts line for a paid draft) sits above the foot.
+ * The bar is decorative (the foot says the same in words); an event sold on another site has no Sheltüh sales, so no
+ * bar.
  */
 export default function OrgEventCard({
   event,
   now,
   headingLevel = 3,
   details,
-  menu,
+  rowOnPhone = false,
 }: {
   event: OrganiserEventSummary;
   now: Date;
   headingLevel?: 2 | 3;
+  /** Below 640px, a row: the photo a 72px square at the left, the rest beside it (the Overview's 390 frame, 807:11772). */
+  rowOnPhone?: boolean;
   details?: ReactNode;
-  menu?: ReactNode;
 }) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const title = event.title.trim() || "Untitled event";
   const pill = STAGE_PILL[event.stage];
-  const action = continuesStage(event.stage) ? "Continue" : "Manage";
+  const foot = footFor(event);
   const meta = eventMeta(event, now);
+  const row = rowOnPhone;
   return (
     <article
       data-org-event-card={event.eventId}
       data-stage={event.stage}
-      className="relative flex w-full min-w-0 flex-col gap-3 rounded-card border border-surface-border bg-card px-3 pt-3 pb-4 text-left has-[[data-card-link]:focus-visible]:outline-2 has-[[data-card-link]:focus-visible]:outline-offset-3 has-[[data-card-link]:focus-visible]:outline-foreground"
+      className={`relative flex w-full min-w-0 gap-4 rounded-card border border-surface-border bg-card p-4 text-left has-[[data-card-link]:focus-visible]:outline-2 has-[[data-card-link]:focus-visible]:outline-offset-3 has-[[data-card-link]:focus-visible]:outline-foreground ${
+        row ? "flex-row items-center sm:flex-col sm:items-stretch" : "flex-col"
+      }`}
     >
-      <CardImage event={event} />
-      <div className="flex flex-wrap items-start justify-between gap-2 px-1">
-        <Heading className="label-button min-w-0 wrap-anywhere">{title}</Heading>
-        <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
-      </div>
-      {meta && <p className="font-mono text-xs leading-4 break-words text-muted">{meta}</p>}
-      {event.ticketingMode !== "external" && <ProgressBar value={event.ticketsSold} max={event.capacity} />}
-      {/* Above the card's hit area, so its words can be selected and its links pressed. */}
-      {details && <div className="relative z-10">{details}</div>}
-      <div className="label-tag flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1">
-        <p className="min-w-0 break-words text-muted tabular-nums">
-          {nothingTakenYet(event) ? (
-            <>
-              {soldLine(event)} · <span aria-hidden="true">—</span>
-              <span className="sr-only">nothing sold yet</span>
-            </>
-          ) : (
-            salesLine(event)
-          )}
-        </p>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {menu && <div className="relative z-10">{menu}</div>}
+      <CardImage event={event} rowOnPhone={row} />
+      <div className={`flex min-w-0 flex-1 flex-col ${row ? "gap-2 sm:gap-4" : "gap-4"}`}>
+        {/* No column gap: as in 807:11451, a long title runs right up to its pill ("Late Night Listening"
+            + "Changes needed" share the row on a 304px card); -me-1 lets the title's trailing side bearing
+            sit under the pill's padding rather than push the pill to a new line. */}
+        <div className={`flex flex-wrap items-center justify-between gap-y-2 ${row ? "sm:px-2" : "px-2"}`}>
+          <Heading className={`min-w-0 -me-1 wrap-anywhere ${row ? "dash-body-s font-medium sm:dash-label" : "dash-label"}`}>{title}</Heading>
+          <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
+        </div>
+        {meta && <p className="dash-mono-s break-words text-muted">{meta}</p>}
+        {event.ticketingMode !== "external" && <ProgressBar
+            value={event.ticketsSold}
+            max={event.capacity}
+            className={row ? "h-1 sm:h-2" : ""}
+            track={row ? "bg-hover sm:bg-brand-cream" : "bg-brand-cream"}
+          />}
+        {/* Above the card's hit area, so its words can be selected and its links pressed. */}
+        {details && <div className="relative z-10">{details}</div>}
+        <div
+          className={`flex items-center justify-between gap-x-3 ${
+            row ? "dash-body-s items-start sm:dash-tag sm:items-center sm:px-2" : "dash-tag px-2"
+          }`}
+        >
+          <p className={`min-w-0 break-words text-muted tabular-nums ${row ? "flex-1 font-normal sm:flex-none sm:font-medium" : ""}`}>{foot.line}</p>
           {/* data-card-link: the card draws the focus ring around itself (globals.css), so the link's own is dropped. */}
           <Link
             href={manageEventHref(event.eventId)}
-            aria-label={`${action} ${title}`}
-            data-card-action={action.toLowerCase()}
+            aria-label={`${foot.actionName} ${title}`}
+            data-card-action={foot.action === "Manage" || foot.action === "Continue" ? foot.action.toLowerCase() : foot.action === "View" ? "view" : "fix"}
             data-card-link=""
-            className="inline-flex items-center gap-1 text-foreground underline-offset-4 after:absolute after:inset-0 after:rounded-card after:content-[''] hover:underline"
+            className="inline-flex shrink-0 items-center gap-1 font-medium whitespace-nowrap text-foreground underline-offset-4 after:absolute after:inset-0 after:rounded-card after:content-[''] hover:underline"
           >
-            {action}
+            {foot.action}
             <span aria-hidden="true">→</span>
           </Link>
         </div>

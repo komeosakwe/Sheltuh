@@ -5,7 +5,8 @@ import { TONE_TAG, type DashTone } from "./tones";
 export type StatusPillTone = DashTone | "white" | "black";
 
 /**
- * "Dash / Status pill" (Latte's dashboard Components 465:7337): px 12, py 4, radius 8, Label/Tag,
+ * "Dash / Status pill" (Latte's dashboard Components 465:7337, as the FINAL frames draw it): 24px tall, px 8,
+ * radius 8, Label/Tag,
  * in a soft tone (Live, Sold out, Draft, Scheduled, Processing, ↑ 15%…), white, or black. The
  * word carries the state, never the colour alone. It stays on one line unless its row is narrower than it
  * (very large text on a phone): then it wraps inside its row rather than running out of it. `srText` replaces what's read where the
@@ -22,12 +23,15 @@ export default function StatusPill({
   className?: string;
   children: ReactNode;
 }) {
-  const fill = tone === "white" ? "bg-card text-foreground" : tone === "black" ? "bg-foreground text-background" : "";
+  // Grey (Draft, Ended, Free) is surface/muted with text/secondary in both themes, as FINAL 807:11451 / 816:38087 draw it.
+  const fill =
+    tone === "white" ? "bg-card text-foreground" : tone === "black" ? "bg-foreground text-background" : tone === "grey" ? "bg-surface text-muted" : "";
+  const tag = tone === "white" || tone === "black" || tone === "grey" ? undefined : TONE_TAG[tone];
   return (
     <span
       data-status-pill={tone}
-      data-tag={tone === "white" || tone === "black" ? undefined : TONE_TAG[tone]}
-      className={`label-tag inline-flex max-w-full shrink-0 items-center rounded-badge px-3 py-1 break-words ${fill} ${className}`
+      data-tag={tag}
+      className={`dash-tag inline-flex min-h-6 max-w-full shrink-0 items-center rounded-badge px-2 py-[3px] break-words ${fill} ${className}`
         .replace(/\s+/g, " ")
         .trim()}
     >
