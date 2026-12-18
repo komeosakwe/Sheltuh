@@ -68,6 +68,11 @@ interface ActiveTicketProps extends FullTicketBase {
   /** Its place in the order ("1 of 2"), shown after the ticket type when the order has more than one. */
   ticketNumber?: number;
   ticketCount?: number;
+  /**
+   * The ticket pages: the QR is also a button ("Show ticket") that opens the ticket full screen for the door (Latte's
+   * 1201 frames have no Show ticket button of their own). Left out (the full-screen ticket itself), a plain QR.
+   */
+  onShowFull?: () => void;
 }
 
 /** A ticket on offer that the viewer hasn't accepted (the Accept page): a placeholder where the QR goes. No code is given to it. */
@@ -273,6 +278,7 @@ export default function FullTicket(props: FullTicketProps) {
       ? `${props.ticketNumber} of ${props.ticketCount}`
       : null;
   const active = state === "active";
+  const showFull = props.state === undefined || props.state === "active" ? props.onShowFull : undefined;
   const hasQr = active && TICKET_CODE_PATTERN.test(code);
   const checkedIn = active && Boolean(checkedInAt);
   const Heading = `h${headingLevel ?? 2}` as const;
@@ -323,7 +329,18 @@ export default function FullTicket(props: FullTicketProps) {
           )}
           <Perforation />
           <div className="relative flex flex-col items-center gap-2">
-            {hasQr ? (
+            {hasQr && showFull ? (
+              <button
+                type="button"
+                onClick={showFull}
+                aria-haspopup="dialog"
+                aria-label={numbered ? `Show ticket ${numbered}` : "Show ticket"}
+                data-show-ticket=""
+                className={`cursor-zoom-in rounded-sm outline-offset-4 print:pointer-events-none ${checkedIn ? "opacity-15" : ""}`.trim()}
+              >
+                <TicketQr code={code} size={size} mark={false} />
+              </button>
+            ) : hasQr ? (
               <div className={checkedIn ? "opacity-15" : undefined}>
                 <TicketQr code={code} size={size} mark={false} />
               </div>

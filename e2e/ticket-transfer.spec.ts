@@ -242,7 +242,8 @@ test("accept: signed out → Sign in → back (the token kept in the tab) → Ac
   await page.evaluate((s) => localStorage.setItem("sb-127-auth-token", JSON.stringify(s)), session("u-sam", "sam@email.com"));
   await page.goto("/tickets/accept");
   await expect(page.getByText("Signed in as sam@email.com · Not you?")).toBeVisible();
-  await expect(page.getByLabel("Your name")).toHaveValue("Sam Lee");
+  // No name to type (the frame has none): the ticket is in the name Alex sent it to.
+  await expect(page.getByLabel("Your name")).toHaveCount(0);
   await page.getByRole("button", { name: "Accept ticket" }).click();
   await expect(page).toHaveURL(new RegExp(`/tickets/received/${TID}$`));
   expect(writes.find((w) => w.path === "/api/ticket-transfers/accept")?.body).toEqual({ token: TOKEN, holderName: "Sam Lee" });
