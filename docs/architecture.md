@@ -4309,8 +4309,12 @@ The "I’m going." card a ticket holder posts to an Instagram story or feed
 route that serves it is `GET /events/{slug}/story-card?format=story|square`
 (`app/events/[slug]/story-card/route.ts` over
 `lib/server/handlers/story-card.ts`): a JPEG, 1080 × 1920 (story) or
-1080 × 1080 (square). The share buttons that use it come later (only on
-ticket-holder pages); this is just the image.
+1080 × 1080 (square). A story also takes
+`&template=photo|statement-photo|statement` (the Figma's three templates;
+Photo when none is named; a 400 for any other value, a repeat, or a
+template on the square). The share screens in `components/share/` use it
+(the ticket page's "Tell people you’re going" box, its dialog, and
+`/events/{slug}/share`).
 
 - **A page route, not `/api`, and no image extension.** The demo build may
   make no `/api/*` call (`e2e/demo.spec.ts`), and `/events/[slug]/…` follows
