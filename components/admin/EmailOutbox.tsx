@@ -297,7 +297,7 @@ export default function EmailOutbox() {
           </Button>
         )}
         {referenceError && (
-          <p id="email-order-reference-error" role="alert" className="basis-full text-sm text-danger">
+          <p id="email-order-reference-error" role="alert" className="basis-full text-sm text-danger error-icon">
             {referenceError}
           </p>
         )}
@@ -632,7 +632,7 @@ function ChangeEmailForm({
           className={fieldClass}
         />
         {emailError && (
-          <p id={`${emailId}-error`} role="alert" className="text-sm text-danger">
+          <p id={`${emailId}-error`} role="alert" className="text-sm text-danger error-icon">
             {emailError}
           </p>
         )}
@@ -662,7 +662,7 @@ function ChangeEmailForm({
           What the buyer confirmed. Leave email addresses out.
         </p>
         {reasonError && (
-          <p id={`${reasonId}-error`} role="alert" className="text-sm text-danger">
+          <p id={`${reasonId}-error`} role="alert" className="text-sm text-danger error-icon">
             {reasonError}
           </p>
         )}

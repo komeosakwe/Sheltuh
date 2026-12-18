@@ -188,7 +188,7 @@ export default function RefundPolicyField({
               </p>
             )}
             {daysError && (
-              <p id="refundDays-error" className="text-sm text-danger">
+              <p id="refundDays-error" className="text-sm text-danger error-icon">
                 {daysError}
               </p>
             )}
@@ -197,7 +197,7 @@ export default function RefundPolicyField({
       </div>
 
       {policyError && (
-        <div id={POLICY_ERROR_ID} className="flex flex-col gap-1 text-sm text-danger">
+        <div id={POLICY_ERROR_ID} className="flex flex-col gap-1 text-sm text-danger error-icon">
           <p>{policyError}</p>
           {savedHint && <p className="font-semibold">{savedHint}</p>}
         </div>

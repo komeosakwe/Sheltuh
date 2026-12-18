@@ -46,9 +46,10 @@ describe("brand colour tokens", () => {
     // border/subtle, text/secondary, surface/card-hover (cream) and text/disabled.
     expect(rootBlock).toContain("--surface: #f2f1ee;");
     expect(rootBlock).toContain("--surface-border: #e5e3de;");
-    expect(rootBlock).toContain("--muted: #5c5c5c;");
+    // The warm greys (brand-supplement.md §2.1): muted is grey-600, disabled grey-400.
+    expect(rootBlock).toContain("--muted: #5c5a55;");
     expect(rootBlock).toContain("--hover: #fffae7;");
-    expect(rootBlock).toContain("--disabled: #a3a3a3;");
+    expect(rootBlock).toContain("--disabled: #a3a09a;");
     for (const hex of css.match(/#[0-9a-fA-F]{6}\b/g) ?? []) expect(hex).toBe(hex.toLowerCase());
   });
 
@@ -77,10 +78,10 @@ describe("brand colour tokens", () => {
     expect(ink).toContain("--foreground: #ffffff;");
     expect(ink).toContain("--accent: #ffffff;");
     expect(ink).toContain("--accent-strong: #e0e0e0;"); // visible hover on the white solid button
-    expect(ink).toContain("--muted: #a3a3a3;"); // 8.33:1 on black
-    // Ink takes Dark's values, cream hover included.
-    expect(ink).toContain("--surface: #1f1f1f;");
-    expect(ink).toContain("--hover: #1a1a1a;");
+    expect(ink).toContain("--muted: #a3a09a;"); // grey-400, 8.05:1 on black
+    // Ink takes Dark's values, hover included (grey-800, as the surface: brand-supplement.md §2.1).
+    expect(ink).toContain("--surface: #1f1e1c;");
+    expect(ink).toContain("--hover: #1f1e1c;");
     const signal = block('[data-surface="signal"]');
     expect(signal).toContain("--background: #ff4800;");
     expect(signal).toContain("--foreground: #000000;");
@@ -95,6 +96,50 @@ describe("brand colour tokens", () => {
     for (const name of ["signal", "signal-foreground", "ink", "paper", "card", "hover", "disabled"]) {
       expect(css).toContain(`--color-${name}: var(--${name});`);
     }
+    // The state colours and the warm grey scale (brand-supplement.md §2), as bg-danger-tint, text-success, bg-grey-100…
+    for (const name of ["danger-tint", "success", "success-tint", "warning", "warning-tint"]) {
+      expect(css).toContain(`--color-${name}: var(--${name});`);
+    }
+    for (const step of [100, 200, 300, 400, 500, 600, 700, 800, 900]) {
+      expect(css).toContain(`--color-grey-${step}: var(--grey-${step});`);
+    }
+  });
+
+  // brand-supplement.md §2.1: nine warm steps (R >= G >= B), constants in :root. Brand black stays the darkest step.
+  it("defines the warm grey scale in :root, red-yellow leaning", () => {
+    const root = declarations(block(":root"));
+    const greys: Record<number, string> = {
+      100: "#f2f1ee", 200: "#e5e3de", 300: "#cdcac3", 400: "#a3a09a", 500: "#7a7771",
+      600: "#5c5a55", 700: "#353330", 800: "#1f1e1c", 900: "#141413",
+    };
+    for (const [step, hex] of Object.entries(greys)) {
+      expect(root.get(`--grey-${step}`), step).toBe(hex);
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      expect(r >= g && g >= b, step).toBe(true);
+    }
+    // The semantic tokens sit on the scale: surface 100, divider 200, muted 600, disabled 400.
+    expect(root.get("--surface")).toBe(greys[100]);
+    expect(root.get("--surface-border")).toBe(greys[200]);
+    expect(root.get("--muted")).toBe(greys[600]);
+    expect(root.get("--disabled")).toBe(greys[400]);
+  });
+
+  // brand-supplement.md §2.2: the error is crimson, apart from signal orange; success and warning are new. The door
+  // keeps its own palette.
+  it("sets the state colours and their tints in Light, and leaves the door's refuse red alone", () => {
+    const root = declarations(block(":root"));
+    expect(Object.fromEntries(root)).toMatchObject({
+      "--danger": "#b0103a",
+      "--danger-foreground": "#ffffff",
+      "--danger-tint": "#fbe9ec",
+      "--success": "#1e6a3a",
+      "--success-tint": "#e6f2e8",
+      "--warning": "#7a5a00",
+      "--warning-tint": "#fff3c4",
+      "--door-refuse": "#b3261e",
+    });
+    // The old brick red is the door's only.
+    expect(css.match(/#b3261e/g)).toHaveLength(1);
   });
 
   it("retires the per-category map colours (category stays in text, never colour)", () => {
@@ -142,6 +187,11 @@ const COLOUR_TOKENS = [
   "--accent-foreground",
   "--danger",
   "--danger-foreground",
+  "--danger-tint",
+  "--success",
+  "--success-tint",
+  "--warning",
+  "--warning-tint",
 ];
 
 /** `name: value` pairs declared in a block body. */
@@ -158,18 +208,23 @@ describe("the Dark theme and the paper scope (docs/design/theme-white-dark.md §
     expect(values.get("color-scheme")).toBe("dark");
     expect(Object.fromEntries(values)).toMatchObject({
       "--background": "#000000",
-      "--card": "#141414",
-      "--surface": "#1f1f1f",
-      "--surface-border": "#333333",
+      "--card": "#141413",
+      "--surface": "#1f1e1c",
+      "--surface-border": "#353330",
       "--foreground": "#ffffff",
-      "--muted": "#a3a3a3",
-      "--hover": "#1a1a1a",
-      "--disabled": "#5c5c5c",
+      "--muted": "#a3a09a",
+      "--hover": "#1f1e1c",
+      "--disabled": "#5c5a55",
       "--accent": "#ffffff",
       "--accent-strong": "#e0e0e0",
       "--accent-foreground": "#000000",
-      "--danger": "#ff6b5e",
+      "--danger": "#ff7a90",
       "--danger-foreground": "#000000",
+      "--danger-tint": "#3a1219",
+      "--success": "#6fd08c",
+      "--success-tint": "#12291a",
+      "--warning": "#f2c94c",
+      "--warning-tint": "#2e2508",
     });
     // Orange, ink, paper and the door are constants: Dark never re-scopes them.
     for (const constant of ["--signal", "--signal-foreground", "--ink", "--paper"]) expect(values.has(constant)).toBe(false);
@@ -231,13 +286,9 @@ describe("Signal Orange text", () => {
     expect(classStrings.length).toBeGreaterThan(0);
   });
 
-  // The one exception: the home banner's category (Latte's 1203 frames: Mono/M 14 in brand/orange), which sits on the
-  // banner's black gradients (banner-shade), never on white or cream; e2e/banner-contrast.demo.spec.ts measures it.
-  const BANNER_CATEGORY = { file: path.join("components", "home", "FeaturedCarousel.tsx"), value: "banner-meta text-signal" };
-
+  // No exceptions (brand-supplement.md §1.1): the home banner's category, once orange over the photo shade, is white.
   it("never sits in a className with small-text classes", () => {
-    const small = classStrings.filter(({ value }) => SMALL_TEXT.test(value));
-    expect(small.filter(({ file, value }) => !(file === BANNER_CATEGORY.file && value === BANNER_CATEGORY.value))).toEqual([]);
+    expect(classStrings.filter(({ value }) => SMALL_TEXT.test(value))).toEqual([]);
   });
 });
 
@@ -329,13 +380,16 @@ describe("buttons (the rules' Buttons board)", () => {
     return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
   };
 
-  it("is Label/Button 16/24 in sentence case at every size: S 40, M 48, L 56", () => {
+  it("is Label/Button 16/24 in sentence case at every size: S 44 (40 from 1024px with a fine pointer), M 48, L 56", () => {
     const btn = rule("  .btn");
     expect(btn).toContain("min-height: 3rem;");
     expect(btn).toContain("font-size: 1rem;");
     expect(btn).toContain("line-height: 1.5rem;");
+    expect(btn).toContain("letter-spacing: -0.005em;");
     expect(btn).toContain("text-transform: none;");
-    expect(rule("  .btn-sm")).toContain("min-height: 2.5rem;");
+    // brand-supplement.md §1.4: 44px targets, 40px only from 1024px with a fine pointer.
+    expect(rule("  .btn-sm")).toContain("min-height: 2.75rem;");
+    expect(css).toMatch(/@media \(width >= 64rem\) and \(pointer: fine\) \{\s*\.btn-sm \{\s*min-height: 2\.5rem;/);
     expect(rule("  .btn-sm")).not.toMatch(/font-size|line-height/);
     expect(rule("  .btn-lg")).toContain("min-height: 3.5rem;");
     expect(rule("  .btn-lg")).not.toMatch(/font-size|line-height/);
@@ -382,8 +436,10 @@ describe("current page in the nav", () => {
       return css.slice(start, css.indexOf("\n@utility ", start + 1));
     };
     const button = block("nav-button");
-    // Latte's 1203 "Header · 64" row: 40px, a 16/1.3 Medium label, 16px sides, the stroke, radius 8.
-    expect(button).toContain("min-height: 2.5rem;");
+    // Latte's 1203 "Header · 64" row: 40px (from 1024px with a fine pointer; 44px otherwise, brand-supplement.md §1.4),
+    // a 16/1.3 Medium label, 16px sides, the stroke, radius 8.
+    expect(button).toContain("min-height: 2.75rem;");
+    expect(button).toMatch(/@media \(width >= 64rem\) and \(pointer: fine\) \{\s*--umlaut-top: calc\(-0\.625rem - var\(--stroke-control\)\);\s*min-height: 2\.5rem;/);
     expect(button).toContain("font-size: 1rem;");
     expect(button).toContain("line-height: 1.3;");
     expect(button).toContain("font-weight: 500;");
@@ -391,20 +447,21 @@ describe("current page in the nav", () => {
     expect(button).not.toContain("translate:");
     expect(button).toContain("border: var(--stroke-control) solid var(--foreground);");
     expect(button).toContain("border-radius: var(--radius-control);");
-    // The header's dots (two 6px squares, 20px across: Latte's FINAL header 912:58917), 10px above the button's
-    // outer edge (placed from inside the 1.5px stroke), on the avatar's row inside the 64px header.
+    // The header's dots (two 6px squares, 20px across: Latte's FINAL header 912:58917), 8px above the 44px button's
+    // outer edge (10px above the 40px one; placed from inside the 1.5px stroke), on the avatar's row inside the 64px header.
     expect(button).toContain("--umlaut-w: 20px;");
     expect(button).toContain("--umlaut-h: 6px;");
-    expect(button).toContain("--umlaut-top: calc(-0.625rem - var(--stroke-control));");
+    expect(button).toContain("--umlaut-top: calc(-0.5rem - var(--stroke-control));");
     expect(button).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
     expect(button).toContain("--umlaut-line: none;");
     expect(button).toMatch(/&\[aria-current="page"\] \{\s*background: var\(--foreground\);\s*color: var\(--background\);/);
-    // Messages (Latte's 1201 frames): outlined, not filled. The nav button's 40px and 16/1.3 Medium label, 24px sides,
-    // the 1.5px stroke in text/secondary (--muted, #a3a3a3 in the ink header), radius 8; its count's pill is 12px
+    // Messages (Latte's 1201 frames): outlined, not filled. The nav button's height and 16/1.3 Medium label, 24px sides,
+    // the 1.5px stroke in text/secondary (--muted, #a3a09a in the ink header), radius 8; its count's pill is 12px
     // Medium at radius 8, centred (no nudge).
     expect(css).not.toContain("@utility nav-chip");
     const outline = block("nav-outline");
-    expect(outline).toContain("min-height: 2.5rem;");
+    expect(outline).toContain("min-height: 2.75rem;");
+    expect(outline).toMatch(/@media \(width >= 64rem\) and \(pointer: fine\) \{\s*--umlaut-top: calc\(-0\.625rem - var\(--stroke-control\)\);\s*min-height: 2\.5rem;/);
     expect(outline).toContain("padding: 0.5rem 1.5rem;");
     expect(outline).toContain("font-size: 1rem;");
     expect(outline).toContain("line-height: 1.3;");
@@ -420,30 +477,33 @@ describe("current page in the nav", () => {
     expect(outline).toMatch(/& > \[data-unread-badge\] \{\s*font-weight: 500;\s*border-radius: var\(--radius-control\);/);
     expect(outline).toContain("--umlaut-w: 20px;");
     expect(outline).toContain("--umlaut-h: 6px;");
-    expect(outline).toContain("--umlaut-top: calc(-0.625rem - var(--stroke-control));");
+    expect(outline).toContain("--umlaut-top: calc(-0.5rem - var(--stroke-control));");
     expect(outline).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
-    // The avatar (the 1201 frames): 40px with no padding, fill, initial or caret (round in the markup: rounded-full); its dots two 6px squares,
-    // 20px across, 10px above it (the frames' 14px would leave the 64px row).
+    // The avatar (the 1201 frames): 44px (40px from 1024px with a fine pointer) with no padding, fill, initial or caret
+    // (round in the markup: rounded-full); its dots two 6px squares, 20px across, 2px under the header's top (the
+    // frames' 14px above it would leave the 64px row).
     const avatar = block("nav-avatar");
-    expect(avatar).toContain("width: 2.5rem;");
-    expect(avatar).toContain("height: 2.5rem;");
+    expect(avatar).toMatch(/width: 2\.75rem;\s*height: 2\.75rem;/);
+    // The 40px circle sits in the middle of the 44px target, not its corner.
+    expect(avatar).toMatch(/align-items: center;\s*justify-content: center;/);
+    expect(avatar).toMatch(/@media \(width >= 64rem\) and \(pointer: fine\) \{\s*--umlaut-top: -0\.625rem;\s*width: 2\.5rem;\s*height: 2\.5rem;/);
     expect(avatar).toContain("padding: 0;");
     expect(avatar).not.toContain("background:");
     expect(avatar).toContain("--umlaut-w: 20px;");
     expect(avatar).toContain("--umlaut-h: 6px;");
-    expect(avatar).toContain("--umlaut-top: -0.625rem;");
+    expect(avatar).toContain("--umlaut-top: -0.5rem;");
     expect(avatar).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
     // One pair for the whole header: two 6px squares, 14px apart, 20px across.
     expect(css).toContain(
       "--umlaut-mask-nav: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 6'%3E%3Crect width='6' height='6'/%3E%3Crect x='14' width='6' height='6'/%3E%3C/svg%3E\");",
     );
     expect(css).not.toContain("viewBox='0 0 12 4'");
-    // The nav items: the same 20×6 dots, 10px above the 40px item (the avatar's row), and no underline (the frames
-    // draw none: the pair's shape and aria-current carry the state).
+    // The nav items: the same 20×6 dots, 8px above the 44px item (10px above the 40px one: the avatar's row), and no
+    // underline (the frames draw none: the pair's shape and aria-current carry the state).
     const item = block("umlaut-nav");
     expect(item).toContain("--umlaut-w: 20px;");
     expect(item).toContain("--umlaut-h: 6px;");
-    expect(item).toContain("--umlaut-top: -0.625rem;");
+    expect(item).toMatch(/--umlaut-top: -0\.5rem;[\s\S]*@media \(width >= 64rem\) and \(pointer: fine\) \{\s*--umlaut-top: -0\.625rem;/);
     expect(item).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
     // The header's items, button, Messages and avatar, and the phone drawer's places (umlaut-side, navigation-search.md
     // §5.3), show the dots alone; everywhere else (sub-navs, tabs) the current page is underlined too.
@@ -634,4 +694,45 @@ describe("the type scale (the rules' Type board)", () => {
     for (const file of [notice, banner]) expect(file?.text).not.toMatch(/bg-signal|text-signal/);
   });
 
+});
+
+describe("the brand supplement (docs/design/brand-supplement.md, approved 15 Dec 2026)", () => {
+  const utility = (name: string) => {
+    const start = css.indexOf(`@utility ${name} {`);
+    const next = css.indexOf("\n@utility ", start + 1);
+    return start < 0 ? "" : css.slice(start, next < 0 ? undefined : next);
+  };
+
+  it("spaces Instrument Sans by size: 0 at 12–14px, -0.5% at 16px, -0.75% at 18px, -1% at 20px (§3)", () => {
+    for (const name of ["body-s", "label-tag", "mono-m", "mono-s", "meta", "eyebrow"]) expect(utility(name), name).toContain("letter-spacing: 0;");
+    for (const name of ["body-m", "label-button", "label-header"]) expect(utility(name), name).toContain("letter-spacing: -0.005em;");
+    expect(utility("body-l")).toMatch(/letter-spacing: -0\.005em;[\s\S]*@media \(width >= 48rem\) \{[^}]*letter-spacing: -0\.0075em;/);
+    expect(utility("label-nav")).toContain("letter-spacing: -0.0075em;");
+    expect(utility("banner-lede")).toMatch(/letter-spacing: -0\.005em;[\s\S]*@media \(width >= 64rem\) \{[^}]*letter-spacing: -0\.0075em;/);
+    expect(utility("banner-title")).toMatch(/letter-spacing: -0\.01em;[\s\S]*@media \(width >= 48rem\) \{[^}]*letter-spacing: -0\.0075em;/);
+    expect(utility("heading-page")).toContain("letter-spacing: -0.015em;");
+    // Tailwind's own sizes, so text-sm, text-base and the fields (fieldClass) follow too.
+    expect(css).toContain("--text-xs--letter-spacing: 0;");
+    expect(css).toContain("--text-sm--letter-spacing: 0;");
+    expect(css).toContain("--text-base--letter-spacing: -0.005em;");
+    expect(css).toContain("--text-lg--letter-spacing: -0.0075em;");
+    expect(css).toContain("--text-xl--letter-spacing: -0.01em;");
+  });
+
+  it("lets a control be 40px only from 1024px with a fine pointer (§1.4)", () => {
+    expect(css).toMatch(/@custom-variant lg-fine \{\s*@media \(width >= 64rem\) and \(pointer: fine\) \{\s*@slot;/);
+  });
+
+  it("gives an error line its icon, and an invalid field the error border whatever its own border utility (§2.2, §4.3)", () => {
+    const icon = utility("error-icon");
+    expect(icon).toMatch(/&:not\(:empty\) \{\s*padding-inline-start: 1\.5rem;/);
+    expect(icon).toMatch(/&:not\(:empty\)::before \{[^}]*width: 1rem;\s*height: 1rem;\s*background-color: currentColor;/);
+    // Centred on the first line (from the element's own top edge, so its padding goes on a wrapper).
+    expect(icon).toMatch(/inset-inline-start: 0;\s*top: calc\(\(1lh - 1rem\) \/ 2\);\s*width: 1rem;/);
+    // Unlayered (outside every @layer), so it beats border-foreground on AuthField and DashField.
+    const rule = css.indexOf('textarea[aria-invalid="true"] {\n  border-color: var(--danger);');
+    expect(rule).toBeGreaterThan(0);
+    const before = css.slice(0, rule);
+    expect(before.lastIndexOf("@layer")).toBeLessThan(before.lastIndexOf("\n}\n"));
+  });
 });

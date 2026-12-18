@@ -322,7 +322,7 @@ export default function VenuePlaceSearch({ getToken, suburbBinding = { text: "" 
         {status}
       </p>
       {error && errorId && (
-        <p id={errorId} className="text-sm text-danger">
+        <p id={errorId} className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

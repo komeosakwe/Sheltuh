@@ -87,7 +87,7 @@ export default function ManualEntry({
           {/* Mounted before any error, so screen readers hear one appear (focus is already in the field). */}
           <div role="status" aria-atomic="true" data-testid="door-code-error-region">
             {error && (
-              <p key={attempt} id={ERROR_ID} className="mb-1.5 text-sm text-danger">
+              <p key={attempt} id={ERROR_ID} className="mb-1.5 text-sm text-danger error-icon">
                 {error}
               </p>
             )}

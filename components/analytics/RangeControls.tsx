@@ -115,7 +115,7 @@ export default function RangeControls({
               onChange={(e) => setTo(e.target.value)}
             />
             {shownError && (
-              <p id={`${id}-to-error`} className="text-sm text-danger">
+              <p id={`${id}-to-error`} className="text-sm text-danger error-icon">
                 {shownError}
               </p>
             )}

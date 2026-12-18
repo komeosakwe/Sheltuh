@@ -14,12 +14,12 @@
 :root {
   --background: #ffffff; /* White: the site foundation */
   --card: #ffffff; /* White: cards, fields, sheets, dialogs (the 1px foreground border carries them) */
-  --surface: #f2f1ee; /* surface/muted: skeletons, placeholders, list hover. Never behind orange marks */
-  --surface-border: #e5e3de; /* border/subtle: 1px dividers only (never a control boundary) */
+  --surface: #f2f1ee; /* surface/muted (grey-100): skeletons, placeholders, list hover. Never behind orange marks */
+  --surface-border: #e5e3de; /* border/subtle (grey-200): 1px dividers only (never a control boundary) */
   --foreground: #000000; /* Black: text, 1.5px control outlines, nav */
-  --muted: #5c5c5c; /* text/secondary: 6.69:1 on white, 6.03:1 on surface, 6.48:1 on hover */
+  --muted: #5c5a55; /* text/secondary (grey-600): 6.89:1 on white, 6.10:1 on surface, 6.59:1 on hover */
   --hover: #fffae7; /* surface/card-hover: cream, the hover fill of cards and filters only */
-  --disabled: #a3a3a3; /* text/disabled: disabled labels (exempt from contrast, never meaning on its own) */
+  --disabled: #a3a09a; /* text/disabled (grey-400): disabled labels (exempt from contrast, never meaning on its own) */
   --accent: #000000; /* default solid buttons and text links: stays black (orange text fails on white) */
   --accent-strong: #262626;
   --accent-foreground: #ffffff;
@@ -30,8 +30,16 @@
   --ticket-paper: #fffae7; /* the ticket's cream paper (Latte's "UI / Ticket · 1201"), in every theme: a ticket is an object, not a surface */
   --sidebar: #000000; /* the account sidebar ("User / Sidebar · 1201"): black in Light, warm near-black in Dark (below) */
   --avatar-placeholder: #fffae7; /* the account's cream circle when it has no photo, in the avatar menu and the drawer, in every theme (the "Navigation" board) */
-  --danger: #b3261e;
+  /* State colours (docs/design/brand-supplement.md §2.2): text on white, cream, grey-100 or its own tint, each at
+     least 5.6:1. Never colour alone: every error, success and warning carries an icon and words. The error is a
+     crimson (hue 344°), well apart from signal orange (17°), so it never reads as the call to action. */
+  --danger: #b0103a; /* 7.04:1 on white, 6.03:1 on its tint; white on it 7.04:1 (--danger-foreground) */
   --danger-foreground: #ffffff;
+  --danger-tint: #fbe9ec;
+  --success: #1e6a3a; /* 6.61:1 on white, 5.74:1 on its tint */
+  --success-tint: #e6f2e8;
+  --warning: #7a5a00; /* 6.38:1 on white, 5.74:1 on its tint: yellow-ochre, never amber */
+  --warning-tint: #fff3c4;
   /* The ticket panel on the event page (owner's mockup, 6 Nov 2026): a warm ivory card, a peach tint for the
      chosen release and the order total, and a darker orange for small text on that tint (--signal itself is
      for fills, marks and large text; --signal-ink is at least 5.3:1 on the Available pill, which is orange at 15% over
@@ -43,7 +51,7 @@
      soft warm hairline and shadow, the chosen chip in peach (with the --signal icon and bold words), and the
      results count's number in an orange dark enough for small text (4.8:1 on white; --signal is 3.4:1). Only
      the map's controls use them. */
-  --soft-line: #cdc6c0;
+  --soft-line: #cdcac3; /* grey-300 */
   --peach: #fcd4bb;
   --signal-text: #d03e00;
   /* The home's This weekend cards and the event page's Who's going card (owner's mockup, 8 Nov 2026): a lilac
@@ -57,7 +65,7 @@
      colour is never the only signal (icon + words + panel shape). */
   --door-admit: #3ddc84; /* "Let in" panel fill, admitted icon on ink */
   --door-admit-foreground: #0b0b0b;
-  --door-refuse: #b3261e; /* "Don't let in" panel fill (same value as paper-scope --danger) */
+  --door-refuse: #b3261e; /* "Don't let in" panel fill (the door's own palette: not the crimson --danger) */
   --door-refuse-foreground: #f3f0e8;
   --door-hold: #ffb020; /* "Not verified": frame, hazard stripes, icon, headline; offline banner fill */
   --door-hold-foreground: #0b0b0b;
@@ -104,10 +112,23 @@
   --menu-hover: #fffae7;
   /* The site footer, as Latte's 1120 "Dash / Site footer" frames draw it: black in both themes, so
      these are constants, never re-scoped. Footer only. */
-  --footer-label: #999999; /* column labels, "Theme" and the legal row (Mono/S): 7.36:1 on black */
-  --footer-line: #595959; /* the Light / Dark switch's 1px border */
-  --footer-quiet: #bfbfbf; /* the switch's unchosen option: 11.4:1 on black */
-  --footer-icon: #d9d6cf; /* Contact Sheltüh's line icons */
+  --footer-label: #a3a09a; /* grey-400: column labels, "Theme" and the legal row (Mono/S): 8.05:1 on black */
+  --footer-line: #5c5a55; /* grey-600: the Light / Dark switch's 1px border (3.05:1 on black, non-text) */
+  --footer-quiet: #cdcac3; /* grey-300: the switch's unchosen option: 12.83:1 on black */
+  --footer-icon: #e5e3de; /* grey-200: Contact Sheltüh's line icons */
+  /* The warm grey scale (brand-supplement.md §2.1): R >= G >= B, so it sits beside cream. Constants, never re-scoped;
+     the semantic tokens above and below keep their literal hex (tests/brand-tokens.test.ts parses them). Brand black
+     stays the darkest step; cream and white the lightest. Grey-500 is for icons and non-text edges only (4.46:1 on
+     white), never text. */
+  --grey-100: #f2f1ee;
+  --grey-200: #e5e3de;
+  --grey-300: #cdcac3;
+  --grey-400: #a3a09a;
+  --grey-500: #7a7771;
+  --grey-600: #5c5a55;
+  --grey-700: #353330;
+  --grey-800: #1f1e1c;
+  --grey-900: #141413;
 }
 
 /* Dark (docs/design/theme-white-dark.md §2.2): set on <html> by the no-flash script
@@ -117,18 +138,23 @@
   [data-theme="dark"] {
     color-scheme: dark;
     --background: #000000;
-    --card: #141414;
-    --surface: #1f1f1f;
-    --surface-border: #333333;
+    --card: #141413; /* grey-900 */
+    --surface: #1f1e1c; /* grey-800 */
+    --surface-border: #353330; /* grey-700 */
     --foreground: #ffffff;
-    --muted: #a3a3a3; /* 8.33:1 on black, 7.33:1 on card, 6.94:1 on surface */
-    --hover: #1a1a1a;
-    --disabled: #5c5c5c;
+    --muted: #a3a09a; /* grey-400: 8.05:1 on black, 7.07:1 on card, 6.39:1 on surface */
+    --hover: #1f1e1c; /* grey-800 */
+    --disabled: #5c5a55; /* grey-600 */
     --accent: #ffffff;
     --accent-strong: #e0e0e0;
     --accent-foreground: #000000;
-    --danger: #ff6b5e; /* 7.51:1 on black */
+    --danger: #ff7a90; /* 8.44:1 on black, 7.41:1 on card, 6.59:1 on its tint; black on it 8.44:1 */
     --danger-foreground: #000000;
+    --danger-tint: #3a1219;
+    --success: #6fd08c; /* 11.08:1 on black */
+    --success-tint: #12291a;
+    --warning: #f2c94c; /* 13.23:1 on black */
+    --warning-tint: #2e2508;
     --panel: #1a1816;
     --tint: #2c1b12;
     --signal-ink: #ff8a5c; /* at least 5.8:1 on the pill over the dark panel, card or tint */
@@ -144,7 +170,7 @@
     --google-fill: #131314;
     --google-stroke: #8e918f;
     --google-text: #e3e3e3;
-    --menu: #1c1b17; /* white on it 17.2:1, the muted grey 6.8:1 */
+    --menu: #1c1b17; /* white on it 17.2:1, the muted grey 6.61:1 */
     --sidebar: #1c1b17; /* the account sidebar in Dark ("05 Dark mode", 1201): white on it 17.2:1 */
     --menu-hover: #2e2b26; /* white on it 14.1:1 */
   }
@@ -158,6 +184,15 @@
     &:where([data-theme="dark"], [data-theme="dark"] *) {
       @slot;
     }
+  }
+}
+
+/* `lg-fine:` is where a control may be 40px rather than 44px (brand-supplement.md §1.4): from 1024px with a fine pointer
+   (a mouse or trackpad). Below 1024px, and anywhere the pointer is coarse (a touch screen, a tablet in landscape),
+   icon buttons, S buttons, header items and menu rows are at least 44px: `size-11 lg-fine:size-10`. */
+@custom-variant lg-fine {
+  @media (width >= 64rem) and (pointer: fine) {
+    @slot;
   }
 }
 
@@ -183,18 +218,23 @@
    Dark ([data-theme="dark"]); paper pins a subtree to Light. */
 [data-surface="ink"] {
   --background: #000000;
-  --card: #141414;
-  --surface: #1f1f1f;
-  --surface-border: #333333;
+  --card: #141413;
+  --surface: #1f1e1c;
+  --surface-border: #353330;
   --foreground: #ffffff;
-  --muted: #a3a3a3; /* 8.33:1 on black */
-  --hover: #1a1a1a;
-  --disabled: #5c5c5c;
+  --muted: #a3a09a; /* 8.05:1 on black */
+  --hover: #1f1e1c;
+  --disabled: #5c5a55;
   --accent: #ffffff;
   --accent-strong: #e0e0e0;
   --accent-foreground: #000000;
-  --danger: #ff6b5e; /* 7.52:1 on black */
+  --danger: #ff7a90; /* 8.44:1 on black */
   --danger-foreground: #000000;
+  --danger-tint: #3a1219;
+  --success: #6fd08c;
+  --success-tint: #12291a;
+  --warning: #f2c94c;
+  --warning-tint: #2e2508;
   background: var(--background);
   color: var(--foreground);
 }
@@ -225,14 +265,19 @@
   --surface: #f2f1ee;
   --surface-border: #e5e3de;
   --foreground: #000000;
-  --muted: #5c5c5c;
+  --muted: #5c5a55;
   --hover: #fffae7;
-  --disabled: #a3a3a3;
+  --disabled: #a3a09a;
   --accent: #000000;
   --accent-strong: #262626;
   --accent-foreground: #ffffff;
-  --danger: #b3261e;
+  --danger: #b0103a;
   --danger-foreground: #ffffff;
+  --danger-tint: #fbe9ec;
+  --success: #1e6a3a;
+  --success-tint: #e6f2e8;
+  --warning: #7a5a00;
+  --warning-tint: #fff3c4;
   /* Orange text on paper keeps its Light values too (Dark's lighter ones are for black: 2.85:1 on white). */
   --signal-ink: #a02a00;
   --signal-text: #d03e00;
@@ -252,14 +297,19 @@
     --surface: #f2f1ee;
     --surface-border: #e5e3de;
     --foreground: #000000;
-    --muted: #5c5c5c;
+    --muted: #5c5a55;
     --hover: #fffae7;
-    --disabled: #a3a3a3;
+    --disabled: #a3a09a;
     --accent: #000000;
     --accent-strong: #262626;
     --accent-foreground: #ffffff;
-    --danger: #b3261e;
+    --danger: #b0103a;
     --danger-foreground: #ffffff;
+    --danger-tint: #fbe9ec;
+    --success: #1e6a3a;
+    --success-tint: #e6f2e8;
+    --warning: #7a5a00;
+    --warning-tint: #fff3c4;
     --signal-ink: #a02a00;
     --signal-text: #d03e00;
     color: var(--foreground);
@@ -275,30 +325,40 @@
   --surface: #f2f1ee;
   --surface-border: #e5e3de;
   --foreground: #000000;
-  --muted: #5c5c5c;
+  --muted: #5c5a55;
   --hover: #fffae7;
-  --disabled: #a3a3a3;
+  --disabled: #a3a09a;
   --accent: #000000;
   --accent-strong: #262626;
   --accent-foreground: #ffffff;
-  --danger: #b3261e;
+  --danger: #b0103a;
   --danger-foreground: #ffffff;
+  --danger-tint: #fbe9ec;
+  --success: #1e6a3a;
+  --success-tint: #e6f2e8;
+  --warning: #7a5a00;
+  --warning-tint: #fff3c4;
 }
 @media screen {
   [data-theme="dark"] [data-surface="page"] {
     --background: #000000;
-    --card: #141414;
-    --surface: #1f1f1f;
-    --surface-border: #333333;
+    --card: #141413;
+    --surface: #1f1e1c;
+    --surface-border: #353330;
     --foreground: #ffffff;
-    --muted: #a3a3a3;
-    --hover: #1a1a1a;
-    --disabled: #5c5c5c;
+    --muted: #a3a09a;
+    --hover: #1f1e1c;
+    --disabled: #5c5a55;
     --accent: #ffffff;
     --accent-strong: #e0e0e0;
     --accent-foreground: #000000;
-    --danger: #ff6b5e;
+    --danger: #ff7a90;
     --danger-foreground: #000000;
+    --danger-tint: #3a1219;
+    --success: #6fd08c;
+    --success-tint: #12291a;
+    --warning: #f2c94c;
+    --warning-tint: #2e2508;
   }
 }
 
@@ -329,6 +389,9 @@
   --surface-border: #3a3833;
   --foreground: #f3f0e8;
   --muted: #a39e93;
+  /* Pinned so the door keeps its own greys whatever the theme's warm scale (brand-supplement.md §2.1: the door doesn't change). */
+  --hover: #1a1a1a;
+  --disabled: #5c5c5c;
   --accent: #f3f0e8;
   --accent-strong: #d3cec1;
   --accent-foreground: #0b0b0b;
@@ -453,6 +516,20 @@
   --color-night: var(--night);
   --color-danger: var(--danger);
   --color-danger-foreground: var(--danger-foreground);
+  --color-danger-tint: var(--danger-tint);
+  --color-success: var(--success);
+  --color-success-tint: var(--success-tint);
+  --color-warning: var(--warning);
+  --color-warning-tint: var(--warning-tint);
+  --color-grey-100: var(--grey-100);
+  --color-grey-200: var(--grey-200);
+  --color-grey-300: var(--grey-300);
+  --color-grey-400: var(--grey-400);
+  --color-grey-500: var(--grey-500);
+  --color-grey-600: var(--grey-600);
+  --color-grey-700: var(--grey-700);
+  --color-grey-800: var(--grey-800);
+  --color-grey-900: var(--grey-900);
   --color-door-admit: var(--door-admit);
   --color-door-admit-foreground: var(--door-admit-foreground);
   --color-door-refuse: var(--door-refuse);
@@ -483,10 +560,20 @@
      (iOS zooms the page into a smaller field); its placeholder is --text-field. */
   --text-field: 0.8125rem;
   --text-field--line-height: 1.25rem;
+  --text-field--letter-spacing: 0;
   --text-2xs: 0.65625rem;
   --text-2xs--line-height: 1rem;
+  --text-2xs--letter-spacing: 0;
   --text-3xs: 0.59375rem;
   --text-3xs--line-height: 0.75rem;
+  --text-3xs--letter-spacing: 0;
+  /* Body letter spacing by size (brand-supplement.md §3), on Tailwind's own sizes too: 0 at 12–14px, -0.5% at 16px,
+     -0.75% at 18px and -1% at 20px. Larger sizes keep what their styles set. A tracking-* class still wins. */
+  --text-xs--letter-spacing: 0;
+  --text-sm--letter-spacing: 0;
+  --text-base--letter-spacing: -0.005em;
+  --text-lg--letter-spacing: -0.0075em;
+  --text-xl--letter-spacing: -0.01em;
   /* The event page's ticket stepper buttons (components/TicketSelector.tsx): 44px in px, not rem, so with 200% text the
      − n + still fits a 320px ticket row (UX review, 13 Nov 2026). `size-stepper`, `min-w-stepper`. */
   --spacing-stepper: 44px;
@@ -645,11 +732,12 @@ h4 {
   }
 }
 /* The account pages' title (Saved, Messages, Settings…; Latte's 1120 frames, "Page title"): Heading/H1,
-   Instrument Sans Bold 40/48 with -0.4px tracking, at every width (the 390 frames don't step it down). */
+   Instrument Sans Bold 40/48 with -1.5% tracking (brand-supplement.md §3: -0.6px, was -0.4px), at every width (the
+   390 frames don't step it down). */
 @utility heading-page {
   font-family: var(--face-sans);
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   font-size: 2.5rem;
   line-height: 3rem;
 }
@@ -728,25 +816,30 @@ h4 {
     line-height: 2rem;
   }
 }
+/* Body letter spacing (brand-supplement.md §3): -0.5% at 16px, -0.75% at 18px, -1% at 20px, 0 at 12–14px. */
 @utility body-l {
   font-family: var(--face-sans);
   font-weight: 400;
+  letter-spacing: -0.005em;
   font-size: 1rem;
   line-height: 1.5rem;
   @media (width >= 48rem) {
     font-size: 1.125rem;
     line-height: 1.75rem;
+    letter-spacing: -0.0075em;
   }
 }
 @utility body-m {
   font-family: var(--face-sans);
   font-weight: 400;
+  letter-spacing: -0.005em;
   font-size: 1rem;
   line-height: 1.5rem;
 }
 @utility body-s {
   font-family: var(--face-sans);
   font-weight: 400;
+  letter-spacing: 0;
   font-size: 0.875rem;
   line-height: 1.25rem;
 }
@@ -755,6 +848,7 @@ h4 {
 @utility label-nav {
   font-family: var(--face-sans);
   font-weight: 500;
+  letter-spacing: -0.0075em;
   font-size: 1.125rem;
   line-height: 1.5rem;
 }
@@ -763,12 +857,13 @@ h4 {
   font-weight: 600;
   font-size: 1rem;
   line-height: 1.5rem;
-  letter-spacing: 0;
+  letter-spacing: -0.005em;
   text-transform: none;
 }
 @utility label-tag {
   font-family: var(--face-sans);
   font-weight: 500;
+  letter-spacing: 0;
   font-size: 0.75rem;
   line-height: 1rem;
 }
@@ -823,6 +918,7 @@ h4 {
 @utility mono-m {
   font-family: var(--face-sans);
   font-weight: 400;
+  letter-spacing: 0;
   font-size: 0.875rem;
   line-height: 1.25rem;
   font-variant-numeric: tabular-nums;
@@ -830,6 +926,7 @@ h4 {
 @utility mono-s {
   font-family: var(--face-sans);
   font-weight: 400;
+  letter-spacing: 0;
   font-size: 0.75rem;
   line-height: 1rem;
   font-variant-numeric: tabular-nums;
@@ -884,9 +981,10 @@ h4 {
      Mobile/Display L (Instrument Sans Bold 48/1.05) to 1023px, 56/1.05 to 1279px and 72/1.05 from 1280px, all
      Instrument Sans Bold with the frames' -6% tracking. The frames name Display/M and Display/L, but their render is
      Instrument Sans (FIND keeps its I); our Bootzy reads "FND" at these sizes, so it isn't used here.
-   - banner-lede, the line under it: Body/M (16/1.3) to 1023px, Body/L (18/1.3) from 1024px, -0.75% tracking.
+   - banner-lede, the line under it: Body/M (16/1.3) to 1023px, Body/L (18/1.3) from 1024px, -0.5% then -0.75%
+     tracking (brand-supplement.md §3; the frames' -0.75% throughout).
    - banner-title, an event's title as entered: Mobile/H3 (Instrument Sans Bold 20/1.2) below 768px, Heading/H3
-     (24/1.2) to 1279px and Heading/H2 (32/1.2) from 1280px, -0.75% tracking.
+     (24/1.2) to 1279px and Heading/H2 (32/1.2) from 1280px: -1% at 20px (§3), the frames' -0.75% from 24px.
    - banner-meta, the category and "date · venue": Mono/S (IBM Plex Mono 12/1.3) below 768px, Mono/M (14/1.3) from
      768px, as the frames draw them (they're Plex Mono here, unlike mono-m / mono-s). */
 @utility banner-slogan {
@@ -910,22 +1008,24 @@ h4 {
 @utility banner-lede {
   font-family: var(--face-sans);
   font-weight: 400;
-  letter-spacing: -0.0075em;
+  letter-spacing: -0.005em;
   font-size: 1rem;
   line-height: 1.3;
   @media (width >= 64rem) {
     font-size: 1.125rem;
+    letter-spacing: -0.0075em;
   }
 }
 @utility banner-title {
   font-family: var(--face-sans);
   font-weight: 700;
-  letter-spacing: -0.0075em;
+  letter-spacing: -0.01em;
   text-transform: none;
   font-size: 1.25rem;
   line-height: 1.2;
   @media (width >= 48rem) {
     font-size: 1.5rem;
+    letter-spacing: -0.0075em;
   }
   @media (width >= 80rem) {
     font-size: 2rem;
@@ -1001,6 +1101,7 @@ h4 {
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: 400;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1109,49 +1210,55 @@ h4 {
 
 /* The header's nav items (Discover, Nearby, Community, Sign in, Admin), with `umlaut`: the header's pair
    (--umlaut-mask-nav: two 6px squares, 20px across) centred over the label, orange on the current place, with no
-   underline (the frames draw none; the pair's shape, and aria-current, carry the state). The items are 40px tall
-   like the buttons and the avatar, so 10px above the item puts the pair on the same row as theirs (2px under the
-   64px header's top). */
+   underline (the frames draw none; the pair's shape, and aria-current, carry the state). The items are 44px tall
+   like the buttons and the avatar (40px from 1024px with a fine pointer: `lg-fine`, brand-supplement.md §1.4), so
+   8px above a 44px item (10px above a 40px one) puts the pair on the same row as theirs (2px under the 64px header's
+   top). */
 @utility umlaut-nav {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: -0.625rem;
+  --umlaut-top: -0.5rem;
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
+  @media (width >= 64rem) and (pointer: fine) {
+    --umlaut-top: -0.625rem;
+  }
 }
 
 /* The header's words (the 1203 "Header · 64" row): Discover, Nearby, Community, Sign in and For organisers in
-   Label/Button, Instrument Sans Medium 16/1.3 with -0.75% tracking (the phone drawer keeps label-nav). */
+   Label/Button, Instrument Sans Medium 16/1.3 with -0.5% tracking (brand-supplement.md §3; the frames' -0.75%), the
+   phone drawer keeps label-nav. */
 @utility label-header {
   font-family: var(--face-sans);
   font-weight: 500;
-  letter-spacing: -0.0075em;
+  letter-spacing: -0.005em;
   font-size: 1rem;
   line-height: 1.3;
 }
 
-/* The header's nav button ("For organisers"), with `umlaut`: 40px tall as the 1203 frames draw it (a 16/1.3 Medium
-   label, 16px sides inside the 1.5px stroke), radius 8. Its dots are the header's pair (two 6px squares, 20px across)
-   10px above the button's outer edge, not on the label (the ::before is placed from inside the stroke, so the stroke
+/* The header's nav button ("For organisers"), with `umlaut`: 44px tall, and the 1203 frames' 40px from 1024px with a
+   fine pointer (brand-supplement.md §1.4): a 16/1.3 Medium label, 16px sides inside the 1.5px stroke, radius 8. Its
+   dots are the header's pair (two 6px squares, 20px across) 2px under the header's top (8px above a 44px button's
+   outer edge, 10px above a 40px one), not on the label (the ::before is placed from inside the stroke, so the stroke
    is taken off too), on the avatar's and the nav items' row; hover adds the --hover fill, and the current page fills
    it in the text colour (no underline: the fill carries the state). In the black (ink) header: a white stroke and
    label in both themes. */
 @utility nav-button {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: calc(-0.625rem - var(--stroke-control));
+  --umlaut-top: calc(-0.5rem - var(--stroke-control));
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0.5rem 1rem;
   border: var(--stroke-control) solid var(--foreground);
   border-radius: var(--radius-control);
   font-family: var(--face-sans);
   font-weight: 500;
-  letter-spacing: -0.0075em;
+  letter-spacing: -0.005em;
   font-size: 1rem;
   line-height: 1.3;
   color: var(--foreground);
@@ -1164,31 +1271,35 @@ h4 {
     background: var(--foreground);
     color: var(--background);
   }
+  @media (width >= 64rem) and (pointer: fine) {
+    --umlaut-top: calc(-0.625rem - var(--stroke-control));
+    min-height: 2.5rem;
+  }
 }
 
 /* The header's Messages button (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`:
-   outlined, not filled. The same 40px and 16/1.3 Medium label as For organisers (nav-button), 24px sides inside a
-   1.5px stroke in text/secondary (--muted: #a3a3a3 in the black ink header, in both themes), radius 8, the white
+   outlined, not filled. The same height and 16/1.3 Medium label as For organisers (nav-button), 24px sides inside a
+   1.5px stroke in text/secondary (--muted: #a3a09a in the black ink header, in both themes), radius 8, the white
    label and the count 8px apart. Its dots are the header's pair, 10px above it on the same row as For organisers'
    (from inside the stroke, as there); hover adds the --hover fill. The count is CountBadge's orange 16px pill
    (shape="pill") at the frames' 12px Medium, radius 8, centred on the label. */
 @utility nav-outline {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: calc(-0.625rem - var(--stroke-control));
+  --umlaut-top: calc(-0.5rem - var(--stroke-control));
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0.5rem 1.5rem;
   border: var(--stroke-control) solid var(--muted);
   border-radius: var(--radius-control);
   background: transparent;
   font-family: var(--face-sans);
   font-weight: 500;
-  letter-spacing: -0.0075em;
+  letter-spacing: -0.005em;
   font-size: 1rem;
   line-height: 1.3;
   color: var(--foreground);
@@ -1201,6 +1312,10 @@ h4 {
     font-weight: 500;
     border-radius: var(--radius-control);
   }
+  @media (width >= 64rem) and (pointer: fine) {
+    --umlaut-top: calc(-0.625rem - var(--stroke-control));
+    min-height: 2.5rem;
+  }
 }
 
 /* The header's avatar (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`: the
@@ -1208,18 +1323,27 @@ h4 {
    the button is rounded-full in the markup (avatars are round: see the radius note above), so its focus ring is too.
    Its dots are the header's pair (two 6px squares, 20px across; left 10px on the 40px circle). The frames draw them
    14px above it in their 100px header; in the 64px row that would put them 2px above the top of the screen, so they
-   sit 10px above it (2px under the header's top edge), on one row with every other header item's dots. */
+   sit 2px under the header's top edge (8px above the 44px button, 10px above the 40px one: `lg-fine`), on one row
+   with every other header item's dots. */
 @utility nav-avatar {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: -0.625rem;
+  --umlaut-top: -0.5rem;
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
+  /* The 40px circle centred in the 44px target (below 1024px or on a coarse pointer); the two match from lg-fine. */
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
   padding: 0;
+  @media (width >= 64rem) and (pointer: fine) {
+    --umlaut-top: -0.625rem;
+    width: 2.5rem;
+    height: 2.5rem;
+  }
 }
 
 @utility umlaut-lg {
@@ -1324,12 +1448,6 @@ h4 {
     border-color: var(--surface-border);
     color: var(--muted);
   }
-  /* As specific as the input rule above (its :not()s count), or the border stays black. */
-  input:not([type="checkbox"]):not([type="radio"])[aria-invalid="true"],
-  select[aria-invalid="true"],
-  textarea[aria-invalid="true"] {
-    border-color: var(--danger);
-  }
   /* Medium (500), as the muted secondary text below (the owner's option B, Nov 2026). */
   input::placeholder,
   textarea::placeholder {
@@ -1342,6 +1460,15 @@ h4 {
   }
 }
 
+/* A field in an error state (aria-invalid="true", with its message linked by aria-describedby) draws the --danger border
+   (brand-supplement.md §4.3). Unlayered, so it wins over a field's own border-* utility (AuthField's, DashField's), and
+   as specific as the base input rule (its :not()s count). The focus ring stays the foreground's. */
+input:not([type="checkbox"]):not([type="radio"])[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
 /* Secondary text (the owner's option B, Nov 2026): muted text at reading size (body-l, body-m,
    text-base, text-lg: ledes, intros, empty-state and helper lines) is Instrument Sans Medium (500),
    in --muted, sentence case and normal tracking, as the fields' placeholders are. Smaller muted
@@ -1350,6 +1477,37 @@ h4 {
 @layer utilities {
   .text-muted:is(.body-l, .body-m, .text-base, .text-lg):not(.font-normal, .font-semibold, .font-bold) {
     font-weight: 500;
+  }
+}
+
+/* Errors carry an icon, never colour alone (brand-supplement.md §2.2): `error-icon` on an inline field error or a
+   load-error line puts a 16px alert glyph before its words (the repo's own, as PublishChecklist and the door's
+   DoorIcon draw it), in the text's colour, 8px from them. It hangs in the line's start padding, so wrapped lines stay
+   aligned under the words; a line with nothing in it (a live region waiting for words) shows no glyph. It's centred
+   on the first line from the element's own top edge, so vertical padding goes on a wrapper. Drawn by CSS, so the
+   line's text, role and aria wiring don't change; screen readers get the words. */
+@utility error-icon {
+  position: relative;
+  /* :not(:empty) also outranks a padding utility on the same element (give that one a margin instead). */
+  &:not(:empty) {
+    padding-inline-start: 1.5rem;
+  }
+  &:not(:empty)::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    top: calc((1lh - 1rem) / 2);
+    width: 1rem;
+    height: 1rem;
+    background-color: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M8 2l6.5 11.5h-13z' stroke-linejoin='round'/%3E%3Cpath d='M8 6.5v3M8 11.5v.5' stroke-linecap='round'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+  }
+  @media (forced-colors: active) {
+    &:not(:empty)::before {
+      background-color: CanvasText;
+      forced-color-adjust: none;
+    }
   }
 }
 
@@ -1409,7 +1567,7 @@ h4 {
       font-size: 1rem;
       font-weight: 400;
       line-height: 1.5rem;
-      letter-spacing: 0;
+      letter-spacing: -0.005em;
       text-transform: none;
       opacity: 1;
       /* Under the select, as drawn; above it only when it won't fit below. */
@@ -1608,8 +1766,8 @@ h4 {
   }
 }
 
-/* Buttons (the rules' Buttons board): radius 8, Label/Button in sentence case, three sizes (S 40,
-   M 48, L 56) and every state on each. Primary (`.btn-signal`): orange with a black label, black
+/* Buttons (the rules' Buttons board): radius 8, Label/Button in sentence case, three sizes (S 44, or 40
+   from 1024px with a fine pointer; M 48; L 56) and every state on each. Primary (`.btn-signal`): orange with a black label, black
    with an orange label on hover. Secondary (`.btn-outline`): the 1.5px stroke, black with a white
    label on hover. Disabled: grey. The global focus ring (2px foreground, 3px off) sits outside
    each, so it shows on orange, on black and inside ink. Single source of truth, used by ui/Button
@@ -1628,14 +1786,20 @@ h4 {
     font-size: 1rem;
     line-height: 1.5rem;
     font-weight: 600;
-    letter-spacing: 0;
+    letter-spacing: -0.005em; /* 16px: -0.5% (brand-supplement.md §3) */
     text-transform: none;
     transition: background-color 0.2s ease-out, color 0.2s ease-out, border-color 0.2s ease-out;
   }
-  /* S: 40px, inline and in the header. The same Label/Button 16/24 as every size. */
+  /* S: inline and in the header. The same Label/Button 16/24 as every size. 44px (brand-supplement.md §1.4), and 40px
+     only from 1024px with a fine pointer. */
   .btn-sm {
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     padding: 0.25rem 1rem;
+  }
+  @media (width >= 64rem) and (pointer: fine) {
+    .btn-sm {
+      min-height: 2.5rem;
+    }
   }
   /* L: 56px, the hero and the sticky bar. */
   .btn-lg {

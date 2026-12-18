@@ -87,10 +87,11 @@ test.describe("phone drawer at 390px", () => {
     expect(Math.round((await drawer.boundingBox())?.y ?? 0)).toBe(64);
     await expect(bar.getByRole("search")).toHaveCount(0);
     const closeIcon = await bar.getByRole("button", { name: "Close" }).locator("svg").boundingBox();
-    expect(Math.round((closeIcon?.x ?? 0) + (closeIcon?.width ?? 0) / 2)).toBe(390 - 28);
+    // Centred in its 44px-wide target (brand-supplement.md §1.4), 8px in from the bar's edge.
+    expect(Math.round((closeIcon?.x ?? 0) + (closeIcon?.width ?? 0) / 2)).toBe(390 - 30);
     expect(Math.round((closeIcon?.y ?? 0) + (closeIcon?.height ?? 0) / 2)).toBe(32);
     // The orange wordmark, 19px tall, 16px in.
-    const wordmark = await bar.getByRole("link", { name: "Sheltüh home" }).locator("svg").boundingBox();
+    const wordmark = await bar.getByRole("link", { name: "Sheltuh home" }).locator("svg").boundingBox();
     expect([Math.round(wordmark?.x ?? 0), Math.round(wordmark?.height ?? 0)]).toEqual([16, 19]);
 
     const places = ["Discover", "Nearby", "Community"].map((name) => site.getByRole("link", { name }));
@@ -152,7 +153,7 @@ test.describe("phone drawer at 390px", () => {
     // Tab stays in the bar and the drawer: past For organisers to the logo, with the drawer still open.
     await site.getByRole("link", { name: "For organisers" }).focus();
     await page.keyboard.press("Tab");
-    await expect(page.locator("[data-header-row]").getByRole("link", { name: "Sheltüh home" })).toBeFocused();
+    await expect(page.locator("[data-header-row]").getByRole("link", { name: "Sheltuh home" })).toBeFocused();
     await expect(page.locator("#site-menu")).toBeVisible();
     await page.keyboard.press("Shift+Tab");
     await expect(site.getByRole("link", { name: "For organisers" })).toBeFocused();

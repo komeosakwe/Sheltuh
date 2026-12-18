@@ -115,7 +115,7 @@ export default function EditEventPageContent() {
 
     if (error) {
       return (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       );

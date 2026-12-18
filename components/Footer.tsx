@@ -66,9 +66,9 @@ function GroupLink({ link }: { link: FooterLink }) {
   );
 }
 
-/** A 40px tile with a 24px icon, 8 apart (Latte: light grey on black; hover, an orange icon on a dark tile). */
+/** A 44px tile (brand-supplement.md §1.4) with a 24px icon, 8 apart (Latte: light grey on black; hover, an orange icon on a dark tile). */
 const contactClass =
-  "flex size-10 items-center justify-center rounded-control text-footer-icon hover:bg-surface hover:text-signal";
+  "flex size-11 items-center justify-center rounded-control text-footer-icon hover:bg-surface hover:text-signal";
 
 /**
  * The site footer, one component on every page, copied from Latte's 1120 "Dash / Site footer" frames: an
@@ -98,7 +98,7 @@ export default function Footer() {
             {/* Latte's 151 × 44 logo box draws the mark 151 × 34, 2 from its top. */}
             <Wordmark className="mt-0.5 mb-2 block h-8.5 w-auto text-signal" />
             <p data-campaign-line="" className="label-nav">
-              <BrandU spoken="Where is your Sheltüh?">Where is ÜR Sheltüh?</BrandU>
+              <BrandU spoken="Where is your Sheltuh?">Where is ÜR Sheltüh?</BrandU>
             </p>
             {/* A quiet secondary action under the campaign line, only where the browser can install the app. */}
             <InstallPrompt />
@@ -129,7 +129,7 @@ export default function Footer() {
                     href={social.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`Sheltüh on ${social.name} (opens in a new tab)`}
+                    aria-label={`Sheltuh on ${social.name} (opens in a new tab)`}
                     className={contactClass}
                   >
                     <FooterContactIcon kind={social.network} />

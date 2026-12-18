@@ -67,7 +67,7 @@ export default function PublicProfilePanel() {
   if (error) {
     return (
       <div className="flex flex-col items-start gap-3">
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
         <button type="button" onClick={() => refetch()} className="btn btn-outline min-h-11">

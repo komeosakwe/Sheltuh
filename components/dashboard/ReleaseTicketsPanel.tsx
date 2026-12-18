@@ -148,7 +148,7 @@ function ReleaseRow({
         </Button>
       </form>
       {error && (
-        <p id={errorId} role="alert" className="mt-1 text-sm text-danger">
+        <p id={errorId} role="alert" className="mt-1 text-sm text-danger error-icon">
           {error}
         </p>
       )}

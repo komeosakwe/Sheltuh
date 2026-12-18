@@ -254,12 +254,12 @@ export default function TicketTransfersAdmin() {
           </Button>
         )}
         {typedError && (
-          <p id="ticket-transfer-reference-error" role="alert" className="basis-full text-sm text-danger">
+          <p id="ticket-transfer-reference-error" role="alert" className="basis-full text-sm text-danger error-icon">
             {typedError}
           </p>
         )}
         {rawReference !== null && !reference && !typedError && (
-          <p role="alert" className="basis-full text-sm text-danger">
+          <p role="alert" className="basis-full text-sm text-danger error-icon">
             That link&rsquo;s reference isn&rsquo;t 8 characters like #7C1F2E0A, so every transfer is shown.
           </p>
         )}

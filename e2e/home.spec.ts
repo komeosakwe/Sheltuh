@@ -737,7 +737,7 @@ test.describe("the logo on the home", () => {
       await openHome(page);
       await page.evaluate(() => window.scrollTo({ top: 1500, behavior: "instant" }));
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
-      await page.locator("header").getByRole("link", { name: "Sheltüh home" }).click();
+      await page.locator("header").getByRole("link", { name: "Sheltuh home" }).click();
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
       await expect(page).toHaveURL(/\/$/);
     });
@@ -750,7 +750,7 @@ test.describe("the logo on the home", () => {
     await expect(page.locator("[data-home-section]").first()).toBeVisible();
     await page.evaluate(() => window.scrollTo({ top: 1500, behavior: "instant" }));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
-    await page.locator("header").getByRole("link", { name: "Sheltüh home" }).click();
+    await page.locator("header").getByRole("link", { name: "Sheltuh home" }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   });

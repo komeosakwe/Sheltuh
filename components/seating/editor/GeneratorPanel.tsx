@@ -204,7 +204,7 @@ export default function GeneratorPanel({
               </div>
             )}
             {error && (
-              <p role="alert" className="text-sm text-danger">
+              <p role="alert" className="text-sm text-danger error-icon">
                 {error}
               </p>
             )}

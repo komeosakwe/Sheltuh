@@ -235,12 +235,12 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
     }
   });
 
-  it("uses only the design's colours, Signal Orange as text only in the eyebrow", () => {
+  it("uses only the design's colours, and Signal Orange never as text", () => {
     const colours = new Set(email.html.match(/#[0-9a-fA-F]{6}\b/g)?.map((c) => c.toLowerCase()));
     for (const colour of colours) expect(Object.values<string>(TICKET_EMAIL_COLOURS)).toContain(colour);
-    // Latte's eyebrow: IBM Plex Mono Medium 14/20, Signal Orange (owner rule 21 Nov: the frames win; contrast logged for the owner).
-    expect(email.html).toMatch(/font-size:14px;line-height:20px;font-weight:500;color:#ff4800;letter-spacing:0\.56px[^"]*">Order #A90133C9 · Confirmed<\/p>/);
-    expect(email.html.match(/(?<!-)color:#ff4800/g)).toHaveLength(1);
+    // Latte's eyebrow: IBM Plex Mono Medium 14/20, now black (brand-supplement.md §1.1: #ff4800 at 14px is 3.40:1 on white).
+    expect(email.html).toMatch(/font-size:14px;line-height:20px;font-weight:500;color:#000000;letter-spacing:0\.56px[^"]*">Order #A90133C9 · Confirmed<\/p>/);
+    expect(email.html).not.toMatch(/(?<!-)color:#ff4800/);
     // The ticket card keeps its darker orange venue line (the card is unchanged).
     expect(email.html).toMatch(/font-size:11px;line-height:16px;font-weight:500;color:#d03e00;letter-spacing:0\.12em;text-transform:uppercase[^"]*">Interconnect Studio · Coburg North<\/p>/);
   });
@@ -513,8 +513,8 @@ describe("the wordmark and the hosted images", () => {
     const tags = email.html.match(new RegExp(`<img src="cid:${WORDMARK_CID}"[^>]*>`, "g")) ?? [];
     expect(tags).toHaveLength(2);
     const [header = "", footer = ""] = tags;
-    expect(header).toContain('width="106" height="24" alt="Sheltüh"');
-    expect(footer).toContain('width="88" height="20" alt="Sheltüh"');
+    expect(header).toContain('width="106" height="24" alt="Sheltuh"');
+    expect(footer).toContain('width="88" height="20" alt="Sheltuh"');
     expect(email.html.indexOf(header)).toBeLessThan(email.html.indexOf("Order #ABC · Confirmed"));
   });
 
@@ -858,7 +858,7 @@ describe("refund policy (docs/architecture.md, Refund policy)", () => {
     const line = "Refunds available until Sat 27 Feb 2027, 8:00 pm (7 days before the event).";
     expect(REFUND_ACL_STATEMENT).toBe("You're always entitled to a refund if the event is cancelled or significantly changed, as the Australian Consumer Law requires.");
     expect(html).toContain(
-      `font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;font-weight:400;color:#5c5c5c;padding-top:8px">${line} ${REFUND_ACL_STATEMENT.replace("'", "&#39;")}</p>`,
+      `font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;font-weight:400;color:#5c5a55;padding-top:8px">${line} ${REFUND_ACL_STATEMENT.replace("'", "&#39;")}</p>`,
     );
     expect(text).toContain(`${line} ${REFUND_ACL_STATEMENT}`);
     expect(html.indexOf(line)).toBeGreaterThan(html.indexOf(">Total paid<"));
@@ -927,7 +927,7 @@ describe("the footer", () => {
     expect(footer).toContain(">Find your place, find your people.</p>");
     // IBM Plex Mono Regular 12/16, mixed case, untracked; the links ununderlined, two nbsp either side of each dot.
     expect(footer).toContain(
-      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:#5c5c5c;overflow-wrap:break-word;word-wrap:break-word;text-align:center;padding-top:8px">Shelt&uuml;h &middot; Melbourne</p>`,
+      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:#5c5a55;overflow-wrap:break-word;word-wrap:break-word;text-align:center;padding-top:8px">Shelt&uuml;h &middot; Melbourne</p>`,
     );
     expect(footer).toContain("</a>&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a ");
     for (const [href, label] of [
@@ -935,7 +935,7 @@ describe("the footer", () => {
       ["/terms", "Terms"],
       ["/help", "Help centre"],
     ]) {
-      expect(footer).toContain(`<a href="${SITE}${href}" style="color:#5c5c5c;text-decoration:none">${label}</a>`);
+      expect(footer).toContain(`<a href="${SITE}${href}" style="color:#5c5a55;text-decoration:none">${label}</a>`);
     }
     expect(footer).toContain(">You’re getting this email because you bought a ticket on Sheltüh.</p>");
     expect(html).not.toMatch(/ABN|Pty Ltd|sheltuh-email-footer/);

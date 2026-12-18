@@ -655,7 +655,7 @@ export default function LocationPicker({
           id={statusId}
           role="status"
           data-location-status=""
-          className={`px-2 text-sm leading-5 ${panelStatus ? "mt-1 mb-2" : ""} ${danger ? "text-danger" : "text-muted"}`}
+          className={`text-sm leading-5 ${panelStatus ? "mt-1 mb-2" : ""} ${danger ? "mx-2 text-danger error-icon" : "px-2 text-muted"}`}
         >
           {panelStatus?.text ?? ""}
           {panelStatus?.link && (

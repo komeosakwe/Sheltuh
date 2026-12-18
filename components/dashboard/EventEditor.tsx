@@ -1373,7 +1373,7 @@ export default function EventEditor(props: Props) {
   function fieldError(name: string) {
     if (!errors[name]) return null;
     return (
-      <p id={errorId(name)} className="text-sm text-danger">
+      <p id={errorId(name)} className="text-sm text-danger error-icon">
         {errors[name]}
       </p>
     );
@@ -1678,7 +1678,7 @@ export default function EventEditor(props: Props) {
           </div>
         )}
         {submitError && !sessionExpired && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-danger error-icon">
             {submitError}
           </p>
         )}
@@ -2088,7 +2088,7 @@ export default function EventEditor(props: Props) {
                         className={fieldClass}
                       />
                       {errors.externalTicketUrl && (
-                        <p id="externalTicketUrl-error" className="text-sm text-danger">
+                        <p id="externalTicketUrl-error" className="text-sm text-danger error-icon">
                           {errors.externalTicketUrl}
                         </p>
                       )}
@@ -2154,7 +2154,7 @@ export default function EventEditor(props: Props) {
             >
               {payoutsNeeded && <PayoutsNeededNotice />}
               {errors.ticketTypes && (
-                <p id="ticketTypes-error" className="text-sm text-danger">
+                <p id="ticketTypes-error" className="text-sm text-danger error-icon">
                   {errors.ticketTypes}
                 </p>
               )}
@@ -2338,7 +2338,7 @@ export default function EventEditor(props: Props) {
                     className={fieldClass}
                   />
                   {errors.reason ? (
-                    <p id="admin-reason-error" className="text-sm text-danger">
+                    <p id="admin-reason-error" className="text-sm text-danger error-icon">
                       {errors.reason}
                     </p>
                   ) : (

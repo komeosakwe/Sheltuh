@@ -9,7 +9,7 @@ import { formatMessageTime } from "@/lib/format";
  * As Latte's Messages frames: each a bubble (radius 16, 16 × 12 in, at most 392px wide, and never wider
  * than the thread, so a long unbroken word wraps inside it rather than spilling out) with its
  * time inside it in IBM Plex Mono 12/16; yours on the right, black with the time in text/disabled
- * (#a3a3a3, 8.3:1); theirs on the left on surface/muted with the time in text/secondary.
+ * (#a3a09a, 8.05:1); theirs on the left on surface/muted with the time in text/secondary.
  *
  * Each item is focusable (`tabIndex=-1`, never in the tab order) so focus
  * can be moved to messages that were just loaded.

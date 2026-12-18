@@ -295,7 +295,7 @@ export default function EventImageField({
         </div>
       )}
       {(pickError || error) && (
-        <p id="event-image-error" className="text-sm text-danger">
+        <p id="event-image-error" className="text-sm text-danger error-icon">
           {pickError ?? error}
         </p>
       )}

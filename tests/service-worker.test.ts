@@ -243,6 +243,7 @@ describe("sw.js lifecycle", () => {
       v3: "73d8ffb247c633ccc57723f6c86969c11bea29fe2120e65010c216ed25c989bf",
       v4: "ca5a33ca1e8dd1e70461a8069d9d52397269cc86f424041d5439e190225bfec1",
       v5: "a8b4068e4f666760c8f3ce05df29db0d054543f80cf0c755be7cee1ed269061c",
+      v6: "b4d56afdcd4fff9af11826f41be75434e9002bc1f83a4ad8b82c2cdf5dcc62c2",
     };
     const offline = readFileSync(path.resolve(import.meta.dirname, "../public/offline.html"), "utf8").replace(/\r\n/g, "\n");
     const worker = loadWorker();

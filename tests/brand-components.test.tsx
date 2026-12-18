@@ -46,7 +46,7 @@ describe("brand marks (components/brand/marks.ts)", () => {
 describe("logo components", () => {
   it("are decorative by default, so the name sits on the parent link", () => {
     const { container } = render(
-      <Link href="/" aria-label="Sheltüh home">
+      <Link href="/" aria-label="Sheltuh home">
         <Wordmark className="h-5 w-auto" />
       </Link>,
     );
@@ -55,7 +55,7 @@ describe("logo components", () => {
     expect(svg).toHaveAttribute("focusable", "false");
     expect(svg).toHaveAttribute("fill", "currentColor");
     expect(svg).toHaveAttribute("viewBox", WORDMARK.viewBox);
-    expect(screen.getByRole("link", { name: "Sheltüh home" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sheltuh home" })).toBeInTheDocument();
   });
 
   it("take an accessible name when they stand alone", () => {
@@ -149,8 +149,8 @@ describe("Footer", () => {
     // Latte's 1120 set and order: LinkedIn, Instagram (Sheltüh's own, owner 13 Nov 2026), then email, each named for
     // screen readers, the socials opening a new tab. No TikTok: Latte's frames don't have it.
     expect(links("Contact Sheltüh")).toEqual([
-      ["Sheltüh on LinkedIn (opens in a new tab)", "https://www.linkedin.com/company/sheltuh/"],
-      ["Sheltüh on Instagram (opens in a new tab)", "https://www.instagram.com/findsheltuh/"],
+      ["Sheltuh on LinkedIn (opens in a new tab)", "https://www.linkedin.com/company/sheltuh/"],
+      ["Sheltuh on Instagram (opens in a new tab)", "https://www.instagram.com/findsheltuh/"],
       [`Email ${SUPPORT_EMAIL}`, `mailto:${SUPPORT_EMAIL}`],
     ]);
     expect(screen.queryByRole("link", { name: /TikTok/ })).toBeNull();
@@ -176,7 +176,7 @@ describe("Footer", () => {
 
   it("keeps the campaign line (heard as one sentence), Label/Nav (Medium 18/24), under the wordmark", () => {
     const { container } = render(<Footer />);
-    const line = screen.getByText("Where is your Sheltüh?").closest("p");
+    const line = screen.getByText("Where is your Sheltuh?").closest("p");
     expect(line).toHaveClass("label-nav");
     expect(line).not.toHaveClass("font-semibold");
     expect(line).not.toHaveClass("display-lg");
@@ -188,7 +188,7 @@ describe("Footer", () => {
   it("holds the Theme switch under the campaign line, before the columns", () => {
     render(<Footer />);
     const theme = screen.getByRole("group", { name: "Theme" });
-    const line = screen.getByText("Where is your Sheltüh?");
+    const line = screen.getByText("Where is your Sheltuh?");
     expect(line.compareDocumentPosition(theme) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const support = screen.getByRole("navigation", { name: "Fan support" });
     expect(theme.compareDocumentPosition(support) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -213,12 +213,12 @@ describe("Footer", () => {
         expect(link).not.toHaveClass("body-m", "min-h-11");
       }
     }
-    // LinkedIn, Instagram and email: 40px tiles 8 apart in Latte's light grey, each a 24px icon, decorative (the label names it).
+    // LinkedIn, Instagram and email: 44px tiles (brand-supplement.md §1.4) 8 apart in Latte's light grey, each a 24px icon, decorative (the label names it).
     const contact = screen.getByRole("navigation", { name: "Contact Sheltüh" });
     expect(within(contact).getByText("Contact Sheltüh")).toHaveClass("font-mono", "text-footer-label");
     expect(within(contact).getByRole("list")).toHaveClass("gap-2");
     for (const icon of within(contact).getAllByRole("link")) {
-      expect(icon).toHaveClass("size-10", "text-footer-icon");
+      expect(icon).toHaveClass("size-11", "text-footer-icon");
       expect(icon.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
       expect(icon.querySelector("svg")).toHaveClass("size-6");
     }

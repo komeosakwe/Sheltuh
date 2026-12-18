@@ -58,7 +58,7 @@ const LAYOUT = {
   header: {
     form: "relative flex w-full justify-end xl:block xl:max-w-140",
     trigger:
-      "flex h-12 w-10 shrink-0 items-center justify-center rounded-control text-foreground lg:size-10 lg:border-control lg:border-foreground xl:hidden",
+      "flex h-12 w-11 shrink-0 items-center justify-center rounded-control text-foreground lg:size-11 lg-fine:size-10 lg:border-control lg:border-foreground xl:hidden",
     sheet: "xl:contents",
     sheetHead: "xl:hidden",
     bar: "flex flex-col gap-4 text-foreground xl:h-11 xl:flex-row xl:items-center xl:gap-0 xl:rounded-control xl:bg-card xl:py-1 xl:pr-1 xl:pl-4",

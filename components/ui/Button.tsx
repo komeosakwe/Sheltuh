@@ -11,7 +11,7 @@ import type { ButtonHTMLAttributes, ComponentProps, MouseEvent, Ref } from "reac
  * `outline` and `solid`.
  */
 export type ButtonVariant = "solid" | "signal" | "outline" | "danger";
-/** S 40px (inline and the header), M 48px (forms and panels, the default), L 56px (the hero and the sticky bar). */
+/** S 44px, 40px from 1024px with a fine pointer (inline and the header), M 48px (forms and panels, the default), L 56px (the hero and the sticky bar). */
 export type ButtonSize = "sm" | "md" | "lg";
 
 /** Radius-8 buttons in Label/Button, sentence case (the rules' Buttons board). Styles live in globals.css (.btn). */
