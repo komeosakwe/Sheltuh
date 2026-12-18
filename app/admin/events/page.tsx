@@ -14,6 +14,7 @@ export default function AdminEventsPage() {
     <AdminPage
       crumbs={[{ href: "/admin", label: "Admin" }]}
       title="Events"
+      spacing={48}
       intro="Approve publishes the event and emails the organiser’s followers. Ask for changes or reject sends your note to the organiser."
       action={
         <Link href={NEW_EVENT_HREF} className={adminButtonClass("primary", "px-6")}>

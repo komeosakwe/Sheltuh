@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Button, buttonClass } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { Notice } from "@/components/ui/Section";
 import { countText, hoursText } from "@/lib/admin-summary";

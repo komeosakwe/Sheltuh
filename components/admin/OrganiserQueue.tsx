@@ -367,7 +367,7 @@ export default function OrganiserQueue() {
   const shown = state.status === "ready" ? state.items.length : null;
 
   return (
-    <div className="flex flex-col gap-8 lg:gap-12">
+    <div className="flex flex-col gap-8 md:gap-10">
       <AdminChips label="Show organisers">
         {STATUSES.map((s) => (
           <AdminChip

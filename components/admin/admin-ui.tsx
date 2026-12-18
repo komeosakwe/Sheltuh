@@ -240,3 +240,26 @@ export function AdminEmpty({ title, children, action }: { title: string; childre
     </div>
   );
 }
+
+/**
+ * A figure at the top of a page ("A$0 · Owed to organisers"): a card with a 1px border/subtle edge,
+ * radius 16, 24px in; the value in Heading/H1 weight (40, bold, -6%), the label in Body/S Strong and
+ * a helper line in Body/S, text/secondary, 8px apart. Three to a row from md, one under another on a phone.
+ */
+export function AdminStats({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <dl aria-label={label} className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-6">
+      {children}
+    </dl>
+  );
+}
+
+export function AdminStat({ value, label, helper }: { value: string; label: string; helper: ReactNode }) {
+  return (
+    <div className={`${adminCardClass} flex flex-col gap-2 p-6`}>
+      <dt className={`order-2 ${T.bodySStrong}`}>{label}</dt>
+      <dd className="order-1 text-[2.5rem] leading-[1.2] font-bold tracking-[-0.06em] tabular-nums">{value}</dd>
+      <dd className={`order-3 ${T.bodyS} text-muted`}>{helper}</dd>
+    </div>
+  );
+}

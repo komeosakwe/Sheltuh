@@ -141,7 +141,7 @@ export default function OrganiserItem({
 
   return (
     <li className={`${adminCardClass} p-4 sm:p-6`}>
-      <article aria-labelledby={headingId} className="flex flex-col gap-6 md:flex-row md:items-start">
+      <article aria-labelledby={headingId} className="flex flex-col gap-6 md:flex-row md:items-start md:gap-8">
         <span
           aria-hidden="true"
           className="hidden size-18 shrink-0 place-items-center rounded-full bg-signal text-2xl leading-8 font-bold text-ink md:grid"
