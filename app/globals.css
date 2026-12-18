@@ -104,10 +104,10 @@
   --menu-hover: #fffae7;
   /* The site footer, as Latte's 1120 "Dash / Site footer" frames draw it: black in both themes, so
      these are constants, never re-scoped. Footer only. */
-  --footer-label: #999999; /* column labels, "Theme" and the legal row (Mono/S): 7.36:1 on black */
-  --footer-line: #595959; /* the Light / Dark switch's 1px border */
-  --footer-quiet: #bfbfbf; /* the switch's unchosen option: 11.4:1 on black */
-  --footer-icon: #d9d6cf; /* Contact Sheltüh's line icons */
+  --footer-label: #a3a3a3; /* column labels and "Theme" (Mono/S; the 1201 frames' text/disabled): 8.3:1 on black */
+  --footer-line: #5c5c5c; /* the Light / Dark switch's 1px border (the 1201 frames' text/secondary) */
+  --footer-quiet: #a3a3a3; /* the switch's unchosen option (the 1201 frames' text/disabled): 8.3:1 on black */
+  --footer-icon: #e5e3de; /* Contact Sheltüh's line icons (the 1201 frames' border/subtle) */
 }
 
 /* Dark (docs/design/theme-white-dark.md §2.2): set on <html> by the no-flash script
