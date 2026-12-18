@@ -3,15 +3,14 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
-import { fieldClass } from "@/components/ui/Field";
-import { SelectedDots } from "@/components/ui/FilterChip";
-import { EmptyState, Notice } from "@/components/ui/Section";
+import { Notice } from "@/components/ui/Section";
 import { adminListOrganisers, adminSuspendOrganiser, type AdminListOrganisersQuery } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import type { AdminOrganiserRecord, OrganiserStatus, SuspendOrganiserResult } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { SessionExpiredError } from "@/lib/auth/session-token";
 import { adminListHref, pickParam } from "./admin-list-url";
+import { AdminChip, AdminChips, AdminEmpty, AdminSearch, AdminSectionHead, adminFieldButtonClass } from "./admin-ui";
 import AdminSessionExpired from "./AdminSessionExpired";
 import { useAdminSummary } from "./AdminSummaryProvider";
 import OrganiserItem, { actionErrorText, organiserHeadingId, suspendButtonId } from "./OrganiserItem";
@@ -23,6 +22,8 @@ const STATUSES: {
   label: string;
   heading: string;
   empty: string;
+  /** A line under the empty state's title. */
+  emptyLine?: string;
   /** What a loaded list is announced as: "3 pending applications". */
   one: string;
   many: string;
@@ -34,6 +35,7 @@ const STATUSES: {
     label: "Pending",
     heading: "Pending applications",
     empty: "Nothing to review",
+    emptyLine: "New applications show up here.",
     one: "pending application",
     many: "pending applications",
     none: "No pending applications",
@@ -365,50 +367,36 @@ export default function OrganiserQueue() {
   const shown = state.status === "ready" ? state.items.length : null;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <div role="group" aria-label="Show organisers" className="flex flex-wrap gap-2">
-          {STATUSES.map((s) => (
-            <Button
-              key={s.value}
-              variant={status === s.value ? "solid" : "outline"}
-              size="sm"
-              className="min-h-11"
-              aria-pressed={status === s.value}
-              onClick={() => show({ status: s.value, q })}
-            >
-              {status === s.value && <SelectedDots />}
-              {s.label}
-            </Button>
-          ))}
-        </div>
+    <div className="flex flex-col gap-8 lg:gap-12">
+      <AdminChips label="Show organisers">
+        {STATUSES.map((s) => (
+          <AdminChip
+            key={s.value}
+            pressed={status === s.value}
+            count={s.value === "pending" ? (adminSummary?.summary?.organisersPending.count ?? null) : null}
+            onClick={() => show({ status: s.value, q })}
+          >
+            {s.label}
+          </AdminChip>
+        ))}
+      </AdminChips>
 
-        <form role="search" aria-label="Organisers" onSubmit={search} className="flex flex-wrap items-end gap-2">
-          <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
-            <label htmlFor={SEARCH_ID} className="eyebrow text-muted">
-              Search by name, email or handle
-            </label>
-            <input
-              id={SEARCH_ID}
-              name="q"
-              type="search"
-              value={searchValue}
-              onChange={(e) => setTyped({ q, value: e.target.value })}
-              maxLength={ORGANISER_SEARCH_MAX}
-              autoComplete="off"
-              className={fieldClass}
-            />
-          </div>
-          <Button type="submit" variant="solid" size="sm" className="min-h-11">
-            Search
-          </Button>
-          {q && (
-            <Button variant="outline" size="sm" className="min-h-11" onClick={() => showSearch("")}>
+      <AdminSearch
+        formLabel="Organisers"
+        inputId={SEARCH_ID}
+        label="Search by name, email or handle"
+        value={searchValue}
+        onChange={(value) => setTyped({ q, value })}
+        onSubmit={search}
+        maxLength={ORGANISER_SEARCH_MAX}
+        trailing={
+          q ? (
+            <button type="button" className={adminFieldButtonClass} onClick={() => showSearch("")}>
               Clear search
-            </Button>
-          )}
-        </form>
-      </div>
+            </button>
+          ) : null
+        }
+      />
 
       {/* Always rendered so each result is announced; empty, it takes no space. */}
       <p id={ANNOUNCEMENT_ID} role="status" className="border-l-2 border-foreground py-1 pl-4 text-sm empty:sr-only">
@@ -424,23 +412,13 @@ export default function OrganiserQueue() {
       )}
 
       <section aria-labelledby="organisers-heading" aria-busy={state.status === "loading" ? true : undefined}>
-        <h2
+        <AdminSectionHead
           id="organisers-heading"
-          ref={headingRef}
-          tabIndex={-1}
-          className="display-md !text-2xl outline-offset-2"
-        >
-          {current.heading}
-          {shown !== null && (
-            <>
-              {" "}
-              <span className="text-muted">
-                ({shown.toLocaleString("en-AU")}
-                {state.status === "ready" && state.nextCursor ? "+" : ""})
-              </span>
-            </>
-          )}
-        </h2>
+          headingRef={headingRef}
+          title={current.heading}
+          count={shown}
+          more={state.status === "ready" && Boolean(state.nextCursor)}
+        />
         {current.intro && <p className="mt-2 text-sm text-muted">{current.intro}</p>}
         {q && <p className="mt-2 text-sm text-muted">Matching “{q}”.</p>}
 
@@ -466,7 +444,7 @@ export default function OrganiserQueue() {
           {state.status === "ready" &&
             state.items.length === 0 &&
             (q ? (
-              <EmptyState
+              <AdminEmpty
                 title={`Nothing matches “${q}”`}
                 action={
                   <Button variant="outline" size="sm" className="min-h-11" onClick={() => showSearch("")}>
@@ -475,11 +453,11 @@ export default function OrganiserQueue() {
                 }
               />
             ) : (
-              <EmptyState title={current.empty} />
+              <AdminEmpty title={current.empty}>{current.emptyLine}</AdminEmpty>
             ))}
 
           {state.status === "ready" && state.items.length > 0 && (
-            <ul className="flex flex-col gap-6">
+            <ul className="flex flex-col gap-4">
               {state.items.map((item) => (
                 <OrganiserItem
                   key={item.organiserId}
