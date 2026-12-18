@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The organiser area's frame and nav in a real browser (Latte's dashboard frames, organiser-dashboard
- * plan OD-2): the black sidebar from 1024px, the 64px rail below it with » opening the sidebar as a
- * drawer that keeps focus inside, closes on Escape and gives focus back to ». Live mode, signed in
- * with a stored test session, every /api/* request answered here.
+ * The organiser area's frame and nav in a real browser (Latte's FINAL dashboard frames, 807:11406 and the
+ * Org / Sidebar 807:16303): the black sidebar from 1024px; the 64px rail at 768–1023 with » opening the
+ * sidebar as a drawer that keeps focus inside, closes on Escape and gives focus back to »; on a phone the
+ * row of tabs under the site header (the 390 frames 807:11772 and 807:11867). Live mode, signed in with a
+ * stored test session, every /api/* request answered here.
  */
 
 const DAY = 86_400_000;
@@ -99,17 +100,17 @@ test.describe("desktop 1440", () => {
     const box = await sidebar.boundingBox();
     expect(box).toMatchObject({ x: 64, y: 96, width: 264 });
     await expect(sidebar.getByText("Here & Now Collective")).toBeVisible();
-    await expect(sidebar.getByText("Organiser", { exact: true })).toBeVisible();
+    await expect(sidebar.getByText("Organiser · Naarm", { exact: true })).toBeVisible();
 
     const nav = sidebar.getByRole("navigation", { name: "Organiser" });
-    await expect(nav.getByRole("link")).toHaveText(["Overview", "Events", "Analytics", "Payouts", "Profile"]);
+    await expect(nav.getByRole("link")).toHaveText(["Overview", "Events", "Analytics", "Payouts", "Settings"]);
     await expect(nav.getByRole("link", { name: "Events" })).toHaveAttribute("aria-current", "page");
     for (const link of await nav.getByRole("link").all()) {
       expect((await link.boundingBox())?.height).toBe(48);
     }
-    // White on the organiser's sidebar (the customer's is orange).
+    // Orange at the sidebar's foot, as the FINAL Org / Sidebar (807:16303) draws it.
     const logOut = sidebar.getByRole("button", { name: "Log out" });
-    expect(await logOut.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 255, 255)");
+    expect(await logOut.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(255, 72, 0)");
     await noSidewaysScroll(page);
   });
 
@@ -132,7 +133,8 @@ test.describe("desktop 1440", () => {
     await signedInOrganiser(page);
     await page.goto("/dashboard");
     const nav = page.getByRole("complementary", { name: "Organiser account" }).getByRole("navigation", { name: "Organiser" });
-    await expect(page.getByRole("heading", { level: 1, name: /^Welcome back/ })).toBeVisible({ timeout: 30_000 });
+    // A new organiser (no events in the mock): "Welcome to Sheltüh, …" (FINAL Overview Empty 807:11605).
+    await expect(page.getByRole("heading", { level: 1, name: /^Welcome/ })).toBeVisible({ timeout: 30_000 });
     // From here on, note any moment the page's "Loading…" (OrganiserGate's, waiting for the record) is drawn.
     await page.evaluate(() => {
       const seen = () => {
@@ -145,15 +147,12 @@ test.describe("desktop 1440", () => {
     await nav.getByRole("link", { name: "Payouts" }).click();
     await expect(page).toHaveURL(/\/dashboard\/payouts$/, { timeout: 30_000 });
     await nav.getByRole("link", { name: "Overview" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: /^Welcome back/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { level: 1, name: /^Welcome/ })).toBeVisible({ timeout: 30_000 });
     expect(await page.evaluate(() => document.documentElement.dataset.gateLoading ?? "never")).toBe("never");
   });
 });
 
-for (const vp of [
-  { width: 768, height: 1024 },
-  { width: 390, height: 844 },
-]) {
+for (const vp of [{ width: 768, height: 1024 }]) {
   test.describe(`${vp.width}`, () => {
     test.use({ viewport: vp });
 
@@ -164,13 +163,14 @@ for (const vp of [
       await expect(rail).toBeVisible({ timeout: 30_000 });
       await expect(page.locator("[data-organiser-sidebar]")).toBeHidden();
       expect((await rail.boundingBox())?.width).toBe(64);
-      // Tablet: the panel 32px in at the sides (the organiser frames), rounded; phone: full-bleed.
+      // Tablet: the panel 32px in at the sides (the organiser frames), rounded.
       const shell = await page.locator("[data-organiser-shell]").boundingBox();
-      expect(shell?.x).toBe(vp.width === 768 ? 32 : 0);
+      expect(shell?.x).toBe(32);
+      await expect(page.locator("[data-organiser-tabs]")).toBeHidden();
 
       const nav = rail.getByRole("navigation", { name: "Organiser" });
       await expect(nav.getByRole("link")).toHaveCount(5);
-      for (const name of ["Overview", "Events", "Analytics", "Payouts", "Profile"]) {
+      for (const name of ["Overview", "Events", "Analytics", "Payouts", "Settings"]) {
         const link = nav.getByRole("link", { name, exact: true });
         await expect(link).toBeVisible();
         // The label is on screen, inside the rail.
@@ -214,7 +214,7 @@ for (const vp of [
           }),
         );
       }
-      expect(seen).toEqual(["Overview", "Events", "Analytics", "Payouts", "Profile", "→Log out", "Hide organiser menu", "Overview"]);
+      expect(seen).toEqual(["Overview", "Events", "Analytics", "Payouts", "Settings", "Log out", "Hide organiser menu", "Overview"]);
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
       await expect(drawer.getByRole("button", { name: "Log out" })).toBeFocused();
@@ -235,13 +235,13 @@ for (const vp of [
       await expect(drawer).toBeHidden();
 
       await expand.click();
-      await drawer.getByRole("link", { name: "Profile" }).click();
+      await drawer.getByRole("link", { name: "Settings" }).click();
       await expect(drawer).toBeHidden();
       await expect(page).toHaveURL(/\/dashboard\/profile$/, { timeout: 30_000 });
       // Focus goes to the new page's heading, not back to the rail.
       await expect(page.locator("[data-organiser-main] h1")).toBeFocused({ timeout: 30_000 });
       await expect(
-        page.locator("[data-organiser-rail]").getByRole("link", { name: "Profile" }),
+        page.locator("[data-organiser-rail]").getByRole("link", { name: "Settings" }),
       ).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
     });
   });
@@ -284,19 +284,42 @@ test("the skip link goes past the sidebar, to the page", async ({ page }) => {
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest("[data-organiser-main]")))).toBe(true);
 });
 
-test("320px: the rail and the page fit with no sideways scroll", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
-  await signedInOrganiser(page);
-  await page.goto("/dashboard/events");
-  await expect(page.locator("[data-organiser-rail]")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("link", { name: "Create your first event" })).toBeVisible({ timeout: 30_000 });
-  await noSidewaysScroll(page);
-  const main = await page.locator("[data-organiser-main]").boundingBox();
-  expect((main?.x ?? 0) + (main?.width ?? 0)).toBeLessThanOrEqual(320);
-});
+for (const vp of [
+  { width: 390, height: 844 },
+  { width: 320, height: 640 },
+]) {
+  test(`${vp.width}: the row of tabs under the header, Events current; no rail, sidebar or drawer; nothing sideways but the row`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await signedInOrganiser(page);
+    await page.goto("/dashboard/events");
+    const tabs = page.locator("[data-organiser-tabs]");
+    await expect(tabs).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("[data-organiser-rail]")).toBeHidden();
+    await expect(page.locator("[data-organiser-sidebar]")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Show organiser menu" })).toHaveCount(0);
+    await expect(tabs).toHaveAttribute("aria-label", "Organiser");
+    await expect(tabs.getByRole("link")).toHaveText(["Overview", "Events", "Analytics", "Payouts", "Settings"]);
+    await expect(tabs.getByRole("link", { name: "Events" })).toHaveAttribute("aria-current", "page");
+    for (const link of await tabs.getByRole("link").all()) {
+      expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    // The row is the screen's width and scrolls inside itself (the 390 frames cut it at the edge).
+    const row = await tabs.boundingBox();
+    expect([row?.x, row?.width]).toEqual([0, vp.width]);
+    await expect(page.getByRole("link", { name: "Create event" }).first()).toBeVisible({ timeout: 30_000 });
+    await noSidewaysScroll(page);
+    const main = await page.locator("[data-organiser-main]").boundingBox();
+    expect((main?.x ?? 0) + (main?.width ?? 0)).toBeLessThanOrEqual(vp.width);
+    // Choosing a tab goes there and marks it.
+    await tabs.getByRole("link", { name: "Settings" }).click();
+    await expect(page).toHaveURL(/\/dashboard\/profile$/, { timeout: 30_000 });
+    await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+  });
+}
 
-test("320px: the rail's Log out failing is said in the page's flow, above the frame, focused, with every action inside the screen", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
+// On a phone the tab row has no Log out (that's the site header's account menu), so the rail's is checked at 768.
+test("768px: the rail's Log out failing is said in the page's flow, above the frame, focused, with every action inside the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
   await signedInOrganiser(page);
   // Supabase Auth refuses to end every session (a 5xx).
   await page.route("**/supabase-mock/**/logout*", (route) =>
@@ -320,7 +343,7 @@ test("320px: the rail's Log out failing is said in the page's flow, above the fr
   for (const name of ["Sign out of this device only", "Dismiss"]) {
     const box = await notice.getByRole("button", { name }).boundingBox();
     expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
-    expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(320);
+    expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(768);
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
   await noSidewaysScroll(page);

@@ -17,11 +17,11 @@ export const DASH_MAIN_BLEED = "-mx-4 md:-mx-6 lg:-mr-10 lg:-ml-12";
  * The body's padding below 1024px. Phones: none for the customer area (its panel is full-bleed), 16 all round for
  * the organiser's (the FINAL 390 frames 807:11772 and 807:11867 inset the panel as a card). Tablets: 24 above the
  * panel in both; at its sides 24 (the customer 1120 frames) or 32 (the organiser frames, 492:14153 and 492:14821);
- * below it 32 (customer) or 48 (organiser).
+ * below it 32 (customer) or 48 (organiser). The phone inset is in px, so larger text keeps the page its width.
  */
 const BODY: Record<DashArea, string> = {
   account: "md:pt-6 md:px-6 md:pb-8",
-  organiser: "p-4 md:pt-6 md:px-8 md:pb-12",
+  organiser: "p-[16px] md:pt-6 md:px-8 md:pb-12",
 };
 
 /** The panel's corners: square on a phone for the customer area (full-bleed), rounded everywhere for the organiser's. */

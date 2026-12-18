@@ -107,7 +107,9 @@ export function OrganiserSidebarPlaces({
       >
         {logOutPending ? "Logging out…" : "Log out"}
       </button>
-      <span role="status" className="sr-only">
+      {/* A plain polite live region rather than role=status, so a page's own status (an Orders count, say) stays the
+          only status in the page's landmarks. */}
+      <span aria-live="polite" className="sr-only">
         {logOutPending ? "Logging out…" : ""}
       </span>
       {logOutFailure && (

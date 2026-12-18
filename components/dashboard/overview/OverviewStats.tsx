@@ -24,10 +24,13 @@ function StatCard({ value, label }: { value: ReactNode; label: ReactNode }) {
   );
 }
 
-/** The three cards in a row: 8px apart on a phone, 16 from 768px. */
+/**
+ * The three cards in a row (the 390 frame 807:11772 too): 8px apart on a phone, 16 from 768px. Each is at least
+ * 4.75rem wide, so with larger text they drop to fewer a row rather than spill out of their cards.
+ */
 export function StatCards({ tickets, views, followers }: { tickets: ReactNode; views: ReactNode; followers: ReactNode }) {
   return (
-    <div className="grid grid-cols-3 items-start gap-2 md:gap-4">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,4.75rem),1fr))] items-start gap-2 md:grid-cols-3 md:gap-4">
       <StatCard value={tickets} label="Tickets this week" />
       <StatCard
         value={views}

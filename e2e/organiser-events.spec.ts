@@ -285,10 +285,12 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(page.locator("[data-org-event-card]")).toHaveCount(6, { timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
     // Nothing outside the site footer reaches past the screen's edge. (The footer's theme switch does at 320px with
-    // 200% text: site-wide, outside this page.)
+    // 200% text: site-wide, outside this page.) The phone's row of tabs scrolls sideways inside itself by design (the
+    // 390 frames cut it at the screen's edge), so its tabs may sit past the edge; the row itself may not.
     const wide = await page.evaluate(() =>
       [...document.querySelectorAll("body *")]
-        .filter((el) => !el.closest("footer") && !el.closest(".sr-only") && el.getBoundingClientRect().right > window.innerWidth + 1)
+        .filter((el) => !el.closest("footer") && !el.closest(".sr-only") && !el.closest("[data-organiser-tabs] ul"))
+        .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
         .map((el) => `${el.tagName} ${(el.textContent ?? "").slice(0, 30)}`),
     );
     expect(wide).toEqual([]);

@@ -106,15 +106,16 @@ export default function OrgEventCard({
   const meta = eventMeta(event, now);
   const row = rowOnPhone;
   return (
+    // On a phone row, the words drop under the photo when they would get less than 9rem beside it (large text).
     <article
       data-org-event-card={event.eventId}
       data-stage={event.stage}
       className={`relative flex w-full min-w-0 gap-4 rounded-card border border-surface-border bg-card p-4 text-left has-[[data-card-link]:focus-visible]:outline-2 has-[[data-card-link]:focus-visible]:outline-offset-3 has-[[data-card-link]:focus-visible]:outline-foreground ${
-        row ? "flex-row items-center sm:flex-col sm:items-stretch" : "flex-col"
+        row ? "flex-row flex-wrap items-center sm:flex-col sm:flex-nowrap sm:items-stretch" : "flex-col"
       }`}
     >
       <CardImage event={event} rowOnPhone={row} />
-      <div className={`flex min-w-0 flex-1 flex-col ${row ? "gap-2 sm:gap-4" : "gap-4"}`}>
+      <div className={`flex min-w-0 flex-col ${row ? "flex-[1_1_9rem] gap-2 sm:flex-1 sm:gap-4" : "flex-1 gap-4"}`}>
         {/* No column gap: as in 807:11451, a long title runs right up to its pill ("Late Night Listening"
             + "Changes needed" share the row on a 304px card); -me-1 lets the title's trailing side bearing
             sit under the pill's padding rather than push the pill to a new line. */}
