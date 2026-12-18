@@ -1,3 +1,4 @@
+import { EMAIL_DISPLAY } from "./email-display";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { formatEventDateShort } from "@/lib/format";
 import { firstName } from "@/lib/person-name";
@@ -12,10 +13,9 @@ import {
   kitDetails,
   kitFooter,
   kitFooterText,
-  kitHeader,
-  kitHelp,
   kitHelpText,
   kitIntro,
+  kitIntroText,
   kitLink,
   kitNotice,
   kitP,
@@ -168,21 +168,19 @@ export function buildTransferOfferEmail(input: TransferOfferEmailInput): EmailMe
   });
   const blocks = eventBlocks(event, siteUrl);
   const footer = { siteUrl, tone: "customer" as const, reason: SENT_REASON(from) };
+  const display = { siteUrl, image: EMAIL_DISPLAY.ticketForYou };
   const html = page(subject, "Accept it to get your own QR code", siteUrl, [
-    kitHeader(),
-    kitIntro(eyebrow, heading),
+    kitIntro(eyebrow, heading, { display }),
     card,
     kitButtons(siteUrl, buttons),
     kitStack([kitNotice("How it works", how.map(escapeHtml)), kitP(escapeHtml(NOT_FORWARD), kitType("sans", 14, 20, 400, KIT.muted))], 12),
     ...blocks.html,
-    kitHelp("customer"),
     kitFooter(footer),
   ], event.title);
   const text = [
     "SHELTÜH",
     "",
-    eyebrow,
-    subject,
+    ...kitIntroText(eyebrow, heading, { display }),
     `${from} sent you a ticket to ${subjectLine(event.title)}.`,
     ...(typeLabel(ticket) ? [`Ticket: ${typeLabel(ticket)}`] : []),
     ...(ticket.seat ? [`Seat: ${speakSeatLine(ticket.seat)}`] : []),
@@ -247,15 +245,14 @@ export function buildTransferAcceptedEmail(input: TransferAcceptedEmailInput): E
   const linesHtml = lines.map((l) =>
     escapeHtml(l).replace(escapeHtml(SUPPORT_EMAIL), kitLink(`mailto:${SUPPORT_EMAIL}`, escapeHtml(SUPPORT_EMAIL), KIT.muted)),
   );
+  const display = { siteUrl, image: EMAIL_DISPLAY.ticketSent };
   const html = page(subject, `Your QR code for ${caps} no longer works`, siteUrl, [
-    kitHeader(),
-    kitIntro(eyebrow, heading),
+    kitIntro(eyebrow, heading, { display }),
     kitNotice("What this means", linesHtml),
     kitButtons(siteUrl, buttons),
-    kitHelp("customer"),
     kitFooter(footer),
   ]);
-  const text = ["SHELTÜH", "", eyebrow, heading, "", "WHAT THIS MEANS", ...lines, "", ...buttonsText(buttons), "", kitHelpText("customer"), "", kitFooterText(footer)].join("\n");
+  const text = ["SHELTÜH", "", ...kitIntroText(eyebrow, heading, { display }), "", "WHAT THIS MEANS", ...lines, "", ...buttonsText(buttons), "", kitHelpText("customer"), "", kitFooterText(footer)].join("\n");
   return { to: input.to, subject, text: text.replaceAll("’", "'"), html, inlineImages: [ticketWordmarkImage()] };
 }
 
@@ -334,15 +331,14 @@ export function buildTransferBackEmail(kind: "transfer_declined" | "transfer_exp
           ...(canResend ? [{ label: "Send to a friend", href: `${link}&send=${input.ticketNumber}`, kind: "secondary" as const }] : []),
         ];
   const footer = { siteUrl, tone: "customer" as const, reason: buyer ? BUYER_REASON : HOLDER_REASON };
+  const display = { siteUrl, image: EMAIL_DISPLAY.ticketBack };
   const html = page(subject, preheader, siteUrl, [
-    kitHeader(),
-    kitIntro(eyebrow, heading),
+    kitIntro(eyebrow, heading, { display }),
     kitNotice("What this means", lines.map(escapeHtml)),
     kitButtons(siteUrl, buttons),
-    kitHelp("customer"),
     kitFooter(footer),
   ]);
-  const text = ["SHELTÜH", "", eyebrow, heading, "", "WHAT THIS MEANS", ...lines, "", ...buttonsText(buttons), "", kitHelpText("customer"), "", kitFooterText(footer)].join("\n");
+  const text = ["SHELTÜH", "", ...kitIntroText(eyebrow, heading, { display }), "", "WHAT THIS MEANS", ...lines, "", ...buttonsText(buttons), "", kitHelpText("customer"), "", kitFooterText(footer)].join("\n");
   return { to: input.to, subject, text: text.replaceAll("’", "'"), html, inlineImages: [ticketWordmarkImage()] };
 }
 
@@ -403,21 +399,19 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
   const preheader = [cardEvent?.date ?? "", listed(event) ? (event.venueName?.trim() ?? "") : "", `From ${firstName(from)}`]
     .filter(Boolean)
     .join(" · ");
+  const display = { siteUrl, image: EMAIL_DISPLAY.youreIn };
   const html = page(subject, preheader, siteUrl, [
-    kitHeader(),
-    kitIntro(eyebrow, heading),
+    kitIntro(eyebrow, heading, { display }),
     card,
     kitButtons(siteUrl, buttons),
     kitNotice("Good to know", good.map(escapeHtml)),
     ...blocks.html,
-    kitHelp("customer"),
     kitFooter(footer),
   ], event.title);
   const text = [
     "SHELTÜH",
     "",
-    eyebrow,
-    heading,
+    ...kitIntroText(eyebrow, heading, { display }),
     "",
     subjectLine(event.title),
     ...(cardEvent ? ticketCardEventText(cardEvent) : []),

@@ -1,6 +1,6 @@
 import type { InlineImage } from "./email";
+import { EMAIL_WORDMARK_BLACK_PNG_BASE64 } from "./email-display";
 import { WORDMARK_CID } from "./email-layout";
-import { TICKET_EMAIL_WORDMARK } from "./email-ticket-wordmark";
 import { walletBadgeHeight } from "@/lib/wallet-badges";
 
 /**
@@ -151,6 +151,7 @@ export function ticketFontFace(siteUrl: string): string {
  * tall). Kept short: Gmail clips a message over 102KB.
  */
 export const TICKET_PHONE_RULES = `.tx{padding-left:16px!important;padding-right:16px!important}
+.tf{display:block!important;width:100%!important;padding:0 0 14px 0!important}
 .ei{max-height:360px!important}
 .pf{padding-left:6px!important;padding-right:6px!important}
 .wb{max-width:100%!important;height:auto!important}`;
@@ -160,12 +161,12 @@ export function wordmarkTag(width: number, height: number): string {
   return `<img src="cid:${WORDMARK_CID}" width="${width}" height="${height}" alt="Sheltüh" style="display:block;border:0;width:${width}px;height:${height}px;font-family:${SANS};font-size:16px;line-height:20px;font-weight:700;color:${TICKET_EMAIL_COLOURS.ink}">`;
 }
 
-/** The wordmark's inline attachment: Signal Orange on transparent. Its name is the brand's, never anything about the order. */
+/** The wordmark's inline attachment: black on transparent (the Front page header and footer). Its name is the brand's, never anything about the order. */
 export function ticketWordmarkImage(): InlineImage {
   return {
     cid: WORDMARK_CID,
     contentType: "image/png",
-    content: Buffer.from(TICKET_EMAIL_WORDMARK.pngBase64, "base64"),
+    content: Buffer.from(EMAIL_WORDMARK_BLACK_PNG_BASE64, "base64"),
     filename: "sheltuh.png",
   };
 }

@@ -32,16 +32,17 @@ import {
   kitFooter,
   kitFooterText,
   kitHeader,
-  kitHelp,
   kitHelpText,
   kitIntro,
+  kitIntroText,
+  kitHeroImage,
   kitPage,
   kitStack,
   kitSummary,
   kitNotice,
   kitTellAFriend,
-  KIT_TAGLINE,
 } from "./email-kit";
+import { EMAIL_DISPLAY } from "./email-display";
 import {
   MONO,
   SANS,
@@ -513,8 +514,8 @@ const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
 const FULL = `${TABLE} width="100%"`;
 const anchor = (href: string, label: string, style = "", extra = "") =>
   `<a href="${escapeHtml(href)}"${extra} style="color:${C.ink};text-decoration:underline;text-underline-offset:2px${style ? `;${style}` : ""}">${label}</a>`;
-/** A link without an underline: the 1125 / 1201 frames' detail-row links ("Get directions ↗", "Contact organiser"). */
-const bare = (href: string, label: string, extra = "") => `<a href="${escapeHtml(href)}"${extra} style="color:${C.ink};text-decoration:none">${label}</a>`;
+/** A link without an underline: the 1125 / 1201 frames' detail-row links ("Get directions ↗", "Contact host"). */
+const bare = (href: string, label: string, extra = "") => `<a href="${escapeHtml(href)}"${extra} style="color:${C.ink};text-decoration:underline;text-underline-offset:2px">${label}</a>`;
 
 /**
  * The order summary's consumer-guarantee line, word for word as Figma's (769:12126): the same right as
@@ -542,6 +543,8 @@ export interface CardEvent {
   address: string;
   /** The event's own line on the ticket (EventRecord.ticketNote), or null. */
   ticketNote: string | null;
+  /** The host's name ("hosted by …" under the stub's title), or null. */
+  host?: string | null;
 }
 
 export interface CardInput {
@@ -567,159 +570,138 @@ export interface CardInput {
   sentLines?: { title: string; line: string };
 }
 
-/** The poster ticket's width in the 600px column (centred; the full column on a phone) and its sides (16 on a phone, `.tx`). */
-export const TICKET_POSTER_WIDTH = 480;
-const POSTER_SIDE = 24;
-/** The event photo's shown width: the ticket less its sides. */
-const POSTER_CONTENT_WIDTH = TICKET_POSTER_WIDTH - POSTER_SIDE * 2;
-/** The narrowest the title gets: a 320px phone's column (288) less the ticket's 16px sides. */
-const POSTER_PHONE_CONTENT_WIDTH = 256;
-
-/** The title's face: Bootzy where the reader has it (it's never embedded: its licence is the site's only), else bold Instrument Sans / Arial. */
-const DISPLAY = `Bootzy,${SANS}`;
+/** The ticket stub's width: the 520px column (the full column on a phone). */
+export const TICKET_POSTER_WIDTH = 520;
+const POSTER_SIDE = 28;
+/** The narrowest the title gets: a 320px phone's column (280) less the stub's 16px sides. */
+const POSTER_PHONE_CONTENT_WIDTH = 248;
 
 /**
- * The closing title's size, desktop and phone, as the site's ticket steps it (FullTicket's titleFit: 52px for a
- * short title, a step down as it gets longer) and never wider than the ticket for its longest word (an average
- * bold glyph is about 0.62em). The phone size goes in ticketPhoneRules, so a long word fits a 320px screen.
+ * The stub title's size, desktop and phone: Instrument Sans Bold 26 (d3's stub), a step down on a phone, and
+ * never wider than the stub for its longest word (an average bold glyph is about 0.62em).
  */
 export function ticketTitleSizes(title: string): { desktop: number; phone: number } {
   const longestWord = Math.max(4, ...title.split(/\s+/).map((word) => [...word].length));
-  const scale = title.length <= 14 ? 1 : title.length <= 28 ? 0.78 : title.length <= 48 ? 0.61 : 0.5;
-  const fit = (base: number, width: number) => Math.max(14, Math.min(Math.round(base * scale), Math.floor(width / (longestWord * 0.62))));
-  return { desktop: fit(52, POSTER_CONTENT_WIDTH), phone: fit(39, POSTER_PHONE_CONTENT_WIDTH) };
+  const fit = (base: number, width: number) => Math.max(14, Math.min(base, Math.floor(width / (longestWord * 0.62))));
+  return { desktop: fit(26, TICKET_POSTER_WIDTH - POSTER_SIDE * 2), phone: fit(22, POSTER_PHONE_CONTENT_WIDTH) };
 }
 
 /** The ticket email's phone rules plus the title's phone size (every card in an email has the same title). */
 export function ticketPhoneRules(title: string): string {
   const { phone } = ticketTitleSizes(title);
-  return `${TICKET_PHONE_RULES}\n.tt{font-size:${phone}px!important;line-height:${Math.round(phone * 1.05)}px!important}`;
+  return `${TICKET_PHONE_RULES}\n.tt{font-size:${phone}px!important;line-height:${Math.round(phone * 1.2)}px!important}`;
 }
 
-/** One cell of a row of plain colour (the tabs, the teeth): its width (px or %), height and colour, with nothing in it. */
-const block = (width: string, height: number, colour: string, extra = "") =>
-  `<td width="${width.replace("px", "")}" height="${height}" bgcolor="${colour}" style="width:${width};height:${height}px;background-color:${colour};font-size:0;line-height:0;mso-line-height-rule:exactly${extra ? `;${extra}` : ""}">&nbsp;</td>`;
-
 /**
- * A V-notch cut into the paper's edge at the perforation, 14 x 28 in the colour behind the ticket (white), drawn
- * with borders (no image to block or recolour). Outlook for Windows draws borders on a div unreliably, so it gets
- * none: the dotted line alone.
+ * A half-circle notch cut into the stub's edge at the perforation (d3): 14 x 28, white with the stub's 1.5px
+ * black edge drawn round it, so the line reads as cut. Outlook for Windows draws borders on a div unreliably, so
+ * it gets none: the dashed line alone.
  */
 function notch(side: "left" | "right"): string {
-  const point = side === "left" ? "border-left" : "border-right";
+  const shape =
+    side === "left"
+      ? "border-left:0;border-radius:0 14px 14px 0;margin-left:-1.5px"
+      : "border-right:0;border-radius:14px 0 0 14px;margin-right:-1.5px;margin-left:auto";
   return (
     `<td width="14" valign="middle" style="width:14px;font-size:0;line-height:0">` +
-    `<!--[if !mso]><!--><div style="width:0;height:0;border-top:14px solid ${C.cream};border-bottom:14px solid ${C.cream};${point}:14px solid ${C.white};font-size:0;line-height:0"></div><!--<![endif]-->` +
+    `<!--[if !mso]><!--><div style="width:14px;height:28px;background-color:${C.white};border:1.5px solid ${C.ink};${shape};font-size:0;line-height:0"></div><!--<![endif]-->` +
     `</td>`
   );
 }
 
-/** The two orange tabs at the paper's top edge (the brand's two-dot mark, as the site's ticket has it): 24px squares, 26px apart, centred. */
-const TABS =
-  `<table ${TABLE} align="center"><tr>` +
-  block("24px", 24, C.signal, "border-radius:6px") +
-  `<td width="26" style="width:26px;font-size:0;line-height:0">&nbsp;</td>` +
-  block("24px", 24, C.signal, "border-radius:6px") +
-  `</tr></table>`;
-
 /**
- * The bottom edge's teeth (the site's `ticket-teeth`: 16 x 8 notches every 32px, centred), cut out of the paper in
- * white: a row of cells whose widths are shares of the ticket's, so they scale with it on a phone. Only the notches
- * have a colour (the rest is the paper's own), and the markup is kept lean: it repeats on every ticket.
- */
-const TEETH = (() => {
-  const periods = TICKET_POSTER_WIDTH / 32;
-  const pct = (px: number) => `${Number(((px / TICKET_POSTER_WIDTH) * 100).toFixed(3))}%`;
-  const paper = (px: number) => `<td width="${pct(px)}"></td>`;
-  const cut = `<td width="${pct(16)}" height="8" bgcolor="${C.white}" style="background-color:${C.white}"></td>`;
-  const cells = [paper(8)];
-  for (let i = 0; i < periods; i++) cells.push(cut, paper(i === periods - 1 ? 8 : 16));
-  return `<table ${FULL} style="font-size:0;line-height:0;mso-line-height-rule:exactly"><tr style="font-size:0;line-height:0">${cells.join("")}</tr></table>`;
-})();
-
-/**
- * One poster ticket (Latte's "UI / Ticket · 1201", as the site's FullTicket draws it): cream paper, its top
- * corners rounded 16 and its bottom 8, with the two orange tabs at its top edge right over the event's square
- * photo; the date, time and last entry, and the full address (IBM Plex Mono 14); a dotted perforation with a
- * V-notch cut into each side; the QR (a PNG with its own white square and 16px margin, never recoloured); one
- * centred Mono 12 line with the holder and ticket type and, in orange, the backup code; the seat; a dashed rule;
- * the event's title, big and orange, centred; the event's line on the ticket; "Find your place, find your
- * people." on the right; and the teeth cut out of its foot.
+ * One ticket stub (d3, "Pass it on"): a white card with a 1.5px black edge, radius 16; the orange "Admit one"
+ * strip across its top (a hosted Bootzy PNG, brand supplement §1.2: never live text); the event's photo across
+ * it; the title (Instrument Sans Bold 26/31) over a mono line (the ticket's line on the event, "hosted by …");
+ * the 2 x 2 fields (Date, Time, Venue, Ticket holder: mono 12 labels in grey-600, values SemiBold 16/23); a
+ * dashed perforation with a notch cut into each side; then the QR (a PNG with its own white square, never
+ * recoloured) over "Backup code XXXX" in mono 15. A ticket offer (`locked`) shows the faded placeholder and its
+ * caption instead, never a code; a ticket sent on (`sent`) shows `sentLines`, the photo washed out.
  *
  * Email-safe: tables, `bgcolor` beside every background, inline styles (desktop values; the phone's are classes,
- * ticketPhoneRules), no web font needed (the fallbacks are Instrument Sans, Arial and Courier New), no
- * background images. Outlook for Windows squares the corners and leaves the notches out. The paper isn't forced
- * to stay cream in dark mode (a client may turn it grey); the QR, an image, keeps its white.
+ * ticketPhoneRules), font fallbacks, no background images. Outlook for Windows squares the corners and leaves the
+ * notches out.
  */
 export function ticketCard(card: CardInput): string {
   const { siteUrl, event, qr } = card;
   const state = card.state ?? "live";
-  const side = (top: number, cls = "tx") => `class="${cls}" style="padding:${top}px ${POSTER_SIDE}px 0 ${POSTER_SIDE}px"`;
+  const side = (top: number, bottom = 0) => `class="tx" style="padding:${top}px ${POSTER_SIDE}px ${bottom}px ${POSTER_SIDE}px"`;
   const wrap = "overflow-wrap:break-word;word-wrap:break-word";
   const rows: string[] = [];
-  rows.push(`<tr><td align="center" style="padding:0;font-size:0;line-height:0">${TABS}</td></tr>`);
+  const strip = EMAIL_DISPLAY.admitOne;
+  rows.push(
+    `<tr><td bgcolor="${C.signal}" style="padding:0;background-color:${C.signal};border-radius:14.5px 14.5px 0 0;overflow:hidden;font-size:0;line-height:0">` +
+      `<img src="${escapeHtml(ticketAssetUrl(siteUrl, strip.path))}" width="${TICKET_POSTER_WIDTH}" alt="${escapeHtml(strip.alt)}" style="display:block;border:0;width:100%;max-width:${TICKET_POSTER_WIDTH}px;height:auto;border-radius:14.5px 14.5px 0 0;${type("sans", 16, 20, 700, C.ink)}"></td></tr>`,
+  );
   if (event?.imageUrl) {
     rows.push(
-      `<tr><td ${side(0)}><div class="ei" style="max-height:${POSTER_CONTENT_WIDTH}px;overflow:hidden;border-radius:16px">` +
-        `<img src="${escapeHtml(event.imageUrl)}" width="${POSTER_CONTENT_WIDTH}" alt="${escapeHtml(`Event image for ${card.title}`)}" style="display:block;border:0;width:100%;max-width:${POSTER_CONTENT_WIDTH}px;height:auto;aspect-ratio:1/1;object-fit:cover;${event.imageFocus ? `object-position:${event.imageFocus};` : ""}border-radius:16px;${state === "sent" ? "opacity:0.5;" : ""}${type("sans", 14, 20, 400, C.muted)}">` +
+      `<tr><td style="padding:0;font-size:0;line-height:0"><div class="ei" style="max-height:240px;overflow:hidden">` +
+        `<img src="${escapeHtml(event.imageUrl)}" width="${TICKET_POSTER_WIDTH}" alt="${escapeHtml(`Event image for ${card.title}`)}" style="display:block;border:0;width:100%;max-width:${TICKET_POSTER_WIDTH}px;height:auto;object-fit:cover;${event.imageFocus ? `object-position:${event.imageFocus};` : ""}${state === "sent" ? "opacity:0.5;" : ""}${type("sans", 14, 20, 400, C.muted)}">` +
         `</div></td></tr>`,
     );
   }
-  if (event) {
-    const when = [event.date, event.time, event.lastEntry ? `Last entry ${event.lastEntry}` : ""].filter(Boolean).map(escapeHtml).join(" &middot; ");
-    const lines = [when ? p(when, type("mono", 14, 20, 400, C.ink, wrap)) : "", event.address ? p(escapeHtml(event.address), type("mono", 14, 20, 400, C.ink, `padding-top:6px;${wrap}`)) : ""].join("");
-    if (lines) rows.push(`<tr><td ${side(event.imageUrl ? 16 : 8)}>${lines}</td></tr>`);
-  }
+  const size = ticketTitleSizes(card.title).desktop;
+  const subline = [event?.ticketNote ?? "", event?.host ? `hosted by ${event.host}` : ""].filter(Boolean).map(escapeHtml).join(" &middot; ");
   rows.push(
-    `<tr><td style="padding:16px 0 0 0"><table ${FULL}><tr>` +
+    `<tr><td ${side(24)}>` +
+      `<h2 class="tt" style="margin:0;font-family:${SANS};font-size:${size}px;line-height:${Math.round(size * 1.2)}px;font-weight:700;letter-spacing:-0.015em;color:${C.ink};overflow-wrap:anywhere;word-wrap:break-word">${escapeHtml(card.title)}</h2>` +
+      (subline ? p(subline, type("mono", 14, 20, 400, C.muted, `padding-top:4px;${wrap}`)) : "") +
+      `</td></tr>`,
+  );
+  const who = [card.holderName ?? "", card.typeName].filter(Boolean).map(escapeHtml).join(" &middot; ");
+  const field = (label: string, valueHtml: string, right: boolean) =>
+    `<td class="tf" width="50%" valign="top" style="width:50%;padding:0 ${right ? 0 : 8}px 14px ${right ? 8 : 0}px">` +
+    p(escapeHtml(label), type("mono", 12, 18, 400, C.muted, "letter-spacing:0.08em;text-transform:uppercase;padding-bottom:4px")) +
+    p(valueHtml, type("sans", 16, 23, 600, C.ink, wrap)) +
+    `</td>`;
+  const fields: string[] = [];
+  if (event) {
+    const time = [event.time, event.lastEntry ? `last entry ${event.lastEntry}` : ""].filter(Boolean).map(escapeHtml).join(" &middot; ");
+    fields.push(field("Date", escapeHtml(event.date), false), field("Time", time || "&nbsp;", true));
+    fields.push(field("Venue", escapeHtml(event.address) || "&nbsp;", false));
+  }
+  fields.push(field("Ticket holder", who || "&nbsp;", fields.length % 2 === 1));
+  if (card.seat) fields.push(field("Seat", escapeHtml(formatSeatLine(card.seat)), fields.length % 2 === 1));
+  if (fields.length % 2 === 1) fields.push(`<td class="tf" width="50%" style="width:50%">&nbsp;</td>`);
+  const fieldRows: string[] = [];
+  for (let i = 0; i < fields.length; i += 2) fieldRows.push(`<tr>${fields[i]}${fields[i + 1]}</tr>`);
+  rows.push(`<tr><td ${side(20, 8)}><table ${FULL} style="table-layout:fixed">${fieldRows.join("")}</table></td></tr>`);
+  rows.push(
+    `<tr><td style="padding:0"><table ${FULL}><tr>` +
       notch("left") +
-      `<td class="pf" valign="middle" style="padding:0 10px"><div style="border-top:4px dotted ${C.ink};height:0;font-size:0;line-height:0">&nbsp;</div></td>` +
+      `<td class="pf" valign="middle" style="padding:0 8px"><div style="border-top:2px dashed ${C.ink};height:0;font-size:0;line-height:0">&nbsp;</div></td>` +
       notch("right") +
       `</tr></table></td></tr>`,
   );
-  const who = [card.holderName ?? "", card.typeName].filter(Boolean).map(escapeHtml).join(" &middot; ");
-  const whoLine = (after: string) =>
-    who || after
-      ? `<tr><td align="center" ${side(8)}>${p([who, after].filter(Boolean).join("&nbsp;&nbsp; "), type("mono", 12, 16, 400, C.ink, `text-align:center;${wrap}`))}</td></tr>`
-      : "";
-  const orange = (label: string) => `<span style="color:${C.signalText}">${label}</span>`;
   if (state === "locked") {
-    // Figma 769:12323: the faded pattern with its lock tile, then one mono line: who, the type, "Accept to get your QR".
-    rows.push(`<tr><td align="center" ${side(8)}>${deco(ticketAssetUrl(siteUrl, TICKET_EMAIL_ASSETS.qrLockedLock), 160, 160, "margin:0 auto")}</td></tr>`);
-    rows.push(whoLine(card.lockedCaption ? `<span style="white-space:nowrap">${escapeHtml(card.lockedCaption)}</span>` : ""));
+    // Figma 769:12323: the faded pattern with its lock tile, then the caption ("Accept to get your QR").
+    rows.push(`<tr><td align="center" ${side(16)}>${deco(ticketAssetUrl(siteUrl, TICKET_EMAIL_ASSETS.qrLockedLock), 160, 160, "margin:0 auto")}</td></tr>`);
+    if (card.lockedCaption) rows.push(`<tr><td align="center" ${side(14, 28)}>${p(escapeHtml(card.lockedCaption), type("mono", 15, 22, 400, C.ink, "text-align:center"))}</td></tr>`);
+    else rows.push(`<tr><td style="padding:0 0 28px 0;font-size:0;line-height:0">&nbsp;</td></tr>`);
   } else if (state === "sent") {
     if (card.sentLines) {
       rows.push(
-        `<tr><td align="center" ${side(24)}>${p(escapeHtml(card.sentLines.title), type("sans", 14, 20, 600, C.ink, `text-align:center;${wrap}`))}${p(escapeHtml(card.sentLines.line), type("sans", 14, 20, 400, C.muted, "text-align:center;padding-top:4px"))}</td></tr>`,
+        `<tr><td align="center" ${side(24, 28)}>${p(escapeHtml(card.sentLines.title), type("sans", 16, 23, 600, C.ink, `text-align:center;${wrap}`))}${p(escapeHtml(card.sentLines.line), type("sans", 15, 22, 400, C.muted, "text-align:center;padding-top:4px"))}</td></tr>`,
       );
-    }
-    rows.push(whoLine(""));
+    } else rows.push(`<tr><td style="padding:0 0 28px 0;font-size:0;line-height:0">&nbsp;</td></tr>`);
   } else if (qr) {
     rows.push(
-      `<tr><td align="center" style="padding:8px 0 0 0;font-size:0;line-height:0"><img src="cid:${escapeHtml(qr.cid)}" width="${qr.px}" height="${qr.px}" alt="${escapeHtml(qr.alt)}" style="display:block;margin:0 auto;border:0;width:${qr.px}px;max-width:100%;height:auto;image-rendering:pixelated;-ms-interpolation-mode:nearest-neighbor;background-color:${C.white};${type("sans", 13, 18, 400, C.ink)}"></td></tr>`,
+      `<tr><td align="center" style="padding:16px 0 0 0;font-size:0;line-height:0"><img src="cid:${escapeHtml(qr.cid)}" width="${qr.px}" height="${qr.px}" alt="${escapeHtml(qr.alt)}" style="display:block;margin:0 auto;border:0;width:${qr.px}px;max-width:100%;height:auto;image-rendering:pixelated;-ms-interpolation-mode:nearest-neighbor;background-color:${C.white};${type("sans", 13, 18, 400, C.ink)}"></td></tr>`,
     );
-    rows.push(whoLine(`<span style="white-space:nowrap">${orange("Backup code")}&nbsp;<span style="letter-spacing:0.04em">${escapeHtml(card.code)}</span></span>`));
+    rows.push(
+      `<tr><td align="center" ${side(14, 28)}>${p(`<span style="white-space:nowrap">Backup code&nbsp;<span style="font-weight:500;letter-spacing:0.06em">${escapeHtml(card.code)}</span></span>`, type("mono", 15, 22, 400, C.ink, "text-align:center"))}</td></tr>`,
+    );
   } else {
-    rows.push(whoLine(`<span style="white-space:nowrap">${orange("Entry code")}&nbsp;<span style="font-weight:600;letter-spacing:0.04em;word-break:break-all">${escapeHtml(card.code)}</span></span>`));
+    rows.push(
+      `<tr><td align="center" ${side(20, 28)}>${p(`<span style="white-space:nowrap">Entry code&nbsp;<span style="font-weight:600;letter-spacing:0.06em;word-break:break-all">${escapeHtml(card.code)}</span></span>`, type("mono", 15, 22, 400, C.ink, "text-align:center"))}</td></tr>`,
+    );
   }
-  if (card.seat) rows.push(`<tr><td align="center" ${side(4)}>${p(escapeHtml(formatSeatLine(card.seat)), type("mono", 12, 16, 400, C.ink, "text-align:center"))}</td></tr>`);
-  const size = ticketTitleSizes(card.title).desktop;
-  rows.push(
-    `<tr><td ${side(16)}><table ${FULL}><tr><td style="border-top:2px dashed ${C.ink};padding:24px 0 0 0">` +
-      p(escapeHtml(card.title), `font-family:${DISPLAY};font-size:${size}px;line-height:${Math.round(size * 1.05)}px;font-weight:700;color:${C.signal};letter-spacing:-0.02em;text-align:center;overflow-wrap:anywhere;word-wrap:break-word`, "tt") +
-      `</td></tr></table></td></tr>`,
-  );
-  if (event?.ticketNote) rows.push(`<tr><td ${side(16)}>${p(escapeHtml(event.ticketNote), type("sans", 14, 20, 400, C.ink, wrap))}</td></tr>`);
-  rows.push(`<tr><td ${side(16)}>${p(KIT_TAGLINE, type("mono", 12, 16, 400, C.signalText, "text-align:right"))}</td></tr>`);
-  rows.push(`<tr><td style="padding:32px 0 0 0;font-size:0;line-height:0">${TEETH}</td></tr>`);
   return (
-    `<table ${FULL}><tr><td align="center">` +
     `<!--[if mso]><table ${TABLE} width="${TICKET_POSTER_WIDTH}" align="center"><tr><td><![endif]-->` +
-    `<table ${FULL} bgcolor="${C.cream}" class="ticket" style="width:100%;max-width:${TICKET_POSTER_WIDTH}px;background-color:${C.cream};border-radius:16px 16px 8px 8px;border-collapse:separate">\n` +
+    `<table ${FULL} bgcolor="${C.white}" class="ticket" style="width:100%;max-width:${TICKET_POSTER_WIDTH}px;background-color:${C.white};border:1.5px solid ${C.ink};border-radius:16px;border-collapse:separate">\n` +
     rows.filter(Boolean).join("\n") +
     `\n</table>` +
-    `<!--[if mso]></td></tr></table><![endif]-->` +
-    `</td></tr></table>`
+    `<!--[if mso]></td></tr></table><![endif]-->`
   );
 }
 
@@ -845,18 +827,23 @@ export function emailWeekdayTime(at: Date | string, where: EventZone = {}): stri
 export function emailSummaryCard(
   event: EventRecord,
   siteUrl: string,
-  options: { venueLine?: string; viewLink?: { label: string; href: string }; deadline?: string } = {},
+  options: { venueLine?: string; viewLink?: { label: string; href: string }; deadline?: string; noImage?: boolean } = {},
 ): { html: string; text: string[] } {
   const card = {
     siteUrl,
     title: subjectLine(event.title),
     dateLine: emailDateLine(event),
     venueLine: options.venueLine ?? emailVenueLine(event),
-    imageUrl: eventImageEmailUrl(siteUrl, event.imageUrl),
+    imageUrl: options.noImage ? null : eventImageEmailUrl(siteUrl, event.imageUrl),
     ...(options.viewLink ? { viewLink: options.viewLink } : {}),
     ...(options.deadline ? { deadline: options.deadline } : {}),
   };
   return { html: kitEventSummary(card), text: kitEventSummaryText(card) };
+}
+
+/** The event's artwork full bleed under the header (d1), or "" when it has none (or the site isn't https). */
+export function eventHero(event: Pick<EventRecord, "title" | "imageUrl">, siteUrl: string): string {
+  return kitHeroImage(eventImageEmailUrl(siteUrl, event.imageUrl), `Event image for ${subjectLine(event.title)}`);
 }
 
 /** The footer's reason line on the ticket email. */
@@ -890,6 +877,7 @@ export function ticketCardEvent(event: EventRecord, siteUrl: string): CardEvent 
     lastEntry: event.lastEntryAt ? ticketLastEntry(event.lastEntryAt, event.startsAt, event.endsAt, zoneOf(event)) : null,
     address: (venue?.ticketLine ?? "").replace(/,? (?:NSW|VIC|QLD|SA|WA|TAS|NT|ACT|OT)$/, ""),
     ticketNote: note || null,
+    host: event.organiserId && event.organiserName?.trim() ? subjectLine(event.organiserName) : null,
   };
 }
 
@@ -957,7 +945,7 @@ export function ticketDetails(event: EventRecord, siteUrl: string): { rows: KitD
       ? [{ icon: "info" as const, title: "Event info", lines: ["Line-up, door times and what to bring"], linkHtml: bare(eventLink, "View event page") }]
       : []),
     ...(host && hostLink
-      ? [{ icon: "info" as const, title: `Hosted by ${host}`, lines: ["Questions about the event? Ask the organiser."], linkHtml: bare(hostLink, "Contact organiser") }]
+      ? [{ icon: "info" as const, title: `Hosted by ${host}`, lines: ["Questions about the event? Ask the host."], linkHtml: bare(hostLink, "Contact host") }]
       : []),
   ];
   const whereText = [venueName, address].filter(Boolean).join(", ");
@@ -973,7 +961,7 @@ export function ticketDetails(event: EventRecord, siteUrl: string): { rows: KitD
     ...(whereText ? [whereText] : []),
     ...(directions ? [`Get directions: ${directions}`] : []),
     ...(eventLink ? [`Event info (line-up, door times and what to bring): ${eventLink}`] : []),
-    ...(host && hostLink ? [`Hosted by ${host}. Questions about the event? Ask the organiser: ${hostLink}`] : []),
+    ...(host && hostLink ? [`Hosted by ${host}. Questions about the event? Ask the host: ${hostLink}`] : []),
   ];
   return { rows, text };
 }
@@ -1078,7 +1066,9 @@ export function buildTicketEmail(
   const orderDate = ticketOrderDate(order.createdAt, zoneOfEvent);
   const amount = (cents: number) => formatAudExact(cents);
   const yours = one ? "Here’s your ticket." : `Here are your ${total} tickets.`;
-  const headline = free ? `You’re in. ${yours}` : `Hi, you’re in. ${yours}`;
+  // The Bootzy "You're in." is the headline (a PNG); the summary says the rest (d1's ticket).
+  const headline = `${yours} Show the QR code at the door, on your phone or printed.`;
+  const display = { siteUrl, image: EMAIL_DISPLAY.youreIn };
   const eyebrow = `Order ${reference} · Confirmed`;
   const totalLabel = free ? "Total" : "Total paid";
   // Only when the lines are all-inclusive: the itemised summary shows the booking fee itself.
@@ -1144,8 +1134,7 @@ export function buildTicketEmail(
     return [
       "SHELTÜH",
       "",
-      eyebrow,
-      headline.replaceAll("’", "'"),
+      ...kitIntroText(eyebrow, headline, { display }).map((l) => l.replaceAll("’", "'")),
       "",
       event.title,
       ...(cardEvent ? ticketCardEventText(cardEvent) : []),
@@ -1198,7 +1187,7 @@ export function buildTicketEmail(
             ...(whereText ? [whereText] : []),
             ...(directions ? [`Get directions: ${directions}`] : []),
             ...(eventLink ? [`Event info (line-up, door times and what to bring): ${eventLink}`] : []),
-            ...(host && hostLink ? [`Hosted by ${host}. Questions about the event? Ask the organiser: ${hostLink}`] : []),
+            ...(host && hostLink ? [`Hosted by ${host}. Questions about the event? Ask the host: ${hostLink}`] : []),
           ]
         : [EVENT_UNLISTED_TEXT]),
       ...before.text,
@@ -1340,8 +1329,8 @@ export function buildTicketEmail(
               {
                 icon: "info" as const,
                 title: `Hosted by ${host}`,
-                lines: ["Questions about the event? Ask the organiser."],
-                linkHtml: bare(hostLink, "Contact organiser"),
+                lines: ["Questions about the event? Ask the host."],
+                linkHtml: bare(hostLink, "Contact host"),
               },
             ]
           : []),
@@ -1373,7 +1362,7 @@ export function buildTicketEmail(
   const render = (full: number, rows: number) => {
     const body = kitStack([
       kitHeader(),
-      kitIntro(eyebrow, headline),
+      kitIntro(eyebrow, headline, { display }),
       kitStack([kitStack(split(full)[0].map(fullTicket), 32), otherRows(split(full)[1], rows), severalNote(full)], 24),
       // As the frames place them: under the tickets. The first ticket's only.
       firstLive ? walletButtons(siteUrl, walletLinks, firstIndex, total, true) : "",
@@ -1386,7 +1375,6 @@ export function buildTicketEmail(
       before.html,
       summary,
       share ? kitTellAFriend(share) : "",
-      kitHelp("customer"),
       kitFooter(footerInput),
     ]);
     return kitPage({ title: `You're in: ${event.title}`, preheader, siteUrl, body, tone: "customer", phoneCss: ticketPhoneRules(event.title) });

@@ -1,10 +1,11 @@
+import { EMAIL_DISPLAY } from "./email-display";
 import { publicEventUrl } from "@/lib/event-url";
 import { eventPlaceName } from "@/lib/place";
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import { kitButtons, kitDetails, kitFooter, kitFooterText, kitHeader, kitHelp, kitHelpText, kitIntro, kitNotice, kitPage, kitStack, kitText } from "./email-kit";
+import { kitButtons, kitDetails, kitFooter, kitFooterText,  kitHelpText, kitIntro, kitIntroText, kitNotice, kitPage, kitStack, kitText } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
-import { emailSummaryCard, formatTicketDate, formatTicketTime, ticketDetails } from "./ticket-email";
+import { emailSummaryCard, eventHero, formatTicketDate, formatTicketTime, ticketDetails } from "./ticket-email";
 import type { EventRecord } from "./types";
 
 /**
@@ -75,11 +76,11 @@ export function buildWaitlistConfirmationEmail(
     "You only pay if you get them.",
     "Leave the waitlist any time from the event page.",
   ];
-  const card = emailSummaryCard(event, siteUrl);
+  const card = emailSummaryCard(event, siteUrl, { noImage: true });
+  const display = { siteUrl, image: EMAIL_DISPLAY.confirmSpot };
   const footer = { siteUrl, tone: "customer" as const, reason: "You’re getting this email because you asked to join a waitlist on Sheltüh." };
   const text = [
-    "Waitlist",
-    headline,
+    ...kitIntroText("Waitlist", headline, { display }),
     "",
     lead,
     "",
@@ -101,14 +102,13 @@ export function buildWaitlistConfirmationEmail(
     preheader: `${title} · ${when(event)}`,
     siteUrl,
     tone: "customer",
+    hero: eventHero(event, siteUrl),
     body: kitStack([
-      kitHeader(),
-      kitIntro("Waitlist", headline),
+      kitIntro("Waitlist", headline, { display }),
       kitText(escapeHtml(lead)),
       card.html,
-      kitNotice("How the waitlist works", how.map(escapeHtml), { smallTitle: true }),
-      kitButtons(siteUrl, [{ label: "Join the waitlist", href: link, kind: "primary" }], { centre: true }),
-      kitHelp("customer"),
+      kitNotice("How the waitlist works", how.map(escapeHtml)),
+      kitButtons(siteUrl, [{ label: "Join the waitlist", href: link, kind: "primary", large: true }]),
       kitFooter(footer),
     ]),
   });
@@ -131,7 +131,8 @@ export function buildWaitlistAvailableEmail(
   const headline = `Tickets are back for ${title}.`;
   const siteUrl = linkOrigin(eventLink);
   const lead = "Some tickets have just been released. They’re first come, first served — the waitlist doesn’t hold one for you.";
-  const card = emailSummaryCard(event, siteUrl);
+  const card = emailSummaryCard(event, siteUrl, { noImage: true });
+  const display = { siteUrl, image: EMAIL_DISPLAY.ticketsBack };
   const details = ticketDetails(event, siteUrl);
   const footer = {
     siteUrl,
@@ -140,8 +141,7 @@ export function buildWaitlistAvailableEmail(
     reasonLink: { label: "Leave the waitlist", href: leaveLink, after: " to stop emails about this event." },
   };
   const text = [
-    "Waitlist · Tickets available",
-    headline,
+    ...kitIntroText("Waitlist · Tickets available", headline, { display }),
     "",
     lead,
     "",
@@ -161,9 +161,9 @@ export function buildWaitlistAvailableEmail(
     preheader: `${title} · ${when(event)}`,
     siteUrl,
     tone: "customer",
+    hero: eventHero(event, siteUrl),
     body: kitStack([
-      kitHeader(),
-      kitIntro("Waitlist · Tickets available", headline),
+      kitIntro("Waitlist · Tickets available", headline, { display }),
       kitText(escapeHtml(lead)),
       card.html,
       kitButtons(siteUrl, [
@@ -171,7 +171,6 @@ export function buildWaitlistAvailableEmail(
         { label: "Leave the waitlist", href: leaveLink, kind: "secondary" },
       ]),
       details.rows.length ? kitDetails(siteUrl, details.rows) : "",
-      kitHelp("customer"),
       kitFooter(footer),
     ]),
   });

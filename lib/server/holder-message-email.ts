@@ -8,16 +8,16 @@ import {
   kitDetails,
   kitFooter,
   kitFooterText,
-  kitHeader,
-  kitHelp,
+  kitEventSummary,
   kitHelpText,
-  kitIntro,
+  kitLink,
   kitOrganiserMessage,
   kitPage,
   kitStack,
   kitText,
 } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
+import { eventPublicLink } from "./share-email";
 import { emailDayTime, emailSummaryCard, ticketDetails, ticketPageLink } from "./ticket-email";
 import type { EventRecord } from "./types";
 
@@ -31,12 +31,12 @@ import type { EventRecord } from "./types";
  * List-Unsubscribe and List-Unsubscribe-Post headers). The text is the
  * organiser's, shown as escaped plain text in a labelled block; there is no
  * marketing, and it is sent as an automatic message (`Auto-Submitted`).
- * Its look is Figma's "Message from the organiser" (578:12167 / 578:12216,
- * 1125): "Message from {organiser}" over "An update about {event}.", the
- * event's summary card, the message in a cream box under "From {organiser} ·
- * {sent}", who it went to, "Reply to organiser" (their page) and "View order",
- * the event's detail rows, help and the footer. The organiser's subject is the
- * email's subject and preheader (the frame shows no topic line).
+ * Its look is the Front page message (d1): the event chip, the host's initial,
+ * name and "Message from the host · {sent}", their words in 19/30, who it went
+ * to, "View event" (and "View order"), "About {host} · Report this message ·
+ * Stop messages from {host}", the When / Where panel and the quiet footer,
+ * which says replies don't reach the host. The host's subject is the email's
+ * subject and preheader.
  */
 
 /** The report link: a mailto to support naming the message (its id reveals nothing about the reader). */
@@ -97,22 +97,27 @@ export function buildHolderMessageEmail(input: {
   const heading = `An update about ${eventTitle}.`;
   const event = input.event && input.event.status === "published" ? input.event : null;
   const sentAt = input.sentAt && !Number.isNaN(Date.parse(input.sentAt)) ? emailDayTime(input.sentAt, event ?? {}) : "";
-  const fromLine = sentAt ? `From ${organiserName} · ${sentAt}` : `From ${organiserName}`;
+  // d1's line under the host's name: "Message from the host · Fri 11 Dec, 4:10 pm".
+  const meta = sentAt ? `Message from the host · ${sentAt}` : "Message from the host";
   const paragraphs = paragraphsOf(body);
   const card = event ? emailSummaryCard(event, siteUrl) : null;
   const details = event ? ticketDetails(event, siteUrl) : { rows: [], text: [] };
-  // No Reply-To, by design (docs/architecture.md, "Messages to ticket holders"): a reply would hand the organiser
-  // the reader's address. "Reply to organiser" opens the organiser's page, where their own links are.
+  const eventLink = event?.slug ? eventPublicLink(siteUrl, event.slug) : null;
+  // No Reply-To, by design (docs/architecture.md, "Messages to ticket holders"): a reply would hand the host the
+  // reader's address, so the email says replies don't reach them and links their page ("About {host}").
   const sentTo = `Sent to everyone with a ticket to ${eventTitle}.`;
   const buttons: KitButton[] = [
-    { label: "Reply to organiser", phoneLabel: "Reply", href: organiserLink, kind: "primary" },
-    ...(input.orderId ? [{ label: "View order", href: ticketPageLink(siteUrl, input.orderId), kind: "secondary" as const }] : []),
+    ...(eventLink ? [{ label: "View event", href: eventLink, kind: "primary" as const }] : []),
+    ...(input.orderId ? [{ label: "View order", href: ticketPageLink(siteUrl, input.orderId), kind: eventLink ? ("secondary" as const) : ("primary" as const) }] : []),
   ];
-  const reason = `Sheltüh sent this for ${organiserName}. You’re getting it because you have tickets for ${eventTitle} on Sheltüh.`;
-  const footer = { siteUrl, tone: "customer" as const, reason, links: [
-      { label: stopLabel, href: stopLink },
-      { label: "Report this message", href: reportLink },
-    ] };
+  const aboutLabel = `About ${organiserName}`;
+  const reason = `Sheltüh sent this for ${organiserName}. You’re getting it because you have tickets for ${eventTitle} on Sheltüh. Replies don’t reach the host.`;
+  const footer = { siteUrl, tone: "customer" as const, reason };
+  const actionLinks = [
+    { label: aboutLabel, href: organiserLink },
+    { label: "Report this message", href: reportLink },
+    { label: stopLabel, href: stopLink },
+  ];
 
   const html = kitPage({
     title: subject,
@@ -120,15 +125,18 @@ export function buildHolderMessageEmail(input: {
     siteUrl,
     tone: "customer",
     body: kitStack([
-      kitHeader(),
-      kitIntro(eyebrow, heading),
-      card?.html ?? "",
-      // The organiser's own words, escaped plain text, their line breaks kept.
-      kitOrganiserMessage(fromLine, paragraphs),
-      kitText(escapeHtml(sentTo), { muted: true }),
-      kitButtons(siteUrl, buttons, { centre: true }),
+      // d1: the event chip first (no headline), then the host's message.
+      card?.html ?? kitEventSummary({ siteUrl, title: eventTitle, dateLine: "", venueLine: "", imageUrl: null }),
+      // The host's own words, escaped plain text, their line breaks kept.
+      kitStack([kitOrganiserMessage({ name: organiserName, meta, paragraphs }), kitText(escapeHtml(sentTo), { muted: true })], 24),
+      kitStack(
+        [
+          kitButtons(siteUrl, buttons),
+          kitText(actionLinks.map((l) => kitLink(l.href, escapeHtml(l.label))).join(" &middot; ")),
+        ],
+        32,
+      ),
       details.rows.length ? kitDetails(siteUrl, details.rows) : "",
-      kitHelp("customer"),
       kitFooter(footer),
     ]),
   });
@@ -138,15 +146,16 @@ export function buildHolderMessageEmail(input: {
     heading,
     "",
     ...(card ? [...card.text, ""] : []),
-    fromLine,
+    `${organiserName} · ${meta}`,
     `Subject: ${topic}`,
     "",
     body,
     "",
     sentTo,
     "",
-    `Reply to organiser (their page on Sheltüh): ${organiserLink}`,
+    ...(eventLink ? [`View event: ${eventLink}`] : []),
     ...(input.orderId ? [`View order: ${ticketPageLink(siteUrl, input.orderId)}`] : []),
+    ...actionLinks.map((l) => `${l.label}: ${l.href}`),
     ...(details.text.length ? ["", ...details.text] : []),
     "",
     kitHelpText("customer"),

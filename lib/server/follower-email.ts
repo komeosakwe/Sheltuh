@@ -1,7 +1,8 @@
+import { EMAIL_DISPLAY } from "./email-display";
 import { organiserPageLink, publicEventUrl } from "@/lib/event-url";
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import { kitButtons, kitChips, kitFooter, kitFooterText, kitHeader, kitHelp, kitHelpText, kitIntro, kitLinkLine, kitPage, kitStack, kitText } from "./email-kit";
+import { kitButtons, kitChips, kitFooter, kitBand, kitFooterText,  kitHelpText, kitIntro, kitIntroText, kitLinkLine, kitPage, kitStack, kitText } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
 import type { EventRecord } from "./types";
 import { emailSummaryCard } from "./ticket-email";
@@ -69,8 +70,7 @@ export function buildFollowerNewEventsEmail(input: {
   });
 
   const text = [
-    `From ${organiserName}`,
-    heading,
+    ...kitIntroText(`From ${organiserName}`, heading, { display: { siteUrl, image: EMAIL_DISPLAY.newEvents } }),
     "",
     lead,
     "",
@@ -91,16 +91,16 @@ export function buildFollowerNewEventsEmail(input: {
     preheader: events.map((event) => subjectLine(event.title)).join(" · "),
     siteUrl,
     tone: "customer",
+    // Pass it on's band (an announcement): the repeated "Tell a friend" on orange, full bleed.
+    hero: kitBand(siteUrl, EMAIL_DISPLAY.bandTellAFriend),
     body: kitStack([
-      kitHeader(),
-      kitIntro(`From ${organiserName}`, heading),
+      kitIntro(`From ${organiserName}`, heading, { display: { siteUrl, image: EMAIL_DISPLAY.newEvents } }),
       kitText(escapeHtml(lead)),
       ...cards.map((c) => c.html),
       more > 0 ? kitText(escapeHtml(`And ${more} more on ${organiserName}’s page.`), { muted: true }) : "",
-      kitButtons(siteUrl, [{ label: "See all events", href: organiserLink, kind: "primary" }], { centre: true }),
+      kitButtons(siteUrl, [{ label: "See all events", href: organiserLink, kind: "primary", large: true }]),
       also.length ? kitChips("More from people you follow", also) : "",
       kitLinkLine(unfollowLabel, organiserLink),
-      kitHelp("customer"),
       kitFooter(footer),
     ]),
   });

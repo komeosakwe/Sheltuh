@@ -1,6 +1,7 @@
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import { kitButtons, kitFooter, kitFooterText, kitHeader, kitHelp, kitHelpText, kitIntro, kitNotice, kitPage, kitPhoto, kitStack, kitText } from "./email-kit";
+import { EMAIL_DISPLAY } from "./email-display";
+import { kitButtons, kitFooter, kitFooterText,  kitHelpText, kitHeroImage, kitIntro, kitIntroText, kitNotice, kitPage, kitStack, kitText } from "./email-kit";
 import { ticketAssetUrl, ticketWordmarkImage } from "./email-ticket-layout";
 import { ORGANISER_MEETING_HERO_PATH } from "./onboarding-email";
 import { emailWeekdayTime } from "./ticket-email";
@@ -46,9 +47,9 @@ export interface InviteEmailInput {
 export const INVITE_PHOTO_PATH = ORGANISER_MEETING_HERO_PATH;
 
 /**
- * Figma "Member invite" (578:12664 / 578:12708) and "Organiser invite" (578:12870 / 578:12914), 1125: an eyebrow
- * and heading, the festoon-lights photo, what the invite is, a notice about the link, the centred button, help
- * and the footer.
+ * The member and organiser invites (Figma 578:12664 / 578:12870), in the Front page system: the festoon-lights
+ * photo full bleed, the label, "You're invited." in Bootzy over the invite's own heading, what the invite is, a
+ * section about the link, the one big button and the footer.
  */
 export function buildInviteEmail(input: InviteEmailInput): EmailMessage {
   const { to, kind, link, daysValid, siteUrl } = input;
@@ -60,7 +61,9 @@ export function buildInviteEmail(input: InviteEmailInput): EmailMessage {
   const why =
     "You’re getting this because you asked us to set this up for you. Didn’t ask for this? Ignore this email: nothing is set up unless you open the link and accept.";
   const footer = { siteUrl, tone: "customer" as const, reason: why };
-  const photo = kitPhoto(ticketAssetUrl(siteUrl, INVITE_PHOTO_PATH), "");
+  // The festoon lights full bleed under the header (d1's artwork slot); decorative.
+  const photo = kitHeroImage(ticketAssetUrl(siteUrl, INVITE_PHOTO_PATH), "");
+  const display = { siteUrl, image: EMAIL_DISPLAY.youreInvited };
 
   const organiser = kind === "organiser";
   const eyebrow = organiser ? "Organiser invite" : "Invite";
@@ -82,8 +85,7 @@ export function buildInviteEmail(input: InviteEmailInput): EmailMessage {
   const button = organiser ? "Set up my organiser profile" : "Accept invite";
 
   const text = [
-    eyebrow,
-    headline,
+    ...kitIntroText(eyebrow, headline, { display }),
     "",
     what,
     "",
@@ -103,14 +105,12 @@ export function buildInviteEmail(input: InviteEmailInput): EmailMessage {
     preheader: organiserName ? `${organiserName} is ready for you on Sheltüh.` : "Your invite to Sheltüh.",
     siteUrl,
     tone: "customer",
+    hero: photo,
     body: kitStack([
-      kitHeader(),
-      kitIntro(eyebrow, headline),
-      photo,
+      kitIntro(eyebrow, headline, { display }),
       kitText(escapeHtml(what)),
-      kitNotice(noticeTitle, noticeLines.map(escapeHtml), { smallTitle: true }),
-      kitButtons(siteUrl, [{ label: button, href: link, kind: "primary" }], { centre: true }),
-      kitHelp("customer"),
+      kitNotice(noticeTitle, noticeLines.map(escapeHtml)),
+      kitButtons(siteUrl, [{ label: button, href: link, kind: "primary", large: true }]),
       kitFooter(footer),
     ]),
   });
