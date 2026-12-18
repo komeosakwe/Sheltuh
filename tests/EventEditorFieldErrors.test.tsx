@@ -78,11 +78,11 @@ const saveButton = () => screen.getByRole("button", { name: /^Save draft|^Saving
 
 describe("EventEditor — field errors are tied to their fields", () => {
   it.each([
-    ["title", "Title", "Enter an event title.", undefined],
+    ["title", "Event name", "Enter an event title.", undefined],
     // The formatting hint (Bold, Italic, Underline) describes it too.
-    ["description", "Description", "Enter a description.", "description-hint"],
+    ["description", "Short description", "Enter a description.", "description-hint"],
     ["venueName", "Venue name", "Enter a venue name.", undefined],
-    ["venueAddress", "Venue address", "Add the street address — buyers need it to find you.", undefined],
+    ["venueAddress", "Address", "Add the street address — buyers need it to find you.", undefined],
   ])("%s: aria-invalid, and described by its error", async (id, label, message, hint) => {
     renderEditor();
     const field = screen.getByLabelText(label);
@@ -168,16 +168,17 @@ describe("EventEditor — field errors are tied to their fields", () => {
 });
 
 describe("EventEditor — the buttons", () => {
-  it("Save draft, Next, Publish… (and its question's buttons) and Add ticket type are 44px tall", () => {
+  it("Save draft, Next, Back, Publish… (and its question's buttons) and Add ticket type are at least 44px tall", () => {
     renderEditor(PINNED_EVENT);
+    // The bar's buttons are the frames' 48px (h-12); Add ticket type the dashed row's 52 (min-h-13).
     for (const name of ["Save draft", "Next: Tickets"]) {
-      expect(screen.getByRole("button", { name })).toHaveClass("min-h-11");
+      expect(screen.getByRole("button", { name })).toHaveClass("h-12");
     }
     showStep(2);
-    expect(screen.getByRole("button", { name: "Add ticket type" })).toHaveClass("min-h-11");
+    expect(screen.getByRole("button", { name: "Add ticket type" })).toHaveClass("min-h-13");
     showStep(3);
     expect(screen.getByRole("button", { name: "Publish…" })).toHaveClass("min-h-11");
-    expect(screen.getByRole("button", { name: "Back: Tickets" })).toHaveClass("min-h-11");
+    expect(screen.getByRole("button", { name: "Back: Tickets" })).toHaveClass("h-12");
     fireEvent.click(screen.getByRole("button", { name: "Publish…" }));
     for (const name of ["Publish now", "Cancel"]) {
       expect(screen.getByRole("button", { name })).toHaveClass("min-h-11");

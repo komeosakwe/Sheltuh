@@ -81,13 +81,20 @@ const ROWS = [
   { label: "Age", value: "18+ · Photo ID required" },
 ];
 
-/** The organiser's editor: on `initial` (a saved draft), or with `null` on a new event. */
-function renderEditor(initial: EventRecord | null = EVENT) {
+const OPEN = "+ Before you go (optional)";
+
+/**
+ * The organiser's editor: on `initial` (a saved draft), or with `null` on a new event. The New event frames don't
+ * draw these rows: without any yet they're behind their own button, which this opens (`open: false` leaves it).
+ */
+function renderEditor(initial: EventRecord | null = EVENT, { open = true } = {}) {
   render(
     <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
       <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={initial ?? undefined} onSaved={vi.fn()} />
     </FakeAuthProvider>,
   );
+  const button = screen.queryByRole("button", { name: OPEN });
+  if (open && button) fireEvent.click(button);
 }
 
 // By id: found on any step (the other steps' panels are hidden, so a role query wouldn't find them there).
@@ -107,6 +114,20 @@ async function sentInput(): Promise<Record<string, unknown>> {
 }
 
 describe("EventEditor — Before you go", () => {
+  it("starts behind its button in Basics when the event has none, and opens on it", () => {
+    renderEditor(EVENT, { open: false });
+    expect(screen.queryByRole("group", { name: "Before you go (optional)" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: OPEN }));
+    expect(group()).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: OPEN })).toBeNull();
+  });
+
+  it("is open from the start on an event that has rows", () => {
+    renderEditor({ ...EVENT, beforeYouGo: ROWS }, { open: false });
+    expect(group()).toBeInTheDocument();
+    expect(input(0, "label")).toHaveValue("Entry");
+  });
+
   it("is an optional group of rows in Basics, after the description, with its hint, starting with three empty rows", () => {
     renderEditor();
     expect(group()).toHaveAccessibleDescription(BEFORE_YOU_GO_HINT);

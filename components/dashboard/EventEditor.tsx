@@ -3824,8 +3824,8 @@ export default function EventEditor(props: Props) {
                   {titleField}
                   <CategoryChips value={category} onChange={setCategory} legendVisible look="form" />
                   {descriptionField}
-                  {/* Not drawn in the frames: kept (it saves today) behind its own button, open once it has rows or an error. */}
-                  {showMore || beforeYouGo.some((item) => item.label.trim() || item.value.trim()) || errors.beforeYouGo || firstBeforeYouGoError(beforeYouGoErrors) ? (
+                  {/* Not drawn in the frames: kept (it saves today) behind its own button; open when the event has rows, or an error. */}
+                  {showMore || errors.beforeYouGo || firstBeforeYouGoError(beforeYouGoErrors) ? (
                     beforeYouGoField
                   ) : (
                     <button

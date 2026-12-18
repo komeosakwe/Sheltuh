@@ -66,6 +66,7 @@ export default function EditorBar({
             type="submit"
             hidden={!showSave}
             aria-busy={saving || undefined}
+            aria-disabled={saving || undefined}
             onClick={(event) => {
               if (saving) event.preventDefault();
             }}
