@@ -602,10 +602,13 @@ describe("the type scale (the rules' Type board)", () => {
     }
     // Dates, times and counts keep lining up without the monospace.
     for (const name of ["meta", "mono-m", "mono-s"]) expect(utility(name), name).toContain("font-variant-numeric: tabular-nums;");
-    // Nothing else in the stylesheet reaches for the mono face but the font-mono theme key and the home banner's
-    // category and "date · venue" (banner-meta: Latte's 1203 frames set them in IBM Plex Mono).
-    expect(css.match(/var\(--face-mono\)/g)).toEqual(["var(--face-mono)", "var(--face-mono)"]);
+    // Nothing else in the stylesheet reaches for the mono face but the font-mono theme key, the home banner's
+    // category and "date · venue" (banner-meta: Latte's 1203 frames set them in IBM Plex Mono), and the organiser
+    // dashboard's Mono/S and Mono/M (dash-mono-s / dash-mono-m: the FINAL 06 frames, 807:11406, set event dates,
+    // "Organiser · Naarm" and the new organiser's date line in IBM Plex Mono).
+    expect(css.match(/var\(--face-mono\)/g)).toHaveLength(4);
     expect(utility("banner-meta")).toContain("font-family: var(--face-mono);");
+    for (const name of ["dash-mono-s", "dash-mono-m"]) expect(utility(name), name).toContain("font-family: var(--face-mono);");
   });
 
   it("points the old names at the new styles: display-lg is heading-h1, display-md heading-h3, title-lg display-m", () => {
