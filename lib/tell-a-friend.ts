@@ -4,7 +4,7 @@
  * Sheltüh and nobody's address is involved: the reader picks who to send it
  * to in their own app. The invite names only the event and links to its
  * public page. Shared by the emails (lib/server/share-email.ts) and the
- * ticket page (components/tickets/TicketTellAFriend.tsx), so they say the same.
+ * ticket page's More ways (components/share/ShareStoryBox.tsx), so they say the same.
  */
 
 /** The invite: "I've got tickets to {title} ({date}). Come with me? {link}". */
