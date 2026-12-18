@@ -1,11 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
-import { fieldClass } from "@/components/ui/Field";
-import { SelectedDots } from "@/components/ui/FilterChip";
-import { EmptyState, Notice } from "@/components/ui/Section";
+import { Notice } from "@/components/ui/Section";
 import { adminChangeOrderEmail, adminListEmailJobs, adminResendEmailJob } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import {
@@ -22,6 +20,10 @@ import { adminListHref, useStatusParam } from "@/components/admin/admin-list-url
 import { TICKET_TRANSFERS_HREF } from "@/components/admin/AdminSubNav";
 import { formatMessageTime } from "@/lib/format";
 import { LoadingState } from "@/components/ui/ProgressLoader";
+import { CheckIcon } from "@/components/dashboard/ui/icons";
+import { cachedDateTimeFormat, PLATFORM_TIME_ZONE } from "@/lib/time-zones";
+import { SendIcon } from "./admin-icons";
+import { AdminChip, AdminChips, AdminEmpty, AdminSearch, AdminSectionHead, adminFieldButtonClass, adminInputClass, T } from "./admin-ui";
 
 /** Each filter's label (what's happening to the emails in it) and its list's heading. */
 const STATUSES: { value: EmailJobStatus; label: string; heading: string }[] = [
@@ -84,6 +86,24 @@ export default function EmailOutbox() {
   const loadingMore = more.key === key && more.loading;
   const moreError = more.key === key ? more.error : null;
   const [announcement, setAnnouncement] = useState("");
+  // How many are sending now, for the chip and the summary sentence: the Sending now list's length when it fits
+  // on one page (no count API), null until it's in or when it doesn't.
+  const [sendingNow, setSendingNow] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    adminListEmailJobs("sending", getToken).then(
+      (page) => {
+        if (!cancelled) setSendingNow(page.nextCursor ? null : page.items.length);
+      },
+      () => {
+        if (!cancelled) setSendingNow(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken, key]);
   // Where focus goes once a resent email has left the list (its button,
   // which had focus, is gone): an element id, applied after the re-render.
   const focusAfterRemoval = useRef<string | null>(null);
@@ -237,87 +257,86 @@ export default function EmailOutbox() {
   const current = reference
     ? `Ticket email for order ${reference}`
     : (STATUSES.find((s) => s.value === status)?.heading ?? status);
+  const summary = adminSummary?.summary ?? null;
+  const counts: Partial<Record<EmailJobStatus, number>> = {
+    ...(summary ? { failed: summary.emailsFailed.count, pending: summary.emailsRetrying.count } : {}),
+    ...(sendingNow !== null ? { sending: sendingNow } : {}),
+  };
+  const items = state.status === "ready" ? state.items : [];
 
   return (
-    <div className="flex flex-col gap-6">
-      <div role="group" aria-label="Show emails" className="flex flex-wrap gap-2">
-        {STATUSES.map((s) => {
-          const selected = !reference && status === s.value;
-          return (
-            <Button
-              key={s.value}
-              variant={selected ? "solid" : "outline"}
-              size="sm"
-              className="min-h-11"
-              aria-pressed={selected}
-              onClick={() => {
-                setReference(null);
-                setReferenceError(null);
-                setStatus(s.value);
-                setAnnouncement("");
-              }}
-            >
-              {selected && <SelectedDots />}
-              {s.label}
-            </Button>
-          );
-        })}
+    // The storyline's spacing: the sentence 24 under the intro (the page puts 40 there), the chips 32 under it,
+    // then 48 between the chips, the search and the list.
+    <div className="flex flex-col gap-8 md:gap-12">
+      <div className="flex flex-col gap-6 md:-mt-4 md:gap-8">
+        <EmailStory failed={counts.failed ?? null} retrying={counts.pending ?? null} sending={sendingNow} />
+
+        <AdminChips label="Show emails">
+        {STATUSES.map((s) => (
+          <AdminChip
+            key={s.value}
+            pressed={!reference && status === s.value}
+            count={counts[s.value] ?? null}
+            onClick={() => {
+              setReference(null);
+              setReferenceError(null);
+              setStatus(s.value);
+              setAnnouncement("");
+            }}
+          >
+            {s.label}
+          </AdminChip>
+        ))}
+        </AdminChips>
       </div>
 
-      <form role="search" aria-label="Find an order" noValidate onSubmit={findOrder} className="flex flex-wrap items-end gap-2">
-        <div className="flex w-full max-w-xs min-w-0 flex-col gap-1">
-          <label htmlFor="email-order-reference" className="eyebrow text-muted">
-            Find an order by reference
-          </label>
-          <input
-            ref={referenceInputRef}
-            id="email-order-reference"
-            name="reference"
-            type="search"
-            value={typedReference}
-            onChange={(e) => {
-              setTypedReference(e.target.value);
-              setReferenceError(null);
-            }}
-            placeholder="#7C1F2E0A"
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={20}
-            aria-invalid={referenceError ? true : undefined}
-            aria-describedby={referenceError ? "email-order-reference-error" : undefined}
-            className={`${fieldClass} font-mono`}
-          />
-        </div>
-        <Button type="submit" variant="solid" size="sm" className="min-h-11">
-          Find
-        </Button>
+      <div className="flex flex-col gap-2">
+        <AdminSearch
+          formLabel="Find an order"
+          inputId="email-order-reference"
+          label="Find an order by reference"
+          submitLabel="Find"
+          inputRef={referenceInputRef}
+          value={typedReference}
+          onChange={(value) => {
+            setTypedReference(value);
+            setReferenceError(null);
+          }}
+          onSubmit={findOrder}
+          maxLength={20}
+          error={referenceError}
+          trailing={
+            reference ? (
+              <button type="button" className={adminFieldButtonClass} onClick={clearReference}>
+                Clear
+              </button>
+            ) : null
+          }
+        />
         {reference && (
-          <Button variant="outline" size="sm" className="min-h-11" onClick={clearReference}>
-            Clear
-          </Button>
-        )}
-        {referenceError && (
-          <p id="email-order-reference-error" role="alert" className="basis-full text-sm text-danger">
-            {referenceError}
+          <p className={T.bodyS}>
+            <Link
+              href={adminListHref(TICKET_TRANSFERS_HREF, { reference })}
+              className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 hover:decoration-2"
+            >
+              Tickets sent on from order {reference}
+            </Link>
           </p>
         )}
-      </form>
+      </div>
 
-      {reference && (
-        <p className="text-sm">
-          <Link
-            href={adminListHref(TICKET_TRANSFERS_HREF, { reference })}
-            className="font-semibold underline underline-offset-4 hover:decoration-2"
-          >
-            Tickets sent on from order {reference}
-          </Link>
-        </p>
-      )}
-
-      <section aria-labelledby="emails-heading" aria-busy={state.status === "loading" ? true : undefined}>
-        <h2 id="emails-heading" tabIndex={-1} className="display-md mb-4 !text-2xl outline-offset-2">
-          {current}
-        </h2>
+      <section
+        aria-labelledby="emails-heading"
+        aria-busy={state.status === "loading" ? true : undefined}
+        className="flex flex-col gap-6"
+      >
+        <AdminSectionHead
+          id="emails-heading"
+          title={current}
+          count={reference ? null : (counts[status] ?? (state.status === "ready" ? items.length : null))}
+          more={!reference && counts[status] === undefined && state.status === "ready" && Boolean(state.nextCursor)}
+          note="Newest first"
+        />
 
         {state.status === "loading" && <LoadingState text="Loading…" />}
 
@@ -332,32 +351,40 @@ export default function EmailOutbox() {
           </div>
         )}
 
-        {state.status === "ready" && state.items.length === 0 && (
-          <EmptyState
+        {state.status === "ready" && items.length === 0 && (
+          <AdminEmpty
             title={reference ? `No ticket email for order ${reference}` : status === "failed" ? "Nothing has failed" : "None right now"}
           />
         )}
 
-        {state.status === "ready" && state.items.length > 0 && (
-          <ul className="flex flex-col gap-4">
-            {state.items.map((job) => (
-              <EmailJobItem
-                key={job.jobId}
-                job={job}
-                getToken={getToken}
-                onResent={resent}
-                onEmailChanged={emailChanged}
-              />
-            ))}
-          </ul>
+        {items.length > 0 && (
+          <EmailTimeline
+            jobs={items}
+            render={(job) => (
+              <EmailJobItem key={job.jobId} job={job} getToken={getToken} onResent={resent} onEmailChanged={emailChanged} />
+            )}
+          />
         )}
 
-        {state.status === "ready" && state.nextCursor && (
-          <div className="mt-6 flex flex-col items-start gap-3">
+        {items.length > 0 && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className={`${T.monoS} text-muted`}>
+                Showing {items.length.toLocaleString("en-AU")}
+                {!reference && counts[status] !== undefined && ` of ${counts[status]?.toLocaleString("en-AU")}`}
+              </p>
+              {state.status === "ready" && state.nextCursor && (
+                <Button
+                  variant="outline"
+                  busy={loadingMore}
+                  onClick={loadMore}
+                  className="min-h-10 border-[1.5px] px-4 py-0 text-[0.9375rem] font-medium pointer-coarse:min-h-11"
+                >
+                  {loadingMore ? "Loading…" : "Show earlier days"}
+                </Button>
+              )}
+            </div>
             {moreError && <Notice tone="danger">{moreError}</Notice>}
-            <Button variant="outline" busy={loadingMore} onClick={loadMore} className="min-h-11">
-              {loadingMore ? "Loading…" : "Load more"}
-            </Button>
           </div>
         )}
       </section>
@@ -369,9 +396,162 @@ export default function EmailOutbox() {
   );
 }
 
+const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+/** "one", "two" … "nine", then figures ("12"); capitalised at the start of a sentence. */
+export function countWords(n: number, start = false): string {
+  const word = n < NUMBER_WORDS.length ? NUMBER_WORDS[n] : n.toLocaleString("en-AU");
+  return start ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+}
+
+/**
+ * The page's summary sentence ("One failed and two are retrying on their own. Nothing is sending right now."),
+ * the count that needs someone underlined in hand-drawn orange. Only counts the API has: the failed and
+ * retrying counts from the admin summary, and the sending count from the Sending now list. Nothing until
+ * they're in.
+ */
+export function EmailStory({ failed, retrying, sending }: { failed: number | null; retrying: number | null; sending: number | null }) {
+  if (failed === null || retrying === null) return null;
+  const failedWords = failed === 0 ? "Nothing failed" : `${countWords(failed, true)} failed`;
+  const retryingWords =
+    retrying === 0 ? "nothing is retrying" : `${countWords(retrying)} ${retrying === 1 ? "is" : "are"} retrying on ${retrying === 1 ? "its" : "their"} own`;
+  return (
+    <p className="max-w-[55rem] text-lg leading-[1.625rem] font-medium tracking-[-0.015em] md:text-[1.375rem] md:leading-[1.875rem]">
+      {failed > 0 ? <HandUnderline>{failedWords}</HandUnderline> : failedWords} and {retryingWords}.
+      {sending !== null && (
+        <span className="text-muted">
+          {" "}
+          {sending === 0 ? "Nothing is sending right now." : `${countWords(sending, true)} ${sending === 1 ? "is" : "are"} sending right now.`}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** A hand-drawn signal-orange stroke under a phrase (the storyline's emphasis). Decorative. */
+function HandUnderline({ children }: { children: string }) {
+  return (
+    <span className="relative whitespace-nowrap">
+      {children}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 200 12"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute -bottom-[7px] left-[-2%] h-3 w-[104%] overflow-visible"
+      >
+        <path d="M2 8 C 30 3, 60 11, 100 6 S 170 3, 198 7" stroke="#FF4800" strokeWidth={3} fill="none" strokeLinecap="round" />
+      </svg>
+    </span>
+  );
+}
+
+function dayKey(iso: string) {
+  return cachedDateTimeFormat("en-CA", { timeZone: PLATFORM_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    new Date(iso),
+  );
+}
+
+/** "Thu 18 Dec" in Melbourne. */
+function dayLabel(iso: string) {
+  return cachedDateTimeFormat("en-AU", { timeZone: PLATFORM_TIME_ZONE, weekday: "short", day: "numeric", month: "short" })
+    .format(new Date(iso))
+    .replace(/,/g, "");
+}
+
+/** "09:12" (or with seconds, "09:12:04") on the 24-hour clock, in Melbourne. */
+export function clockTime(iso: string, seconds = false) {
+  return cachedDateTimeFormat("en-GB", {
+    timeZone: PLATFORM_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(seconds ? { second: "2-digit" } : {}),
+    hourCycle: "h23",
+  }).format(new Date(iso));
+}
+
+/**
+ * The jobs as a timeline grouped by the Melbourne day they were queued (newest first, as the API lists them):
+ * a 2px signal line, a square marker per day ("TODAY Thu 18 Dec"), a smaller orange one per email with its
+ * queued time beside it (above it on a phone).
+ */
+function EmailTimeline({ jobs, render }: { jobs: AdminEmailJob[]; render: (job: AdminEmailJob) => ReactNode }) {
+  const [now] = useState(() => Date.now());
+  const days: { key: string; label: string; jobs: AdminEmailJob[] }[] = [];
+  for (const job of jobs) {
+    const key = dayKey(job.createdAt);
+    const last = days[days.length - 1];
+    if (last && last.key === key) last.jobs.push(job);
+    else days.push({ key, label: dayLabel(job.createdAt), jobs: [job] });
+  }
+  // "Today" and "Yesterday" go by when the list was first drawn.
+  const today = dayKey(new Date(now).toISOString());
+  const [y, m, d] = today.split("-").map(Number);
+  // The calendar day before (not 24 hours before, which a daylight-saving change can push two days back).
+  const yesterday = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+  return (
+    <div className="relative before:absolute before:top-3.5 before:bottom-6 before:left-[5px] before:w-0.5 before:bg-signal md:before:left-[65px]">
+      {days.map((day) => (
+        <div key={day.key}>
+          <h3
+            className={`relative flex h-7 items-center gap-3 pl-7 font-mono text-xs leading-4 font-medium tracking-[0.06em] uppercase before:absolute before:top-[7px] before:left-0 before:size-3.5 before:rounded-[3px] before:bg-foreground md:pl-24 md:before:left-[59px]`}
+          >
+            {day.key === today ? "Today" : day.key === yesterday ? "Yesterday" : null}
+            <span className="font-normal tracking-normal text-muted normal-case">{day.label}</span>
+          </h3>
+          <ul className="flex flex-col gap-4 pt-3 pb-5 pl-7 md:pl-24">
+            {day.jobs.map((job) => (
+              <li key={job.jobId} className="relative">
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1 -left-[27px] size-3 rounded-[3px] bg-signal shadow-[0_0_0_4px_var(--background)] md:top-6 md:-left-[37px]"
+                />
+                <time
+                  dateTime={job.createdAt}
+                  className="mb-1.5 block font-mono text-sm leading-[1.125rem] md:absolute md:top-[22px] md:-left-24 md:mb-0 md:w-12 md:text-right"
+                >
+                  {clockTime(job.createdAt)}
+                </time>
+                {render(job)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function jobHeadingId(job: AdminEmailJob) {
   return `email-${job.jobId}`;
 }
+
+/** The status tag on an email's card ("Sent", "Sent on try 3", "Failed", "Retrying", "Sending"). */
+function JobTag({ job }: { job: AdminEmailJob }) {
+  const sent = job.status === "sent";
+  const label = sent
+    ? job.attempts > 1
+      ? `Sent on try ${job.attempts}`
+      : "Sent"
+    : job.status === "failed"
+      ? "Failed"
+      : job.status === "pending"
+        ? "Retrying"
+        : "Sending";
+  return (
+    <span
+      {...(sent ? { "data-tag": "pop-up" } : {})}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 font-sans ${T.tag} whitespace-nowrap ${
+        sent ? "" : job.status === "failed" ? "bg-danger text-danger-foreground" : "bg-hover text-foreground"
+      }`}
+    >
+      {sent && <CheckIcon className="size-3.5" />}
+      {label}
+    </span>
+  );
+}
+
+const emailButtonClass =
+  "min-h-10 gap-2 border-[1.5px] px-4 py-0 text-[0.9375rem] leading-[1.3] font-medium tracking-[-0.0075em] whitespace-nowrap pointer-coarse:min-h-11 max-md:flex-1";
 
 function EmailJobItem({
   job,
@@ -412,51 +592,98 @@ function EmailJobItem({
     }
   }
 
+  const sameDay = (iso: string) => dayKey(iso) === dayKey(job.createdAt);
+  const canChange = job.orderStatus === "paid" && job.cardOrder !== false;
+
   return (
-    <li className="border-t border-foreground pt-4">
-      <article aria-labelledby={headingId} className="flex flex-col gap-2">
-        <h3 id={headingId} tabIndex={-1} className="outline-offset-2 font-sans text-base font-semibold normal-case tracking-normal break-words">
-          Order {job.orderReference}: {job.eventTitle}
-        </h3>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">To</dt>
-          <dd>{job.maskedEmail ?? "No address on the order"}</dd>
-          <dt className="text-muted">Attempts</dt>
+    <article
+      aria-labelledby={headingId}
+      className="grid grid-cols-1 items-center gap-x-6 gap-y-1.5 rounded-xl border border-surface-border bg-background p-4 md:grid-cols-[minmax(0,1fr)_auto] md:px-6 md:py-5"
+    >
+      <p className={`flex flex-wrap items-center gap-2 font-mono text-xs leading-4 text-muted md:col-start-1`}>
+        Order {job.orderReference}
+        <JobTag job={job} />
+      </p>
+      <h3 id={headingId} tabIndex={-1} className="text-lg leading-[1.4375rem] font-bold tracking-[-0.0075em] break-words outline-offset-2 md:col-start-1">
+        <span className="sr-only">Order {job.orderReference}: </span>
+        {job.eventTitle}
+      </h3>
+      <dl className="flex flex-wrap gap-x-[18px] gap-y-1 font-mono text-[0.8125rem] leading-[1.125rem] text-muted md:col-start-1 [&_dd]:text-foreground [&>div]:flex [&>div]:gap-[0.6em]">
+        <div>
+          <dt>To</dt>
+          <dd className="break-all">{job.maskedEmail ?? "No address on the order"}</dd>
+        </div>
+        <div>
+          <dt>Attempts</dt>
           <dd>{job.attempts}</dd>
-          <dt className="text-muted">Queued</dt>
-          <dd>{formatMessageTime(job.createdAt)}</dd>
-          {job.nextAttemptAt && (
-            <>
-              <dt className="text-muted">Next try</dt>
-              <dd>{formatMessageTime(job.nextAttemptAt)}</dd>
-            </>
+        </div>
+        <div>
+          <dt>Queued</dt>
+          <dd>{clockTime(job.createdAt, true)}</dd>
+        </div>
+        {job.nextAttemptAt && (
+          <div>
+            <dt>Next try</dt>
+            <dd>{sameDay(job.nextAttemptAt) ? clockTime(job.nextAttemptAt, true) : formatMessageTime(job.nextAttemptAt)}</dd>
+          </div>
+        )}
+        {job.sentAt && (
+          <div>
+            <dt>Sent</dt>
+            <dd>{sameDay(job.sentAt) ? clockTime(job.sentAt, true) : formatMessageTime(job.sentAt)}</dd>
+          </div>
+        )}
+        {job.lastError && (
+          <div className="basis-full">
+            <dt>Last error</dt>
+            <dd className="break-words">{job.lastError}</dd>
+          </div>
+        )}
+        {job.orderStatus !== "paid" && (
+          <div className="basis-full">
+            <dt>Order</dt>
+            <dd>Not paid ({job.orderStatus.replace(/_/g, " ")}): resending won&rsquo;t send anything.</dd>
+          </div>
+        )}
+      </dl>
+      {!changing && (job.status !== "sending" || canChange) && (
+        <div className="mt-2 flex gap-2 md:col-start-2 md:row-span-3 md:row-start-1 md:mt-0">
+          {/* Only a paid card order's email can change (the API refuses a free or refunded one). Not while a
+              resend is out: its answer, arriving after the change's, would put the job back as it was. */}
+          {canChange && (
+            <Button
+              ref={changeButtonRef}
+              variant="outline"
+              className={emailButtonClass}
+              aria-describedby={headingId}
+              disabled={busy}
+              onClick={() => setChanging(true)}
+            >
+              Change email
+            </Button>
           )}
-          {job.sentAt && (
-            <>
-              <dt className="text-muted">Sent</dt>
-              <dd>{formatMessageTime(job.sentAt)}</dd>
-            </>
+          {job.status !== "sending" && (
+            <Button variant="outline" className={emailButtonClass} busy={busy} aria-describedby={headingId} onClick={resend}>
+              <SendIcon className="size-4" />
+              {busy ? "Resending…" : job.status === "sent" ? "Send again" : "Resend now"}
+            </Button>
           )}
-          {job.lastError && (
-            <>
-              <dt className="text-muted">Last error</dt>
-              <dd className="break-words">{job.lastError}</dd>
-            </>
-          )}
-          {job.orderStatus !== "paid" && (
-            <>
-              <dt className="text-muted">Order</dt>
-              <dd>Not paid ({job.orderStatus.replace(/_/g, " ")}): resending won&rsquo;t send anything.</dd>
-            </>
-          )}
-        </dl>
-        {error && (
+        </div>
+      )}
+      {error && (
+        <div className="md:col-span-2">
           <Notice tone="danger" role="alert">
             {error}
           </Notice>
-        )}
-        {job.emailChanges && job.emailChanges.length > 0 && <EmailChangeHistory changes={job.emailChanges} />}
-        {changing ? (
+        </div>
+      )}
+      {job.emailChanges && job.emailChanges.length > 0 && (
+        <div className="mt-2 md:col-span-2">
+          <EmailChangeHistory changes={job.emailChanges} />
+        </div>
+      )}
+      {changing && (
+        <div className="md:col-span-2">
           <ChangeEmailForm
             job={job}
             getToken={getToken}
@@ -466,39 +693,9 @@ function EmailJobItem({
               else refocusChange.current = true;
             }}
           />
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {job.status !== "sending" && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-11"
-                busy={busy}
-                aria-describedby={headingId}
-                onClick={resend}
-              >
-                {busy ? "Resending…" : job.status === "sent" ? "Send again" : "Resend now"}
-              </Button>
-            )}
-            {/* Only a paid card order's email can change (the API refuses a free or refunded one). Not while a
-                resend is out: its answer, arriving after the change's, would put the job back as it was. */}
-            {job.orderStatus === "paid" && job.cardOrder !== false && (
-              <Button
-                ref={changeButtonRef}
-                variant="outline"
-                size="sm"
-                className="min-h-11"
-                aria-describedby={headingId}
-                disabled={busy}
-                onClick={() => setChanging(true)}
-              >
-                Change email
-              </Button>
-            )}
-          </div>
-        )}
-      </article>
-    </li>
+        </div>
+      )}
+    </article>
   );
 }
 
@@ -606,10 +803,10 @@ function ChangeEmailForm({
       onSubmit={submit}
       aria-label={`Change email for order ${job.orderReference}`}
       // A hairline sets the form apart from the order's details and history above it.
-      className="mt-2 flex max-w-md flex-col gap-3 border-t border-surface-border pt-4"
+      className="mt-2 flex max-w-md flex-col gap-4 border-t border-surface-border pt-4"
     >
       <div className="flex flex-col gap-1">
-        <label htmlFor={emailId} className="eyebrow text-muted">
+        <label htmlFor={emailId} className={T.bodySStrong}>
           New email
         </label>
         <input
@@ -629,7 +826,7 @@ function ChangeEmailForm({
           }}
           aria-invalid={emailError ? true : undefined}
           aria-describedby={emailError ? `${emailId}-error` : undefined}
-          className={fieldClass}
+          className={adminInputClass}
         />
         {emailError && (
           <p id={`${emailId}-error`} role="alert" className="text-sm text-danger">
@@ -638,7 +835,7 @@ function ChangeEmailForm({
         )}
       </div>
       <div className="flex flex-col gap-1">
-        <label htmlFor={reasonId} className="eyebrow text-muted">
+        <label htmlFor={reasonId} className={T.bodySStrong}>
           Reason
         </label>
         <textarea
@@ -656,7 +853,7 @@ function ChangeEmailForm({
           }}
           aria-invalid={reasonError ? true : undefined}
           aria-describedby={reasonError ? `${reasonId}-hint ${reasonId}-error` : `${reasonId}-hint`}
-          className={fieldClass}
+          className={adminInputClass}
         />
         <p id={`${reasonId}-hint`} className="text-sm text-muted">
           What the buyer confirmed. Leave email addresses out.
@@ -674,11 +871,11 @@ function ChangeEmailForm({
       )}
       <p className="text-sm text-muted">The tickets are sent to the new address straight away. QR codes don&rsquo;t change.</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="solid" size="sm" className="min-h-11" busy={busy}>
+        <Button type="submit" variant="signal" className={emailButtonClass} busy={busy}>
           {busy ? "Changing…" : "Change and send"}
         </Button>
         {/* Not while it's being sent: the change may still go through, and its answer belongs in this form. */}
-        <Button variant="outline" size="sm" className="min-h-11" disabled={busy} onClick={() => onDone(null)}>
+        <Button variant="outline" className={emailButtonClass} disabled={busy} onClick={() => onDone(null)}>
           Cancel
         </Button>
       </div>

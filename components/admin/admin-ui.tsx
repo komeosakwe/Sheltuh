@@ -221,7 +221,7 @@ export function AdminSectionHead({
           </span>
         )}
       </Heading>
-      {note && <p className={`${T.monoS} text-muted`}>{note}</p>}
+      {note && <p className={`hidden md:block ${T.monoS} text-muted`}>{note}</p>}
     </div>
   );
 }

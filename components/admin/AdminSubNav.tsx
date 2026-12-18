@@ -69,15 +69,24 @@ export default function AdminSubNav({ collapsed = false }: { collapsed?: boolean
   const section = adminSectionFor(pathname);
   const listRef = useRef<HTMLUListElement>(null);
 
-  // The tab strip: bring the current place into view (only the strip scrolls, never the page).
+  // The tab strip: bring the current place into view (only the strip scrolls, never the page). Again when
+  // the strip changes size (it can mount hidden, before the admin check, with nothing to measure yet).
   useEffect(() => {
     const list = listRef.current;
-    const current = list?.querySelector<HTMLElement>("[aria-current]");
-    if (!list || !current || list.scrollWidth <= list.clientWidth) return;
-    const left = current.offsetLeft - list.offsetLeft;
-    if (left < list.scrollLeft || left + current.offsetWidth > list.scrollLeft + list.clientWidth) {
-      list.scrollLeft = Math.max(0, left - 16);
+    if (!list) return;
+    function reveal() {
+      const current = list?.querySelector<HTMLElement>("[aria-current]");
+      if (!list || !current || list.scrollWidth <= list.clientWidth) return;
+      const left = current.offsetLeft - list.offsetLeft;
+      if (left < list.scrollLeft || left + current.offsetWidth > list.scrollLeft + list.clientWidth) {
+        list.scrollLeft = Math.max(0, left - 16);
+      }
     }
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [pathname]);
 
   return (
