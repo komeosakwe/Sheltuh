@@ -179,6 +179,9 @@ export function AdminSearch({
   );
 }
 
+/** A form field ("Input"): 1px foreground edge, radius 8, 16px in, Body/M, its placeholder in text/disabled. */
+export const adminInputClass = `min-h-[3.375rem] w-full rounded-control border border-foreground bg-background p-4 ${T.bodyM} text-foreground placeholder:text-disabled focus-visible:outline-offset-0`;
+
 /** The small text button inside a search field (Clear search). */
 export const adminFieldButtonClass = `inline-flex min-h-11 items-center rounded-control px-3 ${T.bodySStrong} underline underline-offset-2 hover:bg-hover`;
 

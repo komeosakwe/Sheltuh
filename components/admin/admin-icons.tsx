@@ -53,3 +53,11 @@ export const SearchIcon = icon(
 export const ArrowRightIcon = icon(<path d="M4 12h15m-6-6 6 6-6 6" />, "ArrowRightIcon");
 export const SendIcon = icon(<path d="M21 3 3 10.5l7 2.5 2.5 7zM21 3l-11 10" />, "SendIcon");
 export const MenuIcon = icon(<path d="M4 7h16M4 12h16M4 17h16" />, "MenuIcon");
+
+export const LinkIcon = icon(
+  <>
+    <path d="M10 14a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
+    <path d="M14 10a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
+  </>,
+  "LinkIcon",
+);
