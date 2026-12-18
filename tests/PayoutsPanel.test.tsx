@@ -61,33 +61,58 @@ const DELAY_COPY =
   "We send your share about 2 days after your event ends. Stripe then pays your bank, usually in 1–3 business days.";
 
 describe("PayoutsPanel earnings", () => {
-  it("keeps the Stripe account section and shows the delay copy, the totals and a per-event list", async () => {
+  it("lays the money out as FINAL 807:11867: Next payout with the account row, the total, History rows with pills", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-02T00:00:00.000Z") });
     getMyPayouts.mockResolvedValue(
-      payouts({ items: [item(), item({ eventId: "evt-2", title: "Late Bloom", pendingCents: 0, sentCents: 2000, dueAt: undefined })] }),
+      payouts({
+        totals: { paidOutCents: 1000, pendingCents: 5050, sentCents: 200000 },
+        items: [
+          item(),
+          item({ eventId: "evt-2", title: "Late Bloom", pendingCents: 0, sentCents: 200000, dueAt: undefined }),
+          item({ eventId: "evt-3", title: "Tape Swap", pendingCents: 500, dueAt: "2026-11-01T00:00:00.000Z", paidOutCents: 1000 }),
+        ],
+      }),
     );
     renderPanel();
 
-    expect(screen.getByRole("heading", { name: "Stripe account" })).toBeInTheDocument();
-    expect(screen.getByText("Payouts are on.")).toBeInTheDocument();
+    // The Stripe account row sits in the Next payout card, with Change.
+    const next = screen.getByRole("region", { name: "Next payout" });
+    expect(within(next).getByRole("heading", { name: /Stripe account/ })).toBeInTheDocument();
+    expect(within(next).getByRole("button", { name: "Change payout details" })).toBeInTheDocument();
     expect(await screen.findByText(DELAY_COPY)).toBeInTheDocument();
+    // What's pending (grouped thousands, cents only when there are some), when it's due, from which events.
+    expect(within(next).getByText("A$50.50")).toBeInTheDocument();
+    expect(within(next).getByText(/^Due .* · from Neon Static and Tape Swap$/)).toBeInTheDocument();
 
-    const totals = screen.getByText("Paid out", { selector: "dt" }).closest("dl")!;
-    expect(within(totals).getByText("A$10")).toBeInTheDocument();
-    expect(within(totals).getByText("A$45.50")).toBeInTheDocument();
-    expect(within(totals).getByText("A$20")).toBeInTheDocument();
+    const totals = screen.getByText("Paid out so far", { selector: "dt" }).closest("dl")!;
+    expect(within(totals).getByText("A$2,010")).toBeInTheDocument();
     expect(getMyPayouts).toHaveBeenCalledWith(expect.any(Function), { limit: 20 });
 
-    const first = screen.getByRole("heading", { name: "Neon Static" }).closest("li")!;
-    expect(first).toHaveTextContent("Ended");
-    expect(first).toHaveTextContent("Pending");
-    expect(first).toHaveTextContent("A$45.50, due");
-    // Zero amounts are left out.
-    expect(first).not.toHaveTextContent("Sent");
-    expect(first).not.toHaveTextContent("Paid out");
-    const second = screen.getByRole("heading", { name: "Late Bloom" }).closest("li")!;
-    expect(second).toHaveTextContent("Sent");
-    expect(second).toHaveTextContent("A$20");
-    expect(second).not.toHaveTextContent("due");
+    const history = screen.getByRole("region", { name: "History" });
+    const first = within(history).getByRole("heading", { name: "Neon Static" }).closest("li")!;
+    expect(first).toHaveAttribute("data-payout-row", "scheduled");
+    expect(first).toHaveTextContent("Scheduled");
+    expect(first).toHaveTextContent("A$45.50");
+    const second = within(history).getByRole("heading", { name: "Late Bloom" }).closest("li")!;
+    expect(second).toHaveTextContent("Paid");
+    expect(second).toHaveTextContent("Ended");
+    expect(second).toHaveTextContent("A$2,000");
+    // Due but not sent yet: Processing; partly paid, so the parts are spelt out.
+    const third = within(history).getByRole("heading", { name: "Tape Swap" }).closest("li")!;
+    expect(third).toHaveTextContent("Processing");
+    expect(third).toHaveTextContent("A$15");
+    expect(third).toHaveTextContent("A$10 paid · A$5 processing");
+    vi.useRealTimers();
+  });
+
+  it("before payouts are set up: the account card with Connect with Stripe, and no Next payout card with nothing pending", async () => {
+    organiser = { organiserId: "org-1", status: "approved", payoutsEnabled: false };
+    getMyPayouts.mockResolvedValue(payouts({ items: [], totals: { paidOutCents: 0, pendingCents: 0, sentCents: 0 } }));
+    renderPanel();
+    expect(screen.getByRole("heading", { name: "Stripe account" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect with Stripe" })).toBeInTheDocument();
+    expect(await screen.findByText("No ticket sales yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Next payout" })).toBeNull();
   });
 
   it("says nothing about the delay when payouts aren't delayed", async () => {
@@ -102,7 +127,8 @@ describe("PayoutsPanel earnings", () => {
     renderPanel();
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
     expect(await screen.findByText("No ticket sales yet.")).toBeInTheDocument();
-    expect(screen.queryByText("Pending", { selector: "dt" })).toBeNull();
+    expect(screen.queryByText("Paid out so far", { selector: "dt" })).toBeNull();
+    expect(screen.getByText("Nothing waiting to be paid")).toBeInTheDocument();
   });
 
   it("shows an error, and Try again loads it", async () => {

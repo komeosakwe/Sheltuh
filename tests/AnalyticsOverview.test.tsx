@@ -119,11 +119,16 @@ describe("AnalyticsOverview — states", () => {
     expect(api.getAnalyticsOverview).toHaveBeenCalledTimes(2);
   });
 
-  it("nothing yet: points to making an event", async () => {
+  it("no events yet (FINAL 807:11685): the head and the grey No orders yet block, no range and nothing to export", async () => {
     api.getAnalyticsOverview.mockResolvedValue(overview({ events: [] }));
     renderOverview();
-    expect(await screen.findByText("Nothing to show yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "New event" })).toHaveAttribute("href", "/dashboard/new");
+    expect(await screen.findByRole("heading", { level: 2, name: "No orders yet" })).toBeInTheDocument();
+    expect(
+      screen.getByText("When people buy tickets, each order shows up here with the buyer, tickets and money in. You can export it as a CSV."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Orders, sales and page views across your events.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 });
 

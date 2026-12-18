@@ -169,7 +169,7 @@ for (const vp of [
   test.describe(`delayed payouts at ${vp.width}x${vp.height}`, () => {
     test.use({ viewport: vp });
 
-    test("organiser Payouts: copy, totals, per-event amounts, Load more, 44px, no sideways scroll", async ({ page }) => {
+    test("organiser Payouts: Next payout, the total, History, Load more, 44px, no sideways scroll", async ({ page }) => {
       await signIn(page, false);
       const { queries } = await organiserApi(page);
       await page.goto("/dashboard/payouts");
@@ -177,9 +177,13 @@ for (const vp of [
 
       await expect(main.getByText("We send your share about 2 days after your event ends.")).toBeVisible({ timeout: 30_000 });
       await expect(main.getByRole("heading", { name: "Stripe account" })).toBeVisible();
-      await expect(main.getByText("A$121.00", { exact: false }).or(main.getByText("A$120"))).toBeVisible();
+      // FINAL 807:11867: Next payout (what's pending), the total paid out, then History with each event's state.
+      await expect(main.getByRole("region", { name: "Next payout" })).toContainText("A$91");
+      await expect(main.getByText("Paid out so far")).toBeVisible();
+      await expect(main.getByText("A$210", { exact: true })).toBeVisible();
       const first = main.getByRole("heading", { name: "Neon Static 0" }).locator("xpath=ancestor::li");
-      await expect(first).toContainText("A$45.50, due");
+      await expect(first).toContainText("Scheduled");
+      await expect(first).toContainText("A$45.50");
       await expect(main.getByRole("heading", { name: "Neon Static 3" })).toHaveCount(0);
 
       const loadMore = main.getByRole("button", { name: "Load more" });
