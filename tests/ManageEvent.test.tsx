@@ -81,7 +81,7 @@ const EVENT: EventRecord = {
 function renderManage(overrides: Partial<EventRecord> = {}) {
   render(
     <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
-      <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={{ ...EVENT, ...overrides }} payoutsEnabled layout="manage" />
+      <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={{ ...EVENT, ...overrides }} payoutsEnabled onSaved={vi.fn()} layout="manage" />
     </FakeAuthProvider>,
   );
 }
