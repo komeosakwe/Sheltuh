@@ -29,7 +29,9 @@ const BODY: Record<DashArea, string> = {
  *
  * - Desktop (from 1024px): the panel is rounded (16), at least 960px tall, 32px below the header
  *   and 64px above the footer, 64px in from the sides from 1280px (32px below that) and up to
- *   1312px wide; `sidebar` (the 264px black column) on its left, the page on the right with 56px
+ *   1440px wide, as the main pages' column (page-container; owner, 18 Dec 2026: the frames' 1312px
+ *   left a wide screen's panel narrower than the page); `sidebar` (the 264px black column) on its
+ *   left, the page on the right with 56px
  *   above it, 40px right and below, 48px left.
  * - Tablet (768–1023px): the panel is rounded, 24px below the header, 24px in at the sides for the
  *   customer area and 32 for the organiser's (below it 32 and 48). `top` runs across its top (the customer's tabs row),
@@ -64,7 +66,7 @@ export default function DashFrame({
     bare ? { className: "contents" } : { [`data-${area}-${name}`]: "", className };
   return (
     <div {...part("body", `bg-surface md:pt-6 ${BODY[area]} lg:px-8 lg:pt-8 lg:pb-16 xl:px-16`)}>
-      <div {...part("shell", "flex overflow-clip bg-background md:rounded-card lg:mx-auto lg:min-h-240 lg:max-w-328")}>
+      <div {...part("shell", "flex overflow-clip bg-background md:rounded-card lg:mx-auto lg:min-h-240 lg:max-w-360")}>
         {bare ? null : sidebar}
         {bare ? null : rail}
         <div className={bare ? "contents" : "flex min-w-0 flex-1 flex-col"}>
