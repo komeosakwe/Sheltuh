@@ -1,22 +1,23 @@
 import type { PaymentExceptionDetails, PaymentExceptionKind } from "@/lib/api/types";
 import { subjectLine, type EmailMessage } from "./email";
 import {
-  KIT,
-  kitBody,
-  kitFooter,
-  kitFooterText,
-  kitHeader,
-  kitHelp,
-  kitHelpText,
-  kitHero,
-  kitLink,
-  kitNotice,
-  kitPage,
-  kitStack,
-  kitText,
-} from "./email-kit";
-import { escapeHtml } from "./email-layout";
+  type AdminButton,
+  type AdminDot,
+  ADMIN_FOOTER_LINE,
+  adminBanner,
+  adminBox,
+  adminButtons,
+  adminFooter,
+  adminHeader,
+  adminIntro,
+  adminPage,
+  adminPath,
+  type AdminRow,
+  adminRows,
+  adminRowsText,
+} from "./email-admin-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
+import { emailWeekdayTime } from "./ticket-email";
 
 /**
  * The ops alert about one payment exception (docs/architecture.md, "Refunds
@@ -27,11 +28,15 @@ import { ticketWordmarkImage } from "./email-ticket-layout";
  * address, the order id (the confirmation page's credential) or the payment
  * intent: the admin API (GET /api/admin/payment-exceptions) has the rest.
  *
- * Both alerts are built on the 1120 email kit in Latte's organiser shell, like
- * the admin review emails (lib/server/admin-review-email.ts): the hero
- * repeats the subject (the kind and the order's reference, or the event), the
- * urgent line leads, the details sit in an outlined box, then what to do and
- * where. The plain text says the same, in the same order.
+ * Both alerts are Figma's admin template ("Payment problem", "Checkout
+ * surge"; lib/server/email-admin-kit.ts), like the admin review emails: the
+ * banner, a status line, the heading (the kind and the order's reference, or
+ * the event), the urgent line as the lead, the details as rows, what to do in
+ * the cream box, then the buttons and where it is in Admin. The plain text
+ * says the same, in the same order. Our alerts are about one payment
+ * exception, not a run of failed checkouts: the frame's counts ("3 payments
+ * failed in the last 15 minutes", errors, buyers affected) aren't data we
+ * have, so the rows are the exception's own.
  */
 export interface OpsAlert {
   kind: PaymentExceptionKind;
@@ -157,61 +162,76 @@ export function opsAlertLines(alert: OpsAlert): string[] {
 /** Why the reader got an ops alert (the footer's reason line). */
 const REASON = "You’re getting this because this address gets Sheltüh’s ops alerts.";
 
+/** The Stripe dashboard: the event, when there is one, else its payments list. */
+function stripeLink(eventId: string | undefined): string {
+  return eventId ? `https://dashboard.stripe.com/events/${eventId}` : "https://dashboard.stripe.com/payments";
+}
+
+/** "Label: value" lines as admin rows (the label up to the first ": "). */
+function rowsOf(lines: ReadonlyArray<string>): AdminRow[] {
+  return lines.map((line) => {
+    const at = line.indexOf(": ");
+    return at > 0 ? { label: line.slice(0, at), value: line.slice(at + 2) } : { label: "Note", value: line };
+  });
+}
+
 interface OpsEmail {
-  /** The plain text's first line and the title tag. */
   title: string;
-  hero: { eyebrow: string; line1: string; line2: string };
-  /** The inbox preview: one of the alert's own lines. */
   preheader: string;
-  /** The urgent line, first and in bold; absent when not urgent. */
-  urgent?: string;
-  details: ReadonlyArray<string>;
-  action: string;
-  /** "Open exceptions: …" or "Event page: …": the text, and the URL inside it to link (if any). */
-  where: { text: string; href?: string };
+  banner: { text: string; tone: "orange" | "black" };
+  dot: AdminDot;
+  status: string;
+  heading: string;
+  lead?: string;
+  rows: AdminRow[];
+  box: { title: string; lines: string[] };
+  buttons: AdminButton[];
+  path: string;
   siteUrl: string;
 }
 
+/** The admin template (Figma "Payment problem" 579:12404 / 579:12547 and "Checkout surge" 579:12453). */
 function renderOpsEmail(e: OpsEmail): { text: string; html: string } {
-  const footer = { siteUrl: e.siteUrl, tone: "organiser" as const, reason: REASON };
   const text = [
     e.title,
     "",
-    ...(e.urgent ? [e.urgent] : []),
-    ...e.details,
+    e.banner.text,
+    e.status,
+    e.heading,
+    ...(e.lead ? [e.lead] : []),
     "",
-    e.action,
+    ...adminRowsText(e.rows),
     "",
-    e.where.text,
+    e.box.title.toUpperCase(),
+    ...e.box.lines,
     "",
-    kitHelpText("organiser"),
+    ...e.buttons.map((b) => `${b.label}: ${b.href}`),
+    `In Admin: ${e.path}`,
     "",
-    kitFooterText(footer),
+    REASON,
+    ADMIN_FOOTER_LINE,
   ].join("\n");
-
-  // The URL in the "where" line as a link; the rest of the line as text.
-  const href = e.where.href;
-  const at = href ? e.where.text.indexOf(href) : -1;
-  const whereHtml =
-    href && at >= 0
-      ? escapeHtml(e.where.text.slice(0, at)) + kitLink(href, escapeHtml(href)) + escapeHtml(e.where.text.slice(at + href.length))
-      : escapeHtml(e.where.text);
-  const html = kitPage({
+  const html = adminPage({
     title: e.title,
     preheader: e.preheader,
     siteUrl: e.siteUrl,
-    tone: "organiser",
-    body: kitStack([
-      kitHeader(),
-      kitHero(e.hero),
-      e.urgent ? kitBody(e.urgent, []) : "",
-      kitNotice("Details", e.details.map((line) => `<span style="color:${KIT.black}">${escapeHtml(line)}</span>`)),
-      kitStack([kitBody("", [e.action]), kitText(whereHtml)], 16),
-      kitHelp("organiser"),
-      kitFooter(footer),
-    ]),
+    blocks: [
+      adminHeader(),
+      adminBanner(e.banner.text, e.banner.tone),
+      adminIntro({ dot: e.dot, status: e.status, heading: e.heading, ...(e.lead ? { lead: e.lead } : {}) }),
+      adminRows(e.rows),
+      adminBox(e.box.title, e.box.lines),
+      adminButtons(e.buttons),
+      adminPath(e.path),
+      adminFooter(REASON),
+    ],
   });
   return { text, html };
+}
+
+/** "the order was voided…" → "The order was voided…". */
+function sentenceCase(line: string): string {
+  return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
 export function buildOpsAlertEmail(to: string, alert: OpsAlert, siteUrl: string): EmailMessage {
@@ -220,24 +240,29 @@ export function buildOpsAlertEmail(to: string, alert: OpsAlert, siteUrl: string)
     `${alert.urgent ? "URGENT: " : ""}Sheltüh payment exception: ${title}${alert.reference ? ` ${alert.reference}` : ""}`,
   );
   const lines = opsAlertLines(alert);
-  const action = ACTIONS[alert.kind];
-  const api = `${siteUrl}/api/admin/payment-exceptions`;
-  const where = `Open exceptions: GET ${api} (admin sign-in).`;
-  // opsAlertLines puts the urgent line first.
+  // opsAlertLines puts the urgent line first; the rows are the rest, the opening time in the frame's form.
   const [urgent, details] = alert.urgent ? [lines[0], lines.slice(1)] : [undefined, lines];
+  const rows = rowsOf(details).map((r) =>
+    r.label === "Opened" ? { label: "Opened", value: emailWeekdayTime(alert.openedAt), mono: true } : r.label === "Order" || r.label === "Stripe event" ? { ...r, mono: true } : r,
+  );
+  const api = `${siteUrl}/api/admin/payment-exceptions`;
+  const eventId = stripeEventId(alert.stripeEventId);
   const { text, html } = renderOpsEmail({
     title,
-    hero: {
-      eyebrow: alert.urgent ? "Urgent payment exception" : "Payment exception",
-      line1: title,
-      line2: alert.reference ? `Order ${alert.reference}` : "Not matched to an order yet",
-    },
     // The urgent line, or the order line: the first of the lines.
     preheader: lines[0],
-    urgent,
-    details,
-    action,
-    where: { text: where },
+    banner: { text: alert.urgent ? "Ops alert · Urgent payment problem" : "Ops alert · Payment problem", tone: "orange" },
+    dot: alert.urgent ? "orange" : "black",
+    status: `Payments · ${alert.urgent ? "Needs a person now" : "Needs a look"}`,
+    heading: alert.reference ? `${title}: order ${alert.reference}.` : `${title}.`,
+    ...(urgent ? { lead: sentenceCase(urgent.replace(/^URGENT: /, "")) } : {}),
+    rows,
+    box: { title: "What to do", lines: [ACTIONS[alert.kind], `Open exceptions: GET ${api} (admin sign-in).`] },
+    buttons: [
+      { label: "Open payouts", href: `${siteUrl}/admin/payouts`, kind: "primary" },
+      { label: "Open in Stripe", href: stripeLink(eventId), kind: "secondary" },
+    ],
+    path: "Admin → Payouts",
     siteUrl,
   });
   return { to, subject, text, html, inlineImages: [ticketWordmarkImage()] };
@@ -261,26 +286,37 @@ export interface CheckoutSurgeAlert {
 
 export function buildCheckoutSurgeAlertEmail(to: string, alert: CheckoutSurgeAlert, siteUrl: string): EmailMessage {
   const title = "Checkout surge";
+  const eventTitle = subjectLine(alert.eventTitle);
   const subject = subjectLine(`Sheltüh ops alert: ${title} for ${alert.eventTitle}`);
-  const lines = [
-    `Event: ${alert.eventTitle} (${alert.eventId})`,
-    `More than ${alert.threshold} new paid checkouts were started for it within ${alert.window}.`,
-    `Queued: ${alert.queuedAt.toISOString()}`,
-  ];
-  const action =
-    "Nobody was refused: this limit only alerts (per-client limits still apply). If it isn't a real on-sale, " +
-    "someone may be starting unpaid checkouts from many addresses: unpaid Stripe sessions hold no general " +
-    "admission tickets and expire on their own. Check the event's pending orders and the hosting logs, and " +
-    "block abusive traffic at the firewall if needed. At most one alert per event per window.";
+  const started = `More than ${alert.threshold} in ${alert.window}`;
   const page = alert.eventSlug ? `${siteUrl}/events/${encodeURIComponent(alert.eventSlug)}` : undefined;
-  const where = page ? `Event page: ${page}` : "The event has no public page right now.";
+  const rows: AdminRow[] = [
+    { label: "Event", value: eventTitle },
+    { label: "Event id", value: alert.eventId, mono: true },
+    { label: "Checkouts started", value: started },
+    { label: "Queued", value: emailWeekdayTime(alert.queuedAt), mono: true },
+    { label: "Event page", value: page ?? "None right now", mono: page !== undefined },
+  ];
   const { text, html } = renderOpsEmail({
     title,
-    hero: { eyebrow: "Ops alert", line1: title, line2: `for ${subjectLine(alert.eventTitle)}` },
-    preheader: lines[1],
-    details: lines,
-    action,
-    where: { text: where, href: page },
+    preheader: `More than ${alert.threshold} new paid checkouts were started for it within ${alert.window}.`,
+    banner: { text: "Ops alert · Checkout surge", tone: "black" },
+    dot: "black",
+    status: "Checkout · Traffic spike",
+    heading: `Checkout traffic is high for ${eventTitle}.`,
+    lead: "Nothing is broken — this is a heads-up.",
+    rows,
+    box: {
+      title: "Keep an eye on",
+      lines: [
+        "Nobody was refused: this limit only alerts (per-client limits still apply).",
+        "Not a real on-sale? Someone may be starting unpaid checkouts from many addresses: unpaid Stripe sessions hold no general admission tickets and expire on their own.",
+        "Check the event’s pending orders and the hosting logs, and block abusive traffic at the firewall if needed. At most one alert per event per window.",
+        "Trending: boost or keep it out from Admin → Trending.",
+      ],
+    },
+    buttons: [{ label: "Open event in Admin", href: `${siteUrl}/admin/events/${encodeURIComponent(alert.eventId)}/orders`, kind: "primary" }],
+    path: "Admin → Events → Published",
     siteUrl,
   });
   return { to, subject, text, html, inlineImages: [ticketWordmarkImage()] };
