@@ -647,7 +647,7 @@ function EmailJobItem({
         )}
       </dl>
       {!changing && (job.status !== "sending" || canChange) && (
-        <div className="mt-2 flex flex-wrap gap-2 md:col-start-2 md:row-span-3 md:row-start-1 md:mt-0 md:flex-nowrap">
+        <div className="mt-2 flex flex-wrap gap-2 min-[360px]:flex-nowrap md:col-start-2 md:row-span-3 md:row-start-1 md:mt-0">
           {/* Only a paid card order's email can change (the API refuses a free or refunded one). Not while a
               resend is out: its answer, arriving after the change's, would put the job back as it was. */}
           {canChange && (

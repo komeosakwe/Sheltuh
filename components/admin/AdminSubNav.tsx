@@ -70,7 +70,8 @@ export default function AdminSubNav({ collapsed = false }: { collapsed?: boolean
   const listRef = useRef<HTMLUListElement>(null);
 
   // The tab strip: bring the current place into view (only the strip scrolls, never the page). Again when
-  // the strip changes size (it can mount hidden, before the admin check, with nothing to measure yet).
+  // the strip or a place in it changes size (it can mount hidden, before the admin check, with nothing to
+  // measure yet, and the counts come in later).
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -81,13 +82,16 @@ export default function AdminSubNav({ collapsed = false }: { collapsed?: boolean
       // screen-reader-only text stays clipped inside it rather than widening the page).
       const left = current.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
       if (left < list.scrollLeft || left + current.offsetWidth > list.scrollLeft + list.clientWidth) {
-        list.scrollLeft = Math.max(0, left - 16);
+        // Centred in the strip, with its neighbours either side (as the phone mockups show it).
+        list.scrollLeft = Math.max(0, left - (list.clientWidth - current.offsetWidth) / 2);
       }
     }
     reveal();
     if (typeof ResizeObserver === "undefined") return;
+    // The strip, and each place in it: their counts arrive after the first paint and widen them.
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
+    for (const item of list.children) observer.observe(item);
     return () => observer.disconnect();
   }, [pathname]);
 
