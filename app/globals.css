@@ -881,18 +881,20 @@ h4 {
    The home's banner (Latte's final 1203 frames, "A · Slogan on banner · full bleed", 953:7388 at 1440 to 953:7600 at
    390, and the dev notes 953:7882), as get_design_context reports each style:
    - banner-slogan, "Find yoür next thing." in capitals: Mobile/H1 (Instrument Sans Bold 32/1.2) below 768px,
-     Mobile/Display L (Instrument Sans Bold 48/1.05) to 1023px, 56/1.05 to 1279px and 72/1.05 from 1280px, all
-     Instrument Sans Bold with the frames' -6% tracking. The frames name Display/M and Display/L, but their render is
-     Instrument Sans (FIND keeps its I); our Bootzy reads "FND" at these sizes, so it isn't used here.
+     Mobile/Display L (48/1.05) to 1023px, 56/1.05 to 1279px and 72/1.05 from 1280px. Set in Bootzy at every width
+     (owner, 18 Dec 2026) rather than the frames' Instrument Sans render, with +4% tracking so FIND keeps its I.
    - banner-lede, the line under it: Body/M (16/1.3) to 1023px, Body/L (18/1.3) from 1024px, -0.75% tracking.
    - banner-title, an event's title as entered: Mobile/H3 (Instrument Sans Bold 20/1.2) below 768px, Heading/H3
      (24/1.2) to 1279px and Heading/H2 (32/1.2) from 1280px, -0.75% tracking.
    - banner-meta, the category and "date · venue": Mono/S (IBM Plex Mono 12/1.3) below 768px, Mono/M (14/1.3) from
      768px, as the frames draw them (they're Plex Mono here, unlike mono-m / mono-s). */
 @utility banner-slogan {
-  font-family: var(--face-sans);
-  font-weight: 700;
-  letter-spacing: -0.06em;
+  /* Bootzy (owner, 18 Dec 2026), at +4%: at Bootzy's own 0 tracking, and more so at the frames' -6%, the F's arm
+     meets the I and FIND reads "FND"; +4% keeps the I its own letter at every size. */
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  font-synthesis-weight: none;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   font-size: 2rem;
   line-height: 1.2;
