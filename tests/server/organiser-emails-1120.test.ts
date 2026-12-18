@@ -402,21 +402,22 @@ describe("B1 after a meeting (a template for the team; not sent automatically)",
   });
 });
 
-describe("the member welcome (no frame: its copy on the 1120 pieces)", () => {
-  it("cream page, the hero, three steps, See who's going, the sign-off", () => {
+describe("the member welcome (Figma 578:12753 / 578:12811, 1125)", () => {
+  it("cream page, the eyebrow and heading, the lead, three numbered steps, the two buttons, the footer", () => {
     const { html, subject } = buildMemberWelcomeEmail({ to: "fan@example.com", siteUrl: SITE });
     expect(subject).toBe("Welcome to Sheltüh — find your people");
     expect(html).toContain(`<body bgcolor="${KIT.cream}"`);
     inOrder(visible(html), [
-      "Welcome to Sheltüh",
-      "Find your room. Find your people.",
-      "Hey there,",
-      "Find your next event",
-      "Your kind of thing. Your kind of people.",
-      "01 Follow what you love",
-      "See who’s going",
-      "See you out there, The Sheltüh team",
-      "You’re receiving this because you created a Sheltüh account.",
+      "Welcome",
+      "Welcome to Sheltüh.",
+      "You’re in. Here’s how to make the most of it.",
+      "01 Find events near you",
+      "02 Follow organisers",
+      "03 Bring friends",
+      "Discover events",
+      "View order",
+      "Need a hand?",
+      "You’re getting this email because you created a Sheltüh account.",
     ]);
   });
 });

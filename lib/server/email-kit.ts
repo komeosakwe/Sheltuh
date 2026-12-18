@@ -82,14 +82,20 @@ export function kitStack(blocks: ReadonlyArray<string>, gap = 32): string {
 /** The phone values (≤620px). Short class names: Gmail clips a message over 102KB. */
 const KIT_PHONE_CSS = `.ko{padding:24px 0 32px 0!important}
 .kp{padding:32px 16px!important}
-.kh{font-size:22px!important;line-height:28px!important}
+.kh{font-size:20px!important;line-height:24px!important;letter-spacing:-0.15px!important}
 .khh{font-size:20px!important;line-height:24px!important;letter-spacing:-0.15px!important}
 .khp{padding:32px 24px!important}
 .ksv{font-size:20px!important;line-height:24px!important}
-.kbp{padding:12px!important;font-size:16px!important;line-height:24px!important}
-.kbs{padding:10.5px 12px!important;font-size:16px!important;line-height:24px!important}
+.kbp{padding:12px 16px!important;font-size:16px!important;line-height:24px!important;letter-spacing:-0.12px!important}
+.kpl{display:inline!important;max-height:none!important}
+.kbs{padding:10.5px 16px!important;font-size:16px!important;line-height:24px!important}
 .kl{padding-right:4px!important}.kr{padding-left:4px!important}
-.kw{width:100%!important}`;
+.kw{width:100%!important}
+.kc{width:auto!important}
+.kbh{padding:12px 16px!important;font-size:16px!important;line-height:24px!important;letter-spacing:-0.12px!important}
+.kna{display:none!important}
+.kv{vertical-align:top!important}
+.kph{height:160px!important}`;
 
 /** Under 360px two buttons can't sit side by side with their labels on one line: they stack, full width, 8px apart. */
 const KIT_NARROW_CSS = `.kl,.kr{display:block!important;width:100%!important;padding:0!important}
@@ -109,11 +115,14 @@ export interface KitPageInput {
   phoneCss?: string;
   /** More head markup (trusted), after the colour-scheme metas: e.g. the auth templates' format-detection. */
   head?: string;
+  /** "admin": the admin template's phone padding (lib/server/email-admin-kit.ts: no page padding, the column 24/16). */
+  variant?: "admin";
 }
 
 /** The page: a white column of at most 600px (32px padding) on the tone's page colour; on a phone, the column edge to edge with 16px sides. */
-export function kitPage({ title, preheader, siteUrl, body, tone, phoneCss = "", head = "" }: KitPageInput): string {
+export function kitPage({ title, preheader, siteUrl, body, tone, phoneCss = "", head = "", variant }: KitPageInput): string {
   const bg = tone === "customer" ? KIT.cream : KIT.surface;
+  const admin = variant === "admin";
   return `<!DOCTYPE html>
 <html lang="en-AU" xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -139,10 +148,10 @@ ${KIT_NARROW_CSS}
 <body bgcolor="${bg}" style="margin:0;padding:0;background-color:${bg};font-family:${SANS};color:${KIT.black};-webkit-text-size-adjust:100%">
 <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;font-size:1px;line-height:1px">${escapeHtml(preheader)}${"&nbsp;&zwnj;".repeat(40)}</div>
 <table ${FULL} bgcolor="${bg}" style="background-color:${bg}">
-<tr><td align="center" class="ko" style="padding:24px 24px 32px 24px">
+<tr><td align="center" class="${admin ? "kao" : "ko"}" style="padding:${admin ? "24px" : "24px 24px 32px 24px"}">
 <!--[if mso]><table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table ${FULL} bgcolor="${KIT.white}" style="width:100%;max-width:600px;background-color:${KIT.white}">
-<tr><td class="kp" align="left" style="padding:32px;font-family:${SANS};color:${KIT.black}">
+<tr><td class="${admin ? "kap" : "kp"}" align="left" style="padding:32px;font-family:${SANS};color:${KIT.black}">
 ${body}
 </td></tr>
 </table>
@@ -165,33 +174,54 @@ export function kitHeader(): string {
   return `<table ${TABLE}><tr><td style="padding:0 0 7px 0">${wordmarkTag(106, 24)}</td></tr></table>`;
 }
 
-/** The customer intro: an orange mono eyebrow (left out when empty) over a bold heading (24/32; 22/28 on a phone). Plain text. */
+/**
+ * The customer intro ("Intro · 1125"): an orange eyebrow in IBM Plex Mono Regular 14/1.3 (left out when empty)
+ * over the heading, Instrument Sans Bold 24/1.2 with -0.18px tracking (20/1.2, -0.15px on a phone), 8px apart.
+ * Plain text.
+ */
 export function kitIntro(eyebrow: string, heading: string): string {
   return kitStack(
     [
-      eyebrow ? kitP(escapeHtml(eyebrow), kitType("mono", 14, 20, 500, KIT.orange, `letter-spacing:0.56px;${WRAP}`)) : "",
-      `<h1 class="kh" style="margin:0;${kitType("sans", 24, 32, 700, KIT.black, WRAP)}">${escapeHtml(heading)}</h1>`,
+      eyebrow ? kitP(escapeHtml(eyebrow), kitType("mono", 14, 18.2, 400, KIT.orange, WRAP)) : "",
+      `<h1 class="kh" style="margin:0;${kitType("sans", 24, 28.8, 700, KIT.black, `letter-spacing:-0.18px;${WRAP}`)}">${escapeHtml(heading)}</h1>`,
     ],
     8,
   );
 }
 
 /**
- * Body copy: 16/24 black, or `muted` (15/22, text/secondary) for the quieter
- * lines (expiry, "Didn't ask for this?"). `html` is trusted markup.
+ * Body copy: Body/M (16/1.3, -0.12px) black, or `muted`: Body/S (14/1.3, -0.105px, text/secondary) for the
+ * quieter lines ("Didn't ask for these?", "Sent to everyone with a ticket…"). `html` is trusted markup.
  */
 export function kitText(html: string, options: { muted?: boolean } = {}): string {
-  return options.muted ? kitP(html, kitType("sans", 15, 22, 400, KIT.muted, WRAP)) : kitP(html, kitType("sans", 16, 24, 400, KIT.black, WRAP));
+  return options.muted
+    ? kitP(html, kitType("sans", 14, 18.2, 400, KIT.muted, `letter-spacing:-0.105px;${WRAP}`))
+    : kitP(html, kitType("sans", 16, 20.8, 400, KIT.black, `letter-spacing:-0.12px;${WRAP}`));
 }
 
-/** A notice box ("Before you go", "How it works", "What changed", …): 1px black outline, radius 8, padding 24. `linesHtml` are trusted markup. */
-export function kitNotice(title: string, linesHtml: ReadonlyArray<string>): string {
+/** A notice line in IBM Plex Mono (Mono/M, muted), as "Before you go" sets its first line. `html` is trusted markup. */
+export interface KitMonoLine {
+  mono: string;
+}
+
+/**
+ * A notice box ("Before you go", "How it works", "What this means", …): 1px black outline, radius 8, padding 24;
+ * the title in Instrument Sans Medium 16/1.3 (-0.12px; `smallTitle`: 14/1.3, as the waitlist frame), then the lines in Body/S muted (or Mono/M muted), 8px
+ * apart. Lines are trusted markup.
+ */
+export function kitNotice(title: string, linesHtml: ReadonlyArray<string | KitMonoLine>, options: { smallTitle?: boolean } = {}): string {
   return (
     `<table ${FULL} style="border-collapse:separate;border:1px solid ${KIT.black};border-radius:8px"><tr><td style="padding:24px">` +
     kitStack(
       [
-        kitP(escapeHtml(title), kitType("sans", 15, 22, 600, KIT.black, WRAP)),
-        ...linesHtml.map((line) => kitP(line, kitType("sans", 14, 20, 400, KIT.muted, WRAP))),
+        options.smallTitle
+          ? kitP(escapeHtml(title), kitType("sans", 14, 18.2, 500, KIT.black, `letter-spacing:-0.105px;${WRAP}`))
+          : kitP(escapeHtml(title), kitType("sans", 16, 20.8, 500, KIT.black, `letter-spacing:-0.12px;${WRAP}`)),
+        ...linesHtml.map((line) =>
+          typeof line === "string"
+            ? kitP(line, kitType("sans", 14, 18.2, 400, KIT.muted, `letter-spacing:-0.105px;${WRAP}`))
+            : kitP(line.mono, kitType("mono", 14, 18.2, 400, KIT.muted, WRAP)),
+        ),
       ],
       8,
     ) +
@@ -238,12 +268,14 @@ export function kitDetails(siteUrl: string, rows: ReadonlyArray<KitDetailRow>): 
     kitStack(
       [
         r.mono
-          ? kitP(escapeHtml(r.title), kitType("mono", 14, 24, 400, KIT.black, WRAP))
-          : kitP(escapeHtml(r.title), kitType("sans", 16, 24, 600, KIT.black, WRAP)),
-        ...(r.lines ?? []).map((l) => kitP(escapeHtml(l), r.mono ? kitType("mono", 14, 24, 400, KIT.muted, WRAP) : kitType("sans", 16, 24, 400, KIT.muted, WRAP))),
-        r.linkHtml ? kitP(r.linkHtml, kitType("sans", 15, 22, 600, KIT.black)) : "",
+          ? kitP(escapeHtml(r.title), kitType("mono", 14, 18.2, 400, KIT.black, WRAP))
+          : kitP(escapeHtml(r.title), kitType("sans", 16, 20.8, 500, KIT.black, `letter-spacing:-0.12px;${WRAP}`)),
+        ...(r.lines ?? []).map((l) =>
+          kitP(escapeHtml(l), r.mono ? kitType("mono", 14, 18.2, 400, KIT.muted, WRAP) : kitType("sans", 16, 20.8, 400, KIT.muted, `letter-spacing:-0.12px;${WRAP}`)),
+        ),
+        r.linkHtml ? kitP(r.linkHtml, kitType("sans", 16, 20.8, 500, KIT.black, `letter-spacing:-0.12px;${WRAP}`)) : "",
       ],
-      r.mono ? 2 : 4,
+      8,
     ) +
     `</td></tr></table>`;
   return kitStack(rows.map(row), 24);
@@ -254,6 +286,10 @@ export interface KitButton {
   href: string;
   /** The orange call to action (with its arrow) or the white outlined one. */
   kind: "primary" | "secondary";
+  /** A shorter label on a phone (the frames' "Reply" for "Reply to organiser"). */
+  phoneLabel?: string;
+  /** false: no arrow on a phone (as the ticket emails' 375 frames draw "View your ticket"). */
+  phoneArrow?: boolean;
 }
 
 /**
@@ -273,35 +309,40 @@ export function kitArrowImage(): InlineImage {
   return { cid: KIT_ARROW_CID, contentType: "image/png", content: Buffer.from(KIT_ARROW_PNG_BASE64, "base64"), filename: "arrow.png" };
 }
 
-function buttonCell(siteUrl: string, b: KitButton, phoneSize = true, inlineArrow = false): string {
+function buttonCell(siteUrl: string, b: KitButton, phoneSize = true, inlineArrow = false, phoneClass = "kbp"): string {
   if (b.kind === "primary") {
     // Medium 18 (24px line: 16 + 24 + 16 = the frames' 56px), -0.135px tracking; the 20px arrow 8px after the
-    // label, centred on it, at every width (on a phone too, where the label is 16px). One line (white-space:nowrap).
+    // label, centred on it. One line (white-space:nowrap). On a phone, 48px with a Medium 16 label.
     const src = inlineArrow ? `cid:${KIT_ARROW_CID}` : ticketAssetUrl(siteUrl, KIT_ARROW_PATH);
-    const arrow = `<img src="${escapeHtml(src)}" width="20" height="20" alt="" style="display:inline-block;border:0;width:20px;height:20px;margin:0 0 0 8px;vertical-align:-4px">`;
+    const arrow = `<img${b.phoneArrow === false ? ' class="kna"' : ""} src="${escapeHtml(src)}" width="20" height="20" alt="" style="display:inline-block;border:0;width:20px;height:20px;margin:0 0 0 8px;vertical-align:-4px">`;
     return (
       `<table ${FULL}><tr><td align="center" bgcolor="${KIT.orange}" style="background-color:${KIT.orange};border-radius:8px;mso-padding-alt:16px 24px">` +
-      `<a${phoneSize ? ' class="kbp"' : ""} href="${escapeHtml(b.href)}" style="display:block;padding:16px 24px;${kitType("sans", 18, 24, 500, KIT.black, "letter-spacing:-0.135px;text-align:center;text-decoration:none;white-space:nowrap")}">${escapeHtml(b.label)}${arrow}</a>` +
+      `<a${phoneSize ? ` class="${phoneClass}"` : ""} href="${escapeHtml(b.href)}" style="display:block;padding:16px 24px;${kitType("sans", 18, 24, 500, KIT.black, "letter-spacing:-0.135px;text-align:center;text-decoration:none;white-space:nowrap")}">${b.phoneLabel ? `<span class="kna">${escapeHtml(b.label)}</span><!--[if !mso]><!--><span style="display:none;max-height:0;overflow:hidden" class="kpl">${escapeHtml(b.phoneLabel)}</span><!--<![endif]-->` : escapeHtml(b.label)}${arrow}</a>` +
       `</td></tr></table>`
     );
   }
   return (
     `<table ${FULL} style="border-collapse:separate"><tr><td align="center" bgcolor="${KIT.white}" style="background-color:${KIT.white};border:1.5px solid ${KIT.black};border-radius:8px;mso-padding-alt:14px 24px">` +
-    `<a class="kbs" href="${escapeHtml(b.href)}" style="display:block;padding:14.5px 24px;${kitType("sans", 16, 24, 600, KIT.black, "text-align:center;text-decoration:none;white-space:nowrap")}">${escapeHtml(b.label)}</a>` +
+    `<a class="kbs" href="${escapeHtml(b.href)}" style="display:block;padding:14.5px 24px;${kitType("sans", 16, 24, 500, KIT.black, "letter-spacing:-0.12px;text-align:center;text-decoration:none;white-space:nowrap")}">${escapeHtml(b.label)}</a>` +
     `</td></tr></table>`
   );
 }
 
 /**
- * The actions row (`siteUrl`: the origin the primary button's arrow is hosted
- * on; `inlineArrow`: the arrow inline instead, KIT_ARROW_CID): one button the full width, or two equal halves 12px apart
- * (8 on a phone, still side by side). `hug`: one button as wide as its label
- * (the organiser emails), the full width on a phone at its desktop size.
+ * The actions row (`siteUrl`: the origin the primary button's arrow is hosted on; `inlineArrow`: the arrow inline
+ * instead, KIT_ARROW_CID). Two buttons: equal halves 16px apart (8 on a phone, still side by side). One button:
+ * the full width; `centre`, as wide as its label and centred (the 1125 frames), 48px on a phone; `hug`, as wide as
+ * its label on the left (the organiser emails), the full width on a phone at its desktop size.
  */
-export function kitButtons(siteUrl: string, buttons: ReadonlyArray<KitButton>, options: { hug?: boolean; inlineArrow?: boolean } = {}): string {
+export function kitButtons(
+  siteUrl: string,
+  buttons: ReadonlyArray<KitButton>,
+  options: { hug?: boolean; centre?: boolean; inlineArrow?: boolean } = {},
+): string {
   const inline = options.inlineArrow ?? false;
   if (buttons.length === 0) return "";
   if (buttons.length === 1) {
+    if (options.centre) return `<table ${TABLE} align="center" style="margin:0 auto"><tr><td>${buttonCell(siteUrl, buttons[0], true, inline, "kbh")}</td></tr></table>`;
     // The organiser frames keep the 56px button with its 18px label on a phone, full width.
     return options.hug
       ? `<table ${TABLE} class="kw"><tr><td>${buttonCell(siteUrl, buttons[0], false, inline)}</td></tr></table>`
@@ -310,8 +351,8 @@ export function kitButtons(siteUrl: string, buttons: ReadonlyArray<KitButton>, o
   const [a, b] = buttons;
   return (
     `<table ${FULL}><tr>` +
-    `<td class="kl" width="50%" valign="top" style="width:50%;padding-right:6px">${buttonCell(siteUrl, a, true, inline)}</td>` +
-    `<td class="kr" width="50%" valign="top" style="width:50%;padding-left:6px">${buttonCell(siteUrl, b, true, inline)}</td>` +
+    `<td class="kl" width="50%" valign="top" style="width:50%;padding-right:8px">${buttonCell(siteUrl, a, true, inline)}</td>` +
+    `<td class="kr" width="50%" valign="top" style="width:50%;padding-left:8px">${buttonCell(siteUrl, b, true, inline)}</td>` +
     `</tr></table>`
   );
 }
@@ -325,39 +366,53 @@ export interface KitSummaryRow {
   mono?: boolean;
 }
 
-/** The order / refund summary: hairlines above and below, a bold title, label / value rows, the total, then muted notes (plain text). */
+/**
+ * The order / refund summary (Figma "Order summary", 769:12126): hairlines above and below, padding 24 0, 8px
+ * between everything; the title H4 (Bold 20 / 24, -0.15); each row's label Body/M muted, its value IBM Plex Mono
+ * 14 (Instrument Sans Medium 16 when not mono); the total Medium 16 both sides; then the notes, Body/S muted.
+ */
 export function kitSummary(input: { title: string; rows: ReadonlyArray<KitSummaryRow>; total: KitSummaryRow; notes?: ReadonlyArray<string> }): string {
   const row = (r: KitSummaryRow, total = false) =>
-    `<tr><td valign="top" style="padding:8px 12px 0 0;${kitType("sans", 16, 24, total ? 600 : 400, total ? KIT.black : KIT.muted)}">${escapeHtml(r.label)}</td>` +
-    `<td align="right" valign="top" style="padding:8px 0 0 0;${r.mono ? kitType("mono", 16, 24, 500, KIT.black) : kitType("sans", 16, 24, total ? 700 : 400, KIT.black)}">${escapeHtml(r.value)}</td></tr>`;
+    `<tr><td valign="top" style="padding:8px 12px 0 0;${kitType("sans", 16, 20.8, total ? 500 : 400, total ? KIT.black : KIT.muted, "letter-spacing:-0.12px")}">${escapeHtml(r.label)}</td>` +
+    `<td align="right" valign="top" style="padding:8px 0 0 0;white-space:nowrap;${
+      r.mono && !total ? kitType("mono", 14, 20.8, 400, KIT.black) : kitType("sans", 16, 20.8, 500, KIT.black, "letter-spacing:-0.12px")
+    }">${escapeHtml(r.value)}</td></tr>`;
   return (
     `<table ${FULL}><tr><td style="border-top:1px solid ${KIT.line};border-bottom:1px solid ${KIT.line};padding:24px 0">` +
-    `<h2 style="margin:0;${kitType("sans", 20, 28, 700, KIT.black)}">${escapeHtml(input.title)}</h2>` +
+    `<h2 style="margin:0;${kitType("sans", 20, 24, 700, KIT.black, "letter-spacing:-0.15px")}">${escapeHtml(input.title)}</h2>` +
     `<table ${FULL}>${input.rows.map((r) => row(r)).join("")}${row(input.total, true)}</table>` +
-    (input.notes ?? []).map((n) => kitP(escapeHtml(n), kitType("sans", 14, 20, 400, KIT.muted, "padding-top:8px"))).join("") +
+    (input.notes ?? []).map((n) => kitP(escapeHtml(n), kitType("sans", 14, 18.2, 400, KIT.muted, "letter-spacing:-0.105px;padding-top:8px"))).join("") +
     `</td></tr></table>`
   );
 }
 
-/** "Going with friends?": a cream box with share chips (white, 1.5px black outline). */
+/** "Going with friends?" (Figma "Email / Tell a friend", 769:12136): a cream box, radius 12, padding 24; the title H4, the line Body/M muted, the chips Medium 14 (white, 1.5px black outline), 8px apart. */
 export function kitTellAFriend(links: ReadonlyArray<{ label: string; href: string }>): string {
   const chip = (l: { label: string; href: string }) =>
-    `<a href="${escapeHtml(l.href)}" style="display:inline-block;margin:8px 8px 0 0;padding:8px 16px;border:1.5px solid ${KIT.black};border-radius:8px;background-color:${KIT.white};${kitType("sans", 14, 20, 600, KIT.black, "text-decoration:none;white-space:nowrap")}">${escapeHtml(l.label)}</a>`;
+    `<a href="${escapeHtml(l.href)}" style="display:inline-block;margin:8px 8px 0 0;padding:8px 16px;border:1.5px solid ${KIT.black};border-radius:8px;background-color:${KIT.white};${kitType("sans", 14, 18.2, 500, KIT.black, "letter-spacing:-0.105px;text-decoration:none;white-space:nowrap")}">${escapeHtml(l.label)}</a>`;
   return (
     `<table ${FULL} bgcolor="${KIT.cream}" style="background-color:${KIT.cream};border-radius:12px;border-collapse:separate"><tr><td style="padding:24px">` +
-    `<h2 style="margin:0;${kitType("sans", 18, 24, 700, KIT.black)}">Going with friends?</h2>` +
-    kitP("Send them the event so you can go together.", kitType("sans", 15, 22, 400, KIT.muted, "padding-top:8px")) +
-    `<div style="padding-top:8px;font-size:0;line-height:0">${links.map(chip).join("")}</div>` +
+    `<h2 style="margin:0;${kitType("sans", 20, 24, 700, KIT.black, "letter-spacing:-0.15px")}">Going with friends?</h2>` +
+    kitP("Send them the event so you can go together.", kitType("sans", 16, 20.8, 400, KIT.muted, "letter-spacing:-0.12px;padding-top:8px")) +
+    // The chips' right margins (8 each) sit in an 8px-wider box, so a full row's last chip doesn't wrap early.
+    `<div style="padding-top:8px;margin-right:-8px;font-size:0;line-height:0">${links.map(chip).join("")}</div>` +
     `</td></tr></table>`
   );
 }
 
-/** "Need a hand? support@…" (customer: 15/22, left) or "Need help? support@…" (organiser: 14/18, -0.105px, centred). */
+/** A link without an underline, as the 1125 frames draw the detail rows' and the help line's links. `labelHtml` is trusted markup. */
+export function kitBareLink(href: string, labelHtml: string, colour: string = KIT.black): string {
+  return `<a href="${escapeHtml(href)}" style="color:${colour};text-decoration:none">${labelHtml}</a>`;
+}
+
+/**
+ * "Need a hand? support@…" (customer: Body/M 16/1.3, -0.12px, left; the address a link without an underline, as
+ * the 1125 frames draw it) or "Need help? support@…" (organiser: 14/18, -0.105px, centred, underlined).
+ */
 export function kitHelp(tone: EmailTone): string {
-  const address = kitLink(`mailto:${SUPPORT_EMAIL}`, escapeHtml(SUPPORT_EMAIL));
   return tone === "customer"
-    ? kitP(`Need a hand? ${address}`, kitType("sans", 15, 22, 400, KIT.black))
-    : kitP(`Need help? ${address}`, kitType("sans", 14, 18, 400, KIT.black, "letter-spacing:-0.105px;text-align:center"));
+    ? kitP(`Need a hand? ${kitBareLink(`mailto:${SUPPORT_EMAIL}`, escapeHtml(SUPPORT_EMAIL))}`, kitType("sans", 16, 20.8, 400, KIT.black, "letter-spacing:-0.12px"))
+    : kitP(`Need help? ${kitLink(`mailto:${SUPPORT_EMAIL}`, escapeHtml(SUPPORT_EMAIL))}`, kitType("sans", 14, 18, 400, KIT.black, "letter-spacing:-0.105px;text-align:center"));
 }
 
 /** The help line as plain text. */
@@ -375,6 +430,8 @@ export interface KitFooterInput {
   reason?: string;
   /** An optional link after the reason, e.g. "Stop these emails", and plain text after it. */
   reasonLink?: { label: string; href: string; after?: string };
+  /** More links on a line of their own under the reason (underlined, " · " between): e.g. "Report this message". */
+  links?: ReadonlyArray<{ label: string; href: string }>;
 }
 
 function footerLinks(siteUrl: string) {
@@ -395,8 +452,8 @@ function footerLinks(siteUrl: string) {
  * Centred; every line wraps. (The frames' company line is left out until the
  * owner confirms the company details.)
  */
-export function kitFooter({ siteUrl, reason, reasonLink }: KitFooterInput): string {
-  const small = kitType("mono", 12, 16, 400, KIT.muted, WRAP);
+export function kitFooter({ siteUrl, reason, reasonLink, links }: KitFooterInput): string {
+  const small = kitType("mono", 12, 15.6, 400, KIT.muted, WRAP);
   const linkLine = footerLinks(siteUrl)
     .map((l) => `<a href="${escapeHtml(l.href)}" style="color:${KIT.muted};text-decoration:none">${escapeHtml(l.label)}</a>`)
     .join("&nbsp;&nbsp;&middot;&nbsp;&nbsp;");
@@ -404,7 +461,7 @@ export function kitFooter({ siteUrl, reason, reasonLink }: KitFooterInput): stri
     `<table ${FULL}><tr><td align="center" style="border-top:1px solid ${KIT.line};padding:24px 0 0 0">` +
     // The frames' footer wordmark box is 88 x 26 (the 20px artwork at its top): 6px under it, as kitHeader.
     `<table ${TABLE} align="center"><tr><td style="padding:0 0 6px 0">${wordmarkTag(88, 20)}</td></tr></table>` +
-    kitP(KIT_TAGLINE, kitType("sans", 14, 20, 400, KIT.muted, "text-align:center;padding-top:8px")) +
+    kitP(KIT_TAGLINE, kitType("sans", 14, 18.2, 400, KIT.muted, "letter-spacing:-0.105px;text-align:center;padding-top:8px")) +
     kitP("Shelt&uuml;h &middot; Melbourne", `${small};text-align:center;padding-top:8px`) +
     kitP(linkLine, `${small};text-align:center;padding-top:8px`) +
     (reason
@@ -414,12 +471,15 @@ export function kitFooter({ siteUrl, reason, reasonLink }: KitFooterInput): stri
           `${small};text-align:center;padding-top:8px`,
         )
       : "") +
+    (links?.length
+      ? kitP(links.map((l) => kitLink(l.href, escapeHtml(l.label), KIT.muted)).join("&nbsp;&nbsp;&middot;&nbsp;&nbsp;"), `${small};text-align:center;padding-top:8px`)
+      : "") +
     `</td></tr></table>`
   );
 }
 
 /** The footer as plain text. */
-export function kitFooterText({ siteUrl, reason, reasonLink }: KitFooterInput): string {
+export function kitFooterText({ siteUrl, reason, reasonLink, links }: KitFooterInput): string {
   return [
     KIT_TAGLINE,
     "Sheltüh · Melbourne",
@@ -428,7 +488,147 @@ export function kitFooterText({ siteUrl, reason, reasonLink }: KitFooterInput): 
       .join(" · "),
     ...(reason ? [reason] : []),
     ...(reasonLink ? [`${reasonLink.label}${(reasonLink.after ?? "").replace(/\.$/, "")}: ${reasonLink.href}`] : []),
+    ...(links ?? []).map((l) => `${l.label}: ${l.href}`),
   ].join("\n");
+}
+
+// --- The 1125 customer pieces ---
+
+/** The deadline band's clock: 16 x 16 in the band's brown (a 40 x 40 PNG; scripts/render-email-icons.ts). */
+export const KIT_CLOCK_BROWN_PATH = "/email/icons/clock-brown.png";
+/** The deadline band ("Confirm by Sat 14 Nov, 3:12 pm"): its colours, from the 1125 frames. */
+export const KIT_BAND = { bg: "#fcebd6", text: "#8a4b0f" } as const;
+const BAND = KIT_BAND;
+
+export interface KitEventSummaryInput {
+  siteUrl: string;
+  /** Plain text. */
+  title: string;
+  /** "Sat 14 Nov · 5–9 pm" (Mono/M, black). */
+  dateLine: string;
+  /** "Interconnect Studio · Coburg North" (Mono/M, muted). */
+  venueLine: string;
+  /** The event image's absolute https URL, or null (no image cell). */
+  imageUrl: string | null;
+  /** "View event →" under the text, on the right (Medium 14, underlined). */
+  viewLink?: { label: string; href: string };
+  /** The band along the card's foot (Mono/M brown on peach, a 16px clock): "Confirm by Sat 14 Nov, 3:12 pm". */
+  deadline?: string;
+}
+
+/**
+ * "Email / Event summary · 1125": white, a 1px border/subtle outline, radius 16; a row, padding 16, gap 16: the
+ * 88px image (radius 8) and the text (gap 8): the title (Bold 20/1.2, -0.15px), the date line (Mono/M black) and
+ * the venue line (Mono/M muted) and an optional "View event →" on the right, the row's items centred (top-aligned
+ * on a phone, `.kv`); and an optional deadline band along the foot (padding 8/16, gap 8, its bottom
+ * corners rounded with the card's).
+ */
+export function kitEventSummary(card: KitEventSummaryInput): string {
+  const image = card.imageUrl
+    ? `<td class="kv" width="88" valign="middle" style="width:88px"><img src="${escapeHtml(card.imageUrl)}" width="88" height="88" alt="${escapeHtml(card.title)}" style="display:block;border:0;width:88px;height:88px;object-fit:cover;border-radius:8px;${kitType("sans", 12, 16, 400, KIT.muted)}"></td><td width="16" style="width:16px;font-size:0;line-height:0">&nbsp;</td>`
+    : "";
+  const text = kitStack(
+    [
+      kitP(escapeHtml(card.title), kitType("sans", 20, 24, 700, KIT.black, `letter-spacing:-0.15px;${WRAP}`)),
+      card.dateLine ? kitP(escapeHtml(card.dateLine), kitType("mono", 14, 18.2, 400, KIT.black, WRAP)) : "",
+      card.venueLine ? kitP(escapeHtml(card.venueLine), kitType("mono", 14, 18.2, 400, KIT.muted, WRAP)) : "",
+      card.viewLink
+        ? kitP(kitLink(card.viewLink.href, `${escapeHtml(card.viewLink.label)}&nbsp;&rarr;`, KIT.black), kitType("sans", 14, 18.2, 500, KIT.black, "letter-spacing:-0.105px;text-align:right"))
+        : "",
+    ],
+    8,
+  );
+  const band = card.deadline
+    ? `<tr><td bgcolor="${BAND.bg}" style="background-color:${BAND.bg};border-radius:0 0 15px 15px;padding:8px 16px">` +
+      `<table ${TABLE}><tr><td width="16" valign="middle" style="width:16px;font-size:0;line-height:0"><img src="${escapeHtml(ticketAssetUrl(card.siteUrl, KIT_CLOCK_BROWN_PATH))}" width="16" height="16" alt="" style="display:block;border:0;width:16px;height:16px"></td>` +
+      `<td width="8" style="width:8px;font-size:0;line-height:0">&nbsp;</td>` +
+      `<td valign="middle">${kitP(escapeHtml(card.deadline), kitType("mono", 14, 18.2, 400, BAND.text, WRAP))}</td></tr></table>` +
+      `</td></tr>`
+    : "";
+  return (
+    `<table ${FULL} bgcolor="${KIT.white}" style="background-color:${KIT.white};border:1px solid ${KIT.line};border-radius:16px;border-collapse:separate">` +
+    `<tr><td style="padding:16px"><table ${FULL}><tr>${image}<td class="kv" valign="middle">${text}</td></tr></table></td></tr>` +
+    band +
+    `</table>`
+  );
+}
+
+/** The summary card as plain text: the title, the date line, the venue line, the deadline. */
+export function kitEventSummaryText(card: Pick<KitEventSummaryInput, "title" | "dateLine" | "venueLine" | "deadline" | "viewLink">): string[] {
+  return [
+    card.title,
+    ...(card.dateLine ? [card.dateLine] : []),
+    ...(card.venueLine ? [card.venueLine] : []),
+    ...(card.deadline ? [card.deadline] : []),
+    ...(card.viewLink ? [`${card.viewLink.label}: ${card.viewLink.href}`] : []),
+  ];
+}
+
+/**
+ * The organiser's message ("Organiser message · 1125"): cream, radius 16, padding 24, gap 16; a Mono/S muted line
+ * ("From Here & Now Collective · 13 Nov, 4:10 pm"), then the paragraphs in Body/M. Plain text in, escaped here;
+ * the message's own line breaks are kept inside each paragraph.
+ */
+export function kitOrganiserMessage(fromLine: string, paragraphs: ReadonlyArray<string>): string {
+  return (
+    `<table ${FULL} bgcolor="${KIT.cream}" style="background-color:${KIT.cream};border-radius:16px;border-collapse:separate"><tr><td style="padding:24px">` +
+    kitStack(
+      [
+        kitP(escapeHtml(fromLine), kitType("mono", 12, 15.6, 400, KIT.muted, WRAP)),
+        ...paragraphs.map((para) => kitP(escapeHtml(para).replace(/\n/g, "<br>"), kitType("sans", 16, 20.8, 400, KIT.black, `letter-spacing:-0.12px;${WRAP}`))),
+      ],
+      16,
+    ) +
+    `</td></tr></table>`
+  );
+}
+
+/**
+ * The member welcome's steps (578:12753): cream cards (radius 16, padding 16), 16px apart; each a black chip
+ * (padding 8, radius 8) with its number in white Mono/M, then, 16px across, the title (Body/S Strong: Medium
+ * 14/1.3, -0.105px) over the description (Body/S muted), 8px apart.
+ */
+export function kitNumberedCards(steps: ReadonlyArray<{ title: string; description: string }>): string {
+  const card = (st: { title: string; description: string }, i: number) =>
+    `<table ${FULL} bgcolor="${KIT.cream}" style="background-color:${KIT.cream};border-radius:16px;border-collapse:separate"><tr><td style="padding:16px"><table ${FULL}><tr>` +
+    `<td valign="top" style="width:1px"><table ${TABLE}><tr><td bgcolor="${KIT.black}" style="background-color:${KIT.black};border-radius:8px;padding:8px;white-space:nowrap;${kitType("mono", 14, 18.2, 400, KIT.white)}">${String(i + 1).padStart(2, "0")}</td></tr></table></td>` +
+    `<td width="16" style="width:16px;font-size:0;line-height:0">&nbsp;</td>` +
+    `<td valign="top">` +
+    kitStack(
+      [
+        kitP(escapeHtml(st.title), kitType("sans", 14, 18.2, 500, KIT.black, `letter-spacing:-0.105px;${WRAP}`)),
+        kitP(escapeHtml(st.description), kitType("sans", 14, 18.2, 400, KIT.muted, `letter-spacing:-0.105px;${WRAP}`)),
+      ],
+      8,
+    ) +
+    `</td></tr></table></td></tr></table>`;
+  return kitStack(steps.map(card), 16);
+}
+
+/**
+ * "More from people you follow": a hairline, 16px under it a Body/S Strong label, then chips 8px apart (1px black
+ * outline, radius 8, padding 8/16, Body/S), each a link. `chips` are plain text.
+ */
+export function kitChips(label: string, chips: ReadonlyArray<{ label: string; href: string }>): string {
+  const chip = (c: { label: string; href: string }) =>
+    `<a href="${escapeHtml(c.href)}" style="display:inline-block;margin:8px 8px 0 0;padding:8px 16px;border:1px solid ${KIT.black};border-radius:8px;background-color:${KIT.white};${kitType("sans", 14, 18.2, 400, KIT.black, "letter-spacing:-0.105px;text-decoration:none;white-space:nowrap")}">${escapeHtml(c.label)}</a>`;
+  return (
+    `<table ${FULL}><tr><td style="border-top:1px solid ${KIT.line};padding:16px 0 0 0">` +
+    kitP(escapeHtml(label), kitType("sans", 14, 18.2, 500, KIT.black, "letter-spacing:-0.105px")) +
+    `<div style="font-size:0;line-height:0">${chips.map(chip).join("")}</div>` +
+    `</td></tr></table>`
+  );
+}
+
+/** A lone underlined link line (Medium 14/1.3, -0.105px): "Unfollow Here & Now Collective". Plain-text label. */
+export function kitLinkLine(label: string, href: string): string {
+  return kitP(kitLink(href, escapeHtml(label)), kitType("sans", 14, 18.2, 500, KIT.black, "letter-spacing:-0.105px"));
+}
+
+/** A photo across the column (the invite frames: 536 x 200, 343 x 160 on a phone, radius 16), cropped to fill. */
+export function kitPhoto(src: string, alt: string): string {
+  if (!/^https?:\/\//i.test(src)) return "";
+  return `<img class="kph" src="${escapeHtml(src)}" width="536" height="200" alt="${escapeHtml(alt)}" style="display:block;border:0;width:100%;max-width:536px;height:200px;object-fit:cover;border-radius:16px">`;
 }
 
 // --- The compact Ticket card (the reminder; the accept and transfer emails) ---

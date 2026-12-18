@@ -1,7 +1,7 @@
 import type { InlineImage } from "./email";
 import { WORDMARK_CID } from "./email-layout";
 import { TICKET_EMAIL_WORDMARK } from "./email-ticket-wordmark";
-import { WALLET_BADGE_EMAIL_PHONE_WIDTH, WALLET_BADGE_EMAIL_WIDTH, walletBadgeHeight } from "@/lib/wallet-badges";
+import { walletBadgeHeight } from "@/lib/wallet-badges";
 
 /**
  * The ticket email's own look (docs/design/ticket-email.md; the poster ticket
@@ -76,30 +76,40 @@ export const TICKET_EMAIL_ASSETS = {
   infoTile: "/email/ticket/info-tile.png",
   /** A ticket offer's QR placeholder (scripts/render-ticket-qr-locked.ts): a faded pattern that doesn't decode. */
   qrLocked: "/email/ticket/qr-locked.png",
+  /** The 1201 ticket's placeholder (Figma 769:12323): the pattern on the ticket's cream with a lock tile, 160 x 160. */
+  qrLockedLock: "/email/ticket/qr-locked-lock.png",
 } as const;
+
+/** The badges' shown height (Figma "Email / Wallet buttons", 769:12112: both 48 tall, at their own proportions). */
+const WALLET_BADGE_EMAIL_HEIGHT = 48;
+
+/** A badge's width at WALLET_BADGE_EMAIL_HEIGHT, from its artwork's proportions (walletBadgeHeight at a wide reference). */
+function walletBadgeWidthAt48(provider: "apple" | "google"): number {
+  const reference = 10000;
+  return Math.round((reference * WALLET_BADGE_EMAIL_HEIGHT) / walletBadgeHeight(provider, reference));
+}
 
 /**
  * The vendors' official wallet badges as PNGs (email clients can't be relied
  * on for SVG), rasterised unmodified from the committed SVGs
  * (lib/wallet-badges.ts) by scripts/render-ticket-email-assets.ts at 2x and
- * 3x, transparent outside the badge. Both are shown at the same width, each
- * at its own proportions: 174 wide (Google's at the design's 48px tall,
- * 199 x 55 scaled: 173.7), so Google's is 174 x 48 and Apple's 174 x 55
- * (110.739 x 35.016 scaled: 55.0). On a phone both are 166 wide (`.wb`;
- * Google's 46 tall, Apple's 52), so each fits half of the row.
+ * 3x, transparent outside the badge. Both are 48 tall, each at its own
+ * proportions (Figma 769:12112): Apple's 152 x 48 (110.739 x 35.016 scaled),
+ * Google's 174 x 48 (199 x 55 scaled). The same on a phone: 152 + 16 + 174
+ * fits the 343px column.
  */
 export const TICKET_EMAIL_WALLET_BADGES = {
   apple: {
     x2: "/email/ticket/apple-wallet-badge@2x.png",
     x3: "/email/ticket/apple-wallet-badge@3x.png",
-    width: WALLET_BADGE_EMAIL_WIDTH,
-    height: walletBadgeHeight("apple", WALLET_BADGE_EMAIL_WIDTH),
+    width: walletBadgeWidthAt48("apple"),
+    height: WALLET_BADGE_EMAIL_HEIGHT,
   },
   google: {
     x2: "/email/ticket/google-wallet-badge@2x.png",
     x3: "/email/ticket/google-wallet-badge@3x.png",
-    width: WALLET_BADGE_EMAIL_WIDTH,
-    height: walletBadgeHeight("google", WALLET_BADGE_EMAIL_WIDTH),
+    width: walletBadgeWidthAt48("google"),
+    height: WALLET_BADGE_EMAIL_HEIGHT,
   },
 } as const;
 
@@ -143,9 +153,7 @@ export function ticketFontFace(siteUrl: string): string {
 export const TICKET_PHONE_RULES = `.tx{padding-left:16px!important;padding-right:16px!important}
 .ei{max-height:360px!important}
 .pf{padding-left:6px!important;padding-right:6px!important}
-.wb{width:${WALLET_BADGE_EMAIL_PHONE_WIDTH}px!important;height:auto!important}
-.bl{padding-right:4px!important}.br{padding-left:4px!important}
-.wt{width:100%!important}.wh{width:50%!important}.wa{width:auto!important}`;
+.wb{max-width:100%!important;height:auto!important}`;
 
 /** The wordmark, inline (`cid:`), at `width` x `height` (106 x 24 in the header, 88 x 20 in the footer). */
 export function wordmarkTag(width: number, height: number): string {

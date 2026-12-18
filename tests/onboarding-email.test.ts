@@ -2,7 +2,6 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeBookingFee } from "@/lib/fees";
-import { WHOS_GOING_SUMMARY } from "@/lib/whos-going-copy";
 import type { EmailMessage } from "@/lib/server/email";
 import { KIT } from "@/lib/server/email-kit";
 import { displayHeading, emailFooter, emailFooterText, heroImage, numberedSteps, WORDMARK_CID } from "@/lib/server/email-layout";
@@ -20,11 +19,17 @@ const all: Record<string, (firstName?: string | null) => EmailMessage> = {
   nextSteps: (firstName) => buildOrganiserNextStepsEmail({ to: "a@example.com", firstName, siteUrl: site }),
 };
 
-/** Every route the emails link to must be a page in app/. */
+/** Every route the emails link to must be a page in app/ (route groups, "(account)", and their "(list)" included). */
 function routeExists(url: string): boolean {
-  const { pathname } = new URL(url);
-  const dir = path.join(process.cwd(), "app", ...pathname.split("/").filter(Boolean));
-  return existsSync(path.join(dir, "page.tsx")) && readdirSync(dir).length > 0;
+  const segments = new URL(url).pathname.split("/").filter(Boolean);
+  const find = (dir: string, rest: string[]): boolean => {
+    if (!existsSync(dir)) return false;
+    if (rest.length === 0 && existsSync(path.join(dir, "page.tsx"))) return true;
+    const groups = readdirSync(dir).filter((d) => /^\(.+\)$/.test(d));
+    if (groups.some((g) => find(path.join(dir, g), rest))) return true;
+    return rest.length > 0 && find(path.join(dir, rest[0]), rest.slice(1));
+  };
+  return find(path.join(process.cwd(), "app"), segments);
 }
 
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
@@ -37,20 +42,18 @@ const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map((m) =>
 const GREETING: Record<string, "Hi" | "Hey"> = { member: "Hey", organiserApproved: "Hi", organiserPending: "Hi", nextSteps: "Hey" };
 
 describe("subjects, headings and copy", () => {
-  it("member welcome", () => {
+  it("member welcome (Figma 578:12753): eyebrow, heading with the name, lead, three numbered steps, two buttons", () => {
     const e = all.member("Sam");
     expect(e.subject).toBe("Welcome to Sheltüh — find your people");
-    expect(e.html).toContain("Find your room.<br><span style=\"color:#ff4800\">Find your people.</span>");
-    expect(e.html).toContain("Find something you love. Meet people who love it too.");
-    expect(e.html).toContain("Hey Sam,");
-    expect(e.html).toContain("Find your next event");
-    expect(e.html).toContain("Your kind of thing. Your kind of people.");
-    expect(e.html).toContain("See who’s going");
-    expect(e.html).toContain(WHOS_GOING_SUMMARY);
-    expect(e.text).toContain(WHOS_GOING_SUMMARY);
+    expect(e.html).toContain(">Welcome</p>");
+    expect(e.html).toContain("Welcome to Sheltüh, Sam.");
+    expect(e.html).toContain("You’re in. Here’s how to make the most of it.");
+    for (const step of ["Find events near you", "Follow organisers", "Bring friends"]) expect(e.html).toContain(step);
     for (const n of ["01", "02", "03"]) expect(e.html).toContain(`>${n}</td>`);
-    expect(e.html).toContain("You’re receiving this because you created a Sheltüh account.");
-    expect(e.text).toContain("You’re receiving this because you created a Sheltüh account.");
+    expect(e.text).toContain(`Discover events: ${site}/events`);
+    expect(e.text).toContain(`View order: ${site}/tickets`);
+    expect(e.html).toContain("You’re getting this email because you created a Sheltüh account.");
+    expect(e.text).toContain("You’re getting this email because you created a Sheltüh account.");
   });
 
   it("organiser welcome: A1 while the application waits, A2 once approved (Latte's subjects and preview text)", () => {
@@ -82,9 +85,24 @@ describe("subjects, headings and copy", () => {
   });
 });
 
+/** The organiser emails (Latte's hero layout); the member welcome is Figma 1125's (its own tests above and below). */
+const organiserEmails = Object.entries(all).filter(([name]) => name !== "member");
+
 describe("names", () => {
+  it("member welcome: the name in the heading, or none for a missing, null or blank name", () => {
+    for (const first of [undefined, null, "", "   "]) {
+      const e = all.member(first);
+      expect(e.html).toContain("Welcome to Sheltüh.</h1>");
+      expect(e.text).toContain("\nWelcome to Sheltüh.\n");
+    }
+    const hostileOne = all.member(hostile);
+    expect(hostileOne.html).not.toContain("<img src=x");
+    expect(hostileOne.html).toContain("Welcome to Sheltüh, &#60;img src=x onerror=alert(1)&#62; &#38; &#34;Sam&#34;.");
+    expect(hostileOne.subject).not.toContain("Sam");
+  });
+
   it("falls back to '{Hi|Hey} there,' for a missing, null or blank name", () => {
-    for (const [name, build] of Object.entries(all)) {
+    for (const [name, build] of organiserEmails) {
       for (const first of [undefined, null, "", "   "]) {
         const e = build(first);
         expect(e.html).toContain(`${GREETING[name]} there,`);
@@ -94,7 +112,7 @@ describe("names", () => {
   });
 
   it("escapes a hostile name in the HTML and keeps it out of the subject", () => {
-    for (const [name, build] of Object.entries(all)) {
+    for (const [name, build] of organiserEmails) {
       const e = build(hostile);
       expect(e.html).not.toContain("<img src=x");
       expect(e.html).toContain(`${GREETING[name]} &#60;img src=x onerror=alert(1)&#62; &#38; &#34;Sam&#34;,`);
@@ -139,7 +157,17 @@ describe("links and plain text", () => {
 });
 
 describe("layout rules (the 1120 layout)", () => {
-  it.each(Object.entries(all))("%s: one orange call to action with a black label; orange chips behind the step numbers; orange text only in the hero's eyebrow and second line", (_name, build) => {
+  it("member: one orange call to action with a black label, black step chips (Figma 578:12753), one black h1 Bold 24/28.8", () => {
+    const { html } = all.member("Sam");
+    expect(html.match(/<td align="center" bgcolor="#ff4800"/g)).toHaveLength(1);
+    expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a [^>]*style="[^"]*color:#000000/);
+    expect(html.match(/<h1 /g)).toHaveLength(1);
+    expect(html).toMatch(/<h1 class="kh" style="[^"]*font-size:24px;line-height:28.8px;font-weight:700;color:#000000;letter-spacing:-0\.18px/);
+    const allowed = new Set<string>(Object.values(KIT));
+    for (const m of html.matchAll(/(?:bgcolor="|color:\s*|solid\s+)(#[0-9a-f]{3,8}\b)/gi)) expect(allowed).toContain(m[1].toLowerCase());
+  });
+
+  it.each(organiserEmails)("%s: one orange call to action with a black label; orange chips behind the step numbers; orange text only in the hero's eyebrow and second line", (_name, build) => {
     const { html } = build("Sam");
     expect(html.match(/<td align="center" bgcolor="#ff4800"/g)).toHaveLength(1);
     expect(html).toMatch(/<td align="center" bgcolor="#ff4800"[^>]*><a href="[^"]*" style="[^"]*color:#000000/);
@@ -164,7 +192,7 @@ describe("layout rules (the 1120 layout)", () => {
     expect(e.html).toContain("font-family:Arial,sans-serif!important"); // Outlook pinned
   });
 
-  it.each(Object.entries(all))("%s: one h1 (the hero), Bold 24/29 (-0.18px); body 16/21 (-0.12px)", (_name, build) => {
+  it.each(organiserEmails)("%s: one h1 (the hero), Bold 24/29 (-0.18px); body 16/21 (-0.12px)", (_name, build) => {
     const { html } = build("Sam");
     expect(html.match(/<h1 /g)).toHaveLength(1);
     expect(html).toMatch(/<h1 class="khh" style="[^"]*font-size:24px;line-height:29px;font-weight:700;color:#ffffff;letter-spacing:-0\.18px/);

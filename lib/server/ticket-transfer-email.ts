@@ -30,6 +30,7 @@ import { orderReference } from "./order-reference";
 import {
   qrImage,
   ticketBeforeYouGo,
+  ticketCalendarLinks,
   ticketCard,
   ticketCardEvent,
   ticketCardEventText,
@@ -128,6 +129,8 @@ export interface TransferOfferEmailInput {
   /** The link's token (its hash is stored first). Only in the two links; never logged. */
   token: string;
   senderName: string;
+  /** The name the sender typed for the recipient (the ticket's who line). */
+  recipientName?: string;
   event: EventRecord;
   ticket: TransferTicket;
 }
@@ -156,11 +159,12 @@ export function buildTransferOfferEmail(input: TransferOfferEmailInput): EmailMe
     title: event.title,
     event: cardEvent ? { ...cardEvent, ticketNote: null } : null,
     code: "",
+    ...(input.recipientName ? { holderName: subjectLine(input.recipientName) } : {}),
     typeName: typeLabel(ticket),
     ...(ticket.seat ? { seat: ticket.seat } : {}),
     qr: null,
     state: "locked",
-    lockedCaption: "Accept the ticket to get your QR code",
+    lockedCaption: "Accept to get your QR",
   });
   const blocks = eventBlocks(event, siteUrl);
   const footer = { siteUrl, tone: "customer" as const, reason: SENT_REASON(from) };
@@ -267,6 +271,10 @@ export interface TransferBackEmailInput {
   fromTransferId?: string | null;
   recipientName: string;
   ticketNumber: number;
+  /** The tickets in the buyer's order ("Ticket 1 of 2"; the buyer's own context only). */
+  ticketCount?: number;
+  /** How long the offer was open, in whole hours (an expired offer's "Sam had 72 hours to accept"). */
+  offerHours?: number;
   event: EventRecord;
   /** Past the cut-off: it can't be sent again. */
   closed: boolean;
@@ -283,24 +291,48 @@ export function buildTransferBackEmail(kind: "transfer_declined" | "transfer_exp
   const preheader = `${declined ? "It’s back with you" : "It’s still yours"}${input.checkedIn === true ? "" : " — your QR code still works"}`;
   const reference = buyer ? `Order ${orderReference(input.orderId)}` : `Ticket ${transferReference(input.fromTransferId ?? "")}`;
   const eyebrow = `${reference} · ${declined ? "Transfer declined" : "Transfer expired"}`;
-  const heading = declined ? `${toFirst} declined, so the ticket is back with you.` : `${toFirst} didn’t accept in time, so the ticket is still yours.`;
+  // Figma "Transfer expired" (769:12435): "Sam didn’t accept in time. Your ticket is back."
+  const heading = declined ? `${toFirst} declined, so the ticket is back with you.` : `${toFirst} didn’t accept in time. Your ticket is back.`;
   const checkedIn = input.checkedIn === true;
   const canResend = buyer && !input.closed && !checkedIn;
+  const which =
+    buyer && input.ticketCount ? `Ticket ${input.ticketNumber} of ${input.ticketCount}` : buyer ? `Ticket ${input.ticketNumber}` : "your ticket";
+  const day = formatEventDateShort(input.event.startsAt, zoneOf(input.event));
+  const hadLine =
+    !declined && input.offerHours && input.offerHours > 0
+      ? [`${toFirst} had ${input.offerHours} ${input.offerHours === 1 ? "hour" : "hours"} to accept ${which} for ${subjectLine(input.event.title)} on ${day}.`]
+      : [];
   const lines = checkedIn
-    ? ["It’s been checked in at the door, so it can’t be sent on."]
-    : [
-        "Your QR code still works.",
-        canResend
-          ? "You can send it to someone else from your ticket."
-          : buyer
-            ? `Tickets can be sent until ${TICKET_TRANSFER_RULES.cutoffBeforeStart} before the event starts.`
-            : "Show it at the door as before.",
-      ];
+    ? [...hadLine, "It’s been checked in at the door, so it can’t be sent on."]
+    : declined
+      ? [
+          "Your QR code still works.",
+          canResend
+            ? "You can send it to someone else from your ticket."
+            : buyer
+              ? `Tickets can be sent until ${TICKET_TRANSFER_RULES.cutoffBeforeStart} before the event starts.`
+              : "Show it at the door as before.",
+        ]
+      : [
+          ...hadLine,
+          canResend
+            ? "Your QR code still works. Nothing else to do — or send it to someone else."
+            : buyer
+              ? `Your QR code still works. Tickets can be sent until ${TICKET_TRANSFER_RULES.cutoffBeforeStart} before the event starts.`
+              : "Your QR code still works. Show it at the door as before.",
+        ];
   const link = buyer ? ticketPageLink(site(siteUrl), input.orderId) : receivedTicketLink(siteUrl, input.fromTransferId ?? "");
-  const buttons: KitButton[] = [
-    { label: "View your ticket", href: link, kind: "primary" },
-    ...(canResend ? [{ label: "Send to a friend", href: `${link}&send=${input.ticketNumber}`, kind: "secondary" as const }] : []),
-  ];
+  // Expired, in Figma's order: "Send it again" first, then "View order".
+  const buttons: KitButton[] =
+    !declined && canResend
+      ? [
+          { label: "Send it again", href: `${link}&send=${input.ticketNumber}`, kind: "primary" },
+          { label: "View order", href: link, kind: "secondary" },
+        ]
+      : [
+          { label: "View your ticket", href: link, kind: "primary" },
+          ...(canResend ? [{ label: "Send to a friend", href: `${link}&send=${input.ticketNumber}`, kind: "secondary" as const }] : []),
+        ];
   const footer = { siteUrl, tone: "customer" as const, reason: buyer ? BUYER_REASON : HOLDER_REASON };
   const html = page(subject, preheader, siteUrl, [
     kitHeader(),
@@ -325,6 +357,8 @@ export interface TransferTicketEmailInput {
   senderName: string;
   /** The recipient's own code (the transfer's issued_code). */
   code: string;
+  /** The name the recipient confirmed when accepting (the transfer's holder_name): the ticket's who line. */
+  holderName?: string;
   event: EventRecord;
   ticket: TransferTicket;
 }
@@ -334,9 +368,11 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
   const from = subjectLine(input.senderName);
   const caps = eventCaps(event.title);
   const subject = subjectLine(`Your ticket to ${caps}`);
-  // The offer frame's intro, in its pattern: the sender, then the event in capitals.
-  const eyebrow = `From ${from}`;
-  const heading = `Your ticket to ${caps}.`;
+  // Figma "Your ticket (sent by a friend)" (769:12378): "From Alex Chen · Accepted", the event's title as typed.
+  const eyebrow = `From ${from} · Accepted`;
+  const heading = `Your ticket to ${subjectLine(event.title)}.`;
+  const holder = input.holderName ? subjectLine(input.holderName) : "";
+  const fromFirst = firstName(from);
   const qr = ticketQr(input.code, 0);
   const cardEvent = ticketCardEvent(event, siteUrl);
   const card = ticketCard({
@@ -344,11 +380,24 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
     title: event.title,
     event: cardEvent,
     code: input.code,
+    ...(holder ? { holderName: holder } : {}),
     typeName: typeLabel(ticket),
     ...(ticket.seat ? { seat: ticket.seat } : {}),
     qr,
   });
-  const buttons: KitButton[] = [{ label: "View your ticket", href: receivedTicketLink(siteUrl, input.transferId), kind: "primary" }];
+  // "Add to calendar": the event's .ics (Apple's calendar link), while it's listed.
+  const ics = listed(event) ? ticketCalendarLinks(event, siteUrl).apple : null;
+  const buttons: KitButton[] = [
+    { label: "View your ticket", href: receivedTicketLink(siteUrl, input.transferId), kind: "primary", phoneArrow: false },
+    ...(ics ? [{ label: "Add to calendar", href: ics, kind: "secondary" as const }] : []),
+  ];
+  // "Good to know", only what's true here: the frame's "bring ID that matches" is the event's own rule (Before you
+  // go says it when it applies), and sending it on only when the rules allow it.
+  const good = [
+    ...(holder ? [`The ticket is in your name — ${holder}.`] : []),
+    `${fromFirst} paid for it, so there’s no receipt for you. Refunds and changes go through ${fromFirst}.`,
+    ...(TICKET_TRANSFER_RULES.recipientMayResend ? ["Can’t make it? You can send it on from My tickets."] : []),
+  ];
   const blocks = eventBlocks(event, siteUrl);
   const footer = { siteUrl, tone: "customer" as const, reason: SENT_REASON(from) };
   const preheader = [cardEvent?.date ?? "", listed(event) ? (event.venueName?.trim() ?? "") : "", `From ${firstName(from)}`]
@@ -359,6 +408,7 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
     kitIntro(eyebrow, heading),
     card,
     kitButtons(siteUrl, buttons),
+    kitNotice("Good to know", good.map(escapeHtml)),
     ...blocks.html,
     kitHelp("customer"),
     kitFooter(footer),
@@ -376,6 +426,9 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
     `Show this code at the door: ${input.code}${qr ? " (the QR code is in the full email)" : ""}`,
     "",
     ...buttonsText(buttons),
+    "",
+    "GOOD TO KNOW",
+    ...good,
     "",
     ...blocks.text,
     "",

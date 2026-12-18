@@ -237,10 +237,12 @@ describe("organiser-supplied names in the reminder and the holder message", () =
 
   it("the holder message's title line, its report link and its stop label carry the cleaned name", () => {
     const { text } = messages.message();
-    expect(text.split("\n")[0]).toBe(CLEAN_TITLE);
-    expect(text).toContain(`A message from ${CLEAN_NAME}`);
+    // Figma 578:12167: the eyebrow names the organiser, the heading the event.
+    expect(text.split("\n")[0]).toBe(`Message from ${CLEAN_NAME}`);
+    expect(text.split("\n")[1]).toBe(`An update about ${CLEAN_TITLE}.`);
     expect(text).toContain(`Stop messages from ${CLEAN_NAME}: `);
-    expect(text).toContain(`About ${CLEAN_NAME}: `);
+    // The organiser's page is the "Reply to organiser" link now (no Reply-To: docs/architecture.md).
+    expect(text).toContain("Reply to organiser (their page on Sheltüh): ");
   });
 
   it("the reminder's heading and title line carry the cleaned title", () => {

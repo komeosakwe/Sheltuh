@@ -2,7 +2,6 @@ import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { describeBookingFee, describeBookingFeeShort } from "@/lib/fees";
 import { DELAYED_PAYOUTS_COPY } from "@/lib/payouts-copy";
-import { WHOS_GOING_SUMMARY } from "@/lib/whos-going-copy";
 import { subjectLine, type EmailMessage } from "./email";
 import {
   type EmailTone,
@@ -14,7 +13,9 @@ import {
   kitHelp,
   kitHelpText,
   kitHero,
+  kitIntro,
   kitNotice,
+  kitNumberedCards,
   kitPage,
   kitSignOff,
   kitStack,
@@ -22,6 +23,7 @@ import {
   type KitStep,
   kitSteps,
   kitStepsText,
+  kitText,
 } from "./email-kit";
 import { escapeHtml } from "./email-layout";
 import { ticketAssetUrl, ticketWordmarkImage } from "./email-ticket-layout";
@@ -40,8 +42,8 @@ import { ticketAssetUrl, ticketWordmarkImage } from "./email-ticket-layout";
  * after your event (built, not sent yet: their triggers need new onboarding
  * and outbox kinds, a migration). Flow B: B1, the note our team sends after
  * a meeting (a template for the team; nothing sends it automatically). The
- * member welcome has no frame of its own and keeps its copy on the same
- * pieces, on the customer page colour.
+ * member welcome is Figma's "Member welcome" (578:12753 / 578:12811, 1125):
+ * the customer intro, black-chip step cards and two buttons.
  */
 
 export type OrganiserWelcomeStatus = "approved" | "pending";
@@ -157,32 +159,51 @@ function build(to: string, subject: string, l: Layout): EmailMessage {
 /** The welcome to a new member (no Latte frame: its own copy on the 1120 pieces, customer page colour). */
 export function buildMemberWelcomeEmail(input: { to: string; firstName?: string | null; siteUrl: string }): EmailMessage {
   const { to, siteUrl } = input;
-  return build(to, "Welcome to Sheltüh — find your people", {
+  // User-supplied: one line, and only when there's something left.
+  const name = input.firstName ? subjectLine(input.firstName) : "";
+  const heading = name ? `Welcome to Sheltüh, ${name}.` : "Welcome to Sheltüh.";
+  const lead = "You’re in. Here’s how to make the most of it.";
+  const steps = [
+    { title: "Find events near you", description: "Browse Discover or Nearby — filter by tonight, this weekend or free." },
+    { title: "Follow organisers", description: "We’ll email you when people you follow post something new." },
+    { title: "Bring friends", description: "Send a ticket to a friend, or share the event to your story." },
+  ];
+  // "View order" (the frame's second button): a new member has no order, so it opens My tickets, where theirs will be.
+  const buttons = [
+    { label: "Discover events", href: link(siteUrl, "/events"), kind: "primary" as const },
+    { label: "View order", href: link(siteUrl, "/tickets"), kind: "secondary" as const },
+  ];
+  const footer = { siteUrl, tone: "customer" as const, reason: "You’re getting this email because you created a Sheltüh account." };
+  const html = kitPage({
+    title: "Welcome to Sheltüh",
+    preheader: lead,
     siteUrl,
     tone: "customer",
-    title: "Welcome to Sheltüh",
-    preheader: "Find something you love. Meet people who love it too.",
-    hero: { eyebrow: "Welcome to Sheltüh", line1: "Find your room.", line2: "Find your people." },
-    greeting: greeting(input.firstName, "Hey"),
-    paragraphs: [
-      "A good night starts with something you’re into—and gets better with people who get it.",
-      "Sheltüh helps you discover creative events and the spaces bringing people together. Whether you’re bringing a friend or trying somewhere new, find something that feels like you.",
-    ],
-    button: { label: "Find your next event", href: link(siteUrl, "/events") },
-    sections: [
-      {
-        heading: "Your kind of thing. Your kind of people.",
-        steps: [
-          { title: "Follow what you love", description: "From live music and art to film nights and hands-on workshops." },
-          { title: "Find a place to connect", description: "Explore the spaces and events bringing your creative community together." },
-          { title: "Make the first move", description: "Find an event that catches your eye and make a plan to be there." },
-        ],
-      },
-    ],
-    extra: { title: "See who’s going", text: WHOS_GOING_SUMMARY },
-    signOff: ["See you out there,", "The Sheltüh team"],
-    reason: "You’re receiving this because you created a Sheltüh account.",
+    body: kitStack([
+      kitHeader(),
+      kitIntro("Welcome", heading),
+      kitText(escapeHtml(lead)),
+      kitNumberedCards(steps),
+      kitButtons(siteUrl, buttons),
+      kitHelp("customer"),
+      kitFooter(footer),
+    ]),
   });
+  const text = [
+    "Welcome",
+    heading,
+    "",
+    lead,
+    "",
+    ...steps.map((st, i) => `${String(i + 1).padStart(2, "0")} ${st.title}\n   ${st.description}`),
+    "",
+    ...buttons.map((b) => `${b.label}: ${b.href}`),
+    "",
+    kitHelpText("customer"),
+    "",
+    kitFooterText(footer),
+  ].join("\n");
+  return { to, subject: subjectLine("Welcome to Sheltüh — find your people"), text, html, inlineImages: [ticketWordmarkImage()] };
 }
 
 /**

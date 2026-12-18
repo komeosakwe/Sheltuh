@@ -29,6 +29,7 @@ import {
   TICKET_EMAIL_MAX_FULL_TICKETS,
   ticketEmailLineItems,
   ticketEmailRefundPolicy,
+  TICKET_EMAIL_ACL_STATEMENT,
   ticketPageLink,
   ticketQrAlt,
   ticketSendingOpen,
@@ -154,7 +155,8 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       "Hi, you’re in. Here’s your ticket.",
       // The poster ticket (Figma "Ticket email v3", FINAL 1201).
       "Sat 14 Nov · 5–9 pm · Last entry 8 pm",
-      "Interconnect Studio, 16 Catherine St, Coburg North VIC",
+      // The ticket's address leaves the state off (Figma 769:12104); the Where row keeps it.
+      "Interconnect Studio, 16 Catherine St, Coburg North",
       "Alex Chen · Second release",
       "Backup code BPT7-7P6W",
       "HERE & NOW",
@@ -177,8 +179,9 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       "Questions about the event? Ask the organiser.",
       "Contact organiser",
       "Before you go",
-      "Entry: Doors open 5:00 pm · last entry 8:00 pm",
-      "Age: 18+ event, bring photo ID",
+      // The values only (Figma 769:12104); the plain text keeps the labels.
+      "Doors open 5:00 pm · last entry 8:00 pm",
+      "18+ event, bring photo ID",
       "Order summary",
       "Order reference",
       "#A90133C9",
@@ -190,7 +193,7 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       "A$2.94",
       "Total paid",
       "A$25.94",
-      `No refunds for change of mind. ${REFUND_ACL_STATEMENT}`,
+      `No refunds for change of mind. ${TICKET_EMAIL_ACL_STATEMENT}`,
       "Going with friends?",
       "Send them the event so you can go together.",
       "WhatsApp",
@@ -257,13 +260,14 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
       ".tx{padding-left:16px!important;padding-right:16px!important}",
       ".pf{padding-left:6px!important;padding-right:6px!important}",
       ".tt{font-size:39px!important;line-height:41px!important}",
-      ".wb{width:166px!important;height:auto!important}",
+      // The wallet badges (48 high, Figma 769:12104) shrink only if the phone is narrower than the pair.
+      ".wb{max-width:100%!important;height:auto!important}",
     ]) {
       expect(media).toContain(rule);
     }
-    // A long word steps the title down so it fits the ticket (and a 320px phone).
+    // A long word steps the title down so it fits the ticket's 432px content (and a 320px phone).
     const long = ticketTitleSizes("Supercalifragilistic");
-    expect(long.desktop * 20 * 0.62).toBeLessThanOrEqual(400);
+    expect(long.desktop * 20 * 0.62).toBeLessThanOrEqual(432);
     expect(long.phone * 20 * 0.62).toBeLessThanOrEqual(256);
     expect(long.phone).toBeLessThan(39);
   });
@@ -271,8 +275,8 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
   it("uses only the design's colours, Signal Orange as text only in the eyebrow and the ticket's big title", () => {
     const colours = new Set(email.html.match(/#[0-9a-fA-F]{6}\b/g)?.map((c) => c.toLowerCase()));
     for (const colour of colours) expect(Object.values<string>(TICKET_EMAIL_COLOURS)).toContain(colour);
-    // Latte's eyebrow: IBM Plex Mono Medium 14/20, Signal Orange (owner rule 21 Nov: the frames win; contrast logged for the owner).
-    expect(email.html).toMatch(/font-size:14px;line-height:20px;font-weight:500;color:#ff4800;letter-spacing:0\.56px[^"]*">Order #A90133C9 · Confirmed<\/p>/);
+    // The 1125 eyebrow: IBM Plex Mono Regular 14/18.2 (Mono/M), Signal Orange (owner rule 21 Nov: the frames win; contrast logged for the owner).
+    expect(email.html).toMatch(/font-size:14px;line-height:18\.2px;font-weight:400;color:#ff4800;[^"]*">Order #A90133C9 · Confirmed<\/p>/);
     expect(email.html.match(/(?<!-)color:#ff4800/g)).toHaveLength(2);
     expect(email.html).toMatch(/font-size:52px;line-height:55px;font-weight:700;color:#ff4800;[^"]*text-align:center[^"]*">HERE &#38; NOW<\/p>/);
     // The ticket's small orange texts are the darker orange (4.6:1 on the cream paper).
@@ -298,13 +302,13 @@ describe("buildTicketEmail: the design's fixture, top to bottom", () => {
 });
 
 describe("the poster ticket (Figma \"Ticket email v3\", the site's FullTicket)", () => {
-  it("cream paper (bgcolor, so Outlook draws it), 448 wide, centred: tabs, image, date line, address, perforation with notches, QR, who and backup code, dashed rule, title, note, tagline, teeth", () => {
+  it("cream paper (bgcolor, so Outlook draws it), 480 wide, centred: tabs, image, date line, address, perforation with notches, QR, who and backup code, dashed rule, title, note, tagline, teeth", () => {
     const { html } = buildTicketEmail(mockOrder, figmaEvent, SITE, BUILT, NO_WALLETS, { buyerName: "Alex Chen" });
     const cards = cardsOf(html);
     expect(cards).toHaveLength(1);
     const [card] = cards;
     expect(html).toContain(
-      `<!--[if mso]><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="448" align="center"><tr><td><![endif]--><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" ${CARD} style="width:100%;max-width:448px;background-color:#fffae7;border-radius:16px 16px 8px 8px;border-collapse:separate">`,
+      `<!--[if mso]><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="480" align="center"><tr><td><![endif]--><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" ${CARD} style="width:100%;max-width:480px;background-color:#fffae7;border-radius:16px 16px 8px 8px;border-collapse:separate">`,
     );
     const tab = 'bgcolor="#ff4800" style="width:24px;height:24px;background-color:#ff4800;';
     const sequence = [
@@ -312,7 +316,7 @@ describe("the poster ticket (Figma \"Ticket email v3\", the site's FullTicket)",
       tab,
       `src="${SITE}${IMAGE_PATH}"`,
       ">Sat 14 Nov &middot; 5–9 pm &middot; Last entry 8 pm</p>",
-      ">Interconnect Studio, 16 Catherine St, Coburg North VIC</p>",
+      ">Interconnect Studio, 16 Catherine St, Coburg North</p>",
       // The notches: borders in the white behind the ticket, left out for Outlook.
       "<!--[if !mso]><!--><div style=\"width:0;height:0;border-top:14px solid #fffae7;border-bottom:14px solid #fffae7;border-left:14px solid #ffffff",
       "border-top:4px dotted #000000",
@@ -324,8 +328,8 @@ describe("the poster ticket (Figma \"Ticket email v3\", the site's FullTicket)",
       ">HERE &#38; NOW</p>",
       ">Be here. Be now. Phones stay in the pouch.</p>",
       ">Find your place, find your people.</p>",
-      // The teeth: 14 white notches, 16 of every 32px, as shares of the ticket's width.
-      'width="3.571%" height="8" bgcolor="#ffffff"',
+      // The teeth: 15 white notches across the 480px ticket, 16 of every 32px, as shares of its width.
+      'width="3.333%" height="8" bgcolor="#ffffff"',
     ];
     let at = -1;
     for (const piece of sequence) {
@@ -333,21 +337,21 @@ describe("the poster ticket (Figma \"Ticket email v3\", the site's FullTicket)",
       expect(next, piece).toBeGreaterThan(at);
       at = next;
     }
-    expect(card.match(/width="3\.571%" height="8" bgcolor="#ffffff"/g)).toHaveLength(14);
+    expect(card.match(/width="3\.333%" height="8" bgcolor="#ffffff"/g)).toHaveLength(15);
     // Nothing of the old orange-framed card.
     for (const old of ["ADMIT ONE", "stripes-", "notch-left.png", "Show this at the door", ">Date</p>"]) expect(html).not.toContain(old);
     // The title is a paragraph, never a heading (the email's h1 is its headline).
     expect(card).not.toMatch(/<h[1-6]/);
   });
 
-  it("the event image: the site's own https URL, 400 wide, cropped square where the client can, with alt text", () => {
+  it("the event image: the site's own https URL, 432 wide (the 480 ticket's content), cropped square where the client can, with alt text", () => {
     const { html } = buildTicketEmail(order, withImage, SITE);
     const tag = html.match(/<img src="https:\/\/sheltuh\.com\.au\/api\/events\/[^"]+"[^>]*>/)?.[0] ?? "";
-    expect(tag).toContain('width="400"');
+    expect(tag).toContain('width="432"');
     expect(tag).not.toContain("height=");
     expect(tag).toContain('alt="Event image for Paint &#38; &#60;Sip&#62;"');
-    expect(tag).toContain("width:100%;max-width:400px;height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:16px;");
-    expect(html).toContain('<div class="ei" style="max-height:400px;overflow:hidden;border-radius:16px">');
+    expect(tag).toContain("width:100%;max-width:432px;height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:16px;");
+    expect(html).toContain('<div class="ei" style="max-height:432px;overflow:hidden;border-radius:16px">');
     // Its subject stays in frame where it's cropped.
     const focused = buildTicketEmail(order, { ...withImage, imageFocus: { x: 30, y: 70 } } as EventRecord, SITE).html;
     expect(focused).toContain("object-fit:cover;object-position:30% 70%;border-radius:16px;");
@@ -379,7 +383,7 @@ describe("the poster ticket (Figma \"Ticket email v3\", the site's FullTicket)",
     expect(card).toContain(">Sat 14 Nov &middot; 5–9 pm</p>");
     expect(`${html}${text}`).not.toContain("Last entry");
     expect(`${html}${text}`).not.toContain("Before you go");
-    expect(text).toContain("HERE & NOW\nSat 14 Nov · 5–9 pm\nInterconnect Studio, 16 Catherine St, Coburg North VIC\n");
+    expect(text).toContain("HERE & NOW\nSat 14 Nov · 5–9 pm\nInterconnect Studio, 16 Catherine St, Coburg North\n");
   });
 
   it("every ticket in full with its own QR and code (Figma's 2-ticket frame): Ticket n of N above each, (you) on the buyer's first, the send link and the note", () => {
@@ -722,6 +726,8 @@ describe("the wordmark and the hosted images", () => {
       pinTile: [80, 80],
       infoTile: [80, 80],
       qrLocked: [400, 400],
+      // The offer's faded QR with the lock tile (Figma 769:12323), shown at 160.
+      qrLockedLock: [320, 320],
     };
     for (const [name, file] of Object.entries(TICKET_EMAIL_ASSETS)) {
       const png = readFileSync(path.join(process.cwd(), "public", file));
@@ -804,17 +810,17 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
     expect(single).not.toContain("Adds ticket");
   });
 
-  it("both are the vendors' official badges (hosted PNGs of their SVGs), never text: alt in their words, in their pass links, the same width", () => {
+  it("both are the vendors' official badges (hosted PNGs of their SVGs), never text: alt in their words, in their pass links, both 48 tall (Figma 769:12112)", () => {
     for (const [o, n, label] of [
       [order, 1, ": ticket 1 of 2"],
       [{ ...order, tickets: [order.tickets[0]] } as OrderRecord, 1, ""],
     ] as const) {
       const { html } = buildTicketEmail(o, event, SITE, BUILT, BOTH);
-      for (const [provider, words, file, height] of [
-        ["apple", "Add to Apple Wallet", "apple-wallet-badge", 55],
-        ["google", "Add to Google Wallet", "google-wallet-badge", 48],
+      for (const [provider, words, file, width] of [
+        ["apple", "Add to Apple Wallet", "apple-wallet-badge", 152],
+        ["google", "Add to Google Wallet", "google-wallet-badge", 174],
       ] as const) {
-        const anchor = html.match(new RegExp(`<a class="wa" href="${pattern(link(provider, n))}"[^>]*>([\\s\\S]*?)</a>`));
+        const anchor = html.match(new RegExp(`<a href="${pattern(link(provider, n))}"[^>]*>([\\s\\S]*?)</a>`));
         expect(anchor, `${provider} ${n}`).not.toBeNull();
         const [whole, inside] = anchor!;
         if (label) expect(whole).toContain(`aria-label="${words}${label}"`);
@@ -823,14 +829,14 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
         expect(inside.replace(/<[^>]+>/g, "").trim()).toBe("");
         expect(inside.match(/<img [^>]*>/g)).toEqual([
           expect.stringContaining(
-            `<img class="wb" src="${SITE}/email/ticket/${file}@2x.png" srcset="${SITE}/email/ticket/${file}@3x.png 3x" width="174" height="${height}" alt="${words}" style="display:block;border:0;width:174px;max-width:100%;height:auto;`,
+            `<img class="wb" src="${SITE}/email/ticket/${file}@2x.png" srcset="${SITE}/email/ticket/${file}@3x.png 3x" width="${width}" height="48" alt="${words}" style="display:block;border:0;width:${width}px;max-width:100%;height:auto;`,
           ),
         ]);
       }
       // No colour behind them (their corners are transparent): plain cells.
-      expect(html).not.toMatch(/<td bgcolor="#000000"[^>]*><a class="wa"/);
-      // On a phone both are 166px wide, at their own proportions.
-      expect(html.match(/@media only screen and \(max-width:620px\)\{([\s\S]*?)\n\}/)?.[1]).toContain(".wb{width:166px!important;height:auto!important}");
+      expect(html).not.toMatch(/<td bgcolor="#000000"[^>]*><a href="[^"]*\/wallet\//);
+      // On a phone the same sizes (152 + 16 + 174 fits 343px), shrinking only on a narrower screen.
+      expect(html.match(/@media only screen and \(max-width:620px\)\{([\s\S]*?)\n\}/)?.[1]).toContain(".wb{max-width:100%!important;height:auto!important}");
       expect(visibleText(html)).not.toMatch(/Add to (Apple|Google) Wallet/);
     }
   });
@@ -848,18 +854,19 @@ describe("wallet buttons (ticketWalletLinks; the outbox passes which wallets are
     expect(google.html + google.text).not.toContain("Apple Wallet");
   });
 
-  it("the wallet PNGs are the vendors' SVGs rendered at 2x and 3x the 174px width both are shown at, at their own proportions, transparent outside", () => {
+  it("the wallet PNGs are the vendors' SVGs rendered at 2x and 3x a 174px width (at least 2x and 3x the 48px-tall size each is shown at), at their own proportions, transparent outside", () => {
     for (const [svg, shown, width, height] of [
       ["public/wallet/badges/US-UK_Add_to_Apple_Wallet_RGB_101421.svg", TICKET_EMAIL_WALLET_BADGES.apple, 110.739, 35.016],
       ["public/wallet/badges/enAU_add_to_google_wallet_add-wallet-badge.svg", TICKET_EMAIL_WALLET_BADGES.google, 199, 55],
     ] as const) {
       expect(readFileSync(path.join(process.cwd(), svg), "utf8")).toContain(`viewBox="0 0 ${width} ${height}"`);
-      expect(shown.width).toBe(174);
+      expect(shown.height).toBe(48);
       // Shown at the artwork's proportions, to within rounding (under half a pixel).
-      expect(Math.abs((shown.width * height) / width - shown.height)).toBeLessThan(0.5);
+      expect(Math.abs((shown.height * width) / height - shown.width)).toBeLessThan(0.5);
       for (const [file, scale] of [[shown.x2, 2], [shown.x3, 3]] as const) {
         const png = readFileSync(path.join(process.cwd(), "public", file));
         expect(png.readUInt32BE(16), file).toBe(174 * scale);
+        expect(png.readUInt32BE(16), file).toBeGreaterThanOrEqual(shown.width * scale);
         expect(Math.abs(png.readUInt32BE(20) - (174 * scale * height) / width), file).toBeLessThanOrEqual(1);
         // Colour type 6: RGBA, so the corners outside the badge stay transparent.
         expect(png[25], file).toBe(6);
@@ -902,7 +909,7 @@ describe("the buttons", () => {
       expect(page).toBe(`${SITE}/checkout/success?session_id=ord_abc`);
       const href = page.replace(/[.?]/g, "\\$&");
       expect(html).toMatch(
-        new RegExp(`<td align="center" bgcolor="#ff4800" style="background-color:#ff4800;border-radius:8px;mso-padding-alt:16px 24px"><a class="kbp" href="${href}" style="display:block;padding:16px 24px;font-family:[^"]*;font-size:18px;line-height:24px;font-weight:500;color:#000000;letter-spacing:-0\\.135px;[^"]*">${label}<img src="${SITE}${KIT_ARROW_PATH}" width="20" height="20" alt="" [^>]*></a>`),
+        new RegExp(`<td align="center" bgcolor="#ff4800" style="background-color:#ff4800;border-radius:8px;mso-padding-alt:16px 24px"><a class="kbp" href="${href}" style="display:block;padding:16px 24px;font-family:[^"]*;font-size:18px;line-height:24px;font-weight:500;color:#000000;letter-spacing:-0\\.135px;[^"]*">${label}<img class="kna" src="${SITE}${KIT_ARROW_PATH}" width="20" height="20" alt="" [^>]*></a>`),
       );
       expect(html).not.toContain("&rarr;");
       // Its table keeps separate borders: in the collapsed model the stroke ignores the radius (square corners).
@@ -918,19 +925,20 @@ describe("the buttons", () => {
 });
 
 describe("the buttons on a phone (Latte's 375 frame: side by side, each label on one line)", () => {
-  it("both labels never wrap, the arrow stays 20px, 8px after the label, and the phone values fit two 48px halves of 343px", () => {
+  it("both labels never wrap, the arrow is 20px, 8px after the label, and only on desktop (Figma's 375 frame has none); the phone values fit two 48px halves of 343px", () => {
     const { html } = buildTicketEmail(order, event, SITE);
     const primary = html.match(/<a class="kbp" [^>]*>([\s\S]*?)<\/a>/)!;
     const secondary = html.match(/<a class="kbs" [^>]*>/)![0];
     for (const tag of [primary[0], secondary]) expect(tag).toContain("white-space:nowrap");
-    // A 20px black arrow image (hosted, decorative), 8px after the label, at every width (the label is 16px on a phone).
+    // A 20px black arrow image (hosted, decorative), 8px after the label, hidden on a phone (.kna; the label is 16px there).
     expect(primary[1]).toBe(
-      `View your tickets<img src="${SITE}${KIT_ARROW_PATH}" width="20" height="20" alt="" style="display:inline-block;border:0;width:20px;height:20px;margin:0 0 0 8px;vertical-align:-4px">`,
+      `View your tickets<img class="kna" src="${SITE}${KIT_ARROW_PATH}" width="20" height="20" alt="" style="display:inline-block;border:0;width:20px;height:20px;margin:0 0 0 8px;vertical-align:-4px">`,
     );
     const phone = html.match(/@media only screen and \(max-width:620px\)\{([\s\S]*?)\n\}/)![1];
-    expect(phone).toContain(".kbp{padding:12px!important;font-size:16px!important;line-height:24px!important}");
+    expect(phone).toContain(".kbp{padding:12px 16px!important;font-size:16px!important;line-height:24px!important;letter-spacing:-0.12px!important}");
+    expect(phone).toContain(".kna{display:none!important}");
     // 1.5px border + 10.5px + 24px line + 10.5px + 1.5px = 48px, as the orange one's 12 + 24 + 12.
-    expect(phone).toContain(".kbs{padding:10.5px 12px!important;font-size:16px!important;line-height:24px!important}");
+    expect(phone).toContain(".kbs{padding:10.5px 16px!important;font-size:16px!important;line-height:24px!important}");
     expect(phone).toContain(".kl{padding-right:4px!important}.kr{padding-left:4px!important}");
     // Under 360px (a 320px phone) the two can't sit side by side on one line each: they stack, full width.
     expect(html).toContain(
@@ -940,7 +948,7 @@ describe("the buttons on a phone (Latte's 375 frame: side by side, each label on
 });
 
 describe("the info rows", () => {
-  it("When: the long date, the time line and Google · Apple · Outlook calendar links (the label not underlined)", () => {
+  it("When: the long date, the time line and Google · Apple · Outlook calendar links (Figma's detail links: Medium 16, no underline)", () => {
     const email = buildTicketEmail(mockOrder, mockEvent, SITE, BUILT);
     const links = ticketCalendarLinks(mockEvent, SITE);
     const url = `${SITE}/events/here-and-now`;
@@ -958,10 +966,9 @@ describe("the info rows", () => {
     expect(links.outlook).toMatch(/^https:\/\/outlook\.live\.com\/calendar\/0\/deeplink\/compose\?path=\/calendar\/action\/compose&rru=addevent&/);
     expect(links.google).toMatch(/^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE&/);
     const anchor = (href: string, title: string, label: string) =>
-      `<a href="${esc(href)}" title="${title}" style="color:#000000;text-decoration:underline;text-underline-offset:2px">${label}</a>`;
-    // P3: "Add to calendar:" itself isn't underlined; only the three links are.
+      `<a href="${esc(href)}" title="${title}" style="color:#000000;text-decoration:none">${label}</a>`;
     expect(email.html).toContain(
-      `font-size:15px;line-height:22px;font-weight:600;color:#000000">Add to calendar: ${anchor(links.google!, "Add to Google Calendar", "Google")} &middot; ${anchor(links.apple!, "Add to Apple Calendar", "Apple")} &middot; ${anchor(links.outlook!, "Add to Outlook Calendar", "Outlook")}</p>`,
+      `font-size:16px;line-height:20.8px;font-weight:500;color:#000000;letter-spacing:-0.12px;overflow-wrap:break-word;word-wrap:break-word">Add to calendar: ${anchor(links.google!, "Add to Google Calendar", "Google")} &middot; ${anchor(links.apple!, "Add to Apple Calendar", "Apple")} &middot; ${anchor(links.outlook!, "Add to Outlook Calendar", "Outlook")}</p>`,
     );
     expect(email.html).toContain(">Saturday 14 November 2026</p>");
     expect(email.html).toContain(">5:00 – 9:00 pm AEDT</p>");
@@ -973,28 +980,31 @@ describe("the info rows", () => {
     const directions = ticketDirectionsLink(mockEvent)!;
     expect(email.html).toContain(">Interconnect Studio</p>");
     expect(email.html).toContain(">16 Catherine St, Coburg North VIC</p>");
-    expect(email.html).toContain(`<a href="${esc(directions)}" style="color:#000000;text-decoration:underline;text-underline-offset:2px">Get directions&nbsp;&#8599;</a>`);
+    expect(email.html).toContain(`<a href="${esc(directions)}" style="color:#000000;text-decoration:none">Get directions&nbsp;&#8599;</a>`);
     expect(email.text).toContain(`Interconnect Studio, 16 Catherine St, Coburg North VIC\nGet directions: ${directions}`);
   });
 
-  it("the date and venue rows in IBM Plex Mono (Figma \"Ticket email v3\"): the title black, its lines muted; the links and the other rows Instrument Sans", () => {
+  it("the date and venue rows in IBM Plex Mono 14/18.2 (Figma 769:12104): the title black, its lines muted; the links and the other rows Instrument Sans 16/20.8", () => {
     const { html } = buildTicketEmail(mockOrder, mockEvent, SITE, BUILT);
     const mono = (colour: string, text: string) =>
-      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:14px;line-height:24px;font-weight:400;color:${colour};overflow-wrap:break-word;word-wrap:break-word">${text}</p>`;
+      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:14px;line-height:18.2px;font-weight:400;color:${colour};overflow-wrap:break-word;word-wrap:break-word">${text}</p>`;
     expect(html).toContain(mono("#000000", "Saturday 14 November 2026"));
     expect(html).toContain(mono("#5c5c5c", "5:00 – 9:00 pm AEDT"));
     expect(html).toContain(mono("#000000", "Interconnect Studio"));
     expect(html).toContain(mono("#5c5c5c", "16 Catherine St, Coburg North VIC"));
-    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:15px;line-height:22px;font-weight:600;color:#000000">Add to calendar: /);
-    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:15px;line-height:22px;font-weight:600;color:#000000"><a [^>]*>Get directions&nbsp;&#8599;<\/a>/);
-    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:24px;font-weight:600;color:#000000;[^"]*">Event info<\/p>/);
-    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:24px;font-weight:600;color:#000000;[^"]*">Hosted by Here &#38; Now Collective<\/p>/);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:20\.8px;font-weight:500;color:#000000;[^"]*">Add to calendar: /);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:20\.8px;font-weight:500;color:#000000;[^"]*"><a [^>]*>Get directions&nbsp;&#8599;<\/a>/);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:20\.8px;font-weight:500;color:#000000;[^"]*">Event info<\/p>/);
+    expect(html).toMatch(/font-family:'Instrument Sans'[^"]*font-size:16px;line-height:20\.8px;font-weight:500;color:#000000;[^"]*">Hosted by Here &#38; Now Collective<\/p>/);
   });
 
   it("Event info: links the event's public page; Hosted by links the organiser's page; hosted, decorative icons on their own 40px grey tiles", () => {
     const email = buildTicketEmail(mockOrder, mockEvent, SITE);
-    expect(email.html).toContain(`<a href="${SITE}/events/here-and-now" style="color:#000000;text-decoration:underline;text-underline-offset:2px">View event info</a>`);
-    expect(email.html).toContain(`<a href="${SITE}/organisers/org_herenow" style="color:#000000;text-decoration:underline;text-underline-offset:2px">Contact organiser</a>`);
+    // Desktop "View event info", the 375 frame's "View event page" (769:12139) on a phone.
+    expect(email.html).toContain(
+      `<a href="${SITE}/events/here-and-now" style="color:#000000;text-decoration:none"><span class="kna">View event info</span><!--[if !mso]><!--><span style="display:none;max-height:0;overflow:hidden" class="kpl">View event page</span><!--<![endif]--></a>`,
+    );
+    expect(email.html).toContain(`<a href="${SITE}/organisers/org_herenow" style="color:#000000;text-decoration:none">Contact organiser</a>`);
     expect(email.text).toContain(`Hosted by Here & Now Collective. Questions about the event? Ask the organiser: ${SITE}/organisers/org_herenow`);
     expect(email.text).toContain(`Event info (line-up, door times and what to bring): ${SITE}/events/here-and-now`);
     // The tile is part of the image (Figma's dark-mode rule 6): no cell colour behind a transparent icon.
@@ -1044,7 +1054,8 @@ describe("the order summary", () => {
     expect(html).toMatch(/>Order reference<\/td><td align="right" valign="top" style="[^"]*font-family:'IBM Plex Mono'[^"]*">#ABC<\/td>/);
     expect(html).toMatch(/>2 × Second release<\/td><td align="right" valign="top" style="[^"]*">A\$51\.88<\/td>/);
     expect(html).toMatch(/>1 × Organiser pays<\/td><td align="right" valign="top" style="[^"]*">A\$10\.00<\/td>/);
-    expect(html).toMatch(/>Total paid<\/td><td align="right" valign="top" style="[^"]*font-weight:700[^"]*">A\$61\.88<\/td>/);
+    // The 1125 summary's total: Medium 16 on both sides.
+    expect(html).toMatch(/>Total paid<\/td><td align="right" valign="top" style="[^"]*font-size:16px;line-height:20\.8px;font-weight:500[^"]*">A\$61\.88<\/td>/);
     expect(html).toContain(">Incl. booking fees</p>");
     expect(text).toContain("ORDER SUMMARY\nOrder reference: #ABC\n2 × Second release: A$51.88\n1 × Organiser pays: A$10.00\nTotal paid: A$61.88 (incl. booking fees)");
   });
@@ -1094,7 +1105,7 @@ describe("the order summary", () => {
     expect(html).toContain(">Incl. booking fees and Support Sheltüh</p>");
     expect(text).toContain("Support Sheltüh: A$5.00\nTotal paid: A$69.00 (incl. booking fees and Support Sheltüh)");
     expect(html.indexOf(`>${SUPPORT_REFUND_NOTE}</p>`)).toBeGreaterThan(html.indexOf("Australian Consumer Law"));
-    expect(text).toContain(`${REFUND_ACL_STATEMENT}\n${SUPPORT_REFUND_NOTE}`);
+    expect(text).toContain(`${TICKET_EMAIL_ACL_STATEMENT}\n${SUPPORT_REFUND_NOTE}`);
   });
 });
 
@@ -1104,16 +1115,18 @@ describe("refund policy (docs/architecture.md, Refund policy)", () => {
     const { html, text } = buildTicketEmail(order, days, SITE, BUILT);
     const line = "Refunds available until Sat 27 Feb 2027, 8:00 pm (7 days before the event).";
     expect(REFUND_ACL_STATEMENT).toBe("You're always entitled to a refund if the event is cancelled or significantly changed, as the Australian Consumer Law requires.");
+    // The ticket email words the same right as Figma's summary does (769:12104): the ACL refund, cancelled or significantly changed.
+    expect(TICKET_EMAIL_ACL_STATEMENT).toBe("You can still get a refund if the event is cancelled or significantly changed, as the Australian Consumer Law requires.");
     expect(html).toContain(
-      `font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;font-weight:400;color:#5c5c5c;padding-top:8px">${line} ${REFUND_ACL_STATEMENT.replace("'", "&#39;")}</p>`,
+      `font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:14px;line-height:18.2px;font-weight:400;color:#5c5c5c;letter-spacing:-0.105px;padding-top:8px">${line} ${TICKET_EMAIL_ACL_STATEMENT}</p>`,
     );
-    expect(text).toContain(`${line} ${REFUND_ACL_STATEMENT}`);
+    expect(text).toContain(`${line} ${TICKET_EMAIL_ACL_STATEMENT}`);
     expect(html.indexOf(line)).toBeGreaterThan(html.indexOf(">Total paid<"));
   });
 
   it("no_change_of_mind (also an event without the field), and a closed window", () => {
     for (const e of [{ ...event, refundPolicy: "no_change_of_mind" } as EventRecord, event]) {
-      expect(buildTicketEmail(order, e, SITE).text).toContain(`No refunds for change of mind. ${REFUND_ACL_STATEMENT}`);
+      expect(buildTicketEmail(order, e, SITE).text).toContain(`No refunds for change of mind. ${TICKET_EMAIL_ACL_STATEMENT}`);
     }
     const days = { ...event, refundPolicy: "days_before", refundDays: 7 } as EventRecord;
     expect(buildTicketEmail(order, days, SITE, new Date("2027-03-03T09:00:00.000Z")).text).toContain(
@@ -1172,9 +1185,9 @@ describe("the footer", () => {
     const { html, text } = buildTicketEmail(order, event, SITE);
     const footer = html.slice(html.lastIndexOf(`<img src="cid:${WORDMARK_CID}"`));
     expect(footer).toContain(">Find your place, find your people.</p>");
-    // IBM Plex Mono Regular 12/16, mixed case, untracked; the links ununderlined, two nbsp either side of each dot.
+    // IBM Plex Mono Regular 12/15.6 (Mono/S), mixed case, untracked; the links ununderlined, two nbsp either side of each dot.
     expect(footer).toContain(
-      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:#5c5c5c;overflow-wrap:break-word;word-wrap:break-word;text-align:center;padding-top:8px">Shelt&uuml;h &middot; Melbourne</p>`,
+      `font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:15.6px;font-weight:400;color:#5c5c5c;overflow-wrap:break-word;word-wrap:break-word;text-align:center;padding-top:8px">Shelt&uuml;h &middot; Melbourne</p>`,
     );
     expect(footer).toContain("</a>&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a ");
     for (const [href, label] of [
@@ -1189,7 +1202,8 @@ describe("the footer", () => {
     // "Need a hand?" sits above the footer.
     expect(html.indexOf("Need a hand?")).toBeLessThan(html.lastIndexOf(`<img src="cid:${WORDMARK_CID}"`));
     expect(html).toContain(
-      'Need a hand? <a href="mailto:support@sheltuh.com.au" style="color:#000000;text-decoration:underline;text-underline-offset:2px">support@sheltuh.com.au</a>',
+      // The 1125 frames' help line: Body/M, the address not underlined.
+      'Need a hand? <a href="mailto:support@sheltuh.com.au" style="color:#000000;text-decoration:none">support@sheltuh.com.au</a>',
     );
     expect(text).toContain(
       `Need a hand? support@sheltuh.com.au\n\nFind your place, find your people.\nSheltüh · Melbourne\nPrivacy policy: ${SITE}/privacy · Terms: ${SITE}/terms · Help centre: ${SITE}/help\nYou’re getting this email because you bought a ticket on Sheltüh.`,
@@ -1250,7 +1264,7 @@ describe("plain text (docs/design/ticket-email.md §9)", () => {
           "",
           "HERE & NOW",
           "Sat 14 Nov · 5–9 pm · Last entry 8 pm",
-          "Interconnect Studio, 16 Catherine St, Coburg North VIC",
+          "Interconnect Studio, 16 Catherine St, Coburg North",
           "Be here. Be now. Phones stay in the pouch.",
           "",
           "Ticket 1 of 1 · Alex Chen · Second release — Entry code: BPT7-7P6W (show this at the door; the QR code is in the full email)",
@@ -1268,7 +1282,7 @@ describe("plain text (docs/design/ticket-email.md §9)", () => {
       ),
     ).toBe(true);
     expect(text).toContain(
-      `Hosted by Here & Now Collective. Questions about the event? Ask the organiser: ${SITE}/organisers/org_herenow\n\nBEFORE YOU GO\nEntry: Doors open 5:00 pm · last entry 8:00 pm\nAge: 18+ event, bring photo ID\n\nORDER SUMMARY\nOrder reference: #A90133C9\nOrder date: 12 Nov 2026, 9:41 pm\n1 × Second release: A$23.00\nBooking fee: A$2.94\nTotal paid: A$25.94\nNo refunds for change of mind. ${REFUND_ACL_STATEMENT}`,
+      `Hosted by Here & Now Collective. Questions about the event? Ask the organiser: ${SITE}/organisers/org_herenow\n\nBEFORE YOU GO\nEntry: Doors open 5:00 pm · last entry 8:00 pm\nAge: 18+ event, bring photo ID\n\nORDER SUMMARY\nOrder reference: #A90133C9\nOrder date: 12 Nov 2026, 9:41 pm\n1 × Second release: A$23.00\nBooking fee: A$2.94\nTotal paid: A$25.94\nNo refunds for change of mind. ${TICKET_EMAIL_ACL_STATEMENT}`,
     );
     expect(text).not.toMatch(/<\/?(?:td|tr|table|img|a|br|p|h1|span|div)\b|cid:|&#|&rsquo;|&middot;/i);
   });
@@ -1309,7 +1323,9 @@ describe("escaping", () => {
       expect(html, raw).not.toContain(raw);
     }
     expect(html).toContain(">&#60;img src=x onerror=&#34;alert(1)&#34;&#62; &#38; bring &#60;ID&#62;</p>");
-    expect(html).toContain(">&#60;script&#62;Entry&#60;/script&#62;: &#60;a href=&#34;https://evil.example&#34;&#62;Doors&#60;/a&#62; &#38; 5pm</p>");
+    // Before you go shows the values only (Figma 769:12104); the label is in the plain text.
+    expect(html).toContain(">&#60;a href=&#34;https://evil.example&#34;&#62;Doors&#60;/a&#62; &#38; 5pm</p>");
+    expect(text).toContain('<script>Entry</script>: <a href="https://evil.example">Doors</a> & 5pm');
     expect(html).toContain(">Ticket 1 of 2 · &#60;b onclick=&#34;x&#34;&#62;Alex&#60;/b&#62; &#38; Co (you)</p>");
     expect(html).toContain("&#60;b onclick=&#34;x&#34;&#62;Alex&#60;/b&#62; &#38; Co &middot; GA");
     expect(html).toMatch(/&#60;b&#62;Stalls&#60;\/b&#62;[^<]*F&#38;G[^<]*&#34;12&#34;/);

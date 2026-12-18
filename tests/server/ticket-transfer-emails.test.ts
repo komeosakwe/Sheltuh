@@ -99,14 +99,14 @@ describe("the offer (to the address typed)", () => {
     for (const line of [
       "From Alex Chen",
       "Alex sent you a ticket to NEON STATIC.",
-      "Accept the ticket to get your QR code",
+      "Accept to get your QR",
       "How it works",
       "Sign in or create an account, then accept to get your own QR code.",
       "Alex’s copy stops working once you accept.",
       "Not going? Decline and the ticket goes back to Alex.",
       "Don’t forward this email: whoever accepts first gets the ticket.",
       "You’re getting this email because Alex Chen sent you a ticket on Sheltüh.",
-      "/email/ticket/qr-locked.png",
+      "/email/ticket/qr-locked-lock.png",
       "Accept it to get your own QR code",
     ]) {
       expect(message.html).toContain(line.replaceAll("’", "’"));
@@ -213,8 +213,12 @@ describe("after an accept", () => {
     expect(toRecipient.subject).toBe("Your ticket to NEON STATIC");
     expectShell(toRecipient);
     // The offer frame's intro pattern: the sender, then the event in capitals; the footer names the sender.
-    expect(toRecipient.html).toContain("From Alex Chen");
-    expect(toRecipient.html).toContain(">Your ticket to NEON STATIC.</h1>");
+    // Figma "Your ticket (sent by a friend)" (769:12378): "From Alex Chen · Accepted", the title as typed.
+    expect(toRecipient.html).toContain(">From Alex Chen · Accepted</p>");
+    expect(toRecipient.html).toContain(">Your ticket to Neon Static.</h1>");
+    // The name they confirmed when accepting is on the ticket and in Good to know.
+    expect(toRecipient.html).toContain(">The ticket is in your name — Sam Lee.</p>");
+    expect(toRecipient.text).toContain("GOOD TO KNOW\nThe ticket is in your name — Sam Lee.\nAlex paid for it, so there's no receipt for you.");
     expect(toRecipient.html).not.toContain("You’re in.");
     expect(toRecipient.html).toContain("You’re getting this email because Alex Chen sent you a ticket on Sheltüh.");
     expect(toRecipient.text).toContain("You're getting this email because Alex Chen sent you a ticket on Sheltüh.");
@@ -285,8 +289,11 @@ describe("declined and expired (to the sender)", () => {
     });
     const [message] = await sent();
     expect(message).toMatchObject({ to: BUYER, subject: "Sam didn’t accept your ticket in time" });
-    expect(message.html).toContain("Sam didn’t accept in time, so the ticket is still yours.");
-    expect(message.html).toContain("Tickets can be sent until 2 hours before the event starts.");
+    // Figma "Transfer expired" (769:12435): the heading, then how long they had.
+    expect(message.html).toContain(">Sam didn’t accept in time. Your ticket is back.</h1>");
+    expect(message.html).toMatch(/Sam had 72 hours to accept Ticket 1 of 2 for Neon Static on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\./);
+    expect(message.html).toContain("Your QR code still works. Tickets can be sent until 2 hours before the event starts.");
+    expect(message.html).not.toContain("Send it again");
     expect(message.html).not.toContain("Send to a friend");
   });
 
@@ -443,16 +450,17 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
   it("Before you go: the organiser's rows as plain lines, no bold label, escaped", () => {
     for (const message of [offerEmail(), ticketEmail()]) {
       const box = message.html.slice(message.html.indexOf(">Before you go</p>"));
-      expect(box).toContain(">Entry: Doors open 5:00 pm · last entry 8:00 pm.</p>");
-      expect(box).toContain(">Age &#60;18&#62;: 18+ &#38; photo ID</p>");
+      // Figma's Before you go (769:12104): the values only, the Entry row in IBM Plex Mono; the plain text keeps the labels.
+      expect(box).toMatch(/font-family:'IBM Plex Mono'[^"]*">Doors open 5:00 pm · last entry 8:00 pm\.<\/p>/);
+      expect(box).toContain(">18+ &#38; photo ID</p>");
       expect(box.slice(0, box.indexOf("Need a hand?"))).not.toMatch(/font-weight:600[^>]*>(Entry|Age)/);
       expect(message.text).toContain("BEFORE YOU GO\nEntry: Doors open 5:00 pm · last entry 8:00 pm.\nAge <18>: 18+ & photo ID");
     }
   });
 
-  it("the event row's link reads View event page", () => {
+  it("the event row's link reads View event page (Figma's detail links: Medium, no underline)", () => {
     for (const message of [offerEmail(), ticketEmail()]) {
-      expect(message.html).toContain(`${SITE_URL}/events/here-and-now" style="color:#000000;text-decoration:underline;text-underline-offset:2px">View event page</a>`);
+      expect(message.html).toContain(`${SITE_URL}/events/here-and-now" style="color:#000000;text-decoration:none">View event page</a>`);
       expect(message.html).not.toContain("View event info");
     }
   });
@@ -461,7 +469,8 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
     for (const message of [offerEmail(), ticketEmail()]) {
       expect(message.html.split('bgcolor="#fffae7" class="ticket"')).toHaveLength(2);
       expect(message.html).toContain(">Sat 14 Nov &middot; 5–9 pm</p>");
-      expect(message.html).toContain(">Interconnect Studio, 16 Catherine St, Coburg North VIC</p>");
+      // The ticket's address leaves the state off (Figma 769:12104).
+      expect(message.html).toContain(">Interconnect Studio, 16 Catherine St, Coburg North</p>");
       expect(message.html).toContain(">Here &#38; Now</p>");
       expect(message.html).toContain(">Find your place, find your people.</p>");
       expect(message.html).not.toContain("ADMIT ONE");
@@ -469,14 +478,15 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
       expect(message.html).toMatch(/\.tt\{font-size:\d+px!important/);
     }
     const offer = offerEmail();
-    expect(offer.html).toContain(`src="${SITE_URL}/email/ticket/qr-locked.png" width="198" height="198" alt=""`);
-    expect(offer.html).toContain(">Accept the ticket to get your QR code</p>");
+    // Figma 769:12323: the faded QR with the lock tile, 160 across, and one caption line.
+    expect(offer.html).toContain(`src="${SITE_URL}/email/ticket/qr-locked-lock.png" width="160" height="160" alt=""`);
+    expect(offer.html).toContain(">Accept to get your QR<");
     expect(offer.html).not.toContain("Backup code");
     expect(offer.html).not.toContain("cid:ticket-qr");
     const mine = ticketEmail();
     expect(mine.html).toContain('<img src="cid:ticket-qr-1@sheltuh.com.au" width="198" height="198"');
     expect(mine.html).toContain('Second release&nbsp;&nbsp; <span style="white-space:nowrap"><span style="color:#d03e00">Backup code</span>&nbsp;<span style="letter-spacing:0.04em">BPT7-7P6W</span>');
-    expect(mine.text).toContain("Here & Now\nSat 14 Nov · 5–9 pm\nInterconnect Studio, 16 Catherine St, Coburg North VIC\nTicket: Second release");
+    expect(mine.text).toContain("Here & Now\nSat 14 Nov · 5–9 pm\nInterconnect Studio, 16 Catherine St, Coburg North\nTicket: Second release");
     expect(mine.inlineImages?.filter((i) => i.cid.startsWith("ticket-qr")).map((i) => i.cid)).toEqual(["ticket-qr-1@sheltuh.com.au"]);
   });
 
@@ -491,7 +501,7 @@ describe("the layout around the ticket (Latte's offer frame)", () => {
 
   it("the recipient's ticket: eyebrow, heading, ticket, then its own button; the footer names the sender, escaped", () => {
     const message = ticketEmail("Alex <b>Chen</b>");
-    const order = ["From Alex &#60;b&#62;Chen&#60;/b&#62;", ">Your ticket to HERE &#38; NOW.</h1>", "BPT7-7P6W", ">View your ticket<img ", ">Saturday 14 November 2026<"];
+    const order = ["From Alex &#60;b&#62;Chen&#60;/b&#62; · Accepted", ">Your ticket to Here &#38; Now.</h1>", "BPT7-7P6W", ">View your ticket<img ", ">Add to calendar<", ">Good to know<", ">Saturday 14 November 2026<"];
     const at = order.map((s) => message.html.indexOf(s));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

@@ -4,10 +4,10 @@ import { SUPPORT_EMAIL } from "@/lib/contact";
 import { eventCalendarPath, organiserPageLink } from "@/lib/event-url";
 import { calculateOrderSummary } from "@/lib/fees";
 import { BEFORE_YOU_GO_TITLE } from "@/lib/before-you-go";
-import { eventSpansDays, formatAudExact, formatEventDateShort } from "@/lib/format";
+import { eventSpansDays, formatAudExact, formatDayMonth, formatEventDateShort, formatEventTime } from "@/lib/format";
 import { directionsHref } from "@/lib/maps";
 import { placeName, placeNameParts } from "@/lib/place";
-import { DEFAULT_REFUND_POLICY, REFUND_ACL_STATEMENT, refundTermsLine } from "@/lib/refund-policy";
+import { DEFAULT_REFUND_POLICY, refundTermsLine } from "@/lib/refund-policy";
 import { formatSeatLine, speakSeatLine } from "@/lib/seating/format";
 import { SUPPORT_LABEL, SUPPORT_REFUND_NOTE } from "@/lib/support";
 import { ticketNameWithGroup } from "@/lib/ticket-groups";
@@ -27,6 +27,8 @@ import {
   type KitDetailRow,
   kitButtons,
   kitDetails,
+  kitEventSummary,
+  kitEventSummaryText,
   kitFooter,
   kitFooterText,
   kitHeader,
@@ -38,7 +40,6 @@ import {
   kitSummary,
   kitNotice,
   kitTellAFriend,
-  kitTicketCard,
   KIT_TAGLINE,
 } from "./email-kit";
 import {
@@ -512,6 +513,15 @@ const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
 const FULL = `${TABLE} width="100%"`;
 const anchor = (href: string, label: string, style = "", extra = "") =>
   `<a href="${escapeHtml(href)}"${extra} style="color:${C.ink};text-decoration:underline;text-underline-offset:2px${style ? `;${style}` : ""}">${label}</a>`;
+/** A link without an underline: the 1125 / 1201 frames' detail-row links ("Get directions ↗", "Contact organiser"). */
+const bare = (href: string, label: string, extra = "") => `<a href="${escapeHtml(href)}"${extra} style="color:${C.ink};text-decoration:none">${label}</a>`;
+
+/**
+ * The order summary's consumer-guarantee line, word for word as Figma's (769:12126): the same right as
+ * REFUND_ACL_STATEMENT (lib/refund-policy.ts, the site's wording), after the event's own refund terms.
+ */
+export const TICKET_EMAIL_ACL_STATEMENT =
+  "You can still get a refund if the event is cancelled or significantly changed, as the Australian Consumer Law requires.";
 
 /** A decorative hosted image (alt="") at its shown size. */
 const deco = (src: string, width: number, height: number, extra = "", cls = "") =>
@@ -558,7 +568,7 @@ export interface CardInput {
 }
 
 /** The poster ticket's width in the 600px column (centred; the full column on a phone) and its sides (16 on a phone, `.tx`). */
-export const TICKET_POSTER_WIDTH = 448;
+export const TICKET_POSTER_WIDTH = 480;
 const POSTER_SIDE = 24;
 /** The event photo's shown width: the ticket less its sides. */
 const POSTER_CONTENT_WIDTH = TICKET_POSTER_WIDTH - POSTER_SIDE * 2;
@@ -674,9 +684,9 @@ export function ticketCard(card: CardInput): string {
       : "";
   const orange = (label: string) => `<span style="color:${C.signalText}">${label}</span>`;
   if (state === "locked") {
-    rows.push(`<tr><td align="center" ${side(8)}>${deco(ticketAssetUrl(siteUrl, TICKET_EMAIL_ASSETS.qrLocked), POSTER_QR_SHOWN_PX, POSTER_QR_SHOWN_PX, "margin:0 auto")}</td></tr>`);
-    rows.push(whoLine(""));
-    rows.push(`<tr><td align="center" ${side(8)}>${p(escapeHtml(card.lockedCaption ?? ""), type("sans", 14, 20, 600, C.ink, "text-align:center"))}</td></tr>`);
+    // Figma 769:12323: the faded pattern with its lock tile, then one mono line: who, the type, "Accept to get your QR".
+    rows.push(`<tr><td align="center" ${side(8)}>${deco(ticketAssetUrl(siteUrl, TICKET_EMAIL_ASSETS.qrLockedLock), 160, 160, "margin:0 auto")}</td></tr>`);
+    rows.push(whoLine(card.lockedCaption ? `<span style="white-space:nowrap">${escapeHtml(card.lockedCaption)}</span>` : ""));
   } else if (state === "sent") {
     if (card.sentLines) {
       rows.push(
@@ -721,9 +731,8 @@ export function walletCaption(index: number, total: number): string {
 /**
  * A ticket's wallet badges, under its card: the vendors' official artwork
  * (TICKET_EMAIL_WALLET_BADGES, hosted PNGs of their SVGs), Apple's then
- * Google's, both 174px wide at their own proportions (Google's 48 tall,
- * Apple's 55; both 166 wide on a phone), centred on each other with a 12px
- * gap (two equal halves, 8px apart, on a phone). No colour behind
+ * Google's, both 48 tall at their own proportions (Figma 769:12112), centred
+ * with a 16px gap, on a phone too. No colour behind
  * them (their corners are transparent), nothing over them, no effects. The
  * alt text is the vendor's wording, shown in black with images off. Their
  * links are ticketWalletLinks'. With `deviceNote` (the last card's row) and
@@ -737,20 +746,20 @@ function walletButtons(siteUrl: string, links: WalletLink[], index: number, tota
     const badge = TICKET_EMAIL_WALLET_BADGES[l.provider];
     const name = total > 1 ? `${l.label}: ticket ${index + 1} of ${total}` : l.label;
     return (
-      `<td class="wh" align="center" valign="middle">` +
-      `<a class="wa" href="${escapeHtml(l.href)}"${total > 1 ? ` aria-label="${escapeHtml(name)}" title="${escapeHtml(name)}"` : ""} style="display:inline-block;text-decoration:none">` +
+      `<td align="center" valign="middle">` +
+      `<a href="${escapeHtml(l.href)}"${total > 1 ? ` aria-label="${escapeHtml(name)}" title="${escapeHtml(name)}"` : ""} style="display:inline-block;text-decoration:none">` +
       `<img class="wb" src="${escapeHtml(ticketAssetUrl(siteUrl, badge.x2))}" srcset="${escapeHtml(ticketAssetUrl(siteUrl, badge.x3))} 3x" width="${badge.width}" height="${badge.height}" alt="${escapeHtml(l.label)}" style="display:block;border:0;width:${badge.width}px;max-width:100%;height:auto;${type("sans", 14, 20, 600, C.ink, "text-align:center")}">` +
       `</a></td>`
     );
   };
   const cells = links.map(cell);
   if (cells.length === 2) {
-    cells[0] = cells[0].replace('<td class="wh" align="center" valign="middle">', '<td class="wh bl" align="center" valign="middle" style="padding-right:6px">');
-    cells[1] = cells[1].replace('<td class="wh" align="center" valign="middle">', '<td class="wh br" align="center" valign="middle" style="padding-left:6px">');
+    cells[0] = cells[0].replace('<td align="center" valign="middle">', '<td align="center" valign="middle" style="padding-right:8px">');
+    cells[1] = cells[1].replace('<td align="center" valign="middle">', '<td align="center" valign="middle" style="padding-left:8px">');
   }
   // With several tickets the badges sit under them all, so a visible caption says which ticket they add.
   const caption = total > 1 ? p(escapeHtml(walletCaption(index, total)), type("sans", 13, 16, 400, C.muted, "text-align:center;padding-bottom:12px")) : "";
-  const row = `${caption}<table ${TABLE} align="center" class="wt"><tr>${cells.join("")}</tr></table>`;
+  const row = `${caption}<table ${TABLE} align="center"><tr>${cells.join("")}</tr></table>`;
   if (!deviceNote || !links.some((l) => l.provider === "apple")) return row;
   return row + p(escapeHtml(appleWalletDeviceNote("email", 1)), type("sans", 13, 16, 400, C.muted, "text-align:center;padding-top:12px"));
 }
@@ -806,31 +815,48 @@ export function ticketOrderDate(iso: string | undefined, where: EventZone = {}):
   return `${day.format(new Date(iso))}, ${time(iso, where)}`;
 }
 
-/**
- * The event as the 1120 emails show it: the compact Ticket card (kitTicketCard)
- * with "Sat 14 Nov · 5–9 pm", the title, the venue and the event's image (on
- * an https site). Organiser-supplied text is cleaned with subjectLine. `href`
- * links the title (the event's page).
- */
-export function emailEventCard(event: EventRecord, siteUrl: string, href?: string): string {
-  const title = subjectLine(event.title);
-  return kitTicketCard({
-    dateLine: `${formatEventDateShort(event.startsAt, zoneOf(event))} · ${formatStubTime(event.startsAt, event.endsAt, event)}`,
-    title,
-    venue: subjectLine(event.venueName ?? ""),
-    imageUrl: eventImageEmailUrl(siteUrl, event.imageUrl),
-    ...(href ? { href } : {}),
-  });
+/** "Interconnect Studio · Coburg North": the venue and its suburb, as the 1125 summary card's venue line. */
+export function emailVenueLine(event: Pick<EventRecord, "venueName" | "suburb">): string {
+  return [subjectLine(event.venueName ?? ""), subjectLine(event.suburb ?? "")].filter(Boolean).join(" · ");
 }
 
-/** The event card's lines as plain text: the title, "Sat 14 Nov · 5–9 pm", the venue. */
-export function emailEventCardText(event: EventRecord): string[] {
-  const venue = subjectLine(event.venueName ?? "");
-  return [
-    subjectLine(event.title),
-    `${formatEventDateShort(event.startsAt, zoneOf(event))} · ${formatStubTime(event.startsAt, event.endsAt, event)}`,
-    ...(venue ? [venue] : []),
-  ];
+/** "Sat 14 Nov · 5–9 pm", in the event's zone. */
+export function emailDateLine(event: { startsAt: string; endsAt?: string } & EventZone): string {
+  return `${formatEventDateShort(event.startsAt, zoneOf(event))} · ${formatStubTime(event.startsAt, event.endsAt, event)}`;
+}
+
+/** "13 Nov, 4:10 pm": when something happened, in a zone (Melbourne by default). */
+export function emailDayTime(at: Date | string, where: EventZone = {}): string {
+  const iso = typeof at === "string" ? at : at.toISOString();
+  return `${formatDayMonth(iso, zoneOf(where))}, ${formatEventTime(iso, zoneOf(where))}`;
+}
+
+/** "Sat 14 Nov, 3:12 pm": a deadline, in a zone (Melbourne by default). */
+export function emailWeekdayTime(at: Date | string, where: EventZone = {}): string {
+  const iso = typeof at === "string" ? at : at.toISOString();
+  return `${formatEventDateShort(iso, zoneOf(where))}, ${formatEventTime(iso, zoneOf(where))}`;
+}
+
+/**
+ * The event as the 1125 customer frames show it ("Email / Event summary · 1125", kitEventSummary): the image (on
+ * an https site), the title, "Sat 14 Nov · 5–9 pm" and "Interconnect Studio · Coburg North" (or `venueLine`), with
+ * an optional "View event →" link and deadline band. Organiser-supplied text is cleaned with subjectLine.
+ */
+export function emailSummaryCard(
+  event: EventRecord,
+  siteUrl: string,
+  options: { venueLine?: string; viewLink?: { label: string; href: string }; deadline?: string } = {},
+): { html: string; text: string[] } {
+  const card = {
+    siteUrl,
+    title: subjectLine(event.title),
+    dateLine: emailDateLine(event),
+    venueLine: options.venueLine ?? emailVenueLine(event),
+    imageUrl: eventImageEmailUrl(siteUrl, event.imageUrl),
+    ...(options.viewLink ? { viewLink: options.viewLink } : {}),
+    ...(options.deadline ? { deadline: options.deadline } : {}),
+  };
+  return { html: kitEventSummary(card), text: kitEventSummaryText(card) };
 }
 
 /** The footer's reason line on the ticket email. */
@@ -846,6 +872,7 @@ export const TICKET_EMAIL_FREE_REASON = "You’re getting this email because you
 export function ticketCardEvent(event: EventRecord, siteUrl: string): CardEvent | null {
   if (event.status !== "published") return null;
   const where: EventZone = event;
+  // Figma's poster line ends at the suburb ("…, Coburg North": 769:12111); the state is in the Where row.
   const venue = ticketVenue({
     unlisted: false,
     event: { venueName: event.venueName ?? "", venueAddress: event.venueAddress ?? "", suburb: event.suburb ?? "", ...(event.state ? { state: event.state } : {}) },
@@ -861,7 +888,7 @@ export function ticketCardEvent(event: EventRecord, siteUrl: string): CardEvent 
     date: formatEventDateShort(event.startsAt, zoneOf(event)),
     time: formatStubTime(event.startsAt, event.endsAt, where),
     lastEntry: event.lastEntryAt ? ticketLastEntry(event.lastEntryAt, event.startsAt, event.endsAt, zoneOf(event)) : null,
-    address: venue?.ticketLine ?? "",
+    address: (venue?.ticketLine ?? "").replace(/,? (?:NSW|VIC|QLD|SA|WA|TAS|NT|ACT|OT)$/, ""),
     ticketNote: note || null,
   };
 }
@@ -873,19 +900,20 @@ export function ticketCardEventText(cardEvent: CardEvent): string[] {
 }
 
 /**
- * "Before you go", Latte's box under the details, when the organiser wrote one
- * and the event is listed: one plain line per row, as Latte draws them (no
- * bold label): "Entry: Doors open 5:00 pm". The label stays, as plain text,
- * because a value alone ("7:30 pm – 10:30 pm") doesn't say what it is.
- * Shared by the ticket email and the transfer emails.
+ * "Before you go", the box under the details (the 1125 / 1201 frames), when the organiser wrote one and the event
+ * is listed: one line per row, the value alone as the frames draw it ("Doors open 5:00 pm · last entry 8:00 pm."),
+ * the "Entry" row (the times) in IBM Plex Mono and the rest in Body/S. The plain text keeps each row's label.
+ * Shared by the ticket email, the transfer emails and the free-ticket confirmation.
  */
-export function ticketBeforeYouGo(event: EventRecord): { html: string; text: string[] } {
+export function ticketBeforeYouGo(event: EventRecord, extraLines: ReadonlyArray<string> = []): { html: string; text: string[] } {
   const items = event.status === "published" ? (event.beforeYouGo ?? []) : [];
-  if (items.length === 0) return { html: "", text: [] };
-  const lines = items.map((i) => `${i.label}: ${i.value}`);
+  if (items.length === 0 && extraLines.length === 0) return { html: "", text: [] };
   return {
-    html: kitNotice(BEFORE_YOU_GO_TITLE, lines.map(escapeHtml)),
-    text: ["", BEFORE_YOU_GO_TITLE.toUpperCase(), ...lines],
+    html: kitNotice(BEFORE_YOU_GO_TITLE, [
+      ...items.map((i) => (i.label.trim().toLowerCase() === "entry" ? { mono: escapeHtml(i.value) } : escapeHtml(i.value))),
+      ...extraLines.map(escapeHtml),
+    ]),
+    text: ["", BEFORE_YOU_GO_TITLE.toUpperCase(), ...items.map((i) => `${i.label}: ${i.value}`), ...extraLines],
   };
 }
 
@@ -901,9 +929,9 @@ export function ticketDetails(event: EventRecord, siteUrl: string): { rows: KitD
   const host = event.organiserId ? subjectLine(event.organiserName ?? "") : "";
   const hostLink = host ? organiserPageLink(siteUrl, event.organiserId) : null;
   const calendarLinks = [
-    calendar.google ? anchor(calendar.google, "Google", "", ` title="Add to Google Calendar"`) : "",
-    calendar.apple ? anchor(calendar.apple, "Apple", "", ` title="Add to Apple Calendar"`) : "",
-    calendar.outlook ? anchor(calendar.outlook, "Outlook", "", ` title="Add to Outlook Calendar"`) : "",
+    calendar.google ? bare(calendar.google, "Google", ` title="Add to Google Calendar"`) : "",
+    calendar.apple ? bare(calendar.apple, "Apple", ` title="Add to Apple Calendar"`) : "",
+    calendar.outlook ? bare(calendar.outlook, "Outlook", ` title="Add to Outlook Calendar"`) : "",
   ].filter(Boolean);
   const rows: KitDetailRow[] = [
     {
@@ -920,16 +948,16 @@ export function ticketDetails(event: EventRecord, siteUrl: string): { rows: KitD
             title: venueName || address,
             lines: venueName && address ? [address] : [],
             mono: true,
-            ...(directions ? { linkHtml: anchor(directions, "Get directions&nbsp;&#8599;") } : {}),
+            ...(directions ? { linkHtml: bare(directions, "Get directions&nbsp;&#8599;") } : {}),
           },
         ]
       : []),
     // "View event page": Latte's offer frame (its 375 frame overrides the row's "View event info"; owner, 24 Nov).
     ...(eventLink
-      ? [{ icon: "info" as const, title: "Event info", lines: ["Line-up, door times and what to bring"], linkHtml: anchor(eventLink, "View event page") }]
+      ? [{ icon: "info" as const, title: "Event info", lines: ["Line-up, door times and what to bring"], linkHtml: bare(eventLink, "View event page") }]
       : []),
     ...(host && hostLink
-      ? [{ icon: "info" as const, title: `Hosted by ${host}`, lines: ["Questions about the event? Ask the organiser."], linkHtml: anchor(hostLink, "Contact organiser") }]
+      ? [{ icon: "info" as const, title: `Hosted by ${host}`, lines: ["Questions about the event? Ask the organiser."], linkHtml: bare(hostLink, "Contact organiser") }]
       : []),
   ];
   const whereText = [venueName, address].filter(Boolean).join(", ");
@@ -1059,7 +1087,7 @@ export function buildTicketEmail(
   const summaryNotes = [
     ...(free ? ["No payment was taken, so there’s no tax invoice for this order."] : []),
     ...(allIn ? [includesNote] : []),
-    ...(refunds ? [`${refunds} ${REFUND_ACL_STATEMENT}`, ...(support ? [SUPPORT_REFUND_NOTE] : [])] : []),
+    ...(refunds ? [`${refunds} ${TICKET_EMAIL_ACL_STATEMENT}`, ...(support ? [SUPPORT_REFUND_NOTE] : [])] : []),
   ];
 
   // Every ticket gets its own poster ticket and QR (Latte's 2-ticket frame), in the order's own numbering, up to
@@ -1279,9 +1307,9 @@ export function buildTicketEmail(
       : "";
 
   const calendarLinks = [
-    calendar.google ? anchor(calendar.google, "Google", "", ` title="Add to Google Calendar"`) : "",
-    calendar.apple ? anchor(calendar.apple, "Apple", "", ` title="Add to Apple Calendar"`) : "",
-    calendar.outlook ? anchor(calendar.outlook, "Outlook", "", ` title="Add to Outlook Calendar"`) : "",
+    calendar.google ? bare(calendar.google, "Google", ` title="Add to Google Calendar"`) : "",
+    calendar.apple ? bare(calendar.apple, "Apple", ` title="Add to Apple Calendar"`) : "",
+    calendar.outlook ? bare(calendar.outlook, "Outlook", ` title="Add to Outlook Calendar"`) : "",
   ].filter(Boolean);
   const detailRows: KitDetailRow[] = when
     ? [
@@ -1299,12 +1327,13 @@ export function buildTicketEmail(
                 title: venueName || address,
                 lines: venueName && address ? [address] : [],
                 mono: true,
-                ...(directions ? { linkHtml: anchor(directions, "Get directions&nbsp;&#8599;") } : {}),
+                ...(directions ? { linkHtml: bare(directions, "Get directions&nbsp;&#8599;") } : {}),
               },
             ]
           : []),
         ...(eventLink
-          ? [{ icon: "info" as const, title: "Event info", lines: ["Line-up, door times and what to bring"], linkHtml: anchor(eventLink, "View event info") }]
+          ? [{ icon: "info" as const, title: "Event info", lines: ["Line-up, door times and what to bring"], linkHtml: bare(eventLink, // Figma's 375 frame says "View event page" (769:12139), its desktop "View event info".
+              `<span class="kna">View event info</span><!--[if !mso]><!--><span style="display:none;max-height:0;overflow:hidden" class="kpl">View event page</span><!--<![endif]-->`) }]
           : []),
         ...(host && hostLink
           ? [
@@ -1312,7 +1341,7 @@ export function buildTicketEmail(
                 icon: "info" as const,
                 title: `Hosted by ${host}`,
                 lines: ["Questions about the event? Ask the organiser."],
-                linkHtml: anchor(hostLink, "Contact organiser"),
+                linkHtml: bare(hostLink, "Contact organiser"),
               },
             ]
           : []),
@@ -1349,7 +1378,8 @@ export function buildTicketEmail(
       // As the frames place them: under the tickets. The first ticket's only.
       firstLive ? walletButtons(siteUrl, walletLinks, firstIndex, total, true) : "",
       kitButtons(siteUrl, [
-        { label: viewLabel, href: link, kind: "primary" },
+        // No arrow on a phone (769:12139).
+        { label: viewLabel, href: link, kind: "primary", phoneArrow: false },
         { label: "Manage order", href: link, kind: "secondary" },
       ]),
       details,
