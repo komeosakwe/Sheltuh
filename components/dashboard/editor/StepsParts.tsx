@@ -133,7 +133,12 @@ export function PhonePreviewCard({
       <div className="flex flex-col gap-2 rounded-[12px] border border-surface-border p-4 text-sm leading-[1.3] tracking-[-0.0075em]">
         <p className="font-medium text-foreground">{external ? "Tickets" : "Choose your tickets"}</p>
         {external ? (
-          <p className="text-muted">On {event.externalProvider ?? "the organiser’s site"}</p>
+          <>
+            {event.externalPriceFromCents !== undefined && (
+              <p className="text-foreground">From {formatAud(event.externalPriceFromCents)}</p>
+            )}
+            <p className="text-muted">On {event.externalProvider ?? "the organiser’s site"}</p>
+          </>
         ) : tickets.length === 0 ? (
           <p className="flex items-center justify-between gap-3">
             <span className="font-medium text-foreground">Ticket</span>

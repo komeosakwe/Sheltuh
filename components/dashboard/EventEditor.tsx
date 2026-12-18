@@ -2541,8 +2541,14 @@ export default function EventEditor(props: Props) {
   );
   const adminOrganiserCard = (
     <>
-      {isAdmin && ((!initial && !createdId) || initial?.status === "published" || platformManaged) && (
+      {isAdmin && (
         <EditorCard title="Event organiser">
+          {/* Once it's created, whose it is (the steps' left column has no summary to say so). */}
+          {(initial || createdId) && (
+            <p className="text-sm leading-[1.3] text-foreground">
+              {`${current?.organiserName ?? organiser?.displayName ?? ""}${platformManaged ? " (platform-managed)" : ""}`.trim() || "Organiser not loaded"}
+            </p>
+          )}
           {!initial && !createdId && (
             <AdminOrganiserPicker
               getToken={saveToken}

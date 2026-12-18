@@ -210,7 +210,7 @@ export default function EventImageField({
           {hasImage && (
             <button
               type="button"
-              aria-busy={locked || undefined}
+              aria-disabled={locked || undefined}
               onClick={() => {
                 if (locked) return;
                 // When this button goes (no photo left), focus moves to Choose a photo rather than the page.
