@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import SignOutFailed from "@/components/auth/SignOutFailed";
 import { CollapseIcon, ExpandIcon } from "@/components/dashboard/ui/icons";
@@ -33,7 +33,13 @@ const SIDEBAR_BUTTON =
  * The panel is the skip link's target (components/SkipLink.tsx), so a keyboard user lands past the places.
  */
 export default function AdminFrame({ children }: { children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const pathname = usePathname();
+  // The event editor needs the width for its form and preview beside it, so it opens with the sidebar
+  // collapsed (807:16269); everywhere else it opens expanded. Opening or closing it holds for that page.
+  const editor = /^\/admin\/events\/(new|[^/]+\/edit)\/?$/.test(pathname);
+  const [toggled, setToggled] = useState<{ path: string; collapsed: boolean } | null>(null);
+  const collapsed = toggled?.path === pathname ? toggled.collapsed : editor;
+  const setCollapsed = (next: boolean) => setToggled({ path: pathname, collapsed: next });
   const auth = useAuth();
   const account = useOptionalNavAccount();
   const router = useRouter();
@@ -115,9 +121,10 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
           data-admin-main=""
           data-skip-target=""
           tabIndex={-1}
-          className={`mx-4 mt-4 flex min-w-0 flex-col rounded-card bg-background px-4 py-6 focus:outline-none md:mx-8 md:mt-6 md:p-6 lg:m-0 lg:flex-1 lg:p-12 ${
-            collapsed ? "" : "lg:rounded-l-none"
-          }`}
+          className={`mx-4 mt-4 flex min-w-0 flex-col rounded-card bg-background px-4 py-6 focus:outline-none md:mx-8 md:mt-6 md:p-6 lg:m-0 lg:flex-1 ${
+            // The editor (no admin frame in the Figma) keeps 24px in, so its form and preview fit beside each other.
+            editor ? "lg:p-6" : "lg:p-12"
+          } ${collapsed ? "" : "lg:rounded-l-none"}`}
         >
           {children}
         </div>

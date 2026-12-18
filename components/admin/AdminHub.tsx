@@ -357,7 +357,7 @@ export default function AdminHub() {
           </div>
         )}
         {/* Phones: 144px tiles in a row that scrolls sideways inside itself (the 390 frame); from 768px, four across. */}
-        <ul className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:items-start md:gap-6 md:overflow-visible md:px-0">
+        <ul className="relative -mx-4 flex snap-x gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:items-start md:gap-6 md:overflow-visible md:px-0">
           {needsYouTiles(summary, oldest, now, failed || denied).map((tile) => (
             <NeedsTile key={tile.label} tile={tile} />
           ))}

@@ -77,7 +77,9 @@ export default function AdminSubNav({ collapsed = false }: { collapsed?: boolean
     function reveal() {
       const current = list?.querySelector<HTMLElement>("[aria-current]");
       if (!list || !current || list.scrollWidth <= list.clientWidth) return;
-      const left = current.offsetLeft - list.offsetLeft;
+      // Where it sits in the strip's scrolled content (the strip is its offset parent: it's positioned, so its
+      // screen-reader-only text stays clipped inside it rather than widening the page).
+      const left = current.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
       if (left < list.scrollLeft || left + current.offsetWidth > list.scrollLeft + list.clientWidth) {
         list.scrollLeft = Math.max(0, left - 16);
       }
@@ -95,7 +97,7 @@ export default function AdminSubNav({ collapsed = false }: { collapsed?: boolean
       data-admin-nav=""
       className={`border-b border-surface-border bg-background lg:border-0 lg:bg-transparent ${collapsed ? "lg:hidden" : ""}`}
     >
-      <ul ref={listRef} className="flex gap-6 overflow-x-auto px-4 [scrollbar-width:none] md:px-8 lg:flex-col lg:gap-2 lg:overflow-visible lg:px-0">
+      <ul ref={listRef} className="relative flex gap-6 overflow-x-auto px-4 [scrollbar-width:none] md:px-8 lg:flex-col lg:gap-2 lg:overflow-visible lg:px-0">
         {ADMIN_SUB_NAV.map(({ href, label, area }) => {
           const count = summary && area ? areaCount(summary, area) : 0;
           const current = section === href ? (pathname === href ? "page" : "true") : undefined;
