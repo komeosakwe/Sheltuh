@@ -106,7 +106,7 @@ export default function AdminTrendingList() {
       let cursor: string | undefined;
       let pages = 0;
       do {
-        const page = await adminListEvents({ status: "published", limit: 50, cursor }, getToken);
+        const page = await adminListEvents({ status: "published", upcoming: true, limit: 50, cursor }, getToken);
         items.push(...page.items.filter((e) => e.curation.excluded || e.curation.boost > 1));
         cursor = page.nextCursor;
         pages += 1;
@@ -133,7 +133,7 @@ export default function AdminTrendingList() {
   useEffect(() => {
     if (!q) return;
     let cancelled = false;
-    adminListEvents({ status: "published", q, limit: 20 }, getToken).then(
+    adminListEvents({ status: "published", upcoming: true, q, limit: 20 }, getToken).then(
       (page) => {
         if (!cancelled) setResults({ q, state: { status: "ready", value: { items: page.items, more: Boolean(page.nextCursor) } } });
       },

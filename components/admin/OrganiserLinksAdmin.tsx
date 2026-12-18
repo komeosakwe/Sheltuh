@@ -507,7 +507,7 @@ function LinkItem({
             <LinkIcon className="size-4" />
             <span className="min-w-0 break-words">Link made {made}</span>
           </h4>
-          <span className={`rounded-full p-2 ${T.tag} ${TAG_CLASS[link.status]}`} {...TAG_ATTRS[link.status]}>
+          <span data-status-tag="" className={`rounded-full p-2 ${T.tag} ${TAG_CLASS[link.status]}`} {...TAG_ATTRS[link.status]}>
             {TAG_LABELS[link.status]}
             {STATUS_LABELS[link.status] !== TAG_LABELS[link.status] && (
               <span className="sr-only">: {STATUS_LABELS[link.status]}</span>

@@ -94,7 +94,13 @@ export function AdminChip({
     >
       <span>
         {children}
-        {count != null && <span className="tabular-nums">{` · ${count.toLocaleString("en-AU")}`}</span>}
+        {/* The space outside the span, so the name reads "Sent · 7", not "Sent· 7". */}
+        {count != null && (
+          <>
+            {" "}
+            <span className="tabular-nums">{`· ${count.toLocaleString("en-AU")}`}</span>
+          </>
+        )}
       </span>
     </button>
   );
@@ -214,8 +220,10 @@ export function AdminSectionHead({
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-foreground pb-4">
       <Heading id={id} ref={headingRef} tabIndex={-1} className={`min-w-0 break-words outline-offset-2 ${T.h3}`}>
         {title}
+        {/* A real space, so the heading's name is "Pending applications 3"; with ml-0.5 it makes the 8px gap. */}
+        {count != null && " "}
         {count != null && (
-          <span className="ml-2 text-muted tabular-nums">
+          <span className="ml-0.5 text-muted tabular-nums">
             {count.toLocaleString("en-AU")}
             {more ? "+" : ""}
           </span>

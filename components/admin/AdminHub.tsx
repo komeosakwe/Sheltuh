@@ -102,12 +102,13 @@ interface Tile {
 }
 
 /** The four "Needs you" tiles, in a fixed order (most urgent first), whatever the counts. */
-function needsYouTiles(summary: AdminSummary | null, oldest: Oldest, now: number): Tile[] {
+function needsYouTiles(summary: AdminSummary | null, oldest: Oldest, now: number, unavailable = false): Tile[] {
   const reports = summary?.reportsOpen;
   const events = summary?.eventsPending;
   const organisers = summary?.organisersPending;
   const failed = summary?.emailsFailed.count ?? null;
-  const loading = "Checking…";
+  // No counts: still coming, or they couldn't be had (the alert above says why).
+  const loading = unavailable ? "Couldn’t check" : "Checking…";
   return [
     {
       href: "/admin/reports",
@@ -229,9 +230,11 @@ function manageCards(summary: AdminSummary | null): ManageCard[] {
 
 /** A Needs you tile: the count (Heading/H1, orange when something's waiting, text/disabled at 0), the queue and what's waiting. */
 function NeedsTile({ tile }: { tile: Tile }) {
+  const id = `needs-${tile.href.replace(/\W+/g, "-")}`;
   return (
     <li className="w-36 shrink-0 snap-start md:w-auto">
-      <Link href={tile.href} className={`${cardClass} h-full md:h-auto`}>
+      {/* Named by the queue and its count ("Member reports: 3"), described by the line under it. */}
+      <Link href={tile.href} aria-labelledby={`${id}-label`} aria-describedby={`${id}-helper`} className={`${cardClass} h-full md:h-auto`}>
         <span
           aria-hidden="true"
           data-needs-count=""
@@ -239,11 +242,13 @@ function NeedsTile({ tile }: { tile: Tile }) {
         >
           {tile.count ?? "–"}
         </span>
-        <span className={`${T.bodySStrong} text-foreground`}>
+        <span id={`${id}-label`} className={`${T.bodySStrong} text-foreground`}>
           {tile.label}
           <span className="sr-only">{tile.count != null ? `: ${tile.count}` : ""}</span>
         </span>
-        <span className={`${T.bodyS} text-muted`}>{tile.helper}</span>
+        <span id={`${id}-helper`} className={`${T.bodyS} text-muted`}>
+          {tile.helper}
+        </span>
       </Link>
     </li>
   );
@@ -251,15 +256,30 @@ function NeedsTile({ tile }: { tile: Tile }) {
 
 /** A Manage card: the tool (Heading/H4) and its arrow, what's there now (Body/S Strong) and what it's for (Body/S). */
 function Manage({ card }: { card: ManageCard }) {
+  const id = `manage-${card.title.toLowerCase().replace(/\W+/g, "-")}`;
   return (
     <li>
-      <Link href={card.href} className={cardClass}>
+      {/* Named by the tool and what's there now, described by what it's for. */}
+      <Link
+        href={card.href}
+        aria-labelledby={card.status ? `${id}-title ${id}-status` : `${id}-title`}
+        aria-describedby={`${id}-description`}
+        className={cardClass}
+      >
         <span className="flex items-center justify-between gap-4">
-          <span className={T.h4}>{card.title}</span>
+          <span id={`${id}-title`} className={T.h4}>
+            {card.title}
+          </span>
           <ArrowRightIcon className="size-5" />
         </span>
-        {card.status && <span className={`${T.bodySStrong} text-foreground`}>{card.status}</span>}
-        <span className={`${T.bodyS} text-muted`}>{card.description}</span>
+        {card.status && (
+          <span id={`${id}-status`} className={`${T.bodySStrong} text-foreground`}>
+            {card.status}
+          </span>
+        )}
+        <span id={`${id}-description`} className={`${T.bodyS} text-muted`}>
+          {card.description}
+        </span>
       </Link>
     </li>
   );
@@ -338,7 +358,7 @@ export default function AdminHub() {
         )}
         {/* Phones: 144px tiles in a row that scrolls sideways inside itself (the 390 frame); from 768px, four across. */}
         <ul className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:items-start md:gap-6 md:overflow-visible md:px-0">
-          {needsYouTiles(summary, oldest, now).map((tile) => (
+          {needsYouTiles(summary, oldest, now, failed || denied).map((tile) => (
             <NeedsTile key={tile.label} tile={tile} />
           ))}
         </ul>

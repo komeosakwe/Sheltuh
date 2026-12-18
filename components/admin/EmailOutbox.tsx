@@ -439,7 +439,7 @@ function HandUnderline({ children }: { children: string }) {
         preserveAspectRatio="none"
         className="pointer-events-none absolute -bottom-[7px] left-[-2%] h-3 w-[104%] overflow-visible"
       >
-        <path d="M2 8 C 30 3, 60 11, 100 6 S 170 3, 198 7" stroke="#FF4800" strokeWidth={3} fill="none" strokeLinecap="round" />
+        <path d="M2 8 C 30 3, 60 11, 100 6 S 170 3, 198 7" className="stroke-signal" strokeWidth={3} fill="none" strokeLinecap="round" />
       </svg>
     </span>
   );
@@ -604,10 +604,10 @@ function EmailJobItem({
         Order {job.orderReference}
         <JobTag job={job} />
       </p>
-      <h3 id={headingId} tabIndex={-1} className="text-lg leading-[1.4375rem] font-bold tracking-[-0.0075em] break-words outline-offset-2 md:col-start-1">
-        <span className="sr-only">Order {job.orderReference}: </span>
-        {job.eventTitle}
-      </h3>
+      {/* Under its day's heading (h3). The reference is said first, as the card shows it above. */}
+      <h4 id={headingId} tabIndex={-1} className="text-lg leading-[1.4375rem] font-bold tracking-[-0.0075em] break-words outline-offset-2 md:col-start-1">
+        <span className="sr-only">{`Order ${job.orderReference}:`}</span> {job.eventTitle}
+      </h4>
       <dl className="flex flex-wrap gap-x-[18px] gap-y-1 font-mono text-[0.8125rem] leading-[1.125rem] text-muted md:col-start-1 [&_dd]:text-foreground [&>div]:flex [&>div]:gap-[0.6em]">
         <div>
           <dt>To</dt>
@@ -703,7 +703,7 @@ function EmailJobItem({
 function EmailChangeHistory({ changes }: { changes: AdminOrderEmailChange[] }) {
   return (
     <div className="flex flex-col gap-1">
-      <h4 className="text-sm font-semibold">Email changes</h4>
+      <h5 className="text-sm font-semibold">Email changes</h5>
       <ul className="flex flex-col gap-2 text-sm">
         {changes.map((change, index) => (
           <li key={`${change.changedAt}-${index}`} className="border-l-2 border-surface-border pl-3">

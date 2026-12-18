@@ -138,6 +138,8 @@ export default function OrganiserItem({
 
   const handle = primaryHandle(item);
   const links = profileLinks(item);
+  // A website that isn't an http(s) address is never linked, but the admin still sees what was given.
+  const unlinkedWebsite = item.websiteUrl && !websiteHostname(item.websiteUrl) ? item.websiteUrl : null;
 
   return (
     <li className={`${adminCardClass} p-4 sm:p-6`}>
@@ -193,7 +195,7 @@ export default function OrganiserItem({
           <div className={ROW_CLASS}>
             <dt className={DT_CLASS}>Links</dt>
             <dd className="min-w-0 break-all">
-              {links.length > 0 ? (
+              {links.length > 0 || unlinkedWebsite ? (
                 links.map((link, i) => (
                   <span key={link.href}>
                     {i > 0 && <span aria-hidden="true"> · </span>}
@@ -203,13 +205,20 @@ export default function OrganiserItem({
                       rel="noopener noreferrer nofollow ugc"
                       className="hover:underline hover:underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
                     >
-                      {link.text}
-                      <span className="sr-only"> (opens in a new tab)</span>
+                      {link.text}{" "}
+                      <span className="sr-only">(opens in a new tab)</span>
                     </a>
                   </span>
                 ))
               ) : (
                 <span className="text-muted">None given</span>
+              )}
+              {unlinkedWebsite && (
+                <span>
+                  {links.length > 0 && <span aria-hidden="true"> · </span>}
+                  <span data-unlinked-website="">{unlinkedWebsite}</span>
+                  <span className="text-muted"> (not a web address, so not linked)</span>
+                </span>
               )}
             </dd>
           </div>
