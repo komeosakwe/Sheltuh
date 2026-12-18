@@ -2654,8 +2654,8 @@ export default function EventEditor(props: Props) {
           className={`${FORM_INPUT} field-sizing-content min-h-24 resize-none`}
         />
         <p id="description-hint" className={FORM_HINT}>
-          Shown under the title. 2–3 sentences.
-          <span className="sr-only"> {formattingHint(descriptionFormatting.apple)}</span>
+          Shown under the title. 2–3 sentences.{" "}
+          <span className="sr-only">{formattingHint(descriptionFormatting.apple)}</span>
         </p>
         {fieldError("description")}
       </div>
@@ -3472,7 +3472,7 @@ export default function EventEditor(props: Props) {
       state: detailsProblem ? "todo" : "done",
       name: "Photo and details",
       value: detailsProblem ?? [title.trim(), categoryLabel].filter(Boolean).join(" · "),
-      action: detailsProblem ? <CheckAction label="Fix" onClick={() => jumpTo(problems.title ? "title" : "description")} /> : undefined,
+      action: detailsProblem ? <CheckAction label="Fix" row="Photo and details" onClick={() => jumpTo(problems.title ? "title" : "description")} /> : undefined,
     },
     {
       key: "when",
@@ -3483,7 +3483,8 @@ export default function EventEditor(props: Props) {
       action:
         problems.start || problems.end || dateProblem ? (
           <CheckAction
-            label="Add date"
+            label={problems.start || problems.end ? "Add date" : "Fix date"}
+            row="Date and time"
             onClick={() => jumpTo(problems.start ? (start.date ? "start-time" : "start-date") : end.date ? "end-time" : "end-date")}
           />
         ) : undefined,
@@ -3496,10 +3497,11 @@ export default function EventEditor(props: Props) {
       action: venueProblem ? (
         <CheckAction
           label={problems.venueAddress && !problems.venueName && !problems.suburb ? "Add address" : "Add venue"}
+          row="Venue"
           onClick={() => jumpTo(problems.venueName ? "venueName" : problems.venueAddress ? "venueAddress" : VENUE_SUBURB_ID)}
         />
       ) : !venueLocation.hasPin ? (
-        <CheckAction label="Confirm pin" onClick={() => jumpTo(VENUE_LOCATION_ID)} />
+        <CheckAction label="Confirm pin" row="Venue" onClick={() => jumpTo(VENUE_LOCATION_ID)} />
       ) : undefined,
     },
     {
@@ -3512,7 +3514,7 @@ export default function EventEditor(props: Props) {
           ? `Sold on ${initial?.externalProvider ?? "another site"}`
           : `${namedTickets.length} ticket ${namedTickets.length === 1 ? "type" : "types"}${lowestPrice !== null ? ` · from ${lowestPrice > 0 ? formatAud(lowestPrice) : "free"}` : ""}`,
       action: ticketProblem ? (
-        <CheckAction label="Fix tickets" onClick={() => jumpTo(controlForKey(ticketProblem) ?? "add-ticket-type")} />
+        <CheckAction label="Fix tickets" row="Tickets" onClick={() => jumpTo(controlForKey(ticketProblem) ?? "add-ticket-type")} />
       ) : undefined,
     },
     ...(!external && problems.refundDays
@@ -3522,11 +3524,12 @@ export default function EventEditor(props: Props) {
             state: "todo" as const,
             name: "Refunds",
             value: problems.refundDays,
-            action: <CheckAction label="Fix refunds" onClick={() => jumpTo("refundDays")} />,
+            action: <CheckAction label="Fix refunds" row="Refunds" onClick={() => jumpTo("refundDays")} />,
           },
         ]
       : []),
-    ...(sellsPaid
+    // Said only when known: "Connected" once the organiser's payouts are on, or the fix while they're off.
+    ...(sellsPaid && (payoutsNeeded || props.payoutsEnabled === true)
       ? [
           {
             key: "payouts",
@@ -3542,6 +3545,21 @@ export default function EventEditor(props: Props) {
         ]
       : []),
   ];
+  // Not in the frames (their organiser has a logo): the advisory nudge for one that hasn't, kept from before.
+  const logoRow =
+    !isAdmin && props.organiserHasLogo === false ? (
+      <CheckRow
+        check="logo"
+        state="optional"
+        name="Logo"
+        value="Optional: shown with your events"
+        action={
+          <Link href="/dashboard/profile#logo" className={CHECK_ACTION}>
+            Add logo <span aria-hidden="true">→</span>
+          </Link>
+        }
+      />
+    ) : null;
   const todoCount = checkRows.filter((row) => row.state === "todo").length;
   const submitBlocked = todoCount > 0 || reservedSeating;
   const barNote =
@@ -3730,8 +3748,9 @@ export default function EventEditor(props: Props) {
     <EditorCard title="Check it">
       <ul className="flex flex-col gap-4">
         {checkRows.map((row) => (
-          <CheckRow key={row.key} state={row.state} name={row.name} value={row.value} mono={row.mono} action={row.action} />
+          <CheckRow key={row.key} check={row.key} state={row.state} name={row.name} value={row.value} mono={row.mono} action={row.action} />
         ))}
+        {logoRow}
       </ul>
     </EditorCard>
   );
@@ -3853,7 +3872,9 @@ export default function EventEditor(props: Props) {
               <StepPanel n={3} step={step} title={stepIntro[3].title} intro={stepIntro[3].intro} titleRef={stepTitleRef}>
                 {checkItCard}
                 {!isAdmin && findableCard}
-                {!isAdmin && (publishRefusal || payoutsError) && <div className="flex flex-col gap-4">{publishControls}</div>}
+                {/* A draft already saved (the admin's steps never; an organiser's only in an editor opened on one): its own
+                  publishing, the question first. A new one sends itself from the bar (Submit for review). */}
+              {!isAdmin && (initial || publishRefusal || payoutsError) && <div className="flex flex-col gap-4">{publishControls}</div>}
                 {!isAdmin && (
                   <WhatHappensNext
                     lines={[
@@ -3868,7 +3889,7 @@ export default function EventEditor(props: Props) {
             </div>
 
             <aside
-              aria-label="Preview"
+              aria-label="Event page preview"
               className="hidden xl:flex xl:w-80 xl:shrink-0 xl:flex-col xl:gap-4 xl:[@media(min-height:48rem)]:sticky xl:[@media(min-height:48rem)]:top-6"
             >
               <PreviewColumnHead shown={previewShown} onToggle={() => setPreviewShown((shown) => !shown)} controls="steps-phone-preview" />
@@ -3886,17 +3907,20 @@ export default function EventEditor(props: Props) {
         saveRef={saveRef}
         saving={saving}
         saveLabel={saveLabel(isAdmin, Boolean(initial), Boolean(createdId), reservedSeating)}
-        showSave={isAdmin || step === 1 || (step === 3 && reservedSeating)}
+        // On every step: the frames' "Saved 2 min ago" is an autosave this editor doesn't have, so without it
+        // a change to the tickets couldn't be saved from where it's made.
+        showSave
         note={barNote}
         submit={
-          isAdmin
+          // A saved draft publishes from its Publish card (step 3), with the question first.
+          isAdmin || initial
             ? undefined
             : {
                 label: removed ? "Resubmit for review" : "Submit for review",
                 onClick: submitForReview,
                 blocked: submitBlocked,
                 busy: submitting,
-                describedBy: submitBlocked ? "edit-bar-note" : undefined,
+                
               }
         }
       />

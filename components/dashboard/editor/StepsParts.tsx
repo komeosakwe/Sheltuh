@@ -243,12 +243,15 @@ export function Segmented<V extends string>({
 
 /** A Step 3 "Check it" row (frame 807:12264): its mark, the name, what it says, and the way to fix it. */
 export function CheckRow({
+  check,
   state,
   name,
   value,
   mono,
   action,
 }: {
+  /** The row's key (data-check), for its tests. */
+  check: string;
   state: "done" | "todo" | "optional";
   name: string;
   value: string;
@@ -256,7 +259,7 @@ export function CheckRow({
   action?: ReactNode;
 }) {
   return (
-    <li data-check-row={name} data-state={state} className="flex items-center gap-4">
+    <li data-check={check} data-state={state} className="flex items-center gap-4">
       {state === "todo" ? (
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6 shrink-0">
           <circle cx="12" cy="12" r="10" fill="var(--signal)" />
@@ -301,9 +304,10 @@ export const CHECK_ACTION =
   "-my-3 inline-flex min-h-11 shrink-0 items-center gap-1 text-sm leading-[1.3] font-medium tracking-[-0.0075em] whitespace-nowrap text-foreground underline underline-offset-4";
 
 /** A Check it row's fix that moves to the field on this page (a button: it doesn't go anywhere else). */
-export function CheckAction({ label, onClick }: { label: string; onClick: () => void }) {
+export function CheckAction({ label, row, onClick }: { label: string; row: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={CHECK_ACTION}>
+    // Named with its row ("Fix: Photo and details"), starting with the words on it.
+    <button type="button" aria-label={`${label}: ${row}`} onClick={onClick} className={CHECK_ACTION}>
       {label} <span aria-hidden="true">→</span>
     </button>
   );

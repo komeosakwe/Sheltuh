@@ -84,8 +84,9 @@ export default function EditorBar({
               aria-disabled={submit.blocked || undefined}
               aria-busy={submit.busy || undefined}
               aria-describedby={[submit.blocked ? "edit-bar-note" : "", submit.describedBy ?? ""].filter(Boolean).join(" ") || undefined}
+              // Blocked, it still answers: the editor takes the person to the first thing to fix.
               onClick={() => {
-                if (!submit.blocked && !submit.busy) submit.onClick();
+                if (!submit.busy) submit.onClick();
               }}
               className={PRIMARY}
             >
