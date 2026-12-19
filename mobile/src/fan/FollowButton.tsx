@@ -14,7 +14,8 @@ interface Props {
   /** The host's name, in its accessible name ("Follow Here & Now Collective"). */
   hostName: string;
   /** "text": the feed's host row (orange words where they read at 4.5:1); "button": the host page's pair. */
-  variant: "text" | "button";
+  /** `small`: App v8's S (32) outline button, in the event page's host row. */
+  variant: "text" | "button" | "small";
   /** Before the toggle (an item clears its last error). */
   onPress?: () => void;
   /** "button" only: its pair stacked full width (large text, §5.8). */
@@ -45,6 +46,23 @@ export function FollowButton({ organiserId, hostName, variant, onPress, stacked 
     onPress?.();
     member.toggleFollow(organiserId, self, hostName);
   };
+
+  if (variant === "small") {
+    return (
+      <Button
+        ref={self}
+        size="s"
+        hug
+        variant="outline"
+        icon={following ? "check" : undefined}
+        label={following ? "Following" : "Follow"}
+        accessibilityLabel={label}
+        hint={hint}
+        pending={busy}
+        onPress={press}
+      />
+    );
+  }
 
   if (variant === "button") {
     return (

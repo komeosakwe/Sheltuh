@@ -62,11 +62,12 @@ export function TicketRows({ rows, ticketTypes, quantities, onStep, firstPlusRef
         return (
           <View key={ticket.id} testID={`ticket-row-${ticket.id}`} style={[styles.row, large && styles.stacked, { borderTopColor: palette.surfaceBorder }]}>
             <View accessible accessibilityLabel={row.label} style={[styles.text, !large && styles.textBeside]}>
-              <AppText variant="itemTitle" tone={tone}>
+              <AppText variant="fBodyMStrong" tone={tone}>
                 {ticket.name}
               </AppText>
-              <AppText variant="metaM" tone={tone}>
-                {row.price}
+              {/* App v8 E3: "A$25.94 incl. fee" in mono (a paid type's price includes the booking fee). */}
+              <AppText variant="fMono" tone="muted">
+                {ticket.priceCents > 0 ? `${row.price} incl. fee` : row.price}
               </AppText>
               {row.group ? (
                 <AppText variant="bodyS" tone={tone}>

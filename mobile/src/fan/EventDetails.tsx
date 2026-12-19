@@ -1,28 +1,17 @@
 import { StyleSheet, View } from "react-native";
 import { isUuid } from "~/api/ids";
-import {
-  categoryLabel,
-  eventZone,
-  formatEventPageLastEntry,
-  formatEventPageWhen,
-  hasEnded,
-  venueLines,
-  zoneLabel,
-  type SheltuhEvent,
-} from "~/shared";
-import { useFanLook } from "~/theme/fan-look";
-import { usePalette } from "~/theme/palette";
-import { radius, space } from "~/theme/tokens";
+import { categoryLabel, eventZone, formatEventPageLastEntry, hasEnded, type SheltuhEvent } from "~/shared";
+import { brand, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { AboutText } from "./AboutText";
-import { EventTags, stateTags } from "./CategoryTag";
+import { goingLabel } from "./card-labels";
+import { AvatarStack } from "./CardActions";
+import { stateTags } from "./CategoryTag";
 import { EventImage } from "./EventImage";
-import { factColor } from "./fact-tone";
-import { GoingCount } from "./GoingCount";
+import { whenLine } from "./figma-labels";
 import { GoodToKnow, goodToKnowRows } from "./GoodToKnow";
-import { HostedBy } from "./HostedBy";
+import { HostRow } from "./HostRow";
 import { LocationCard, venueLocation } from "./LocationSheet";
-import { TicketList } from "./TicketList";
 
 interface Props {
   event: SheltuhEvent;
@@ -35,91 +24,83 @@ interface Props {
 }
 
 /**
- * The event page's content (docs/design/app-fan-b1.md §6.3, frames B1 and F1), top to bottom as it's read: the
- * photo, tags, title, Hosted by, the facts, how many are going, About, Good to know, Tickets and Location.
+ * The event page's content (App v8 E1), top to bottom as it's read: the photo (358 by 288 at a 390 width, radius 8),
+ * then, 24 apart: the type (orange) beside when (mono) over the title; the host row; who's going; About; Location;
+ * Good to know. The tickets are in the action bar's sheet (E3), not on the page. The Figma's "I'm going" button isn't
+ * here: the app has no way to mark going without a ticket yet.
  */
 export function EventDetails({ event, assetUrl, now, going, onHost }: Props) {
-  const palette = usePalette();
-  const look = useFanLook();
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
-  const venue = venueLines(event);
   const location = venueLocation(event);
   const hostId = event.organiserId && isUuid(event.organiserId) ? event.organiserId : null;
+  const hostName = event.organiserName.trim();
   const description = event.description.trim();
+  const tags = [categoryLabel(event), ...stateTags(event, now)].filter(Boolean).join(" · ");
+  const when = whenLine(event, now);
   return (
     <>
-      <EventImage event={event} uri={assetUrl(event.imageUrl)} aspect={4 / 3} radius={radius.card} dimmed={ended || event.soldOut === true} />
-      <View style={styles.tags} accessible accessibilityLabel={[categoryLabel(event), ...stateTags(event, now)].join(", ")}>
-        <EventTags event={event} now={now} />
-      </View>
-      <AppText variant="display" accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.title}>
-        {event.title}
-      </AppText>
-      {hostId ? (
-        <View style={styles.host}>
-          <HostedBy name={event.organiserName} logoUri={assetUrl(event.organiserLogoThumbUrl)} onPress={() => onHost(hostId)} />
-        </View>
-      ) : null}
-      <View style={styles.facts}>
-        <AppText variant="metaM" style={{ color: factColor(look, palette) }}>
-          {formatEventPageWhen(event.startsAt, event.endsAt, zone)}
-        </AppText>
-        <AppText variant="metaM" tone="muted">
-          {zoneLabel(zone, event.startsAt, event.state)}
-        </AppText>
-        {venue.first ? (
-          <AppText variant="metaM" tone="muted">
-            {venue.first}
+      <EventImage event={event} uri={assetUrl(event.imageUrl)} aspect={358 / 288} radius={radius.control} dimmed={ended || event.soldOut === true} />
+      <View style={styles.content}>
+        <View style={styles.titleBlock}>
+          <View style={styles.tagRow} accessible accessibilityLabel={[tags, when].filter(Boolean).join(", ")}>
+            {tags ? (
+              <AppText variant="fLabel" style={{ color: brand.signal }}>
+                {tags}
+              </AppText>
+            ) : null}
+            <AppText variant="fMono" tone="muted" style={styles.when}>
+              {when}
+            </AppText>
+          </View>
+          {/* App v8 sets the title in Bootzy, which the app isn't licensed to use: Instrument Sans Bold here. */}
+          <AppText variant="fDisplay" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
+            {event.title}
           </AppText>
+          {event.lastEntryAt ? (
+            <AppText variant="fMono" tone="muted">
+              {`Last entry ${formatEventPageLastEntry(event.lastEntryAt, event.startsAt, event.endsAt, zone)}`}
+            </AppText>
+          ) : null}
+        </View>
+        {hostId && hostName ? (
+          <HostRow
+            onEventPage
+            organiserId={hostId}
+            name={hostName}
+            suburb={event.suburb}
+            logoUri={assetUrl(event.organiserLogoThumbUrl)}
+            onOpen={() => onHost(hostId)}
+          />
         ) : null}
-        {venue.second ? (
-          <AppText variant="metaM" tone="muted">
-            {venue.second}
-          </AppText>
+        {going !== null ? (
+          <View style={styles.going} accessible accessibilityLabel={goingLabel(going)}>
+            <AvatarStack />
+            <AppText variant="fBodyM" tone="muted">
+              {goingLabel(going)}
+            </AppText>
+          </View>
         ) : null}
-        {event.lastEntryAt ? (
-          <AppText variant="metaM" tone="muted">
-            {`Last entry ${formatEventPageLastEntry(event.lastEntryAt, event.startsAt, event.endsAt, zone)}`}
-          </AppText>
+        {description ? (
+          <View style={styles.about}>
+            <AppText variant="fH4" accessibilityRole="header">
+              About
+            </AppText>
+            <AboutText text={event.description} muted />
+          </View>
         ) : null}
+        {location ? <LocationCard location={location} /> : null}
+        {goodToKnowRows(event, now).length > 0 ? <GoodToKnow event={event} now={now} /> : null}
       </View>
-      {going !== null ? (
-        <View style={styles.going}>
-          <GoingCount count={going} />
-        </View>
-      ) : null}
-      {description ? (
-        <View style={styles.section}>
-          <AppText variant="heading" accessibilityRole="header" style={styles.sectionHead}>
-            About
-          </AppText>
-          <AboutText text={event.description} />
-        </View>
-      ) : null}
-      {goodToKnowRows(event, now).length > 0 ? (
-        <View style={styles.section}>
-          <GoodToKnow event={event} now={now} />
-        </View>
-      ) : null}
-      <View style={styles.section}>
-        <TicketList event={event} now={now} />
-      </View>
-      {location ? (
-        <View style={styles.section}>
-          <LocationCard location={location} />
-        </View>
-      ) : null}
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  tags: { marginTop: space(3) },
-  title: { marginTop: space(1.5) },
-  host: { marginTop: space(2) },
-  facts: { marginTop: space(2), rowGap: space(0.5) },
-  going: { marginTop: space(1.5) },
-  section: { marginTop: space(4) },
-  sectionHead: { marginBottom: space(1.5) },
+  content: { paddingTop: space(3), rowGap: space(3) },
+  titleBlock: { rowGap: space(1) },
+  tagRow: { flexDirection: "row", flexWrap: "wrap", columnGap: space(1) },
+  when: { flexShrink: 1 },
+  going: { minHeight: 32, flexDirection: "row", alignItems: "center", columnGap: space(1) },
+  about: { rowGap: space(1) },
 });

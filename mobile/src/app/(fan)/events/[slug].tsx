@@ -8,7 +8,7 @@ import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
 import { viewBeacons } from "~/fan/beacons";
 import { useBackTo } from "~/fan/back-to";
-import { BuyBar } from "~/fan/BuyBar";
+import { EventActionBar } from "~/fan/EventActionBar";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
 import { useWaitlist } from "~/fan/checkout/useWaitlist";
 import { EventDetails } from "~/fan/EventDetails";
@@ -96,6 +96,7 @@ export default function EventScreen() {
   const actions = event ? (
     <>
       <IconButton
+        glass={40}
         icon="share"
         label={`Share ${event.title}`}
         onPress={() => {
@@ -103,7 +104,7 @@ export default function EventScreen() {
           openShareSheet(eventShareContent(event, siteUrl(""))).catch(() => setShareFailedFor(slug));
         }}
       />
-      <SaveButton eventId={event.id} title={event.title} onPress={() => setShareFailedFor(null)} />
+      <SaveButton glass={40} eventId={event.id} title={event.title} onPress={() => setShareFailedFor(null)} />
     </>
   ) : undefined;
 
@@ -117,7 +118,7 @@ export default function EventScreen() {
             contentContainerStyle={[
               styles.content,
               // The buy panel sits below the scroll view (not over it, whatever its height) and keeps the bottom inset itself.
-              { paddingBottom: target ? space(3) : insets.bottom + space(6) },
+              { paddingBottom: target ? space(4) : insets.bottom + space(6) },
             ]}
             onScroll={(scroll) => setScrolled(scroll.nativeEvent.contentOffset.y > 8)}
             scrollEventThrottle={50}
@@ -141,8 +142,9 @@ export default function EventScreen() {
             </View>
           </ScrollView>
           {target ? (
-            <BuyBar
+            <EventActionBar
               event={event}
+              now={now}
               target={target}
               panel={panel}
               onOpen={open}
@@ -201,7 +203,7 @@ function Status({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  content: { paddingHorizontal: space(2), paddingTop: space(1) },
+  content: { paddingHorizontal: space(2) },
   column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   placeholder: { rowGap: space(1.5) },
 });

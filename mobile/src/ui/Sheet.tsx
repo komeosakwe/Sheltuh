@@ -8,7 +8,7 @@ import { dark, figma, light, radius, space, TARGET_MIN, type FanLook, type Palet
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { textActionLook } from "./fan-look";
-import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 import { useReducedMotion } from "./useReducedMotion";
 
 /** Behind the sheet: App v8's `overlay/dim`. */
@@ -143,18 +143,11 @@ export function Sheet({
                   </AppText>
                 </Pressable>
               ) : headerClose ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Close"
-                  onPress={onClose}
-                  style={({ pressed }) => [styles.target, styles.iconTarget, pressed && { backgroundColor: palette.hover }]}
-                >
-                  <Icon name="close" color={palette.foreground} />
-                </Pressable>
+                <IconButton glass={32} icon="close" label="Close" onPress={onClose} />
               ) : null}
             </View>
             {subtitle ? (
-              <AppText variant="metaM" tone="muted" style={styles.subtitle}>
+              <AppText variant="fMono" tone="muted" style={styles.subtitle}>
                 {subtitle}
               </AppText>
             ) : null}
@@ -214,7 +207,6 @@ const styles = StyleSheet.create({
   title: { flex: 1 },
   subtitle: { marginTop: space(0.5) },
   target: { minHeight: TARGET_MIN, minWidth: TARGET_MIN, justifyContent: "center", alignItems: "center", borderRadius: radius.control, paddingHorizontal: space(1) },
-  iconTarget: { paddingHorizontal: 0 },
   underline: { textDecorationLine: "underline" },
   scroll: { flexGrow: 0 },
   content: { paddingTop: space(1), paddingBottom: space(3), rowGap: space(3) },

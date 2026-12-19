@@ -14,6 +14,8 @@ interface Props {
   onOpen: () => void;
   /** Any tap on the row's controls (the item clears its last error). */
   onAction?: () => void;
+  /** The event page's host row: "Host · {suburb}" and the outline S Follow. */
+  onEventPage?: boolean;
 }
 
 /**
@@ -21,10 +23,11 @@ interface Props {
  * event's suburb; never a distance) and, beside it as a sibling, the text Follow. At large text the row wraps:
  * Follow goes under the name.
  */
-export function HostRow({ organiserId, name, suburb, logoUri, onOpen, onAction }: Props) {
+export function HostRow({ organiserId, name, suburb, logoUri, onOpen, onAction, onEventPage = false }: Props) {
   const palette = usePalette();
   const large = useLargeText();
-  const place = suburb.trim();
+  // The event page's row (App v8 `App / Host row`): "Host · Coburg North" under the name, and the S Follow button.
+  const place = onEventPage ? ["Host", suburb.trim()].filter(Boolean).join(" · ") : suburb.trim();
   return (
     <View style={[styles.row, large && styles.wrap]}>
       <Pressable
@@ -51,7 +54,7 @@ export function HostRow({ organiserId, name, suburb, logoUri, onOpen, onAction }
         </View>
       </Pressable>
       <View style={[styles.follow, large && styles.followUnder]}>
-        <FollowButton variant="text" organiserId={organiserId} hostName={name} onPress={onAction} />
+        <FollowButton variant={onEventPage ? "small" : "text"} organiserId={organiserId} hostName={name} onPress={onAction} />
       </View>
     </View>
   );

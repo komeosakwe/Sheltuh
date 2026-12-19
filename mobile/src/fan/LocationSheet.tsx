@@ -3,10 +3,11 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { AccessibilityInfo, Linking, Platform, Pressable, StyleSheet, View, type PressableInstance } from "react-native";
 import { appleMapsHref, directionsHref, googlePlaceHref, venueLines, type SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
-import { radius, space, strokeControl } from "~/theme/tokens";
+import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { Icon, type IconName } from "~/ui/Icon";
+import Svg, { Path } from "react-native-svg";
 import { Sheet } from "~/ui/Sheet";
 
 /** How long "Copied" stands in for "Copy address". */
@@ -45,38 +46,93 @@ export function venueLocation(event: SheltuhEvent, os: typeof Platform.OS = Plat
 }
 
 /**
- * The Location section's card (docs/design/app-fan-b1.md §6.3 item 10): the venue and its address, opening the
- * location sheet (F2). Focus returns to it when the sheet closes.
+ * The Location section (App v8 E1): "Location", a 120-tall map tile (the venue's pin on a plain drawing of streets,
+ * not a live map: it opens the location sheet with every maps link), the venue over its address (mono), then Copy
+ * address and Directions side by side (48, outline, 16 apart). Copy shows "Copied" for a moment; a failure is shown
+ * and said under the buttons. Directions opens the maps directions link (the Maps app where it handles it).
  */
 export function LocationCard({ location }: { location: VenueLocation }) {
   const palette = usePalette();
   const [open, setOpen] = useState(false);
-  const card = useRef<PressableInstance>(null);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const tile = useRef<PressableInstance>(null);
+  const fail = (message: string) => {
+    setError(message);
+    AccessibilityInfo.announceForAccessibility(message);
+  };
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = () => {
+    setError(null);
+    Clipboard.setStringAsync(location.copyText).then(
+      (done) => {
+        if (!done) return fail(COPY_FAILED_MESSAGE);
+        setCopied(true);
+        AccessibilityInfo.announceForAccessibility("Address copied");
+      },
+      () => fail(COPY_FAILED_MESSAGE),
+    );
+  };
+  const directions = location.directions;
   return (
     <View style={styles.section}>
-      <AppText variant="heading" accessibilityRole="header">
+      <AppText variant="fH4" accessibilityRole="header">
         Location
       </AppText>
       <Pressable
-        ref={card}
+        ref={tile}
         accessibilityRole="button"
-        accessibilityLabel={`Location, ${location.copyText}`}
+        accessibilityLabel={`Map, ${location.copyText}`}
         accessibilityHint="Opens location options"
         onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.card, { borderColor: palette.foreground }, pressed && { backgroundColor: palette.hover }]}
+        style={({ pressed }) => [styles.map, pressed && { opacity: 0.8 }]}
       >
-        <View style={styles.cardText}>
-          <AppText variant="itemTitle">{location.title}</AppText>
-          {location.address ? (
-            <AppText variant="metaM" tone="muted">
-              {location.address}
-            </AppText>
-          ) : null}
-        </View>
-        <Icon name="chevronRight" color={palette.foreground} />
+        <MapDrawing />
+        <Icon name="scene" color={palette.foreground} />
       </Pressable>
-      <LocationSheet location={location} visible={open} onClose={() => setOpen(false)} returnFocusTo={card} />
+      <View>
+        <AppText variant="fBodySStrong">{location.title}</AppText>
+        {location.address ? (
+          <AppText variant="fMono" tone="muted">
+            {location.address}
+          </AppText>
+        ) : null}
+      </View>
+      <View style={styles.buttons}>
+        <Button paired variant="outline" icon={copied ? "check" : "copy"} label={copied ? "Copied" : "Copy address"} onPress={copy} />
+        {directions ? (
+          <Button
+            paired
+            variant="outline"
+            icon="map"
+            label="Directions"
+            onPress={() => {
+              setError(null);
+              Linking.openURL(directions).catch(() => fail(OPEN_MAP_FAILED_MESSAGE));
+            }}
+          />
+        ) : null}
+      </View>
+      {error ? (
+        <AppText variant="bodyS" tone="danger" accessibilityRole="alert">
+          {error}
+        </AppText>
+      ) : null}
+      <LocationSheet location={location} visible={open} onClose={() => setOpen(false)} returnFocusTo={tile} />
     </View>
+  );
+}
+
+/** E1's map tile: a few street lines on #1a1a1a (decorative). */
+function MapDrawing() {
+  return (
+    <Svg style={StyleSheet.absoluteFill} viewBox="0 0 342 120" preserveAspectRatio="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Path d="M0 32L342 28M0 88L342 92M80 0L96 120M230 0L214 120" stroke="#333333" strokeWidth={1} fill="none" />
+    </Svg>
   );
 }
 
@@ -183,17 +239,9 @@ function SheetRow({ icon, label, onPress }: { icon: IconName; label: string; onP
 }
 
 const styles = StyleSheet.create({
-  section: { rowGap: space(1.5) },
-  card: {
-    minHeight: 72,
-    padding: space(2),
-    borderRadius: radius.card,
-    borderWidth: strokeControl,
-    flexDirection: "row",
-    alignItems: "center",
-    columnGap: space(1.5),
-  },
-  cardText: { flex: 1, rowGap: 2 },
+  section: { rowGap: space(2) },
+  map: { height: 120, borderRadius: radius.control, overflow: "hidden", backgroundColor: "#1a1a1a", alignItems: "center", justifyContent: "center" },
+  buttons: { flexDirection: "row", flexWrap: "wrap", gap: space(2) },
   row: { minHeight: 56, flexDirection: "row", alignItems: "center", columnGap: space(2), borderBottomWidth: 1 },
   rowLabel: { flex: 1 },
   error: { marginTop: space(1.5) },

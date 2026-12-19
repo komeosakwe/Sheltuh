@@ -21,9 +21,10 @@ function runStyle(segment: TextSegment): TextStyle {
 /**
  * A host's text (an event's About, a host's bio; docs/design/app-fan-b1.md §6.3 item 7): paragraphs 16 apart, with
  * the host's bold, italic and underline (the web's formatRuns), never parsed as anything but text. Its https
- * addresses are links that open in the in-app browser; anything else stays plain text.
+ * addresses are links that open in the in-app browser; anything else stays plain text. `muted`: the event page's
+ * About in App v8 (16 regular, secondary).
  */
-export function AboutText({ text }: { text: string }) {
+export function AboutText({ text, muted = false }: { text: string; muted?: boolean }) {
   const palette = usePalette();
   const { open, error } = useOpenLink();
   // Parsed once per text, not on every render (a failed link's message re-renders this).
@@ -31,7 +32,8 @@ export function AboutText({ text }: { text: string }) {
   return (
     <View style={styles.column}>
       {paragraphs.map((segments, index) => (
-        <AppText key={index}>
+        // `muted`: App v8's About (Body/M, secondary); links stay white.
+        <AppText key={index} variant={muted ? "fBodyM" : "body"} tone={muted ? "muted" : undefined}>
           {segments.map(({ href, ...segment }, at) =>
             href ? (
               <Text
