@@ -388,9 +388,162 @@
    surfaces in their own black: #000 in Light, the warm near-black in Dark (the FINAL dark sections 05 and 09). The
    ink scope paints --background, so their fill is set here (AccountSidebar, OrganiserNav). */
 [data-surface="ink"][data-account-sidebar],
-[data-surface="ink"][data-organiser-sidebar],
-[data-surface="ink"][data-organiser-rail] {
+[data-surface="ink"][data-dash-sidebar] {
   --background: var(--sidebar);
+}
+
+/* The dashboards' side panel (components/dashboard/ui/DashSideNav.tsx: the organiser's and the admin console's), from
+   768px. Two states, as Latte's "07 · Sidebars" (807:31403) draws them: expanded, the 264px black card; collapsed, its
+   48px black » alone. The card is always there at full size: collapsing clips it down to the »'s square (and back),
+   while the panel's own width eases between 264px and the »'s, so the page beside it widens with it. Below 1024px it
+   is always collapsed (» opens the same card as a drawer), so resizing across 1024px animates between the two too.
+   The motion waits for [data-motion] (set once the page has settled) and is off for prefers-reduced-motion. */
+[data-dash-side] {
+  --side-o: 1.5rem; /* "inside" the white panel: the » 24px in from its corner */
+  --side-gap: 0px;
+  --side-motion: 240ms cubic-bezier(0.2, 0, 0, 1);
+  position: relative;
+  display: none;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: calc(var(--side-o) + 3rem + var(--side-gap));
+}
+[data-dash-side="beside"] {
+  --side-o: 0px; /* beside the panel: the » at its top left, 16px from the page */
+  --side-gap: 1rem;
+}
+@media (width >= 48rem) {
+  [data-dash-side] {
+    display: flex;
+  }
+}
+[data-dash-side-card] {
+  flex: 1 0 auto;
+  display: flex;
+  width: 16.5rem;
+  border-radius: var(--radius-card);
+  clip-path: inset(
+    var(--side-o) calc(100% - var(--side-o) - 3rem) calc(100% - var(--side-o) - 3rem) var(--side-o) round
+      var(--radius-control)
+  );
+}
+[data-dash-side-content] {
+  opacity: 0;
+  visibility: hidden;
+}
+[data-dash-side-toggle] {
+  position: absolute;
+  top: var(--side-o);
+  left: var(--side-o);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radius-control);
+  border: var(--stroke-control) solid transparent;
+  color: var(--color-paper);
+}
+[data-dash-side-toggle]:hover {
+  background-color: var(--color-signal);
+  color: var(--color-ink);
+}
+@media (width >= 64rem) {
+  [data-dash-side]:not([data-collapsed]) {
+    width: 16.5rem;
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-card] {
+    clip-path: inset(0px 0px 0px 0px round var(--radius-card));
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-content] {
+    opacity: 1;
+    visibility: visible;
+  }
+  /* Expanded: the « in the card's top right (16px in, 24px down), outlined in white. */
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle] {
+    translate: calc(12.5rem - var(--side-o)) calc(1.5rem - var(--side-o));
+    border-color: var(--color-paper);
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle] svg {
+    rotate: 180deg;
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle]:hover,
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle]:focus-visible {
+    background-color: rgb(255 255 255 / 0.1);
+    color: var(--color-paper);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-dash-side][data-motion] {
+    transition: width var(--side-motion);
+  }
+  [data-dash-side][data-motion] [data-dash-side-card] {
+    transition: clip-path var(--side-motion);
+  }
+  /* Closing: the words go first, quickly. Opening: they come in once the card has mostly grown. */
+  [data-dash-side][data-motion] [data-dash-side-content] {
+    transition:
+      opacity 120ms ease-out,
+      visibility 0s linear 120ms;
+  }
+  [data-dash-side][data-motion]:not([data-collapsed]) [data-dash-side-content] {
+    transition:
+      opacity 160ms ease-out 100ms,
+      visibility 0s;
+  }
+  [data-dash-side][data-motion] [data-dash-side-toggle] {
+    transition:
+      translate var(--side-motion),
+      border-color var(--side-motion),
+      background-color 200ms ease-out,
+      color 200ms ease-out;
+  }
+  [data-dash-side][data-motion] [data-dash-side-toggle] svg {
+    transition: rotate var(--side-motion);
+  }
+}
+
+/* The side panel's drawer below 1024px (DashDrawer side="left"): the same card, floating under the site header,
+   sliding in from the left as the scrim fades in, and back out as it fades away (the dialog
+   stays in the top layer until its slide-out ends: `overlay` and `display` transition discretely). Instant for
+   prefers-reduced-motion. */
+.dash-nav-drawer {
+  translate: 0 0;
+  opacity: 1;
+}
+.dash-nav-drawer:not([open]) {
+  translate: calc(-100% - 2rem) 0;
+  opacity: 0;
+}
+.dash-nav-drawer::backdrop {
+  background-color: rgb(0 0 0 / 0.5);
+}
+.dash-nav-drawer:not([open])::backdrop {
+  background-color: rgb(0 0 0 / 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dash-nav-drawer {
+    transition:
+      translate 240ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 240ms cubic-bezier(0.2, 0, 0, 1),
+      overlay 240ms allow-discrete,
+      display 240ms allow-discrete;
+  }
+  .dash-nav-drawer::backdrop {
+    transition:
+      background-color 240ms ease-out,
+      overlay 240ms allow-discrete,
+      display 240ms allow-discrete;
+  }
+  @starting-style {
+    .dash-nav-drawer[open] {
+      translate: calc(-100% - 2rem) 0;
+      opacity: 0;
+    }
+    .dash-nav-drawer[open]::backdrop {
+      background-color: rgb(0 0 0 / 0);
+    }
+  }
 }
 
 /* A ticket's notches and teeth are cut out of its paper: drawn in the colour of whatever it sits on. Read here, on the
@@ -1090,6 +1243,39 @@ h4 {
   font-family: var(--face-sans);
   font-weight: 700;
   letter-spacing: -0.0075em;
+  text-transform: none;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+  }
+  @media (width >= 80rem) {
+    font-size: 2rem;
+  }
+}
+/* The home page's event names in the brand's display face (owner, 19 Dec 2026: "the names of the events on the main
+   page in Bootzy"): Bootzy Regular, as entered (never upper-cased by CSS: Round 2 §1.7), a touch larger than the
+   card styles they replace, since Bootzy sets small; the banner keeps Figma's sizes (20/24/32px, 953:7388).
+   Only the home's cards (EventCard titleFace="display") and its featured banner; every other page keeps Instrument
+   Sans. Long names wrap (break-words) and clamp at two lines where the Instrument Sans ones did. */
+@utility event-title-display {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: none;
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  @media (width >= 48rem) {
+    font-size: 1.375rem;
+    line-height: 1.625rem;
+  }
+}
+@utility banner-title-display {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
   text-transform: none;
   font-size: 1.25rem;
   line-height: 1.2;
@@ -2202,7 +2388,7 @@ h4 {
     height: 209.5mm;
   }
   /* On a page with a sheet, only the sheet prints: everything that neither is it, holds it nor is inside it
-     (the header, footer, demo strip, the dashboard's sidebar and rail, the page's own controls) is hidden,
+     (the header, footer, demo strip, the dashboard's side panel, the page's own controls) is hidden,
      and what holds it gives up its padding, margins, fill and height. */
   body:has([data-print-sheet]) :not(:has([data-print-sheet]), [data-print-sheet], [data-print-sheet] *) {
     display: none !important;
