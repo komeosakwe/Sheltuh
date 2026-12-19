@@ -74,6 +74,26 @@ describe("recent searches", () => {
     expect(store.text).toBeNull();
   });
 
+  it("removes one search (App v8's Remove), saving what's left", async () => {
+    const store = memoryStore(JSON.stringify(["jazz", "zine", "gig"]));
+    const recent = createRecentSearches(store);
+    expect(await recent.remove("zine")).toEqual(["jazz", "gig"]);
+    expect(store.text).toBe(JSON.stringify(["jazz", "gig"]));
+    expect(await recent.list()).toEqual(["jazz", "gig"]);
+    // One that isn't there changes nothing.
+    expect(await recent.remove("nope")).toEqual(["jazz", "gig"]);
+  });
+
+  it("takes a removed search off a screen's list at once", async () => {
+    const store = memoryStore(JSON.stringify(["jazz", "zine"]));
+    const recent = createRecentSearches(store);
+    const { result } = await renderHook(() => useRecentSearches(recent));
+    await waitFor(() => expect(result.current.recent).toEqual(["jazz", "zine"]));
+    await act(async () => result.current.remove("jazz"));
+    expect(result.current.recent).toEqual(["zine"]);
+    expect(store.text).toBe(JSON.stringify(["zine"]));
+  });
+
   it("keeps this run's list when the file can't be written, and empties it when it can't be removed", async () => {
     const store = memoryStore();
     store.write = async () => {

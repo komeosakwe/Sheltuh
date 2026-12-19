@@ -21,7 +21,7 @@ interface Props {
   ref?: Ref<TextInputInstance>;
 }
 
-/** App v8's search bar (C6): 40pt tall, radius 8, the glass fill with its stroke per fieldStroke (focused, 2pt orange). */
+/** App v8's search bar (C6): 40pt tall, radius 8, the glass fill; its stroke per fieldStroke (1.5pt white at rest, focused 2pt orange). */
 const FIELD_HEIGHT = 40;
 
 /**

@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter, useScrollToTop } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Keyboard, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance, type TextInputInstance, type TextInstance } from "react-native";
+import { FlatList, Keyboard, Pressable, ScrollView, StyleSheet, View, type PressableInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
@@ -40,7 +40,7 @@ export default function SearchScreen() {
   const now = useMemo(() => new Date(nowMs), [nowMs]);
 
   const input = useRef<TextInputInstance>(null);
-  const heading = useRef<TextInstance>(null);
+  const filtersButton = useRef<PressableInstance>(null);
   const tabBarSpace = useTabBarSpace();
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
@@ -125,8 +125,8 @@ export default function SearchScreen() {
     setSearched(hasFilters(filters) ? "" : null);
     setEdited(false);
     leaveField();
-    // Cancel goes as the field is left: VoiceOver's focus moves to the screen's heading.
-    focusOn(heading);
+    // Cancel goes as the field is left: VoiceOver's focus moves on to the filter button under the field.
+    focusOn(filtersButton);
   };
 
   /** New filters only if they differ: the same ones again would read the results again. */
@@ -157,13 +157,19 @@ export default function SearchScreen() {
     setEdited(false);
   };
 
+  /** The results' Clear filters: it goes with the filters, so VoiceOver's focus moves to the filter button. */
+  const clearFilters = () => {
+    onFiltersChange(NO_FILTERS);
+    focusOn(filtersButton);
+  };
+
   const side = { paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right };
 
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
       <View style={[styles.bar, { paddingTop: topBarTop(insets.top) }]}>
         {/* The tab's heading, for VoiceOver's headings rotor: the field says what the screen is to the eye. */}
-        <AppText ref={heading} accessibilityRole="header" style={styles.hiddenHeading}>
+        <AppText accessibilityRole="header" style={styles.hiddenHeading}>
           Search
         </AppText>
         <View style={[styles.barRow, side]}>
@@ -188,7 +194,7 @@ export default function SearchScreen() {
             </Pressable>
           ) : null}
         </View>
-        <SceneFilters filters={filters} onChange={onFiltersChange} now={now} />
+        <SceneFilters filters={filters} onChange={onFiltersChange} now={now} filtersButton={filtersButton} />
       </View>
 
       {mode === "results" ? (
@@ -198,7 +204,7 @@ export default function SearchScreen() {
           q={searched ?? ""}
           filters={filters}
           now={now}
-          onFiltersChange={onFiltersChange}
+          onClearFilters={clearFilters}
           onOpen={onEvent}
           insetLeft={insets.left}
           insetRight={insets.right}

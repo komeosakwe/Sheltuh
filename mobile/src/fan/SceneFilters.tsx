@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { ScrollView, StyleSheet, type PressableInstance } from "react-native";
 import { space } from "~/theme/tokens";
 import { Chip } from "~/ui/Chip";
@@ -18,11 +18,23 @@ type Section = "when" | "price" | "all";
  * back to any price; closing the sheet any other way discards it). The Figma's Melbourne (area) chip isn't here:
  * the API has no area filter.
  */
-export function SceneFilters({ filters, onChange, now }: { filters: EventFilters; onChange: (filters: EventFilters) => void; now: Date }) {
+export function SceneFilters({
+  filters,
+  onChange,
+  now,
+  filtersButton,
+}: {
+  filters: EventFilters;
+  onChange: (filters: EventFilters) => void;
+  now: Date;
+  /** The filter button, for a screen that moves VoiceOver's focus to it (Search, when what it was on goes). */
+  filtersButton?: RefObject<PressableInstance | null>;
+}) {
   const [open, setOpen] = useState<Section | null>(null);
   const [priceDraft, setPriceDraft] = useState<PriceFilter>(filters.price);
   // Each sheet hands screen-reader focus back to what opened it.
-  const allButton = useRef<PressableInstance>(null);
+  const ownButton = useRef<PressableInstance>(null);
+  const allButton = filtersButton ?? ownButton;
   const whenChip = useRef<PressableInstance>(null);
   const priceChip = useRef<PressableInstance>(null);
   const whenValue = whenLabel(filters.when);

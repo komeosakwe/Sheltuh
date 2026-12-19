@@ -7,7 +7,7 @@ import { space } from "~/theme/tokens";
 import { StateMessage } from "~/ui/StateMessage";
 import { EventRow } from "./EventRow";
 import { FeedFooter, RefreshNotice, RowPlaceholders } from "./FeedParts";
-import { filtersKey, hasFilters, NO_FILTERS, type EventFilters } from "./filters";
+import { filtersKey, hasFilters, type EventFilters } from "./filters";
 import { useEventFeed, type FeedState } from "./useEventFeed";
 
 interface Props {
@@ -16,7 +16,8 @@ interface Props {
   q: string;
   filters: EventFilters;
   now: Date;
-  onFiltersChange: (filters: EventFilters) => void;
+  /** The empty state's Clear filters. */
+  onClearFilters: () => void;
   onOpen: (event: SheltuhEvent) => void;
   /** Side padding on top of the column's 16 (landscape's safe areas). */
   insetLeft: number;
@@ -46,7 +47,7 @@ function settledMessage(state: FeedState, q: string, filtered: boolean): string 
  * G3 (docs/design/app-fan-b1.md §6.5): the active filters as removable chips, then the matching events as rows,
  * read on as the list scrolls (Load more after the read cap; the end line). No result counts (API gap 5).
  */
-export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, insetLeft, insetRight, listRef, bottomSpace }: Props) {
+export function SearchResults({ api, q, filters, now, onClearFilters, onOpen, insetLeft, insetRight, listRef, bottomSpace }: Props) {
   const palette = usePalette();
   const { state, reload, loadMore } = useEventFeed(api, filters, q);
   const events = state.status === "ready" ? state.events : [];
@@ -63,8 +64,6 @@ export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, i
     announced.current = searchKey;
     AccessibilityInfo.announceForAccessibility(message);
   }, [message, searchKey]);
-
-  const clearFilters = () => onFiltersChange(NO_FILTERS);
 
   return (
     <FlatList
@@ -88,7 +87,7 @@ export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, i
       // The filters show as the top bar's chips (Search's SceneFilters), so the list starts with the events.
       ListHeaderComponent={refreshError ? <View style={styles.header}><RefreshNotice /></View> : undefined}
       ListEmptyComponent={
-        <Body state={state} q={q} filtered={filtered} onRetry={reload} onClear={clearFilters} onLoadMore={loadMore} />
+        <Body state={state} q={q} filtered={filtered} onRetry={reload} onClear={onClearFilters} onLoadMore={loadMore} />
       }
       ListFooterComponent={
         state.status === "ready" && state.events.length > 0 ? (

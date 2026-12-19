@@ -5,8 +5,7 @@ import { capSearchWords, MAX_SEARCH_LENGTH } from "~/api/search-words";
 import type { SheltuhEvent } from "~/shared";
 import { eventCache } from "./event-cache";
 import { filterQuery, filtersKey, NO_FILTERS, type EventFilters } from "./filters";
-import { isAbort, loadErrorMessage, NO_API_MESSAGE } from "./load-errors";
-import { PAGE_SIZE } from "./paged-events";
+import { isAbort, loadErrorMessage } from "./load-errors";
 
 /**
  * Search as you type (plan §2.3, API gap 12: `/api/events` has no rate limit and a search isn't cached, so the app
@@ -95,41 +94,4 @@ export function useSearchSuggestions(api: ApiClient | null, text: string, filter
   // An answer for other filters isn't an answer for these words now.
   const { filters: answeredFilters, ...answer } = state;
   return { ...answer, term: answeredFilters === key ? answer.term : null, retry };
-}
-
-/** How many events the empty field's "Coming up" shows. */
-export const COMING_UP_COUNT = 3;
-
-export type ComingUp = { status: "loading" } | { status: "ready"; events: SheltuhEvent[] } | { status: "error"; message: string };
-
-/**
- * The empty field's "Coming up": the next COMING_UP_COUNT upcoming events, read once when Search opens. It asks
- * exactly what the Scene feed's first unfiltered page does (`GET /events?upcoming=1&limit=PAGE_SIZE`, which the
- * server lets the CDN keep for a minute) and shows the first COMING_UP_COUNT. `retry` reads it again.
- */
-export function useComingUp(api: ApiClient | null): { state: ComingUp; retry: () => void } {
-  const [state, setState] = useState<ComingUp>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!api) return;
-    const controller = new AbortController();
-    const startedAt = Date.now();
-    listUpcomingEvents(api, { limit: PAGE_SIZE }, controller.signal).then(
-      (page) => {
-        if (controller.signal.aborted) return;
-        eventCache.seedFromList(page.events, startedAt);
-        setState({ status: "ready", events: page.events.slice(0, COMING_UP_COUNT) });
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted || isAbort(error)) return;
-        setState({ status: "error", message: loadErrorMessage(error) });
-      },
-    );
-    return () => controller.abort();
-  }, [api, attempt]);
-  const retry = () => {
-    setState({ status: "loading" });
-    setAttempt((n) => n + 1);
-  };
-  return { state: api ? state : { status: "error", message: NO_API_MESSAGE }, retry };
 }
