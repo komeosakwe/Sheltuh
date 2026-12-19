@@ -115,6 +115,8 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
               accessibilityLargeContentTitle={title}
               onPress={onPress}
               onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
+              // The bar's 8 of padding is the floating tab's too: 56 tall to touch.
+              hitSlop={floating ? { top: 8, bottom: 8 } : undefined}
               style={floating ? styles.floatingTab : styles.tab}
             >
               {({ pressed }) =>

@@ -107,6 +107,8 @@ export default function MeScreen() {
       ) : null}
       <View style={styles.rows}>
         {tickets.shown ? <MenuRow title="Tickets" detail={tickets.detail} onPress={() => router.push("/tickets")} /> : null}
+        {/* App v8 has no Post tab: hosting starts from Me (HO1, "Host on Sheltüh"), the Post screen as it was. */}
+        <MenuRow title="Host on Sheltüh" detail="Put your events on Sheltüh" onPress={() => router.push("/post")} />
         <MenuRow title="Door check-in" detail="For hosts and their door staff" onPress={() => router.push("/door")} />
         <MenuRow title="About and legal" onPress={() => router.push("/acknowledgements")} last />
       </View>

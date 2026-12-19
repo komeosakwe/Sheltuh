@@ -1,7 +1,7 @@
 import { router, Stack } from "expo-router";
 import { act, fireEvent, renderRouter, screen, within } from "expo-router/testing-library";
 import { AccessibilityInfo, StyleSheet } from "react-native";
-import { dark } from "~/theme/tokens";
+import { figma } from "~/theme/tokens";
 import { ApiError, type ApiClient } from "~/api/client";
 import type { AuthState } from "~/auth/AuthProvider";
 import * as RootLayout from "~/app/_layout";
@@ -128,36 +128,36 @@ describe("the app's routes", () => {
     expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
     expect(await screen.findByRole("link", { name: /^Here & Now, / })).toBeTruthy();
     expect(app.getPathname()).toBe("/");
-    expect(screen.getByRole("tab", { name: "Scene" }).props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByRole("tab", { name: "Map" }).props.accessibilityState).toMatchObject({ selected: true });
   });
 
-  it("has five tabs in order, Post said as Post an event, each opening its screen", async () => {
+  it("has App v8's four tabs in order (Map, Search, Saved, Me), each opening its screen; Post opens from Me", async () => {
     const app = await openApp({ status: "signed-out" });
     await screen.findByRole("header", { name: "For you" });
     const tabs = within(screen.getByTestId("tab-list")).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.props.accessibilityLabel)).toEqual(["Scene", "Search", "Post an event", "Saved", "Me"]);
-    // A long press at large text shows the tab's short name.
-    expect(tabs[2]?.props.accessibilityLargeContentTitle).toBe("Post");
-    await fireEvent.press(screen.getByRole("tab", { name: "Post an event" }));
+    expect(tabs.map((tab) => tab.props.accessibilityLabel)).toEqual(["Map", "Search", "Saved", "Me"]);
+    // A long press at large text shows the tab's name.
+    expect(tabs[2]?.props.accessibilityLargeContentTitle).toBe("Saved");
+    await fireEvent.press(screen.getByRole("tab", { name: "Me" }));
+    await fireEvent.press(await screen.findByRole("link", { name: /^Host on Sheltüh/ }));
     expect(await screen.findByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
     expect(app.getPathname()).toBe("/post");
-    expect(screen.getByRole("tab", { name: "Post an event" }).props.accessibilityState).toMatchObject({ selected: true });
     await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
     expect(await screen.findByRole("header", { name: "Sign in to see what you’ve saved" })).toBeTruthy();
     expect(app.getPathname()).toBe("/saved");
   });
 
-  it("fits five tabs on a 320pt phone: each at least 48 wide, the selected highlight min(64, cell − 8)", async () => {
+  it("fits four tabs on a 320pt phone: each at least 48 wide, the selected one on App v8's white-16 square", async () => {
     await openApp({ status: "signed-out" });
     await screen.findByRole("header", { name: "For you" });
     const list = screen.getByTestId("tab-list");
-    // 320 less the strip's 16 + 16: a 288 bar, 272 inside its padding (less its 1pt border), five 54 cells.
-    await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 56 } } }));
+    // 320 less the strip's 16 + 16: a 288 bar, 270 inside its padding and 1pt border, four 67 cells.
+    await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
     const tabs = within(list).getAllByRole("tab");
-    expect(tabs).toHaveLength(5);
-    for (const tab of tabs) expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ flex: 1, minHeight: 48 });
-    expect((288 - 2 - 16) / 5).toBeGreaterThanOrEqual(48);
-    expect(StyleSheet.flatten(screen.getByTestId("tab-mark-index").props.style)).toMatchObject({ width: 46, backgroundColor: dark.hover });
+    expect(tabs).toHaveLength(4);
+    for (const tab of tabs) expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ flex: 1 });
+    expect((288 - 2 - 16) / 4).toBeGreaterThanOrEqual(48);
+    expect(StyleSheet.flatten(screen.getByTestId("tab-mark-index").props.style)).toMatchObject({ borderRadius: 8, backgroundColor: figma.selected });
     // Unselected tabs have no highlight.
     expect(StyleSheet.flatten(screen.getByTestId("tab-mark-saved").props.style).backgroundColor).toBeUndefined();
   });
