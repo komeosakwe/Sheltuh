@@ -79,10 +79,13 @@ const contactClass =
  * labels wrap at 320px), then, 24 below, Contact Sheltüh. From 1024px (64 each side from 1280px), one row: the brand
  * block takes the free width and the four columns sit at the right, each as wide as its words, 64 apart. Column
  * labels are Mono/S #a3a3a3; links Body/S (14/1.3) 8 apart. Contact Sheltüh: LinkedIn, Instagram (lib/contact.ts,
- * opening in a new tab) and email, each a line icon (26px in the 28px frame) named for screen readers. The frames have no legal row; the
- * legal links (Privacy Act, ACL) are Our company's last links. `data-page-end`: the page's last block, which gains
- * bottom room while the map's phone sheet is open (globals.css), so nothing ends up under it. In Dark the ink footer
- * meets a black page, so it gains a 1px white rule.
+ * opening in a new tab) and email, each a line icon (26px in the 28px frame) named for screen readers. The frames have
+ * no legal row; the legal links (Privacy Act, ACL) are Our company's last links. Then, 48 below at every width, the
+ * "© {year} Sheltüh" line on its own, quietly in the column labels' Mono/S grey (the owner's call: not in the 1201
+ * frames, and no legal row with it, no rule above it). The year is the render's: a statically built page shows its
+ * build year until the next build. `data-page-end`: the page's last block, which gains bottom room while the map's
+ * phone sheet is open (globals.css), so nothing ends up under it. In Dark the ink footer meets a black page, so it
+ * gains a 1px white rule.
  */
 export default function Footer() {
   return (
@@ -142,7 +145,9 @@ export default function Footer() {
             </ul>
           </nav>
         </div>
-
+        <p data-copyright="" className={`mt-12 flex min-h-6 items-center ${FOOTER_LABEL_CLASS}`}>
+          © {new Date().getFullYear()} Sheltüh
+        </p>
       </div>
     </footer>
   );

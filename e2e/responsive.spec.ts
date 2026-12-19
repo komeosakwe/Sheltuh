@@ -350,8 +350,28 @@ for (const width of [1024, 1200, 1280]) {
  * sit side by side in one row spread across the width (Fan support flush left, Our company flush right), their links
  * 14/1.3 with 8px between labels (rows about 26 apart), each a target at least 24px tall (WCAG 2.5.8), long labels wrapping inside their
  * column rather than clipping; Contact Sheltüh's icons on their own row below. From 1024px, one row: the brand block,
- * then four columns as wide as their words, 64 apart, the socials last at the right edge.
+ * then four columns as wide as their words, 64 apart, the socials last at the right edge. At every width the footer
+ * ends with the "© {year} Sheltüh" line on its own, 48 below everything, at the content's left, in Mono/S grey.
  */
+
+/** The © line: this year's, alone at the foot of the footer, 48 below the lowest block above it, at the content's left. */
+async function expectCopyrightLine(page: Page, contentLeft: number) {
+  const footer = page.locator("footer");
+  const line = footer.getByText(`© ${new Date().getFullYear()} Sheltüh`, { exact: true });
+  await expect(line).toBeVisible();
+  const box = await line.boundingBox();
+  if (!box) throw new Error("© line not laid out");
+  const above = await footer.locator("nav").evaluateAll((navs) => Math.max(...navs.map((nav) => nav.getBoundingClientRect().bottom)));
+  // 48 below the lowest nav; its 24px row centres the 16px line.
+  expect(Math.round(box.y - above)).toBe(48);
+  expect(Math.round(box.x)).toBe(contentLeft);
+  expect(
+    await line.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return [/^"IBM Plex Mono", /.test(css.fontFamily), css.fontSize, css.color, el.closest("nav") === null, el.parentElement?.lastElementChild === el];
+    }),
+  ).toEqual([true, "12px", "rgb(163, 163, 163)", true, true]);
+}
 for (const width of [320, 375, 768]) {
   test.describe(`footer at ${width}px`, () => {
     test.use({ viewport: { width, height: 812 } });
@@ -430,6 +450,7 @@ for (const width of [320, 375, 768]) {
       expect(Math.abs(company.x + company.width - (contact.x + contact.width))).toBeLessThanOrEqual(1);
       // Contact Sheltüh on its own row, below the tallest group.
       expect(contact.y).toBeGreaterThanOrEqual(Math.max(...[support, explore, company].map((b) => b.y + b.height)));
+      await expectCopyrightLine(page, 16);
       // A visible focus ring on a footer link.
       const help = footer.getByRole("link", { name: "Help & FAQs" });
       await help.focus();
@@ -445,7 +466,7 @@ for (const width of [320, 375, 768]) {
 test.describe("footer at 1280px", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test("four columns in one row as wide as their words, 64 apart, Contact Sheltüh last at the right edge, the links 14/1.3", async ({ page }) => {
+  test("four columns in one row as wide as their words, 64 apart, Contact Sheltüh last at the right edge, the links 14/1.3, then the © line", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
     await expect(page.locator("[data-home-section]").first()).toBeVisible({ timeout: 30_000 });
@@ -470,6 +491,7 @@ test.describe("footer at 1280px", () => {
     expect(Math.round((await help.boundingBox())?.height ?? 0)).toBe(24);
     const refund = await footer.getByRole("link", { name: "Request a refund" }).boundingBox();
     expect(Math.round((refund?.y ?? NaN) - ((await help.boundingBox())?.y ?? NaN))).toBe(26);
+    await expectCopyrightLine(page, 64);
   });
 });
 

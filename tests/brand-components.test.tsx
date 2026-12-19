@@ -111,7 +111,7 @@ describe("DotsMark", () => {
 
 describe("Footer", () => {
   // Latte's 1120 footer frames: the orange wordmark 151 × 34 at every width (owner, 22 Oct 2026: never full width).
-  it("is an ink section with the decorative orange wordmark, 34px tall at every width; no legal row or © line (the 1201 frames)", () => {
+  it("is an ink section with the decorative orange wordmark, 34px tall at every width; no legal row (the 1201 frames)", () => {
     const { container } = render(<Footer />);
     const footer = container.querySelector("footer");
     expect(footer).toHaveAttribute("data-surface", "ink");
@@ -121,9 +121,24 @@ describe("Footer", () => {
     expect(wordmark?.getAttribute("class")).not.toMatch(/(?:^|\s)(?:sm|md|lg|xl):h-/);
     expect(wordmark).not.toHaveClass("w-full");
     // Latte's 1201 "Site footer" (769:12532) has no bottom row: the legal links are Our company's.
-    expect(screen.queryByText(/©/)).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Legal" })).toBeNull();
     expect(footer?.querySelector(".border-t")).toBeNull();
+  });
+
+  it("ends with the © line on its own, this year's, quietly in Mono/S grey, 48 below everything, not in a nav (the owner's call)", () => {
+    const { container } = render(<Footer />);
+    const line = screen.getByText(`© ${new Date().getFullYear()} Sheltüh`);
+    expect(line.tagName).toBe("P");
+    expect(line).toHaveClass("font-mono", "text-xs", "leading-4", "font-normal", "text-footer-label", "mt-12", "min-h-6");
+    expect(line.closest("nav")).toBeNull();
+    expect(line.querySelector("a")).toBeNull();
+    // The foot of the footer: the last thing in it, after Contact Sheltüh, with no rule above it.
+    const inner = container.querySelector("footer")?.firstElementChild;
+    expect(inner?.lastElementChild).toBe(line);
+    const contact = screen.getByRole("navigation", { name: "Contact Sheltüh" });
+    expect(contact.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line).not.toHaveClass("border-t");
+    expect(screen.getAllByText(/©/)).toHaveLength(1);
   });
 
   it("keeps the proposal's columns, Fan support first, then Explore, Our company (with the legal links) and Contact Sheltüh", () => {
