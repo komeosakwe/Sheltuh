@@ -1003,7 +1003,9 @@ describe("the webhook fulfils a paid order only for exactly its total, in AUD", 
     const alert = api.sendEmail.mock.calls[0][0];
     expect(alert.to).toBe(OPS_ALERT_EMAIL);
     expect(alert.subject).toBe(`URGENT: Sheltüh payment exception: Payment amount mismatch ${orderReference(orderId)}`);
-    expect(alert.text).toContain("URGENT: a payment didn't match its order.");
+    expect(alert.subject).toMatch(/^URGENT: /);
+    expect(alert.text).toContain("Ops alert · Urgent payment problem");
+    expect(alert.text).toContain("A payment didn't match its order.");
     expect(alert.text).toContain("Order status: failed");
     expect(alert.text).toContain("Amount charged: A$144.60");
     expect(alert.text).toContain("Order total: A$149.60");
@@ -1339,10 +1341,10 @@ describe("ticket email (unit)", () => {
     expect(SUPPORT_REFUND_NOTE).toBe("Support Sheltüh is refunded only if your whole order is refunded.");
     // Right after the refund paragraph (the policy, then the Australian Consumer Law sentence:
     // docs/design/ticket-email.md §5.8).
-    expect(email.text).toContain(`No refunds for change of mind. You're always entitled to a refund if the event is cancelled or significantly changed, as the Australian Consumer Law requires.\n${SUPPORT_REFUND_NOTE}`);
+    expect(email.text).toContain(`No refunds for change of mind. You can still get a refund if the event is cancelled or significantly changed, as the Australian Consumer Law requires.\n${SUPPORT_REFUND_NOTE}`);
     const at = email.html.indexOf(`>${SUPPORT_REFUND_NOTE}</p>`);
     expect(at).toBeGreaterThan(email.html.indexOf("No refunds for change of mind."));
-    expect(at).toBeGreaterThan(email.html.indexOf("You&#39;re always entitled"));
+    expect(at).toBeGreaterThan(email.html.indexOf("You can still get a refund"));
 
     for (const without of [{ ...order, totalCents: 3230, supportCents: undefined }, { ...order, totalCents: 3230, supportCents: 0 }]) {
       const plain = buildTicketEmail(without as OrderRecord, withPolicy, "https://sheltuh.com.au");

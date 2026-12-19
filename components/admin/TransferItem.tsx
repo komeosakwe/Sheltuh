@@ -7,6 +7,7 @@ import { adminTransferAction } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import type { AdminTransfer, TransferAction } from "@/lib/api/types";
 import { formatAud, formatDayWithYear, formatMessageTime } from "@/lib/format";
+import { adminCardClass, T } from "./admin-ui";
 import TransferConfirmDialog from "./TransferConfirmDialog";
 import {
   TRANSFER_ACTION_LABEL,
@@ -73,53 +74,53 @@ export default function TransferItem({
   }
 
   return (
-    <li className="border-t border-foreground pt-4">
-      <article aria-labelledby={headingId} className="flex flex-col gap-2">
+    <li className={`${adminCardClass} p-4 md:p-6`}>
+      <article aria-labelledby={headingId} className="flex flex-col gap-4">
         <h3
           id={headingId}
           tabIndex={-1}
-          className="outline-offset-2 font-sans text-base font-semibold normal-case tracking-normal break-words"
+          className={`break-words outline-offset-2 ${T.h4}`}
         >
           Order {transfer.orderReference}: {transfer.eventTitle}
         </h3>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Status</dt>
+        <dl className={`grid grid-cols-[7.5rem_1fr] gap-x-4 gap-y-2 ${T.bodyS}`}>
+          <dt className={`${T.monoS} pt-px text-muted`}>Status</dt>
           <dd className="font-semibold">{TRANSFER_STATUS_LABEL[transfer.status]}</dd>
-          <dt className="text-muted">Organiser</dt>
+          <dt className={`${T.monoS} pt-px text-muted`}>Organiser</dt>
           <dd className="break-words">{transfer.organiserName}</dd>
-          <dt className="text-muted">Amount</dt>
+          <dt className={`${T.monoS} pt-px text-muted`}>Amount</dt>
           <dd>{amount}</dd>
-          <dt className="text-muted">Event ended</dt>
+          <dt className={`${T.monoS} pt-px text-muted`}>Event ended</dt>
           <dd>{formatDayWithYear(transfer.eventEndsAt)}</dd>
           {transfer.lastError && (
             <>
-              <dt className="text-muted">Why</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>Why</dt>
               <dd className="break-words">{transferErrorWords(transfer.lastError)}</dd>
             </>
           )}
-          <dt className="text-muted">Attempts</dt>
+          <dt className={`${T.monoS} pt-px text-muted`}>Attempts</dt>
           <dd>{transfer.attempts}</dd>
           {transfer.nextAttemptAt && (
             <>
-              <dt className="text-muted">Next try</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>Next try</dt>
               <dd>{formatMessageTime(transfer.nextAttemptAt)}</dd>
             </>
           )}
           {transfer.sentAt && (
             <>
-              <dt className="text-muted">Sent</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>Sent</dt>
               <dd>{formatMessageTime(transfer.sentAt)}</dd>
             </>
           )}
           {transfer.stripeTransferId && (
             <>
-              <dt className="text-muted">Stripe</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>Stripe</dt>
               <dd className="break-all">{transfer.stripeTransferId}</dd>
             </>
           )}
           {transfer.lastAdminAction && (
             <>
-              <dt className="text-muted">Last action</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>Last action</dt>
               <dd>
                 {TRANSFER_ACTION_LABEL[transfer.lastAdminAction.action]}, {formatMessageTime(transfer.lastAdminAction.at)}
               </dd>
@@ -127,7 +128,7 @@ export default function TransferItem({
           )}
           {transfer.orderStatus !== "paid" && (
             <>
-              <dt className="text-muted">Order</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>Order</dt>
               <dd>Not paid ({transfer.orderStatus.replace(/_/g, " ")})</dd>
             </>
           )}

@@ -275,16 +275,21 @@ describe("Nav — phone menu", () => {
 });
 
 describe("Nav — desktop row", () => {
-  it("signed in: the For organisers nav button, Admin, Messages and the avatar button (Account), which opens the avatar menu", () => {
+  it("signed in: Admin and For organisers (outlined nav buttons), Messages and the avatar button (Account), which opens the avatar menu", () => {
     renderNav(fakeAuthValue({ isAdmin: true }));
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     // The row's own links (the avatar menu's are in the closed popover).
     const rowLinks = within(desktopNav)
       .getAllByRole("link")
       .map((link) => [link.textContent, link.getAttribute("href")]);
-    expect(rowLinks).toEqual([...PLACES, ["For organisers", "/organisers/apply"], ["Admin", "/admin"], ["Messages", "/messages"]]);
-    // navigation-search.md §5.1: For organisers is the outlined nav button signed in too.
+    // Latte's admin "Header" (807:10904): Admin first, then For organisers, Messages and the avatar.
+    expect(rowLinks).toEqual([...PLACES, ["Admin", "/admin"], ["For organisers", "/organisers/apply"], ["Messages", "/messages"]]);
+    // navigation-search.md §5.1: For organisers is the outlined nav button signed in too; Admin is one as well (1201),
+    // which stays outlined when current (data-outline-current).
     expect(within(desktopNav).getByRole("link", { name: "For organisers" })).toHaveClass("umlaut", "nav-button");
+    const admin = within(desktopNav).getByRole("link", { name: "Admin" });
+    expect(admin).toHaveClass("umlaut", "nav-button");
+    expect(admin).toHaveAttribute("data-outline-current");
     // Latte's 1201 frames: Messages is outlined (nav-outline: no fill, a grey stroke), not the old filled chip.
     const messages = within(desktopNav).getByRole("link", { name: "Messages" });
     expect(messages).toHaveClass("umlaut", "nav-outline");
@@ -306,12 +311,12 @@ describe("Nav — desktop row", () => {
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     expect(desktopNav.closest("#site-menu")).toBeNull();
     expect(rowLinkHrefs(desktopNav)).toEqual([...PLACES, ["Sign in", "/login"], ["For organisers", "/organisers/apply"]]);
-    // The 1203 frames: Label 16 Medium with the header's 20 × 6 dots (umlaut-nav), as the places.
+    // The 1201 frames: Label/Nav 18 Medium with the header's 20 × 6 dots (umlaut-nav), as the places.
     expect(within(desktopNav).getByRole("link", { name: "Sign in" })).toHaveClass("umlaut", "umlaut-nav", "label-header");
     expect(within(desktopNav).getByRole("link", { name: "For organisers" })).toHaveClass("umlaut", "nav-button");
   });
 
-  it("sets the three places as nav items: Label 16 Medium with the umlaut, Discover current on the home", () => {
+  it("sets the three places as nav items: Label/Nav 18 Medium with the umlaut, Discover current on the home", () => {
     renderNav(fakeAuthValue({ status: "signed-out" }));
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     for (const [name] of PLACES) {
@@ -371,7 +376,7 @@ describe("Nav — what left the header", () => {
 
 // The 1203 frames' "Header search": in the header on every page but those with a search of their own.
 describe("Nav — the header search", () => {
-  it("is the compact search (SearchBar inHeader) inside the Primary nav, between the places and the account area, on the home too", () => {
+  it("is the search icon (SearchBar inHeader) inside the Primary nav, between the places and the account area, at every width (from lg it grows into the 1203 frames' bar)", () => {
     for (const path of ["/", "/events", "/events/neon-static", "/community"]) {
       pathname = path;
       const { container } = renderNav(fakeAuthValue({ status: "signed-out" }));
@@ -384,10 +389,14 @@ describe("Nav — the header search", () => {
       const account = desktopNav.querySelector("[data-header-account]") as HTMLElement;
       expect(places.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(search.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      // At most 560px from 1280px, centred in the room left; at the right edge below it.
-      expect(search).toHaveClass("xl:max-w-140");
-      expect(search.parentElement).toHaveClass("flex-1", "justify-end", "xl:justify-center");
-      // One search per page: the bar and its button share a form.
+      // At the slot's right edge, before the account area, at every width (the owner's call, Dec 2026).
+      expect(search.parentElement).toHaveAttribute("data-header-search-slot");
+      expect(search.parentElement).toHaveClass("flex-1", "justify-end");
+      expect(search.parentElement?.className).not.toMatch(/\bhidden\b/);
+      // One icon: below lg it opens the sheet; from lg (a 40px button) it grows into the bar, which the sheet is there.
+      expect(within(search).getByRole("button", { name: "Search events" })).toHaveClass("lg:size-10");
+      expect(search.querySelector("[data-search-sheet]")).toHaveClass("lg:contents");
+      // One search per page.
       expect(within(headerRow(container)).getAllByRole("search")).toHaveLength(1);
       cleanup();
     }
@@ -406,7 +415,7 @@ describe("Nav — the header search", () => {
 });
 
 describe("Nav — header", () => {
-  it("is black at every width in both themes (an ink section, as the footer), one 64px row, with its Dark-only 1px rule drawn inside it (not on the home)", () => {
+  it("is black at every width in both themes (an ink section, as the footer), one 64px row, with its 1px rule drawn inside it: #a3a3a3 from lg (white in the admin), Dark-only below lg, never on the home", () => {
     pathname = "/events";
     const { container, menu } = renderNav(fakeAuthValue({ status: "signed-out" }));
     const header = container.querySelector("header");
@@ -418,24 +427,31 @@ describe("Nav — header", () => {
     expect(menu).toHaveAttribute("data-surface", "ink");
     const [primary] = screen.getAllByRole("navigation", { name: "Primary" });
     expect(primary.closest("[data-surface]")).toBe(header);
-    // The rule is an ::after inside the header, so it never adds to --header-h: Dark only (black bar on the black
-    // page), in ink's --surface-border (#333); in Light the black bar needs none, as the footer.
-    expect(header).toHaveClass("after:absolute", "after:bottom-0", "after:h-px", "after:hidden", "after:bg-surface-border", "dark:after:block");
-    expect(header?.className).not.toMatch(/\blg:(?:dark:)?after:/);
+    // The rule is an ::after inside the header, so it never adds to --header-h. From lg, the 1201 "Site header"'s
+    // foot rule in text/secondary (ink's --muted, #a3a3a3) in both themes; below lg ("Header / Mobile" draws none)
+    // Dark only (black bar on the black page), in ink's --surface-border (#333).
+    expect(header).toHaveClass("after:absolute", "after:bottom-0", "after:h-px", "after:hidden", "after:bg-surface-border", "dark:after:block", "lg:after:block", "lg:after:bg-muted");
+    expect(header).not.toHaveClass("lg:after:bg-foreground");
     expect(header?.className).not.toMatch(/(?:^|\s)(?:dark:)?border-b\b/);
-    // The 1203 frames: 64px tall at every width, 64px in from 1280px, 32px at 768–1279px, 16px on phones.
+    // The 1203 dev notes' 64px at every width, 64px in from 1280px, 32px at 768–1279px, 16px on phones.
     const row = headerRow(container);
     expect(row).toHaveClass("h-16", "pl-4", "md:pl-8", "lg:px-8", "xl:px-16");
     expect(row.className).not.toMatch(/h-25|h-23/);
     const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
     expect(desktopNav.parentElement).toBe(row);
-    // The wordmark: 22px tall and white from 1024px.
-    expect(row.querySelector("svg")).toHaveClass("lg:h-5.5", "lg:text-foreground");
+    // The wordmark: 89px wide (the 1201 frames' logo) and white from 1024px.
+    expect(row.querySelector("svg")).toHaveClass("lg:w-[5.5625rem]", "lg:h-auto", "lg:text-foreground");
     expect(document.querySelectorAll("header [data-header-row]")).toHaveLength(1);
     cleanup();
-    // On the home, header, gaps and page are one black area in Dark: no rule.
+    // In the admin (807:10904) the rule is white.
+    pathname = "/admin";
+    expect(renderNav(fakeAuthValue({ status: "signed-out" })).container.querySelector("header")).toHaveClass("lg:after:block", "lg:after:bg-foreground");
+    cleanup();
+    // On the home, header, gaps and page are one area (the 1203 frames): no rule at any width.
     pathname = "/";
-    expect(renderNav(fakeAuthValue({ status: "signed-out" })).container.querySelector("header")).not.toHaveClass("dark:after:block");
+    const home = renderNav(fakeAuthValue({ status: "signed-out" })).container.querySelector("header");
+    expect(home).not.toHaveClass("dark:after:block");
+    expect(home).not.toHaveClass("lg:after:block");
   });
 
   // The 1203 frames draw one 64px header: it no longer tightens once the page has scrolled.
@@ -457,7 +473,8 @@ describe("Nav — header", () => {
     const search = within(bar).getByRole("button", { name: "Search events" });
     const menu = screen.getByRole("button", { name: "Menu" });
     for (const control of [search, menu]) expect(control).toHaveClass("h-12", "w-10");
-    expect(search).toHaveClass("xl:hidden");
+    // The bare icon (the frames' "Icon/Search"), kept from lg, where it grows into the header's search bar.
+    expect(search.closest("[role='search']")?.parentElement).toHaveAttribute("data-header-search-slot");
     expect(menu).toHaveClass("lg:hidden");
     for (const hidden of [bar.querySelector("[data-header-places]"), bar.querySelector("[data-header-account]")]) expect(hidden).toHaveClass("hidden", "lg:flex");
     // The pair hangs 8px into the 16px margin, as drawn.

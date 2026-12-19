@@ -164,8 +164,8 @@ describe("EventEditor — picking a Google place", () => {
     await pickTheTote();
 
     expect(screen.getByLabelText("Venue name")).toHaveValue("The Tote Hotel");
-    expect(screen.getByLabelText("Venue address")).toHaveValue("71 Johnston St");
-    expect(screen.getByLabelText("Suburb or town")).toHaveValue("Collingwood, VIC");
+    expect(screen.getByLabelText("Address")).toHaveValue("71 Johnston St");
+    expect(screen.getByLabelText("Suburb")).toHaveValue("Collingwood, VIC");
     expect(api.getPlaceDetails).toHaveBeenCalledWith(PLACE_ID, expect.any(String), expect.any(Function), expect.any(AbortSignal));
 
     const linked = document.querySelector(`[data-linked-place="${PLACE_ID}"]`) as HTMLElement;
@@ -199,7 +199,7 @@ describe("EventEditor — picking a Google place", () => {
     fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote (front bar)" } });
     await pickTheTote();
     expect(screen.getByLabelText("Venue name")).toHaveValue("The Tote (front bar)");
-    expect(screen.getByLabelText("Venue address")).toHaveValue("71 Johnston St");
+    expect(screen.getByLabelText("Address")).toHaveValue("71 Johnston St");
 
     // Change, and pick another place: the filled address follows it, the typed name stays.
     api.autocompletePlaces.mockResolvedValue({
@@ -217,8 +217,8 @@ describe("EventEditor — picking a Google place", () => {
     fireEvent.click(await screen.findByRole("option", { name: /Corner Hotel/ }));
     await screen.findByText(/Corner Hotel, 57 Swan St/);
     expect(screen.getByLabelText("Venue name")).toHaveValue("The Tote (front bar)");
-    expect(screen.getByLabelText("Venue address")).toHaveValue("57 Swan St");
-    expect(screen.getByLabelText("Suburb or town")).toHaveValue("Brunswick, VIC");
+    expect(screen.getByLabelText("Address")).toHaveValue("57 Swan St");
+    expect(screen.getByLabelText("Suburb")).toHaveValue("Brunswick, VIC");
   });
 
   it("an address pick (no venue) leaves the venue name for the organiser, and clears a name an earlier pick filled (Round 2)", async () => {
@@ -229,8 +229,8 @@ describe("EventEditor — picking a Google place", () => {
     await pickAnAddress(true);
     // Not the street line twice: the name is empty, the address filled.
     expect(screen.getByLabelText("Venue name")).toHaveValue("");
-    expect(screen.getByLabelText("Venue address")).toHaveValue("170 Russell St");
-    expect(screen.getByLabelText("Suburb or town")).toHaveValue("Melbourne, VIC");
+    expect(screen.getByLabelText("Address")).toHaveValue("170 Russell St");
+    expect(screen.getByLabelText("Suburb")).toHaveValue("Melbourne, VIC");
   });
 
   /** The address-only pick (170 Russell Street), after Change when a place is linked already. */
@@ -278,7 +278,7 @@ describe("EventEditor — picking a Google place", () => {
     fireEvent.change(name, { target: { value: "The Forum" } });
     await pickAnAddress(false);
     expect(name).toHaveValue("The Forum");
-    expect(screen.getByLabelText("Venue address")).toHaveValue("170 Russell St");
+    expect(screen.getByLabelText("Address")).toHaveValue("170 Russell St");
     expect(screen.queryByText(VENUE_NAME_HINT)).toBeNull();
     expect(name).not.toHaveAccessibleDescription(VENUE_NAME_HINT);
   });
@@ -338,7 +338,7 @@ describe("EventEditor — picking a Google place", () => {
     });
     await screen.findByText(/170 Russell Street, Melbourne VIC/);
     expect(name).toHaveValue("The Forum");
-    expect(screen.getByLabelText("Venue address")).toHaveValue("170 Russell St");
+    expect(screen.getByLabelText("Address")).toHaveValue("170 Russell St");
     expect(screen.queryByText(VENUE_NAME_HINT)).toBeNull();
     expect(name).not.toHaveAccessibleDescription(VENUE_NAME_HINT);
   });
@@ -359,8 +359,8 @@ describe("EventEditor — picking a Google place", () => {
     renderEditor();
     await pickTheTote();
     expect(screen.getByLabelText("Venue name")).toHaveValue("The Venue");
-    expect(screen.getByLabelText("Venue address")).toHaveValue("1 Test St");
-    expect(screen.getByLabelText("Suburb or town")).toHaveValue("Fitzroy");
+    expect(screen.getByLabelText("Address")).toHaveValue("1 Test St");
+    expect(screen.getByLabelText("Suburb")).toHaveValue("Fitzroy");
   });
 });
 
@@ -421,22 +421,22 @@ describe("EventEditor — checking the pin (desktop)", () => {
     // A pin alone (a linked Google place is unlinked by another suburb: "the suburb changing under a
     // linked place" below).
     renderEditor();
-    fireEvent.click(screen.getByRole("button", { name: "Can’t find it on Google Maps?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" }));
     await moveAndConfirm();
     expect(pinStatus()).toHaveTextContent("Pin confirmed.");
 
-    fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Collingwood" } });
+    fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });
     await waitFor(() => expect(screen.getByTestId("leaflet")).toHaveAttribute("data-lng", String(COLLINGWOOD_CENTRE.lng)));
     expect(pinStatus()).toHaveTextContent("Not confirmed yet");
 
     // Back to Fitzroy: its confirmed pin is back.
-    fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Fitzroy" } });
+    fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Fitzroy" } });
     await waitFor(() => expect(pinStatus()).toHaveTextContent("Pin confirmed."));
   });
 });
 
 describe("EventEditor — the suburb changing under a linked place", () => {
-  const suburbField = () => screen.getByLabelText("Suburb or town");
+  const suburbField = () => screen.getByLabelText("Suburb");
   const unlinkedNote = () => screen.getByText(PLACE_UNLINKED_NOTE);
 
   it("unlinks a saved place: the typed name and address stay, back to the search saying why, and the save drops the old place", async () => {
@@ -449,7 +449,7 @@ describe("EventEditor — the suburb changing under a linked place", () => {
     await waitFor(() => expect(linkedBlock()).toBeNull());
     expect(screen.queryByText("Linked to Google Maps:")).toBeNull();
     expect(searchBox()).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Can’t find it on Google Maps?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" })).toBeInTheDocument();
     // Said in the live region that was already there; focus stays in the suburb field being typed in.
     expect(unlinkedNote()).toHaveAttribute("aria-live", "polite");
     expect(suburbField()).toHaveFocus();
@@ -457,7 +457,7 @@ describe("EventEditor — the suburb changing under a linked place", () => {
     expect(screen.queryByRole("button", { name: /^Keep / })).toBeNull();
     // What the organiser typed stays.
     expect(screen.getByLabelText("Venue name")).toHaveValue("The Venue");
-    expect(screen.getByLabelText("Venue address")).toHaveValue("1 Test St");
+    expect(screen.getByLabelText("Address")).toHaveValue("1 Test St");
     // The pin step goes with the place: find the venue again, or drop a pin.
     expect(document.querySelector("[data-pin-step]")).toBeNull();
 
@@ -594,10 +594,10 @@ describe("EventEditor — the suburb changing under a linked place", () => {
     expect(unlinkedNote()).toBeInTheDocument();
     // The name and address the pick filled in stay.
     expect(screen.getByLabelText("Venue name")).toHaveValue("The Tote Hotel");
-    expect(screen.getByLabelText("Venue address")).toHaveValue("71 Johnston St");
+    expect(screen.getByLabelText("Address")).toHaveValue("71 Johnston St");
 
     // Drop a pin: the note gives way to the pin's own.
-    fireEvent.click(screen.getByRole("button", { name: "Can’t find it on Google Maps?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" }));
     expect(screen.queryByText(PLACE_UNLINKED_NOTE)).toBeNull();
     await moveAndConfirm();
     expect(pinStatus()).toHaveTextContent("Pin confirmed.");
@@ -665,9 +665,9 @@ describe("EventEditor — checking the pin (phone)", () => {
 });
 
 describe("EventEditor — a pin alone", () => {
-  it("“Can’t find it on Google Maps?”: the pin step, focused, and a manual pin once it's confirmed", async () => {
+  it("“Can’t find it? Enter it yourself”: the pin step, focused, and a manual pin once it's confirmed", async () => {
     renderEditor();
-    fireEvent.click(screen.getByRole("button", { name: "Can’t find it on Google Maps?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" }));
     expect(screen.queryByRole("combobox", { name: "Find the venue on Google Maps" })).toBeNull();
     expect(screen.getByText(/Not on Google Maps: put the pin on the venue below/)).toBeInTheDocument();
     await waitFor(() => expect(pinHeading()).toHaveFocus());
@@ -678,9 +678,9 @@ describe("EventEditor — a pin alone", () => {
 
   it("without a suburb the pin step asks for one; an unknown suburb, to check it", async () => {
     renderEditor(null);
-    fireEvent.click(screen.getByRole("button", { name: "Can’t find it on Google Maps?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" }));
     expect(pinStatus()).toHaveTextContent("Enter the venue’s suburb or town first");
-    fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Nowhereville" } });
+    fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Nowhereville" } });
     await waitFor(() => expect(pinStatus()).toHaveTextContent("Check the venue’s suburb or town above"));
   });
 
@@ -872,8 +872,8 @@ describe("EventEditor — the API's location errors", () => {
     renderEditor();
     await pickTheTote();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    await waitFor(() => expect(screen.getByLabelText("Suburb or town")).toHaveFocus());
-    expect(screen.getByLabelText("Suburb or town")).toHaveAccessibleDescription(expect.stringContaining(message));
+    await waitFor(() => expect(screen.getByLabelText("Suburb")).toHaveFocus());
+    expect(screen.getByLabelText("Suburb")).toHaveAccessibleDescription(expect.stringContaining(message));
   });
 
   it("503 places_unavailable on saving a new place: the pin instead, the confirmed pin kept", async () => {

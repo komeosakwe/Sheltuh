@@ -5,7 +5,15 @@ import type { GetToken } from "@/lib/api/client";
 import { fetchPrivateEventImage } from "@/lib/api/events";
 
 /** Thumbnail of an event photo the reviewer can only fetch with their admin token. */
-export default function PrivateEventImage({ imageUrl, getToken }: { imageUrl: string; getToken: GetToken }) {
+export default function PrivateEventImage({
+  imageUrl,
+  getToken,
+  className = "mb-3 aspect-square w-32 object-cover",
+}: {
+  imageUrl: string;
+  getToken: GetToken;
+  className?: string;
+}) {
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -28,5 +36,5 @@ export default function PrivateEventImage({ imageUrl, getToken }: { imageUrl: st
 
   if (!src) return null;
   // eslint-disable-next-line @next/next/no-img-element -- local object URL
-  return <img src={src} alt="" className="mb-3 aspect-square w-32 object-cover" />;
+  return <img src={src} alt="" className={className} />;
 }

@@ -4,7 +4,7 @@ import { checkInTicket, undoCheckIn } from "@/lib/server/handlers/check-ins";
 import { confirmFreeOrder } from "@/lib/server/handlers/free-orders";
 import { createCheckout, getOrderBySession, stripeWebhook } from "@/lib/server/handlers/orders";
 import type { EmailMessage } from "@/lib/server/email";
-import { ticketQrPng } from "@/lib/server/qr-image";
+import { ticketPosterQrPng } from "@/lib/server/qr-image";
 import { orderReference, ticketPageLink } from "@/lib/server/ticket-email";
 import type { EventRecord } from "@/lib/server/types";
 import { TICKET_CODE_PATTERN } from "@/lib/ticket-code";
@@ -127,7 +127,7 @@ async function ticketEmail(orderId: string): Promise<EmailMessage> {
 
 /**
  * Codes that are well formed, all different, each with its own QR (the ticket page draws them all), and the email
- * carrying the first ticket's code and QR only: the others are rows pointing at the page.
+ * carrying every ticket in full (Figma "Ticket email v3"): each code and its own QR.
  */
 async function expectDistinctTicketsAndQrs(orderId: string, count: number) {
   const body = await page(orderId);
@@ -141,16 +141,15 @@ async function expectDistinctTicketsAndQrs(orderId: string, count: number) {
 
   const email = await ticketEmail(orderId);
   const qrs = (email.inlineImages ?? []).filter((image) => image.cid.startsWith("ticket-qr-"));
-  expect(qrs).toHaveLength(1);
-  // The email's QR is the page's first ticket's code (the same order): 16 px a module, 4-module quiet zone,
-  // the centre ü (lib/server/qr-image.ts).
-  expect(qrs[0].content.equals(ticketQrPng(codes[0])!.png)).toBe(true);
-  expect(email.html).toContain(`>${codes[0]}</p>`);
-  expect(email.text).toContain(`Entry code: ${codes[0]}`);
+  expect(qrs).toHaveLength(count);
+  // Each QR is its ticket's code, in the page's order: the plain symbol on its own white square
+  // (lib/server/qr-image.ts ticketPosterQrPng).
   for (const [i, code] of codes.entries()) {
-    if (i === 0) continue;
-    expect(`${email.html}${email.text}`).not.toContain(code);
-    expect(email.text).toContain(`Ticket ${i + 1} of ${count} · `);
+    expect(qrs[i].cid).toBe(`ticket-qr-${i + 1}@sheltuh.com.au`);
+    expect(qrs[i].content.equals(ticketPosterQrPng(code)!.png)).toBe(true);
+    expect(email.html).toContain(`>${code}</span>`);
+    expect(email.text).toContain(`Entry code: ${code}`);
+    expect(email.text).toContain(`Ticket ${i + 1} of ${count}`);
   }
   return codes;
 }

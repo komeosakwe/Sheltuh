@@ -10,6 +10,8 @@ import type { AdminOrganiserLinkCreated, AdminOrganiserLinkRecord, OrganiserLink
 import { SessionExpiredError } from "@/lib/auth/session-token";
 import { formatDayTime, formatDayWithYear } from "@/lib/format";
 import { ORGANISER_LINK_DAYS } from "@/lib/invites";
+import { LinkIcon } from "./admin-icons";
+import { AdminSectionHead, adminCardClass, adminInputClass, adminTextButtonClass, T } from "./admin-ui";
 import AdminSessionExpired from "./AdminSessionExpired";
 
 export const ORGANISER_LINKS_HEADING_ID = "organiser-links-heading";
@@ -24,6 +26,37 @@ const CREATE_OWNER = `${LINKS_OWNER}create`;
 const LIST_OWNER = `${LINKS_OWNER}list`;
 const MORE_OWNER = `${LINKS_OWNER}more`;
 const itemOwner = (linkId: string) => `${LINKS_OWNER}link:${linkId}`;
+
+/** The card's status tag ("Used" in the pop-up category's green, "Waiting" in cream, the rest grey). */
+const TAG_LABELS: Record<OrganiserLinkStatus, string> = {
+  active: "Waiting",
+  used: "Used",
+  cancelled: "Cancelled",
+  expired: "Expired",
+};
+const TAG_CLASS: Record<OrganiserLinkStatus, string> = {
+  active: "bg-hover text-foreground",
+  used: "",
+  cancelled: "bg-surface text-foreground",
+  expired: "bg-surface text-foreground",
+};
+const TAG_ATTRS: Record<OrganiserLinkStatus, { "data-tag"?: string }> = {
+  active: {},
+  used: { "data-tag": "pop-up" },
+  cancelled: {},
+  expired: {},
+};
+
+/** The Organiser row: who joined and when, when it expires, or that it was never opened. */
+function organiserLine(link: AdminOrganiserLinkRecord): string {
+  if (link.status === "used") {
+    const name = link.organiserName ?? "No longer on Sheltüh";
+    return link.usedAt ? `${name} · joined ${formatDayTime(link.usedAt)}` : name;
+  }
+  if (link.status === "active") return `Expires ${formatDayTime(link.expiresAt)}`;
+  if (link.status === "cancelled") return link.cancelledAt ? `Cancelled ${formatDayTime(link.cancelledAt)}` : "Cancelled";
+  return "Not opened";
+}
 
 const STATUS_LABELS: Record<OrganiserLinkStatus, string> = {
   active: "Waiting to be used",
@@ -237,18 +270,21 @@ export default function OrganiserLinksAdmin({
   return (
     <section
       aria-labelledby={ORGANISER_LINKS_HEADING_ID}
-      className="flex flex-col gap-4 border-t border-foreground pt-5"
+      className="flex min-w-0 flex-col gap-6"
     >
-      <h2 id={ORGANISER_LINKS_HEADING_ID} className="display-md !text-2xl">
-        Organiser links
-      </h2>
-      <p className="max-w-xl text-sm text-muted">
+      <AdminSectionHead id={ORGANISER_LINKS_HEADING_ID} title="Organiser links" />
+      <p className={`${T.bodyS} text-muted`}>
         Whoever opens a link is approved as an organiser straight away. Each link works once, for{" "}
         {ORGANISER_LINK_DAYS} days.
       </p>
 
       <div>
-        <Button variant="solid" busy={creating} onClick={create} className="min-h-11 w-full sm:w-auto">
+        <Button
+          variant="signal"
+          busy={creating}
+          onClick={create}
+          className="min-h-12 w-full px-4 py-0 leading-[1.3] font-medium tracking-[-0.0075em] sm:w-60"
+        >
           {creating ? "Creating…" : "Create organiser link"}
         </Button>
       </div>
@@ -273,9 +309,9 @@ export default function OrganiserLinksAdmin({
         <div
           role="group"
           aria-label="New organiser link"
-          className="flex min-w-0 flex-col gap-3 border border-foreground p-4"
+          className={`${adminCardClass} flex min-w-0 flex-col gap-3 p-4`}
         >
-          <label htmlFor={NEW_LINK_INPUT_ID} className="font-semibold text-foreground">
+          <label htmlFor={NEW_LINK_INPUT_ID} className={T.bodySStrong}>
             Your new organiser link
           </label>
           <input
@@ -284,9 +320,9 @@ export default function OrganiserLinksAdmin({
             value={created.url}
             aria-describedby={NEW_LINK_NOTE_ID}
             onFocus={(e) => e.currentTarget.select()}
-            className="w-full min-w-0 border border-foreground bg-transparent px-3 py-2 font-mono text-sm text-foreground"
+            className={`${adminInputClass} font-mono !text-sm`}
           />
-          <p id={NEW_LINK_NOTE_ID} className="text-sm text-muted">
+          <p id={NEW_LINK_NOTE_ID} className={`${T.bodyS} text-muted`}>
             Copy it now: it isn’t shown again. Anyone with this link can become an approved organiser, so send it only
             to the organiser. It works once, until {formatDayTime(created.link.expiresAt)}.
           </p>
@@ -296,11 +332,11 @@ export default function OrganiserLinksAdmin({
             </Notice>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button id={COPY_ID} variant="solid" onClick={copy} className="min-h-11">
+            <Button id={COPY_ID} variant="signal" onClick={copy} className="min-h-12 px-4 py-0 font-medium">
               Copy link
             </Button>
             {shareable && (
-              <Button variant="outline" onClick={share} className="min-h-11">
+              <Button variant="outline" onClick={share} className="min-h-12 border px-4 py-0 font-medium">
                 Share…
               </Button>
             )}
@@ -313,8 +349,12 @@ export default function OrganiserLinksAdmin({
         {announcement}
       </p>
 
-      <section aria-labelledby={LIST_HEADING_ID} aria-busy={state.status === "loading" ? true : undefined}>
-        <h3 id={LIST_HEADING_ID} tabIndex={-1} className="mb-3 font-heading text-lg text-foreground outline-offset-2">
+      <section
+        aria-labelledby={LIST_HEADING_ID}
+        aria-busy={state.status === "loading" ? true : undefined}
+        className="flex flex-col gap-6"
+      >
+        <h3 id={LIST_HEADING_ID} tabIndex={-1} className={`outline-offset-2 ${T.bodySStrong}`}>
           Links made
         </h3>
 
@@ -336,11 +376,11 @@ export default function OrganiserLinksAdmin({
         )}
 
         {state.status === "ready" && state.items.length === 0 && (
-          <p className="text-sm text-muted">No organiser links yet.</p>
+          <p className={`${T.bodyS} text-muted`}>No organiser links yet.</p>
         )}
 
         {state.status === "ready" && state.items.length > 0 && (
-          <ul className="flex flex-col gap-4">
+          <ul className="flex flex-col gap-6">
             {state.items.map((link) => (
               <LinkItem
                 key={link.linkId}
@@ -355,7 +395,7 @@ export default function OrganiserLinksAdmin({
         )}
 
         {state.status === "ready" && state.nextCursor && (
-          <div className="mt-4 flex flex-col items-start gap-3">
+          <div className="flex flex-col items-start gap-3">
             {moreError &&
               ("sessionExpired" in moreError ? (
                 <AdminSessionExpired
@@ -460,40 +500,31 @@ function LinkItem({
   }
 
   return (
-    <li className="border-t border-foreground pt-3">
+    <li className={`${adminCardClass} flex flex-col gap-2 p-4`}>
       <article aria-labelledby={id} className="flex flex-col gap-2">
-        <h4 id={id} tabIndex={-1} className="font-sans text-base font-semibold tracking-normal normal-case outline-offset-2">
-          Link made {made}
-        </h4>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Status</dt>
-          <dd>{STATUS_LABELS[link.status]}</dd>
-          <dt className="text-muted">Made by</dt>
-          <dd className="break-all">{link.createdByEmail ?? "A former admin"}</dd>
-          {(link.status === "active" || link.status === "expired") && (
-            <>
-              <dt className="text-muted">{link.status === "expired" ? "Expired" : "Works until"}</dt>
-              <dd>{formatDayTime(link.expiresAt)}</dd>
-            </>
-          )}
-          {link.status === "used" && (
-            <>
-              <dt className="text-muted">Organiser</dt>
-              <dd className="break-words">{link.organiserName ?? "No longer on Sheltüh"}</dd>
-              {link.usedAt && (
-                <>
-                  <dt className="text-muted">Joined</dt>
-                  <dd>{formatDayTime(link.usedAt)}</dd>
-                </>
-              )}
-            </>
-          )}
-          {link.cancelledAt && (
-            <>
-              <dt className="text-muted">Cancelled</dt>
-              <dd>{formatDayTime(link.cancelledAt)}</dd>
-            </>
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 id={id} tabIndex={-1} className={`flex min-w-0 items-center gap-2 outline-offset-2 ${T.monoM}`}>
+            <LinkIcon className="size-4" />
+            <span className="min-w-0 break-words">Link made {made}</span>
+          </h4>
+          <span data-status-tag="" className={`rounded-full p-2 ${T.tag} ${TAG_CLASS[link.status]}`} {...TAG_ATTRS[link.status]}>
+            {TAG_LABELS[link.status]}
+            {STATUS_LABELS[link.status] !== TAG_LABELS[link.status] && (
+              <span className="sr-only">: {STATUS_LABELS[link.status]}</span>
+            )}
+          </span>
+        </div>
+        <dl className="flex flex-col gap-2 leading-[1.3]">
+          <div className="flex gap-4">
+            <dt className={`w-30 shrink-0 ${T.monoS} text-muted`}>Made by</dt>
+            <dd className={`min-w-0 flex-1 break-all ${T.bodySStrong}`}>{link.createdByEmail ?? "A former admin"}</dd>
+          </div>
+          <div className="flex gap-4">
+            <dt className={`w-30 shrink-0 ${T.monoS} text-muted`}>Organiser</dt>
+            <dd className={`min-w-0 flex-1 break-words ${link.status === "expired" ? T.bodySStrong : T.monoM}`}>
+              {organiserLine(link)}
+            </dd>
+          </div>
         </dl>
         {error && (
           <Notice tone="danger" role="alert">
@@ -515,7 +546,7 @@ function LinkItem({
           (confirming ? (
             // Escape keeps the link, as Keep link does.
             <div role="group" aria-labelledby={ids.question} onKeyDown={confirmKeyDown} className="flex flex-col gap-2">
-              <p id={ids.question} className="text-sm text-foreground">
+              <p id={ids.question} className={T.bodyS}>
                 Cancel the link made {made}? It stops working at once, and this can’t be undone (you can make a new
                 one).
               </p>
@@ -530,9 +561,9 @@ function LinkItem({
             </div>
           ) : (
             <div>
-              <Button id={ids.cancel} variant="outline" size="sm" className="min-h-11" aria-describedby={id} onClick={openConfirm}>
+              <button id={ids.cancel} type="button" className={adminTextButtonClass} aria-describedby={id} onClick={openConfirm}>
                 Cancel link…
-              </Button>
+              </button>
             </div>
           ))}
       </article>

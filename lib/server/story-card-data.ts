@@ -1,4 +1,5 @@
 import type { StoryCardEventFields } from "@/lib/story-card";
+import type { EventCategory } from "@/lib/types";
 import type { AustralianTimeZone, StateCode } from "@/lib/time-zones";
 import type { Db } from "./db";
 import type { PhotoFocus } from "./share-card-data";
@@ -30,6 +31,7 @@ export async function findStoryCardEvent(db: Db, slug: string): Promise<StoryCar
   const [row] = await db.query<{
     slug: string;
     title: string;
+    category: EventCategory;
     venue_name: string;
     suburb: string;
     state: StateCode;
@@ -40,7 +42,7 @@ export async function findStoryCardEvent(db: Db, slug: string): Promise<StoryCar
     focus_x: number | null;
     focus_y: number | null;
   }>(
-    `select e.slug, e.title, e.venue_name, e.suburb, e.state, e.time_zone, e.starts_at, e.ends_at,
+    `select e.slug, e.title, e.category, e.venue_name, e.suburb, e.state, e.time_zone, e.starts_at, e.ends_at,
             floor(extract(epoch from i.updated_at))::bigint::text as image_version, i.focus_x, i.focus_y
        from public.events e
        left join public.event_images i on i.event_id = e.id
@@ -51,6 +53,7 @@ export async function findStoryCardEvent(db: Db, slug: string): Promise<StoryCar
   return {
     slug: row.slug,
     title: row.title,
+    category: row.category,
     venueName: row.venue_name,
     suburb: row.suburb,
     state: row.state,

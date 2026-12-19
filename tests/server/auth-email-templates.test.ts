@@ -13,7 +13,7 @@ import {
   TOKEN,
 } from "@/lib/server/auth-email-templates";
 import { KIT } from "@/lib/server/email-kit";
-import { TICKET_EMAIL_WORDMARK } from "@/lib/server/email-ticket-wordmark";
+import { EMAIL_WORDMARK_BLACK_PNG_BASE64 } from "@/lib/server/email-display";
 
 // Supabase Auth's email templates (lib/server/auth-email-templates.ts), committed
 // under supabase/templates/ for the owner to paste into Supabase
@@ -78,8 +78,10 @@ describe.each(codeTemplates)("$supabaseTemplate (code)", (t) => {
     expect(stub![1]).toContain("user-select:all");
     expect(stub![1]).toContain("-webkit-user-select:all");
     expect(stub![1]).toContain("letter-spacing:7px");
-    expect(t.html).toContain(`border:2px solid ${KIT.orange}`);
-    expect(t.html).toContain(`border-top:2px dashed ${KIT.orange}`);
+    // The ticket stub's edge (Pass it on): 1.5px black, a dashed black perforation; no orange line.
+    expect(t.html).toContain(`border:1.5px solid ${KIT.black};border-radius:16px`);
+    expect(t.html).toContain(`border-top:2px dashed ${KIT.black}`);
+    expect(t.html).not.toContain(`solid ${KIT.orange}`);
     expect(t.html).toContain("EXPIRES SOON");
   });
 
@@ -149,8 +151,9 @@ describe.each(templates)("$supabaseTemplate", (t) => {
     const assets = [...t.html.matchAll(/(?:src="|url\(')(https:\/\/[^"']+)/g)].map((m) => new URL(m[1]).pathname);
     expect(assets).toContain(AUTH_EMAIL_WORDMARK_PATH);
     for (const asset of assets) expect(existsSync(path.join(process.cwd(), "public", asset)), asset).toBe(true);
-    // The hosted wordmark is the same image the other emails attach inline.
-    expect(readFileSync(path.join(process.cwd(), "public", AUTH_EMAIL_WORDMARK_PATH)).toString("base64")).toBe(TICKET_EMAIL_WORDMARK.pngBase64);
+    // The hosted wordmark is the same black image the other emails attach inline, and the headline is a hosted PNG.
+    expect(readFileSync(path.join(process.cwd(), "public", AUTH_EMAIL_WORDMARK_PATH)).toString("base64")).toBe(EMAIL_WORDMARK_BLACK_PNG_BASE64);
+    expect(assets.some((a) => a.startsWith("/email/display/"))).toBe(true);
   });
 
   it("has the kit's help line, footer links, language and light-only scheme", () => {
@@ -159,6 +162,6 @@ describe.each(templates)("$supabaseTemplate", (t) => {
     expect(t.html).toContain(`mailto:${SUPPORT_EMAIL}`);
     expect(t.html).toContain(`${AUTH_EMAIL_SITE_URL}/privacy`);
     expect(t.html).toContain('<html lang="en-AU"');
-    expect(t.html).toContain('<meta name="color-scheme" content="light">');
+    expect(t.html).toContain('<meta name="color-scheme" content="light only">');
   });
 });

@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import EventArt from "@/components/EventArt";
 import EventFocusControl from "@/components/dashboard/EventFocusControl";
-import { Button, buttonClass } from "@/components/ui/Button";
 import { fetchPrivateEventImage } from "@/lib/api/events";
 import type { GetToken } from "@/lib/api/client";
 import { ImageError, prepareEventImage } from "@/lib/image";
 import type { BannerFit, EventPoster, ImageFocus } from "@/lib/types";
+import { FORM_HINT, FORM_LABEL, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
 
 /** A photo whose preparation ended once publishing had started (`locked`): not taken. */
 export const PHOTO_NOT_ADDED_WHILE_PUBLISHING =
@@ -50,6 +50,8 @@ interface Props {
    * token), or null when there's none. For the summary and the live preview, which share it.
    */
   onPreviewUrl?: (url: string | null) => void;
+  /** Under the photo's button (the editor's "Add a short clip (optional)"). */
+  children?: ReactNode;
 }
 
 /** Photo picker for the event editor: preview, replace and remove. Upload happens when the event is saved. */
@@ -70,6 +72,7 @@ export default function EventImageField({
   poster,
   title,
   onPreviewUrl,
+  children,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   // `locked` as now, for a photo whose preparation (downsizing) ends after publishing started.
@@ -148,37 +151,38 @@ export default function EventImageField({
   }, [shown, onPreviewUrl]);
 
   return (
-    <div className="flex flex-col gap-3">
-      <p id="event-image-title" className="eyebrow text-muted">
+    <div className="flex flex-col gap-4">
+      {/* The card's title says Photo (frame 807:11955): the field's own name is for screen readers. */}
+      <p id="event-image-title" className="sr-only">
         Event photo
       </p>
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-        <div className="flex w-full shrink-0 flex-col gap-2 sm:w-64">
-          {/* The frame the event page crops the photo to (3:2; 4:3 on phones), and the generated artwork
-              it shows until there's a photo. A portrait photo is shown whole on black, as on the page. */}
-          <div
-            role={shown ? "img" : undefined}
-            aria-label={shown ? "Event photo preview" : undefined}
-            className="relative aspect-[3/2] w-full overflow-hidden rounded-control bg-surface"
-          >
-            {shown || !hasImage ? (
-              <EventArt
-                poster={poster}
-                imageUrl={shown ?? undefined}
-                imageFocus={focus}
-                title={title.trim() || "Untitled event"}
-                fit="auto"
-                className="size-full"
-              />
-            ) : (
-              <p className="flex size-full items-center justify-center px-3 text-center text-xs text-muted">
-                {failedUrl === existingUrl ? "Couldn\u2019t load the preview" : "Loading\u2026"}
-              </p>
-            )}
-          </div>
-          {!hasImage && <p className="text-xs leading-4 text-muted">No photo yet. Artwork is generated.</p>}
+      <p id="event-image-hint" className={`${FORM_HINT} -mt-2`}>
+        Landscape works best. JPEG, PNG or WebP — only use images you have the rights to.
+      </p>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+        {/* The photo (or the generated artwork it shows until there's one), 200 × 112, radius 8. A portrait photo is
+            shown whole on black, as on the page. */}
+        <div
+          role={shown ? "img" : undefined}
+          aria-label={shown ? "Event photo preview" : undefined}
+          className="relative aspect-[276/160] w-full shrink-0 overflow-hidden rounded-control bg-surface sm:aspect-[200/112] sm:w-50"
+        >
+          {shown || !hasImage ? (
+            <EventArt
+              poster={poster}
+              imageUrl={shown ?? undefined}
+              imageFocus={focus}
+              title={title.trim() || "Untitled event"}
+              fit="auto"
+              className="size-full"
+            />
+          ) : (
+            <p className="flex size-full items-center justify-center px-3 text-center text-xs text-muted">
+              {failedUrl === existingUrl ? "Couldn\u2019t load the preview" : "Loading\u2026"}
+            </p>
+          )}
         </div>
-        <div className="flex flex-col items-start gap-3">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
           {/* The native picker, visually hidden but focusable (its focus ring shows on the label,
               styled as a button); named "Event photo, Choose a photo". */}
           <input
@@ -197,36 +201,38 @@ export default function EventImageField({
             id="event-image-pick"
             htmlFor="event-image"
             aria-disabled={locked || undefined}
-            className={buttonClass(
-              "outline",
-              "sm",
-              "min-h-11 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-foreground",
-            )}
+            className="inline-flex h-12 cursor-pointer items-center justify-center rounded-control border-control border-foreground bg-background px-6 text-base leading-[1.3] font-medium tracking-[-0.0075em] text-foreground hover:bg-foreground hover:text-background peer-focus-visible:outline-2 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
           >
-            {hasImage ? "Choose another photo" : "Choose a photo"}
+            {hasImage ? "Change photo" : "Choose a photo"}
           </label>
-          <p id="event-image-hint" className="max-w-sm text-xs text-muted">
-            Landscape works best. JPEG, PNG or WebP. Only use images you have the rights to.
-          </p>
+          {!hasImage && <p className={FORM_HINT}>No photo yet. Artwork is generated.</p>}
+          {children}
           {hasImage && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="min-h-11"
-              busy={locked}
+            <button
+              type="button"
+              aria-disabled={locked || undefined}
               onClick={() => {
+                if (locked) return;
                 // When this button goes (no photo left), focus moves to Choose a photo rather than the page.
                 const goes = !pending || !(existingUrl && !removed);
                 if (pending) onPendingChange(null);
                 else onRemovedChange(true);
                 if (goes) inputRef.current?.focus();
               }}
+              className={TEXT_LINK}
             >
               {pending ? "Discard new photo" : "Remove photo"}
-            </Button>
+            </button>
           )}
         </div>
       </div>
+      {/* Where the photo is cropped round, and how the home banner shows it: not in the frames, kept one click away. */}
+      {hasImage && (
+        <details data-photo-options="" className="group/options">
+          <summary className={`${TEXT_LINK} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+            Crop and home banner
+          </summary>
+          <div className="flex flex-col gap-4 pt-2">
       {shown && (
         <EventFocusControl
           imageUrl={shown}
@@ -239,7 +245,7 @@ export default function EventImageField({
       )}
       {hasImage && (
         <div data-banner-fit="" className="flex flex-col gap-3 border-t border-surface-border pt-4">
-          <p className="eyebrow text-muted">Home banner</p>
+          <p className={FORM_LABEL}>Home banner</p>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
             <div className="flex flex-col gap-1">
               <label className="flex min-h-11 items-start gap-3 text-sm text-foreground">
@@ -293,6 +299,9 @@ export default function EventImageField({
             )}
           </div>
         </div>
+      )}
+          </div>
+        </details>
       )}
       {(pickError || error) && (
         <p id="event-image-error" className="text-sm text-danger">

@@ -90,6 +90,8 @@ function renderItem(item: AdminEventRecord = ITEM, { reauthOwner = null, onClaim
     </FakeAuthProvider>
   );
   const result = render(tree(reauthOwner));
+  // The clip row is in what Review opens under the event's row.
+  fireEvent.click(screen.getByRole("button", { name: `Review ${item.title}` }));
   return { ...result, rerenderWith: (owner: string | null) => result.rerender(tree(owner)) };
 }
 

@@ -167,7 +167,16 @@ export const EyeIcon = icon(
   "EyeIcon",
 );
 export const ChevronDownIcon = icon(<path d="m6 9 6 6 6-6" />, "ChevronDownIcon");
+/** The Manage panel's field rows: the row opens its editor. */
+export const ChevronRightIcon = icon(<path d="m9 6 6 6-6 6" />, "ChevronRightIcon");
 export const CheckIcon = icon(<path d="M5 12.5 10 17.5 19 7" />, "CheckIcon");
+export const AlertIcon = icon(
+  <>
+    <path d="M12 3.5 2.5 20h19Z" />
+    <path d="M12 9.5v5M12 17.25h.01" />
+  </>,
+  "AlertIcon",
+);
 export const PlusIcon = icon(<path d="M12 5v14M5 12h14" />, "PlusIcon");
 export const MoreIcon = icon(<path d="M6 12h.01M12 12h.01M18 12h.01" strokeWidth={2.75} />, "MoreIcon");
 export const PencilIcon = icon(

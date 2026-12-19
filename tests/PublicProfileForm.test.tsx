@@ -9,6 +9,9 @@ import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthConte
 import { callsTokenFirst, fakeAuthValue, FakeAuthProvider, switchableSession } from "./test-utils/fakeAuth";
 
 const updateOrganiserProfile = vi.fn();
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn() }) }));
+
 vi.mock("@/lib/api/organisers", () => ({
   updateOrganiserProfile: (...args: unknown[]) => updateOrganiserProfile(...args),
   // The panel's cover, logo and categories fields (tested in their own files); never called here.
@@ -404,35 +407,85 @@ describe("PublicProfilePanel", () => {
     );
   }
 
-  it("links an approved organiser to their public profile, above the form", () => {
+  it("is Latte's Settings (434:7610): Organiser profile and Team, then Sign-in and how to close the account", () => {
     renderPanel();
-    expect(screen.getByRole("link", { name: "View public profile" })).toHaveAttribute("href", "/organisers/org-1");
-    expect(screen.getByLabelText("Bio (required)")).toBeInTheDocument();
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Organiser profile", "Team", "Sign-in", "Public profile"]);
+
+    const profile = screen.getByRole("region", { name: "Organiser profile" });
+    // The name is shown but changed by support (the API refuses a new name).
+    const name = within(profile).getByLabelText("Name");
+    expect(name).toHaveValue("Northside Noise");
+    expect(name).toHaveAttribute("readonly");
+    expect(name).toHaveAccessibleDescription("To change your name, contact support@sheltuh.com.au.");
+    expect(within(profile).getByLabelText("About")).toHaveValue("Loud nights in small rooms.");
+    expect(within(profile).getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+    // Nothing behind them yet: no Handle field, no Notifications card, no Invite someone.
+    expect(screen.queryByLabelText("Handle")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Notifications" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Invite someone" })).toBeNull();
+
+    const team = screen.getByRole("region", { name: "Team" });
+    const owner = within(team).getByRole("listitem");
+    expect(owner).toHaveTextContent("Northside Noise");
+    expect(owner).toHaveTextContent("org@example.com");
+    expect(owner).toHaveTextContent("Owner");
+
+    const signIn = screen.getByRole("region", { name: "Sign-in" });
+    expect(signIn).toHaveTextContent("Signed in as");
+    expect(within(signIn).getByRole("button", { name: "Sign out" })).toHaveClass("min-h-11");
+    const close = screen.getByText(/Upcoming events need to be cancelled or handed over first\./);
+    expect(close).toHaveTextContent("To close your organiser account, contact support@sheltuh.com.au.");
+    expect(within(close).getByRole("link", { name: "support@sheltuh.com.au" })).toHaveAttribute(
+      "href",
+      "mailto:support@sheltuh.com.au",
+    );
   });
 
-  it("puts the logo field (saved on its own) above the profile form", () => {
+  it("About saves on its own: only the bio, with Save changes", async () => {
+    updateOrganiserProfile.mockResolvedValue({ ...RECORD, description: "New bio." });
     renderPanel();
-    const logo = screen.getByLabelText(/Logo \(optional\)/);
-    expect(logo).toHaveAttribute("type", "file");
-    const bio = screen.getByLabelText("Bio (required)");
-    expect(logo.compareDocumentPosition(bio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Not part of the form: choosing a logo doesn't submit or wait for "Save profile".
-    expect(logo.closest("form")).toBeNull();
+    const profile = screen.getByRole("region", { name: "Organiser profile" });
+    fireEvent.change(within(profile).getByLabelText("About"), { target: { value: "New bio." } });
+    // An edit in the other form isn't sent with it.
+    fireEvent.change(screen.getByLabelText("Website (optional)"), { target: { value: "https://other.example" } });
+    fireEvent.click(within(profile).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateOrganiserProfile).toHaveBeenCalledTimes(1));
+    expect(updateOrganiserProfile.mock.calls[0][0]).toEqual({ description: "New bio." });
   });
 
-  it("follows the public profile's order: cover, logo, categories, then the form; says event categories are ours to change", () => {
+  it("the links save on their own, without the bio", async () => {
+    updateOrganiserProfile.mockResolvedValue({ ...RECORD, websiteUrl: "https://other.example" });
+    renderPanel();
+    fireEvent.change(screen.getByLabelText("About"), { target: { value: "Unsaved bio." } });
+    fireEvent.change(screen.getByLabelText("Website (optional)"), { target: { value: "https://other.example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save links" }));
+    await waitFor(() => expect(updateOrganiserProfile).toHaveBeenCalledTimes(1));
+    expect(updateOrganiserProfile.mock.calls[0][0]).toEqual({ websiteUrl: "https://other.example" });
+  });
+
+  it("links an approved organiser to their public profile, in the Public profile card", () => {
+    renderPanel();
+    const card = screen.getByRole("region", { name: "Public profile" });
+    expect(within(card).getByRole("link", { name: "View public profile" })).toHaveAttribute("href", "/organisers/org-1");
+    expect(within(card).getByLabelText("Website (optional)")).toBeInTheDocument();
+  });
+
+  it("follows the public profile's order: cover, logo, categories, then the links; says event categories are ours to change", () => {
     renderPanel();
     const cover = screen.getByLabelText(/Cover photo \(optional\)/);
     const logo = screen.getByLabelText(/Logo \(optional\)/);
     const categories = screen.getByRole("group", { name: "Categories" });
-    const bio = screen.getByLabelText("Bio (required)");
-    const order = [cover, logo, categories, bio];
+    const website = screen.getByLabelText("Website (optional)");
+    expect(logo).toHaveAttribute("type", "file");
+    const order = [cover, logo, categories, website];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    // Each saves on its own: the cover isn't in a form, the categories have their own.
+    // Each saves on its own: the cover and logo aren't in a form, the categories have their own.
     expect(cover.closest("form")).toBeNull();
-    expect(categories.closest("form")).not.toBe(bio.closest("form"));
+    expect(logo.closest("form")).toBeNull();
+    expect(categories.closest("form")).not.toBe(website.closest("form"));
     expect(screen.getByText(/To change your name, contact email or event categories, contact us\./)).toBeInTheDocument();
   });
 

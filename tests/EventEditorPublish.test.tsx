@@ -211,7 +211,7 @@ describe("EventEditor — what publishing did", () => {
       "href",
       expect.stringMatching(/^mailto:/),
     );
-    expect(screen.queryByLabelText("Title")).toBeNull();
+    expect(screen.queryByLabelText("Event name")).toBeNull();
     expect(publishEvent).toHaveBeenCalledWith("evt-1", expect.any(Function));
     expect(onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ status: "published" }));
   });
@@ -332,7 +332,7 @@ describe("EventEditor — a publish refused (409)", () => {
     expect(within(refusal).queryByRole("button", { name: "Reload page" }) !== null).toBe(reload);
     // Not shown twice (the focus move reads it), and the form is kept.
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByLabelText("Title")).toHaveValue("Night Market");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Night Market");
     expect(onSaved).not.toHaveBeenCalledWith(expect.objectContaining({ status: "published" }));
   });
 

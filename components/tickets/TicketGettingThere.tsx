@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
+import BrandSvg from "@/components/brand/BrandSvg";
+import { DOTS_MARK } from "@/components/brand/marks";
 import EventLocationMap from "@/components/events/EventLocationMap";
 import { ticketCardClass, ticketCardTitleClass } from "@/components/tickets/TicketCalendarCard";
 import { DirectionsSheet } from "@/components/tickets/TicketSheets";
@@ -12,7 +14,7 @@ const mapLinkClass = "inline-flex min-h-11 items-center underline-offset-4 hover
 /**
  * The ticket pages' "Getting there" card (the buyer's My ticket page and a received ticket; Latte's 1201 frames):
  * the event page's map with the venue pinned once the event has loaded (decorative and out of the tab order; the
- * button over it opens the directions sheet: Apple / Google Maps, Copy address), until then a placeholder dot;
+ * button over it opens the directions sheet: Apple / Google Maps, Copy address), until then a placeholder with the two-dot pin;
  * the venue's name, its address in Mono, and Google Maps · Apple Maps.
  */
 export default function TicketGettingThere({ venue, event }: { venue: TicketVenue; /** The event's public page, when loaded: the map. */ event: SheltuhEvent | null }) {
@@ -32,7 +34,8 @@ export default function TicketGettingThere({ venue, event }: { venue: TicketVenu
           aria-label={`Directions to ${venue.first}`}
           className={map ? "absolute inset-0 z-10 rounded-card" : "flex h-50 w-full items-center justify-center rounded-control bg-surface"}
         >
-          {!map && <span aria-hidden="true" className="size-4 rounded-full bg-signal" />}
+          {/* The frames' "Map pin · two dots": the orange two-dot mark, 40 wide. */}
+          {!map && <BrandSvg mark={DOTS_MARK} data-map-pin="" className="h-auto w-10 shrink-0 text-signal" />}
         </button>
       </div>
       <div className="flex flex-col gap-1">

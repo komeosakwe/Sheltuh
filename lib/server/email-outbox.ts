@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { EmailOutboxKind, PaymentExceptionKind } from "@/lib/api/types";
 import { TICKET_TRANSFER_RULES } from "@/lib/ticket-transfer-rules";
+import { formatAudExact } from "@/lib/format";
 import type { StateCode } from "@/lib/time-zones";
+import { EVENT_CATEGORIES } from "@/lib/types";
 import { describeTicketHost } from "@/lib/ticketing";
 import {
   buildEventPublishedEmail,
@@ -14,12 +16,13 @@ import type { Deps } from "./deps";
 import type { EmailMessage } from "./email";
 import { isPlainEmailAddress, maskEmail, redactForLog } from "./email-address";
 import { buildEventReminderEmail, reminderDaysAway } from "./event-reminder-email";
-import { buildFollowerNewEventsEmail, FOLLOWER_EMAIL_MAX_EVENTS, followerUnsubscribeLink } from "./follower-email";
+import { buildFollowerNewEventsEmail, FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING, FOLLOWER_EMAIL_MAX_EVENTS, followerUnsubscribeLink } from "./follower-email";
 import { findEventById } from "./handlers/event-queries";
 import { buildHolderMessageEmail } from "./holder-message-email";
 import { CHECKOUT_LIMITS } from "./checkout-attempts";
 import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWelcomeEmail } from "./onboarding-email";
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "./ops-alert-email";
+import { changeLogMissing } from "./order-email-view";
 import { orderReference } from "./order-reference";
 import { EVENT_SELECT, ORDER_SELECT, paymentExceptionDetails, paymentExceptionUrgent, toEvent, toOrder } from "./records";
 import { buildTicketEmail } from "./ticket-email";
@@ -211,6 +214,28 @@ export const TICKET_EMAIL_TAKEN_BACK = "the job was taken back or the order's em
  */
 export const TICKET_EMAIL_TAKEN_BACK_RETRY_SECONDS = 60;
 
+/**
+ * The buyer's name for the ticket email of an order with several tickets
+ * (it names them on their own ticket: the name they gave at checkout, if
+ * any). The ticket page's rule (withBuyerName, ./handlers/orders.ts): never
+ * once support has changed the order's email, since the new address may not
+ * be the buyer's. A deploy ahead of the change log's migration: no name.
+ */
+async function ticketEmailBuyerName(deps: Deps, orderId: string): Promise<string | null> {
+  try {
+    const [row] = await deps.db.query<{ buyer_name: string | null; by_support: boolean }>(
+      `select o.buyer_name,
+              exists (select 1 from private.order_email_changes c where c.order_id = o.id and c.changed_by = 'admin') as by_support
+         from public.orders o where o.id = $1`,
+      [orderId],
+    );
+    return row && !row.by_support ? row.buyer_name : null;
+  } catch (err) {
+    if (await changeLogMissing(deps.db, err)) return null;
+    throw err;
+  }
+}
+
 /** Builds and sends one order's ticket email (`job`'s), only while stillToSend. Never throws. */
 async function deliverTicketEmail(deps: Deps, job: ClaimedJob, orderId: string): Promise<Outcome> {
   try {
@@ -223,12 +248,8 @@ async function deliverTicketEmail(deps: Deps, job: ClaimedJob, orderId: string):
     if (!event) return { sent: false, error: "the event no longer exists", permanent: true };
     // Which wallets' passes are on, for the per-ticket "Add to … Wallet" links (neither call throws: off is undefined).
     const wallet = { google: !!deps.googleWallet(), apple: !!(await deps.appleWallet()) };
-    // An order with several tickets names the buyer on the other tickets' rows (the name they gave at checkout, if any).
-    const [named] =
-      order.tickets.length > 1
-        ? await deps.db.query<{ buyer_name: string | null }>(`select buyer_name from public.orders where id = $1`, [orderId])
-        : [];
-    const message = buildTicketEmail(order, event, deps.siteUrl(), new Date(), wallet, { buyerName: named?.buyer_name ?? null });
+    const buyerName = order.tickets.length > 1 ? await ticketEmailBuyerName(deps, orderId) : null;
+    const message = buildTicketEmail(order, event, deps.siteUrl(), new Date(), wallet, { buyerName });
     // Retried later if it's still due: the job is pending again after a change, and goes to the new address then.
     if (!(await stillToSend(deps, job, message.to))) {
       return { sent: false, error: TICKET_EMAIL_TAKEN_BACK, permanent: false, deferSeconds: TICKET_EMAIL_TAKEN_BACK_RETRY_SECONDS };
@@ -352,6 +373,7 @@ type TransferJobRow = {
   issued_code: string | null;
   current: boolean;
   unexpired: boolean;
+  offer_hours: number;
   closed: boolean;
   sender_holds: boolean;
   not_sent_since: boolean;
@@ -390,6 +412,7 @@ async function deliverTicketTransferEmail(deps: Deps, job: ClaimedJob, kind: Tra
       `select x.id::text as transfer_id, x.status, x.sender_kind, x.from_transfer_id::text as from_transfer_id,
               x.sender_name, x.recipient_name, x.recipient_email, x.holder_name, x.accepted_email, x.issued_code,
               x.superseded_at is null as current, x.expires_at > now() as unexpired,
+              floor(extract(epoch from (x.expires_at - x.created_at)) / 3600)::int as offer_hours,
               now() >= e.starts_at - $2::interval as closed,
               ${SENDER_STILL_HOLDS} as sender_holds, ${NOT_SENT_SINCE} as not_sent_since,
               t.checked_in_at is not null as checked_in,
@@ -466,7 +489,7 @@ async function deliverTicketTransferEmail(deps: Deps, job: ClaimedJob, kind: Tra
           [hashTransferToken(token), row.transfer_id, to, cutoff],
         );
         if (minted.length === 0) return skip("the offer isn't open any more");
-        message = buildTransferOfferEmail({ to, siteUrl, token, senderName: row.sender_name, event, ticket });
+        message = buildTransferOfferEmail({ to, siteUrl, token, senderName: row.sender_name, recipientName: row.recipient_name, event, ticket });
         break;
       }
       case "transfer_ticket":
@@ -476,6 +499,7 @@ async function deliverTicketTransferEmail(deps: Deps, job: ClaimedJob, kind: Tra
           transferId: row.transfer_id,
           senderName: row.sender_name,
           code: row.issued_code ?? "",
+          ...(row.holder_name ? { holderName: row.holder_name } : {}),
           event,
           ticket,
         });
@@ -505,6 +529,8 @@ async function deliverTicketTransferEmail(deps: Deps, job: ClaimedJob, kind: Tra
           fromTransferId: row.from_transfer_id,
           recipientName: row.recipient_name,
           ticketNumber: row.ticket_number,
+          ticketCount: row.ticket_count,
+          offerHours: Number(row.offer_hours),
           event,
           closed: row.closed,
           checkedIn: row.checked_in,
@@ -605,11 +631,12 @@ async function deliverFollowerEmail(deps: Deps, followId: string): Promise<Outco
       email_confirmed: boolean;
       organiser_name: string;
       approved: boolean;
+      user_id: string;
     }>(
       // Times as text, to the microsecond, so a boundary never moves: a JS Date
       // keeps milliseconds, and postgres.js sends a parameter the server types
       // as timestamptz through new Date(), hence `$n::text::timestamptz` below.
-      `select f.organiser_id, f.notify_new_events as notify, coalesce(f.notified_through, f.created_at)::text as since,
+      `select f.organiser_id, f.user_id, f.notify_new_events as notify, coalesce(f.notified_through, f.created_at)::text as since,
               u.email, u.email_confirmed_at is not null as email_confirmed,
               o.display_name as organiser_name, o.status = 'approved' as approved
          from public.organiser_follows f
@@ -657,6 +684,14 @@ async function deliverFollowerEmail(deps: Deps, followId: string): Promise<Outco
       createHash("sha256").update(token, "utf8").digest("hex"),
       followId,
     ]);
+    // "More from people you follow": up to three other approved organisers this member follows (names and ids only).
+    const alsoFollowing = await deps.db.query<{ id: string; name: string }>(
+      `select o.id, o.display_name as name from public.organiser_follows f
+         join public.organisers o on o.id = f.organiser_id
+        where f.user_id = $1 and f.organiser_id <> $2 and o.status = 'approved'
+        order by f.created_at desc, o.id limit ${FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING}`,
+      [follow.user_id, follow.organiser_id],
+    );
     const siteUrl = deps.siteUrl();
     await deps.sendEmail(
       buildFollowerNewEventsEmail({
@@ -667,6 +702,7 @@ async function deliverFollowerEmail(deps: Deps, followId: string): Promise<Outco
         total: events.length,
         siteUrl,
         unsubscribeLink: followerUnsubscribeLink(siteUrl, token),
+        alsoFollowing,
       }),
     );
     // Only after the send: a failed attempt retries with the same events (and any newer).
@@ -715,6 +751,39 @@ function recipientHash(email: string): string {
   return createHash("sha256").update(email.toLowerCase(), "utf8").digest("hex");
 }
 
+/** The organiser's followers who get new-event emails (an event row's `e.organiser_id`). */
+const FOLLOWERS_SQL = `(select count(*) from public.organiser_follows f
+                          where f.organiser_id = e.organiser_id and f.notify_new_events)`;
+
+/** "120 · from A$19.50 · buyer pays fee" for the event review email; "Sold on {host}" for an external link. */
+function reviewTicketsLine(row: {
+  external_url: string | null;
+  tickets_total: number | string | null;
+  min_price_cents: number | string | null;
+  fee_policies: string[] | null;
+}): string | undefined {
+  if (row.external_url) {
+    const host = describeTicketHost(row.external_url)?.host;
+    return host ? `Sold on ${host}` : undefined;
+  }
+  if (row.tickets_total === null || row.min_price_cents === null) return undefined;
+  const min = Number(row.min_price_cents);
+  const parts = [String(Number(row.tickets_total)), min === 0 ? "from free" : `from ${formatAudExact(min)}`];
+  const policies = row.fee_policies ?? [];
+  if (min > 0 || policies.length > 0) {
+    if (policies.length === 1) parts.push(policies[0] === "buyer-pays" ? "buyer pays fee" : "organiser pays fee");
+    else if (policies.length > 1) parts.push("fee split by ticket");
+  }
+  return parts.join(" · ");
+}
+
+/** An organiser's categories as their labels ("Art · Workshop"). */
+function categoryLabels(value: string[] | string): string {
+  // node-postgres parses text[]; PGlite may hand back the array literal.
+  const ids = Array.isArray(value) ? value : value.replace(/^\{|\}$/g, "").split(",").filter(Boolean);
+  return ids.map((id) => EVENT_CATEGORIES.find((c) => c.value === id)?.label ?? id).join(" · ");
+}
+
 /** The email about one admin job (a review, or an organiser's publish), for `to`; or why there's nothing to send. */
 async function reviewEmailBuilder(
   deps: Deps,
@@ -724,15 +793,23 @@ async function reviewEmailBuilder(
   if (job.job_kind === "event_published" && job.job_event_id) {
     const [row] = await deps.db.query<{
       title: string;
+      slug: string;
       starts_at: Date | string;
+      ends_at: Date | string;
       state: StateCode;
       time_zone: string;
       live: boolean;
       organiser_name: string;
       external_url: string | null;
+      published_at: Date | string | null;
+      followers: number | string;
     }>(
-      `select e.title, e.starts_at, e.state, e.time_zone, e.status = 'published' as live, o.display_name as organiser_name,
-              case when e.ticketing_mode = 'external' then e.external_ticket_url end as external_url
+      `select e.title, e.slug, e.starts_at, e.ends_at, e.state, e.time_zone, e.status = 'published' as live,
+              o.display_name as organiser_name,
+              case when e.ticketing_mode = 'external' then e.external_ticket_url end as external_url,
+              (select max(l.created_at) from public.event_moderation_log l
+                where l.event_id = e.id and l.action = 'approved') as published_at,
+              ${FOLLOWERS_SQL} as followers
          from public.events e join public.organisers o on o.id = e.organiser_id
         where e.id = $1`,
       [job.job_event_id],
@@ -748,10 +825,14 @@ async function reviewEmailBuilder(
           title: row.title,
           organiserName: row.organiser_name,
           startsAt,
+          endsAt: new Date(row.ends_at).toISOString(),
           timeZone: row.time_zone,
           state: row.state,
           ticketHost,
           siteUrl,
+          ...(row.published_at ? { publishedAt: new Date(row.published_at).toISOString() } : {}),
+          followers: Number(row.followers),
+          eventUrl: `${siteUrl}/events/${encodeURIComponent(row.slug)}`,
         }),
     };
   }
@@ -759,16 +840,43 @@ async function reviewEmailBuilder(
     const [row] = await deps.db.query<{
       title: string;
       starts_at: Date | string;
+      ends_at: Date | string;
       state: StateCode;
       time_zone: string;
       waiting: boolean;
       organiser_name: string;
+      organiser_approved_at: Date | string | null;
       resubmitted: boolean;
+      venue_name: string;
+      suburb: string;
+      external_url: string | null;
+      tickets_total: number | string | null;
+      min_price_cents: number | string | null;
+      fee_policies: string[] | null;
+      followers: number | string;
+      submitted_at: Date | string | null;
+      submissions: number | string;
+      asked_for: string | null;
     }>(
-      `select e.title, e.starts_at, e.state, e.time_zone, e.status = 'pending_review' as waiting, o.display_name as organiser_name,
+      `select e.title, e.starts_at, e.ends_at, e.state, e.time_zone, e.status = 'pending_review' as waiting,
+              o.display_name as organiser_name, case when o.status = 'approved' then o.reviewed_at end as organiser_approved_at,
               -- Back for review after an admin rejected or unpublished it.
               exists (select 1 from public.event_moderation_log l
-                       where l.event_id = e.id and l.action in ('rejected', 'unpublished')) as resubmitted
+                       where l.event_id = e.id and l.action in ('rejected', 'unpublished')) as resubmitted,
+              e.venue_name, e.suburb,
+              case when e.ticketing_mode = 'external' then e.external_ticket_url end as external_url,
+              (select sum(t.quantity_available) from public.ticket_types t where t.event_id = e.id) as tickets_total,
+              (select min(t.price_cents) from public.ticket_types t where t.event_id = e.id) as min_price_cents,
+              (select array_agg(distinct t.fee_policy::text) from public.ticket_types t where t.event_id = e.id) as fee_policies,
+              ${FOLLOWERS_SQL} as followers,
+              (select max(l.created_at) from public.event_moderation_log l
+                where l.event_id = e.id and l.action = 'submitted') as submitted_at,
+              (select count(*) from public.event_moderation_log l
+                where l.event_id = e.id and l.action = 'submitted') as submissions,
+              -- The reason given with the last rejection or unpublish (what the admin asked for).
+              (select l.reason from public.event_moderation_log l
+                where l.event_id = e.id and l.action in ('rejected', 'unpublished')
+                order by l.created_at desc, l.id desc limit 1) as asked_for
          from public.events e join public.organisers o on o.id = e.organiser_id
         where e.id = $1`,
       [job.job_event_id],
@@ -776,6 +884,7 @@ async function reviewEmailBuilder(
     if (!row) return { skip: "the event no longer exists" };
     if (!row.waiting) return { skip: "the event isn't waiting for review any more" };
     const startsAt = new Date(row.starts_at).toISOString();
+    const tickets = reviewTicketsLine(row);
     return {
       build: (to) =>
         buildEventReviewEmail({
@@ -783,30 +892,75 @@ async function reviewEmailBuilder(
           title: row.title,
           organiserName: row.organiser_name,
           startsAt,
+          endsAt: new Date(row.ends_at).toISOString(),
           timeZone: row.time_zone,
           state: row.state,
           resubmitted: row.resubmitted,
           siteUrl,
+          venue: row.suburb ? `${row.venue_name}, ${row.suburb}` : row.venue_name,
+          ...(tickets ? { tickets } : {}),
+          ...(row.organiser_approved_at ? { organiserApprovedAt: new Date(row.organiser_approved_at).toISOString() } : {}),
+          followers: Number(row.followers),
+          ...(row.submitted_at ? { submittedAt: new Date(row.submitted_at).toISOString() } : {}),
+          resubmission: Number(row.submissions),
+          ...(row.asked_for ? { askedFor: row.asked_for } : {}),
         }),
     };
   }
   if (job.job_kind === "organiser_review" && job.job_organiser_id) {
-    const [row] = await deps.db.query<{ display_name: string; waiting: boolean }>(
-      `select o.display_name, o.status = 'pending' as waiting from public.organisers o where o.id = $1`,
+    const [row] = await deps.db.query<{
+      display_name: string;
+      waiting: boolean;
+      categories: string[] | string;
+      created_at: Date | string;
+    }>(
+      `select o.display_name, o.status = 'pending' as waiting, o.categories::text[] as categories, o.created_at
+         from public.organisers o where o.id = $1`,
       [job.job_organiser_id],
     );
     if (!row) return { skip: "the application no longer exists" };
     if (!row.waiting) return { skip: "the application isn't waiting for review any more" };
-    return { build: (to) => buildOrganiserReviewEmail({ to, organiserName: row.display_name, siteUrl }) };
+    const application = {
+      categories: categoryLabels(row.categories),
+      appliedAt: new Date(row.created_at).toISOString(),
+    };
+    return { build: (to) => buildOrganiserReviewEmail({ to, organiserName: row.display_name, siteUrl, application }) };
   }
   if (job.job_kind === "organiser_joined" && job.job_organiser_id) {
-    const [row] = await deps.db.query<{ display_name: string; approved: boolean }>(
-      `select o.display_name, o.status = 'approved' as approved from public.organisers o where o.id = $1`,
+    const [row] = await deps.db.query<{
+      display_name: string;
+      approved: boolean;
+      link_made_at: Date | string | null;
+      joined_at: Date | string | null;
+      events: number | string;
+    }>(
+      `select o.display_name, o.status = 'approved' as approved, l.created_at as link_made_at,
+              l.used_at as joined_at,
+              (select count(*) from public.events e where e.organiser_id = o.id) as events
+         from public.organisers o
+         left join lateral (
+           select il.created_at, il.used_at
+             from private.organiser_invite_links il
+            where il.organiser_id = o.id and il.status = 'used'
+            order by il.used_at desc
+            limit 1
+         ) l on true
+        where o.id = $1`,
       [job.job_organiser_id],
     );
     if (!row) return { skip: "the organiser no longer exists" };
     if (!row.approved) return { skip: "the organiser isn't approved any more" };
-    return { build: (to) => buildOrganiserJoinedEmail({ to, organiserName: row.display_name, siteUrl }) };
+    return {
+      build: (to) =>
+        buildOrganiserJoinedEmail({
+          to,
+          organiserName: row.display_name,
+          siteUrl,
+          ...(row.link_made_at ? { linkMadeAt: new Date(row.link_made_at).toISOString() } : {}),
+          ...(row.joined_at ? { joinedAt: new Date(row.joined_at).toISOString() } : {}),
+          events: Number(row.events),
+        }),
+    };
   }
   return { skip: "unknown job" };
 }
@@ -989,8 +1143,10 @@ async function deliverOnboardingEmail(deps: Deps, jobId: string): Promise<Outcom
       email: string | null;
       confirmed: boolean;
       unavailable: boolean;
+      display_name: string | null;
     }>(
       `select e.kind, e.user_id, u.email, u.email_confirmed_at is not null as confirmed,
+              (select p.display_name from public.profiles p where p.user_id = e.user_id) as display_name,
               (u.deleted_at is not null or coalesce(u.banned_until > now(), false)) as unavailable
          from private.email_outbox j
          join private.onboarding_emails e on e.id = j.onboarding_id
@@ -1004,7 +1160,9 @@ async function deliverOnboardingEmail(deps: Deps, jobId: string): Promise<Outcom
     if (!row.confirmed) return skip("the account's email address isn't confirmed");
     const siteUrl = deps.siteUrl();
     if (row.kind === "member_welcome") {
-      await deps.sendEmail(buildMemberWelcomeEmail({ to: row.email, siteUrl }));
+      // "Welcome to Sheltüh, Sam.": the first word of their profile's name, when they have one.
+      const firstName = row.display_name?.trim().split(/\s+/)[0] ?? null;
+      await deps.sendEmail(buildMemberWelcomeEmail({ to: row.email, firstName, siteUrl }));
       return { sent: true };
     }
     const [organiser] = await deps.db.query<{ status: "pending" | "approved" | "rejected" }>(
@@ -1178,6 +1336,8 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
       organiser_status: string;
       order_status: string;
       buyer_email: string | null;
+      order_id: string;
+      created_at: string | Date;
       event_id: string;
       recipient_hash: string;
       /** Whether the order's address is still the one the message was queued for (false once its email was changed). */
@@ -1186,7 +1346,7 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
     }>(
       `select r.id as recipient_id, m.id as message_id, r.sent_at is not null as sent, m.subject, m.body,
               m.cancelled_at is not null as cancelled, e.title as event_title, e.status::text as event_status,
-              e.id as event_id, r.recipient_hash,
+              e.id as event_id, r.recipient_hash, o.id as order_id, m.created_at,
               coalesce(private.email_recipient_hash(o.buyer_email) = r.recipient_hash, false) as same_recipient,
               exists (select 1 from private.holder_message_suppressions s
                        where s.organiser_id = m.organiser_id and s.recipient_hash = r.recipient_hash) as suppressed,
@@ -1212,10 +1372,12 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
     if (row.suppressed) return refuse("they asked to stop messages from this organiser");
     // The order it was queued for may have been refunded since; another paid order of the inbox's will do.
     let buyerEmail = row.buyer_email;
+    let orderId = row.order_id;
     if (row.order_status !== "paid") {
       const other = await otherPaidOrder(deps, row.event_id, row.recipient_hash);
       if (!other) return refuse("the order isn't paid any more");
       buyerEmail = other.buyer_email;
+      orderId = other.id;
     }
     if (row.event_status !== "published") return refuse("the event isn't published any more");
     if (row.organiser_status !== "approved") return refuse("the organiser isn't approved any more");
@@ -1227,7 +1389,10 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
       const other = await otherPaidOrder(deps, row.event_id, row.recipient_hash);
       if (!other || !isPlainEmailAddress(other.buyer_email)) return refuse(RECIPIENT_CHANGED);
       buyerEmail = other.buyer_email;
+      orderId = other.id;
     }
+    // The event's card and detail rows.
+    const event = await findEventById(deps.db, row.event_id);
     const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
       `select private.take_platform_rate_limit($1, $2, interval '1 day') as allowed`,
       [HOLDER_MESSAGES_DAILY.bucket, HOLDER_MESSAGES_DAILY.limit],
@@ -1252,6 +1417,9 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
         subject: row.subject,
         body: row.body,
         siteUrl: deps.siteUrl(),
+        ...(event ? { event } : {}),
+        orderId,
+        sentAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
       }),
     );
   } catch (err) {
