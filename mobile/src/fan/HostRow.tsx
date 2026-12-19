@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { usePalette } from "~/theme/palette";
-import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { FollowButton } from "./FollowButton";
 import { HostLogo } from "./HostLogo";
@@ -31,6 +31,7 @@ export function HostRow({ organiserId, name, suburb, logoUri, onOpen, onAction }
         accessibilityRole="link"
         accessibilityLabel={name}
         accessibilityHint="Opens their host page"
+        hitSlop={{ top: 8, bottom: 8 }}
         onPress={() => {
           onAction?.();
           onOpen();
@@ -39,11 +40,11 @@ export function HostRow({ organiserId, name, suburb, logoUri, onOpen, onAction }
       >
         <HostLogo name={name} uri={logoUri} size={32} />
         <View style={styles.text}>
-          <AppText variant="itemTitle" numberOfLines={large ? 2 : 1}>
+          <AppText variant="fBodySStrong" numberOfLines={large ? 2 : 1}>
             {name}
           </AppText>
           {place ? (
-            <AppText variant="metaS" tone="muted" numberOfLines={large ? 2 : 1}>
+            <AppText variant="fMono" tone="muted" numberOfLines={large ? 2 : 1}>
               {place}
             </AppText>
           ) : null}
@@ -56,24 +57,21 @@ export function HostRow({ organiserId, name, suburb, logoUri, onOpen, onAction }
   );
 }
 
+// App v8's `Feed post` organiser row: a 32 avatar, 8 to the name over the suburb (mono), Follow at the right.
 const styles = StyleSheet.create({
-  row: { minHeight: TARGET_MIN, paddingHorizontal: space(1), flexDirection: "row", alignItems: "center", columnGap: space(1.5) },
+  row: { minHeight: 32, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   wrap: { flexWrap: "wrap" },
-  // The pressed fill reaches 8 past the logo on the left.
   link: {
     flex: 1,
-    minHeight: TARGET_MIN,
+    minHeight: 32,
     flexDirection: "row",
     alignItems: "center",
-    columnGap: space(1.5),
-    marginLeft: -space(1),
-    paddingLeft: space(1),
+    columnGap: space(1),
     borderRadius: radius.control,
   },
   linkFull: { flexBasis: "100%" },
   text: { flex: 1 },
-  // The 48 target overhangs by 12, so the word lines up with the image's right edge.
-  follow: { flexShrink: 0, marginRight: -space(1.5) },
-  // Under the name at large text: the word (not its target) lines up with the name (32 logo + 12 gap − 12 padding).
-  followUnder: { marginLeft: 32 },
+  follow: { flexShrink: 0 },
+  // Under the name at large text: lined up with the name (32 avatar + 8).
+  followUnder: { marginLeft: 40 },
 });

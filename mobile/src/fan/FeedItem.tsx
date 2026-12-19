@@ -31,7 +31,7 @@ export function FeedItem({ event, imageUri, logoUri, now, origin, onOpen, onHost
   const organiserId = event.organiserId;
   const hostName = event.organiserName.trim();
   return (
-    <View>
+    <View style={styles.post}>
       {organiserId && hostName ? (
         <HostRow organiserId={organiserId} name={hostName} suburb={event.suburb} logoUri={logoUri} onOpen={() => onHost(organiserId)} onAction={clear} />
       ) : null}
@@ -63,5 +63,7 @@ export function FeedItem({ event, imageUri, logoUri, now, origin, onOpen, onHost
 }
 
 const styles = StyleSheet.create({
-  error: { marginTop: space(0.5), paddingHorizontal: space(1) },
+  // App v8's `Feed post`: its parts 8 apart.
+  post: { rowGap: space(1) },
+  error: { marginTop: space(0.5) },
 });

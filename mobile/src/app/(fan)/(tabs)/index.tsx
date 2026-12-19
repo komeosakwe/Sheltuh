@@ -17,10 +17,12 @@ import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
+import { topBarTop } from "~/ui/Screen";
+import { useTabBarSpace } from "~/ui/TabBar";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 
-/** The list's own side padding: with the card's 8, its image sits 16 from the screen's edge. */
-const LIST_PADDING = space(1);
+/** The list's side padding (App v8: 16). */
+const LIST_PADDING = space(2);
 
 /**
  * Scene: the For you feed (docs/design/app-fan-b1.md §6.2, frames A3 and A8). Upcoming events, those under way
@@ -33,6 +35,7 @@ export default function SceneScreen() {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
+  const tabBarSpace = useTabBarSpace();
   const nowMs = useNow();
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [filters, setFilters] = useState<EventFilters>(NO_FILTERS);
@@ -61,7 +64,7 @@ export default function SceneScreen() {
   const filtersLine = otherFiltersLine(filters);
 
   const header = (
-    <View style={[styles.header, { paddingTop: insets.top + space(1) }]}>
+    <View style={[styles.header, { paddingTop: topBarTop(insets.top) }]}>
       <View style={styles.inset}>
         <SearchEntry
           onPress={() => {
@@ -75,11 +78,11 @@ export default function SceneScreen() {
       </View>
       <View style={[styles.inset, styles.heading]}>
         {refreshError ? <RefreshNotice /> : null}
-        <AppText variant="title" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
+        <AppText variant="fH3" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
           {feedHeading(filters)}
         </AppText>
         {filtersLine ? (
-          <AppText variant="metaM" tone="muted" style={styles.filtersLine}>
+          <AppText variant="fMono" tone="muted">
             {filtersLine}
           </AppText>
         ) : null}
@@ -92,7 +95,10 @@ export default function SceneScreen() {
       ref={list}
       testID="scene-feed"
       style={{ backgroundColor: palette.background }}
-      contentContainerStyle={[styles.content, { paddingLeft: LIST_PADDING + insets.left, paddingRight: LIST_PADDING + insets.right }]}
+      contentContainerStyle={[
+        styles.content,
+        { paddingLeft: LIST_PADDING + insets.left, paddingRight: LIST_PADDING + insets.right, paddingBottom: tabBarSpace },
+      ]}
       data={events}
       keyExtractor={(event) => event.id}
       renderItem={({ item }) => (
@@ -173,12 +179,13 @@ function Body({
   return null;
 }
 
+// App v8 (C2): the top bar 48 from the top, its chips 8 under the search bar, "For you" 24 under them and the
+// first post 16 under the heading; posts 24 apart.
 const styles = StyleSheet.create({
-  content: { width: "100%", maxWidth: 560 + 2 * LIST_PADDING, alignSelf: "center", paddingBottom: space(4) },
-  header: { paddingBottom: space(3) },
-  inset: { paddingHorizontal: space(1) },
-  filters: { marginTop: space(1.5), marginHorizontal: -LIST_PADDING },
+  content: { width: "100%", maxWidth: 560 + 2 * LIST_PADDING, alignSelf: "center" },
+  header: { paddingBottom: space(2) },
+  inset: {},
+  filters: { marginTop: space(1), marginHorizontal: -LIST_PADDING },
   heading: { marginTop: space(3) },
-  filtersLine: { marginTop: space(0.5) },
   separator: { height: space(3) },
 });

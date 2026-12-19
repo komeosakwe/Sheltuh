@@ -1,7 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { figma, radius, space } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
@@ -122,6 +122,9 @@ export function FeedFooter({
   return <View style={styles.footer}>{body}</View>;
 }
 
+/** App v8's search bar words. */
+export const SEARCH_PLACEHOLDER = "Events, artists, venues";
+
 /** Looks like the search field (its resting stroke: FanLook.fieldStroke) and opens Search, its field focused (src/fan/search-focus.ts). */
 export function SearchEntry({ onPress }: { onPress: () => void }) {
   const palette = usePalette();
@@ -131,15 +134,16 @@ export function SearchEntry({ onPress }: { onPress: () => void }) {
       accessibilityRole="button"
       accessibilityLabel="Search events"
       accessibilityHint="Opens search"
+      hitSlop={{ top: 4, bottom: 4 }}
       onPress={onPress}
       style={({ pressed }) => [
         styles.search,
-        { backgroundColor: pressed ? palette.hover : palette.card, ...fieldStroke(fanLook, palette, false) },
+        { backgroundColor: pressed ? palette.hover : figma.glass, ...fieldStroke(fanLook, palette, false) },
       ]}
     >
       <Icon name="search" size={20} color={palette.muted} />
-      <AppText tone="muted" numberOfLines={1} style={styles.searchText}>
-        Events, hosts, venues
+      <AppText variant="fBodyS" tone="muted" numberOfLines={1} style={styles.searchText}>
+        {SEARCH_PLACEHOLDER}
       </AppText>
     </Pressable>
   );
@@ -159,13 +163,13 @@ const styles = StyleSheet.create({
   spinner: { height: 48 },
   moreError: { rowGap: space(1) },
   centred: { textAlign: "center" },
+  // App v8's `Search bar`: 40 tall, radius 8, 16 in, the icon 8 from the words. Its touch area reaches 48.
   search: {
-    minHeight: TARGET_MIN,
+    minHeight: 40,
     borderRadius: radius.control,
     flexDirection: "row",
     alignItems: "center",
-    paddingLeft: space(1.5),
-    paddingRight: space(2),
+    paddingHorizontal: space(2),
     columnGap: space(1),
   },
   searchText: { flex: 1 },

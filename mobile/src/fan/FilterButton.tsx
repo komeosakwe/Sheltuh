@@ -2,14 +2,14 @@ import type { Ref } from "react";
 import { Pressable, StyleSheet, View, type PressableInstance } from "react-native";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, strokeControl, TARGET_MIN } from "~/theme/tokens";
+import { figma, radius, TARGET_MIN } from "~/theme/tokens";
 import { selectedLook } from "~/ui/Chip";
 import { Dots } from "~/ui/Dots";
 import { Icon } from "~/ui/Icon";
 
 /**
- * Search's Filters button (docs/design/app-fan-b1.md §6.5): 48 × 48, radius 8, the `filter` mark; outlined with no
- * filters, the selected look (FanLook.selectedChip, in the look in scope) once any is set. Says how many are set.
+ * App v8's filter button (`Filter` in the top bar): a 32 glass square, radius 8, the 18pt sliders mark, its touch
+ * area grown to 48; the selected look (FanLook.selectedChip) once any filter is set. Says how many are set.
  */
 export function FilterButton({ count, onPress, ref }: { count: number; onPress: () => void; ref?: Ref<PressableInstance> }) {
   const palette = usePalette();
@@ -23,12 +23,13 @@ export function FilterButton({ count, onPress, ref }: { count: number; onPress: 
       accessibilityValue={{ text: set ? `${count} set` : "none" }}
       accessibilityHint="Opens filters"
       onPress={onPress}
+      hitSlop={SLOP}
       style={({ pressed }) => {
         if (set) {
           const look = selectedLook(fanLook, palette, pressed);
           return [styles.button, { backgroundColor: look.fill, borderColor: look.fill, opacity: look.opacity }];
         }
-        return [styles.button, { borderColor: palette.foreground }, pressed && { backgroundColor: palette.hover }];
+        return [styles.button, { backgroundColor: figma.glass, borderColor: figma.glassStroke }, pressed && { backgroundColor: palette.hover }];
       }}
     >
       {({ pressed }) => {
@@ -40,7 +41,7 @@ export function FilterButton({ count, onPress, ref }: { count: number; onPress: 
                 <Dots />
               </View>
             ) : null}
-            <Icon name="filter" color={set ? look.ink : palette.foreground} />
+            <Icon name="filter" size={18} color={set ? look.ink : palette.foreground} />
           </>
         );
       }}
@@ -48,15 +49,18 @@ export function FilterButton({ count, onPress, ref }: { count: number; onPress: 
   );
 }
 
+const SIZE = 32;
+const SLOP = (TARGET_MIN - SIZE) / 2;
+
 const styles = StyleSheet.create({
   button: {
-    width: TARGET_MIN,
-    height: TARGET_MIN,
+    width: SIZE,
+    height: SIZE,
     borderRadius: radius.control,
-    borderWidth: strokeControl,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
   // Above the mark, so the mark stays centred.
-  dots: { position: "absolute", top: 5 },
+  dots: { position: "absolute", top: 2 },
 });

@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { Pressable, StyleSheet, type PressableInstance } from "react-native";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { radius } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { textActionLook } from "~/ui/fan-look";
@@ -71,10 +71,11 @@ export function FollowButton({ organiserId, hostName, variant, onPress, stacked 
       accessibilityHint={hint}
       accessibilityState={{ busy }}
       onPress={press}
+      hitSlop={TEXT_SLOP}
       style={({ pressed }) => [styles.text, pressed && { backgroundColor: palette.hover }]}
     >
       <AppText
-        variant="button"
+        variant="fBodySStrong"
         style={
           following
             ? { color: palette.muted }
@@ -87,11 +88,12 @@ export function FollowButton({ organiserId, hostName, variant, onPress, stacked 
   );
 }
 
+/** The text Follow sits flush (App v8), its touch area grown to 48. */
+const TEXT_SLOP = { top: 14, bottom: 14, left: 12, right: 12 };
+
 const styles = StyleSheet.create({
   text: {
-    minHeight: TARGET_MIN,
-    minWidth: TARGET_MIN,
-    paddingHorizontal: space(1.5),
+    minHeight: 20,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.control,
