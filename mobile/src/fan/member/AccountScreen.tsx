@@ -42,7 +42,7 @@ export function AccountScreen({
   return (
     <>
       <FanHeader onBack={back} />
-      <Screen>
+      <Screen grow={Boolean(footer)}>
         <View style={styles.head}>
           {/* The brand's two-dot mark (docs/design/brand-guidelines.md): decoration, not read. */}
           <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -66,10 +66,11 @@ export function AccountScreen({
 }
 
 const styles = StyleSheet.create({
-  // A2–A6: the mark 48 under Back, the heading 16 under it, the form 56 under the line.
-  head: { alignItems: "center", rowGap: space(1), paddingTop: space(4), paddingBottom: space(5) },
-  dots: { flexDirection: "row", columnGap: space(2), marginBottom: space(1) },
+  // A2–A6: the mark 64 under Back, the heading 24 under it, the form 64 under the line.
+  head: { alignItems: "center", rowGap: space(1), paddingTop: space(4), paddingBottom: space(6) },
+  dots: { flexDirection: "row", columnGap: space(2), marginBottom: space(2) },
   dot: { width: 16, height: 16, borderRadius: 4, backgroundColor: brand.signal },
   centred: { textAlign: "center" },
-  footer: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", columnGap: space(1), marginTop: space(4) },
+  // A2, A3: the foot line at the bottom of the screen, centred.
+  footer: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", columnGap: space(1), marginTop: "auto", paddingTop: space(4) },
 });

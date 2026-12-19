@@ -1,36 +1,40 @@
 import { useRef, useState } from "react";
 import { StyleSheet, View, type TextInputInstance } from "react-native";
-import { emailError, passwordError } from "~/shared";
+import { emailError } from "~/shared";
 import { space } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { LegalNote } from "~/ui/LegalNote";
+import { Checkbox } from "~/ui/Checkbox";
+import { LegalLine } from "~/ui/LegalNote";
 import { TextField } from "~/ui/TextField";
-import { TextLink } from "~/ui/TextLink";
 import { signUpErrorCopy, type AuthField } from "./auth-errors";
 import { useAuth } from "./AuthProvider";
+import { passwordMissing } from "./password-hint";
 
 type Field = "email" | "password";
 
 interface Props {
   /** The account is made and its code emailed: on to the code step, with the address. */
   onCodeSent: (email: string) => void;
-  onSignIn: () => void;
   /** Create account was tapped (or the keyboard's go): the provider buttons above clear their error. */
   onSubmit?: () => void;
 }
 
-/** The web's password rules (lib/auth/password-rules.ts), in a sentence. Stays under the field with an error. */
-export const PASSWORD_HELP = "At least 8 characters, with an uppercase letter, a lowercase letter and a number.";
+/** App v8 A2's opt-in, unticked until the person ticks it (Spam Act). */
+export const WEEKLY_EMAIL_LABEL = "Send me what’s on each week";
 
 /**
- * Making an account, as the web's sign-up (components/auth/SignupForm.tsx): an email and a password that meets the
- * web's rules (lib/auth/password-rules.ts), checked here before Supabase is called; then Supabase emails a code that
- * confirms the address (VerifyEmailForm). The privacy line sits under the button, as on the web. On any error, focus
- * goes to the first marked field and the error is said.
+ * Making an account, as App v8 A2 draws it: email, password, the weekly-email opt-in, the terms line, then Create
+ * account. The password must meet the web's rules (lib/auth/password-rules.ts), checked here before Supabase is
+ * called, but they aren't shown up front: only after a submit fails does the field say what's missing, and it
+ * updates as they type until the password is fine (owner decision, 19 Dec). Supabase then emails a code that confirms
+ * the address (VerifyEmailForm). On any error, focus goes to the first marked field and the error is said.
+ *
+ * The opt-in isn't sent anywhere yet: no API stores marketing consent. It stays unticked by default and its value
+ * goes nowhere until an endpoint records it with the account.
  */
-export function SignUpForm({ onCodeSent, onSignIn, onSubmit }: Props) {
+export function SignUpForm({ onCodeSent, onSubmit }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -38,13 +42,16 @@ export function SignUpForm({ onCodeSent, onSignIn, onSubmit }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<AuthField[]>([]);
   const [busy, setBusy] = useState(false);
+  const [weekly, setWeekly] = useState(false);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   useAnnouncement(error ?? fieldErrors.email ?? fieldErrors.password);
 
   const edit = (field: Field, set: (value: string) => void) => (value: string) => {
     set(value);
-    if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    // After a failed submit, the password's line keeps saying what's still missing, and goes once it's all there.
+    if (field === "password" && fieldErrors.password && value) setFieldErrors((current) => ({ ...current, password: passwordMissing(value) }));
+    else if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
     if (error && (errorFields.length === 0 || errorFields.includes(field))) {
       setError(null);
       setErrorFields([]);
@@ -56,7 +63,7 @@ export function SignUpForm({ onCodeSent, onSignIn, onSubmit }: Props) {
     onSubmit?.();
     setError(null);
     setErrorFields([]);
-    const invalid = { email: emailError(email), password: passwordError(password, "Enter a password") };
+    const invalid = { email: emailError(email), password: password ? passwordMissing(password) : "Enter a password" };
     setFieldErrors(invalid);
     if (invalid.email || invalid.password) {
       (invalid.email ? emailRef : passwordRef).current?.focus();
@@ -110,7 +117,6 @@ export function SignUpForm({ onCodeSent, onSignIn, onSubmit }: Props) {
         returnKeyType="go"
         submitBehavior="blurAndSubmit"
         onSubmitEditing={() => void submit()}
-        help={PASSWORD_HELP}
         error={fieldErrors.password}
         formError={inForm("password")}
       />
@@ -119,13 +125,24 @@ export function SignUpForm({ onCodeSent, onSignIn, onSubmit }: Props) {
           {error}
         </AppText>
       ) : null}
-      <Button label="Create account" busyLabel="Creating account…" variant="signal" hug busy={busy} onPress={() => void submit()} />
-      <LegalNote />
-      <TextLink label="Already have an account? Sign in" onPress={onSignIn} />
+      <View style={styles.weekly}>
+        <Checkbox label={WEEKLY_EMAIL_LABEL} checked={weekly} onChange={setWeekly} />
+      </View>
+      <View style={styles.block}>
+        <LegalLine />
+        <View style={styles.buttonRow}>
+          <Button label="Create account" busyLabel="Creating account…" variant="signal" hug busy={busy} onPress={() => void submit()} />
+        </View>
+      </View>
     </View>
   );
 }
 
+// A2: the fields and the opt-in 16 apart, the terms line 24 under them and the button 24 under it, centred.
 const styles = StyleSheet.create({
   form: { rowGap: space(2) },
+  // The box is 20 in a 48 target: pulled in so it sits 8 under the field, as drawn.
+  weekly: { marginVertical: -space(1.5) },
+  block: { rowGap: space(3), marginTop: space(1) },
+  buttonRow: { alignItems: "center" },
 });

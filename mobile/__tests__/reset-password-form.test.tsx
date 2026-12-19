@@ -40,7 +40,8 @@ describe("password reset form", () => {
     const { auth, onDone } = await renderForm();
     await toConfirmStep();
     expect(auth.requestPasswordReset).toHaveBeenCalledWith("door@example.com");
-    expect(screen.getByText(/^Needs 8\+ characters, uppercase letter, lowercase letter, number\.$/, shown)).toBeTruthy();
+    // No rules up front: they're said only after a try that misses them.
+    expect(screen.queryByText(/characters/, shown)).toBeNull();
     await confirm(" 123456 ", "NewSecret1");
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(auth.confirmPasswordReset).toHaveBeenCalledWith("door@example.com", "123456", "NewSecret1");
@@ -54,8 +55,13 @@ describe("password reset form", () => {
     await toConfirmStep();
     await confirm("", "short");
     expect(await screen.findByText("Enter the reset code", shown)).toBeTruthy();
-    expect(screen.getByText("Password doesn't meet the requirements.", shown)).toBeTruthy();
+    expect(screen.getByText("Your password needs at least 8 characters, an uppercase letter and a number.", shown)).toBeTruthy();
     expect(auth.confirmPasswordReset).not.toHaveBeenCalled();
+    // As they type, it says what's still missing, then goes.
+    await fireEvent.changeText(screen.getByLabelText(/^New password/), "shortPass");
+    expect(screen.getByText("Your password needs a number.", shown)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText(/^New password/), "shortPass1");
+    expect(screen.queryByText(/^Your password needs/, shown)).toBeNull();
     await fireEvent.changeText(screen.getByLabelText(/^Reset code/), "1");
     expect(screen.queryByText("Enter the reset code", shown)).toBeNull();
   });

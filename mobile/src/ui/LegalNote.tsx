@@ -1,5 +1,5 @@
-import { StyleSheet, View } from "react-native";
-import { space } from "~/theme/tokens";
+import { StyleSheet, Text, View } from "react-native";
+import { dark, space } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { openSitePage, privacyUrl, termsUrl } from "./legal";
 import { TextLink } from "./TextLink";
@@ -28,4 +28,37 @@ export function LegalNote({ lead = "By continuing you agree to Sheltüh’s" }: 
 const styles = StyleSheet.create({
   row: { rowGap: 0 },
   links: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space(1) },
+  link: { color: dark.foreground, textDecorationLine: "underline" },
 });
+
+/**
+ * App v8 A2's line over Create account: "By signing up you agree to the Terms and Privacy Policy.", in Body/S, muted,
+ * the two links underlined in it. Each opens the page on sheltuh.com.au (Privacy Act APP 5: reachable from the form).
+ */
+export function LegalLine({ lead = "By signing up you agree to the" }: { lead?: string }) {
+  return (
+    <AppText variant="fBodyS" tone="muted">
+      {`${lead} `}
+      <Text
+        accessibilityRole="link"
+        accessibilityLabel="Terms of Use"
+        accessibilityHint="Opens in your browser"
+        onPress={() => openSitePage(termsUrl())}
+        style={styles.link}
+      >
+        Terms
+      </Text>
+      {" and "}
+      <Text
+        accessibilityRole="link"
+        accessibilityLabel="Privacy Policy"
+        accessibilityHint="Opens in your browser"
+        onPress={() => openSitePage(privacyUrl())}
+        style={styles.link}
+      >
+        Privacy Policy
+      </Text>
+      .
+    </AppText>
+  );
+}
