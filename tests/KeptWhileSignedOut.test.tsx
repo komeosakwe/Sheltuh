@@ -29,7 +29,7 @@ vi.mock("@/lib/api/events", () => ({
 }));
 
 // Stand-ins for the forms: an uncontrolled field (its value lives in the DOM) and a mount count.
-const mounts = { editor: 0, profile: 0 };
+const mounts = { editor: 0, profile: 0, links: 0 };
 function CountMount({ name }: { name: keyof typeof mounts }) {
   useEffect(() => {
     mounts[name] += 1;
@@ -37,7 +37,10 @@ function CountMount({ name }: { name: keyof typeof mounts }) {
   return <input aria-label={`${name} draft`} defaultValue="" />;
 }
 vi.mock("@/components/dashboard/EventEditor", () => ({ default: () => <CountMount name="editor" /> }));
-vi.mock("@/components/dashboard/PublicProfileForm", () => ({ default: () => <CountMount name="profile" /> }));
+// Settings has two of the form: About (in Organiser profile) and the links (in Public profile).
+vi.mock("@/components/dashboard/PublicProfileForm", () => ({
+  default: ({ section }: { section?: string }) => <CountMount name={section === "links" ? "links" : "profile"} />,
+}));
 vi.mock("@/components/dashboard/OrganiserLogoField", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/OrganiserCoverField", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/OrganiserTagsField", () => ({ default: () => null }));
@@ -52,6 +55,7 @@ const OTHER: Partial<AuthContextValue> = { status: "signed-in", userId: "user-b"
 beforeEach(() => {
   mounts.editor = 0;
   mounts.profile = 0;
+  mounts.links = 0;
   organiserState = { loading: false, organiser: APPROVED, error: null };
 });
 afterEach(cleanup);
@@ -115,13 +119,16 @@ describe("pages keep a form mounted (with its draft) while its session has run o
     const become = mount(<PublicProfilePanel />, SIGNED_IN);
     const field = screen.getByLabelText("profile draft");
     fireEvent.change(field, { target: { value: "New bio" } });
+    fireEvent.change(screen.getByLabelText("links draft"), { target: { value: "https://new.example" } });
 
     await become(SIGNED_OUT, { loading: false, organiser: null, error: null });
     expect(screen.queryByText("Sign in to edit your organiser profile.")).toBeNull();
     await become(SIGNED_IN, { loading: true, organiser: null, error: null });
     await become(SIGNED_IN, { loading: false, organiser: APPROVED, error: null });
     expect(screen.getByLabelText("profile draft")).toHaveValue("New bio");
+    expect(screen.getByLabelText("links draft")).toHaveValue("https://new.example");
     expect(mounts.profile).toBe(1);
+    expect(mounts.links).toBe(1);
   });
 });
 
