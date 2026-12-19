@@ -1095,11 +1095,12 @@ h4 {
   line-height: 1rem;
 }
 /* The phone drawer's three places (docs/design/navigation-search.md §2, the "Menu drawer / Mobile"
-   board): Instrument Sans Bold 40/48 at every width, as written (sentence case), never Bootzy. */
+   board): Bootzy 40/48 at every width, as written (sentence case), the owner's call (Dec 2026). */
 @utility label-menu {
-  font-family: var(--face-sans);
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
   font-size: 2.5rem;
   line-height: 3rem;
 }
