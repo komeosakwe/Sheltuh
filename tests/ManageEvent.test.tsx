@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import EventEditor from "@/components/dashboard/EventEditor";
+import EditorPanel from "@/components/dashboard/editor/manage/EditorPanel";
 import { duplicateEventInput, whenLine } from "@/components/dashboard/editor/manage/manage-summary";
 import { compactWhen } from "@/components/dashboard/editor/StepsParts";
 import type { EventRecord } from "@/lib/api/types";
@@ -212,5 +213,20 @@ describe("Manage event — summary lines", () => {
     expect(input).toMatchObject({ title: "Neon Static", venueName: "The Tote", start: { date: "2027-03-06", time: "20:00" } });
     expect(input.ticketTypes).toEqual([expect.objectContaining({ id: "new-1", name: "General admission", priceCents: 3000 })]);
     expect(input).not.toHaveProperty("location");
+  });
+});
+
+describe("Manage event — a panel's own close", () => {
+  it("a dialog inside a panel (the venue's Check the pin) closing doesn't close the panel", () => {
+    const onClose = vi.fn();
+    render(
+      <EditorPanel name="venue" open onClose={onClose} title="Venue">
+        <dialog data-testid="inner" />
+      </EditorPanel>,
+    );
+    fireEvent(screen.getByTestId("inner"), new Event("close"));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent(document.getElementById("panel-venue") as HTMLDialogElement, new Event("close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

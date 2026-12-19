@@ -26,7 +26,7 @@ export default function StepNav({
     <nav aria-label="Event steps">
       {/* A row on phones (frame 807:12351: "1 Event page · 2 Tickets · 3 Publish"), the left column's list from lg
           (frame "Steps": the number in an 8px box, mono 14; the current one black in both themes, one before it orange). */}
-      <ol className="flex items-start justify-between gap-2 col-lg:flex-col col-lg:gap-4">
+      <ol className="flex items-start justify-between gap-2 xl:flex-col xl:gap-4">
         {EDITOR_STEPS.map(({ step, label, description }) => {
           const isCurrent = step === current;
           const errors = errorCounts[step];
@@ -37,14 +37,14 @@ export default function StepNav({
           const text = step === 3 && admin ? "Check it and publish" : description;
           const state = isCurrent ? ", current step" : done ? ", complete" : "";
           return (
-            <li key={step} className="min-w-0 col-lg:w-full">
+            <li key={step} className="min-w-0 xl:w-full">
               <button
                 type="button"
                 aria-current={isCurrent ? "step" : undefined}
                 aria-describedby={`step-${step}-description`}
                 data-step={step}
                 onClick={() => onSelect(step)}
-                className="group flex min-h-11 w-full items-center gap-2 text-left col-lg:items-start col-lg:gap-4"
+                className="group flex min-h-11 w-full items-center gap-2 text-left xl:items-start xl:gap-4"
               >
                 <span
                   aria-hidden="true"
@@ -60,7 +60,7 @@ export default function StepNav({
                 </span>
                 <span className="flex min-w-0 flex-col gap-2 text-sm leading-[1.3] tracking-[-0.0075em]">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className={isCurrent ? "font-medium text-foreground" : "text-muted col-lg:font-medium"}>
+                    <span className={isCurrent ? "font-medium text-foreground" : "text-muted xl:font-medium"}>
                       {label}
                       <span className="sr-only">
                         {state}
@@ -77,7 +77,7 @@ export default function StepNav({
                       </span>
                     )}
                   </span>
-                  <span id={`step-${step}-description`} aria-hidden="true" className="hidden text-muted col-lg:block">
+                  <span id={`step-${step}-description`} aria-hidden="true" className="hidden text-muted xl:block">
                     {text}
                   </span>
                 </span>

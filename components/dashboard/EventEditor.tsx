@@ -781,7 +781,7 @@ export default function EventEditor(props: Props) {
         ...err.fieldErrors,
         refundPolicy: err.fieldErrors?.refundPolicy ?? err.message,
       }));
-      setSubmitError("Not saved: the refund policy can\u2019t be made less generous now. See Refund policy.");
+      setSubmitError("Not saved: the refund policy can\u2019t be made less generous now. See Refunds.");
       // From one number of days to more: the days are what to change. Otherwise the choice is.
       const saved = savedRecord ?? initial;
       focusRefund.current = saved?.refundPolicy === "days_before" && refundPolicy === "days_before" ? "days" : "choice";
@@ -2848,7 +2848,7 @@ export default function EventEditor(props: Props) {
           </label>
           <div className="flex flex-wrap items-center gap-x-3">
             {lastEntryDated ? (
-              <div className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,8rem)] gap-2 sm:w-auto sm:flex-1 sm:grid-cols-2 sm:gap-3">
+              <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
                 <input
                   ref={lastEntryDayRef}
                   id={LAST_ENTRY_DATE_ID}
@@ -3802,9 +3802,9 @@ export default function EventEditor(props: Props) {
           >
             Preview event page
           </button>
-          <div className="flex flex-col gap-6 col-lg:flex-row col-lg:items-start col-lg:gap-10">
-            <div className="flex flex-col gap-6 col-lg:w-58 col-lg:shrink-0 col-lg:[@media(min-height:48rem)]:sticky col-lg:[@media(min-height:48rem)]:top-6">
-              <div className="hidden col-lg:block">
+          <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:gap-10">
+            <div className="flex flex-col gap-6 xl:w-58 xl:shrink-0 xl:[@media(min-height:48rem)]:sticky xl:[@media(min-height:48rem)]:top-6">
+              <div className="hidden xl:block">
                 <EventMiniCard
                   poster={poster}
                   imageUrl={photoUrl ?? undefined}
@@ -3899,8 +3899,19 @@ export default function EventEditor(props: Props) {
               className="hidden xl:flex xl:w-80 xl:shrink-0 xl:flex-col xl:gap-4 xl:[@media(min-height:48rem)]:sticky xl:[@media(min-height:48rem)]:top-6"
             >
               <PreviewColumnHead shown={previewShown} onToggle={() => setPreviewShown((shown) => !shown)} controls="steps-phone-preview" />
-              <div id="steps-phone-preview" hidden={!previewShown} aria-hidden="true">
-                <PhonePreviewCard event={previewEvent} tickets={namedTickets} when={stepsWhen} place={stepsPlace} />
+              <div id="steps-phone-preview" hidden={!previewShown} className="relative">
+                <div aria-hidden="true">
+                  <PhonePreviewCard event={previewEvent} tickets={namedTickets} when={stepsWhen} place={stepsPlace} />
+                </div>
+                {/* The frame's card, as drawn; pressed, the real event page in the Preview sheet (the button that
+                    opens it below 1280px gives way to this column). */}
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen(true)}
+                  className="absolute inset-0 cursor-pointer rounded-[24px] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-foreground"
+                >
+                  <span className="sr-only">Preview event page</span>
+                </button>
               </div>
             </aside>
           </div>

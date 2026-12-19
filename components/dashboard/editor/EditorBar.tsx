@@ -4,8 +4,9 @@ import { useDashFrame } from "@/components/dashboard/ui/DashFrameContext";
 import { EDITOR_STEPS, type EditorStep } from "./draft";
 
 /** The bar's buttons (Label/Button: Instrument Sans Medium 16/1.3, 48 tall, radius 8). */
+/** 48px tall; on a narrow phone (three buttons on step 3) a long label wraps inside it rather than spill out. */
 const BUTTON =
-  "inline-flex h-12 min-w-0 items-center justify-center rounded-control px-4 text-base leading-[1.3] font-medium tracking-[-0.0075em] whitespace-nowrap motion-safe:transition-colors motion-safe:duration-200 sm:px-6";
+  "inline-flex min-h-12 min-w-0 items-center justify-center rounded-control px-3 py-1 text-center text-base leading-[1.3] font-medium tracking-[-0.0075em] text-balance motion-safe:transition-colors motion-safe:duration-200 sm:h-12 sm:px-6 sm:py-0 sm:whitespace-nowrap";
 const OUTLINE = `${BUTTON} border-control border-foreground bg-background text-foreground hover:bg-foreground hover:text-background`;
 /** Button / Primary · 1120: orange with a black label; black with an orange label on hover. */
 const PRIMARY = `${BUTTON} bg-signal text-ink hover:bg-ink hover:text-signal aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-signal aria-disabled:hover:text-ink sm:w-50`;

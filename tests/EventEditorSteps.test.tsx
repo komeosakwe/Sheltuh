@@ -372,11 +372,15 @@ describe("landmarks and headings", () => {
 });
 
 describe("the preview", () => {
-  it("the column (from 1280px): a phone card hidden from assistive tech, and Hide/Show is one button", () => {
+  it("the column (from 1280px): a phone card hidden from assistive tech, which opens the page, and Hide/Show is one button", () => {
     renderEditor();
     const column = screen.getByRole("complementary", { name: "Event page preview" });
     const card = column.querySelector("#steps-phone-preview");
-    expect(card).toHaveAttribute("aria-hidden", "true");
+    // The drawn card is hidden from assistive tech; a button over it, named, opens the real page.
+    expect(card?.querySelector("[data-phone-preview]")?.closest("[aria-hidden='true']")).not.toBeNull();
+    fireEvent.click(within(column).getByRole("button", { name: "Preview event page" }));
+    expect(within(screen.getByRole("dialog", { name: "Preview" })).getByTitle("Event page preview").tagName).toBe("IFRAME");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Preview" })).getByRole("button", { name: "Close" }));
     expect(card).toHaveTextContent("Neon Static");
     expect(card).toHaveTextContent("Choose your tickets");
     // The buyer's all-inclusive price (A$30 + 6% + A$0.50).
@@ -393,7 +397,9 @@ describe("the preview", () => {
 
   it("opens the page in a sheet from Preview event page, in a phone-width frame, and closes", () => {
     renderEditor();
-    const button = screen.getByRole("button", { name: "Preview event page" });
+    // The header's button (the column's card is the other way in, from 1280px).
+    const button = screen.getAllByRole("button", { name: "Preview event page" }).find((el) => el.classList.contains("xl:hidden"));
+    if (!button) throw new Error("no header Preview event page button");
     // Below 1280px only: the column shows the card from there.
     expect(button).toHaveClass("xl:hidden");
     fireEvent.click(button);

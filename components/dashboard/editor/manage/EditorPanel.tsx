@@ -48,7 +48,11 @@ export default function EditorPanel({
       id={id}
       aria-labelledby={titleId}
       aria-describedby={subtitle ? subtitleId : undefined}
-      onClose={onClose}
+      // Its own close only: a dialog inside it (the venue's Check the pin, on a phone) closing reaches this
+      // handler through React's tree, and must not close the panel too.
+      onClose={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       {...scrimProps}
       {...keyProps}
       data-editor-panel={name}
