@@ -1995,6 +1995,7 @@ describe("GET /api/organisers/me/payouts", () => {
     const theirs = await api.call(getMyPayouts, { token: otherOrganiser.token });
     expect(theirs.body.items).toEqual([]);
     expect(theirs.body.totals).toEqual({ paidOutCents: 0, pendingCents: 0, sentCents: 0 });
+    expect(theirs.body.statementYears).toEqual([]);
   });
 
   it("says whether payouts are delayed, and pages", async () => {
@@ -2012,6 +2013,93 @@ describe("GET /api/organisers/me/payouts", () => {
     // Totals cover every event, not the page.
     expect(first.body.totals.pendingCents).toBe(second.body.totals.pendingCents);
     expect(first.body.totals.pendingCents).toBeGreaterThan(0);
+  });
+});
+
+describe("GET /api/organisers/me/payouts: gross, refunds, absorbed fees, paid at and this year", () => {
+  /** The invariant every row keeps (no admin-cancelled transfers here). */
+  const balances = (i: OrganiserPayoutEvent) =>
+    expect((i.beforeRefundsCents ?? 0) - (i.refundedCents ?? 0)).toBe(i.paidOutCents + i.pendingCents + i.sentCents);
+
+  it("adds every order ever paid, takes off full refunds only, counts absorbed fees on paid orders, and dates the last transfer", async () => {
+    const sent = await makeOrder();
+    const absorbed = await makeOrder({ lines: [{ ticketTypeId: "vip", quantity: 1 }] });
+    const refunded = await makeOrder({ delayed: false });
+    const partial = await makeOrder({ delayed: false });
+    await refund(refunded, refunded.total);
+    await refund(partial, 500);
+    // Never paid: not counted anywhere.
+    await makeOrder({ paid: false });
+    await endedHoursAgo(49);
+    await run();
+
+    const res = await api.call(getMyPayouts, { token: organiser.token });
+    expect(res.status).toBe(200);
+    const [item] = res.body.items as OrganiserPayoutEvent[];
+    expect(item).toMatchObject({
+      eventId: event.eventId,
+      beforeRefundsCents: sent.share + absorbed.share + refunded.share + partial.share,
+      refundedCents: refunded.share,
+      paidOutCents: partial.share,
+      sentCents: sent.share + absorbed.share,
+      pendingCents: 0,
+      // The VIP ticket's whole booking fee came out of the organiser's share; GA's buyers paid theirs.
+      absorbedFeesCents: calculateBookingFeeCents(8000),
+      paidAt: expect.any(String),
+    });
+    balances(item);
+    const [last] = await api.db.query<{ sent_at: Date }>(`select max(sent_at) as sent_at from private.order_transfers`);
+    expect(item.paidAt).toBe(new Date(last.sent_at).toISOString());
+  });
+
+  it("an event whose every order was refunded is still listed; one with only unpaid orders isn't", async () => {
+    const order = await makeOrder({ delayed: false });
+    await refund(order, order.total);
+    const other = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS });
+    await makeOrder({ on: other, paid: false });
+    const res = await api.call(getMyPayouts, { token: organiser.token });
+    expect(res.body.items).toEqual([
+      expect.objectContaining({ eventId: event.eventId, beforeRefundsCents: order.share, refundedCents: order.share, paidOutCents: 0, absorbedFeesCents: 0 }),
+    ]);
+    expect(res.body.items[0]).not.toHaveProperty("paidAt");
+    balances(res.body.items[0]);
+  });
+
+  it("sums this year by each event's end in its own zone, and lists the years with a statement", async () => {
+    const [{ year }] = await api.db.query<{ year: number }>(`select extract(year from now() at time zone 'Australia/Melbourne')::int as year`);
+    const thisYear = await makeOrder({ delayed: false, lines: [{ ticketTypeId: "vip", quantity: 1 }] });
+    const lastYearEvent = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS, title: "Last year" });
+    await makeOrder({ on: lastYearEvent, delayed: false });
+    const refunded = await makeOrder({ delayed: false });
+    await refund(refunded, refunded.total);
+    // This event's end in its own zone: mid-year now, so no time zone moves it.
+    await api.db.query(`update public.events set starts_at = make_timestamptz($2, 6, 1, 20, 0, 0, 'Australia/Perth'),
+                          ends_at = make_timestamptz($2, 6, 1, 23, 0, 0, 'Australia/Perth'), state = 'WA', time_zone = 'Australia/Perth'
+                         where id = $1`, [event.eventId, year]);
+    // 11:30 pm on 31 December last year in Perth: 2:30 am on 1 January in Melbourne, still last year for the event.
+    await api.db.query(`update public.events set starts_at = make_timestamptz($2, 12, 31, 20, 0, 0, 'Australia/Perth'),
+                          ends_at = make_timestamptz($2, 12, 31, 23, 30, 0, 'Australia/Perth'), state = 'WA', time_zone = 'Australia/Perth'
+                         where id = $1`, [lastYearEvent.eventId, year - 1]);
+
+    const res = await api.call(getMyPayouts, { token: organiser.token });
+    expect(res.body.year).toEqual({
+      year,
+      paidOutCents: thisYear.share,
+      absorbedFeesCents: calculateBookingFeeCents(8000),
+      refundedCents: refunded.share,
+    });
+    expect(res.body.statementYears).toEqual([year, year - 1]);
+  });
+
+  it("is rate limited per account (60 a minute)", async () => {
+    await api.db.query(
+      `insert into private.rate_limits (user_id, bucket, window_started_at, hits) values ($1, 'organiser_payouts', now(), 60)`,
+      [organiser.userId],
+    );
+    const res = await api.call(getMyPayouts, { token: organiser.token });
+    expect(res.status).toBe(429);
+    expect(res.body.code).toBe("rate_limited");
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 });
 

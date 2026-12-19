@@ -2127,10 +2127,23 @@ export interface OrganiserPayoutEvent {
   sentCents: number;
   /** When the pending amount becomes due (the event's end plus 48 hours). Unset when nothing is pending. */
   dueAt?: string;
+  /**
+   * The share of every order ever paid by card for the event, refunds
+   * included ("Gross"). beforeRefundsCents - refundedCents = paidOutCents +
+   * pendingCents + sentCents, except for a transfer Sheltüh cancelled to pay
+   * you by hand. Always sent; optional so older fixtures stay valid.
+   */
+  beforeRefundsCents?: number;
+  /** The share of the orders refunded in full. A partial refund isn't subtracted. Always sent (0 for none). */
+  refundedCents?: number;
+  /** The booking fee you absorbed on paid orders (organiser-absorbs tickets). Always sent (0 for none). */
+  absorbedFeesCents?: number;
+  /** When the last transfer for the event was sent. Absent when none was. */
+  paidAt?: string;
 }
 
 /**
- * GET /api/organisers/me/payouts. Per event with paid orders, newest end first.
+ * GET /api/organisers/me/payouts. Per event with orders ever paid by card, newest end first.
  * Amounts are the organiser's share (not what buyers paid). Stripe then pays
  * the organiser's bank on its own schedule, usually 1 to 3 business days
  * after a transfer.
@@ -2142,6 +2155,19 @@ export interface OrganiserPayouts {
   payoutDelayHours: number;
   /** Over every event, not just this page. */
   totals: { paidOutCents: number; pendingCents: number; sentCents: number };
+  /**
+   * This calendar year (Melbourne), over the events that end in it (each by
+   * its end date in its own time zone): paid out (with the payment, or
+   * transferred), booking fees absorbed and refunded, in cents. Always sent;
+   * optional so older fixtures stay valid.
+   */
+  year?: { year: number; paidOutCents: number; absorbedFeesCents: number; refundedCents: number };
+  /**
+   * The years with a statement (an event with an order ever paid by card,
+   * by its end date in its own zone), newest first: GET
+   * /organisers/me/payouts/statement.csv?year=. Always sent; optional for older fixtures.
+   */
+  statementYears?: number[];
   items: OrganiserPayoutEvent[];
   nextCursor?: string;
 }
