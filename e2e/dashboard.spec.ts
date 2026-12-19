@@ -118,7 +118,7 @@ test("the organiser nav is on the other organiser pages, marking where you are, 
   for (const [path, current, state] of [
     ["/dashboard", "Overview", "page"],
     ["/dashboard/payouts", "Payouts", "page"],
-    ["/dashboard/profile", "Profile", "page"],
+    ["/dashboard/profile", "Settings", "page"],
     ["/dashboard/analytics", "Analytics", "page"],
   ] as const) {
     await page.goto(path);
