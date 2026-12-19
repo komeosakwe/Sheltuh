@@ -3,13 +3,13 @@ import { Pressable, StyleSheet, View, type AccessibilityRole, type PressableInst
 import { usePalette } from "~/theme/palette";
 import { useFanLook } from "~/theme/fan-look";
 import { brand, figma, space, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
-
-/** App v8's chip height. */
-export const CHIP_HEIGHT = 32;
 import { AppText } from "./AppText";
 import { Dots } from "./Dots";
 import { chipRadius } from "./fan-look";
 import { Icon } from "./Icon";
+
+/** App v8's chip height. */
+export const CHIP_HEIGHT = 32;
 
 /**
  * A selected chip's fill, label colour and whether it shows the two dots (FanLook.selectedChip): the Figma's orange
