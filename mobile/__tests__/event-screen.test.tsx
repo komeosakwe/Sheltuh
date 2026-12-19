@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
-import { AccessibilityInfo, AppState, Platform, Share, type AppStateStatus, type RefreshControlProps } from "react-native";
+import { AccessibilityInfo, AppState, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
@@ -379,6 +379,8 @@ describe("the event page", () => {
       };
       await openEvent(publicEvent(1, { title: "Here & Now", ...EXTERNAL }), {}, { mine });
       const button = await screen.findByRole("button", { name: "I’m going to Here & Now" });
+      // App v8's `App / Going button` off: 32 tall, 16 each side, a 1pt white edge, radius 8.
+      expect(StyleSheet.flatten(button.props.style)).toMatchObject({ minHeight: 32, paddingHorizontal: 16, borderWidth: 1, borderRadius: 8 });
       const counts = () => mockApi.calls.filter((call) => call.path === `/events/${eventId(1)}/external-going`).length;
       const before = counts();
       await fireEvent.press(button);

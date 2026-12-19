@@ -32,12 +32,12 @@ interface Props {
    * instead, for a longer label; "full": always stacked full width, at large text, §5.8).
    */
   paired?: boolean | number | "full";
-  /** A 20pt icon before the label, in the label's colour ("Share", "Following"). */
+  /** A 20pt icon (16 on an `s` button, App v8's Going) before the label, in the label's colour ("Share", "Going"). */
   icon?: IconName;
   /** Waiting on something, but still tappable (Follow before the followed hosts are read): said as busy. */
   pending?: boolean;
   /**
-   * App v8's sizes: `l` 48 (main actions), `m` 40 (inline, next to fields), `s` 32 (in rows: Follow, I'm going; its
+   * App v8's sizes: `l` 48 (main actions), `m` 40 (inline, next to fields), `s` 32 with 16 each side (in rows: Follow, I'm going; its
    * touch area reaches 48 with hit slop).
    */
   size?: "l" | "m" | "s";
@@ -84,7 +84,7 @@ export function Button({
       hitSlop={size === "l" ? undefined : { top: (TARGET_MIN - HEIGHTS[size]) / 2, bottom: (TARGET_MIN - HEIGHTS[size]) / 2 }}
       style={({ pressed }) => [
         styles.button,
-        { minHeight: HEIGHTS[size], paddingVertical: size === "l" ? space(1.5) : space(0.5), paddingHorizontal: size === "s" ? space(1.5) : size === "m" || paired !== false ? space(2) : space(3) },
+        { minHeight: HEIGHTS[size], paddingVertical: size === "l" ? space(1.5) : space(0.5), paddingHorizontal: size === "s" || size === "m" || paired !== false ? space(2) : space(3) },
         hug === true && styles.hug,
         hug === "start" && styles.hugStart,
         paired !== false && [styles.paired, { flexBasis: paired === "full" ? "100%" : typeof paired === "number" ? paired : PAIRED_MIN }],
@@ -99,7 +99,7 @@ export function Button({
         ) : icon ? (
           // Never squeezed by a label that's short of room: the label wraps instead.
           <View style={styles.icon}>
-            <Icon name={icon} size={20} color={disabled ? palette.disabled : ink} />
+            <Icon name={icon} size={size === "s" ? 16 : 20} color={disabled ? palette.disabled : ink} />
           </View>
         ) : null}
         <AppText variant={size === "s" ? "fBodySStrong" : "fBodyMStrong"} style={[styles.label, { color: disabled ? palette.disabled : ink }]}>
