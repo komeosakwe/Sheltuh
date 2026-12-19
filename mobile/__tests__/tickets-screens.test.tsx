@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { useKeepAwake } from "expo-keep-awake";
 import type { ReactNode } from "react";
 import { AccessibilityInfo, Alert, Linking, Share, Text } from "react-native";
@@ -264,12 +264,16 @@ describe("Ticket", () => {
     await fireEvent.press(screen.getByRole("button", { name: "More" }));
     await fireEvent.press(await screen.findByRole("link", { name: "Order details, #7C1F2E0A · A$49.76 paid" }));
     expect(screen.getByRole("header", { name: "Order details" })).toBeTruthy();
-    expect(screen.getByLabelText("Order, #7C1F2E0A")).toBeTruthy();
-    expect(screen.getByLabelText("2 × General, A$46")).toBeTruthy();
+    // H2: the reference and state under the title, the event card, then the order's lines to the cent.
+    expect(screen.getByText("#7C1F2E0A · Confirmed")).toBeTruthy();
+    expect(within(screen.getByTestId("ticket-detail")).getByLabelText(/^Neon Static, .+, /)).toBeTruthy();
+    expect(screen.getByText("Order")).toBeTruthy();
+    expect(screen.getByLabelText("2 × General, A$46.00")).toBeTruthy();
     expect(screen.getByLabelText("Booking fee, A$3.76")).toBeTruthy();
     expect(screen.getByLabelText("Total, A$49.76")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Back to the menu" }));
     await fireEvent.press(screen.getByRole("link", { name: "Ticket information" }));
+    expect(screen.getByText("Neon Static · 2 tickets")).toBeTruthy();
     expect(screen.getByLabelText("Ticket 1 of 2, Ready")).toBeTruthy();
     expect(screen.getByLabelText("Ticket 2 of 2, Checked in")).toBeTruthy();
     expect(screen.getAllByLabelText("Name on ticket, Alex")).toHaveLength(2);

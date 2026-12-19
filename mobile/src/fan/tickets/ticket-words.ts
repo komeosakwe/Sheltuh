@@ -66,6 +66,25 @@ export function cardWhenLine(item: Pick<MyTicketItem, "eventListed" | "eventStar
   return `${formatEventDateShort(item.eventStartsAt, zone)} · ${time}${zoneSuffix(item.eventTimeZone, item.eventState, item.eventStartsAt)}`;
 }
 
+/**
+ * Order details' date line, as App v8 H2 writes it: the date and the start to the end, "Sat 14 Nov · 5–9 pm" (":00"
+ * left off, "am"/"pm" said once when both share it). An end on another day, or none, gives the start alone.
+ */
+export function orderWhenLine(item: Pick<MyTicketItem, "eventListed" | "eventStartsAt" | "eventEndsAt" | "eventTimeZone" | "eventState">): string {
+  if (!item.eventListed || !item.eventStartsAt) return NOT_LISTED_WHEN;
+  const zone = eventZone(item.eventTimeZone);
+  const short = (iso: string) => formatEventTime(iso, zone).replace(/:00(?=\s*[ap]m$)/, "");
+  const day = formatEventDateShort(item.eventStartsAt, zone);
+  let time = short(item.eventStartsAt);
+  if (item.eventEndsAt && formatEventDateShort(item.eventEndsAt, zone) === day) {
+    const end = short(item.eventEndsAt);
+    const half = /\s*([ap]m)$/;
+    const startHalf = time.match(half)?.[1];
+    time = `${startHalf && startHalf === end.match(half)?.[1] ? time.replace(half, "") : time}–${end}`;
+  }
+  return `${day} · ${time}${zoneSuffix(item.eventTimeZone, item.eventState, item.eventStartsAt)}`;
+}
+
 /** The venue and suburb, or null when neither is sent. */
 export function venueLine(item: { venueName?: string; suburb?: string }): string | null {
   const parts = [item.venueName, item.suburb].filter((part): part is string => Boolean(part));

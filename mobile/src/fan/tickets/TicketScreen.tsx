@@ -6,6 +6,7 @@ import {
   Animated,
   Easing,
   Linking,
+  Modal,
   PanResponder,
   Platform,
   Pressable,
@@ -19,7 +20,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { accountOf, useAuth } from "~/auth/AuthProvider";
-import { eventZone, formatAud, formatDayTime, formatEventPageLastEntry, refundTermsLine, ticketNameWithGroup } from "~/shared";
+import { eventZone, formatAud, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, ticketNameWithGroup } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { figma, radius, space } from "~/theme/tokens";
@@ -47,6 +48,7 @@ import {
   cardWhenLine,
   LOAD_TICKET_FAILED,
   NO_MAIL_APP,
+  orderWhenLine,
   oversoldBody,
   pagerLine,
   paidLine,
@@ -109,6 +111,9 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
   const [index, setIndex] = useState(0);
   const shown = Math.min(index, Math.max(0, passes.length - 1));
   const [menu, setMenu] = useState(false);
+  // H2 and H3 are their own screens over the ticket, opened from the menu; Back returns to the menu.
+  const [detail, setDetail] = useState<DetailPage | null>(null);
+  const reducedMotion = useReducedMotion();
   const more = useRef<PressableInstance>(null);
   const [shareFailed, setShareFailed] = useState(false);
   // The poster: the event's photo, read like the event page reads it (the order itself carries none).
@@ -230,13 +235,38 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
           <TicketMenu
             view={view}
             passes={passes}
-            now={now}
+            onOpen={(page) => {
+              setMenu(false);
+              setDetail(page);
+            }}
             onEventPage={(slug) => {
               setMenu(false);
               router.push({ pathname: "/events/[slug]", params: { slug } });
             }}
           />
         </Sheet>
+      ) : null}
+      {view ? (
+        <Modal
+          visible={detail !== null}
+          animationType={reducedMotion ? "none" : "slide"}
+          onRequestClose={() => {
+            setDetail(null);
+            setMenu(true);
+          }}
+        >
+          <DetailScreen
+            page={detail ?? "order"}
+            view={view}
+            passes={passes}
+            now={now}
+            cover={event.status === "ready" ? <EventImage event={event.event} uri={api?.assetUrl(event.event.imageUrl)} size={56} radius={radius.control} /> : null}
+            onBack={() => {
+              setDetail(null);
+              setMenu(true);
+            }}
+          />
+        </Modal>
       ) : null}
     </View>
   );
@@ -312,32 +342,27 @@ function TicketBody({
  * and Sheltüh support by email. The Figma's Contact the host, Refunds, Cancel order and Report this event (H4–H10) have
  * no API yet, so a refund's terms are under Order details and support takes the rest.
  */
-function TicketMenu({ view, passes, now, onEventPage }: { view: TicketView; passes: PassTicket[]; now: Date; onEventPage: (slug: string) => void }) {
-  const [page, setPage] = useState<"menu" | "order" | "tickets">("menu");
+function TicketMenu({
+  view,
+  passes,
+  onOpen,
+  onEventPage,
+}: {
+  view: TicketView;
+  passes: PassTicket[];
+  onOpen: (page: DetailPage) => void;
+  onEventPage: (slug: string) => void;
+}) {
   const [noMail, setNoMail] = useState(false);
   useAnnouncement(noMail ? NO_MAIL_APP : null);
-  if (page !== "menu") {
-    return (
-      <View style={styles.menu}>
-        <View style={styles.subHeader}>
-          <IconButton glass={40} icon="back" label="Back to the menu" onPress={() => setPage("menu")} />
-          <AppText variant="fH4" accessibilityRole="header">
-            {page === "order" ? "Order details" : "Ticket information"}
-          </AppText>
-        </View>
-        {page === "order" ? <OrderDetails view={view} now={now} /> : <TicketInformation view={view} passes={passes} />}
-      </View>
-    );
-  }
-  return (
-    <View style={styles.menu}>
+  return (    <View style={styles.menu}>
       <View>
         <MenuRow
           title="Order details"
           detail={view.kind === "order" ? `${view.reference} · ${paidLine(view.totalCents, formatAud)}` : view.reference}
-          onPress={() => setPage("order")}
+          onPress={() => onOpen("order")}
         />
-        {passes.length > 0 ? <MenuRow title="Ticket information" onPress={() => setPage("tickets")} /> : null}
+        {passes.length > 0 ? <MenuRow title="Ticket information" onPress={() => onOpen("tickets")} /> : null}
         {view.eventListed && view.eventSlug ? <MenuRow title="Event page" onPress={() => onEventPage(view.eventSlug ?? "")} /> : null}
         <MenuRow
           title="Contact Sheltüh support"
@@ -357,8 +382,73 @@ function TicketMenu({ view, passes, now, onEventPage }: { view: TicketView; pass
   );
 }
 
+type DetailPage = "order" | "tickets";
+
+/**
+ * App v8's Order details (H2) and Ticket information (H3) as their own screen on the raised surface: Back on the
+ * left, the title centred, and under it the order's reference and state.
+ */
+function DetailScreen({
+  page,
+  view,
+  passes,
+  now,
+  cover,
+  onBack,
+}: {
+  page: DetailPage;
+  view: TicketView;
+  passes: PassTicket[];
+  now: Date;
+  cover: ReactNode;
+  onBack: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View testID="ticket-detail" style={[styles.detailScreen, { paddingTop: topBarTop(insets.top) }]}>
+      <View style={[styles.subHeader, { marginHorizontal: space(2) + Math.max(insets.left, insets.right) }]}>
+        <View style={styles.subBack}>
+          <IconButton glass={40} icon="back" label="Back to the menu" onPress={onBack} />
+        </View>
+        <View style={styles.subTitle}>
+          <AppText variant="fH3" accessibilityRole="header" style={styles.centred}>
+            {page === "order" ? "Order details" : "Ticket information"}
+          </AppText>
+          <AppText variant="fMonoRegular" tone="muted" style={styles.centred}>
+            {page === "order" ? `${view.reference} · ${orderState(view)}` : `${view.eventTitle} · ${passes.length} ${passes.length === 1 ? "ticket" : "tickets"}`}
+          </AppText>
+        </View>
+      </View>
+      <View style={styles.detailRule} />
+      <ScrollView
+        style={styles.fill}
+        contentContainerStyle={{
+          paddingTop: space(3),
+          paddingBottom: insets.bottom + space(4),
+          paddingLeft: space(2) + insets.left,
+          paddingRight: space(2) + insets.right,
+        }}
+      >
+        {page === "order" ? <OrderDetails view={view} now={now} cover={cover} /> : <TicketInformation view={view} passes={passes} />}
+      </ScrollView>
+    </View>
+  );
+}
+
 /** A label and its value on one line (App v8 H2/H3): the value in mono, read as one. */
-function DetailRow({ label, value, strong = false, last = false }: { label: string; value: string; strong?: boolean; last?: boolean }) {
+function DetailRow({
+  label,
+  value,
+  strong = false,
+  mono = false,
+  last = false,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  mono?: boolean;
+  last?: boolean;
+}) {
   const palette = usePalette();
   return (
     <View
@@ -372,7 +462,7 @@ function DetailRow({ label, value, strong = false, last = false }: { label: stri
       accessible
       accessibilityLabel={`${label}, ${value}`}
     >
-      <AppText variant={strong ? "fBodyMStrong" : "fBodyM"} tone={strong ? undefined : "muted"} style={styles.flex}>
+      <AppText variant={mono ? "fMonoRegular" : strong ? "fBodySStrong" : "fBodyS"} tone={strong ? undefined : "muted"} style={styles.flex}>
         {label}
       </AppText>
       <AppText variant="fMono" selectable>
@@ -382,14 +472,53 @@ function DetailRow({ label, value, strong = false, last = false }: { label: stri
   );
 }
 
-/** App v8's Order details (H2): the order's reference, what was paid for, the booking fee and the total, and refunds. */
-function OrderDetails({ view, now }: { view: TicketView; now: Date }) {
+/** The order's state under H2/H3's title ("Confirmed", as App v8 draws a paid order). */
+function orderState(view: TicketView): string {
+  if (view.kind === "received") return view.status === "void" ? "Cancelled" : "Received";
+  switch (view.status) {
+    case "paid":
+      return "Confirmed";
+    case "refunded":
+    case "oversold_refund_required":
+      return "Refunded";
+    case "failed":
+      return "Not paid";
+  }
+}
+
+/**
+ * App v8's Order details (H2), line for line where the order carries the data: the event card, then the order's
+ * tickets, booking fee and total, and its refund terms. H2's Ordered, Paid with, GST line and "Email me a receipt"
+ * have no data or API yet (the order has no date, card or tax figures, and there's no way to resend a receipt).
+ */
+function OrderDetails({ view, now, cover }: { view: TicketView; now: Date; cover: ReactNode }) {
   const zone = eventZone(view.eventTimeZone);
+  const venue = view.eventListed ? venueLine(view) : null;
+  const card = (
+    <View style={styles.orderEvent} accessible accessibilityLabel={[view.eventTitle, orderWhenLine(view), venue].filter(Boolean).join(", ")}>
+      {cover ? <View style={styles.orderCover}>{cover}</View> : null}
+      <View style={styles.flex}>
+        <AppText variant="fBodyMStrong" numberOfLines={2}>
+          {view.eventTitle}
+        </AppText>
+        <AppText variant="fMonoRegular" tone="muted">
+          {orderWhenLine(view)}
+        </AppText>
+        {venue ? (
+          <AppText variant="fMonoRegular" tone="muted" numberOfLines={1}>
+            {venue}
+          </AppText>
+        ) : null}
+      </View>
+    </View>
+  );
   if (view.kind === "received") {
     return (
-      <View>
-        <DetailRow label="From" value={view.fromName} />
-        <DetailRow label="Reference" value={view.reference} last />
+      <View style={styles.orderPage}>
+        {card}
+        <View>
+          <DetailRow label="From" value={view.fromName} last />
+        </View>
       </View>
     );
   }
@@ -403,15 +532,18 @@ function OrderDetails({ view, now }: { view: TicketView; now: Date }) {
   const kinds = [...new Set(view.tickets.map((ticket) => ticket.ticketTypeName))];
   const what = count > 0 ? `${count} × ${kinds.length === 1 ? kinds[0] : "tickets"}` : "Tickets";
   return (
-    <View style={styles.menu}>
+    <View style={styles.orderPage}>
+      {card}
       <View>
-        <DetailRow label="Order" value={view.reference} />
-        {view.subtotalCents !== undefined ? <DetailRow label={what} value={formatAud(view.subtotalCents)} /> : null}
-        {view.buyerFeeCents !== undefined ? <DetailRow label="Booking fee" value={formatAud(view.buyerFeeCents)} /> : null}
-        <DetailRow label="Total" value={view.totalCents === 0 ? "Free" : formatAud(view.totalCents)} strong last />
+        <AppText variant="fLabel" tone="muted" style={styles.orderLabel}>
+          Order
+        </AppText>
+        {view.subtotalCents !== undefined ? <DetailRow label={what} value={formatAudExact(view.subtotalCents)} /> : null}
+        {view.buyerFeeCents !== undefined ? <DetailRow label="Booking fee" value={formatAudExact(view.buyerFeeCents)} /> : null}
+        <DetailRow label="Total" value={view.totalCents === 0 ? "Free" : formatAudExact(view.totalCents)} strong last />
       </View>
       {refundLine ? (
-        <AppText variant="fBodyS" tone="muted">
+        <AppText variant="fMonoRegular" tone="muted">
           {refundLine}
         </AppText>
       ) : null}
@@ -427,6 +559,7 @@ function TicketInformation({ view, passes }: { view: TicketView; passes: PassTic
       {passes.map((pass, at) => (
         <View key={pass.ticketCode} style={styles.ticketInfo}>
           <DetailRow
+            mono
             label={`Ticket ${at + 1} of ${passes.length}`}
             value={pass.checkedInAt !== null ? "Checked in" : pass.offerTo !== undefined ? "On offer" : "Ready"}
           />
@@ -435,6 +568,11 @@ function TicketInformation({ view, passes }: { view: TicketView; passes: PassTic
           <DetailRow label="Backup code" value={pass.ticketCode} last />
         </View>
       ))}
+      {view.ticketNote ? (
+        <AppText variant="fBodyS" tone="muted">
+          {view.ticketNote}
+        </AppText>
+      ) : null}
     </View>
   );
 }
@@ -690,22 +828,37 @@ const styles = StyleSheet.create({
   main: { marginTop: space(2), rowGap: space(2) },
   centred: { textAlign: "center" },
   menu: { rowGap: space(2) },
+  detailScreen: { flex: 1, backgroundColor: figma.raised },
+  detailRule: { height: 1, marginTop: space(2), backgroundColor: "rgba(255,255,255,0.06)" },
   subHeader: {
+    minHeight: 56,
+    justifyContent: "center",
+    paddingHorizontal: 56,
+  },
+  subBack: { position: "absolute", left: 0, top: 0, bottom: 0, justifyContent: "center" },
+  subTitle: { alignItems: "center", rowGap: 2 },
+  orderPage: { rowGap: space(3) },
+  orderEvent: {
     flexDirection: "row",
     alignItems: "center",
-    columnGap: space(1.5),
+    columnGap: space(2),
+    padding: space(2),
+    borderRadius: radius.control,
+    backgroundColor: "#1a1a1a",
   },
+  orderCover: { width: 56, height: 56, borderRadius: radius.control, overflow: "hidden" },
+  orderLabel: { marginBottom: space(0.5) },
   detail: {
-    minHeight: 48,
+    minHeight: 51,
     flexDirection: "row",
     alignItems: "center",
     columnGap: space(2),
     paddingVertical: space(1),
   },
   ticketInfo: {
-    borderRadius: radius.card,
+    borderRadius: radius.control,
     borderWidth: 1,
-    borderColor: figma.glassStroke,
+    borderColor: "rgba(255,255,255,0.06)",
     paddingHorizontal: space(2),
   },
   order: { rowGap: 2 },
