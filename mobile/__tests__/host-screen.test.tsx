@@ -11,7 +11,7 @@ import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import type { PublicOrganiserProfile } from "~/shared";
 import { FanLookProvider } from "~/theme/fan-look";
-import { brand, brandGuideLook, dark, fanLook, radius, TARGET_MIN, type FanLook } from "~/theme/tokens";
+import { brand, dark, fanLook, radius, TARGET_MIN, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { fakeApi, HOST_ID, publicEvent, type Call } from "./fan-fixtures";
 import { fakeAuth } from "./fake-auth";
@@ -413,8 +413,8 @@ describe("the host page", () => {
       expect(logo.parent).toHaveStyle({ borderRadius: radius.control + 4 });
     });
 
-    it("follows the look in scope: under brandGuideLook, stacked sections and a radius-8 logo", async () => {
-      await openHost(profile({ logoUrl: "/assets/logo.png", websiteUrl: "https://herenow.example" }), HOST_ID, brandGuideLook);
+    it("follows the look in scope: under a stacked look, stacked sections and a radius-8 logo", async () => {
+      await openHost(profile({ logoUrl: "/assets/logo.png", websiteUrl: "https://herenow.example" }), HOST_ID, { ...fanLook, hostSections: "stacked" });
       expect(await screen.findByRole("header", { name: "Upcoming, 2 events" })).toBeTruthy();
       expect(screen.queryAllByRole("tab")).toHaveLength(0);
       expect(screen.getByRole("link", { name: "Website: herenow.example" })).toBeTruthy();

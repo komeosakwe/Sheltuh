@@ -12,7 +12,7 @@ import { NO_FILTERS, stripDays } from "~/fan/filters";
 import { adaptPublicEvent } from "~/shared";
 import { FanLookProvider, useFanLook } from "~/theme/fan-look";
 import { PaletteScope } from "~/theme/palette";
-import { brand, brandGuideLook, dark, fanLook, figma, light, radius, strokeControl, type FanLook } from "~/theme/tokens";
+import { brand, dark, fanLook, figma, light, radius, strokeControl, type FanLook } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Chip } from "~/ui/Chip";
 import { contrastRatio, fieldStroke, textActionLook, thumbRadius } from "~/ui/fan-look";
@@ -301,34 +301,33 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
   });
 
   describe("scoped looks (FanLookProvider)", () => {
+    /** Another look for a scope: every switch's other value, as a screen could take one. */
+    const otherLook: FanLook = {
+      selectedChip: "mark",
+      chipShape: "control",
+      tabBar: "floating",
+      factTone: "foreground",
+      sheet: "dark",
+      textLink: "underline",
+      focusStroke: "foreground",
+      thumbShape: "control",
+      hostSections: "stacked",
+      sheetFooter: "single",
+      fieldStroke: "foreground",
+    };
+
     /** Says which look reached it. */
     function LookProbe({ name }: { name: string }) {
       const scoped = useFanLook();
       return <AppText>{`${name}: ${scoped.sheet} sheet, ${scoped.selectedChip} chips`}</AppText>;
     }
 
-    it("brandGuideLook is every switch's brand-rule value, but keeps the floating tab bar (the owner's pick everywhere)", () => {
-      expect(brandGuideLook).toEqual({
-        selectedChip: "mark",
-        chipShape: "control",
-        tabBar: "floating",
-        factTone: "foreground",
-        sheet: "dark",
-        textLink: "underline",
-        focusStroke: "foreground",
-        thumbShape: "control",
-        hostSections: "stacked",
-        sheetFooter: "single",
-        fieldStroke: "foreground",
-      });
-    });
-
     it("with no provider, the app's default; inside one, its look, while siblings outside keep Latte's", async () => {
       await show(
         <>
           <Chip kind="option" label="Outside" selected onPress={jest.fn()} />
           <LookProbe name="Outside" />
-          <FanLookProvider value={brandGuideLook}>
+          <FanLookProvider value={otherLook}>
             <Chip kind="option" label="Inside" selected onPress={jest.fn()} />
             <LookProbe name="Inside" />
             <EventRow event={adaptPublicEvent(publicEvent(1))} imageUri={undefined} now={NOW} onPress={jest.fn()} />
@@ -341,15 +340,15 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
       expect(screen.getByRole("radio", { name: "Outside" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: radius.control });
       expect(screen.getByRole("radio", { name: "Inside" })).toHaveStyle({ backgroundColor: dark.foreground, borderRadius: radius.control });
       expect(screen.getByText("Inside")).toHaveStyle({ color: dark.background });
-      // Only the guide's chip has the two dots.
+      // Only the other look's chip has the two dots.
       expect(dots()).toHaveLength(1);
       expect(screen.getByText("A$24.88")).toHaveStyle({ color: dark.foreground });
     });
 
-    it("reaches inside a sheet's Modal: a sheet opened in the guide's scope is the guide's, a chip outside stays Latte's", async () => {
+    it("reaches inside a sheet's Modal: a sheet opened in another look's scope takes it, a chip outside stays Latte's", async () => {
       await show(
         <>
-          <FanLookProvider value={brandGuideLook}>
+          <FanLookProvider value={otherLook}>
             <Sheet
               visible
               title="Filters"

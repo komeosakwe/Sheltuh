@@ -301,7 +301,7 @@ export const type = {
  * The fan side's looks where docs/design/app-fan-b1.md §9 and designer Latte's Figma (App v5) differ. The owner
  * chose the Figma: each default below is the Figma's value, and the other value is the brand rule's alternative.
  * Each difference is one switch here, so the owner can flip any one back and every screen follows; a screen can also
- * take a whole other look (`FanLookProvider`, theme/fan-look.tsx, e.g. `brandGuideLook`). Not switches
+ * take a whole other look (`FanLookProvider`, theme/fan-look.tsx). Not switches
  * (the brand or the law decides them): all-inclusive prices with no fee figure or stepper, the Instrument Sans
  * tabular "mono", no Bootzy, no facet counts, and the features B1 leaves out.
  */
@@ -369,26 +369,6 @@ export const fanLook: FanLook = {
   focusStroke: "signal",
   thumbShape: "control",
   hostSections: "tabs",
-  sheetFooter: "single",
-  fieldStroke: "foreground",
-};
-
-/**
- * The brand guide's look (every switch's alternative). The owner once chose it for the whole Search screen; App v8
- * draws Search like the rest of the app, so no screen uses it now. Wrap a screen in `<FanLookProvider value={brandGuideLook}>`.
- * The tab bar stays the Figma's floating bar everywhere (the owner's pick; it also sits outside any screen's
- * scope), so `tabBar` keeps the default.
- */
-export const brandGuideLook: FanLook = {
-  selectedChip: "mark",
-  chipShape: "control",
-  tabBar: "floating",
-  factTone: "foreground",
-  sheet: "dark",
-  textLink: "underline",
-  focusStroke: "foreground",
-  thumbShape: "control",
-  hostSections: "stacked",
   sheetFooter: "single",
   fieldStroke: "foreground",
 };
