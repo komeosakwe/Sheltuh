@@ -829,7 +829,7 @@ const styles = StyleSheet.create({
   centred: { textAlign: "center" },
   menu: { rowGap: space(2) },
   detailScreen: { flex: 1, backgroundColor: figma.raised },
-  detailRule: { height: 1, marginTop: space(2), backgroundColor: "rgba(255,255,255,0.06)" },
+  detailRule: { height: 1, marginTop: space(2), backgroundColor: "#ffffff0f" },
   subHeader: {
     minHeight: 56,
     justifyContent: "center",
@@ -858,7 +858,7 @@ const styles = StyleSheet.create({
   ticketInfo: {
     borderRadius: radius.control,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.06)",
+    borderColor: "#ffffff0f",
     paddingHorizontal: space(2),
   },
   order: { rowGap: 2 },
