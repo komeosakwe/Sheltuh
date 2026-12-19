@@ -1,7 +1,8 @@
 import { router, Stack } from "expo-router";
 import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
-import { AccessibilityInfo, Animated, StyleSheet } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 import { figma } from "~/theme/tokens";
+import { TAB_SPRING } from "~/ui/TabBar";
 import { ApiError, type ApiClient } from "~/api/client";
 import type { AuthState } from "~/auth/AuthProvider";
 import * as RootLayout from "~/app/_layout";
@@ -25,6 +26,11 @@ import * as ResetPassword from "~/app/(host)/reset-password";
 import * as SignIn from "~/app/(host)/sign-in";
 import { eventCache } from "~/fan/event-cache";
 import { fakeApi, HOST_ID, publicEvent } from "./fan-fixtures";
+import { Profiler, type ComponentType } from "react";
+
+// The modules the tab bar calls (Reanimated's Jest mock, expo-haptics' stand-in), to spy on.
+const Reanimated = jest.requireMock<typeof import("react-native-reanimated")>("react-native-reanimated");
+const Haptics = jest.requireActual<typeof import("expo-haptics")>("expo-haptics");
 
 // The fonts are there at once; the crypto polyfill needs no native module.
 jest.mock("expo-font", () => ({ useFonts: () => [true, null] }));
@@ -167,25 +173,73 @@ describe("the app's routes", () => {
     expect(within(list).queryByRole("tab", { name: "Post an event" })).toBeNull();
   });
 
-  it("slides the selected square to the tab pressed", async () => {
+  it("slides the selected square to the tab pressed on the UI thread, with a spring and a light tick", async () => {
     await openApp({ status: "signed-out" });
     await screen.findByRole("header", { name: "For you" });
     const list = screen.getByTestId("tab-list");
     await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
-    const timing = jest.spyOn(Animated, "timing");
+    const spring = jest.spyOn(Reanimated, "withSpring");
+    const tick = jest.spyOn(Haptics, "selectionAsync").mockResolvedValue(undefined);
     try {
       await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
-      // Two cells along (2 × 67.5), over 220ms.
-      await waitFor(() => expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 135, duration: 220 })));
+      // Two cells along (2 × 67.5), as a Reanimated spring (Reanimated's Jest mock lands it at once).
+      await waitFor(() => expect(spring).toHaveBeenCalledWith(135, TAB_SPRING));
+      expect(tick).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(StyleSheet.flatten(screen.getByTestId("tab-indicator").props.style).transform).toEqual([{ translateX: 135 }]));
+      // Pressing the tab already selected doesn't tick again.
+      await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
+      expect(tick).toHaveBeenCalledTimes(1);
     } finally {
-      timing.mockRestore();
+      spring.mockRestore();
+      tick.mockRestore();
     }
     expect(screen.getByRole("tab", { name: "Saved" }).props.accessibilityState).toMatchObject({ selected: true });
   });
 
+  it("builds every tab at the start, and a switch renders only the tab coming in (the others stay frozen)", async () => {
+    // Each tab's screen in a Profiler: how often it mounts and renders.
+    const renders: Record<string, { mount: number; update: number }> = {};
+    const profiled = (name: string, route: { default: ComponentType }) => ({
+      ...route,
+      default: function Profiled() {
+        const Screen = route.default;
+        return (
+          <Profiler id={name} onRender={(_id, phase) => void ((renders[name] ??= { mount: 0, update: 0 })[phase === "mount" ? "mount" : "update"] += 1)}>
+            <Screen />
+          </Profiler>
+        );
+      },
+    });
+    mockInitialAuth = SIGNED_IN;
+    mockApi = api();
+    await renderRouter({
+      ...APP,
+      "(fan)/(tabs)/index": profiled("map", Scene),
+      "(fan)/(tabs)/search": profiled("search", Search),
+      "(fan)/(tabs)/saved": profiled("saved", Saved),
+      "(fan)/(tabs)/me": profiled("me", Me),
+    }, { initialUrl: "/" });
+    await screen.findByRole("header", { name: "For you" });
+    await act(async () => void jest.advanceTimersByTime(100));
+    // All four built while the map shows, none of them on a tap.
+    expect(Object.keys(renders).sort()).toEqual(["map", "me", "saved", "search"]);
+    for (const tab of ["Search", "Saved", "Me", "Map", "Search"]) {
+      await fireEvent.press(screen.getByRole("tab", { name: tab }));
+      await act(async () => void jest.advanceTimersByTime(100));
+    }
+    for (const key of Object.keys(renders)) delete renders[key];
+    // The second time round: each switch renders the tab coming in, once, and nothing else.
+    for (const [tab, name] of [["Saved", "saved"], ["Me", "me"], ["Map", "map"]] as const) {
+      await fireEvent.press(screen.getByRole("tab", { name: tab }));
+      await act(async () => void jest.advanceTimersByTime(100));
+      expect(renders).toEqual({ [name]: { mount: 0, update: 1 } });
+      delete renders[name];
+    }
+  });
+
   it("jumps the selected square with Reduce Motion on", async () => {
     const reduce = jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
-    const timing = jest.spyOn(Animated, "timing");
+    const spring = jest.spyOn(Reanimated, "withSpring");
     try {
       await openApp({ status: "signed-out" });
       await screen.findByRole("header", { name: "For you" });
@@ -193,11 +247,11 @@ describe("the app's routes", () => {
       await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
       await fireEvent.press(screen.getByRole("tab", { name: "Me" }));
       await waitFor(() => expect(StyleSheet.flatten(screen.getByTestId("tab-indicator").props.style).transform).toEqual([{ translateX: 202.5 }]));
-      expect(timing).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 202.5 }));
+      expect(spring).not.toHaveBeenCalledWith(202.5, expect.anything());
     } finally {
       // Back to the setup's answer (motion allowed) for the tests after this one.
       reduce.mockResolvedValue(false);
-      timing.mockRestore();
+      spring.mockRestore();
     }
   });
 

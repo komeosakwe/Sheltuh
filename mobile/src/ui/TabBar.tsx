@@ -1,6 +1,8 @@
+import { selectionAsync } from "expo-haptics";
 import type { BottomTabBarProps } from "expo-router/js-tabs";
-import { useEffect, useState } from "react";
-import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useFanLook } from "~/theme/fan-look";
@@ -54,33 +56,34 @@ export function tabCellWidth(barWidth: number, tabs: number): number {
   return tabs > 0 ? Math.max(0, (barWidth - 2 - 2 * BAR_PADDING) / tabs) : 0;
 }
 
-/** How long the selected square takes to slide to the next tab (none with Reduce Motion on). */
-export const TAB_SLIDE_MS = 220;
+/**
+ * The selected square's slide to the next tab: a quick spring that settles in about a quarter of a second with
+ * the barest overshoot (none with Reduce Motion on: it jumps).
+ */
+export const TAB_SPRING = { duration: 260, dampingRatio: 0.82 } as const;
+
+/** Where the square goes, as soon as a tab is pressed (on the UI thread, before the new tab renders). */
+function moveSquare(x: SharedValue<number>, to: number, reducedMotion: boolean) {
+  x.value = reducedMotion ? to : withSpring(to, TAB_SPRING);
+}
 
 /**
- * App v8's selected square, sliding under the tabs to the selected one: radius 8, white-16, one cell wide. It jumps
- * with Reduce Motion on, and before the bar is measured the selected tab draws its own square instead.
+ * App v8's selected square, sliding under the tabs to the selected one: radius 8, white-16, one cell wide. The
+ * slide runs on the UI thread (Reanimated), so it stays smooth while the next tab renders; a press starts it
+ * before the navigation does. It jumps with Reduce Motion on, and before the bar is measured the selected tab
+ * draws its own square instead.
  */
-function SlidingSquare({ cell, index }: { cell: number; index: number }) {
-  const reducedMotion = useReducedMotion();
-  const [x] = useState(() => new Animated.Value(cell * index));
-  useEffect(() => {
-    const to = cell * index;
-    if (reducedMotion) {
-      x.setValue(to);
-      return;
-    }
-    const slide = Animated.timing(x, { toValue: to, duration: TAB_SLIDE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true });
-    slide.start();
-    return () => slide.stop();
-  }, [x, cell, index, reducedMotion]);
-  return (
-    <Animated.View
-      testID="tab-indicator"
-      pointerEvents="none"
-      style={[styles.indicator, { width: cell, transform: [{ translateX: x }] }]}
-    />
-  );
+function SlidingSquare({ x, cell }: { x: SharedValue<number>; cell: number }) {
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  return <Animated.View testID="tab-indicator" pointerEvents="none" style={[styles.indicator, { width: cell }, slide]} />;
+}
+
+/**
+ * A light tick on a tab change, where the phone has haptics on. Best effort: no Taptic Engine, or haptics off,
+ * simply means no tick, and that must never stop the tab changing, so a failure is dropped here on purpose.
+ */
+function tick() {
+  selectionAsync().catch(() => undefined);
 }
 
 /** Whether the keyboard is open (Android hides the bar while it is). */
@@ -108,10 +111,22 @@ function useKeyboardShown(): boolean {
 export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const keyboardShown = useKeyboardShown();
   const floating = useFanLook().tabBar === "floating";
+  const reducedMotion = useReducedMotion();
   const [barWidth, setBarWidth] = useState<number | null>(null);
-  if (keyboardShown) return null;
   const routes = state.routes.filter((route) => SHOWN.has(route.name));
   const selectedAt = routes.findIndex((route) => route.key === state.routes[state.index]?.key);
+  const cell = barWidth === null ? 0 : tabCellWidth(barWidth, routes.length);
+  // The square's place. A press moves it at once; this keeps it right for every other change (a link, Back, a
+  // turned phone: a new width puts it in place rather than sliding it there).
+  const x = useSharedValue(cell * Math.max(selectedAt, 0));
+  const placedCell = useRef(cell);
+  useEffect(() => {
+    if (selectedAt < 0) return;
+    const resized = placedCell.current !== cell;
+    placedCell.current = cell;
+    moveSquare(x, cell * selectedAt, reducedMotion || resized);
+  }, [x, cell, selectedAt, reducedMotion]);
+  if (keyboardShown) return null;
   // The sliding square, once the bar is measured; till then the selected tab draws its own.
   const sliding = floating && barWidth !== null && selectedAt >= 0;
   const pillWidth = highlightWidth(barWidth, routes.length);
@@ -135,18 +150,20 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
       >
         {sliding ? (
           <View style={styles.indicatorTrack} pointerEvents="none">
-            {/* Keyed by its width: a new width (a turned phone) starts it in place rather than sliding there. */}
-            <SlidingSquare key={barWidth} cell={tabCellWidth(barWidth ?? 0, routes.length)} index={selectedAt} />
+            <SlidingSquare x={x} cell={cell} />
           </View>
         ) : null}
-        {routes.map((route) => {
+        {routes.map((route, at) => {
           const selected = route.key === state.routes[state.index]?.key;
           const options = descriptors[route.key]?.options;
           const title = options?.title ?? route.name;
           const label = options?.tabBarAccessibilityLabel ?? title;
           const onPress = () => {
             const event = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-            if (!selected && !event.defaultPrevented) navigateToTab(route.key);
+            if (selected || event.defaultPrevented) return;
+            if (sliding) moveSquare(x, cell * at, reducedMotion);
+            tick();
+            navigateToTab(route.key);
           };
           const tint = selected ? (floating ? brand.signal : dark.foreground) : dark.muted;
           return (

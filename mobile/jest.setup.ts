@@ -6,6 +6,13 @@ process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??= "sb_publishable_test";
 // NetInfo's own Jest mock (online, reachable): its native module isn't in Jest. Tests that need it offline mock it.
 jest.mock("@react-native-community/netinfo", () => jest.requireActual("@react-native-community/netinfo/jest/netinfo-mock.js"));
 
+// Reanimated runs on the phone's UI thread, which Jest doesn't have: its own mocks (Reanimated's sets a shared
+// value at once, so an animation is already at its end). In Jest, Reanimated 4.7's entry loads its native
+// initializer, which throws under the JS stand-in; its plain one does the same set-up without that.
+jest.mock("react-native-worklets", () => jest.requireActual("react-native-worklets/src/mock"));
+jest.mock("react-native-reanimated/src/initializers", () => jest.requireActual("react-native-reanimated/src/initializers.ts"));
+jest.mock("react-native-reanimated", () => jest.requireActual("react-native-reanimated/mock"));
+
 // react-native-maps draws with the phone's own map, which Jest doesn't have: a pressable stand-in (press testID
 // "event-map" for a tap on the map), markers as buttons, `mockAnimateToRegion` recording where the map was asked to
 // move and `mockMoveMap(region)` as if the person had panned there.
