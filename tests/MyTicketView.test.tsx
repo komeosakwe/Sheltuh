@@ -73,220 +73,138 @@ function beforeTheNight() {
   vi.setSystemTime(new Date("2026-11-01T00:00:00.000Z"));
 }
 
-/** The page's h1 (its name ends with the event's, for screen readers: see the first test). */
+/** The page's h1: the event's name. */
 const h1 = () => screen.getByRole("heading", { level: 1 });
 
 /** The page's own pager (not the full-screen one): Previous / Next beside "Ticket 1 of 2". */
 const pageTickets = () => screen.getByRole("region", { name: "Your tickets" });
 const pagePager = (name: "Previous ticket" | "Next ticket") => within(pageTickets()).getByRole("button", { name });
 
-describe("MyTicketView (the ticket email's layout in Latte's 1201 web frame)", () => {
-  it("opens as the ticket email does: the order line with its status in words, then the headline as the h1", () => {
+describe("MyTicketView (Latte's 1201 My ticket frames)", () => {
+  it("the order line in orange Mono, then the event's name as the h1 with its date and venue (805:9140)", () => {
     render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    expect(screen.getByText("Order #A90133C9 · Confirmed")).toHaveClass("font-mono", "text-signal-text");
-    expect(h1()).toHaveAccessibleName("Hi, you’re in. Here’s your ticket to Here & Now.");
-    expect(h1()).toHaveClass("font-bold");
-    // The event's name is for screen readers (the ticket beside it shows it); the eye reads "… your ticket.", whose
-    // full stop they don't hear.
-    expect(within(h1()).getByText("to Here & Now.")).toHaveClass("sr-only");
-    expect(within(h1()).getByText(".", { exact: true })).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Order #A90133C9 Confirmed")).toHaveClass("font-mono", "text-signal-text");
+    expect(h1()).toHaveTextContent("Here & Now");
+    expect(h1()).toHaveClass("heading-ticket");
+    expect(screen.getByText("Sat 14 Nov · 5:00 – 9:00 pm AEDT")).toHaveClass("font-mono", "text-muted");
+    expect(screen.getByText("Interconnect Studio · Coburg North")).toHaveClass("font-mono", "text-muted");
     // The ticket writes the venue out with commas, and still names the event.
     const ticket = screen.getByRole("article");
     expect(within(ticket).getByText(/^Interconnect Studio, Coburg North/)).toBeInTheDocument();
     expect(within(ticket).getByText("Here & Now")).toBeInTheDocument();
   });
 
-  it("the headline counts several tickets; a free order's has no 'Hi,'; every ticket sent on, it says so", () => {
-    const { rerender } = render(<MyTicketView order={TWO} sessionId="ord_1" />);
-    expect(h1()).toHaveAccessibleName("Hi, you’re in. Here are your 2 tickets to Here & Now.");
-    rerender(<MyTicketView order={{ ...ORDER, subtotalCents: 0, buyerFeeCents: 0, totalCents: 0 }} sessionId="ord_1" />);
-    expect(h1()).toHaveAccessibleName("You’re in. Here’s your ticket to Here & Now.");
-    const sentOne = { ticketNumber: 1, ticketTypeName: "Second release", holderName: "Sam Lee", acceptedAt: "2026-11-13T01:00:00.000Z" };
-    rerender(<MyTicketView order={{ ...ORDER, tickets: [], transferredTickets: [sentOne] }} sessionId="ord_1" />);
-    expect(h1()).toHaveAccessibleName("You’ve sent your ticket for Here & Now.");
-    rerender(<MyTicketView order={{ ...ORDER, tickets: [], transferredTickets: [sentOne, { ...sentOne, ticketNumber: 2 }] }} sessionId="ord_1" />);
-    expect(h1()).toHaveAccessibleName("You’ve sent your tickets for Here & Now.");
-  });
-
-  it("the headline counts only the tickets still held: three bought, one sent on, 'Here are your 2 tickets'", () => {
-    const sentOne = { ticketNumber: 1, ticketTypeName: "Second release", holderName: "Sam Lee", acceptedAt: "2026-11-13T01:00:00.000Z" };
-    const { rerender } = render(<MyTicketView order={{ ...TWO, transferredTickets: [sentOne] }} sessionId="ord_1" />);
-    expect(h1()).toHaveAccessibleName("Hi, you’re in. Here are your 2 tickets to Here & Now.");
-    // Two bought, one sent on: the one left.
-    rerender(<MyTicketView order={{ ...ORDER, transferredTickets: [sentOne] }} sessionId="ord_1" />);
-    expect(h1()).toHaveAccessibleName("Hi, you’re in. Here’s your ticket to Here & Now.");
-  });
-
   it("the h1 is the page's first heading: the tickets before it are a named region, their titles not headings", () => {
     render(<MyTicketView order={TWO} sessionId="ord_1" event={EVENT} />);
     const headings = screen.getAllByRole("heading");
-    expect(headings[0]).toBe(screen.getByRole("heading", { level: 1 }));
+    expect(headings[0]).toBe(h1());
     expect(headings.slice(1).map((h) => h.tagName)).toEqual(headings.slice(1).map(() => "H2"));
-    const tickets = screen.getByRole("region", { name: "Your tickets" });
+    const tickets = pageTickets();
     expect(within(tickets).queryAllByRole("heading")).toHaveLength(0);
-    // Each ticket still shows the event's name as its title.
-    // (Kept as heading elements with role="none", so they keep the headings' type.)
     expect(within(tickets).getAllByText("Here & Now", { selector: 'h2[role="none"]' })).toHaveLength(2);
   });
 
-  it("reads intro, ticket, then details at every width: the source order, which a grid lays out in two columns from 768", () => {
-    const { container } = render(<MyTicketView order={ORDER} sessionId="ord_1" event={{ ...EVENT, organiserId: "org-1", organiserName: "Here & Now Collective" }} />);
-    const layout = container.querySelector("[data-my-ticket-layout]") as HTMLElement;
-    const intro = layout.querySelector("[data-ticket-intro]") as HTMLElement;
-    const tickets = screen.getByRole("region", { name: "Your tickets" });
-    const details = layout.querySelector("[data-ticket-details]") as HTMLElement;
-    expect(Array.from(layout.children)).toEqual([intro, tickets, details]);
-    // Nothing reorders them for the eye alone: no `order-*`, no `contents`.
-    for (const part of [intro, tickets, details]) expect(part.className).not.toMatch(/(^|\s)(md:)?(order-|contents)/);
-    // Phones: one column. From 768: the tickets left across both rows; the intro, then the details, right.
-    expect(layout).toHaveClass("flex", "flex-col", "md:grid", "md:grid-cols-[auto_minmax(0,1fr)]", "md:grid-rows-[auto_1fr]");
-    expect(intro).toHaveClass("md:col-start-2", "md:row-start-1");
-    expect(tickets).toHaveClass("md:col-start-1", "md:row-start-1", "md:row-span-2");
-    expect(details).toHaveClass("md:col-start-2", "md:row-start-2");
-    // Focus order follows: the details' first link comes after the ticket's buttons.
-    const focusables = Array.from(layout.querySelectorAll<HTMLElement>("a[href], button"));
-    const manage = within(tickets).getByRole("button", { name: "Manage order" });
-    const eventPage = within(details).getByRole("link", { name: "View event page" });
-    expect(focusables.indexOf(manage)).toBeLessThan(focusables.indexOf(eventPage));
-    expect(details).toContainElement(screen.getByRole("heading", { level: 2, name: "Order summary" }));
-  });
-
-  it("the ticket column is 296 wide from 768 and 360 from 1024, beside the details; stacked on phones", () => {
-    const { container } = render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    // The page is a container, so a ticket on offer or sent can take the frames' wider column where there's room.
+  it("the ticket first, then the details, at every width; side by side from 768 (296, then 360 from 1024)", () => {
+    const { container } = render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
     expect(container.firstElementChild).toHaveClass("@container");
-    expect(container.querySelector("[data-my-ticket-layout]")).toHaveClass("flex-col", "gap-6", "md:gap-x-6", "lg:gap-x-12");
-    expect(screen.getByRole("region", { name: "Your tickets" })).toHaveClass("md:w-74", "lg:w-90", "md:shrink-0");
-    expect(screen.getByRole("region", { name: "Your tickets" }).className).not.toMatch(/@4xl:/);
+    const layout = container.querySelector("[data-my-ticket-layout]") as HTMLElement;
+    const details = layout.querySelector("[data-ticket-details]") as HTMLElement;
+    expect(Array.from(layout.children)).toEqual([pageTickets(), details]);
+    expect(layout).toHaveClass("flex", "flex-col", "gap-6", "md:flex-row", "lg:gap-12");
+    expect(pageTickets()).toHaveClass("md:w-74", "lg:w-90", "md:shrink-0");
+    expect(pageTickets().className).not.toMatch(/@4xl:/);
     expect(screen.getByRole("article")).toHaveAttribute("data-ticket-size", "page");
+    // The cards, in the frame's order.
+    expect(within(details).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Add to calendar", "Getting there", "Ticket details"]);
   });
 
-  it("a ticket on offer takes Latte's 412 column, and a sent one 558, where the page has room (the page's container)", () => {
+  it("a ticket on offer takes Latte's 412 column (769:12592), and a sent one 558 with only Ticket details beside it (769:12704)", () => {
     const offered: CustomerOrder = {
       ...ORDER,
-      tickets: [{ ...ORDER.tickets[0], canSend: false, transfer: { status: "pending", toName: "Sam Lee", expiresAt: "2027-01-01T00:00:00.000Z", canCancel: false } }],
+      tickets: [{ ...ORDER.tickets[0], canSend: false, transfer: { status: "pending", toName: "Sam Lee", expiresAt: "2026-11-13T22:41:00.000Z", canCancel: false } }],
     };
     const { rerender } = render(<MyTicketView order={offered} sessionId="ord_1" event={EVENT} />);
-    expect(screen.getByRole("region", { name: "Your tickets" })).toHaveClass("lg:w-90", "@4xl:w-103");
+    expect(pageTickets()).toHaveClass("lg:w-90", "@4xl:w-103");
     expect(screen.getByRole("article")).toHaveAttribute("data-ticket", "waiting");
+    expect(screen.getByRole("article")).toHaveTextContent("Waiting for Sam to accept");
+    expect(screen.getByRole("article")).toHaveTextContent("Back to you 14 Nov, 9:41 am");
     expect(screen.getByText("Order #A90133C9 · Waiting for Sam")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Add to calendar" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Getting there" })).toBeInTheDocument();
     const sent: CustomerOrder = {
       ...ORDER,
       tickets: [],
-      transferredTickets: [{ ticketNumber: 1, ticketTypeName: "Second release", holderName: "Sam Lee", acceptedAt: "2026-11-13T01:00:00.000Z" }],
+      transferredTickets: [{ ticketNumber: 1, ticketTypeName: "Second release", holderName: "Sam Lee", acceptedAt: "2026-11-12T11:02:00.000Z" }],
     };
     rerender(<MyTicketView order={sent} sessionId="ord_1" event={EVENT} />);
-    expect(screen.getByRole("region", { name: "Your tickets" })).toHaveClass("lg:w-90", "@4xl:w-139.5");
+    expect(pageTickets()).toHaveClass("lg:w-90", "@4xl:w-139.5");
     expect(screen.getByRole("article")).toHaveAttribute("data-ticket", "sent");
-    // Every ticket sent on (Latte's Sent frame): the order stays the buyer's, but not the night's practical rows.
-    expect(document.querySelector('[data-ticket-info="when"]')).toBeNull();
-    expect(document.querySelector('[data-ticket-info="where"]')).toBeNull();
-    expect(screen.queryByRole("link", { name: "Add yourself to Who’s Going" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Going with friends?" })).toBeNull();
-    expect(screen.getByRole("heading", { level: 2, name: "Order summary" })).toBeInTheDocument();
+    expect(screen.getByText("Order #A90133C9 · Sent to Sam")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Add to calendar" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Getting there" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Tell people you’re going" })).toBeNull();
+    expect(screen.getByText("Accepted 12 Nov, 10:02 pm. You can still view your order and receipt.")).toBeInTheDocument();
+    // View receipt: the order's amounts, to the cent.
+    expect(screen.queryByRole("button", { name: "Manage order" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "View receipt" }));
+    const receipt = screen.getByRole("dialog", { name: "Receipt" });
+    const rows = Array.from(receipt.querySelectorAll("dt")).map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+    expect(rows).toEqual([
+      ["Order reference", "#A90133C9"],
+      ["1 × Second release", "A$23.00"],
+      ["Booking fee", "A$1.88"],
+      ["Total paid", "A$24.88"],
+    ]);
   });
 
-  it("the When row: the date in full, its times, and Add to calendar: Google · Apple · Outlook, each straight to its calendar", () => {
+  it("Add to calendar: Google, Apple and Outlook, each straight to its calendar", () => {
     render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
-    const when = document.querySelector('[data-ticket-info="when"]') as HTMLElement;
-    expect(within(when).getByText("Saturday 14 November 2026")).toHaveClass("font-mono");
-    expect(within(when).getByText("5:00 – 9:00 pm AEDT")).toHaveClass("font-mono", "text-muted");
-    expect(when).toHaveTextContent("Add to calendar: Google Calendar (opens in a new tab)·Apple Calendar (downloads a file)·Outlook Calendar (opens in a new tab)");
-    const links = within(when).getAllByRole("link");
-    // Each says which calendar, and what it does (a new tab, or a file).
-    expect(links.map((a) => a.textContent)).toEqual(["Google Calendar (opens in a new tab)", "Apple Calendar (downloads a file)", "Outlook Calendar (opens in a new tab)"]);
-    expect(within(when).getByRole("link", { name: "Google Calendar (opens in a new tab)" })).toBe(links[0]);
-    expect(within(when).getByRole("link", { name: "Apple Calendar (downloads a file)" })).toBe(links[1]);
-    expect(within(when).getByRole("link", { name: "Outlook Calendar (opens in a new tab)" })).toBe(links[2]);
+    const card = screen.getByRole("heading", { level: 2, name: "Add to calendar" }).closest("section") as HTMLElement;
+    const links = within(card).getAllByRole("link");
     expect(links[0].getAttribute("href")).toMatch(/^https:\/\/calendar\.google\.com\//);
-    expect(links[0]).toHaveAttribute("target", "_blank");
     expect(links[1]).toHaveAttribute("href", "/events/here-now/calendar.ics");
     expect(links[2].getAttribute("href")).toMatch(/outlook/);
   });
 
-  it("an overnight event's When row names the run of days, and its start and end each with their own day", () => {
-    render(<MyTicketView order={{ ...ORDER, eventStartsAt: "2026-11-14T10:00:00.000Z", eventEndsAt: "2026-11-14T15:00:00.000Z" }} sessionId="ord_1" />);
-    const when = document.querySelector('[data-ticket-info="when"]') as HTMLElement;
-    expect(within(when).getByText("Saturday 14 November – Sunday 15 November 2026")).toBeInTheDocument();
-    expect(within(when).getByText("Starts Saturday 14 November, 9:00 pm AEDT")).toBeInTheDocument();
-    expect(within(when).getByText("Ends Sunday 15 November, 2:00 am AEDT")).toBeInTheDocument();
-  });
-
-  it("the Where row: the venue and its address with the place in Mono; Get directions opens Apple Maps, Google Maps and Copy address", async () => {
-    const writeText = vi.fn(async () => {});
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
-    const where = document.querySelector('[data-ticket-info="where"]') as HTMLElement;
-    expect(within(where).getByText("Interconnect Studio")).toHaveClass("font-mono");
-    expect(within(where).getByText("16 Catherine St, Coburg North VIC")).toHaveClass("font-mono", "text-muted");
-    // Out of the tab order? No: a real button, a 44px target.
-    const open = within(where).getByRole("button", { name: "Get directions" });
-    expect(open).toHaveClass("min-h-11");
-    expect(open).toHaveAttribute("aria-haspopup", "dialog");
-    fireEvent.click(open);
-    const sheet = screen.getByRole("dialog", { name: "Interconnect Studio" });
-    expect(within(sheet).getByText("16 Catherine St, Coburg North VIC")).toBeInTheDocument();
-    const links = within(sheet).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual(["Apple Maps (opens in a new tab)↗", "Google Maps (opens in a new tab)↗"]);
-    expect(links[1].getAttribute("href")).toMatch(/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=Interconnect%20Studio%2C%2016%20Catherine%20St/);
-    expect(links[0].getAttribute("href")).toMatch(/^https:\/\/maps\.apple\.com\/\?daddr=16%20Catherine%20St/);
-    const status = within(sheet).getByRole("status");
-    expect(status).toBeEmptyDOMElement();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Copy address" }));
-    await waitFor(() => expect(status).toHaveTextContent("Address copied"));
-    expect(writeText).toHaveBeenCalledWith("16 Catherine St, Coburg North VIC");
-  });
-
-  it("without the event's public details the venue is the order's own: its name and place", () => {
+  it("Getting there: the two-dot pin until the map can show, the venue in Mono, and Google Maps · Apple Maps", () => {
     render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    const where = document.querySelector('[data-ticket-info="where"]') as HTMLElement;
-    expect(where).toHaveTextContent("Interconnect StudioCoburg North, VIC");
-    expect(within(where).getByRole("button", { name: "Get directions" })).toBeInTheDocument();
+    const card = screen.getByRole("heading", { level: 2, name: "Getting there" }).closest("section") as HTMLElement;
+    expect(card.querySelector("[data-map-pin]")).toHaveClass("text-signal", "w-10");
+    expect(within(card).getByText("Interconnect Studio")).toHaveClass("font-mono");
+    expect(within(card).getByRole("link", { name: /^Google Maps/ })).toHaveAttribute("target", "_blank");
+    expect(within(card).getByRole("link", { name: /^Apple Maps/ })).toHaveAttribute("target", "_blank");
+    fireEvent.click(within(card).getByRole("button", { name: "Directions to Interconnect Studio" }));
+    expect(screen.getByRole("dialog", { name: "Interconnect Studio" })).toHaveTextContent("Copy address");
   });
 
-  it("Copy address says so when the clipboard refuses", async () => {
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) }, configurable: true });
+  it("Ticket details: TICKET, ORDER and TOTAL PAID under a rule; View event page and Manage order", () => {
     render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
-    fireEvent.click(screen.getByRole("button", { name: "Get directions" }));
-    fireEvent.click(screen.getByRole("button", { name: "Copy address" }));
-    await waitFor(() => expect(within(screen.getByRole("dialog", { name: "Interconnect Studio" })).getByRole("status")).toHaveTextContent("Couldn’t copy. Select the address above instead."));
+    const card = screen.getByRole("heading", { level: 2, name: "Ticket details" }).closest("section") as HTMLElement;
+    const rows = Array.from(card.querySelectorAll("dt")).map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+    expect(rows).toEqual([
+      ["Ticket", "Second release · 1 of 1"],
+      ["Order", "#A90133C9"],
+      ["Total paid", "A$24.88 incl. fees"],
+    ]);
+    expect(card.querySelectorAll("dt")[2].parentElement).toHaveClass("border-t");
+    expect(within(card).getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/here-now");
+    // Side by side from 768, one under the other on phones.
+    expect(within(card).getByRole("link", { name: "View event page" }).parentElement).toHaveClass("flex-col", "md:flex-row");
   });
 
-  it("a venue with no name: its street is the title and the place under it, and Copy address copies both", async () => {
-    const writeText = vi.fn(async () => {});
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    render(<MyTicketView order={{ ...ORDER, venueName: undefined }} sessionId="ord_1" event={{ ...EVENT, venueName: "" }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Get directions" }));
-    const sheet = screen.getByRole("dialog", { name: "16 Catherine St" });
-    expect(within(sheet).getByText("Coburg North, VIC")).toBeInTheDocument();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Copy address" }));
-    await waitFor(() => expect(within(sheet).getByRole("status")).toHaveTextContent("Address copied"));
-    expect(writeText).toHaveBeenCalledWith("16 Catherine St, Coburg North, VIC");
+  it("a free order totals Free; a paid one without a booking fee has no 'incl. fees'", () => {
+    const { rerender } = render(<MyTicketView order={{ ...ORDER, subtotalCents: 0, buyerFeeCents: 0, totalCents: 0 }} sessionId="ord_1" />);
+    const total = () => (screen.getByText("Total paid").nextElementSibling as HTMLElement).textContent;
+    expect(total()).toBe("Free");
+    rerender(<MyTicketView order={{ ...ORDER, buyerFeeCents: 0, totalCents: 2300 }} sessionId="ord_1" />);
+    expect(total()).toBe("A$23.00");
   });
 
-  it("Event info links to the event page; Hosted by links to the host's profile", () => {
-    render(<MyTicketView order={ORDER} sessionId="ord_1" event={{ ...EVENT, organiserId: "org-1", organiserName: "Here & Now Collective" }} />);
-    const info = document.querySelector('[data-ticket-info="event"]') as HTMLElement;
-    expect(info).toHaveTextContent("Event info");
-    expect(info).toHaveTextContent("Line-up, door times and what to bring");
-    expect(within(info).getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/here-now");
-    const host = document.querySelector('[data-ticket-info="host"]') as HTMLElement;
-    expect(host).toHaveTextContent("Hosted by Here & Now Collective");
-    expect(host).toHaveTextContent("Questions about the event? See the host’s profile.");
-    expect(within(host).getByRole("link", { name: "View host profile" })).toHaveAttribute("href", "/organisers/org-1");
-    // Its own icon: a person, not Event info's "i".
-    const icon = (row: HTMLElement) => row.querySelector("svg")?.innerHTML;
-    expect(icon(host)).not.toBe(icon(info));
-  });
-
-  it("no Hosted by row without the host: the order alone, or an event with no organiser", () => {
-    const { rerender } = render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    expect(document.querySelector('[data-ticket-info="host"]')).toBeNull();
-    rerender(<MyTicketView order={ORDER} sessionId="ord_1" event={{ ...EVENT, organiserId: undefined, organiserName: "" }} />);
-    expect(document.querySelector('[data-ticket-info="host"]')).toBeNull();
-    expect(screen.queryByRole("link", { name: "View host profile" })).toBeNull();
-    // The rest of the rows stay.
-    expect(screen.getByRole("link", { name: "View event page" })).toBeInTheDocument();
+  it("the help line: support's address and the refund policy, as the frame words it", () => {
+    render(<MyTicketView order={ORDER} sessionId="ord_1" />);
+    const help = screen.getByText(/^Need a hand\?/);
+    expect(help).toHaveTextContent("Need a hand? support@sheltuh.com.au · No refunds for change of mind — you’re still covered by Australian Consumer Law.");
+    expect(help.querySelector("a")).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
   });
 
   it("Before you go: the event's rows in an outlined box, only when it has some", () => {
@@ -303,126 +221,61 @@ describe("MyTicketView (the ticket email's layout in Latte's 1201 web frame)", (
     expect(screen.queryByRole("heading", { name: "Before you go" })).toBeNull();
   });
 
-  it("the order summary: the reference, the tickets, the booking fee and the total paid, to the cent; the refund terms under it", () => {
-    render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    const summary = screen.getByRole("heading", { level: 2, name: "Order summary" }).closest("section") as HTMLElement;
-    const rows = Array.from(summary.querySelectorAll("dt")).map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
-    expect(rows).toEqual([
-      ["Order reference", "#A90133C9"],
-      ["1 × Second release", "A$23.00"],
-      ["Booking fee", "A$1.88"],
-      ["Total paid", "A$24.88"],
-    ]);
-    expect(within(summary).getByText("#A90133C9")).toHaveClass("font-mono");
-    // No order date, card or GST: the API doesn't give the page them, so they aren't shown empty.
-    expect(summary).not.toHaveTextContent(/order date|purchased|gst|visa/i);
-    expect(summary.querySelector("[data-refund-policy]")).toHaveTextContent(`Refund policy: No refunds for change of mind.${REFUND_ACL_STATEMENT}`);
-    expect(within(summary).getByRole("link", { name: "Request a refund" })).toHaveAttribute("href", "/refunds");
+  it("the order's email line sits under the title", () => {
+    render(<MyTicketView order={ORDER} sessionId="ord_1" emailSlot={<p>Tickets sent to a***@email.com.</p>} />);
+    expect(h1().parentElement).toContainElement(screen.getByText("Tickets sent to a***@email.com."));
   });
 
-  it("a paid order with no booking fee (an older order, or a fee the host absorbs) has no Booking fee row", () => {
-    render(<MyTicketView order={{ ...ORDER, buyerFeeCents: 0, totalCents: 2300 }} sessionId="ord_1" />);
-    const summary = screen.getByRole("heading", { level: 2, name: "Order summary" }).closest("section") as HTMLElement;
-    expect(Array.from(summary.querySelectorAll("dt")).map((dt) => [dt.textContent, dt.nextElementSibling?.textContent])).toEqual([
-      ["Order reference", "#A90133C9"],
-      ["1 × Second release", "A$23.00"],
-      ["Total paid", "A$23.00"],
-    ]);
-    expect(summary).not.toHaveTextContent(/no tax invoice/);
-  });
-
-  it("a free order's summary says Free, with no booking fee or refund terms", () => {
-    render(<MyTicketView order={{ ...ORDER, subtotalCents: 0, buyerFeeCents: 0, totalCents: 0 }} sessionId="ord_1" />);
-    const summary = screen.getByRole("heading", { level: 2, name: "Order summary" }).closest("section") as HTMLElement;
-    expect(Array.from(summary.querySelectorAll("dt")).map((dt) => [dt.textContent, dt.nextElementSibling?.textContent])).toEqual([
-      ["Order reference", "#A90133C9"],
-      ["1 × Second release", "Free"],
-      ["Total", "Free"],
-    ]);
-    // As the email says it.
-    expect(within(summary).getByText("No payment was taken, so there’s no tax invoice for this order.")).toBeInTheDocument();
-    expect(summary.querySelector("[data-refund-policy]")).toBeNull();
-  });
-
-  it("Going with friends?: WhatsApp, Messages and Email with the invite written, and Copy link copies the event's page", async () => {
+  it("Tell people you’re going (805:9140): the story's preview, Share to story and More ways, before the event only", async () => {
     beforeTheNight();
-    const writeText = vi.fn(async () => {});
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    const box = screen.getByRole("heading", { level: 2, name: "Going with friends?" }).closest("section") as HTMLElement;
-    // Cream in every theme, as the ticket is: the paper surface alone would be white.
-    expect(box).toHaveAttribute("data-surface", "paper");
-    expect(box).toHaveAttribute("data-ticket-paper");
-    expect(box).toHaveClass("bg-ticket-paper", "print:hidden");
-    const page = `${window.location.origin}/events/here-now`;
-    const invite = encodeURIComponent(`I've got tickets to Here & Now (Saturday 14 November 2026). Come with me? ${page}`);
-    expect(within(box).getByRole("link", { name: "WhatsApp (opens in a new tab)" })).toHaveAttribute("href", `https://wa.me/?text=${invite}`);
-    // Messages (an sms: link) is for touch screens only: a desktop has no messages app to open.
-    expect(within(box).getByRole("link", { name: "Messages" })).toHaveAttribute("href", `sms:?&body=${invite}`);
-    expect(within(box).getByRole("link", { name: "Messages" })).toHaveClass("hidden", "pointer-coarse:inline-flex");
-    expect(within(box).getByRole("link", { name: /WhatsApp/ })).not.toHaveClass("hidden");
-    expect(within(box).getByRole("link", { name: "Email" }).getAttribute("href")).toMatch(/^mailto:\?subject=Come%20to%20Here%20%26%20Now%3F&body=/);
-    fireEvent.click(within(box).getByRole("button", { name: "Copy link" }));
-    const status = within(box).getByRole("status");
-    await waitFor(() => expect(status).toHaveTextContent("Link copied"));
-    expect(writeText).toHaveBeenCalledWith(page);
-    // A second press says it again: the status empties, then fills.
-    fireEvent.click(within(box).getByRole("button", { name: "Copy link" }));
-    expect(status).toBeEmptyDOMElement();
-    await waitFor(() => expect(status).toHaveTextContent("Link copied"));
-    expect(writeText).toHaveBeenCalledTimes(2);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(async () => {}) }, configurable: true });
+    render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
+    const box = screen.getByRole("heading", { level: 2, name: "Tell people you’re going" }).closest("section") as HTMLElement;
+    expect(box).toHaveClass("bg-ticket-paper");
+    expect(box).toHaveTextContent("Share a card to your Instagram story — friends can find the event on Sheltüh.");
+    expect(box.querySelector("[data-story-preview]")).not.toBeNull();
+    fireEvent.click(within(box).getByRole("button", { name: "Share to story" }));
+    const dialog = screen.getByRole("dialog", { name: "Tell people you’re going" });
+    expect(within(dialog).getByRole("radio", { name: "Photo" })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Statement" }));
+    expect(within(dialog).getByRole("link", { name: "Download image" })).toHaveAttribute("href", "/events/here-now/story-card?format=story&template=statement");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy event link" }));
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/events/here-now`));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(box).getByRole("button", { name: "More ways" }));
+    const more = screen.getByRole("dialog", { name: "More ways to share" });
+    expect(within(more).getByRole("link", { name: /WhatsApp/ }).getAttribute("href")).toMatch(/^https:\/\/wa\.me\/\?text=/);
+    expect(within(more).getByRole("link", { name: /Email/ }).getAttribute("href")).toMatch(/^mailto:/);
   });
 
-  it("no Going with friends? once the event has ended (its end, or its start without one), or without the event's page", () => {
-    // Today is after Here & Now (14 Nov 2026).
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-14T10:01:00.000Z"));
-    const { rerender } = render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    expect(screen.queryByRole("heading", { name: "Going with friends?" })).toBeNull();
-    // While it is on (it ends at 10:00 UTC), it still shows.
-    vi.setSystemTime(new Date("2026-11-14T09:59:00.000Z"));
-    rerender(<MyTicketView order={{ ...ORDER }} sessionId="ord_1" />);
-    expect(screen.getByRole("heading", { name: "Going with friends?" })).toBeInTheDocument();
-    cleanup();
-    // No end time: its start is the line.
-    vi.setSystemTime(new Date("2026-11-14T06:01:00.000Z"));
-    render(<MyTicketView order={{ ...ORDER, eventEndsAt: undefined }} sessionId="ord_1" />);
-    expect(screen.queryByRole("heading", { name: "Going with friends?" })).toBeNull();
-    cleanup();
-    // Before the night, but no public page to send (no slug): nothing to invite to.
+  it("no share box once the event has ended, for an unlisted event, or for a ticket that isn't the buyer's to show", () => {
+    const { rerender } = render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
+    // The test clock is after 14 Nov 2026.
+    expect(screen.queryByRole("heading", { name: "Tell people you’re going" })).toBeNull();
     beforeTheNight();
-    render(<MyTicketView order={{ ...ORDER, eventSlug: undefined }} sessionId="ord_1" />);
-    expect(screen.queryByRole("heading", { name: "Going with friends?" })).toBeNull();
+    rerender(<MyTicketView order={{ ...ORDER, eventListed: false }} sessionId="ord_1" event={EVENT} />);
+    expect(screen.queryByRole("heading", { name: "Tell people you’re going" })).toBeNull();
   });
 
-  it("Copy link says so, with the link, when the clipboard refuses", async () => {
-    beforeTheNight();
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) }, configurable: true });
-    render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(`Couldn’t copy. The link is ${window.location.origin}/events/here-now`));
-  });
-
-  it("the email's buttons under the ticket: Show ticket (phones) beside Manage order, which holds what works today", () => {
+  it("Manage order holds what works today: Send ticket to a friend (when it can be sent), View receipt and Request a refund, with the terms", () => {
     const onSend = vi.fn();
     const { rerender } = render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    const actions = document.querySelector("[data-ticket-actions]") as HTMLElement;
-    expect(within(actions).getAllByRole("button").map((b) => b.textContent)).toEqual(["Show ticket →", "Manage order"]);
-    expect(within(actions).getByRole("button", { name: "Manage order" })).toHaveClass("btn-outline", "btn-lg");
-    expect(within(actions).getByRole("button", { name: "Manage order" })).toHaveAttribute("aria-haspopup", "dialog");
-    fireEvent.click(screen.getByRole("button", { name: "Manage order" }));
+    const manage = screen.getByRole("button", { name: "Manage order" });
+    expect(manage).toHaveAttribute("aria-haspopup", "dialog");
+    fireEvent.click(manage);
     let sheet = screen.getByRole("dialog", { name: "Manage order" });
     expect(within(sheet).getByText("Order #A90133C9 · 1 ticket")).toBeInTheDocument();
-    expect(within(sheet).getAllByRole("listitem")).toHaveLength(1);
+    // Not in the frame's sheet: View receipt, so an order's lines stay one tap away.
+    expect(within(sheet).getAllByRole("listitem")).toHaveLength(2);
     expect(within(sheet).getByRole("link", { name: /Request a refund/ })).toHaveAttribute("href", "/refunds");
-    expect(sheet).toHaveTextContent("Only if eligible under the policy");
+    fireEvent.click(within(sheet).getByRole("button", { name: /^View receipt/ }));
+    expect(screen.getByRole("dialog", { name: "Receipt" })).toHaveTextContent("Booking fee");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Receipt" })).getAllByRole("button", { name: "Close" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Manage order" }));
+    sheet = screen.getByRole("dialog", { name: "Manage order" });
     expect(sheet).toHaveTextContent(`No refunds for change of mind. ${REFUND_ACL_STATEMENT}`);
-    expect(sheet).not.toHaveTextContent(/Change ticket holder name|Resend confirmation email|Contact organiser|Send ticket/);
-    // The ✕ (from 768) and the sheet's Close button (below): one shows at any width.
-    expect(within(sheet).getAllByRole("button", { name: "Close" })).toHaveLength(2);
     fireEvent.click(within(sheet).getAllByRole("button", { name: "Close" })[0]);
 
-    // The API says this ticket can be sent now.
     const sendable: CustomerOrder = { ...ORDER, tickets: ORDER.tickets.map((t) => ({ ...t, canSend: true })) };
     rerender(<MyTicketView order={sendable} sessionId="ord_1" onSendTicket={onSend} />);
     fireEvent.click(screen.getByRole("button", { name: "Manage order" }));
@@ -444,23 +297,15 @@ describe("MyTicketView (the ticket email's layout in Latte's 1201 web frame)", (
     expect(screen.queryByText(/Apple Wallet, open this page/)).toBeNull();
   });
 
-  it("Add yourself to Who's Going links to the event page's Who's Going", () => {
-    render(<MyTicketView order={ORDER} sessionId="ord_1" event={EVENT} />);
-    expect(screen.getByRole("link", { name: "Add yourself to Who’s Going" })).toHaveAttribute("href", "/events/here-now#whos-going");
-  });
-
-  it("an unlisted event: the ticket says so; no event rows, wallet badges, refund terms or invite", () => {
+  it("an unlisted event: the ticket says so; no event page, wallet badges, refund terms or share", () => {
     render(<MyTicketView order={{ ...ORDER, eventListed: false }} sessionId="ord_1" event={EVENT} />);
     expect(screen.getByRole("article")).toHaveTextContent("This event is no longer listed.");
-    expect(document.querySelector("[data-ticket-info-list]")).toBeNull();
     expect(screen.queryByRole("link", { name: "View event page" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Add yourself to Who’s Going" })).toBeNull();
     expect(screen.queryByRole("link", { name: /Wallet/ })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Going with friends?" })).toBeNull();
-    expect(document.querySelector("[data-refund-policy]")).toBeNull();
-    // The order summary and help stay.
-    expect(screen.getByRole("heading", { level: 2, name: "Order summary" })).toBeInTheDocument();
-    expect(screen.getByText(/^Need a hand\?/).querySelector("a")).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+    expect(screen.queryByRole("heading", { name: "Add to calendar" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Tell people you’re going" })).toBeNull();
+    expect(screen.getByText(/^Need a hand\?/)).not.toHaveTextContent("refunds");
+    expect(screen.getByRole("heading", { level: 2, name: "Ticket details" })).toBeInTheDocument();
   });
 });
 
@@ -485,7 +330,8 @@ describe("several tickets on the page: one at a time, at every width", () => {
     fireEvent.click(pagePager("Next ticket"));
     expect(label).toHaveTextContent("Ticket 2 of 2");
     expect(shown()).toEqual(["QR code for ticket K4M2-9QXA"]);
-    expect(within(pageTickets()).getAllByRole("button", { name: /^Show ticket/ })).toHaveLength(1);
+    // Each ticket's QR opens it full screen, under its own number.
+    expect(within(pageTickets()).getAllByRole("button", { name: /^Show ticket/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Show ticket 1 of 2", "Show ticket 2 of 2"]);
     // The 44px targets of the full-screen pager, on the page's colours.
     expect(pagePager("Next ticket")).toHaveClass("min-h-11", "min-w-11", "text-foreground", "aria-disabled:text-muted");
   });
@@ -534,9 +380,12 @@ describe("several tickets on the page: one at a time, at every width", () => {
 });
 
 describe("the full-screen ticket (phones)", () => {
-  it("Show ticket is a phone-only primary button: orange with a black label, black with orange on hover", () => {
+  it("the ticket's QR is the way in (the frames have no Show ticket button): a button that opens a dialog", () => {
     render(<MyTicketView order={ORDER} sessionId="ord_1" />);
-    expect(screen.getByRole("button", { name: "Show ticket" })).toHaveClass("md:hidden", "min-h-14", "bg-signal", "text-ink", "hover:bg-ink", "hover:text-signal");
+    const show = screen.getByRole("button", { name: "Show ticket" });
+    expect(show).toHaveAttribute("aria-haspopup", "dialog");
+    expect(show).toHaveClass("cursor-zoom-in");
+    expect(within(show).getByRole("img", { name: "QR code for ticket BPT7-7P6W" })).toBeInTheDocument();
   });
 
   it("opens the ticket large for scanning, keeps the screen awake while it's open, and lets it sleep after", async () => {
@@ -666,13 +515,10 @@ describe("the full-screen ticket (phones)", () => {
     render(<MyTicketView order={seated} sessionId="ord_1" />);
     // The page shows them by seat too: ticket 2 first, under its own number.
     expect(pageTickets().querySelector('[aria-live="polite"]')).toHaveTextContent("Ticket 2 of 2");
-    const show = screen.getByRole("button", { name: /^Show ticket/ });
-    expect(show).toHaveTextContent("Show ticket → 2 of 2");
     fireEvent.click(pagePager("Next ticket"));
     expect(pageTickets().querySelector('[aria-live="polite"]')).toHaveTextContent("Ticket 1 of 2");
-    expect(show).toHaveTextContent("Show ticket → 1 of 2");
     fireEvent.click(pagePager("Previous ticket"));
-    fireEvent.click(show);
+    fireEvent.click(screen.getByRole("button", { name: "Show ticket 2 of 2" }));
     const dialog = screen.getByRole("dialog", { name: "Your ticket" });
     const bar = dialog.querySelector('[aria-live="polite"]') as HTMLElement;
     const inView = () => within(dialog).getAllByRole("article").find((ticket) => !ticket.parentElement?.hasAttribute("inert")) as HTMLElement;
@@ -703,7 +549,7 @@ describe("the full-screen ticket (phones)", () => {
       ],
     };
     const { rerender } = render(<MyTicketView order={order} sessionId="ord_1" onSendTicket={vi.fn()} />);
-    expect(screen.queryByRole("button", { name: /^Show ticket/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show ticket 1 of 2" })).toBeNull();
     fireEvent.click(pagePager("Next ticket"));
     fireEvent.click(screen.getByRole("button", { name: "Show ticket 2 of 2" }));
     let dialog = screen.getByRole("dialog");
@@ -713,7 +559,7 @@ describe("the full-screen ticket (phones)", () => {
 
     // The API says no.
     rerender(<MyTicketView order={{ ...TWO, tickets: TWO.tickets.map((t) => ({ ...t, canSend: false })) }} sessionId="ord_1" onSendTicket={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: /^Show ticket/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Show ticket 1 of 2" }));
     dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByRole("button", { name: "Send" })).toBeNull();
   });
@@ -820,7 +666,7 @@ describe("the holder's name, the event's line on the ticket and last entry", () 
     expect(within(article()).getByText(ticketLine("Sat 14 Nov · 5–9 pm · Last entry 8 pm"))).toBeInTheDocument();
   });
 
-  it("a ticket sent and accepted is the friend's: their name on it, never the buyer's (decision D4)", () => {
+  it("a ticket sent and accepted keeps the buyer's name, as Latte's Sent frame (769:12704) draws it", () => {
     const sent: CustomerOrder = {
       ...NAMED,
       tickets: [],
@@ -828,8 +674,8 @@ describe("the holder's name, the event's line on the ticket and last entry", () 
     };
     render(<MyTicketView order={sent} sessionId="ord_1" />);
     expect(article()).toHaveAttribute("data-ticket", "sent");
-    expect(within(article()).getByText(ticketLine("Sam Lee · Second release"))).toBeInTheDocument();
-    expect(article()).not.toHaveTextContent("Alex Chen");
+    expect(within(article()).getByText(ticketLine("Alex Chen · Second release"))).toBeInTheDocument();
+    expect(screen.getByText("Order #A90133C9 · Sent to Sam")).toBeInTheDocument();
   });
 
   it("an unlisted event's ticket shows neither the line nor last entry, but keeps the name", () => {
@@ -858,9 +704,9 @@ describe("the demo's sample ticket (no API)", () => {
 
   it("shows a sample order for a sample event, priced with the real fee maths, with no wallet links", () => {
     render(<DemoTicket />);
-    expect(h1()).toHaveAccessibleName(`Hi, you’re in. Here’s your ticket to ${sample.event.title}.`);
+    expect(h1()).toHaveTextContent(sample.event.title);
     expect(within(pageTickets()).getByRole("article")).toHaveTextContent(sample.event.title);
-    expect(screen.getByText("Order #DEMO0001 · Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Order #DEMO0001 Confirmed")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "QR code for ticket K7QM-2XPD" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Wallet/ })).toBeNull();
     const { order } = sample;
