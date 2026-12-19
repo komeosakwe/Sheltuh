@@ -1929,7 +1929,6 @@ export default function EventEditor(props: Props) {
                   if (policy !== "buyer-pays" && policy !== "organiser-absorbs") return;
                   setTicketTypes((prev) => prev.map((ticket) => ({ ...ticket, feePolicy: policy })));
                 }}
-                className={OPTION_CONTROL_CLASS}
                 options={[
                   { value: "buyer-pays", label: "Buyers pay" },
                   { value: "organiser-absorbs", label: "You pay" },
