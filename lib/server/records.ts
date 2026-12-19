@@ -353,7 +353,7 @@ const EVENT_COLUMNS = `
          e.status::text as status, e.rejection_reason, e.created_at, e.updated_at,
          e.ticketing_mode, e.external_ticket_url, e.external_free, e.external_price_from_cents, e.refund_policy, e.refund_days,
          e.location_source, e.venue_place_id, e.venue_lat, e.venue_lng, e.before_you_go,
-         e.ticket_note, e.last_entry_at, e.age_restriction,
+         e.ticket_note, e.last_entry_at, e.age_restriction, e.whos_going_enabled, e.whos_going_locked,
          o.display_name as organiser_name,
          -- Only while the organiser is approved: the logo route is a 404 otherwise.
          case when o.status = 'approved' then ${organiserLogoVersionOf("e.organiser_id")} end as organiser_logo_version,
@@ -485,6 +485,7 @@ const LOG_CHANGE_FIELDS = [
   "lastEntryAt",
   "ageRestriction",
   "sections",
+  "whosGoing",
 ] as const satisfies readonly (keyof NonNullable<ModerationLogEntry["changes"]>)[];
 
 /** One change as stored: json_strip_nulls has dropped a side that was null. */
@@ -822,6 +823,9 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
     ...lastEntryOf(row),
     ...ageRestrictionOf(row),
     ...sectionsOf(row),
+    // Organiser and admin only: toPublicEvent never copies them. A row from before the columns reads as shown.
+    whosGoingShown: row.whos_going_enabled !== false,
+    whosGoingLocked: row.whos_going_locked === true,
     ...(row.seating ? { seating: row.seating as EventSeating } : {}),
     status: row.status as EventRecord["status"],
     rejectionReason: opt(row.rejection_reason),

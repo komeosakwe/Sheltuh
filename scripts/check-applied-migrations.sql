@@ -345,6 +345,11 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from pg_constraint where conname = 'events_age_restriction_check')
       and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%event_sections_of%')
       and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%age_restriction_tightened%')
-      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%age_restriction_tightened%'))
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%age_restriction_tightened%')),
+    ('20261219000200', 'event_whos_going_setting',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'whos_going_locked'
+                 and not attisdropped and atttypid = 'boolean'::regtype)
+      and exists (select 1 from pg_constraint where conname = 'events_whos_going_locked_off')
+      and exists (select 1 from fn where proname = 'set_event_whos_going'))
   ) as m(version, file, applied)
  order by version;

@@ -371,6 +371,8 @@ export interface EventEditChanges {
   ageRestriction?: TicketingFieldChange<AgeRestriction>;
   /** An admin changed the sections: the old and new lists (null: none). */
   sections?: TicketingFieldChange<EventSection[]>;
+  /** The organiser turned Who's Going off (old true, new false) or on again (PUT /events/{id}/whos-going). */
+  whosGoing?: TicketingFieldChange<boolean>;
 }
 
 /**
@@ -451,6 +453,20 @@ export interface TicketLockResult {
   ticketTypeId: string;
   opensAfterPrevious: boolean;
   opensAfter?: TicketOpensAfter;
+}
+
+/**
+ * PUT /events/{eventId}/whos-going `{ shown }`: the event's Who's Going
+ * setting now (EventRecord.whosGoingShown / whosGoingLocked), and the event's
+ * `updatedAt` after it (a change moves it: send it as the next edit's
+ * `expectedUpdatedAt`).
+ */
+export interface WhosGoingSetting {
+  eventId: string;
+  shown: boolean;
+  /** Sheltüh switched it off: `shown` is false and turning it on is ApiError 409 `code: "whos_going_locked"`. */
+  locked: boolean;
+  updatedAt: string;
 }
 
 export interface ModerationLogEntry {
@@ -639,6 +655,21 @@ export interface EventRecord {
    * when there are none. Plain text: show it escaped.
    */
   sections?: EventSection[];
+  /**
+   * Whether the event shows Who's Going (organiser and admin records only,
+   * never public). Always sent by the API; optional so older fixtures stay
+   * valid (absent means shown). Always false for an external event's purposes
+   * (its Who's Going is always closed), whatever this says. Changed with PUT
+   * /events/{id}/whos-going (lib/api/events.ts setWhosGoing).
+   */
+  whosGoingShown?: boolean;
+  /**
+   * Sheltüh switched Who's Going off for this event: `whosGoingShown` is
+   * false and the organiser can't turn it on (show the toggle disabled, with
+   * "Sheltüh turned this off for this event. Contact support."). Always sent;
+   * optional for older fixtures (absent means false).
+   */
+  whosGoingLocked?: boolean;
   /**
    * The event's seat map, when it has one. The organiser can change the map
    * only while `ticketingLocked` is false (never approved) and the event is a
