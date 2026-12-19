@@ -44,16 +44,17 @@ export default function StepNav({
                 aria-describedby={`step-${step}-description`}
                 data-step={step}
                 onClick={() => onSelect(step)}
-                className="group flex min-h-11 w-full items-center gap-2 text-left xl:items-start xl:gap-4"
+                className="group flex w-full items-center gap-2 text-left pointer-coarse:min-h-11 xl:items-start xl:gap-4"
               >
                 <span
                   aria-hidden="true"
-                  className={`flex h-[34px] min-w-[26px] shrink-0 items-center justify-center rounded-control p-2 font-mono text-sm leading-[1.3] ${
+                  // 8 inside the numeral (25 × 34); the outlined one's 1px border is outside that (27 × 36), as drawn.
+                  className={`flex shrink-0 items-center justify-center rounded-control p-2 font-mono text-sm leading-[1.3] ${
                     isCurrent
-                      ? "bg-ink text-paper"
+                      ? "h-[34px] min-w-[25px] bg-ink text-paper"
                       : passed
-                        ? "bg-signal text-ink"
-                        : "border border-foreground bg-background text-foreground group-hover:bg-hover"
+                        ? "h-[34px] min-w-[25px] bg-signal text-ink"
+                        : "h-9 min-w-[27px] border border-foreground bg-background text-foreground group-hover:bg-hover"
                   }`}
                 >
                   {step}

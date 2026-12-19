@@ -234,15 +234,11 @@ describe("Before you publish (Check it)", () => {
     expect(screen.getByText("What happens next")).toBeInTheDocument();
   });
 
-  it("suggests a logo (advisory, a link to the Profile page's logo field) only when the organiser has none", () => {
+  it("has no Logo row, as frame 807:12226 draws it (its organiser has no logo either); the Manage page keeps that suggestion", () => {
     renderEditor(EVENT, false);
     showStep(3);
-    expect(row("logo")).toHaveAttribute("data-state", "optional");
-    expect(within(row("logo")).getByRole("link", { name: /Add logo/ })).toHaveAttribute("href", "/dashboard/profile#logo");
-    cleanup();
-    renderEditor(EVENT, true);
-    showStep(3);
     expect(document.querySelector("[data-check='logo']")).toBeNull();
+    expect([...document.querySelectorAll("[data-check]")].map((el) => el.getAttribute("data-check"))).not.toContain("logo");
   });
 
   it("a new, empty event: what's missing is said in words, with a way to it, and Submit for review waits", () => {
@@ -309,6 +305,9 @@ describe("Before you publish (Check it)", () => {
   it("advises only: a draft with gaps still saves what it can (the save's own checks decide)", async () => {
     renderEditor(null);
     showStep(3);
+    // Step 3's bar is Back and Submit for review (frame 807:12226); the draft saves from step 1's Save draft.
+    expect(screen.queryByRole("button", { name: /^Save draft/ })).toBeNull();
+    showStep(1);
     expect(screen.getByRole("button", { name: /^Save draft/ })).not.toHaveAttribute("aria-disabled", "true");
     save();
     await screen.findByRole("region", { name: /fields? need(s)? fixing/ });

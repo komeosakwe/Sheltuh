@@ -187,6 +187,7 @@ import { SessionExpiredError } from "@/lib/auth/AuthContext";
 import { useAccountOwner } from "@/lib/auth/useAccountOwner";
 import { normaliseBeforeYouGo, validateBeforeYouGo, type BeforeYouGoPart } from "@/lib/before-you-go";
 import { eventClipsEnabled } from "@/lib/clips-flag";
+import { describeBookingFeeShort } from "@/lib/fees";
 import { eventZone, formatAud, formatEventDateShort, formatEventTime, formatTimeAgo, toDateTimeInputParts } from "@/lib/format";
 import { LAST_ENTRY_DATE_MESSAGE, lastEntryDate, lastEntryNeedsDate, resolveLastEntry, type LastEntryTyped } from "@/lib/last-entry";
 import { assignPoster } from "@/lib/live/assign-poster";
@@ -206,7 +207,7 @@ import { sellsPaidTicketsOnSheltuh, type TicketingMode } from "@/lib/ticketing";
 import { placeName, placeQuery, sameStreetLine } from "@/lib/place";
 import { localToUtcIso, PLATFORM_TIME_ZONE, zoneShortLabel } from "@/lib/time-zones";
 import { EVENT_CATEGORIES, type Coordinates } from "@/lib/types";
-import { CARD_TITLE, FORM_HINT, FORM_INPUT, FORM_LABEL } from "@/components/dashboard/editor/form-styles";
+import { CARD_TITLE, FORM_HINT, FORM_INPUT, FORM_LABEL, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
 
 /** A card's title when it's a child's legend (seating, refunds, where tickets are sold): the same as EditorCard's h3. */
 const SECTION_TITLE = CARD_TITLE;
@@ -243,6 +244,8 @@ interface OrganiserProps {
   eventReviewRequired?: boolean;
   /** The organiser's name, for the preview of a new event (a saved event's own is used otherwise). */
   organiserName?: string;
+  /** How many people follow the organiser, when known (step 3: "we email your 214 followers"). */
+  followerCount?: number | null;
   /**
    * How a saved event is laid out: `steps` (the default) is the three-step editor a new event is
    * made in; `manage` is the Manage event page (/dashboard/[eventId], Latte's FINAL frame
@@ -272,6 +275,7 @@ interface AdminProps {
   organiserHasLogo?: never;
   eventReviewRequired?: never;
   organiserName?: never;
+  followerCount?: never;
   layout?: never;
   /** Fetch the latest version after a save conflict (remount the editor with it). */
   onReload?: () => void;
@@ -379,6 +383,45 @@ function openPicker(event: MouseEvent<HTMLInputElement>) {
   } catch {
     // Not allowed here (a cross-origin frame) or not supported: the input still takes typing.
   }
+}
+
+/**
+ * A date or time input with a value, while it isn't focused: its own text (the browser's "08/01/2027", "08:00 PM") is
+ * hidden, and PickerText draws the value as the frames write it ("Fri 8 Jan 2027", "8:00 pm"). Focused, the input's
+ * own segments show again, to type in. Screen readers read the input itself.
+ */
+const PICKER_VALUE_HIDDEN = "[&:not(:focus)]:text-transparent";
+const PICKER_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const PICKER_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2027-01-08" → "Fri 8 Jan 2027" (a calendar date: no zone); "" for anything else. */
+export function pickerDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return "";
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return `${PICKER_DAYS[weekday]} ${day} ${PICKER_MONTHS[month - 1]} ${year}`;
+}
+
+/** "20:00" → "8:00 pm", "00:30" → "12:30 am"; "" for anything else. */
+export function pickerTime(value: string): string {
+  const match = /^(\d{2}):(\d{2})/.exec(value);
+  if (!match) return "";
+  const hours = Number(match[1]);
+  return `${hours % 12 || 12}:${match[2]} ${hours < 12 ? "am" : "pm"}`;
+}
+
+/** The value drawn over its input (PICKER_VALUE_HIDDEN), at the input's text position; gone while the input has focus. */
+function PickerText({ value, className }: { value: string; className: string }) {
+  if (!value) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute top-1/2 -translate-y-1/2 font-mono text-sm leading-[1.3] whitespace-nowrap text-foreground peer-focus:hidden ${className}`}
+    >
+      {value}
+    </span>
+  );
 }
 
 /** A field error's element id: the control's id plus "-error" (`refundDays` → `refundDays-error`). */
@@ -631,6 +674,13 @@ export default function EventEditor(props: Props) {
   const manage = props.mode !== "admin" && props.layout === "manage" && initial !== undefined;
   const [panel, setPanel] = useState<ManagePanel | null>(null);
   const [showMore, setShowMore] = useState(() => Boolean(initial?.beforeYouGo && initial.beforeYouGo.length > 0));
+  // Last entry isn't drawn in the New event frames either: on the steps it waits behind its own button, as Before you go
+  // does, and shows once asked for (or there's one, or an error). The Manage page's date panel always has it.
+  // Once open it stays open (Clear empties it, and focus stays in it).
+  const [showLastEntry, setShowLastEntry] = useState(() => Boolean(initialLastEntry.time));
+  // The ticket's line isn't drawn in the frames either: on the steps it's a "+ Line on the ticket (optional)" at the foot
+  // of Seating and refunds until asked for (or there's one, or an error).
+  const [showTicketNote, setShowTicketNote] = useState(() => Boolean(initial?.ticketNote));
   const [previewOpen, setPreviewOpen] = useState(false);
   const insights = useEventInsights(manage && initial ? initial.eventId : null, getToken);
   // When the editor was opened: what the checklist's "already ended" is judged against (advisory; the server decides).
@@ -2523,7 +2573,9 @@ export default function EventEditor(props: Props) {
 
       {/* The clip is sent while the person is on another step (or the cover's panel is closed): its progress is said here too (the clip field, with Cancel, is with the photo). */}
       {clipField && (
-        <div className="flex flex-wrap items-center gap-x-3 empty:hidden">
+        // Out of the layout while there's nothing to say (sr-only), so the column's gap doesn't count it; never
+        // display:none, so the live line is still announced when it fills.
+        <div className={clipElsewhere && clipBusy ? "flex flex-wrap items-center gap-x-3" : "sr-only"}>
           <p aria-live="polite" className="text-sm text-foreground empty:hidden">
             {clipElsewhere && clipBusy ? clipStatusText(clip.state) : ""}
           </p>
@@ -2603,7 +2655,7 @@ export default function EventEditor(props: Props) {
             aria-expanded={false}
             aria-controls="event-clip-section"
             onClick={() => setClipOpen(true)}
-            className="inline-flex min-h-11 items-center text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground underline underline-offset-4"
+            className={TEXT_LINK}
           >
             Add a short clip (optional)
           </button>
@@ -2777,25 +2829,29 @@ export default function EventEditor(props: Props) {
                 value={start.date}
                 onChange={(e) => setStart((s) => ({ ...s, date: e.target.value }))}
                 onClick={openPicker}
-                className={`${FORM_INPUT} min-w-0 pl-11 font-mono text-sm ${PICKER_INPUT}`}
+                className={`${FORM_INPUT} peer h-[38px] min-w-0 pl-11 font-mono text-sm ${PICKER_INPUT} ${start.date ? PICKER_VALUE_HIDDEN : ""}`}
               />
               <CalendarIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-foreground" />
+              <PickerText value={pickerDate(start.date)} className="left-[45px]" />
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-2">
             <label htmlFor="start-time" className={FORM_LABEL}>
               Time
             </label>
-            <input
-              id="start-time"
-              type="time"
-              aria-label="Start time"
-              {...invalidProps("start")}
-              value={start.time}
-              onChange={(e) => setStart((s) => ({ ...s, time: e.target.value }))}
-              onClick={openPicker}
-                className={`${FORM_INPUT} min-w-0 font-mono text-sm ${PICKER_INPUT}`}
-            />
+            <div className="relative">
+              <input
+                id="start-time"
+                type="time"
+                aria-label="Start time"
+                {...invalidProps("start")}
+                value={start.time}
+                onChange={(e) => setStart((s) => ({ ...s, time: e.target.value }))}
+                onClick={openPicker}
+                className={`${FORM_INPUT} peer h-9 min-w-0 font-mono text-sm ${PICKER_INPUT} ${start.time ? PICKER_VALUE_HIDDEN : ""}`}
+              />
+              <PickerText value={pickerTime(start.time)} className="left-[17px]" />
+            </div>
           </div>
           <div className="sm:col-span-2 empty:hidden">{fieldError("start")}</div>
         </fieldset>
@@ -2813,30 +2869,47 @@ export default function EventEditor(props: Props) {
                 value={end.date}
                 onChange={(e) => setEnd((s) => ({ ...s, date: e.target.value }))}
                 onClick={openPicker}
-                className={`${FORM_INPUT} min-w-0 pl-11 font-mono text-sm ${PICKER_INPUT}`}
+                className={`${FORM_INPUT} peer h-[38px] min-w-0 pl-11 font-mono text-sm ${PICKER_INPUT} ${end.date ? PICKER_VALUE_HIDDEN : ""}`}
               />
               <CalendarIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-foreground" />
+              <PickerText value={pickerDate(end.date)} className="left-[45px]" />
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-2">
             <label htmlFor="end-time" className={FORM_LABEL}>
               Time
             </label>
-            <input
-              id="end-time"
-              type="time"
-              aria-label="End time"
-              {...invalidProps("end")}
-              value={end.time}
-              onChange={(e) => setEnd((s) => ({ ...s, time: e.target.value }))}
-              onClick={openPicker}
-                className={`${FORM_INPUT} min-w-0 font-mono text-sm ${PICKER_INPUT}`}
-            />
+            <div className="relative">
+              <input
+                id="end-time"
+                type="time"
+                aria-label="End time"
+                {...invalidProps("end")}
+                value={end.time}
+                onChange={(e) => setEnd((s) => ({ ...s, time: e.target.value }))}
+                onClick={openPicker}
+                className={`${FORM_INPUT} peer h-9 min-w-0 font-mono text-sm ${PICKER_INPUT} ${end.time ? PICKER_VALUE_HIDDEN : ""}`}
+              />
+              <PickerText value={pickerTime(end.time)} className="left-[17px]" />
+            </div>
           </div>
           <div className="sm:col-span-2 empty:hidden">{fieldError("end")}</div>
         </fieldset>
         {/* Last entry: a time; an event of 24 hours or more asks for its date too (as Starts and Ends, a
                   group named by the label with the inputs named on their own). */}
+        {!(manage || showLastEntry || errors.lastEntry) ? (
+          <button
+            type="button"
+            onClick={() => {
+              setShowLastEntry(true);
+              // Into the field it opened, once it's there.
+              requestAnimationFrame(() => document.getElementById(lastEntryDated ? LAST_ENTRY_DATE_ID : "lastEntry")?.focus());
+            }}
+            className={TEXT_LINK}
+          >
+            + Last entry (optional)
+          </button>
+        ) : (
         <div
           role={lastEntryDated ? "group" : undefined}
           aria-labelledby={lastEntryDated ? LAST_ENTRY_LABEL_ID : undefined}
@@ -2892,6 +2965,7 @@ export default function EventEditor(props: Props) {
           </p>
           {fieldError("lastEntry")}
         </div>
+        )}
       </div>
       {/* Always there (never display:none), so it's announced when its text changes; out of the
                 layout while empty (sr-only), so the card's gap doesn't count it. */}
@@ -3540,7 +3614,8 @@ export default function EventEditor(props: Props) {
             key: "payouts",
             state: payoutsNeeded ? ("todo" as const) : ("done" as const),
             name: "Payouts",
-            value: payoutsNeeded ? "Set up payouts before you submit" : "Connected",
+            // The frame names the bank account ("CommBank ···· 2210"); until the API sends it, the Stripe account.
+            value: payoutsNeeded ? "Set up payouts before you submit" : "Stripe account · Connected",
             action: payoutsNeeded ? (
               <Link href={PAYOUTS_SETUP_HREF} className={CHECK_ACTION}>
                 Set up payouts <span aria-hidden="true">→</span>
@@ -3550,21 +3625,6 @@ export default function EventEditor(props: Props) {
         ]
       : []),
   ];
-  // Not in the frames (their organiser has a logo): the advisory nudge for one that hasn't, kept from before.
-  const logoRow =
-    !isAdmin && props.organiserHasLogo === false ? (
-      <CheckRow
-        check="logo"
-        state="optional"
-        name="Logo"
-        value="Optional: shown with your events"
-        action={
-          <Link href="/dashboard/profile#logo" className={CHECK_ACTION}>
-            Add logo <span aria-hidden="true">→</span>
-          </Link>
-        }
-      />
-    ) : null;
   const todoCount = checkRows.filter((row) => row.state === "todo").length;
   const submitBlocked = todoCount > 0 || reservedSeating;
   const barNote =
@@ -3697,7 +3757,7 @@ export default function EventEditor(props: Props) {
     </EditorCard>
   );
   const bookingFeeCard = ticketingMode === "sheltuh" && (
-    <EditorCard title="Booking fee" helper="6% + A$0.50 per paid ticket. Free tickets are free." helperId="booking-fee-helper">
+    <EditorCard title="Booking fee" helper={`${describeBookingFeeShort()} per paid ticket. Free tickets are free.`} helperId="booking-fee-helper">
       <Segmented
         name="bookingFee"
         legend="Who pays the booking fee"
@@ -3716,6 +3776,7 @@ export default function EventEditor(props: Props) {
       )}
     </EditorCard>
   );
+  const ticketNoteStepShown = showTicketNote || Boolean(errors.ticketNote);
   const seatingRefundsCard = ticketingMode === "sheltuh" && (
     <EditorCard title="Seating and refunds">
       <SeatingChoiceField
@@ -3747,6 +3808,18 @@ export default function EventEditor(props: Props) {
         daysRef={refundDaysRef}
         legendClassName={FORM_LABEL}
       />
+      {!ticketNoteStepShown && (
+        <button
+          type="button"
+          onClick={() => {
+            setShowTicketNote(true);
+            requestAnimationFrame(() => document.getElementById("ticketNote")?.focus());
+          }}
+          className={TEXT_LINK}
+        >
+          + {TICKET_NOTE_LABEL} (optional)
+        </button>
+      )}
     </EditorCard>
   );
   const checkItCard = (
@@ -3755,7 +3828,6 @@ export default function EventEditor(props: Props) {
         {checkRows.map((row) => (
           <CheckRow key={row.key} check={row.key} state={row.state} name={row.name} value={row.value} mono={row.mono} action={row.action} />
         ))}
-        {logoRow}
       </ul>
     </EditorCard>
   );
@@ -3773,7 +3845,8 @@ export default function EventEditor(props: Props) {
         describedBy="findable-hint-text"
       />
       <p id="findable-hint-text" className={FORM_HINT}>
-        Public events show on Discover and Nearby, and we email your followers when it goes live.
+        Public events show on Discover and Nearby, and we email your{" "}
+        {typeof props.followerCount === "number" ? `${props.followerCount.toLocaleString("en-AU")} ` : ""}followers when it goes live.
       </p>
     </EditorCard>
   );
@@ -3790,17 +3863,21 @@ export default function EventEditor(props: Props) {
           className={
             isAdmin
               ? "flex flex-col gap-6"
-              : "mx-auto flex w-full max-w-[90rem] flex-col gap-4 rounded-card bg-background px-4 py-6 sm:gap-10 sm:px-12 sm:py-10"
+              : // As drawn: 48 by 40 inside from 1280 (32 down to the columns), 16 by 24 on a phone (24 between its parts).
+                "mx-auto flex w-full max-w-[90rem] flex-col gap-6 rounded-card bg-background px-4 py-6 sm:px-12 sm:py-10 xl:gap-8"
           }
         >
-          {!isAdmin && <StepsHeader backHref={EVENTS_HREF} title={stepsTitle} saved={stepsSaved} />}
-          <button
-            type="button"
-            onClick={() => setPreviewOpen(true)}
-            className="inline-flex h-12 w-full items-center justify-center rounded-control border-control border-foreground bg-background px-6 text-base leading-[1.3] font-medium tracking-[-0.0075em] text-foreground hover:bg-foreground hover:text-background xl:hidden"
-          >
-            Preview event page
-          </button>
+          {/* The top: the header, and below 1280px "Preview event page" right under it (frame 807:12351's "Top"). */}
+          <div className="flex flex-col">
+            {!isAdmin && <StepsHeader backHref={EVENTS_HREF} title={stepsTitle} saved={stepsSaved} />}
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              className="inline-flex h-12 w-full items-center justify-center rounded-control border-control border-foreground bg-background px-6 text-base leading-[1.3] font-medium tracking-[-0.0075em] text-foreground hover:bg-foreground hover:text-background xl:hidden"
+            >
+              Preview event page
+            </button>
+          </div>
           <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:gap-10">
             <div className="flex flex-col gap-6 xl:w-58 xl:shrink-0 xl:[@media(min-height:48rem)]:sticky xl:[@media(min-height:48rem)]:top-6">
               <div className="hidden xl:block">
@@ -3836,7 +3913,7 @@ export default function EventEditor(props: Props) {
                     <button
                       type="button"
                       onClick={() => setShowMore(true)}
-                      className="-my-3 inline-flex min-h-11 items-center self-start text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground underline underline-offset-4"
+                      className={TEXT_LINK}
                     >
                       + Before you go (optional)
                     </button>
@@ -3871,7 +3948,7 @@ export default function EventEditor(props: Props) {
                 {ticketTypesStepCard}
                 {bookingFeeCard}
                 {seatingRefundsCard}
-                {ticketNoteCard}
+                {ticketNoteStepShown && ticketNoteCard}
               </StepPanel>
 
               <StepPanel n={3} step={step} title={stepIntro[3].title} intro={stepIntro[3].intro} titleRef={stepTitleRef}>
@@ -3923,9 +4000,10 @@ export default function EventEditor(props: Props) {
         saveRef={saveRef}
         saving={saving}
         saveLabel={saveLabel(isAdmin, Boolean(initial), Boolean(createdId), reservedSeating)}
-        // On every step: the frames' "Saved 2 min ago" is an autosave this editor doesn't have, so without it
-        // a change to the tickets couldn't be saved from where it's made.
-        showSave
+        // As drawn: Save draft on step 1 only (steps 2 and 3 have Back and their primary; Submit for review saves). Not
+        // drawn: a new event with reserved seating is saved to go on to its seat map, so its save stays on every step;
+        // and the admin's steps save from any step.
+        showSave={step === 1 || isAdmin || Boolean(initial) || reservedSeating}
         note={barNote}
         submit={
           // A saved draft publishes from its Publish card (step 3), with the question first.
@@ -3995,7 +4073,8 @@ function StepPanel({
   children: ReactNode;
 }) {
   return (
-    <div hidden={step !== n} data-step-panel={n} className="flex flex-col gap-6">
+    // Its cards 16 apart on a phone (frame 807:12351), 24 from 1280 (807:11955).
+    <div hidden={step !== n} data-step-panel={n} className="flex flex-col gap-4 xl:gap-6">
       {/* The frames give a step no heading of its own (the step list says where you are): one for screen readers,
           focused when the step changes. */}
       <h2 ref={step === n ? titleRef : undefined} tabIndex={-1} className="sr-only">
