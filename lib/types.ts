@@ -1,4 +1,5 @@
 import type { BeforeYouGoItem } from "./before-you-go";
+import type { EventSection } from "./event-sections";
 import type { OrganiserSocialLinks } from "./api/types";
 import type { RefundPolicy } from "./refund-policy";
 import type { TicketingMode } from "./ticketing";
@@ -273,6 +274,12 @@ export interface SheltuhEvent {
    */
   beforeYouGo?: BeforeYouGoItem[];
   /**
+   * The organiser's sections (lib/event-sections.ts), in order: live single
+   * events only (PublicEvent.sections), absent otherwise. Plain text, show it
+   * escaped; links open with rel="noopener noreferrer nofollow ugc".
+   */
+  sections?: EventSection[];
+  /**
    * Optional organiser-supplied context — shown on the details page only
    * when present. Never inferred or invented: the live API doesn't collect
    * these yet, so live events simply omit them rather than getting guessed
@@ -280,6 +287,11 @@ export interface SheltuhEvent {
    */
   audience?: string;
   whatToExpect?: string;
+  /**
+   * The age restriction as shown: for a live event the label of its code
+   * (lib/age-restriction.ts: "18+", "All ages"; lib/live/adapt.ts), for a demo
+   * sample event its free text. Absent when there is none.
+   */
   ageRestriction?: string;
   accessibility?: string;
 }

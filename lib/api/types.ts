@@ -1,4 +1,6 @@
+import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventSection, EventSectionInput } from "@/lib/event-sections";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
@@ -365,6 +367,10 @@ export interface EventEditChanges {
    * or moved the times so the stored one no longer fit (cleared: new null).
    */
   lastEntryAt?: TicketingFieldChange<string>;
+  /** An admin changed the age restriction (null: none). */
+  ageRestriction?: TicketingFieldChange<AgeRestriction>;
+  /** An admin changed the sections: the old and new lists (null: none). */
+  sections?: TicketingFieldChange<EventSection[]>;
 }
 
 /**
@@ -619,6 +625,20 @@ export interface EventRecord {
    * hold it, without sending `lastEntry`, clears it.
    */
   lastEntryAt?: string;
+  /**
+   * The age restriction (lib/age-restriction.ts: a code; ageRestrictionLabel
+   * shows it). Absent when there is none. Once the event has orders that are
+   * paid or can still be paid, it can only be relaxed: ApiError 409 `code:
+   * "age_restriction_tightened"` (fieldErrors.ageRestriction) otherwise.
+   */
+  ageRestriction?: AgeRestriction;
+  /**
+   * The event page's optional sections, in order (lib/event-sections.ts).
+   * Only on single-event reads (the organiser's GET /organisers/me/events/{id},
+   * the create and edit responses, the admin's reads), never in lists; absent
+   * when there are none. Plain text: show it escaped.
+   */
+  sections?: EventSection[];
   /**
    * The event's seat map, when it has one. The organiser can change the map
    * only while `ticketingLocked` is false (never approved) and the event is a
@@ -3869,6 +3889,29 @@ export interface EventInput {
    * the end.").
    */
   lastEntry?: { date: string; time: string } | null;
+  /**
+   * The age restriction (lib/age-restriction.ts AGE_RESTRICTIONS). Absent:
+   * none when creating; when editing, the stored one is kept. null: cleared.
+   * Anything else: ApiError 400 fieldErrors.ageRestriction. Making it stricter
+   * on an event with orders that are paid or can still be paid: ApiError 409
+   * `code: "age_restriction_tightened"`, fieldErrors.ageRestriction.
+   */
+  ageRestriction?: AgeRestriction | null;
+  /**
+   * The sections (lib/event-sections.ts: validateEventSections checks them as
+   * the API does). Absent: none when creating; when editing, the stored ones
+   * are kept. null, [] or sections left empty: cleared. Blank rows are
+   * dropped and an empty section is removed. At most one links (1–5 links),
+   * lineup (1–30 names) and playlist section, and three of the organiser's
+   * own, six in all; texts one line (a custom section's body several), no
+   * email addresses, no web addresses in the short texts; every URL a public
+   * https link (no shorteners); the playlist on Spotify, Apple Music,
+   * SoundCloud or YouTube; on a Sheltüh-ticketed event, no link to another
+   * ticketing site. ApiError 400 otherwise, with fieldErrors under `sections`
+   * (the list) or the part's path (`sections[0].items[1].url`,
+   * `sections[2].body`; positions as sent, from 0).
+   */
+  sections?: EventSectionInput[] | null;
 }
 
 /**

@@ -334,6 +334,17 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%lastEntryAt%')
       and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%')),
     ('20261219000000', 'event_category_fashion',
-      exists (select 1 from pg_enum where enumtypid = to_regtype('public.event_category') and enumlabel = 'fashion'))
+      exists (select 1 from pg_enum where enumtypid = to_regtype('public.event_category') and enumlabel = 'fashion')),
+    ('20261219000100', 'event_age_sections',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'age_restriction'
+                 and not attisdropped and atttypid = 'text'::regtype)
+      and exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'sections'
+                     and not attisdropped and atttypid = 'jsonb'::regtype)
+      and exists (select 1 from pg_constraint where conname = 'events_sections_check'
+                   and pg_get_constraintdef(oid) like '%event_sections_ok%')
+      and exists (select 1 from pg_constraint where conname = 'events_age_restriction_check')
+      and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%event_sections_of%')
+      and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%age_restriction_tightened%')
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%age_restriction_tightened%'))
   ) as m(version, file, applied)
  order by version;

@@ -38,7 +38,9 @@ import type {
   TransferAction,
 } from "./types";
 import { ORGANISER_BIO_EXCERPT_LENGTH, remainingShownAtMost, type PublicTicketType } from "@/lib/api/public-events";
+import { isAgeRestriction, type AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventSection } from "@/lib/event-sections";
 import { plainText } from "@/lib/formatted-text";
 import {
   SHELTUH_TEAM_ACTOR,
@@ -351,7 +353,7 @@ const EVENT_COLUMNS = `
          e.status::text as status, e.rejection_reason, e.created_at, e.updated_at,
          e.ticketing_mode, e.external_ticket_url, e.external_free, e.external_price_from_cents, e.refund_policy, e.refund_days,
          e.location_source, e.venue_place_id, e.venue_lat, e.venue_lng, e.before_you_go,
-         e.ticket_note, e.last_entry_at,
+         e.ticket_note, e.last_entry_at, e.age_restriction,
          o.display_name as organiser_name,
          -- Only while the organiser is approved: the logo route is a 404 otherwise.
          case when o.status = 'approved' then ${organiserLogoVersionOf("e.organiser_id")} end as organiser_logo_version,
@@ -410,6 +412,17 @@ export const EVENT_SELECT = `
   select ${EVENT_COLUMNS}${EVENT_FROM}`;
 
 /**
+ * The columns only single-event reads take (never a list or the feed): the
+ * sections (up to about 10 KB an event). mapEvent reads them when present.
+ */
+const EVENT_SINGLE_COLUMNS = "e.sections";
+
+/** EVENT_SELECT for one event (the organiser's and the admin's reads by id): with its sections. */
+export const EVENT_ONE_SELECT = `
+  select ${EVENT_COLUMNS},
+         ${EVENT_SINGLE_COLUMNS}${EVENT_FROM}`;
+
+/**
  * EVENT_SELECT with extra columns (SQL over `e` and `o`), for reads that need
  * more than the record, e.g. the trending rank. The result still maps with toEvent.
  */
@@ -428,6 +441,7 @@ export const eventSelectWith = (extraColumns: string) => `
  */
 export const ADMIN_EVENT_SELECT = `
   select ${EVENT_COLUMNS},
+         ${EVENT_SINGLE_COLUMNS},
          o.owner_user_id is null as organiser_platform_managed,
          ec.boost as curation_boost,
          ec.excluded as curation_excluded,
@@ -469,6 +483,8 @@ const LOG_CHANGE_FIELDS = [
   "beforeYouGo",
   "ticketNote",
   "lastEntryAt",
+  "ageRestriction",
+  "sections",
 ] as const satisfies readonly (keyof NonNullable<ModerationLogEntry["changes"]>)[];
 
 /** One change as stored: json_strip_nulls has dropped a side that was null. */
@@ -536,8 +552,8 @@ const EVENT_HOST_COLUMNS = ["website_url", "description"]
   )
   .join(",\n         ");
 
-/** EVENT_SELECT plus the Organiser card's columns (toPublicEventDetailFromRow). */
-export const EVENT_DETAIL_SELECT = eventSelectWith(EVENT_HOST_COLUMNS);
+/** EVENT_SELECT plus the Organiser card's columns and the sections (toPublicEventDetailFromRow). */
+export const EVENT_DETAIL_SELECT = eventSelectWith(`${EVENT_HOST_COLUMNS},\n         ${EVENT_SINGLE_COLUMNS}`);
 
 const bioSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -697,6 +713,48 @@ export function ticketNoteOf(row: Row, column = "ticket_note"): { ticketNote?: s
   return typeof note === "string" && note !== "" ? { ticketNote: note } : {};
 }
 
+/** The `ageRestriction` field from `age_restriction`: absent when there is none (or a value that isn't a code). */
+function ageRestrictionOf(row: Row): { ageRestriction?: AgeRestriction } {
+  return isAgeRestriction(row.age_restriction) ? { ageRestriction: row.age_restriction } : {};
+}
+
+/**
+ * The `sections` field from `sections` (jsonb, so already parsed; only in
+ * single-event reads: EVENT_ONE_SELECT, EVENT_DETAIL_SELECT,
+ * ADMIN_EVENT_SELECT): each section's own keys only, in order. Absent with
+ * none, and in a list's row.
+ */
+function sectionsOf(row: Row): { sections?: EventSection[] } {
+  const stored = row.sections;
+  if (!Array.isArray(stored) || stored.length === 0) return {};
+  const sections: EventSection[] = [];
+  for (const raw of stored as Record<string, unknown>[]) {
+    switch (raw.type) {
+      case "links":
+        sections.push({
+          type: "links",
+          items: (raw.items as { label: unknown; url: unknown }[]).map((i) => ({ label: String(i.label), url: String(i.url) })),
+        });
+        break;
+      case "lineup":
+        sections.push({
+          type: "lineup",
+          items: (raw.items as { name: unknown; detail?: unknown }[]).map((i) =>
+            typeof i.detail === "string" ? { name: String(i.name), detail: i.detail } : { name: String(i.name) },
+          ),
+        });
+        break;
+      case "playlist":
+        sections.push({ type: "playlist", url: String(raw.url) });
+        break;
+      case "custom":
+        sections.push({ type: "custom", title: String(raw.title), body: String(raw.body) });
+        break;
+    }
+  }
+  return sections.length > 0 ? { sections } : {};
+}
+
 /** The `lastEntryAt` field from `last_entry_at`, an ISO instant; absent when there is none. */
 function lastEntryOf(row: Row): { lastEntryAt?: string } {
   return row.last_entry_at ? { lastEntryAt: iso(row.last_entry_at) } : {};
@@ -762,6 +820,8 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
     ...beforeYouGoOf(row),
     ...ticketNoteOf(row),
     ...lastEntryOf(row),
+    ...ageRestrictionOf(row),
+    ...sectionsOf(row),
     ...(row.seating ? { seating: row.seating as EventSeating } : {}),
     status: row.status as EventRecord["status"],
     rejectionReason: opt(row.rejection_reason),
@@ -807,6 +867,23 @@ function toPublicTicketType(ticket: TicketTypeInput, remaining: Record<string, n
  */
 export function toPublicEventFromRow(row: Row): PublicEvent {
   return toPublicEvent(toEvent(row), row.ticket_remaining as Record<string, number> | null);
+}
+
+/** A section with its own keys only (the public shape copies, never passes through). */
+function copySection(section: EventSection): EventSection {
+  switch (section.type) {
+    case "links":
+      return { type: "links", items: section.items.map(({ label, url }) => ({ label, url })) };
+    case "lineup":
+      return {
+        type: "lineup",
+        items: section.items.map(({ name, detail }) => (detail !== undefined ? { name, detail } : { name })),
+      };
+    case "playlist":
+      return { type: "playlist", url: section.url };
+    case "custom":
+      return { type: "custom", title: section.title, body: section.body };
+  }
 }
 
 /**
@@ -883,6 +960,10 @@ export function toPublicEvent(event: EventRecord, remaining?: Record<string, num
     // Only with a last entry: public like the start and end. (Never the event's ticketNote: that's for ticket
     // holders only, on CustomerOrder, TicketOffer and ReceivedTicket.)
     ...(event.lastEntryAt ? { lastEntryAt: event.lastEntryAt } : {}),
+    // Only with one: public like the description.
+    ...(event.ageRestriction ? { ageRestriction: event.ageRestriction } : {}),
+    // Only when the record has them (single-event reads; a list's records never do), public like the description.
+    ...(event.sections ? { sections: event.sections.map(copySection) } : {}),
     // Seated events only: a general admission event's payload is unchanged.
     ...(event.seating ? { seating: { version: event.seating.version } } : {}),
   };

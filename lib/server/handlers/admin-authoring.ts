@@ -21,6 +21,7 @@ import { EXPECTED_UPDATED_AT_MESSAGE, fail, parseFocusQuery, parseImageDisplayBo
 import { readEventImage } from "./event-images";
 import {
   ADMIN_PAYOUTS_REQUIRED,
+  ageRestrictionTightened,
   eventFields,
   isPayoutsRefusal,
   payoutsRequired,
@@ -268,7 +269,8 @@ export const adminCreateEvent: Handler = async (req, _params, deps) => {
  * cutting it below what's sold, publishing for an organiser who isn't
  * approved, or making the refund policy of an event with paid orders, or
  * pending ones that can still be paid, less generous (`code: "refund_policy_tightened"`,
- * fieldErrors.refundPolicy).
+ * fieldErrors.refundPolicy) or its age restriction stricter (`code: "age_restriction_tightened"`,
+ * fieldErrors.ageRestriction).
  */
 export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const { db, verifyAccessToken } = deps;
@@ -334,6 +336,8 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
       throw new HttpError(400, PLATFORM_PAID_REFUSED, { ticketTypes: PLATFORM_PAID_REFUSED });
     case "refund_policy_tightened":
       throw refundPolicyTightened();
+    case "age_restriction_tightened":
+      throw ageRestrictionTightened();
     case "reason_required":
       throw new HttpError(400, "Please fix the highlighted fields.", {
         reason: "Give a reason for changing where an approved event's tickets are sold.",
