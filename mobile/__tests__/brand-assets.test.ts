@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { GOOGLE_G_PATHS, GOOGLE_G_VIEW_BOX } from "~/brand/google-g-paths";
 import { U_MARK_PATH, U_MARK_VIEW_BOX } from "~/brand/u-mark-path";
+import { WORDMARK_PATH, WORDMARK_VIEW_BOX } from "~/brand/wordmark-path";
 import { INSTRUMENT_SANS_OFL } from "~/legal/instrument-sans-ofl";
 import { FONT_FILES } from "~/theme/fonts";
 import { displayFont, fonts, type } from "~/theme/tokens";
@@ -61,5 +62,15 @@ describe("brand files copied from the web", () => {
     const svg = readFileSync(web("public/brand/sheltuh-u.svg"), "utf8");
     expect(svg).toContain(`viewBox="${U_MARK_VIEW_BOX}"`);
     expect(svg).toContain(` d="${U_MARK_PATH}"`);
+  });
+
+  it("draws the wordmark from public/brand/sheltuh-wordmark.svg", () => {
+    const svg = readFileSync(web("public/brand/sheltuh-wordmark.svg"), "utf8");
+    expect(svg).toContain(`viewBox="${WORDMARK_VIEW_BOX}"`);
+    expect(svg).toContain(` d="${WORDMARK_PATH}"`);
+  });
+
+  it("opens on the owner's own street photo (public/brand), the same file", () => {
+    expect(readFileSync(path.join(__dirname, "../assets/images/opening-street.jpg")).equals(readFileSync(web("public/brand/auth-smileys-street.jpg")))).toBe(true);
   });
 });

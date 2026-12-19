@@ -2,9 +2,10 @@ import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { FanHeader } from "~/fan/FanHeader";
-import { brand, space } from "~/theme/tokens";
+import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Screen } from "~/ui/Screen";
+import { WinkingDots } from "~/ui/Wink";
 import { useLeaveWhenSignedIn } from "./leave-account";
 import { useAccountFlow } from "./MemberProvider";
 
@@ -44,11 +45,8 @@ export function AccountScreen({
       <FanHeader onBack={back} />
       <Screen grow={Boolean(footer)}>
         <View style={styles.head}>
-          {/* The brand's two-dot mark (docs/design/brand-guidelines.md): decoration, not read. */}
-          <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <View style={styles.dot} />
-            <View style={styles.dot} />
-          </View>
+          {/* The brand's two-dot mark (docs/design/brand-guidelines.md), winking once: decoration, not read. */}
+          <WinkingDots />
           <AppText variant="fH2" accessibilityRole="header" style={styles.centred}>
             {title}
           </AppText>
@@ -68,8 +66,6 @@ export function AccountScreen({
 const styles = StyleSheet.create({
   // A2–A6: the mark 64 under Back, the heading 24 under it, the form 64 under the line.
   head: { alignItems: "center", rowGap: space(1), paddingTop: space(4), paddingBottom: space(6) },
-  dots: { flexDirection: "row", columnGap: space(2), marginBottom: space(2) },
-  dot: { width: 16, height: 16, borderRadius: 4, backgroundColor: brand.signal },
   centred: { textAlign: "center" },
   // A2, A3: the foot line at the bottom of the screen, centred.
   footer: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", columnGap: space(1), marginTop: "auto", paddingTop: space(4) },

@@ -230,12 +230,16 @@ describe("Tickets list", () => {
 });
 
 describe("Ticket", () => {
+  afterEach(() => jest.useRealTimers());
+
   it("with nothing chosen (restored here), goes to the list", async () => {
     await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
     expect(mockRouter.replace).toHaveBeenCalledWith("/tickets");
   });
 
   it("reads the order with the account's token, draws each pass's QR and status, keeps the screen on, and saves it", async () => {
+    // On the night (Sat 19 Dec, 9 pm in Melbourne), so the check-in reads as today's: "8:30 pm".
+    jest.useFakeTimers({ now: Date.parse("2026-12-19T10:00:00.000Z"), doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
     const cache = memoryCache();
     chooseTicket("acct-1", ITEM);
     mockRequest.mockResolvedValue(ORDER);

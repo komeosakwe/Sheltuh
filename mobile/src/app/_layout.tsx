@@ -10,12 +10,12 @@ import { useSiteLinks } from "~/fan/site-link";
 import { FONT_FILES } from "~/theme/fonts";
 import { usePalette } from "~/theme/palette";
 import { AppHeader } from "~/ui/AppHeader";
-import { LaunchWink } from "~/ui/LaunchWink";
+import { Opening } from "~/ui/Opening";
 import { Screen } from "~/ui/Screen";
 import { StateMessage } from "~/ui/StateMessage";
 import { Waiting } from "~/ui/Waiting";
 
-// The static splash stays up until the launch wink is on screen to take over from it (src/ui/LaunchWink.tsx). It
+// The static splash stays up until the opening page is on screen to take over from it (src/ui/Opening.tsx). It
 // rejects only when there's no native splash (the web, a test): nothing to keep up then.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -26,7 +26,7 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FONT_FILES);
   // A sheltuh.com.au page a link brought that the app doesn't show (src/app/+native-intent.tsx).
   useSiteLinks();
-  // The launch wink, once per cold start, over the app as it loads underneath.
+  // The opening page (the Ü winks, then A1), once per cold start, over the app as it loads underneath.
   const [intro, setIntro] = useState(true);
   const introDone = useCallback(() => setIntro(false), []);
   return (
@@ -34,7 +34,7 @@ export default function RootLayout() {
       {/* Fan screens are black and the door's header is black: light text in the status bar everywhere. */}
       <StatusBar style="light" />
       <AuthProvider>{fontsLoaded || fontError ? <Routes /> : <Waiting />}</AuthProvider>
-      {intro ? <LaunchWink onDone={introDone} /> : null}
+      {intro ? <Opening fontsReady={fontsLoaded || Boolean(fontError)} onDone={introDone} /> : null}
     </SafeAreaProvider>
   );
 }
