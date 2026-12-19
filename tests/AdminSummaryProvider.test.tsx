@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_SUMMARY_POLL_MS, AdminSummaryProvider, useAdminSummary } from "@/components/admin/AdminSummaryProvider";
 import Nav from "@/components/Nav";
 import { NavAccountProvider } from "@/components/nav/useNavAccount";
+import { needsYouTotal } from "@/lib/admin-summary";
 import { ApiError } from "@/lib/api/client";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { adminSummary } from "./test-utils/fakeAdminSummary";
@@ -40,7 +41,12 @@ function Probe() {
   return (
     <>
       <p data-testid="probe">
-        {JSON.stringify({ failed: context?.failed, denied: context?.denied, emails: context?.summary?.emailsFailed.count })}
+        {JSON.stringify({
+          failed: context?.failed,
+          denied: context?.denied,
+          emails: context?.summary?.emailsFailed.count,
+          waiting: context?.summary ? needsYouTotal(context.summary) : undefined,
+        })}
       </p>
       <button type="button" onClick={() => context?.refresh()}>
         Refresh
@@ -75,8 +81,8 @@ function later<T>() {
 
 const adminLinks = () => screen.getAllByRole("link", { name: /^Admin/, hidden: true });
 
-describe("Admin badge in the main nav", () => {
-  it("shows an admin what needs them, on Admin in the desktop row, the avatar menu and the phone menu, in the link's name", async () => {
+describe("Admin summary, with the main nav's Admin links", () => {
+  it("holds what needs an admin, while Admin in the desktop row, the avatar menu and the phone menu shows no count (807:10904)", async () => {
     adminGetSummary.mockResolvedValue(
       adminSummary({
         reportsOpen: { count: 2, oldestAt: null },
@@ -88,21 +94,27 @@ describe("Admin badge in the main nav", () => {
     );
     renderNav(fakeAuthValue({ isAdmin: true, email: "admin@sheltuh.example" }));
     await advance(0);
+    // The counts have loaded (the admin's pages show them)...
+    expect(probe()).toMatchObject({ waiting: 7, failed: false, denied: false });
+    // ...and the nav's Admin links stay plain.
     const links = adminLinks();
     expect(links).toHaveLength(3);
     for (const link of links) {
-      expect(link).toHaveAccessibleName("Admin, 7 waiting");
-      expect(link.querySelector("[data-admin-badge]")).toHaveTextContent("7");
+      expect(link).toHaveAccessibleName("Admin");
+      expect(link.querySelector("[data-admin-badge], [data-unread-badge]")).toBeNull();
+      expect(link).toHaveTextContent(/^Admin$/);
     }
   });
 
-  it("checks again every minute, and shows no badge when nothing is waiting", async () => {
+  it("checks again every minute, the nav's Admin staying plain throughout", async () => {
     adminGetSummary.mockResolvedValueOnce(adminSummary({ emailsFailed: { count: 1 } })).mockResolvedValue(adminSummary());
     renderNav(fakeAuthValue({ isAdmin: true }));
     await advance(0);
-    expect(adminLinks()[0]).toHaveAccessibleName("Admin, 1 waiting");
+    expect(probe()).toMatchObject({ waiting: 1 });
+    expect(adminLinks()[0]).toHaveAccessibleName("Admin");
     await advance(ADMIN_SUMMARY_POLL_MS);
     expect(adminGetSummary).toHaveBeenCalledTimes(2);
+    expect(probe()).toMatchObject({ waiting: 0 });
     expect(adminLinks()[0]).toHaveAccessibleName("Admin");
     expect(document.querySelector("[data-admin-badge]")).toBeNull();
   });
@@ -153,12 +165,11 @@ describe("Admin badge in the main nav", () => {
     await act(async () => {
       second.resolve(adminSummary({ emailsFailed: { count: 1 } }));
     });
-    expect(adminLinks()[0]).toHaveAccessibleName("Admin, 1 waiting");
+    expect(probe()).toMatchObject({ emails: 1, waiting: 1 });
     await act(async () => {
       first.resolve(adminSummary({ emailsFailed: { count: 7 } }));
     });
-    expect(adminLinks()[0]).toHaveAccessibleName("Admin, 1 waiting");
-    expect(probe()).toMatchObject({ emails: 1 });
+    expect(probe()).toMatchObject({ emails: 1, waiting: 1 });
   });
 
   it("an older check failing after a newer one answered doesn't mark the counts as failed", async () => {

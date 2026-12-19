@@ -37,15 +37,15 @@ const NOT_CONFIGURED = "Accounts aren't configured in this environment yet";
 /**
  * The right of the desktop header (Latte's 1201 "Site header" 769:12783 and 769:12481, and the admin's "Header"
  * 807:10904), 32px apart. Signed out (and in the demo, where accounts aren't configured): Sign in, then the For
- * organisers nav button. Signed in: for admins the outlined Admin nav button first (with what's waiting, when
- * anything is), then the For organisers nav button, the outlined Messages button with its unread count, and the
- * round avatar (the member's photo), which opens the avatar menu (components/nav/AccountMenu.tsx; never in the
- * demo). For organisers, here and in the
+ * organisers nav button. Signed in: for admins the outlined Admin nav button first (no count: 807:10904 draws none;
+ * what's waiting is on the admin's own pages), then the For organisers nav button, the outlined Messages button with
+ * its unread count, and the round avatar (the member's photo), which opens the avatar menu
+ * (components/nav/AccountMenu.tsx; never in the demo). For organisers, here and in the
  * drawer, goes straight to /dashboard for an approved organiser (NavAccount's organisersHref), and is then
  * never marked current (organisersCurrent: the avatar marks the dashboard).
  */
 export function HeaderAccount({ account }: { account: NavAccount }) {
-  const { auth, current, unreadCount, adminWaiting, organisersHref, organisersCurrent } = account;
+  const { auth, current, unreadCount, organisersHref, organisersCurrent } = account;
   const organisers = (
     <Link href={organisersHref} aria-current={organisersCurrent} className={headerButtonClass}>
       For organisers
@@ -74,12 +74,11 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
 
   return (
     <>
-      {/* Admin: outlined like For organisers, before it (807:10904); its dots show on the admin's pages. The frames
-          draw no count; what's waiting keeps its pill (as Messages'), only when something is. */}
+      {/* Admin: outlined like For organisers, before it (807:10904); its dots show on the admin's pages. No count, as
+          the frame draws none (the owner's call): what's waiting is on the admin hub and sub-nav. */}
       {auth.isAdmin && (
         <Link href="/admin" aria-current={current("/admin")} data-outline-current="" className={headerButtonClass}>
           Admin
-          <CountBadge count={adminWaiting} srText={`, ${adminWaiting} waiting`} dataAttribute="data-admin-badge" tone="signal" shape="pill" />
         </Link>
       )}
       {organisers}
@@ -104,14 +103,13 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
  * Mobile" board), at its foot. Signed out and in the demo: Sign in (orange) and For organisers
  * (outlined), 56px buttons 16px apart. Signed in: who's signed in (the round avatar, the 20px
  * name and "View profile", a link to the profile), then rows with hairlines: My tickets, Saved,
- * Messages (no counts: the board draws none), Your events (organisers) and Admin (admins, with
- * what's waiting), then For organisers. Settings and signing out are on /account.
+ * Messages (no counts: the board draws none), Your events (organisers) and Admin (admins; no
+ * count either, as in the header), then For organisers. Settings and signing out are on /account.
  */
 export function MenuAccount({ account }: { account: NavAccount }) {
   const {
     auth,
     current,
-    adminWaiting,
     profile,
     profileHref,
     profileCurrent,
@@ -189,12 +187,7 @@ export function MenuAccount({ account }: { account: NavAccount }) {
         {row("/saved", "Saved")}
         {row("/messages", "Messages")}
         {showEvents && row("/dashboard", "Your events")}
-        {auth.isAdmin &&
-          row(
-            "/admin",
-            "Admin",
-            <CountBadge count={adminWaiting} srText={`, ${adminWaiting} waiting`} dataAttribute="data-admin-badge" />,
-          )}
+        {auth.isAdmin && row("/admin", "Admin")}
       </ul>
       {organisersButton}
     </div>

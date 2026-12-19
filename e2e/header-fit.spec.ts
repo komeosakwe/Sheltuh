@@ -6,7 +6,7 @@ import type { AdminSummary } from "@/lib/api/types";
  * both themes, an ink section like the footer, the owner's call of 22 Nov 2026) is one 64px row at every desktop
  * width, in Light and Dark (its 1px #a3a3a3 rule drawn inside it), whoever is signed in: signed out, Sign in and the
  * For organisers button; signed in, For organisers, the outlined Messages button with its count and the round avatar
- * (plus the outlined Admin button first, with its badge, for admins), with no search in the row (the 1201 frames draw
+ * (plus the outlined Admin button first, with no count, for admins: 807:10904), with no search in the row (the 1201 frames draw
  * none) and no sideways scroll. Live mode, with a stored test session (the Supabase URL is a local placeholder) and every /api/* request
  * answered here.
  */
@@ -25,11 +25,12 @@ const SUMMARY: AdminSummary = {
 
 type Who = "signed-out" | "member" | "admin";
 
-/** The account link that shows once the header's auth state has settled (with its badge when signed in). */
+/** The account link that shows once the header's auth state has settled (Messages with its badge when signed in). */
 const READY: Record<Who, RegExp> = {
   "signed-out": /^Sign in$/,
   member: /^Messages\s*, 12 unread$/,
-  admin: /^Admin\s*, 5 waiting$/,
+  // No count on Admin (807:10904); measure also waits for Messages' count and the admin summary for an admin.
+  admin: /^Admin$/,
 };
 
 async function as(page: Page, who: Who) {
@@ -69,9 +70,16 @@ async function as(page: Page, who: Who) {
 
 /** The header on /events once its account links (and badges) have settled. */
 async function measure(page: Page, who: Who) {
+  const summary = who === "admin" ? page.waitForResponse((res) => new URL(res.url()).pathname === "/api/admin/summary") : null;
   await page.goto("/events");
   const header = page.locator("header").first();
   await expect(header.getByRole("link", { name: READY[who] }).first()).toBeVisible({ timeout: 30_000 });
+  if (who === "admin") {
+    await expect(header.getByRole("link", { name: READY.member }).first()).toBeVisible();
+    // The counts are in, and the header's Admin still carries none.
+    await summary;
+    await expect(header.locator("[data-admin-badge]")).toHaveCount(0);
+  }
   await page.evaluate(() => document.fonts.ready);
   const box = await header.boundingBox();
   const primary = page.getByRole("navigation", { name: "Primary" });
@@ -99,7 +107,7 @@ for (const width of [1024, 1280, 1440, 1920]) {
     test.describe(`desktop header at ${width}px in ${theme === "light" ? "Light" : "Dark"}`, () => {
       test.use({ viewport: { width, height: 900 } });
 
-      test("is one 64px row, as tall signed in (member, admin with badge) as signed out, with no search in it", async ({ page }) => {
+      test("is one 64px row, as tall signed in (member, admin) as signed out, with no search in it", async ({ page }) => {
         const themed = async (p: Page) => {
           if (theme === "dark") await p.addInitScript(() => localStorage.setItem("sheltuh:theme", "dark"));
         };
