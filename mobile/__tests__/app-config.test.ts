@@ -3,6 +3,7 @@ import appConfig, {
   APP_ID,
   assertReleaseEnv,
   CAMERA_PERMISSION,
+  LOCATION_PERMISSION,
   DEV_APP_ID,
   INTENT_FILTERS,
   PRIVACY_MANIFEST,
@@ -91,6 +92,23 @@ describe("app.config.ts", () => {
       { cameraPermission: CAMERA_PERMISSION, microphonePermission: false, recordAudioAndroid: false },
     ]);
     expect(CAMERA_PERMISSION).toBe("Sheltüh uses the camera to scan ticket QR codes at your event’s door.");
+  });
+
+  it("asks for the location only While Using (the map's locate-me button), never in the background", () => {
+    const config = configFor({});
+    expect(config.plugins).toContainEqual([
+      "expo-location",
+      {
+        locationWhenInUsePermission: LOCATION_PERMISSION,
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
+        isIosBackgroundLocationEnabled: false,
+        isAndroidBackgroundLocationEnabled: false,
+        isAndroidForegroundServiceEnabled: false,
+      },
+    ]);
+    expect(config.android?.blockedPermissions).toContain("android.permission.ACCESS_BACKGROUND_LOCATION");
+    expect(LOCATION_PERMISSION).toBe("Sheltüh shows where you are on the map. It stays on your phone.");
   });
 
   it.each([

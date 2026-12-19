@@ -15,7 +15,7 @@ jest.mock("react-native-reanimated", () => jest.requireActual("react-native-rean
 
 // react-native-maps draws with the phone's own map, which Jest doesn't have: a pressable stand-in (press testID
 // "event-map" for a tap on the map), markers as buttons, `mockAnimateToRegion` recording where the map was asked to
-// move and `mockMoveMap(region)` as if the person had panned there.
+// move and `mockMoveMap(region)` as if the person had panned there; its `showsUserLocation` is on the stand-in's props.
 jest.mock("react-native-maps", () => {
   const React: typeof import("react") = jest.requireActual("react");
   const { Pressable }: typeof import("react-native") = jest.requireActual("react-native");
@@ -27,12 +27,19 @@ jest.mock("react-native-maps", () => {
     children?: import("react").ReactNode;
     onPress?: (event: { nativeEvent: { action: string } }) => void;
     onRegionChangeComplete?: (region: unknown) => void;
+    showsUserLocation?: boolean;
     ref?: import("react").Ref<{ animateToRegion: typeof mockAnimateToRegion }>;
   }
-  function MapView({ testID, children, onPress, onRegionChangeComplete, ref }: MockMapProps) {
+  function MapView({ testID, children, onPress, onRegionChangeComplete, showsUserLocation, ref }: MockMapProps) {
     React.useImperativeHandle(ref, () => ({ animateToRegion: mockAnimateToRegion }));
     mockRegionChanged = onRegionChangeComplete;
-    return React.createElement(Pressable, { testID, accessible: false, onPress: () => onPress?.({ nativeEvent: { action: "press" } }) }, children);
+    // `showsUserLocation` rides along on the stand-in's props for tests to read (the person's dot).
+    const passed: Record<string, unknown> = { showsUserLocation };
+    return React.createElement(
+      Pressable,
+      { ...passed, testID, accessible: false, onPress: () => onPress?.({ nativeEvent: { action: "press" } }) },
+      children,
+    );
   }
   interface MockMarkerProps {
     children?: import("react").ReactNode;

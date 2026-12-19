@@ -19,7 +19,7 @@ interface Props {
 }
 
 /**
- * App v8's `Feed post` body: the photo (342 × 184 at 390, radius 8), then the title (App/Display 20, Bootzy) with the
+ * App v8's `Feed post` body: the photo (342 × 184 at 390, radius 8), then the title (Bootzy 24: App/Display 20, larger by the owner's call) with the
  * all-inclusive price at its right in orange mono, and
  * the mono "when · venue" line under them. One link, one label (with the going count the action row shows). The
  * organiser row above and the actions below are its siblings (FeedItem), never inside it.

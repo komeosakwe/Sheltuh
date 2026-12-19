@@ -84,7 +84,7 @@ the shape change (outline to filled) plus the announced state carry it, and the 
 ### 2.2 Type
 
 > **Owner decision, 19 Dec 2026: Bootzy is licensed for the app.** App v8's Bootzy styles are Bootzy in the app too:
-> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (App/Display 20: 20/24, -0.75%, an
+> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (App/Display 20 in Figma, set at 24/29 by the owner on 19 Dec 2026 so it stands clear of the host's name: -0.75%, an
 > event's name on a feed card). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
 > macrons) are set in Instrument Sans Bold (`mobile/src/ui/display-runs.ts`). This supersedes "no Bootzy" below.
 

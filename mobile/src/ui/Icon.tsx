@@ -38,7 +38,8 @@ export type IconName =
   | "help"
   | "logOut"
   | "offline"
-  | "grid";
+  | "grid"
+  | "locate";
 
 interface Drawing {
   /** The drawing's grid: Latte's icons are drawn on 24 (the tab bar's and the large icon buttons'), 20 or 18. */
@@ -98,6 +99,8 @@ const DRAWINGS: Record<IconName, Drawing> = {
   // E1 draws Directions with the map icon.
   directions: { grid: 20, width: 1.6, paths: [MAP_20] },
   external: { grid: 20, width: 1.6, paths: ["M6 14L14 6M7 6H14V13"] },
+  // App v8's `icon/locate` (the map's locate-me button): an arrow pointing up and right.
+  locate: { grid: 20, width: 1.6, paths: ["M17 4L4 9.3L9.6 11.4L11.7 17L17 4Z"] },
   check: { grid: 20, width: 1.6, paths: ["M4.5 10.5L8 14L15.5 6"] },
   alert: { grid: 20, width: 1.6, paths: ["M17 10C17 13.87 13.87 17 10 17C6.13 17 3 13.87 3 10C3 6.13 6.13 3 10 3C13.87 3 17 6.13 17 10Z", "M10 6.5V10.5M10 13.5V13.6"] },
   // The stepper's − and + (16 grid in the Figma, 1.6 strokes), here on 24.

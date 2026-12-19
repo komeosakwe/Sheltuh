@@ -5,7 +5,8 @@ import { EventCard } from "~/fan/EventCard";
 import { EventRow } from "~/fan/EventRow";
 import { adaptPublicEvent, type PublicEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
-import { dark } from "~/theme/tokens";
+import { StyleSheet } from "react-native";
+import { dark, type } from "~/theme/tokens";
 import { publicEvent, ticket } from "./fan-fixtures";
 
 /** Wed 11 Nov 2026, noon in Melbourne: before the fixture's Sat 14 Nov. */
@@ -72,6 +73,19 @@ describe("the feed's event card", () => {
   it("carries no tags, App v8's feed post (seating shows on the event page's Choose seats)", async () => {
     await renderCard({ seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] });
     expect(screen.queryByText("Reserved seating", { includeHiddenElements: true })).toBeNull();
+  });
+
+  it("sets the name in Bootzy 24 (larger than App v8's 20, the owner's call), well above the host's 14", async () => {
+    await renderCard({ title: "Moonlight Market" });
+    expect(StyleSheet.flatten(screen.getByText("Moonlight Market", { includeHiddenElements: true }).props.style)).toMatchObject({
+      fontFamily: "Bootzy-Regular",
+      fontSize: 24,
+      lineHeight: 29,
+      letterSpacing: -0.18,
+    });
+    // App/Display's -0.75% tracking, kept at the larger size; the host row's name is type.fBodySStrong (14).
+    expect(type.fDisplayS.letterSpacing / type.fDisplayS.fontSize).toBeCloseTo(-0.0075, 4);
+    expect(type.fDisplayS.fontSize).toBeGreaterThanOrEqual(type.fBodySStrong.fontSize * 1.5);
   });
 
   it("is one link that opens the event", async () => {

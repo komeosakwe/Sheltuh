@@ -177,6 +177,11 @@ export function brandAssets(development: boolean) {
 }
 
 export const CAMERA_PERMISSION = "Sheltüh uses the camera to scan ticket QR codes at your event’s door.";
+/**
+ * The map's locate-me button (While Using only, asked on its first tap): the position stays on the phone, to centre
+ * the map; it's never sent or stored.
+ */
+export const LOCATION_PERMISSION = "Sheltüh shows where you are on the map. It stays on your phone.";
 
 /** Data the app collects: linked to the account, for the app's own function only, never tracking. */
 const collected = (type: string) => ({
@@ -288,6 +293,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.ACCESS_WIFI_STATE",
+        // The map's locate-me button needs the position only while the app is open.
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
       ],
       ...(development ? {} : { intentFilters: INTENT_FILTERS }),
     },
@@ -297,6 +304,18 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       "expo-font",
       // The camera is A2; the permission is declared now so the config is final. Never the microphone.
       ["expo-camera", { cameraPermission: CAMERA_PERMISSION, microphonePermission: false, recordAudioAndroid: false }],
+      // The map's locate-me button: While Using only, never in the background.
+      [
+        "expo-location",
+        {
+          locationWhenInUsePermission: LOCATION_PERMISSION,
+          locationAlwaysAndWhenInUsePermission: false,
+          locationAlwaysPermission: false,
+          isIosBackgroundLocationEnabled: false,
+          isAndroidBackgroundLocationEnabled: false,
+          isAndroidForegroundServiceEnabled: false,
+        },
+      ],
       // No Face ID prompt, and no Android backup of the keychain-held key (allowBackup is off anyway).
       ["expo-secure-store", { faceIDPermission: false, configureAndroidBackup: false }],
       // No extra exp+sheltuh:// scheme: a development build opens projects only through its own scheme.

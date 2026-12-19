@@ -11,6 +11,8 @@ export interface EventMapProps {
   /** Where to move the map to (a tapped stack's events); a new object moves it again. */
   focus: MapRegion | null;
   reducedMotion: boolean;
+  /** The person's own dot: only once they've let the app see where they are (the locate-me button). */
+  showsUser: boolean;
   onRegion: (region: MapRegion) => void;
   onPressCluster: (cluster: EventCluster) => void;
   onPressMap: () => void;
@@ -40,7 +42,7 @@ const DARK_GOOGLE: MapStyleElement[] = [
  * events' own coordinates (or their suburb's centre). A pin is a button named for its events; tapping the map clears
  * the tapped stack. The feed in the sheet over it lists the same events, so the map adds no information of its own.
  */
-export function EventMap({ clusters, selectedId, focus, reducedMotion, onRegion, onPressCluster, onPressMap, assetUrl }: EventMapProps) {
+export function EventMap({ clusters, selectedId, focus, reducedMotion, showsUser, onRegion, onPressCluster, onPressMap, assetUrl }: EventMapProps) {
   const map = useRef<MapView>(null);
   // Android draws a marker's view once it stops changing: keep redrawing while the posters load, then stop.
   const [settling, setSettling] = useState(true);
@@ -61,6 +63,8 @@ export function EventMap({ clusters, selectedId, focus, reducedMotion, onRegion,
       customMapStyle={Platform.OS === "android" ? DARK_GOOGLE : undefined}
       showsPointsOfInterests={false}
       showsCompass={false}
+      showsUserLocation={showsUser}
+      showsMyLocationButton={false}
       toolbarEnabled={false}
       pitchEnabled={false}
       rotateEnabled={false}

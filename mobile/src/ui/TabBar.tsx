@@ -64,7 +64,7 @@ export const TAB_SPRING = { duration: 260, dampingRatio: 0.82 } as const;
 
 /** Where the square goes, as soon as a tab is pressed (on the UI thread, before the new tab renders). */
 function moveSquare(x: SharedValue<number>, to: number, reducedMotion: boolean) {
-  x.value = reducedMotion ? to : withSpring(to, TAB_SPRING);
+  x.set(reducedMotion ? to : withSpring(to, TAB_SPRING));
 }
 
 /**

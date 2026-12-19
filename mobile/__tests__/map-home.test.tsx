@@ -1,12 +1,28 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import type { ReactElement } from "react";
-import { AccessibilityInfo, Animated } from "react-native";
+import { AccessibilityInfo, Linking, StyleSheet } from "react-native";
 import SceneScreen from "~/app/(fan)/(tabs)/index";
 import { eventCache } from "~/fan/event-cache";
 import { clusterEvents, comingUpCount, nearbyHeading, pinLabel, regionAround, START_REGION } from "~/fan/map/clusters";
 import { adaptPublicEvent, type PublicEvent } from "~/shared";
 import { fakeApi, publicEvent } from "./fan-fixtures";
 import { FanProviders } from "./member-harness";
+import { MAP_BUTTON_HIDE_MS } from "~/app/(fan)/(tabs)/index";
+import { AROUND_ME } from "~/fan/map/locate";
+import { SQUARE_OFF, squaredOff } from "~/fan/map/FeedSheet";
+import { DENIED_NOTE } from "~/fan/map/LocateButton";
+
+// Where the phone is (Brunswick), and its permission: the tests set them.
+let mockPermission = { granted: false, canAskAgain: true };
+const mockRequestPermission = jest.fn(async () => mockPermission);
+const mockGetPermission = jest.fn(async () => ({ granted: false, canAskAgain: true }));
+jest.mock("expo-location", () => ({
+  Accuracy: { Balanced: 3 },
+  getForegroundPermissionsAsync: () => mockGetPermission(),
+  requestForegroundPermissionsAsync: () => mockRequestPermission(),
+  getLastKnownPositionAsync: async () => null,
+  getCurrentPositionAsync: async () => ({ coords: { latitude: -37.767, longitude: 144.961 } }),
+}));
 
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
@@ -21,6 +37,8 @@ let mockApi: ReturnType<typeof fakeApi>;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 
 const { mockAnimateToRegion } = jest.requireMock<{ mockAnimateToRegion: jest.Mock }>("react-native-maps");
+// Reanimated's Jest mock (jest.setup.ts), to spy on the sheet's spring.
+const Reanimated = jest.requireMock<typeof import("react-native-reanimated")>("react-native-reanimated");
 
 const NOW = Date.parse("2026-11-11T01:00:00.000Z");
 
@@ -125,7 +143,7 @@ describe("Scene as a map", () => {
 
   it("moves the map straight there with Reduce Motion on, and the sheet doesn't spring", async () => {
     const reduce = jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
-    const spring = jest.spyOn(Animated, "spring");
+    const spring = jest.spyOn(Reanimated, "withSpring");
     try {
       await show(<SceneScreen />);
       await screen.findByRole("header", { name: "For you" });
@@ -138,5 +156,117 @@ describe("Scene as a map", () => {
       reduce.mockResolvedValue(false);
       spring.mockRestore();
     }
+  });
+
+  it("squares the sheet off over its last 64 to the top", () => {
+    expect(squaredOff(SQUARE_OFF)).toBe(0);
+    expect(squaredOff(300)).toBe(0);
+    expect(squaredOff(SQUARE_OFF / 2)).toBe(0.5);
+    expect(squaredOff(0)).toBe(1);
+  });
+
+  it("is black edge to edge when open: square corners and black over the top bar and status bar", async () => {
+    await show(<SceneScreen />);
+    await screen.findByRole("header", { name: "For you" });
+    const cap = () => StyleSheet.flatten(screen.getByTestId("feed-sheet-cap").props.style);
+    // At rest over the map: the room above the sheet is clear.
+    expect(cap().opacity).toBe(0);
+    await fireEvent.press(screen.getByRole("button", { name: "Show all events" }));
+    await waitFor(() => expect(cap().opacity).toBe(1));
+    expect(cap().backgroundColor).toBe("#000000");
+    // It reaches from the screen's top (behind the status bar) down to the sheet.
+    expect(cap().top).toBe(-cap().height);
+    const inner = StyleSheet.flatten(screen.getByTestId("feed-sheet-body").props.style);
+    expect(inner).toMatchObject({ borderTopLeftRadius: 0, borderTopRightRadius: 0, backgroundColor: "#000000" });
+  });
+
+  describe("locate me", () => {
+    beforeEach(() => {
+      mockPermission = { granted: true, canAskAgain: true };
+      mockGetPermission.mockClear();
+      mockRequestPermission.mockClear();
+    });
+
+    it("asks for the location only on its first press, zooms to where the person is with their dot, and goes back out", async () => {
+      await show(<SceneScreen />);
+      await screen.findByRole("header", { name: "For you" });
+      // Nothing asked at launch, and no dot.
+      expect(mockGetPermission).not.toHaveBeenCalled();
+      expect(mockRequestPermission).not.toHaveBeenCalled();
+      expect(screen.getByTestId("event-map").props.showsUserLocation).toBe(false);
+      const button = screen.getByTestId("locate-me");
+      expect(StyleSheet.flatten(button.props.style)).toMatchObject({ width: 40, height: 40, borderRadius: 8, borderWidth: 1 });
+      await fireEvent.press(screen.getByRole("button", { name: "Show where I am" }));
+      await waitFor(() => expect(mockAnimateToRegion).toHaveBeenLastCalledWith({ latitude: -37.767, longitude: 144.961, latitudeDelta: AROUND_ME, longitudeDelta: AROUND_ME }, 450));
+      expect(mockRequestPermission).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("event-map").props.showsUserLocation).toBe(true);
+      // Pressed again: back out to the events.
+      await fireEvent.press(screen.getByRole("button", { name: "Zoom out to all events" }));
+      expect(mockAnimateToRegion).toHaveBeenLastCalledWith(START_REGION, 450);
+      expect(screen.getByRole("button", { name: "Show where I am" })).toBeTruthy();
+    });
+
+    it("says quietly when location is off for the app, with a way to Settings, and shows no dot", async () => {
+      mockPermission = { granted: false, canAskAgain: false };
+      const settings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
+      try {
+        await show(<SceneScreen />);
+        await screen.findByRole("header", { name: "For you" });
+        mockAnimateToRegion.mockClear();
+        await fireEvent.press(screen.getByRole("button", { name: "Show where I am" }));
+        expect(await screen.findByText(DENIED_NOTE)).toBeTruthy();
+        expect(mockAnimateToRegion).not.toHaveBeenCalled();
+        expect(screen.getByTestId("event-map").props.showsUserLocation).toBe(false);
+        await fireEvent.press(screen.getByRole("button", { name: "Open Settings" }));
+        expect(settings).toHaveBeenCalledTimes(1);
+      } finally {
+        settings.mockRestore();
+      }
+    });
+  });
+
+  describe("the open feed's Map button", () => {
+    const scrollTo = (y: number) =>
+      fireEvent.scroll(screen.getByTestId("scene-feed"), { nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 390, height: 4000 }, layoutMeasurement: { width: 390, height: 800 } } });
+    const mapButton = () => screen.getByTestId("map-button", { includeHiddenElements: true });
+
+    it("gets out of the way a second into a scroll down, and comes back on a scroll up", async () => {
+      await show(<SceneScreen />);
+      await screen.findByRole("header", { name: "For you" });
+      await fireEvent.press(screen.getByRole("button", { name: "Show all events" }));
+      await scrollTo(120);
+      await scrollTo(240);
+      // Not yet: it goes a second into the scroll (the fade runs on the UI thread, which Jest doesn't have).
+      await act(async () => void jest.advanceTimersByTime(MAP_BUTTON_HIDE_MS - 100));
+      expect(screen.getByRole("button", { name: "Map" })).toBeTruthy();
+      await act(async () => void jest.advanceTimersByTime(100));
+      expect(mapButton().props.pointerEvents).toBe("none");
+      expect(screen.queryByRole("button", { name: "Map" })).toBeNull();
+      await scrollTo(200);
+      expect(mapButton().props.pointerEvents).toBe("box-none");
+      expect(screen.getByRole("button", { name: "Map" })).toBeTruthy();
+      // Gone again, then back at the top.
+      await scrollTo(600);
+      await act(async () => void jest.advanceTimersByTime(MAP_BUTTON_HIDE_MS));
+      expect(screen.queryByRole("button", { name: "Map" })).toBeNull();
+      await scrollTo(0);
+      expect(screen.getByRole("button", { name: "Map" })).toBeTruthy();
+    });
+
+    it("stays with a screen reader on (it's the way back to the map)", async () => {
+      const reader = jest.spyOn(AccessibilityInfo, "isScreenReaderEnabled").mockResolvedValue(true);
+      try {
+        await show(<SceneScreen />);
+        await screen.findByRole("header", { name: "For you" });
+        await act(async () => undefined);
+        await fireEvent.press(screen.getByRole("button", { name: "Show all events" }));
+        await scrollTo(120);
+        await scrollTo(400);
+        await act(async () => void jest.advanceTimersByTime(MAP_BUTTON_HIDE_MS * 2));
+        expect(screen.getByRole("button", { name: "Map" })).toBeTruthy();
+      } finally {
+        reader.mockResolvedValue(false);
+      }
+    });
   });
 });
