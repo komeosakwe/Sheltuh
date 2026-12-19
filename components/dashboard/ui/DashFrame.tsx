@@ -43,13 +43,13 @@ const SHELL_ROUND: Record<DashArea, string> = {
  *   above it, 40px right and below, 48px left.
  * - Tablet (768–1023px): the panel is rounded, 24px below the header, 24px in at the sides for the
  *   customer area and 32 for the organiser's (below it 32 and 48). `top` runs across its top (the customer's tabs row),
- *   `rail` down its left (the organiser's 64px black rail), and 24px around the page.
+ *   the organiser's `sidebar` (its side panel, collapsed to its »: DashSideNav) down its left, and 24px around the page.
  * - Phones: the customer panel is full-bleed with no radius and `top` as on a tablet; the organiser's is a
  *   rounded card 16px in, with `strip` (its tab row) across the window above it. 24px above and below the page
  *   and 16px at the sides.
  *
- * Pages stack their parts 24px apart (the frames' Main gap). `sidebar` hides itself below 1024px
- * and `rail` / `top` from it. What's inside can tell it's framed (useDashFrame).
+ * Pages stack their parts 24px apart (the frames' Main gap). `sidebar` shows itself where it's
+ * drawn (the customer's from 1024px, the organiser's from 768px) and `top` hides itself from 1024px. What's inside can tell it's framed (useDashFrame).
  *
  * `bare`: no frame, just the page (the organiser area for someone who isn't an approved organiser
  * yet, and its full-screen pages). The same elements stay, drawn as `display: contents` with no
@@ -59,7 +59,6 @@ const SHELL_ROUND: Record<DashArea, string> = {
 export default function DashFrame({
   area,
   sidebar,
-  rail,
   top,
   strip,
   bare = false,
@@ -67,7 +66,6 @@ export default function DashFrame({
 }: {
   area: DashArea;
   sidebar: ReactNode;
-  rail?: ReactNode;
   top?: ReactNode;
   /** Across the window above the panel (the organiser's phone tab row), outside the body's padding. */
   strip?: ReactNode;
@@ -82,7 +80,6 @@ export default function DashFrame({
       <div {...part("body", `bg-surface ${BODY[area]} lg:px-8 lg:pt-8 lg:pb-16 xl:px-16`)}>
         <div {...part("shell", `flex overflow-clip bg-background ${SHELL_ROUND[area]} lg:mx-auto lg:min-h-240 lg:max-w-360`)}>
           {bare ? null : sidebar}
-          {bare ? null : rail}
           <div className={bare ? "contents" : "flex min-w-0 flex-1 flex-col"}>
             {bare ? null : top}
             {/* The skip link's target (components/SkipLink.tsx): past the sidebar, straight to the page. */}
