@@ -1,11 +1,19 @@
 import { Image } from "expo-image";
 import * as SplashScreen from "expo-splash-screen";
 import { useCallback, useEffect, useRef } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
-import Animated, { useReducedMotion, Easing, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from "react-native-reanimated";
+import { Pressable, StyleSheet, View } from "react-native";
+import Animated, {
+  useReducedMotion,
+  Easing,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { WORDMARK_PATH, WORDMARK_VIEW_BOX } from "~/brand/wordmark-path";
+import { PaletteScope } from "~/theme/palette";
 import { brand, dark, radius, space } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { valueAt, WINK, WinkMark, type Track } from "./Wink";
@@ -51,7 +59,6 @@ const SKIP_MS = 180;
 export function Opening({ fontsReady, onDone }: { fontsReady: boolean; onDone: () => void }) {
   const reducedMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
-  const window = useWindowDimensions();
   const t = useSharedValue(reducedMotion ? 0.6 : 0);
   const done = useRef(false);
   const finish = useCallback(() => {
@@ -83,8 +90,6 @@ export function Opening({ fontsReady, onDone }: { fontsReady: boolean; onDone: (
   const page = useAnimatedStyle(() => ({ opacity: valueAt(OPENING.page, t.value) }));
   const photo = useAnimatedStyle(() => ({ transform: [{ scale: valueAt(OPENING.zoom, t.value) }] }));
 
-  // A1 at 390 × 844: the photo from 48 to 537 (16 each side), then the wordmark, the headline and the line.
-  const photoHeight = Math.max(200, window.height - insets.top - 4 - (844 - 537));
   return (
     <Animated.View
       testID="opening"
@@ -95,38 +100,60 @@ export function Opening({ fontsReady, onDone }: { fontsReady: boolean; onDone: (
         SplashScreen.hideAsync().catch(() => undefined);
       }}
     >
-      <Pressable
-        testID="opening-skip"
-        accessibilityRole="button"
-        accessibilityLabel="Sheltüh. Where are you tonight? Skip to the map"
-        onPress={skip}
-        style={styles.fill}
-      >
-        <Animated.View style={[styles.page, { paddingTop: insets.top + 4, paddingBottom: insets.bottom + space(3) }, page]}>
-          <View style={[styles.photoFrame, { height: photoHeight }]}>
-            <Animated.View style={[styles.fill, photo]}>
-              <Image source={PHOTO} style={styles.fill} contentFit="cover" contentPosition="top" accessibilityIgnoresInvertColors />
-            </Animated.View>
-          </View>
-          {/* Its words wait for the fonts (Bootzy), which are in by the time the page shows. */}
-          <View testID="opening-words" style={[styles.content, !fontsReady && styles.hidden]}>
-            <Svg width={120} height={(120 * 98.749) / 435.523} viewBox={WORDMARK_VIEW_BOX} fill={brand.signal} style={styles.wordmark}>
-              <Path d={WORDMARK_PATH} />
-            </Svg>
-            <AppText variant="fDisplay" maxFontSizeMultiplier={1.2}>
-              {OPENING_HEADLINE}
-            </AppText>
-            <AppText variant="fBodyM" tone="muted" maxFontSizeMultiplier={1.3}>
-              {OPENING_LINE}
-            </AppText>
-          </View>
-        </Animated.View>
-        {reducedMotion ? null : (
-          <Animated.View style={[styles.markLayer, mark]} pointerEvents="none">
-            <WinkMark height={OPENING_MARK_HEIGHT} progress={wink} />
+      {/* Outside the fan side's screens: its own dark palette (white words on black). */}
+      <PaletteScope palette={dark}>
+        <Pressable
+          testID="opening-skip"
+          accessibilityRole="button"
+          accessibilityLabel="Sheltüh. Where are you tonight? Skip to the map"
+          onPress={skip}
+          style={styles.fill}
+        >
+          <Animated.View
+            style={[
+              styles.page,
+              { paddingTop: insets.top + 4, paddingBottom: Math.max(insets.bottom, space(2)) + space(2) },
+              page,
+            ]}
+          >
+            {/* A1's photo, 16 in, from just under the status bar; it takes the room A1's Log in and Sign up have. */}
+            <View style={styles.photoFrame}>
+              <Animated.View style={[styles.fill, photo]}>
+                <Image
+                  source={PHOTO}
+                  style={styles.fill}
+                  contentFit="cover"
+                  contentPosition="top"
+                  accessibilityIgnoresInvertColors
+                />
+              </Animated.View>
+            </View>
+            {/* Its words wait for the fonts (Bootzy), which are in by the time the page shows. */}
+            <View testID="opening-words" style={[styles.content, !fontsReady && styles.hidden]}>
+              <Svg
+                width={120}
+                height={(120 * 98.749) / 435.523}
+                viewBox={WORDMARK_VIEW_BOX}
+                fill={brand.signal}
+                style={styles.wordmark}
+              >
+                <Path d={WORDMARK_PATH} />
+              </Svg>
+              <AppText variant="fDisplay" maxFontSizeMultiplier={1.2}>
+                {OPENING_HEADLINE}
+              </AppText>
+              <AppText variant="fBodyM" tone="muted" maxFontSizeMultiplier={1.3}>
+                {OPENING_LINE}
+              </AppText>
+            </View>
           </Animated.View>
-        )}
-      </Pressable>
+          {reducedMotion ? null : (
+            <Animated.View style={[styles.markLayer, mark]} pointerEvents="none">
+              <WinkMark height={OPENING_MARK_HEIGHT} progress={wink} />
+            </Animated.View>
+          )}
+        </Pressable>
+      </PaletteScope>
     </Animated.View>
   );
 }
@@ -135,10 +162,18 @@ const styles = StyleSheet.create({
   cover: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "#000000" },
   fill: { flex: 1 },
   page: { flex: 1, paddingHorizontal: space(2) },
-  photoFrame: { borderRadius: radius.control, overflow: "hidden", backgroundColor: dark.surface },
+  photoFrame: { flex: 1, borderRadius: radius.control, overflow: "hidden", backgroundColor: dark.surface },
   // A1: 24 under the photo; the wordmark, 16, the headline, 16, the line.
   content: { paddingTop: space(3), rowGap: space(2) },
   wordmark: { marginVertical: 4 },
   hidden: { opacity: 0 },
-  markLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
+  markLayer: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

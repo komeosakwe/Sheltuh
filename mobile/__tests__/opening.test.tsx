@@ -3,6 +3,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { U_MARK_PATH } from "~/brand/u-mark-path";
+import { dark, displayFont } from "~/theme/tokens";
 import { Opening, OPENING, OPENING_HEADLINE, OPENING_LINE, OPENING_STILL_MS } from "~/ui/Opening";
 import { DOTS_WINK_DELAY, markParts, valueAt, WINK, WinkingDots } from "~/ui/Wink";
 
@@ -60,7 +61,8 @@ describe("the opening page", () => {
       await act(async () => cover.props.onLayout());
       expect(SplashScreen.hideAsync).toHaveBeenCalled();
       expect(timing).toHaveBeenCalledWith(1, expect.objectContaining({ duration: OPENING.duration }));
-      expect(screen.getByText(OPENING_HEADLINE)).toBeTruthy();
+      // White on black: it's outside the fan side's screens, so it brings its own dark palette.
+      expect(StyleSheet.flatten(screen.getByText(OPENING_HEADLINE).props.style)).toMatchObject({ color: dark.foreground, fontFamily: displayFont });
       expect(screen.getByText(OPENING_LINE)).toBeTruthy();
       expect(StyleSheet.flatten(screen.getByTestId("opening-words").props.style).opacity).toBeUndefined();
       expect(screen.getByTestId("wink-eye")).toBeTruthy();
