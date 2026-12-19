@@ -1,6 +1,6 @@
 import { router, Stack } from "expo-router";
-import { act, fireEvent, renderRouter, screen, within } from "expo-router/testing-library";
-import { AccessibilityInfo, StyleSheet } from "react-native";
+import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
+import { AccessibilityInfo, Animated, StyleSheet } from "react-native";
 import { figma } from "~/theme/tokens";
 import { ApiError, type ApiClient } from "~/api/client";
 import type { AuthState } from "~/auth/AuthProvider";
@@ -157,9 +157,48 @@ describe("the app's routes", () => {
     expect(tabs).toHaveLength(4);
     for (const tab of tabs) expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ flex: 1 });
     expect((288 - 2 - 16) / 4).toBeGreaterThanOrEqual(48);
-    expect(StyleSheet.flatten(screen.getByTestId("tab-mark-index").props.style)).toMatchObject({ borderRadius: 8, backgroundColor: figma.selected });
-    // Unselected tabs have no highlight.
+    // The selected square is one cell, radius 8 (rectangular, never a pill), under the first tab.
+    const square = () => StyleSheet.flatten(screen.getByTestId("tab-indicator").props.style);
+    expect(square()).toMatchObject({ width: 67.5, borderRadius: 8, backgroundColor: figma.selected, transform: [{ translateX: 0 }] });
+    // The tabs draw no square of their own once it slides.
+    expect(StyleSheet.flatten(screen.getByTestId("tab-mark-index").props.style).backgroundColor).toBeUndefined();
     expect(StyleSheet.flatten(screen.getByTestId("tab-mark-saved").props.style).backgroundColor).toBeUndefined();
+    // No "+" between the tabs.
+    expect(within(list).queryByRole("tab", { name: "Post an event" })).toBeNull();
+  });
+
+  it("slides the selected square to the tab pressed", async () => {
+    await openApp({ status: "signed-out" });
+    await screen.findByRole("header", { name: "For you" });
+    const list = screen.getByTestId("tab-list");
+    await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
+    const timing = jest.spyOn(Animated, "timing");
+    try {
+      await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
+      // Two cells along (2 × 67.5), over 220ms.
+      await waitFor(() => expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 135, duration: 220 })));
+    } finally {
+      timing.mockRestore();
+    }
+    expect(screen.getByRole("tab", { name: "Saved" }).props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it("jumps the selected square with Reduce Motion on", async () => {
+    const reduce = jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+    const timing = jest.spyOn(Animated, "timing");
+    try {
+      await openApp({ status: "signed-out" });
+      await screen.findByRole("header", { name: "For you" });
+      const list = screen.getByTestId("tab-list");
+      await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
+      await fireEvent.press(screen.getByRole("tab", { name: "Me" }));
+      await waitFor(() => expect(StyleSheet.flatten(screen.getByTestId("tab-indicator").props.style).transform).toEqual([{ translateX: 202.5 }]));
+      expect(timing).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 202.5 }));
+    } finally {
+      // Back to the setup's answer (motion allowed) for the tests after this one.
+      reduce.mockResolvedValue(false);
+      timing.mockRestore();
+    }
   });
 
   it("takes Me → Door check-in to sign-in when signed out", async () => {

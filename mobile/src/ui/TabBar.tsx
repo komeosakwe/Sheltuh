@@ -1,12 +1,13 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { useEffect, useState } from "react";
-import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useFanLook } from "~/theme/fan-look";
 import { brand, dark, figma, radius, space, TARGET_MIN, type } from "~/theme/tokens";
 import { Dots } from "./Dots";
 import { Icon, type IconName } from "./Icon";
+import { useReducedMotion } from "./useReducedMotion";
 
 /** Each tab route's icon (its label is the screen's `title`, said by `tabBarAccessibilityLabel` when it has one). */
 const ICONS: Record<string, IconName> = { index: "scene", search: "search", post: "post", saved: "saved", me: "me" };
@@ -48,6 +49,40 @@ function barBottom(insetBottom: number): number {
   return Math.max(insetBottom, space(1));
 }
 
+/** One floating tab's width in a bar `barWidth` wide holding `tabs` tabs: inside its 1pt edge and 8 of padding. */
+export function tabCellWidth(barWidth: number, tabs: number): number {
+  return tabs > 0 ? Math.max(0, (barWidth - 2 - 2 * BAR_PADDING) / tabs) : 0;
+}
+
+/** How long the selected square takes to slide to the next tab (none with Reduce Motion on). */
+export const TAB_SLIDE_MS = 220;
+
+/**
+ * App v8's selected square, sliding under the tabs to the selected one: radius 8, white-16, one cell wide. It jumps
+ * with Reduce Motion on, and before the bar is measured the selected tab draws its own square instead.
+ */
+function SlidingSquare({ cell, index }: { cell: number; index: number }) {
+  const reducedMotion = useReducedMotion();
+  const [x] = useState(() => new Animated.Value(cell * index));
+  useEffect(() => {
+    const to = cell * index;
+    if (reducedMotion) {
+      x.setValue(to);
+      return;
+    }
+    const slide = Animated.timing(x, { toValue: to, duration: TAB_SLIDE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    slide.start();
+    return () => slide.stop();
+  }, [x, cell, index, reducedMotion]);
+  return (
+    <Animated.View
+      testID="tab-indicator"
+      pointerEvents="none"
+      style={[styles.indicator, { width: cell, transform: [{ translateX: x }] }]}
+    />
+  );
+}
+
 /** Whether the keyboard is open (Android hides the bar while it is). */
 function useKeyboardShown(): boolean {
   const [shown, setShown] = useState(false);
@@ -66,7 +101,7 @@ function useKeyboardShown(): boolean {
 /**
  * The fan side's tab bar. `FanLook.tabBar` `floating` (App v8, the default): a 358-wide glass bar floating over the
  * screen, 16 from each side, radius 16, each tab its icon over its name, the selected one orange on a radius-8
- * square; a fade to black behind it so the content under it stays quiet (screens leave `useTabBarSpace()` at their
+ * square that slides from tab to tab (it jumps with Reduce Motion on); no "+" between the tabs; a fade to black behind it so the content under it stays quiet (screens leave `useTabBarSpace()` at their
  * end). `bar` (the brand rule): full width below the screen, icons only, the selected tab white with the two dots.
  * Re-tapping the selected tab scrolls its list to the top (the screen listens for `tabPress`).
  */
@@ -76,6 +111,9 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
   const [barWidth, setBarWidth] = useState<number | null>(null);
   if (keyboardShown) return null;
   const routes = state.routes.filter((route) => SHOWN.has(route.name));
+  const selectedAt = routes.findIndex((route) => route.key === state.routes[state.index]?.key);
+  // The sliding square, once the bar is measured; till then the selected tab draws its own.
+  const sliding = floating && barWidth !== null && selectedAt >= 0;
   const pillWidth = highlightWidth(barWidth, routes.length);
   const bottom = barBottom(insets.bottom);
   return (
@@ -95,6 +133,12 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
         style={[styles.row, floating && styles.floatingBar]}
         onLayout={(layout) => setBarWidth(layout.nativeEvent.layout.width)}
       >
+        {sliding ? (
+          <View style={styles.indicatorTrack} pointerEvents="none">
+            {/* Keyed by its width: a new width (a turned phone) starts it in place rather than sliding there. */}
+            <SlidingSquare key={barWidth} cell={tabCellWidth(barWidth ?? 0, routes.length)} index={selectedAt} />
+          </View>
+        ) : null}
         {routes.map((route) => {
           const selected = route.key === state.routes[state.index]?.key;
           const options = descriptors[route.key]?.options;
@@ -121,7 +165,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
             >
               {({ pressed }) =>
                 floating ? (
-                  <View testID={`tab-mark-${route.name}`} style={[styles.square, (selected || pressed) && { backgroundColor: figma.selected }]}>
+                  <View testID={`tab-mark-${route.name}`} style={[styles.square, ((selected && !sliding) || (pressed && !selected)) && { backgroundColor: figma.selected }]}>
                     <Icon name={ICONS[route.name] ?? "scene"} color={tint} />
                     <Text style={[type.fLabel, { color: tint }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                       {title}
@@ -175,6 +219,9 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   row: { flexDirection: "row" },
+  // Inside the bar's 8 of padding, under the tabs.
+  indicatorTrack: { position: "absolute", top: BAR_PADDING, bottom: BAR_PADDING, left: BAR_PADDING, right: BAR_PADDING },
+  indicator: { position: "absolute", top: 0, bottom: 0, left: 0, borderRadius: radius.control, backgroundColor: figma.selected },
   tab: { flex: 1, minHeight: TARGET_MIN, alignItems: "center", justifyContent: "center" },
   // Each tab fills its quarter; the 40 square plus the bar's 8 padding makes a 48+ target.
   floatingTab: { flex: 1, minHeight: 40 },
