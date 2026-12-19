@@ -88,6 +88,8 @@ describe("Attendees", () => {
     getOrganiserEventsSummary.mockResolvedValueOnce({ items: [], counts: COUNTS });
     renderPage();
     expect(await screen.findByRole("heading", { name: "No one to show yet" })).toBeInTheDocument();
+    // The chip says Upcoming, so does the empty state.
+    expect(screen.getByText(/No upcoming events right now\./)).toBeInTheDocument();
     getOrganiserEventsSummary.mockResolvedValueOnce({
       items: [event("evt-old", "Summer Sessions", { stage: "ended", attendance: { tickets: 96, checkedIn: 90, transfers: 0 } })],
       counts: COUNTS,
@@ -102,10 +104,29 @@ describe("Attendees", () => {
     getOrganiserEventsSummary.mockRejectedValueOnce(new Error("Network down"));
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your events couldn’t load.");
-    getOrganiserEventsSummary.mockResolvedValueOnce({ items: [event("evt-here", "Here & Now")], counts: COUNTS });
+    let answer: (page: unknown) => void = () => {};
+    getOrganiserEventsSummary.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // Loading while it tries again (not the old error).
+    expect(screen.getByRole("progressbar", { name: "Loading your events" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    answer({ items: [event("evt-here", "Here & Now")], counts: COUNTS });
     await waitFor(() => expect(screen.getByRole("article", { name: "Here & Now" })).toBeInTheDocument());
     // No attendance sent (an older server): a dash, never a made-up 0.
     expect(within(screen.getByRole("article", { name: "Here & Now" })).getAllByRole("definition").map((d) => d.textContent)).toEqual(["–", "–", "–"]);
+  });
+
+  it("a failed Load more doesn't follow to the other list", async () => {
+    getOrganiserEventsSummary.mockResolvedValueOnce({ items: [event("evt-here", "Here & Now")], nextCursor: "c1", counts: COUNTS });
+    renderPage();
+    const loadMore = await screen.findByRole("button", { name: "Load more" });
+    getOrganiserEventsSummary.mockRejectedValueOnce(new Error("Couldn’t load more events."));
+    fireEvent.click(loadMore);
+    await screen.findByText("Couldn’t load more events.");
+    getOrganiserEventsSummary.mockResolvedValueOnce({ items: [event("evt-old", "Summer Sessions", { stage: "ended" })], nextCursor: "c2", counts: COUNTS });
+    fireEvent.click(screen.getByRole("button", { name: "Past" }));
+    await screen.findByRole("article", { name: "Summer Sessions" });
+    expect(screen.queryByText("Couldn’t load more events.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Load more" })).not.toHaveAttribute("aria-disabled", "true");
   });
 });

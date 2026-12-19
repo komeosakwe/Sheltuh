@@ -19,14 +19,15 @@ import { formatEventDateShort } from "@/lib/format";
 type Filter = "live" | "past";
 
 const FILTERS: { filter: Filter; label: string; empty: string }[] = [
-  { filter: "live", label: "Upcoming", empty: "No live events right now." },
+  { filter: "live", label: "Upcoming", empty: "No upcoming events right now." },
   { filter: "past", label: "Past", empty: "No past events yet." },
 ];
 
+// `attempt`: which Try again it answers (a newer one shows loading until it's back).
 type Load =
   | { status: "loading" }
-  | { status: "error"; filter: Filter; message: string }
-  | { status: "ready"; filter: Filter; items: OrganiserEventSummary[]; nextCursor?: string };
+  | { status: "error"; filter: Filter; attempt: number; message: string }
+  | { status: "ready"; filter: Filter; attempt: number; items: OrganiserEventSummary[]; nextCursor?: string };
 
 /**
  * The organiser's Attendees page (/dashboard/attendees; the nav's place between Analytics and Payouts in Latte's FINAL
@@ -53,15 +54,16 @@ function Attendees() {
   useEffect(() => {
     const controller = new AbortController();
     getOrganiserEventsSummary(getToken, { filter, signal: controller.signal })
-      .then((page) => setLoad({ status: "ready", filter, items: page.items, nextCursor: page.nextCursor }))
+      .then((page) => setLoad({ status: "ready", filter, attempt, items: page.items, nextCursor: page.nextCursor }))
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setLoad({ status: "error", filter, message: err instanceof Error ? err.message : "Something went wrong." });
+        setLoad({ status: "error", filter, attempt, message: err instanceof Error ? err.message : "Something went wrong." });
       });
     return () => controller.abort();
   }, [getToken, filter, attempt]);
 
-  const shown: Load = load.status !== "loading" && load.filter !== filter ? { status: "loading" } : load;
+  const shown: Load =
+    load.status !== "loading" && (load.filter !== filter || load.attempt !== attempt) ? { status: "loading" } : load;
 
   function loadMore() {
     if (shown.status !== "ready" || !shown.nextCursor) return;
@@ -92,7 +94,11 @@ function Attendees() {
           <DashChip
             key={item.filter}
             pressed={item.filter === filter}
-            onClick={() => setFilter(item.filter)}
+            onClick={() => {
+              setFilter(item.filter);
+              // The other list's Load more starts afresh (not busy, no error from this one).
+              setMore({ loading: false, error: null });
+            }}
             data-attendees-filter={item.filter}
             className="pointer-coarse:min-h-11"
           >
