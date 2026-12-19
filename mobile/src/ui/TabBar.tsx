@@ -1,22 +1,26 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { useEffect, useState } from "react";
-import { Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useFanLook } from "~/theme/fan-look";
-import { brand, dark, radius, space, TARGET_MIN } from "~/theme/tokens";
+import { brand, dark, figma, radius, space, TARGET_MIN, type } from "~/theme/tokens";
 import { Dots } from "./Dots";
 import { Icon, type IconName } from "./Icon";
 
-/** Each tab route's icon (its label is the screen's `tabBarAccessibilityLabel`, else its `title`). */
+/** Each tab route's icon (its label is the screen's `title`, said by `tabBarAccessibilityLabel` when it has one). */
 const ICONS: Record<string, IconName> = { index: "scene", search: "search", post: "post", saved: "saved", me: "me" };
 
-/** The floating bar's own side padding (inside its 1pt border). */
-const BAR_PADDING = space(1);
-/** The selected highlight's widest. */
+/** The tabs App v8 shows, in order: Map, Search, Saved and Me. Post isn't a tab (posting isn't in the MVP). */
+const SHOWN = new Set(["index", "search", "saved", "me"]);
+
+/** The brand bar's selected highlight's widest. */
 const HIGHLIGHT_MAX = 64;
+const BAR_PADDING = space(1);
 
 /**
- * The selected highlight's width in a floating bar `barWidth` wide holding `tabs` tabs: `min(64, cell − 8)`, so it
- * fits five tabs at 320 (a 54.4 cell: 46). Before the bar is measured: 64.
+ * The brand bar's selected highlight's width in a bar `barWidth` wide holding `tabs` tabs: `min(64, cell − 8)`.
+ * Before the bar is measured: 64.
  */
 export function highlightWidth(barWidth: number | null, tabs: number): number {
   if (barWidth === null || tabs <= 0) return HIGHLIGHT_MAX;
@@ -24,8 +28,25 @@ export function highlightWidth(barWidth: number | null, tabs: number): number {
   return Math.max(0, Math.min(HIGHLIGHT_MAX, Math.floor(cell - space(1))));
 }
 
-/** The bar's row height, above the bottom safe area. */
-export const TAB_BAR_HEIGHT = 56;
+/** The floating bar's height (App v8: 8 padding, a 40 tab, a 1pt edge), above the bottom safe area. */
+export const TAB_BAR_HEIGHT = 58;
+/** How far the fade behind the floating bar reaches above it. */
+const FADE_ABOVE = 48;
+
+/**
+ * The space a tab screen's scrolling content leaves at its end, so its last item clears the floating bar (which
+ * sits over the screen): the bar, the bottom safe area and 24 more.
+ */
+export function useTabBarSpace(): number {
+  const insets = useSafeAreaInsets();
+  const floating = useFanLook().tabBar === "floating";
+  return floating ? TAB_BAR_HEIGHT + barBottom(insets.bottom) + space(3) : space(4);
+}
+
+/** The floating bar's gap below it: the home indicator's safe area, or 8 on a phone without one. */
+function barBottom(insetBottom: number): number {
+  return Math.max(insetBottom, space(1));
+}
 
 /** Whether the keyboard is open (Android hides the bar while it is). */
 function useKeyboardShown(): boolean {
@@ -43,36 +64,39 @@ function useKeyboardShown(): boolean {
 }
 
 /**
- * The fan side's tab bar (docs/design/app-fan-b1.md §5.2): icon-only tabs at least 48pt, each a "tab" with its
- * name and selected state. `FanLook.tabBar` (the look in scope; the owner keeps the floating bar everywhere): the Figma's floating pill bar, the selected tab an orange icon on a
- * highlight; or a full-width bar, the selected tab white with the two dots. Either way the bar sits below the
- * screen, not over it (the tabs lay it out after the screen), so nothing scrolls behind it; the floating pill
- * keeps its own black strip around it down to the bottom safe area. Re-tapping the selected tab scrolls its list to
- * the top (the screen listens for `tabPress`).
+ * The fan side's tab bar. `FanLook.tabBar` `floating` (App v8, the default): a 358-wide glass bar floating over the
+ * screen, 16 from each side, radius 16, each tab its icon over its name, the selected one orange on a radius-8
+ * square; a fade to black behind it so the content under it stays quiet (screens leave `useTabBarSpace()` at their
+ * end). `bar` (the brand rule): full width below the screen, icons only, the selected tab white with the two dots.
+ * Re-tapping the selected tab scrolls its list to the top (the screen listens for `tabPress`).
  */
 export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const keyboardShown = useKeyboardShown();
   const floating = useFanLook().tabBar === "floating";
   const [barWidth, setBarWidth] = useState<number | null>(null);
   if (keyboardShown) return null;
-  const pillWidth = highlightWidth(barWidth, state.routes.length);
+  const routes = state.routes.filter((route) => SHOWN.has(route.name));
+  const pillWidth = highlightWidth(barWidth, routes.length);
+  const bottom = barBottom(insets.bottom);
   return (
     <View
       testID="tab-bar"
+      pointerEvents="box-none"
       style={
         floating
-          ? [styles.floatingStrip, { paddingBottom: insets.bottom + space(1), paddingLeft: insets.left + space(2), paddingRight: insets.right + space(2) }]
+          ? [styles.floatingStrip, { height: FADE_ABOVE + TAB_BAR_HEIGHT + bottom, paddingBottom: bottom, paddingLeft: insets.left + space(2), paddingRight: insets.right + space(2) }]
           : [styles.bar, { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]
       }
     >
+      {floating ? <Fade /> : null}
       <View
         testID="tab-list"
         accessibilityRole="tablist"
         style={[styles.row, floating && styles.floatingBar]}
         onLayout={(layout) => setBarWidth(layout.nativeEvent.layout.width)}
       >
-        {state.routes.map((route, index) => {
-          const selected = index === state.index;
+        {routes.map((route) => {
+          const selected = route.key === state.routes[state.index]?.key;
           const options = descriptors[route.key]?.options;
           const title = options?.title ?? route.name;
           const label = options?.tabBarAccessibilityLabel ?? title;
@@ -80,7 +104,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
             const event = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
             if (!selected && !event.defaultPrevented) navigateToTab(route.key);
           };
-          const iconColor = selected ? (floating ? brand.signal : dark.foreground) : dark.muted;
+          const tint = selected ? (floating ? brand.signal : dark.foreground) : dark.muted;
           return (
             <Pressable
               key={route.key}
@@ -91,21 +115,26 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
               accessibilityLargeContentTitle={title}
               onPress={onPress}
               onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
-              style={styles.tab}
+              style={floating ? styles.floatingTab : styles.tab}
             >
-              {({ pressed }) => (
-                <View
-                  testID={`tab-mark-${route.name}`}
-                  style={[
-                    styles.mark,
-                    floating && selected && [styles.pill, { width: pillWidth }],
-                    (pressed || (floating && selected)) && { backgroundColor: dark.hover },
-                  ]}
-                >
-                  <Icon name={ICONS[route.name] ?? "scene"} color={iconColor} />
-                  {floating ? null : <View style={styles.dotSlot}>{selected ? <Dots /> : null}</View>}
-                </View>
-              )}
+              {({ pressed }) =>
+                floating ? (
+                  <View testID={`tab-mark-${route.name}`} style={[styles.square, (selected || pressed) && { backgroundColor: figma.selected }]}>
+                    <Icon name={ICONS[route.name] ?? "scene"} color={tint} />
+                    <Text style={[type.fLabel, { color: tint }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                      {title}
+                    </Text>
+                  </View>
+                ) : (
+                  <View
+                    testID={`tab-mark-${route.name}`}
+                    style={[styles.mark, pressed && { backgroundColor: dark.hover }, { minWidth: pillWidth }]}
+                  >
+                    <Icon name={ICONS[route.name] ?? "scene"} color={tint} />
+                    <View style={styles.dotSlot}>{selected ? <Dots /> : null}</View>
+                  </View>
+                )
+              }
             </Pressable>
           );
         })}
@@ -114,20 +143,40 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
   );
 }
 
+/** App v8's "Fade behind nav": clear at the top, 90% black halfway, black at the bottom. */
+function Fade() {
+  return (
+    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" pointerEvents="none">
+      <Defs>
+        <LinearGradient id="tab-fade" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#000000" stopOpacity={0} />
+          <Stop offset="0.5" stopColor="#000000" stopOpacity={0.9} />
+          <Stop offset="1" stopColor="#000000" stopOpacity={1} />
+        </LinearGradient>
+      </Defs>
+      <Rect x="0" y="0" width="100%" height="100%" fill="url(#tab-fade)" />
+    </Svg>
+  );
+}
+
 const styles = StyleSheet.create({
   bar: { backgroundColor: dark.background, borderTopWidth: 1, borderTopColor: dark.surfaceBorder },
-  floatingStrip: { backgroundColor: dark.background, paddingTop: space(1) },
+  floatingStrip: { position: "absolute", left: 0, right: 0, bottom: 0, justifyContent: "flex-end" },
   floatingBar: {
-    backgroundColor: dark.card,
+    backgroundColor: figma.nav,
     borderWidth: 1,
-    borderColor: dark.surfaceBorder,
-    borderRadius: 999,
-    paddingHorizontal: BAR_PADDING,
-    overflow: "hidden",
+    borderColor: figma.navStroke,
+    borderRadius: figma.barRadius,
+    padding: space(1),
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
   },
-  row: { flexDirection: "row", minHeight: TAB_BAR_HEIGHT },
+  row: { flexDirection: "row" },
   tab: { flex: 1, minHeight: TARGET_MIN, alignItems: "center", justifyContent: "center" },
+  // Each tab fills its quarter; the 40 square plus the bar's 8 padding makes a 48+ target.
+  floatingTab: { flex: 1, minHeight: 40 },
+  square: { flex: 1, minHeight: 40, alignItems: "center", justifyContent: "center", borderRadius: radius.control, overflow: "hidden" },
   mark: { width: 48, minHeight: 40, alignItems: "center", justifyContent: "center", borderRadius: radius.control, paddingTop: space(0.5) },
-  pill: { borderRadius: 999, paddingTop: 0 },
   dotSlot: { width: 12, height: 4, marginTop: 6, alignItems: "center" },
 });

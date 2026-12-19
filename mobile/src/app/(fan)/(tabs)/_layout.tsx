@@ -3,13 +3,13 @@ import { dark } from "~/theme/tokens";
 import { TabBar } from "~/ui/TabBar";
 
 /**
- * Scene, Search, Post, Saved and Me (docs/design/app-fan-b1.md §5.2): icon-only tabs, each named for screen readers
- * by its `tabBarAccessibilityLabel`, else its title ("Post" is said "Post an event").
+ * App v8's four tabs: Map (the For you feed), Search, Saved and Me, each its icon over its name. Post stays a route
+ * (Me → Host on Sheltüh opens it) but isn't a tab: posting isn't in the MVP.
  */
 export default function TabsLayout() {
   return (
     <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: dark.background } }}>
-      <Tabs.Screen name="index" options={{ title: "Scene" }} />
+      <Tabs.Screen name="index" options={{ title: "Map" }} />
       <Tabs.Screen name="search" options={{ title: "Search" }} />
       <Tabs.Screen name="post" options={{ title: "Post", tabBarAccessibilityLabel: "Post an event" }} />
       <Tabs.Screen name="saved" options={{ title: "Saved" }} />

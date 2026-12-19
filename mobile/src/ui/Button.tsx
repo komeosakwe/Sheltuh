@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View, type PressableInstance } from "react-native";
 import { usePalette } from "~/theme/palette";
-import { brand, radius, space, strokeControl, TARGET_MIN } from "~/theme/tokens";
+import { brand, radius, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { Icon, type IconName } from "./Icon";
 
@@ -36,12 +36,19 @@ interface Props {
   icon?: IconName;
   /** Waiting on something, but still tappable (Follow before the followed hosts are read): said as busy. */
   pending?: boolean;
+  /**
+   * App v8's sizes: `l` 48 (main actions), `m` 40 (inline, next to fields), `s` 32 (in rows: Follow, I'm going; its
+   * touch area reaches 48 with hit slop).
+   */
+  size?: "l" | "m" | "s";
 }
+
+const HEIGHTS = { l: TARGET_MIN, m: 40, s: 32 } as const;
 
 /** A paired button's width before its pair stacks: two sit side by side at 390, stack at 320. */
 const PAIRED_MIN = 144;
 
-/** A 48pt button, its label free to wrap at large text sizes. */
+/** App v8's `App / Button` (radius 8, Label/Button words), its label free to wrap at large text sizes. */
 export function Button({
   label,
   onPress,
@@ -56,6 +63,7 @@ export function Button({
   paired = false,
   icon,
   pending = false,
+  size = "l",
 }: Props) {
   const palette = usePalette();
   const fill =
@@ -73,13 +81,15 @@ export function Button({
       accessibilityState={{ disabled: inactive, busy: busy || pending }}
       disabled={inactive}
       onPress={onPress}
+      hitSlop={size === "l" ? undefined : { top: (TARGET_MIN - HEIGHTS[size]) / 2, bottom: (TARGET_MIN - HEIGHTS[size]) / 2 }}
       style={({ pressed }) => [
         styles.button,
+        { minHeight: HEIGHTS[size], paddingVertical: size === "l" ? space(1.5) : space(0.5), paddingHorizontal: size === "s" ? space(1.5) : space(3) },
         hug === true && styles.hug,
         hug === "start" && styles.hugStart,
         paired !== false && [styles.paired, { flexBasis: paired === "full" ? "100%" : typeof paired === "number" ? paired : PAIRED_MIN }],
         { backgroundColor: disabled ? palette.surface : fill },
-        variant === "outline" && { borderWidth: strokeControl, borderColor: palette.foreground },
+        variant === "outline" && { borderWidth: 1, borderColor: palette.foreground },
         pressed && styles.pressed,
       ]}
     >
@@ -92,7 +102,7 @@ export function Button({
             <Icon name={icon} size={20} color={disabled ? palette.disabled : ink} />
           </View>
         ) : null}
-        <AppText variant="button" style={[styles.label, { color: disabled ? palette.disabled : ink }]}>
+        <AppText variant={size === "s" ? "fBodySStrong" : "fBodyMStrong"} style={[styles.label, { color: disabled ? palette.disabled : ink }]}>
           {shown}
         </AppText>
       </View>
@@ -108,8 +118,9 @@ const styles = StyleSheet.create({
     paddingVertical: space(1.5),
     justifyContent: "center",
   },
-  hug: { alignSelf: "center", minWidth: 160, maxWidth: "100%" },
-  hugStart: { alignSelf: "flex-start", minWidth: 160, maxWidth: "100%" },
+  // App v8 buttons hug their label.
+  hug: { alignSelf: "center", maxWidth: "100%" },
+  hugStart: { alignSelf: "flex-start", maxWidth: "100%" },
   paired: { flexGrow: 1 },
   icon: { flexShrink: 0 },
   inner: { flexDirection: "row", alignItems: "center", justifyContent: "center", columnGap: space(1) },

@@ -16,10 +16,14 @@ interface Props {
   hint?: string;
   /** For giving focus back to it (a sheet it opened). */
   ref?: Ref<PressableInstance>;
+  /** App v8's bare row icons (a feed post's heart and share, 16 apart): a 24 box, its touch area 48 by hit slop. */
+  compact?: boolean;
+  /** The icon's colour (default `foreground`). */
+  color?: string;
 }
 
 /** A 48pt icon button (docs/design/app-fan-b1.md §6.1, §5.5): a 24 `foreground` icon, the pressed fill radius 8. */
-export function IconButton({ icon, label, onPress, selected, busy, hint, ref }: Props) {
+export function IconButton({ icon, label, onPress, selected, busy, hint, ref, compact = false, color }: Props) {
   const palette = usePalette();
   const state = selected === undefined && busy === undefined ? undefined : { selected, busy };
   return (
@@ -30,13 +34,17 @@ export function IconButton({ icon, label, onPress, selected, busy, hint, ref }: 
       accessibilityHint={hint}
       accessibilityState={state}
       onPress={onPress}
-      style={({ pressed }) => [styles.target, pressed && { backgroundColor: palette.hover }]}
+      hitSlop={compact ? COMPACT_SLOP : undefined}
+      style={({ pressed }) => [compact ? styles.compact : styles.target, pressed && { backgroundColor: palette.hover }]}
     >
-      <Icon name={icon} color={palette.foreground} />
+      <Icon name={icon} color={color ?? palette.foreground} />
     </Pressable>
   );
 }
 
+const COMPACT_SLOP = (TARGET_MIN - 24) / 2;
+
 const styles = StyleSheet.create({
+  compact: { width: 24, height: 24, alignItems: "center", justifyContent: "center", borderRadius: 4 },
   target: { width: TARGET_MIN, height: TARGET_MIN, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
 });

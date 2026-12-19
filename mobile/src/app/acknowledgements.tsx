@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { Platform, View } from "react-native";
+import { IBM_PLEX_MONO_OFL } from "~/legal/ibm-plex-mono-ofl";
 import { INSTRUMENT_SANS_OFL } from "~/legal/instrument-sans-ofl";
 import { AppHeader } from "~/ui/AppHeader";
 import { AppText } from "~/ui/AppText";
@@ -57,6 +58,13 @@ export default function AboutScreen() {
         <AppText tone="muted">The app’s typeface, used under the SIL Open Font License 1.1:</AppText>
         <AppText variant="bodyS" selectable>
           {INSTRUMENT_SANS_OFL}
+        </AppText>
+        <AppText variant="subheading" accessibilityRole="header">
+          IBM Plex Mono
+        </AppText>
+        <AppText tone="muted">The app’s typeface for dates, places and prices, used under the SIL Open Font License 1.1:</AppText>
+        <AppText variant="bodyS" selectable>
+          {IBM_PLEX_MONO_OFL}
         </AppText>
       </Screen>
     </>

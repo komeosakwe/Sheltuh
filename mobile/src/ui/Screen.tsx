@@ -14,6 +14,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 
+/**
+ * Where a tab screen's top bar starts (App v8: 48 at 390, under a 42 status bar): 6 under the status bar, never
+ * less than 48 from the top.
+ */
+export function topBarTop(insetTop: number): number {
+  return Math.max(insetTop + 6, 48);
+}
+
 /** Where the column starts in the scrolling content: a child's layout `y` plus this is its scroll offset. */
 export const SCREEN_CONTENT_TOP = space(3);
 

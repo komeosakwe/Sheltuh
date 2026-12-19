@@ -218,6 +218,7 @@ export { formatRuns, type TextRun } from "@/lib/formatted-text";
 export { initialsFor } from "@/lib/initials";
 export {
   cardState,
+  cardDateLabel,
   cardWhenParts,
   cardWhereLabel,
   categoryLabel,

@@ -2,7 +2,10 @@ import type { Ref } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityRole, type PressableInstance } from "react-native";
 import { usePalette } from "~/theme/palette";
 import { useFanLook } from "~/theme/fan-look";
-import { brand, space, strokeControl, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
+import { brand, figma, space, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
+
+/** App v8's chip height. */
+export const CHIP_HEIGHT = 32;
 import { AppText } from "./AppText";
 import { Dots } from "./Dots";
 import { chipRadius } from "./fan-look";
@@ -28,7 +31,7 @@ interface Props {
   onPress: () => void;
   selected?: boolean;
   /**
-   * `option`: one of a single-select group (a radio). `menu`: opens a sheet (a trailing chevron). `remove`: removes
+   * `option`: one of a single-select group (a radio). `menu`: opens a sheet (no chevron in App v8). `remove`: removes
    * an active filter (a trailing ✕, always selected-looking). `plain`: an outline action ("Clear"). `shortcut`: looks
    * like an option but goes somewhere (Search's scenes, which open results): a button, selected-looking when `selected`.
    */
@@ -40,8 +43,10 @@ interface Props {
 }
 
 /**
- * A chip (docs/design/app-fan-b1.md §5.3): 48pt tall, a 1.5 stroke when unselected; its corners and selected
- * look per the look in scope (`useFanLook()`). Its label may wrap to 2 lines at large text; it never grows wider than its row.
+ * A chip, as App v8's `App / Chip`: 32pt tall (its touch area reaches 48 with hit slop), radius 8, 12 in from each
+ * side, a glass fill with a 1pt light edge when unselected; selected per the look in scope (`useFanLook()`: orange
+ * with black words, or white with the two dots). Its label may wrap to 2 lines at large text; it never grows wider
+ * than its row.
  */
 export function Chip({ label, onPress, selected = false, kind, accessibilityLabel, hint, disabled = false, ref }: Props) {
   const palette = usePalette();
@@ -57,6 +62,7 @@ export function Chip({ label, onPress, selected = false, kind, accessibilityLabe
       accessibilityHint={hint}
       accessibilityState={kind === "option" ? { checked: selected, disabled } : kind === "shortcut" ? { selected, disabled } : { disabled }}
       disabled={disabled}
+      hitSlop={CHIP_SLOP}
       onPress={onPress}
       style={({ pressed }) => {
         if (showSelected) {
@@ -65,7 +71,7 @@ export function Chip({ label, onPress, selected = false, kind, accessibilityLabe
         }
         return [
           styles.chip,
-          { borderRadius: corners, borderColor: disabled ? palette.disabled : palette.foreground },
+          { borderRadius: corners, backgroundColor: figma.glass, borderColor: disabled ? palette.disabled : figma.glassStroke },
           pressed && !disabled && { backgroundColor: palette.hover },
         ];
       }}
@@ -76,11 +82,10 @@ export function Chip({ label, onPress, selected = false, kind, accessibilityLabe
         return (
           <View style={styles.inner}>
             {showSelected && look.dots && kind !== "remove" ? <Dots /> : null}
-            <AppText variant="button" maxFontSizeMultiplier={2} numberOfLines={2} style={[styles.label, { color: ink }]}>
+            <AppText variant="fLabel" maxFontSizeMultiplier={2} numberOfLines={2} style={[styles.label, { color: ink }]}>
               {label}
             </AppText>
-            {kind === "menu" ? <Icon name="chevronDown" size={16} color={ink} /> : null}
-            {kind === "remove" ? <Icon name="close" size={16} color={ink} /> : null}
+            {kind === "remove" ? <Icon name="close" size={14} color={ink} /> : null}
           </View>
         );
       }}
@@ -88,14 +93,18 @@ export function Chip({ label, onPress, selected = false, kind, accessibilityLabe
   );
 }
 
+/** A 32 chip's touch area, grown to 48 tall. */
+const CHIP_SLOP = { top: (TARGET_MIN - CHIP_HEIGHT) / 2, bottom: (TARGET_MIN - CHIP_HEIGHT) / 2 };
+
 const styles = StyleSheet.create({
   chip: {
-    minHeight: TARGET_MIN,
-    paddingHorizontal: space(2),
-    borderWidth: strokeControl,
+    minHeight: CHIP_HEIGHT,
+    paddingHorizontal: space(1.5),
+    paddingVertical: space(0.5),
+    borderWidth: 1,
     justifyContent: "center",
     maxWidth: "100%",
   },
-  inner: { flexDirection: "row", alignItems: "center", columnGap: space(1) },
+  inner: { flexDirection: "row", alignItems: "center", columnGap: space(0.5) },
   label: { flexShrink: 1 },
 });

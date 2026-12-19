@@ -4,18 +4,21 @@ import { focusOn } from "./announce";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFanLook } from "~/theme/fan-look";
 import { PaletteScope } from "~/theme/palette";
-import { dark, light, radius, space, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
+import { dark, figma, light, radius, space, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { textActionLook } from "./fan-look";
 import { Icon } from "./Icon";
 import { useReducedMotion } from "./useReducedMotion";
 
-/** Behind the sheet: the web dialog's backdrop (black at 80%). */
-const SCRIM = "rgba(0, 0, 0, 0.8)";
+/** Behind the sheet: App v8's `overlay/dim`. */
+const SCRIM = figma.dim;
 
-/** The sheet's colours in `look`: the Figma's white sheet, or the fan side's dark `card` (tokens.ts FanLook.sheet). */
-export const sheetPalette = (look: FanLook): Palette => (look.sheet === "light" ? light : dark);
+/** App v8's grey sheet: Dark's colours on the raised `#303030`. */
+const raisedSheet: Palette = { ...dark, card: figma.raised };
+
+/** The sheet's colours in `look`: the earlier Figma's white sheet, or App v8's grey one (tokens.ts FanLook.sheet). */
+export const sheetPalette = (look: FanLook): Palette => (look.sheet === "light" ? light : raisedSheet);
 
 interface SheetAction {
   label: string;
@@ -123,9 +126,9 @@ export function Sheet({
               { backgroundColor: palette.card, borderColor: palette.surfaceBorder, paddingBottom: insets.bottom + space(2) },
             ]}
           >
-            {look.sheet === "light" ? <View testID="sheet-grabber" style={[styles.grabber, { backgroundColor: palette.surfaceBorder }]} /> : null}
+            <View testID="sheet-grabber" style={[styles.grabber, { backgroundColor: look.sheet === "light" ? palette.surfaceBorder : figma.handle }]} />
             <View style={styles.header}>
-              <AppText ref={titleRef} variant="heading" accessibilityRole="header" style={styles.title}>
+              <AppText ref={titleRef} variant="fH3" accessibilityRole="header" style={styles.title}>
                 {title}
               </AppText>
               {headerAction ? (
@@ -135,7 +138,7 @@ export function Sheet({
                   onPress={headerAction.onPress}
                   style={({ pressed }) => [styles.target, pressed && { backgroundColor: palette.hover }]}
                 >
-                  <AppText variant="button" style={[{ color: actionLook.color }, actionLook.underline && styles.underline]}>
+                  <AppText variant="fBodySStrong" style={[{ color: look.sheet === "light" ? actionLook.color : palette.foreground }, (actionLook.underline || look.sheet !== "light") && styles.underline]}>
                     {headerAction.label}
                   </AppText>
                 </Pressable>
@@ -169,7 +172,7 @@ export function Sheet({
                       <Button variant="signal" label={primary.label} accessibilityLabel={primary.accessibilityLabel} onPress={primary.onPress} />
                     </View>
                   </View>
-                ) : (
+                ) : look.sheet === "light" ? (
                   <View style={[styles.footer, oneButton && figmaFooter && styles.wide]}>
                     <Button
                       hug={!(oneButton && figmaFooter)}
@@ -178,10 +181,16 @@ export function Sheet({
                       onPress={primary.onPress}
                     />
                   </View>
-                )
+                ) : null
               ) : null}
               {footer ? <View style={styles.footer}>{footer}</View> : null}
             </ScrollView>
+            {primary && !pair && look.sheet !== "light" ? (
+              // App v8's bottom bar: a hairline, then the one orange button, centred.
+              <View style={[styles.bottomBar, { borderTopColor: palette.surfaceBorder }]}>
+                <Button hug variant="signal" label={primary.label} accessibilityLabel={primary.accessibilityLabel} onPress={primary.onPress} />
+              </View>
+            ) : null}
           </View>
         </View>
       </PaletteScope>
@@ -196,13 +205,11 @@ const styles = StyleSheet.create({
     maxHeight: "90%",
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    paddingTop: space(3),
+    paddingTop: space(1),
     paddingHorizontal: space(2),
   },
-  grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginTop: -space(1.5), marginBottom: space(1.5) },
+  grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginBottom: space(1) },
+  bottomBar: { borderTopWidth: 1, alignItems: "center", paddingTop: space(1), marginHorizontal: -space(2), marginTop: space(1) },
   header: { minHeight: TARGET_MIN, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   title: { flex: 1 },
   subtitle: { marginTop: space(0.5) },
@@ -210,7 +217,7 @@ const styles = StyleSheet.create({
   iconTarget: { paddingHorizontal: 0 },
   underline: { textDecorationLine: "underline" },
   scroll: { flexGrow: 0 },
-  content: { paddingTop: space(2), rowGap: space(3) },
+  content: { paddingTop: space(1), paddingBottom: space(3), rowGap: space(3) },
   footer: { alignItems: "center", paddingTop: space(3) },
   wide: { alignItems: "stretch" },
   // Half each, side by side (a 320pt phone's column fits two 136s); stacked only on a narrower column. Labels wrap.
