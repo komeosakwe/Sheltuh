@@ -277,9 +277,11 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
         <section id="payout-statements" aria-label="Statements" className="flex scroll-mt-24 flex-col gap-3">
           <DashButton
             variant="outline"
+            block
             busy={statement.year === statementYears[0]}
             onClick={() => void downloadStatement(statementYears[0])}
-            className="dash-body-m h-13.5 w-full font-medium"
+            // Block: the frame's 326×55 bar with a body-size label (not the small buttons' 12px tag).
+            className="dash-body-m h-13.5 font-medium"
           >
             {statement.year === statementYears[0] ? "Preparing…" : "Download statements"}{" "}
             <span className="sr-only">for {statementYears[0]} (CSV)</span>
