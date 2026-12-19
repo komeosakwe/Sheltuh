@@ -22,32 +22,26 @@ const ROW =
  * The current place in forced colours (Windows High Contrast), which drop the fill that marks it: a 2px outline in the
  * text colour. Focus keeps its own ring, further out.
  */
-export const CURRENT_FORCED_COLORS = "forced-colors:outline forced-colors:outline-2";
-
-/** The « button on the black sidebar: 48 × 48, radius 8, a white 1.5px outline, the chevrons centred. */
-export const SIDEBAR_TOGGLE_CLASS = `border-control flex size-12 shrink-0 items-center justify-center rounded-control border-foreground text-foreground ${QUIET_HOVER} motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out`;
+const CURRENT_FORCED_COLORS = "forced-colors:outline forced-colors:outline-2";
 
 /**
  * The top of the organiser's sidebar (Latte's FINAL "Org / Sidebar · 1201" 807:16303): their 48px orange initials
  * tile (or logo), their name (Medium 16, up to two lines, then …) over "Organiser" in mono, and `button` at the right
- * (« to collapse it, or to close the drawer). With no name yet (their record still loading) the tile is bare orange.
- * `organiser` null: only the button (the collapsed sidebar), at the same place in the tree, so keyboard focus stays on
- * it when it's pressed.
+ * (the drawer's «, or the 48px place the side panel's own toggle sits over). With no name yet (their record still
+ * loading) the tile is bare orange.
  */
-export function OrganiserSidebarHeader({ organiser, button }: { organiser: SidebarOrganiser | null; button: ReactNode }) {
+export function OrganiserSidebarHeader({ organiser, button }: { organiser: SidebarOrganiser; button: ReactNode }) {
   return (
-    <div className={organiser ? "flex w-full items-start gap-4" : "flex"}>
-      {organiser && <OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="tile" />}
-      {organiser && (
-        <div className="flex min-w-0 flex-1 flex-col">
-          {organiser.displayName && (
-            <>
-              <p className="dash-label line-clamp-2 break-words text-foreground">{organiser.displayName}</p>
-              <p className="dash-mono-s break-words text-foreground">{ORGANISER_META}</p>
-            </>
-          )}
-        </div>
-      )}
+    <div className="flex w-full items-start gap-4">
+      <OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="tile" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        {organiser.displayName && (
+          <>
+            <p className="dash-label line-clamp-2 break-words text-foreground">{organiser.displayName}</p>
+            <p className="dash-mono-s break-words text-foreground">{ORGANISER_META}</p>
+          </>
+        )}
+      </div>
       {button}
     </div>
   );

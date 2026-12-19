@@ -180,7 +180,8 @@ describe("Admin hub", () => {
 
   it("shows the admin sub-nav to an admin", () => {
     renderHub(fakeAuthValue({ isAdmin: true }), { summary: adminSummary() });
-    expect(screen.getByRole("navigation", { name: "Admin" })).toBeInTheDocument();
+    // The phone's tab strip and the side panel's list (a browser shows one: below or from 768px; jsdom has no CSS).
+    expect(screen.getAllByRole("navigation", { name: "Admin" }).map((nav) => nav.getAttribute("data-admin-nav"))).toEqual(["tabs", "sidebar"]);
   });
 
   it("shows no admin page or sub-nav to a member without admin access", () => {

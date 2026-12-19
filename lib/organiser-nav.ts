@@ -9,17 +9,10 @@ import type { OrganiserStatus } from "@/lib/api/types";
  */
 export type OrganiserNavKey = "overview" | "events" | "analytics" | "payouts" | "profile";
 
-/**
- * The rail's icon for each place (components/dashboard/ui/icons.tsx): Latte's grid, calendar and wallet;
- * a chart for Analytics and the cog for Settings.
- */
-export type OrganiserNavIcon = "grid" | "calendar" | "chart" | "wallet" | "settings";
-
 export interface OrganiserNavLink {
   key: OrganiserNavKey;
   label: string;
   href: string;
-  icon: OrganiserNavIcon;
 }
 
 /** The Overview, the dashboard's home. */
@@ -45,11 +38,11 @@ export function eventQrSignHref(eventId: string): string {
 }
 
 export const ORGANISER_NAV: OrganiserNavLink[] = [
-  { key: "overview", label: "Overview", href: OVERVIEW_HREF, icon: "grid" },
-  { key: "events", label: "Events", href: EVENTS_HREF, icon: "calendar" },
-  { key: "analytics", label: "Analytics", href: "/dashboard/analytics", icon: "chart" },
-  { key: "payouts", label: "Payouts", href: "/dashboard/payouts", icon: "wallet" },
-  { key: "profile", label: "Settings", href: "/dashboard/profile", icon: "settings" },
+  { key: "overview", label: "Overview", href: OVERVIEW_HREF },
+  { key: "events", label: "Events", href: EVENTS_HREF },
+  { key: "analytics", label: "Analytics", href: "/dashboard/analytics" },
+  { key: "payouts", label: "Payouts", href: "/dashboard/payouts" },
+  { key: "profile", label: "Settings", href: "/dashboard/profile" },
 ];
 
 /** An event's report belongs to Analytics (its back link is "← Analytics"). */

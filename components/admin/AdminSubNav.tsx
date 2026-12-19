@@ -47,23 +47,30 @@ export function adminSectionFor(pathname: string): string | null {
 }
 
 /**
- * The admin console's places, on every admin page (AdminFrame), drawn two ways from one list so
- * there's only ever one "Admin" nav:
+ * The admin console's places, on every admin page (AdminFrame), drawn two ways from one list (only one is ever
+ * shown, so there's only ever one "Admin" nav on screen):
  *
- * - From 1024px, in the sidebar ("Admin / Sidebar · 1201", 807:16237): each place a 48px row, 16px
- *   in, radius 8, 8px apart, in Label/Button (Medium 16/1.3), white; the current one filled orange
- *   with a black label (the component's note). What's waiting sits at the row's right in an orange
- *   pill, radius 8, 8px in, with a black Mono/S number. Text only, no icons (the frames' note on
- *   807:31403). `collapsed` (the « button): hidden from 1024px, the frame showing only its » button.
- * - Below it, the 390 frame's tab strip (807:10950, "Admin tabs"): a 52px row under the header on
- *   the page colour over a 1px border/subtle rule, the places 24px apart in Body/S Strong, the
- *   current one in the text colour over a 2px underline, the rest text/secondary. It scrolls sideways
- *   inside itself (the page never does), and the current place is scrolled into view.
+ * - `variant="sidebar"`, in the side panel from 768px ("Admin / Sidebar · 1201", 807:16237, and its drawer below
+ *   1024px): each place a 48px row, 16px in, radius 8, 8px apart, in Label/Button (Medium 16/1.3), white; the current
+ *   one filled orange with a black label (the component's note). What's waiting sits at the row's right in an orange
+ *   pill, radius 8, 8px in, with a black Mono/S number. Text only, no icons (the frames' note on 807:31403).
+ * - `variant="tabs"`, below 768px, the 390 frame's tab strip (807:10950, "Admin tabs"): a 52px row under the header
+ *   on the page colour over a 1px border/subtle rule, the places 24px apart in Body/S Strong, the current one in the
+ *   text colour over a 2px underline, the rest text/secondary. It scrolls sideways inside itself (the page never
+ *   does), and the current place is scrolled into view.
  *
  * The badge number is decorative; the link's name carries the count ("Events, 3 waiting"). The
  * current place has aria-current: "page" on the area's own page, "true" on a page inside it.
  */
-export default function AdminSubNav({ collapsed = false }: { collapsed?: boolean }) {
+export default function AdminSubNav({
+  variant = "sidebar",
+  onNavigate,
+}: {
+  variant?: "sidebar" | "tabs";
+  /** Called when a place is chosen (the drawer closes). */
+  onNavigate?: () => void;
+}) {
+  const tabs = variant === "tabs";
   const pathname = usePathname();
   const summary = useAdminSummary()?.summary ?? null;
   const section = adminSectionFor(pathname);
@@ -98,10 +105,13 @@ export default function AdminSubNav({ collapsed = false }: { collapsed?: boolean
   return (
     <nav
       aria-label="Admin"
-      data-admin-nav=""
-      className={`border-b border-surface-border bg-background lg:border-0 lg:bg-transparent ${collapsed ? "lg:hidden" : ""}`}
+      data-admin-nav={variant}
+      className={tabs ? "border-b border-surface-border bg-background md:hidden" : "w-full"}
     >
-      <ul ref={listRef} className="relative flex gap-6 overflow-x-auto px-4 [scrollbar-width:none] md:px-8 lg:flex-col lg:gap-2 lg:overflow-visible lg:px-0">
+      <ul
+        ref={tabs ? listRef : undefined}
+        className={tabs ? "relative flex gap-6 overflow-x-auto px-4 [scrollbar-width:none]" : "flex flex-col gap-2"}
+      >
         {ADMIN_SUB_NAV.map(({ href, label, area }) => {
           const count = summary && area ? areaCount(summary, area) : 0;
           const current = section === href ? (pathname === href ? "page" : "true") : undefined;
@@ -110,13 +120,16 @@ export default function AdminSubNav({ collapsed = false }: { collapsed?: boolean
               <Link
                 href={href}
                 aria-current={current}
-                className={`flex h-13 items-center gap-2 border-b-2 whitespace-nowrap motion-safe:transition-colors lg:h-12 lg:gap-4 lg:rounded-control lg:border-b-0 lg:px-4 lg:focus-visible:outline-paper ${
-                  current
-                    ? "border-foreground text-foreground lg:bg-signal lg:text-ink"
-                    : "border-transparent text-muted hover:text-foreground lg:text-paper lg:hover:bg-paper/10 lg:hover:text-paper lg:focus-visible:bg-paper/10"
+                onClick={onNavigate}
+                className={`flex items-center whitespace-nowrap motion-safe:transition-colors ${
+                  tabs
+                    ? `h-13 gap-2 border-b-2 ${current ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground"}`
+                    : `h-12 gap-4 rounded-control px-4 focus-visible:outline-paper ${
+                        current ? "bg-signal text-ink" : "text-paper hover:bg-paper/10 focus-visible:bg-paper/10"
+                      }`
                 }`}
               >
-                <span className="text-sm leading-[1.3] font-medium tracking-[-0.0075em] lg:flex-1 lg:text-base">
+                <span className={`leading-[1.3] font-medium tracking-[-0.0075em] ${tabs ? "text-sm" : "flex-1 text-base"}`}>
                   {label}
                   {count > 0 && area && <span className="sr-only">{`, ${count} ${AREA_COUNT_WORD[area]}`}</span>}
                 </span>

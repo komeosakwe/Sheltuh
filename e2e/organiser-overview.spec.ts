@@ -145,10 +145,13 @@ for (const vp of [
       await expect(main.getByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeVisible({ timeout: 30_000 });
       await expect(main.getByRole("heading", { name: "Upcoming events" })).toBeVisible({ timeout: 30_000 });
 
-      // Overview is the current place.
-      await expect(
-        page.getByRole("navigation", { name: "Organiser" }).getByRole("link", { name: "Overview", exact: true }),
-      ).toHaveAttribute("aria-current", "page");
+      // Overview is the current place. From 768 to 1023px the places sit in the side panel's » (shown by its
+      // drawer), so there the mark is checked on the panel's nav while it is folded away.
+      const folded = vp.width >= 768 && vp.width < 1024;
+      const places = folded
+        ? page.locator("[data-organiser-sidebar]").getByRole("link", { name: "Overview", exact: true, includeHidden: true })
+        : page.getByRole("navigation", { name: "Organiser" }).getByRole("link", { name: "Overview", exact: true });
+      await expect(places).toHaveAttribute("aria-current", "page");
 
       const banner = main.getByRole("region", { name: "Nice work! Here & Now is selling" });
       await expect(banner).toContainText("Here & Now is 72% sold — 34 tickets left before");
