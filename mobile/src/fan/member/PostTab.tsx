@@ -69,7 +69,7 @@ export function PostTab() {
         alert
         title="Couldn’t load your host account"
         body={OFFLINE_MESSAGE}
-        actions={<Button hug="start" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />}
+        actions={<Button hug size="m" variant="outline" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />}
       />
     );
   } else if (!account) {
@@ -101,7 +101,7 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
       return <ConfirmEmailState purpose="to apply" />;
     case "error":
       return (
-        <TabState alert title="Couldn’t load your host account" body={state.message} actions={<Button hug="start" label="Try again" onPress={onRetry} />} />
+        <TabState alert title="Couldn’t load your host account" body={state.message} actions={<Button hug size="m" variant="outline" label="Try again" onPress={onRetry} />} />
       );
     case "none":
       // "Apply to host" opens the native application (§6.13), which ships next: hidden until then, and the line

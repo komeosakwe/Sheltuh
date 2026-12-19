@@ -84,7 +84,7 @@ export function Button({
       hitSlop={size === "l" ? undefined : { top: (TARGET_MIN - HEIGHTS[size]) / 2, bottom: (TARGET_MIN - HEIGHTS[size]) / 2 }}
       style={({ pressed }) => [
         styles.button,
-        { minHeight: HEIGHTS[size], paddingVertical: size === "l" ? space(1.5) : space(0.5), paddingHorizontal: size === "s" ? space(1.5) : space(3) },
+        { minHeight: HEIGHTS[size], paddingVertical: size === "l" ? space(1.5) : space(0.5), paddingHorizontal: size === "s" ? space(1.5) : size === "m" ? space(2) : space(3) },
         hug === true && styles.hug,
         hug === "start" && styles.hugStart,
         paired !== false && [styles.paired, { flexBasis: paired === "full" ? "100%" : typeof paired === "number" ? paired : PAIRED_MIN }],

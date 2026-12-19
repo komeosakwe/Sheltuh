@@ -36,3 +36,10 @@ export function whenLine(event: SheltuhEvent, now: Date): string {
 export function feedMetaLine(event: SheltuhEvent, now: Date): string {
   return [whenLine(event, now), event.venueName.trim()].filter(Boolean).join(" · ");
 }
+
+/** An event tile's meta line (App v8 `Event tile`): "Sat 14 Nov · Brunswick". */
+export function tileMetaLine(event: SheltuhEvent, now: Date): string {
+  const label = cardDateLabel(event, now);
+  const when = "running" in label ? label.running : label.date;
+  return [when, event.suburb.trim()].filter(Boolean).join(" · ");
+}
