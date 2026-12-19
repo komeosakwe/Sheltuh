@@ -3775,6 +3775,16 @@ in the address opens a filter.
   disputed payment: owner question 45. `free`: Sheltüh-ticketed with ticket
   types all priced 0, or external with `externalFree`. External events have
   no Sheltüh sales: 0 tickets, capacity and gross.
+- **Attendance** (Events tab only, Sheltüh-ticketed events only:
+  `attendance?: { tickets, checkedIn, transfers }`, `ATTENDANCE_SQL`, one
+  read for the page's events alongside the gross one). `tickets`: ticket
+  codes of `paid` orders (a group ticket is one code, unlike `ticketsSold`,
+  which counts people); `checkedIn`: those with `checked_in_at` set (the
+  check-in screen's own rule, `ticketTypeCounts`); `transfers`: accepted
+  `private.ticket_transfers` on paid orders. Counts only. Absent on external
+  events and on the Overview. Indexes: `tickets_event_type_idx`,
+  `ticket_transfers_event_idx` (tests/server/organiser-summary.test.ts "query
+  plans").
 - **The Overview.** `thisWeek` is the last 7 Melbourne days (today
   included): `ticketsSold`, `views` and `viewsUnreliable` from the analytics
   overview's own period query (`organiserPeriod`, so they equal

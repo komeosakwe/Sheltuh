@@ -3111,6 +3111,14 @@ export interface OrganiserEventSummary {
   netCents: number;
   /** `changes_needed` and `unpublished` only, when Sheltüh gave a reason. */
   rejectionReason?: string;
+  /**
+   * The Events tab only (GET …/events/summary), Sheltüh-ticketed events only:
+   * tickets of paid orders (ticket codes: a group ticket is one, unlike
+   * `ticketsSold`), how many are checked in, and how many were passed on
+   * (transfers accepted). Counts only. Optional: absent on external events,
+   * on the Overview, and from older servers.
+   */
+  attendance?: { tickets: number; checkedIn: number; transfers: number };
 }
 
 /** GET /api/organisers/me/events/summary?filter&cursor&limit. */
