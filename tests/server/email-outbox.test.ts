@@ -20,7 +20,7 @@ import {
 import { submitEventForReview } from "@/lib/server/handlers/events";
 import { createCheckout, stripeWebhook } from "@/lib/server/handlers/orders";
 import { orderReference } from "@/lib/server/order-reference";
-import { EVENT_UNLISTED_TEXT } from "@/lib/server/ticket-email";
+import { EVENT_UNLISTED_TEXT, TICKET_EMAIL_ACL_STATEMENT } from "@/lib/server/ticket-email";
 import { CRON_SECRET, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
@@ -188,7 +188,7 @@ describe("queueing", () => {
     const { html, text, inlineImages } = api.sendEmail.mock.calls[0][0];
     expect(html).toContain(">Ticket 1 of 2 · Alex Chen (you)</p>");
     expect(html).toContain(">Ticket 2 of 2</p>");
-    expect(html.match(/>Alex Chen &middot; GA&nbsp;&nbsp; /g)).toHaveLength(2);
+    expect(html.match(/>Alex Chen &middot; GA<\/p>/g)).toHaveLength(2);
     expect(text).toContain(`Ticket 1 of 2 · Alex Chen · GA — Entry code: ${codes[0]}`);
     expect(text).toContain(`Ticket 2 of 2 · Alex Chen · GA — Entry code: ${codes[1]}`);
     expect((inlineImages ?? []).filter((i: { cid: string }) => i.cid.startsWith("ticket-qr-"))).toHaveLength(2);
@@ -221,14 +221,14 @@ describe("queueing", () => {
 
   it("the email says the event's refund policy, as stored on the event (docs/architecture.md, Refund policy)", async () => {
     await paidOrder("fan@example.com", { runDeferred: true });
-    expect(api.sendEmail.mock.calls[0][0].text).toContain("No refunds for change of mind. You're always entitled to a refund");
+    expect(api.sendEmail.mock.calls[0][0].text).toContain(`No refunds for change of mind. ${TICKET_EMAIL_ACL_STATEMENT}`);
     await api.db.query(`update public.events set refund_policy = 'days_before', refund_days = 10 where id = $1`, [eventId]);
     await paidOrder("fan@example.com", { runDeferred: true });
     const { text, html } = api.sendEmail.mock.calls[1][0];
     // Dated from the event's start (Sat 6 Mar 2027, 8:00 pm): until 10 days before, then closed.
     const line = refundTermsLine("days_before", 10, eventStartsAt);
     expect(line).toMatch(/^Refunds available until Wed 24 Feb 2027, 8:00 pm \(10 days before the event\)\.$|has closed/);
-    expect(text).toContain(`${line} You're always entitled to a refund`);
+    expect(text).toContain(`${line} ${TICKET_EMAIL_ACL_STATEMENT}`);
     expect(html).toContain(line);
   });
 

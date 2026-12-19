@@ -220,7 +220,9 @@ describe("after an accept", () => {
     // The name they confirmed when accepting is on the ticket and in Good to know.
     expect(toRecipient.html).toContain(">The ticket is in your name — Sam Lee.</td>");
     expect(toRecipient.text).toContain("GOOD TO KNOW\nThe ticket is in your name — Sam Lee.\nAlex paid for it, so there's no receipt for you.");
-    expect(toRecipient.html).not.toContain("You’re in.");
+    // The Bootzy "You're in." headline (an image) over the summary; no buyer's "Here's your ticket" line.
+    expect(toRecipient.html).toContain('alt="You’re in."');
+    expect(toRecipient.html).not.toContain("Here’s your ticket.");
     expect(toRecipient.html).toContain("You’re getting this email because Alex Chen sent you a ticket on Sheltüh.");
     expect(toRecipient.text).toContain("You're getting this email because Alex Chen sent you a ticket on Sheltüh.");
     expect(toRecipient.html).toContain(row.issued_code as string);

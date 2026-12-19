@@ -4,7 +4,7 @@ import { SUPPORT_EMAIL } from "@/lib/contact";
 import { eventCalendarPath, organiserPageLink } from "@/lib/event-url";
 import { calculateOrderSummary } from "@/lib/fees";
 import { BEFORE_YOU_GO_TITLE } from "@/lib/before-you-go";
-import { eventSpansDays, formatAudExact, formatDayMonth, formatEventDateShort, formatEventTime } from "@/lib/format";
+import { eventSpansDays, formatAudExact, formatDayMonth, formatEventDateShort, formatEventTime, zoneSuffix } from "@/lib/format";
 import { directionsHref } from "@/lib/maps";
 import { placeName, placeNameParts } from "@/lib/place";
 import { DEFAULT_REFUND_POLICY, refundTermsLine } from "@/lib/refund-policy";
@@ -805,7 +805,8 @@ export function emailVenueLine(event: Pick<EventRecord, "venueName" | "suburb">)
 
 /** "Sat 14 Nov · 5–9 pm", in the event's zone. */
 export function emailDateLine(event: { startsAt: string; endsAt?: string } & EventZone): string {
-  return `${formatEventDateShort(event.startsAt, zoneOf(event))} · ${formatStubTime(event.startsAt, event.endsAt, event)}`;
+  // Outside Melbourne's clock the line says whose time it is ("8–11:30 pm Perth time"), as the event page does.
+  return `${formatEventDateShort(event.startsAt, zoneOf(event))} · ${formatStubTime(event.startsAt, event.endsAt, event)}${zoneSuffix(event.timeZone, event.state, event.startsAt)}`;
 }
 
 /** "13 Nov, 4:10 pm": when something happened, in a zone (Melbourne by default). */
@@ -875,7 +876,7 @@ export function ticketCardEvent(event: EventRecord, siteUrl: string): CardEvent 
         ? `${Number(event.imageFocus.x)}% ${Number(event.imageFocus.y)}%`
         : null,
     date: formatEventDateShort(event.startsAt, zoneOf(event)),
-    time: formatStubTime(event.startsAt, event.endsAt, where),
+    time: `${formatStubTime(event.startsAt, event.endsAt, where)}${zoneSuffix(event.timeZone, event.state, event.startsAt)}`,
     lastEntry: event.lastEntryAt ? ticketLastEntry(event.lastEntryAt, event.startsAt, event.endsAt, zoneOf(event)) : null,
     address: (venue?.ticketLine ?? "").replace(/,? (?:NSW|VIC|QLD|SA|WA|TAS|NT|ACT|OT)$/, ""),
     ticketNote: note || null,

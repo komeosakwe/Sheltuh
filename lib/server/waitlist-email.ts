@@ -147,7 +147,7 @@ export function buildWaitlistAvailableEmail(
     "",
     ...card.text,
     "",
-    `Get tickets: ${eventLink}`,
+    `Buy tickets: ${eventLink}`,
     `Leave the waitlist: ${leaveLink}`,
     ...(details.text.length ? ["", ...details.text] : []),
     "",
@@ -167,7 +167,7 @@ export function buildWaitlistAvailableEmail(
       kitText(escapeHtml(lead)),
       card.html,
       kitButtons(siteUrl, [
-        { label: "Get tickets", href: eventLink, kind: "primary" },
+        { label: "Buy tickets", href: eventLink, kind: "primary" },
         { label: "Leave the waitlist", href: leaveLink, kind: "secondary" },
       ]),
       details.rows.length ? kitDetails(siteUrl, details.rows) : "",

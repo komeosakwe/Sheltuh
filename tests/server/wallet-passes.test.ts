@@ -526,7 +526,7 @@ describe("the ticket email's wallet links (lib/server/ticket-email.ts, ticketWal
     let { text, html } = await sentEmail();
     expect(textTickets(text)[0].links).toEqual({ "Add to Apple Wallet": `${SITE_URL}/api/orders/by-session/${orderId}/wallet/apple?ticket=1` });
     // Apple's official badge (an image whose alt is Apple's wording), in its pass link.
-    expect(html).toMatch(new RegExp(`<a class="wa" href="${SITE_URL}/api/orders/by-session/${orderId}/wallet/apple\\?ticket=1"[^>]*><img [^>]*alt="Add to Apple Wallet"`));
+    expect(html).toMatch(new RegExp(`<a href="${SITE_URL}/api/orders/by-session/${orderId}/wallet/apple\\?ticket=1"[^>]*><img [^>]*alt="Add to Apple Wallet"`));
     expect(html).not.toContain("Google Wallet");
 
     api.appleWallet = undefined;

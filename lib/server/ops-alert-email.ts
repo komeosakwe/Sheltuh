@@ -288,7 +288,7 @@ export function buildCheckoutSurgeAlertEmail(to: string, alert: CheckoutSurgeAle
   const title = "Checkout surge";
   const eventTitle = subjectLine(alert.eventTitle);
   const subject = subjectLine(`Sheltüh ops alert: ${title} for ${alert.eventTitle}`);
-  const started = `More than ${alert.threshold} in ${alert.window}`;
+  const started = `More than ${alert.threshold} new paid checkouts in ${alert.window}`;
   const page = alert.eventSlug ? `${siteUrl}/events/${encodeURIComponent(alert.eventSlug)}` : undefined;
   const rows: AdminRow[] = [
     { label: "Event", value: eventTitle },
