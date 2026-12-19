@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useKeepAwake } from "expo-keep-awake";
 import type { ReactNode } from "react";
-import { AccessibilityInfo, Alert, Linking, Text } from "react-native";
+import { AccessibilityInfo, Alert, Linking, Share, Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import { AuthContext, type AuthContextValue, type AuthState } from "~/auth/AuthProvider";
@@ -17,7 +17,9 @@ import { useTicketsRow } from "~/fan/tickets/useTicketsRow";
 import type { CustomerOrder, MyTicketOrderItem, MyTicketsPage } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
+import { siteUrl } from "~/ui/legal";
 import { fakeAuth } from "./fake-auth";
+import { publicEvent } from "./fan-fixtures";
 
 const mockRouter = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => true }));
@@ -238,22 +240,25 @@ describe("Ticket", () => {
     chooseTicket("acct-1", ITEM);
     mockRequest.mockResolvedValue(ORDER);
     await render(wrap(<TicketScreen cache={cache} />, fakeAuth(SIGNED_IN)));
-    expect(await screen.findByRole("header", { name: "Neon Static" })).toBeTruthy();
+    // App v8 F3's card: the title, the date and venue, then the holder, one stop for a screen reader.
+    const words = await screen.findByLabelText("Neon Static, Sat 19 Dec · 8 pm, The Tote, Alex · 1 of 2");
+    expect(words.props.accessibilityActions).toEqual([{ name: "next", label: "Next ticket" }]);
     expect(mockRequest).toHaveBeenCalledWith(`/orders/by-session/${ORDER_ID}`, expect.not.objectContaining({ auth: false }));
-    expect(screen.getAllByRole("image", { name: "QR code for ticket 7KQM-2HXD" })).toHaveLength(1);
+    // The card's QR is a button: it shows the QR full screen, at the scanning size.
+    expect(screen.getAllByRole("button", { name: "QR code for ticket 7KQM-2HXD" })).toHaveLength(1);
     // The checked-in pass's faded QR says so.
     // (Its page isn't in view, so it's hidden from screen readers until the pager moves to it.)
-    expect(screen.getAllByRole("image", { name: "QR code for ticket 8LRN-3JYE, checked in", includeHiddenElements: true })).toHaveLength(1);
-    expect(screen.getByText("Ready to scan")).toBeTruthy();
-    expect(screen.getByText("Checked in", { includeHiddenElements: true })).toBeTruthy();
-    expect(screen.getByText("Alex · 1 of 2 · General")).toBeTruthy();
-    expect(screen.getByText("Alex · 2 of 2 · General", { includeHiddenElements: true })).toBeTruthy();
-    expect(screen.getByLabelText("Backup code 7KQM-2HXD")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "QR code for ticket 8LRN-3JYE, checked in", includeHiddenElements: true })).toHaveLength(1);
+    expect(screen.getByText("Alex · 1 of 2")).toBeTruthy();
+    expect(screen.getByText("Alex · 2 of 2", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByText("Checked in 8:30 pm", { includeHiddenElements: true })).toBeTruthy();
+    // The backup code is with the full-screen QR, not on the card.
+    expect(screen.queryByLabelText("Backup code 7KQM-2HXD")).toBeNull();
     // App v8 F3's header: "Your tickets", and which ticket is in view (said in full).
     expect(screen.getByRole("header", { name: "Your tickets" })).toBeTruthy();
     expect(screen.getByText("1 of 2").props.accessibilityLabel).toBe("Ticket 1 of 2");
     expect(screen.getByText("Swipe for your next ticket")).toBeTruthy();
-    expect(screen.getByText("Show this at the door. Your screen stays on while it’s open.")).toBeTruthy();
+    expect(screen.queryByText("Show this at the door. Your screen stays on while it’s open.")).toBeNull();
     // The order's details are in More (H1): Order details (H2) and Ticket information (H3).
     expect(screen.queryByText("#7C1F2E0A · A$49.76 paid")).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "More" }));
@@ -275,8 +280,11 @@ describe("Ticket", () => {
     expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/events/[slug]", params: { slug: "neon-static" } });
     expect(useKeepAwake).toHaveBeenCalledWith("ticket");
     expect(cache.writeView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, orderView(ORDER), 0);
-    // The pager's ends are said as dimmed; Next moves on.
-    expect(screen.getByRole("button", { name: "Previous ticket" }).props.accessibilityState).toMatchObject({ disabled: true });
+    // F3's bottom row: no Previous and Next buttons (they're the card's screen reader actions), Close goes back.
+    expect(screen.queryByRole("button", { name: "Previous ticket" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next ticket" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(mockRouter.back).toHaveBeenCalled();
   });
 
   it("shows a reserved seat on its pass, said in words, and keeps it in the saved copy", async () => {
@@ -290,12 +298,23 @@ describe("Ticket", () => {
     expect(cache.views.get(`order:${ORDER_ID}`)?.tickets[0]?.seat).toEqual(seat);
   });
 
-  it("draws the QR at whole points per module: 8 (264) at 390 wide", async () => {
+  it("draws the card's QR at 112, and a tap shows it full screen at whole points per module: 8 (264) at 390 wide", async () => {
     chooseTicket("acct-1", ITEM);
     mockRequest.mockResolvedValue({ ...ORDER, tickets: [ORDER.tickets[0]] });
     await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
+    const button = await screen.findByRole("button", { name: "QR code for ticket 7KQM-2HXD" });
+    expect(button.props.accessibilityHint).toBe("Shows it full screen, for scanning");
+    // F3's card: the 25-module symbol bare on the cream, 4.5 points a module (112.5 at 1x, the test's ratio).
+    expect(screen.getByTestId("ticket-qr", { includeHiddenElements: true }).props.style).toMatchObject({ width: 112.5, height: 112.5 });
+    expect(screen.queryByText("Ready to scan")).toBeNull();
+    await fireEvent.press(button);
     const qr = await screen.findByRole("image", { name: "QR code for ticket 7KQM-2HXD" });
     expect(qr.props.style).toMatchObject({ width: 264, height: 264 });
+    expect(screen.getByText("Ready to scan")).toBeTruthy();
+    expect(screen.getByLabelText("Backup code 7KQM-2HXD")).toBeTruthy();
+    expect(screen.getByText("Turn your brightness up for the door. Your screen stays on while this is open.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Close the QR code" }));
+    expect(screen.queryByLabelText("Backup code 7KQM-2HXD")).toBeNull();
     expect(screen.queryByText(/^1 of/)).toBeNull();
     expect(screen.queryByText("Swipe for your next ticket")).toBeNull();
   });
@@ -309,7 +328,7 @@ describe("Ticket", () => {
     expect(
       await screen.findByText("Couldn’t reach Sheltüh. Showing your ticket saved on this phone, updated Sat 14 Nov, 7:41 pm. Check-in status may be out of date."),
     ).toBeTruthy();
-    expect(screen.getAllByRole("image", { name: /^QR code for ticket/, includeHiddenElements: true })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^QR code for ticket/, includeHiddenElements: true })).toHaveLength(2);
     expect(useKeepAwake).toHaveBeenCalled();
   });
 
@@ -322,11 +341,26 @@ describe("Ticket", () => {
     expect(screen.getByTestId("pass-page-0", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(false);
     expect(screen.getByTestId("pass-page-1", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
     expect(screen.getByTestId("pass-page-1", { includeHiddenElements: true }).props.importantForAccessibility).toBe("no-hide-descendants");
-    await fireEvent.press(screen.getByRole("button", { name: "Next ticket" }));
+    // Previous and Next are the card's screen reader actions (the swipe's alternative): no buttons to see.
+    expect(screen.queryByRole("button", { name: "Next ticket" })).toBeNull();
+    const words = screen.getByLabelText("Neon Static, Sat 19 Dec · 8 pm, The Tote, Alex · 1 of 2");
+    await fireEvent(words, "accessibilityAction", { nativeEvent: { actionName: "next" } });
     expect(screen.getByText("2 of 2").props.accessibilityLabel).toBe("Ticket 2 of 2, checked in");
     expect(announce).toHaveBeenCalledWith("Ticket 2 of 2, checked in");
     expect(screen.getByTestId("pass-page-0", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
     expect(screen.getByTestId("pass-page-1", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(false);
+  });
+
+  it("Share shares the event's page, never the ticket or its QR", async () => {
+    const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
+    chooseTicket("acct-1", ITEM);
+    mockRequest.mockImplementation(async (path) => (path.startsWith("/events/slug/") ? publicEvent(1, { slug: "neon-static", title: "Neon Static" }) : ORDER));
+    await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
+    await fireEvent.press(await screen.findByRole("button", { name: "Share Neon Static" }));
+    const content = JSON.stringify(share.mock.calls[0]?.[0]);
+    expect(content).toContain(siteUrl("/events/neon-static"));
+    expect(content).not.toContain("7KQM-2HXD");
+    expect(content).not.toContain(ORDER_ID);
   });
 
   it("an unlisted event's support address can be copied, and says when there's no mail app", async () => {

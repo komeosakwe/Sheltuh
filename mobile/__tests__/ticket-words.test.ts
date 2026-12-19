@@ -1,5 +1,5 @@
 import { qrSide } from "~/fan/tickets/TicketQr";
-import { listAnnouncement, pagerLine, rowLabel, rowStatus, upcomingDetail, whenLine } from "~/fan/tickets/ticket-words";
+import { cardWhenLine, listAnnouncement, pagerLine, rowLabel, rowStatus, upcomingDetail, whenLine } from "~/fan/tickets/ticket-words";
 import { orderView, passesOf, receivedView } from "~/fan/tickets/ticket-view";
 import type { CustomerOrder, MyTicketOrderItem, MyTicketReceivedItem, ReceivedTicket } from "~/shared";
 
@@ -61,6 +61,13 @@ describe("Tickets words", () => {
     expect(rowLabel(order)).toBe(`Neon Static, ${whenLine(order)}, The Tote, Collingwood, 2 tickets · General`);
     expect(whenLine({ ...order, eventListed: false })).toBe("No longer listed");
     expect(rowLabel(received)).toBe("Neon Static, No longer listed, From Sam");
+  });
+
+  it("writes the wallet card's date line as F3 does: the start's date and time, ':00' left off", () => {
+    expect(cardWhenLine({ ...order, eventStartsAt: "2026-12-19T09:00:00Z", eventTimeZone: undefined })).toBe("Sat 19 Dec · 8 pm");
+    expect(cardWhenLine({ ...order, eventStartsAt: "2026-12-19T09:30:00Z", eventTimeZone: undefined })).toBe("Sat 19 Dec · 8:30 pm");
+    expect(cardWhenLine({ ...order, eventStartsAt: "2026-12-19T12:00:00Z", eventTimeZone: "Australia/Perth", eventState: "WA" })).toBe("Sat 19 Dec · 8 pm Perth time");
+    expect(cardWhenLine({ ...order, eventListed: false })).toBe("No longer listed");
   });
 
   it("says each load once, the pager's place, and Me's detail", () => {

@@ -1,3 +1,4 @@
+import { View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 export type IconName =
@@ -170,30 +171,27 @@ const DRAWINGS: Record<IconName, Drawing> = {
  */
 export function Icon({ name, size = 24, color }: { name: IconName; size?: number; color: string }) {
   const drawing = DRAWINGS[name];
+  // Hidden on a View around the drawing: react-native-svg hands its props to the web's <svg> as they are, where React
+  // warns of an unknown `importantForAccessibility` attribute.
   return (
-    <Svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${drawing.grid} ${drawing.grid}`}
-      fill="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      {drawing.paths.map((d) =>
-        drawing.fill ? (
-          <Path key={d} d={d} fill={color} />
-        ) : (
-          <Path
-            key={d}
-            d={d}
-            stroke={color}
-            strokeWidth={drawing.width}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill={name === "savedFilled" ? color : "none"}
-          />
-        ),
-      )}
-    </Svg>
+    <View style={{ width: size, height: size }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width={size} height={size} viewBox={`0 0 ${drawing.grid} ${drawing.grid}`} fill="none">
+        {drawing.paths.map((d) =>
+          drawing.fill ? (
+            <Path key={d} d={d} fill={color} />
+          ) : (
+            <Path
+              key={d}
+              d={d}
+              stroke={color}
+              strokeWidth={drawing.width}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill={name === "savedFilled" ? color : "none"}
+            />
+          ),
+        )}
+      </Svg>
+    </View>
   );
 }

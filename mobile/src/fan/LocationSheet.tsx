@@ -130,9 +130,12 @@ export function LocationCard({ location }: { location: VenueLocation }) {
 /** E1's map tile: a few street lines on #1a1a1a (decorative). */
 function MapDrawing() {
   return (
-    <Svg style={StyleSheet.absoluteFill} viewBox="0 0 342 120" preserveAspectRatio="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Path d="M0 32L342 28M0 88L342 92M80 0L96 120M230 0L214 120" stroke="#333333" strokeWidth={1} fill="none" />
-    </Svg>
+    // Hidden on a View around it: react-native-svg would hand the props to the web's <svg> (src/ui/Icon.tsx).
+    <View style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width="100%" height="100%" viewBox="0 0 342 120" preserveAspectRatio="none">
+        <Path d="M0 32L342 28M0 88L342 92M80 0L96 120M230 0L214 120" stroke="#333333" strokeWidth={1} fill="none" />
+      </Svg>
+    </View>
   );
 }
 

@@ -10,20 +10,23 @@ export type DoorIconName = "check" | "cross" | "alert" | "undo";
  */
 export function DoorIcon({ name, size, color }: { name: DoorIconName; size: number; color: string }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {name === "check" ? <Path d="M4 12.5 9.5 18 20 6.5" stroke={color} strokeWidth={3} strokeLinecap="square" strokeLinejoin="miter" /> : null}
-      {name === "cross" ? <Path d="M6 6l12 12M18 6 6 18" stroke={color} strokeWidth={3} strokeLinecap="square" strokeLinejoin="miter" /> : null}
-      {name === "alert" ? (
-        <>
-          <Path d="M12 3 22.5 21h-21z" stroke={color} strokeWidth={2.5} strokeLinejoin="miter" />
-          <Path d="M12 9.5v5" stroke={color} strokeWidth={2.5} strokeLinecap="square" />
-          <Circle cx={12} cy={17.75} r={1.25} fill={color} />
-        </>
-      ) : null}
-      {name === "undo" ? (
-        <Path d="M9 15 4 10l5-5M4 10h10.5a5.5 5.5 0 0 1 0 11H11" stroke={color} strokeWidth={3} strokeLinecap="square" strokeLinejoin="miter" />
-      ) : null}
-    </Svg>
+    // Hidden on a View around it: react-native-svg would hand the props to the web's <svg> (src/ui/Icon.tsx).
+    <View style={{ width: size, height: size }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        {name === "check" ? <Path d="M4 12.5 9.5 18 20 6.5" stroke={color} strokeWidth={3} strokeLinecap="square" strokeLinejoin="miter" /> : null}
+        {name === "cross" ? <Path d="M6 6l12 12M18 6 6 18" stroke={color} strokeWidth={3} strokeLinecap="square" strokeLinejoin="miter" /> : null}
+        {name === "alert" ? (
+          <>
+            <Path d="M12 3 22.5 21h-21z" stroke={color} strokeWidth={2.5} strokeLinejoin="miter" />
+            <Path d="M12 9.5v5" stroke={color} strokeWidth={2.5} strokeLinecap="square" />
+            <Circle cx={12} cy={17.75} r={1.25} fill={color} />
+          </>
+        ) : null}
+        {name === "undo" ? (
+          <Path d="M9 15 4 10l5-5M4 10h10.5a5.5 5.5 0 0 1 0 11H11" stroke={color} strokeWidth={3} strokeLinecap="square" strokeLinejoin="miter" />
+        ) : null}
+      </Svg>
+    </View>
   );
 }
 

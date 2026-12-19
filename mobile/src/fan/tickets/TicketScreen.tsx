@@ -1,6 +1,6 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useIsFocused, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AccessibilityInfo,
   FlatList,
@@ -30,6 +30,8 @@ import { StateMessage } from "~/ui/StateMessage";
 import { useNow } from "~/ui/useNow";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 import { EventImage } from "../EventImage";
+import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "../share";
+import { siteUrl } from "~/ui/legal";
 import { useEvent } from "../useEvent";
 import { IconButton } from "~/ui/IconButton";
 import { Sheet } from "~/ui/Sheet";
@@ -41,8 +43,8 @@ import { deviceTicketsCache } from "./device";
 import { TicketPass } from "./TicketPass";
 import { passesOf, type PassTicket, type TicketView } from "./ticket-view";
 import {
-  AT_THE_DOOR,
   cachedTicketNotice,
+  cardWhenLine,
   LOAD_TICKET_FAILED,
   NO_MAIL_APP,
   oversoldBody,
@@ -59,6 +61,10 @@ import { useTicket } from "./useTicket";
 
 /** App v8 F3's ticket card, 296 wide: room for the full-size QR (264) and the paper's 16 sides. */
 const PASS_MAX = 296;
+/** The least of the neighbours' cards that shows either side (F3: the card 47 in from each side). */
+const PEEK_MIN = 24;
+/** Between the pager's pages. */
+const PAGE_GAP = 8;
 
 /** Keeps the screen on while it's mounted (a ticket's QR is showing, and the screen is in view). */
 function KeepAwake() {
@@ -101,8 +107,7 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
   const shown = Math.min(index, Math.max(0, passes.length - 1));
   const [menu, setMenu] = useState(false);
   const more = useRef<PressableInstance>(null);
-  const reducedMotion = useReducedMotion();
-  const list = useRef<FlatList<PassTicket>>(null);
+  const [shareFailed, setShareFailed] = useState(false);
   // The poster: the event's photo, read like the event page reads it (the order itself carries none).
   const event = useEvent(api, view?.eventListed && view.eventSlug ? view.eventSlug : "").state;
   const poster = (aspect: number) =>
@@ -110,15 +115,14 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
   // The scroll view's height: the card fits it (its top padding and the body's top margin aside), QR in view.
   const [viewport, setViewport] = useState(0);
 
-  /** To another pass: from the bottom row's buttons (a swipe moves `index` itself). */
-  const go = (next: number) => {
-    const ticket = passes[next];
-    if (!ticket) return;
-    setIndex(next);
-    list.current?.scrollToIndex({ index: next, animated: !reducedMotion });
-    // Android says the line through its live region; iOS has none, so it's said here.
-    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(pagerLine(next, passes.length, ticket.checkedInAt !== null));
-  };
+  // Share shares the event's page, never the ticket: its QR is the way in.
+  const share =
+    event.status === "ready"
+      ? () => {
+          setShareFailed(false);
+          openShareSheet(eventShareContent(event.event, siteUrl(""))).catch(() => setShareFailed(true));
+        }
+      : null;
 
   let content: ReactNode;
   if (state.status === "loading") content = <TicketPlaceholder />;
@@ -151,7 +155,6 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
           now={now}
           shown={shown}
           onShown={setIndex}
-          list={list}
           poster={poster}
           room={viewport ? viewport - space(3) : undefined}
         />
@@ -202,13 +205,22 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
       >
         <View style={styles.column}>{content}</View>
       </ScrollView>
-      {/* App v8 F3's bottom row: the swipe's buttons (WCAG 2.5.1) either side of Close. */}
+      {shareFailed ? (
+        <AppText variant="fBodyS" tone="danger" accessibilityRole="alert" style={styles.centred}>
+          {SHARE_FAILED_MESSAGE}
+        </AppText>
+      ) : null}
+      {/* F3's hint over the bottom row, when there's another ticket to swipe to. */}
+      {passes.length > 1 ? (
+        <AppText variant="fMono" tone="muted" style={[styles.centred, styles.hint]}>
+          Swipe for your next ticket
+        </AppText>
+      ) : null}
+      {/* App v8 F3's bottom row: Share (the event's page) and Close, 48 squares 24 apart. No Add to wallet: the app
+          can't sign a pass. Previous and Next ticket are screen reader actions on the card (WCAG 2.5.1). */}
       <View style={[styles.actions, { paddingBottom: Math.max(insets.bottom, space(2)) }]}>
-        {passes.length > 1 ? <PagerButton icon="chevronLeft" label="Previous ticket" disabled={shown === 0} onPress={() => go(shown - 1)} /> : null}
-        <PagerButton icon="close" label="Close" disabled={false} onPress={back} />
-        {passes.length > 1 ? (
-          <PagerButton icon="chevronRight" label="Next ticket" disabled={shown === passes.length - 1} onPress={() => go(shown + 1)} />
-        ) : null}
+        {share && event.status === "ready" ? <SquareButton icon="share" label={`Share ${event.event.title}`} onPress={share} /> : null}
+        <SquareButton icon="close" label="Close" onPress={back} />
       </View>
       {view ? (
         <Sheet visible={menu} title={view.eventTitle} onClose={() => setMenu(false)} returnFocusTo={more}>
@@ -233,7 +245,6 @@ function TicketBody({
   now,
   shown,
   onShown,
-  list,
   poster,
   room,
 }: {
@@ -242,7 +253,6 @@ function TicketBody({
   now: Date;
   shown: number;
   onShown: (index: number) => void;
-  list: RefObject<FlatList<PassTicket> | null>;
   poster: (aspect: number) => ReactNode;
   room: number | undefined;
 }) {
@@ -267,7 +277,7 @@ function TicketBody({
   }
   const listed = view.eventListed && Boolean(view.eventStartsAt);
   const venue = venueLine(view);
-  const lines = listed ? [whenLine(view), venue].filter((line): line is string => Boolean(line)) : [];
+  const lines = listed ? [cardWhenLine(view), venue].filter((line): line is string => Boolean(line)) : [];
   return (
     <View style={styles.main}>
       {listed ? null : <EventBlock view={view} />}
@@ -278,17 +288,8 @@ function TicketBody({
         now={now}
         shown={shown}
         onShown={onShown}
-        list={list}
         card={{ title: view.eventTitle, lines, poster, room }}
       />
-      {passes.length > 1 ? (
-        <AppText variant="fMono" tone="muted" style={styles.centred}>
-          Swipe for your next ticket
-        </AppText>
-      ) : null}
-      <AppText variant="bodyS" tone="muted" style={styles.centred}>
-        {AT_THE_DOOR}
-      </AppText>
       {view.eventLastEntryAt && view.eventStartsAt ? (
         <AppText variant="fMono" tone="muted" style={styles.centred}>
           {`Last entry ${formatEventPageLastEntry(view.eventLastEntryAt, view.eventStartsAt, view.eventEndsAt, zone)}`}
@@ -515,7 +516,6 @@ function Passes({
   now,
   shown,
   onShown,
-  list,
   card,
 }: {
   passes: PassTicket[];
@@ -524,7 +524,6 @@ function Passes({
   now: Date;
   shown: number;
   onShown: (index: number) => void;
-  list: RefObject<FlatList<PassTicket> | null>;
   card: {
     title: string;
     lines: string[];
@@ -532,16 +531,29 @@ function Passes({
     room?: number;
   };
 }) {
-  // The column's width (the window less its 16 margins, at most 560) until it's measured.
+  const reducedMotion = useReducedMotion();
+  const list = useRef<FlatList<PassTicket>>(null);
+  // The pager spans the window (out past the column's 16 margins), so the cards either side peek in, as F3 draws.
   const window = useWindowDimensions();
-  const [width, setWidth] = useState(() => Math.max(0, Math.min(window.width - space(4), 560)));
+  const [width, setWidth] = useState(() => window.width);
   const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
-  const passWidth = Math.min(width, PASS_MAX);
-  // The page in view follows the scroll as it moves (a swipe, or the buttons' scroll), not only when it settles.
+  const passWidth = Math.min(PASS_MAX, Math.max(0, width - 2 * PEEK_MIN));
+  const page = passWidth + PAGE_GAP;
+  const sides = Math.max(0, (width - page) / 2);
+  // The page in view follows the scroll as it moves (a swipe, or a screen reader's step), not only when it settles.
   const scrolled = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (width <= 0) return;
-    const at = Math.max(0, Math.min(passes.length - 1, Math.round(event.nativeEvent.contentOffset.x / width)));
+    if (page <= 0) return;
+    const at = Math.max(0, Math.min(passes.length - 1, Math.round(event.nativeEvent.contentOffset.x / page)));
     if (at !== shown) onShown(at);
+  };
+  /** To another pass, from the card's screen reader actions (a swipe moves the page itself). */
+  const step = (next: number) => {
+    const ticket = passes[next];
+    if (!ticket) return;
+    onShown(next);
+    list.current?.scrollToOffset({ offset: next * page, animated: !reducedMotion });
+    // Android says the line through the header's live region; iOS has none, so it's said here.
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(pagerLine(next, passes.length, ticket.checkedInAt !== null));
   };
 
   const pass = (ticket: PassTicket, at: number) => (
@@ -551,34 +563,37 @@ function Passes({
       timeZone={timeZone}
       now={now}
       width={passWidth}
-      card={card}
+      card={{
+        ...card,
+        steps: passes.length > 1 ? { previous: at > 0 ? () => step(at - 1) : undefined, next: at < passes.length - 1 ? () => step(at + 1) : undefined } : undefined,
+      }}
     />
   );
   const current = passes[shown];
   return (
-    <View onLayout={onLayout}>
+    <View onLayout={onLayout} style={styles.bleed}>
       {width === 0 ? null : passes.length === 1 && current ? (
         pass(current, 0)
       ) : (
         <FlatList
           ref={list}
           horizontal
-          pagingEnabled
+          snapToInterval={page}
+          decelerationRate="fast"
+          disableIntervalMomentum
           showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: sides }}
           data={passes}
           keyExtractor={(_, at) => `pass:${at}`}
-          getItemLayout={(_, at) => ({
-            length: width,
-            offset: width * at,
-            index: at,
-          })}
+          getItemLayout={(_, at) => ({ length: page, offset: sides + page * at, index: at })}
           onScroll={scrolled}
           scrollEventThrottle={16}
           extraData={shown}
           renderItem={({ item: ticket, index: at }) => (
-            // Only the pass in view is there for a screen reader: the bottom row's buttons are the way between them.
+            // Only the pass in view is there for a screen reader (its card's actions step between them); the ones
+            // either side are smaller and dimmed behind it, as F3 draws them.
             <View
-              style={{ width }}
+              style={[styles.page, { width: page }, at !== shown && styles.aside]}
               accessibilityElementsHidden={at !== shown}
               importantForAccessibility={at !== shown ? "no-hide-descendants" : "auto"}
               testID={`pass-page-${at}`}
@@ -592,28 +607,17 @@ function Passes({
   );
 }
 
-function PagerButton({
-  icon,
-  label,
-  disabled,
-  onPress,
-}: {
-  icon: "chevronLeft" | "chevronRight" | "close";
-  label: string;
-  disabled: boolean;
-  onPress: () => void;
-}) {
+/** F3's bottom row: a 48 square with its glyph (Share, Close). */
+function SquareButton({ icon, label, onPress }: { icon: "share" | "close"; label: string; onPress: () => void }) {
   const palette = usePalette();
-  // Still focusable at the ends (said as dimmed), its glyph in `disabled`, so the pager's shape stays the same.
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      onPress={disabled ? undefined : onPress}
-      style={({ pressed }) => [styles.pagerButton, pressed && !disabled && { backgroundColor: palette.hover }]}
+      onPress={onPress}
+      style={({ pressed }) => [styles.squareButton, pressed && { backgroundColor: palette.hover }]}
     >
-      <Icon name={icon} color={disabled ? palette.disabled : palette.foreground} />
+      <Icon name={icon} color={palette.foreground} />
     </Pressable>
   );
 }
@@ -684,7 +688,12 @@ const styles = StyleSheet.create({
     columnGap: space(3),
     paddingTop: space(2),
   },
-  pagerButton: {
+  hint: { paddingTop: space(2) },
+  bleed: { marginHorizontal: -space(2) },
+  page: { alignItems: "center", paddingHorizontal: PAGE_GAP / 2 },
+  // F3's neighbours: smaller and dimmed behind the card in view.
+  aside: { opacity: 0.45, transform: [{ scale: 0.92 }] },
+  squareButton: {
     width: 48,
     height: 48,
     alignItems: "center",

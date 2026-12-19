@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 import Svg, { Circle, Ellipse, Line, Path, Rect } from "react-native-svg";
 import type { EventPoster } from "~/shared";
 
@@ -123,9 +124,16 @@ function pattern(poster: EventPoster): ReactNode {
  */
 export function PosterArt({ poster }: { poster: EventPoster }) {
   return (
-    <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Rect x={0} y={0} width={100} height={100} fill={poster.background} />
-      {pattern(poster)}
-    </Svg>
+    // Hidden on a View around it: react-native-svg would hand the props to the web's <svg> (src/ui/Icon.tsx).
+    <View style={styles.fill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
+        <Rect x={0} y={0} width={100} height={100} fill={poster.background} />
+        {pattern(poster)}
+      </Svg>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  fill: { width: "100%", height: "100%" },
+});
