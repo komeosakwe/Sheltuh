@@ -12,6 +12,7 @@ import { whenLine } from "./figma-labels";
 import { GoodToKnow, goodToKnowRows } from "./GoodToKnow";
 import { HostRow } from "./HostRow";
 import { LocationCard, venueLocation } from "./LocationSheet";
+import { ticketsNote } from "./TicketList";
 
 interface Props {
   event: SheltuhEvent;
@@ -38,6 +39,7 @@ export function EventDetails({ event, assetUrl, now, going, onHost }: Props) {
   const description = event.description.trim();
   const tags = [categoryLabel(event), ...stateTags(event, now)].filter(Boolean).join(" · ");
   const when = whenLine(event, now);
+  const note = ticketsNote(event, now);
   return (
     <>
       <EventImage event={event} uri={assetUrl(event.imageUrl)} aspect={358 / 288} radius={radius.control} dimmed={ended || event.soldOut === true} />
@@ -60,6 +62,12 @@ export function EventDetails({ event, assetUrl, now, going, onHost }: Props) {
           {event.lastEntryAt ? (
             <AppText variant="fMono" tone="muted">
               {`Last entry ${formatEventPageLastEntry(event.lastEntryAt, event.startsAt, event.endsAt, zone)}`}
+            </AppText>
+          ) : null}
+          {/* No sheet to open (ended, external, none on sale yet): said here instead. */}
+          {note ? (
+            <AppText variant="fMono" tone="muted">
+              {note}
             </AppText>
           ) : null}
         </View>

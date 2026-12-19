@@ -5,7 +5,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { COPIED_MS, COPY_FAILED_MESSAGE, LocationCard, LocationSheet, OPEN_MAP_FAILED_MESSAGE, venueLocation, type VenueLocation } from "~/fan/LocationSheet";
 import { adaptPublicEvent, appleMapsHref, directionsHref, googlePlaceHref, venueLines, type SheltuhEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
-import { dark, fanLook, light } from "~/theme/tokens";
+import { dark, fanLook, figma, light } from "~/theme/tokens";
 import { contrastRatio } from "~/ui/fan-look";
 import { publicEvent } from "./fan-fixtures";
 
@@ -184,7 +184,17 @@ describe("the location sheet", () => {
     expect(onClose).toHaveBeenCalledTimes(3);
   });
 
-  it("is the Figma's white sheet (fanLook.sheet light) over the dark page, everything in it in the light palette", async () => {
+  it("is the earlier Figma's white sheet (fanLook.sheet light) over the dark page, everything in it in the light palette", async () => {
+    const before = fanLook.sheet;
+    fanLook.sheet = "light";
+    try {
+      await whiteSheet();
+    } finally {
+      fanLook.sheet = before;
+    }
+  });
+
+  async function whiteSheet() {
     openURL.mockRejectedValueOnce(new Error("no handler"));
     const location = venueLocation(PLACED, "ios");
     if (!location) throw new Error("expected a location");
@@ -200,28 +210,46 @@ describe("the location sheet", () => {
     expect(await screen.findByText(OPEN_MAP_FAILED_MESSAGE)).toHaveStyle({ color: light.danger });
     // Text 4.5:1 on the white sheet.
     for (const ink of [light.foreground, light.muted, light.danger]) expect(contrastRatio(ink, light.card)).toBeGreaterThanOrEqual(4.5);
+  }
+
+  it("is App v8's raised dark sheet (fanLook.sheet dark, the default), with its grabber", async () => {
+    expect(fanLook.sheet).toBe("dark");
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await openSheet(location);
+    expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: figma.raised });
+    expect(screen.getByTestId("sheet-grabber", { includeHiddenElements: true })).toHaveStyle({ backgroundColor: figma.handle });
+    expect(screen.getByText("Copy address")).toHaveStyle({ color: dark.foreground });
+    // Text 4.5:1 on the raised sheet.
+    for (const ink of [dark.foreground, dark.muted]) expect(contrastRatio(ink, figma.raised)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("is the dark card the brand's way (fanLook.sheet dark), with no grabber", async () => {
-    const before = fanLook.sheet;
-    fanLook.sheet = "dark";
-    try {
-      const location = venueLocation(PLACED, "ios");
-      if (!location) throw new Error("expected a location");
-      await openSheet(location);
-      expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: dark.card });
-      expect(screen.queryByTestId("sheet-grabber", { includeHiddenElements: true })).toBeNull();
-      expect(screen.getByText("Copy address")).toHaveStyle({ color: dark.foreground });
-    } finally {
-      fanLook.sheet = before;
-    }
-  });
-
-  it("opens from the Location card", async () => {
+  it("has Copy address and Directions on the card (App v8 E1), Copy saying Copied", async () => {
     const location = venueLocation(PLACED, "ios");
     if (!location) throw new Error("expected a location");
     await wrap(<LocationCard location={location} />);
-    const card = screen.getByRole("button", { name: "Location, Interconnect Studio, 16 Catherine St" });
+    expect(screen.getByRole("header", { name: "Location" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Directions" }));
+    expect(openURL).toHaveBeenCalledWith(directionsHref(PLACED));
+    await fireEvent.press(screen.getByRole("button", { name: "Copy address" }));
+    expect(setString).toHaveBeenCalledWith(location.copyText);
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  it("says when Directions couldn't open maps", async () => {
+    openURL.mockRejectedValueOnce(new Error("no handler"));
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await wrap(<LocationCard location={location} />);
+    await fireEvent.press(screen.getByRole("button", { name: "Directions" }));
+    expect(await screen.findByText(OPEN_MAP_FAILED_MESSAGE)).toBeTruthy();
+  });
+
+  it("opens from the Location card's map", async () => {
+    const location = venueLocation(PLACED, "ios");
+    if (!location) throw new Error("expected a location");
+    await wrap(<LocationCard location={location} />);
+    const card = screen.getByRole("button", { name: "Map, Interconnect Studio, 16 Catherine St" });
     expect(card.props.accessibilityHint).toBe("Opens location options");
     expect(modals()).toHaveLength(0);
     await fireEvent.press(card);

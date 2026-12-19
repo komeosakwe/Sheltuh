@@ -32,7 +32,8 @@ export function HostRow({ organiserId, name, suburb, logoUri, onOpen, onAction, 
     <View style={[styles.row, large && styles.wrap]}>
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={name}
+        // On the event page the row says what the host is to it (the name stays first-heard after "Hosted by").
+        accessibilityLabel={onEventPage ? `Hosted by ${name}` : name}
         accessibilityHint="Opens their host page"
         hitSlop={{ top: 8, bottom: 8 }}
         onPress={() => {

@@ -1,4 +1,3 @@
-import { StyleSheet, View } from "react-native";
 import {
   admitsOf,
   formatTicketHeadline,
@@ -11,13 +10,8 @@ import {
   type SheltuhEvent,
   type TicketType,
 } from "~/shared";
-import { usePalette } from "~/theme/palette";
-import { space } from "~/theme/tokens";
-import { AppText } from "~/ui/AppText";
 import { externalTicketsText } from "./checkout-link";
-import { useLargeText } from "./large-text";
 
-export const FEE_INCLUDED_NOTE = "Prices include the booking fee.";
 export const NOT_ON_SALE_TEXT = "Tickets aren’t on sale yet.";
 export const ENDED_TEXT = "This event has ended.";
 
@@ -34,12 +28,12 @@ export interface TicketLine {
   notes: { text: string; tone: "foreground" | "muted" }[];
 }
 
-/** What lib/pricing's formatTicketHeadline ends a paid price with: said once, under the list (FEE_INCLUDED_NOTE). */
+/** What lib/pricing's formatTicketHeadline ends a paid price with: the ticket sheet says it its own way. */
 const INCL_FEE = " incl. booking fee";
 
 /**
  * A tier's price as the web's ticket list headlines it (formatTicketHeadline: a group's is the whole group's, "A$240
- * for 4", never read as a price per person), without "incl. booking fee", which the note under the list says.
+ * for 4", never read as a price per person), without "incl. booking fee", which the ticket sheet says its own way.
  */
 export function tierPrice(ticket: TicketType): string {
   const headline = formatTicketHeadline(ticket);
@@ -65,68 +59,13 @@ export function ticketLine(ticket: TicketType, ticketTypes: readonly TicketType[
 }
 
 /**
- * The event's tickets (docs/design/app-fan-b1.md §6.3 item 9), read only, each in full: the steppers are in the buy
- * panel below the page (docs/design/app-fan-b4.md §6.1). Each tier's all-inclusive price, never a fee figure, and "Prices include the booking fee." under a
- * list with a paid tier. An external event says where its tickets are sold; no tiers yet, that they aren't on sale.
+ * What the event page says about its tickets when there's no ticket sheet to open (App v8 puts the tiers in the
+ * action bar's sheet, E3): that the event has ended, where an external event's tickets are sold, or that none are
+ * on sale yet. Null when the sheet has the tiers.
  */
-export function TicketList({ event, now }: { event: SheltuhEvent; now: Date }) {
-  const palette = usePalette();
-  const large = useLargeText();
-  let body;
-  if (hasEnded(event, now)) body = <AppText variant="bodyS" tone="muted">{ENDED_TEXT}</AppText>;
-  else if (event.ticketingMode === "external") body = <AppText variant="bodyS" tone="muted">{externalTicketsText(event)}</AppText>;
-  else if (event.ticketTypes.length === 0) body = <AppText variant="bodyS" tone="muted">{NOT_ON_SALE_TEXT}</AppText>;
-  else {
-    const lines = event.ticketTypes.map((ticket) => ticketLine(ticket, event.ticketTypes));
-    body = (
-      <>
-        <View>
-          {lines.map(({ ticket, price, dimmed, notes }) => (
-            <View
-              key={ticket.id}
-              accessible
-              accessibilityLabel={[ticket.name, price, ...notes.map((note) => note.text)].join(", ")}
-              style={[styles.row, large && styles.stacked, { borderBottomColor: palette.surfaceBorder }]}
-            >
-              <View style={large ? styles.textStacked : styles.text}>
-                <AppText variant="itemTitle" tone={dimmed ? "muted" : "foreground"}>
-                  {ticket.name}
-                </AppText>
-                {notes.map((note, index) => (
-                  <AppText key={index} variant="bodyS" tone={dimmed && note.tone === "foreground" ? "muted" : note.tone}>
-                    {note.text}
-                  </AppText>
-                ))}
-              </View>
-              <AppText variant="label" tone={dimmed ? "muted" : "foreground"} style={styles.price}>
-                {price}
-              </AppText>
-            </View>
-          ))}
-        </View>
-        {event.ticketTypes.some((ticket) => ticket.priceCents > 0) ? (
-          <AppText variant="metaS" tone="muted">
-            {FEE_INCLUDED_NOTE}
-          </AppText>
-        ) : null}
-      </>
-    );
-  }
-  return (
-    <View testID="ticket-list" style={styles.section}>
-      <AppText variant="heading" accessibilityRole="header">
-        Tickets
-      </AppText>
-      {body}
-    </View>
-  );
+export function ticketsNote(event: SheltuhEvent, now: Date): string | null {
+  if (hasEnded(event, now)) return ENDED_TEXT;
+  if (event.ticketingMode === "external") return externalTicketsText(event);
+  if (event.ticketTypes.length === 0) return NOT_ON_SALE_TEXT;
+  return null;
 }
-
-const styles = StyleSheet.create({
-  section: { rowGap: space(1.5) },
-  row: { flexDirection: "row", alignItems: "flex-start", columnGap: space(1.5), paddingVertical: space(2), borderBottomWidth: 1 },
-  stacked: { flexDirection: "column", rowGap: space(0.5) },
-  text: { flex: 1, rowGap: 2 },
-  textStacked: { rowGap: 2 },
-  price: { fontVariant: ["tabular-nums"] },
-});

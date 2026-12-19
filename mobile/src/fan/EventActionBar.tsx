@@ -8,6 +8,7 @@ import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { Sheet } from "~/ui/Sheet";
 import { BuyBar, OPEN_FAILED_MESSAGE } from "./BuyBar";
+import { externalTicketsText } from "./checkout-link";
 import { whenLine } from "./figma-labels";
 
 type Props = Omit<ComponentProps<typeof BuyBar>, "inSheet"> & { now: Date };
@@ -30,6 +31,8 @@ export function EventActionBar(props: Props) {
   const [failed, setFailed] = useState(false);
   const button = useRef<PressableInstance>(null);
   const amount = formatFeedPriceParts(event)?.amount ?? null;
+  // An external event's price is its host's: where it's sold, not our booking fee.
+  const external = event.ticketingMode === "external";
 
   const press = () => {
     if (panel) {
@@ -58,18 +61,27 @@ export function EventActionBar(props: Props) {
       ) : null}
       <View style={styles.row}>
         <View style={styles.price}>
-          {amount ? (
-            <>
-              <AppText variant="fBodyMStrong">{amount}</AppText>
-              {amount !== "Free" ? (
-                <AppText variant="fMono" tone="muted">
-                  incl. booking fee
-                </AppText>
-              ) : null}
-            </>
+          {amount ? <AppText variant="fBodyMStrong">{amount}</AppText> : null}
+          {external ? (
+            <AppText variant="fMono" tone="muted" testID="external-site-note">
+              {externalTicketsText(event)}
+            </AppText>
+          ) : amount && amount !== "Free" ? (
+            <AppText variant="fMono" tone="muted">
+              incl. booking fee
+            </AppText>
           ) : null}
         </View>
-        <Button ref={button} hug variant="signal" label={target.label} busy={busy} busyLabel="Opening…" onPress={press} />
+        <Button
+          ref={button}
+          hug
+          variant="signal"
+          label={target.label}
+          hint={target.kind === "external" ? `Opens ${target.site} in a browser` : panel ? "Opens the ticket options" : "Opens checkout in a browser"}
+          busy={busy}
+          busyLabel="Opening…"
+          onPress={press}
+        />
       </View>
       {panel ? (
         <Sheet visible={open} title="Tickets" subtitle={`${event.title} · ${whenLine(event, now)}`} onClose={() => setOpen(false)} returnFocusTo={button}>

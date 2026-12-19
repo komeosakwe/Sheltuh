@@ -218,7 +218,8 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
         // App v8 E3's foot: the total (16 medium) over "2 tickets · incl. fees" (mono), Checkout at the right.
         <View style={styles.checkout}>
           <View style={styles.action}>
-            <View style={styles.buttonSlot}>
+            {/* Checkout's name and hint say the total and the fee: hidden here, so they aren't read twice. */}
+            <View style={styles.buttonSlot} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               {chosen ? (
                 <>
                   <AppText variant="fBodyMStrong">{totals.totalCents === 0 ? "Free" : formatAudExact(totals.totalCents)}</AppText>
@@ -229,7 +230,16 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
               ) : null}
             </View>
             {onCheckout ? (
-              <Button hug variant="signal" label="Checkout" hint={button.hint} busy={work.busy} busyLabel="Opening…" onPress={press} />
+              <Button
+                hug
+                variant="signal"
+                label="Checkout"
+                accessibilityLabel={button.label}
+                hint={button.hint}
+                busy={work.busy}
+                busyLabel="Opening…"
+                onPress={press}
+              />
             ) : (
               <AppText variant="bodyS" tone="muted">
                 {CHECKOUT_UNAVAILABLE}
