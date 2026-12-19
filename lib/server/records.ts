@@ -439,8 +439,12 @@ export const eventSelectWith = (extraColumns: string) => `
  * `where` over `e` / `o`: the curation join is on the table's primary key,
  * at most one row per event, so it never changes the rows or their order.
  */
-export const ADMIN_EVENT_SELECT = `
-  select ${EVENT_COLUMNS},
+export const ADMIN_EVENT_SELECT = adminEventSelect();
+
+/** ADMIN_EVENT_SELECT with `extra` columns first (e.g. a joined list's own sort column, read back by the caller). */
+export function adminEventSelect(extra?: string): string {
+  return `
+  select ${extra ? `${extra},` : ""}${EVENT_COLUMNS},
          ${EVENT_SINGLE_COLUMNS},
          o.owner_user_id is null as organiser_platform_managed,
          ec.boost as curation_boost,
@@ -453,6 +457,7 @@ export const ADMIN_EVENT_SELECT = `
             order by l.id desc
             limit 1) end as last_approval${EVENT_FROM}
   left join private.event_curation ec on ec.event_id = e.id`;
+}
 
 /** The fields a log entry's `changes` can name (ModerationLogEntry.changes). */
 const LOG_CHANGE_FIELDS = [

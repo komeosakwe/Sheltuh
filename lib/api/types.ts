@@ -778,6 +778,12 @@ export interface AdminEventRecord extends EventRecord {
    */
   publishedAt?: string;
   publishedBy?: "organiser" | "sheltuh";
+  /**
+   * GET /admin/events?status=published&edited=1 only ("Recently edited"):
+   * when the organiser last changed it themselves (a live edit or a Who's
+   * Going change; the event's log says what).
+   */
+  organiserEditedAt?: string;
 }
 
 /** An event's trending curation as AdminEventRecord carries it. */
@@ -4010,6 +4016,30 @@ export interface EventUpdateInput extends EventInput {
 
 /** The 409's `code` when an organiser's edit sent a stale `expectedUpdatedAt` (EventUpdateInput). */
 export const EVENT_EDIT_CONFLICT_CODE = "event_edit_conflict";
+
+/**
+ * PATCH /api/events/{id}/live (updateLiveEvent): the organiser's change to
+ * their published event while it's on sale, saved at once with no re-review.
+ * `expectedUpdatedAt` is required (EventRecord.updatedAt as read; a Who's
+ * Going change returns the new one). Send at least one of the other fields;
+ * each absent is kept, and null clears `beforeYouGo`, `ticketNote`,
+ * `ageRestriction` and `sections`. They're checked as on the editor's save
+ * (EventInput). Nothing else can change live: any other field is ApiError 400
+ * with fieldErrors on it.
+ */
+export interface LiveEventUpdateInput {
+  expectedUpdatedAt: string;
+  description?: string;
+  category?: EventCategory;
+  beforeYouGo?: BeforeYouGoItem[] | null;
+  ticketNote?: string | null;
+  /** Only relaxed (or kept) once the event has orders: stricter is ApiError 409 `code: "age_restriction_tightened"`. */
+  ageRestriction?: AgeRestriction | null;
+  sections?: EventSectionInput[] | null;
+}
+
+/** The 409 codes of a live edit (besides `age_restriction_tightened`). */
+export type LiveEditConflictCode = "event_changed" | "event_not_published" | "event_ended" | "review_required";
 
 /** Google Places through our own routes (lib/api/places.ts, which says how a search session works). */
 /** One suggestion: the place's name (or street address), and the rest of its address. */

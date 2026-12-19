@@ -946,7 +946,7 @@ describe("Data API lock-out", () => {
     ]);
   });
 
-  it("the age restriction, section and Who's Going setting functions exist, pin search_path, aren't security definer or client-executable", async () => {
+  it("the age restriction, section, Who's Going setting and live edit functions exist, pin search_path, aren't security definer or client-executable", async () => {
     const names = [
       "age_restriction_rank",
       "event_playlist_url_ok",
@@ -955,6 +955,7 @@ describe("Data API lock-out", () => {
       "event_sections_of",
       "event_sections_ok",
       "set_event_whos_going",
+      "organiser_edit_live_event",
     ];
     expect(await privateFunctions(names)).toEqual(locked(names));
     const definers = await db.query(

@@ -350,6 +350,9 @@ select version, file, coalesce(applied, false) as applied
       exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'whos_going_locked'
                  and not attisdropped and atttypid = 'boolean'::regtype)
       and exists (select 1 from pg_constraint where conname = 'events_whos_going_locked_off')
-      and exists (select 1 from fn where proname = 'set_event_whos_going'))
+      and exists (select 1 from fn where proname = 'set_event_whos_going')),
+    ('20261219000300', 'event_live_edit',
+      exists (select 1 from fn where proname = 'organiser_edit_live_event')
+      and to_regclass('public.event_moderation_log_edited_idx') is not null)
   ) as m(version, file, applied)
  order by version;

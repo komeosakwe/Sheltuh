@@ -39,8 +39,11 @@ import { PLACE_ID_PATTERN } from "./places";
 import { tooManyMarks } from "./profile-input";
 import { parseTicketing, type Ticketing } from "./ticketing-input";
 import type { EventCategory, TicketTypeInput } from "./types";
+import { HttpError } from "./http";
 import {
+  EXPECTED_UPDATED_AT_MESSAGE,
   fail,
+  parseOptionalExpectedUpdatedAt,
   requireCategory,
   requireLocalDateTime,
   requireString,
@@ -667,4 +670,64 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
     ...(ageRestriction !== undefined ? { ageRestriction } : {}),
     ...(sections !== undefined ? { sections } : {}),
   };
+}
+
+/** What an organiser may change while their event is live (PATCH /api/events/{id}/live). */
+export const LIVE_EDIT_FIELDS = ["description", "category", "beforeYouGo", "ticketNote", "ageRestriction", "sections"] as const;
+export type LiveEditField = (typeof LIVE_EDIT_FIELDS)[number];
+
+/** A live edit: only the fields sent (each optional; absent is kept), validated as on PATCH /api/events/{id}. */
+export type LiveEventFields = Partial<Pick<EventInput, LiveEditField>>;
+
+/** Shown on a field that can't change while the event is live. */
+export const LIVE_EDIT_LOCKED = "This can't be changed while the event is live. Contact Sheltüh to change it.";
+/** Shown when a live edit sends nothing to change. */
+export const LIVE_EDIT_EMPTY = `Send at least one of: ${LIVE_EDIT_FIELDS.join(", ")}.`;
+
+const isLiveEditField = (key: string): key is LiveEditField => (LIVE_EDIT_FIELDS as readonly string[]).includes(key);
+/** A key worth naming back in fieldErrors (any other gets the one `body` error). */
+const NAMEABLE_KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+
+/**
+ * The body of PATCH /api/events/{id}/live: `expectedUpdatedAt` (required: the
+ * EventRecord.updatedAt the client read) and at least one of
+ * LIVE_EDIT_FIELDS, each checked exactly as parseEventInput checks it
+ * (`description` required text of at most 4000 characters, text-direction
+ * controls removed; `category` one of the list; `beforeYouGo`, `ticketNote`,
+ * `ageRestriction`, `sections` with null clearing them, and sections checked
+ * against the event's own `ticketingMode`). Any other key is refused, never
+ * ignored: fieldErrors[key] = LIVE_EDIT_LOCKED (`body` for a key that isn't
+ * a plain name). 400 with every error at once.
+ */
+export function parseLiveEventEdit(
+  body: Record<string, unknown>,
+  ticketingMode: TicketingMode,
+): { fields: LiveEventFields; expectedUpdatedAt: string } {
+  const errors: Record<string, string> = {};
+  for (const key of Object.keys(body)) {
+    if (key === "expectedUpdatedAt" || isLiveEditField(key)) continue;
+    if (NAMEABLE_KEY.test(key)) errors[key] = LIVE_EDIT_LOCKED;
+    else errors.body = "Send only the fields that can change while the event is live.";
+  }
+  const expectedUpdatedAt = parseOptionalExpectedUpdatedAt(body.expectedUpdatedAt, errors);
+  if (expectedUpdatedAt === null && !errors.expectedUpdatedAt) errors.expectedUpdatedAt = EXPECTED_UPDATED_AT_MESSAGE;
+
+  const fields: LiveEventFields = {};
+  if (body.description !== undefined) {
+    fields.description = requireString(withoutDirectionControls(body.description), "description", errors, 4000);
+  }
+  if (body.category !== undefined) fields.category = requireCategory(body.category, "category", errors);
+  const beforeYouGo = parseBeforeYouGo(body.beforeYouGo, errors);
+  if (beforeYouGo !== undefined) fields.beforeYouGo = beforeYouGo;
+  const ticketNote = parseTicketNote(body.ticketNote, errors);
+  if (ticketNote !== undefined) fields.ticketNote = ticketNote;
+  const ageRestriction = parseAgeRestriction(body.ageRestriction, errors);
+  if (ageRestriction !== undefined) fields.ageRestriction = ageRestriction;
+  const sections = parseEventSections(body.sections, ticketingMode, errors);
+  if (sections !== undefined) fields.sections = sections;
+
+  const sent = LIVE_EDIT_FIELDS.some((key) => body[key] !== undefined);
+  if (!sent && Object.keys(errors).length === 0) throw new HttpError(400, LIVE_EDIT_EMPTY);
+  if (Object.keys(errors).length > 0) fail(errors);
+  return { fields, expectedUpdatedAt: expectedUpdatedAt as string };
 }
