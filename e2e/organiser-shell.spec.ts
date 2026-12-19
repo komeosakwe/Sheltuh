@@ -123,7 +123,9 @@ test.describe("desktop 1440", () => {
     await expect(page).toHaveURL(/\/dashboard\/payouts$/, { timeout: 30_000 });
     await expect(nav.getByRole("link", { name: "Payouts" })).toHaveAttribute("aria-current", "page");
     await expect(nav.getByRole("link", { name: "Events" })).not.toHaveAttribute("aria-current");
-    await page.goto("/dashboard/new");
+    // A page inside Events: an event's Manage page (New event is full screen, outside the frame: FINAL
+    // frames 807:11955 and 807:12351).
+    await page.goto("/dashboard/evt-1");
     await expect(nav.getByRole("link", { name: "Events" })).toHaveAttribute("aria-current", "true", { timeout: 30_000 });
   });
 
