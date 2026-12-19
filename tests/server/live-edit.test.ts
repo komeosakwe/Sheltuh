@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { isLoggedValueDigest, LIVE_EDIT_LOG_VALUE_MAX_BYTES } from "@/lib/api/types";
 import { AGE_RESTRICTION_TIGHTENED } from "@/lib/age-restriction";
 import { TICKETING_LINK_REFUSED } from "@/lib/event-sections";
 import { adminListEvents, adminUnpublishEvent } from "@/lib/server/handlers/admin";
@@ -310,6 +312,73 @@ describe("PATCH /api/events/{id}/live", () => {
     expect([perEvent.status, perEvent.body.code]).toEqual([429, "event_rate_limited"]);
     expect(Number(perEvent.headers.get("retry-after"))).toBe(24 * 3600);
     expect((await current()).description).toBe(event.description);
+  });
+
+  it(`logs a value over ${LIVE_EDIT_LOG_VALUE_MAX_BYTES} bytes as its size and hash (the event keeps it whole); shorter ones whole`, async () => {
+    /** `n` characters of plain words (no trailing space). */
+    const words = (n: number) => "abcdefghi ".repeat(Math.ceil(n / 10)).slice(0, n - 1) + "z";
+    /** The digest of a string as the migration makes it: over its JSON text. */
+    const digestOf = (text: string) => {
+      const json = JSON.stringify(text);
+      return { omitted: true, bytes: Buffer.byteLength(json), sha256: createHash("sha256").update(json).digest("hex") };
+    };
+    const atLimit = words(LIVE_EDIT_LOG_VALUE_MAX_BYTES - 2); // its JSON text: exactly the limit
+    const overLimit = words(LIVE_EDIT_LOG_VALUE_MAX_BYTES - 1); // one byte over
+    const long = words(4000);
+    const lineup = {
+      type: "lineup",
+      items: Array.from({ length: 30 }, (_, i) => ({ name: `Artist number ${i + 1} with a long stage name`, detail: "Support" })),
+    };
+
+    let version = (await current()).updatedAt;
+    let res = await live(event.eventId, { expectedUpdatedAt: version, description: atLimit });
+    expect(res.status).toBe(200);
+    expect((await logOf()).at(-1)!.details).toEqual({ description: { old: event.description, new: atLimit } });
+
+    version = res.body.updatedAt;
+    res = await live(event.eventId, { expectedUpdatedAt: version, description: overLimit });
+    expect(res.status).toBe(200);
+    expect((await logOf()).at(-1)!.details).toEqual({ description: { old: atLimit, new: digestOf(overLimit) } });
+
+    version = res.body.updatedAt;
+    res = await live(event.eventId, { expectedUpdatedAt: version, description: long, ticketNote: "Bring ID", sections: [lineup] });
+    expect(res.status).toBe(200);
+    const details = (await logOf()).at(-1)!.details!;
+    expect(details.description).toEqual({ old: digestOf(overLimit), new: digestOf(long) });
+    expect(details.ticketNote).toEqual({ old: null, new: "Bring ID" });
+    // The sections' digest is over their stored JSON text: the same hash as the event's own sections now.
+    const [row] = await api.db.query<{ bytes: number; sha256: string }>(
+      `select octet_length(convert_to(sections::text, 'UTF8')) as bytes, encode(sha256(convert_to(sections::text, 'UTF8')), 'hex') as sha256
+         from public.events where id = $1`,
+      [event.eventId],
+    );
+    expect(row.bytes).toBeGreaterThan(LIVE_EDIT_LOG_VALUE_MAX_BYTES);
+    expect(details.sections).toEqual({ old: null, new: { omitted: true, bytes: row.bytes, sha256: row.sha256 } });
+    // The entry stays small, whatever was changed.
+    const [{ size }] = await api.db.query<{ size: number }>(
+      `select octet_length(details::text) as size from public.event_moderation_log where event_id = $1 order by id desc limit 1`,
+      [event.eventId],
+    );
+    expect(size).toBeLessThan(1024);
+
+    // The event holds the whole values; the organiser's log shows the digests, which the type guard tells apart.
+    const after = res.body as EventRecord;
+    expect(after.description).toBe(long);
+    expect(after.sections).toEqual([lineup]);
+    const changes = after.moderationLog.at(-1)!.changes!;
+    expect(isLoggedValueDigest(changes.description!.new)).toBe(true);
+    expect(isLoggedValueDigest(changes.description!.old)).toBe(true);
+    expect(isLoggedValueDigest(changes.sections!.new)).toBe(true);
+    expect(isLoggedValueDigest(changes.ticketNote!.new)).toBe(false);
+    expect(changes.ticketNote).toEqual({ old: null, new: "Bring ID" });
+
+    // A change past the first 1024 bytes is still a change (judged on the whole values), logged with two hashes.
+    const longer = `${long.slice(0, -1)}y`;
+    version = after.updatedAt;
+    res = await live(event.eventId, { expectedUpdatedAt: version, description: longer });
+    expect(res.status).toBe(200);
+    expect(res.body.updatedAt).not.toBe(version);
+    expect((await logOf()).at(-1)!.details).toEqual({ description: { old: digestOf(long), new: digestOf(longer) } });
   });
 
   it("the database refuses anything but the live-editable fields, whatever the caller sends", async () => {

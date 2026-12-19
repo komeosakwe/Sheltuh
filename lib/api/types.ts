@@ -311,6 +311,38 @@ export interface TicketingFieldChange<T> {
   new: T | null;
 }
 
+/**
+ * A value an organiser's live edit logged without its text (PATCH
+ * /events/{id}/live; supabase/migrations/20261219000400_live_edit_log_digest.sql):
+ * a value whose JSON text is over LIVE_EDIT_LOG_VALUE_MAX_BYTES bytes (UTF-8)
+ * is logged as its size and hash, as the old side, the new side or both.
+ * The event itself holds the newest value. Only in `description`,
+ * `beforeYouGo`, `ticketNote` and `sections` of an `edited` entry; tell it
+ * apart with isLoggedValueDigest (none of those values is ever an object).
+ */
+export interface LoggedValueDigest {
+  omitted: true;
+  /** The value's JSON text (Postgres jsonb's own form: `value::text`) in UTF-8 bytes. */
+  bytes: number;
+  /** The SHA-256 of those bytes, lowercase hex: equal hashes, equal values. */
+  sha256: string;
+}
+
+/** Above this many bytes, a live edit logs a value as a LoggedValueDigest (the migration's own limit). */
+export const LIVE_EDIT_LOG_VALUE_MAX_BYTES = 1024;
+
+/** Whether a logged value is a LoggedValueDigest rather than the value itself. */
+export function isLoggedValueDigest(value: unknown): value is LoggedValueDigest {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).omitted === true &&
+    typeof (value as Record<string, unknown>).bytes === "number" &&
+    typeof (value as Record<string, unknown>).sha256 === "string"
+  );
+}
+
 /** What an admin's ticketing change changed: only the fields that did. */
 export interface TicketingChanges {
   ticketingMode?: TicketingFieldChange<TicketingMode>;
@@ -329,7 +361,8 @@ export interface TicketingChanges {
  */
 export interface EventEditChanges {
   title?: TicketingFieldChange<string>;
-  description?: TicketingFieldChange<string>;
+  /** A LoggedValueDigest on a side an organiser's live edit logged without its text (long). */
+  description?: TicketingFieldChange<string | LoggedValueDigest>;
   category?: TicketingFieldChange<EventCategory>;
   venueName?: TicketingFieldChange<string>;
   venueAddress?: TicketingFieldChange<string>;
@@ -359,9 +392,9 @@ export interface EventEditChanges {
   /** An admin changed the venue location (null: none, an event from before venue locations). */
   location?: TicketingFieldChange<VenueLocation>;
   /** An admin changed the "Before you go" rows: the old and new lists (null: none). */
-  beforeYouGo?: TicketingFieldChange<BeforeYouGoItem[]>;
+  beforeYouGo?: TicketingFieldChange<BeforeYouGoItem[] | LoggedValueDigest>;
   /** An admin changed the line on the ticket (null: none). */
-  ticketNote?: TicketingFieldChange<string>;
+  ticketNote?: TicketingFieldChange<string | LoggedValueDigest>;
   /**
    * An admin changed last entry, an ISO instant with an offset (null: none),
    * or moved the times so the stored one no longer fit (cleared: new null).
@@ -370,7 +403,7 @@ export interface EventEditChanges {
   /** An admin changed the age restriction (null: none). */
   ageRestriction?: TicketingFieldChange<AgeRestriction>;
   /** An admin changed the sections: the old and new lists (null: none). */
-  sections?: TicketingFieldChange<EventSection[]>;
+  sections?: TicketingFieldChange<EventSection[] | LoggedValueDigest>;
   /** The organiser turned Who's Going off (old true, new false) or on again (PUT /events/{id}/whos-going). */
   whosGoing?: TicketingFieldChange<boolean>;
 }
@@ -497,7 +530,11 @@ export interface ModerationLogEntry {
   by: string;
   at: string;
   reason?: string;
-  /** For `ticketing_changed` and `edited` only: the old and new value of each field that changed. */
+  /**
+   * For `ticketing_changed` and `edited` only: the old and new value of each
+   * field that changed. An organiser's live edit logs a long value as a
+   * LoggedValueDigest (isLoggedValueDigest), not the text.
+   */
   changes?: TicketingChanges & EventEditChanges;
 }
 
@@ -683,6 +720,14 @@ export interface EventRecord {
    * or submitted again.
    */
   rejectionReason?: string;
+  /**
+   * Oldest first. In a read of one event (GET /organisers/me/events/{id},
+   * GET /admin/events/{id}, and what the organiser's and admin's writes
+   * return): its newest 50 entries (lib/server/records.ts EVENT_LOG_LIMIT;
+   * older ones aren't sent). In the admin's lists (GET /admin/events): only
+   * its `submitted` entries, without `reason` or `changes`. Everywhere else
+   * (the organiser's list): empty. `ticketingLocked` never depends on it.
+   */
   moderationLog: ModerationLogEntry[];
   createdAt: string;
   updatedAt: string;

@@ -244,7 +244,7 @@ async function deliverTicketEmail(deps: Deps, job: ClaimedJob, orderId: string):
     // Not something to retry: nothing will change by itself.
     if (!order || order.status !== "paid") return { sent: false, error: "the order isn't paid", permanent: true };
     if (!order.buyerEmail) return { sent: false, error: "the order has no email address", permanent: true };
-    const event = await findEventById(deps.db, order.eventId);
+    const event = await findEventById(deps.db, order.eventId, { log: false });
     if (!event) return { sent: false, error: "the event no longer exists", permanent: true };
     // Which wallets' passes are on, for the per-ticket "Add to … Wallet" links (neither call throws: off is undefined).
     const wallet = { google: !!deps.googleWallet(), apple: !!(await deps.appleWallet()) };
@@ -436,7 +436,7 @@ async function deliverTicketTransferEmail(deps: Deps, job: ClaimedJob, kind: Tra
       [String(job.job_id), cutoff],
     );
     if (!row) return skip("the ticket transfer no longer exists");
-    const event = await findEventById(deps.db, row.event_id);
+    const event = await findEventById(deps.db, row.event_id, { log: false });
     if (!event) return skip("the event no longer exists");
     const siteUrl = deps.siteUrl();
     const ticket = {
@@ -588,7 +588,7 @@ async function deliverWaitlistEmail(deps: Deps, entryId: string): Promise<Outcom
     );
     if (!state?.open) return skip("the event isn't open any more");
     if (!state.available) return skip("the tickets sold out again");
-    const event = await findEventById(deps.db, entry.event_id);
+    const event = await findEventById(deps.db, entry.event_id, { log: false });
     if (!event) return skip("the event no longer exists");
 
     const token = randomBytes(32).toString("base64url");
@@ -1263,7 +1263,7 @@ async function deliverEventReminder(deps: Deps, jobId: string): Promise<Outcome>
     if (!row.upcoming) return skip("the event has started");
     if (!row.soon) return skip("the event is further off now");
     if (!buyerEmail || !isPlainEmailAddress(buyerEmail)) return skip("the order has no usable email address");
-    const event = await findEventById(deps.db, row.event_id);
+    const event = await findEventById(deps.db, row.event_id, { log: false });
     if (!event) return skip("the event no longer exists");
     // Moved since it was queued (e.g. postponed by a day): it says "Today" or "Tomorrow", so it waits until that's
     // true in the event's own zone, without using an attempt. Further off than the lead window, it's skipped above.
@@ -1392,7 +1392,7 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
       orderId = other.id;
     }
     // The event's card and detail rows.
-    const event = await findEventById(deps.db, row.event_id);
+    const event = await findEventById(deps.db, row.event_id, { log: false });
     const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
       `select private.take_platform_rate_limit($1, $2, interval '1 day') as allowed`,
       [HOLDER_MESSAGES_DAILY.bucket, HOLDER_MESSAGES_DAILY.limit],

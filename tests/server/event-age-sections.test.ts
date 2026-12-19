@@ -21,6 +21,7 @@ import { ageTagLabel } from "@/lib/age-tag";
 import { adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { adminCreateEvent, adminUpdateEvent } from "@/lib/server/handlers/admin-authoring";
 import { createEventDraft, getMyEvent, listMyEvents, updateEventDraft } from "@/lib/server/handlers/events";
+import { publishEvent } from "@/lib/server/handlers/event-publish";
 import { getPublicEventBySlug, listPublicEvents } from "@/lib/server/handlers/public-events";
 import { AGE_RESTRICTION_INVALID } from "@/lib/server/event-input";
 import type { AdminEventRecord, EventRecord } from "@/lib/server/types";
@@ -424,5 +425,99 @@ describe("an admin's create and edit", () => {
     expect(tightened.status).toBe(409);
     expect(tightened.body.code).toBe("age_restriction_tightened");
     expect(await stored(event.eventId)).toMatchObject({ age: null });
+  });
+});
+
+describe("sections kept by an edit that makes the event Sheltüh-ticketed", () => {
+  const VENUE_LINK = { label: "Venue info", url: "https://thetote.com.au/info" };
+  const PLAYLIST = { type: "playlist", url: "https://open.spotify.com/playlist/37i9dQZF1DX" };
+  const TICKET_SITE_SECTIONS = [
+    { type: "links", items: [VENUE_LINK, { label: "Tickets", url: "https://www.eventbrite.com.au/e/123" }] },
+    PLAYLIST,
+  ];
+  const REFUSED = { "sections[0].items[1].url": TICKETING_LINK_REFUSED };
+
+  /** An external draft whose sections link to a ticketing site (allowed while it's external). */
+  async function externalDraft(): Promise<EventRecord> {
+    const res = await create({ ticketingMode: "external", externalTicketUrl: "https://humanitix.com/e/x", ticketTypes: [], sections: TICKET_SITE_SECTIONS });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return res.body as EventRecord;
+  }
+
+  async function mode(eventId: string): Promise<string> {
+    const [r] = await api.db.query<{ mode: string }>(`select ticketing_mode as mode from public.events where id = $1`, [eventId]);
+    return r.mode;
+  }
+
+  it("the organiser's switch to Sheltüh without sending sections is a 400 naming the link, nothing written", async () => {
+    const event = await externalDraft();
+    const res = await patch(event.eventId, { ticketingMode: "sheltuh" });
+    expect(res.status).toBe(400);
+    expect(res.body.fieldErrors).toEqual(REFUSED);
+    expect(await mode(event.eventId)).toBe("external");
+    expect((await stored(event.eventId)).sections).toEqual(TICKET_SITE_SECTIONS);
+
+    // Still external, the kept sections are fine; switching while sending sections is checked as ever.
+    expect((await patch(event.eventId, { ticketingMode: "external", externalTicketUrl: "https://humanitix.com/e/x", ticketTypes: [], title: "Kept" })).status).toBe(200);
+    const sent = await patch(event.eventId, { ticketingMode: "sheltuh", sections: TICKET_SITE_SECTIONS });
+    expect(sent.status).toBe(400);
+    expect(sent.body.fieldErrors).toEqual(REFUSED);
+
+    // Without the ticketing link: switched, the rest of the sections kept.
+    const fixed = [{ type: "links", items: [VENUE_LINK] }, PLAYLIST];
+    const switched = await patch(event.eventId, { ticketingMode: "sheltuh", sections: fixed });
+    expect(switched.status, JSON.stringify(switched.body)).toBe(200);
+    expect(switched.body).toMatchObject({ ticketingMode: "sheltuh", sections: fixed });
+    // Now Sheltüh-ticketed with clean sections, an edit without them is fine.
+    expect((await patch(event.eventId, { title: "Renamed" })).status).toBe(200);
+  });
+
+  it("an organiser's edit without sections of a Sheltüh-ticketed event that somehow has such a link is refused too", async () => {
+    const event = await draftEvent(api, organiser, { sections: SECTIONS });
+    await api.db.query(`update public.events set sections = $2::text::jsonb where id = $1`, [event.eventId, JSON.stringify(TICKET_SITE_SECTIONS)]);
+    const res = await patch(event.eventId, { title: "Renamed" });
+    expect(res.status).toBe(400);
+    expect(res.body.fieldErrors).toEqual(REFUSED);
+    // Clearing them is how it's fixed.
+    expect((await patch(event.eventId, { title: "Renamed", sections: null })).status).toBe(200);
+  });
+
+  it("the admin's switch to Sheltüh without sending sections is a 400 naming the link, nothing written", async () => {
+    const event = await externalDraft();
+    const body = {
+      ...eventInput(),
+      ticketingMode: "sheltuh",
+      expectedUpdatedAt: event.updatedAt,
+    };
+    const res = await api.call(adminUpdateEvent, { token: admin.token, params: { eventId: event.eventId }, body, method: "PATCH" });
+    expect(res.status).toBe(400);
+    expect(res.body.fieldErrors).toEqual(REFUSED);
+    expect(await mode(event.eventId)).toBe("external");
+
+    const cleared = await api.call(adminUpdateEvent, {
+      token: admin.token,
+      params: { eventId: event.eventId },
+      body: { ...body, sections: null },
+      method: "PATCH",
+    });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+    expect(cleared.body.ticketingMode).toBe("sheltuh");
+    expect(cleared.body).not.toHaveProperty("sections");
+  });
+
+  it("publishing a Sheltüh-ticketed draft whose sections link to a ticketing site is a 409 naming it, nothing published", async () => {
+    const event = await draftEvent(api, organiser, { ticketTypes: [{ id: "free", name: "Free entry", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 10 }] });
+    await api.db.query(`update public.events set sections = $2::text::jsonb where id = $1`, [event.eventId, JSON.stringify(TICKET_SITE_SECTIONS)]);
+    const res = await api.call(publishEvent, { token: organiser.token, params: { eventId: event.eventId }, method: "POST" });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe(TICKETING_LINK_REFUSED);
+    expect(res.body.fieldErrors).toEqual(REFUSED);
+    const [r] = await api.db.query<{ status: string }>(`select status::text as status from public.events where id = $1`, [event.eventId]);
+    expect(r.status).toBe("draft");
+
+    // Without the link, it publishes.
+    await api.db.query(`update public.events set sections = null where id = $1`, [event.eventId]);
+    const ok = await api.call(publishEvent, { token: organiser.token, params: { eventId: event.eventId }, method: "POST" });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
   });
 });

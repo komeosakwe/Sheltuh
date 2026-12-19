@@ -956,6 +956,7 @@ describe("Data API lock-out", () => {
       "event_sections_ok",
       "set_event_whos_going",
       "organiser_edit_live_event",
+      "live_edit_log_value",
     ];
     expect(await privateFunctions(names)).toEqual(locked(names));
     const definers = await db.query(
