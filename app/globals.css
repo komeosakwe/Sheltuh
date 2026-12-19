@@ -105,10 +105,10 @@
   --menu-hover: #fffae7;
   /* The site footer, as Latte's 1120 "Dash / Site footer" frames draw it: black in both themes, so
      these are constants, never re-scoped. Footer only. */
-  --footer-label: #999999; /* column labels, "Theme" and the legal row (Mono/S): 7.36:1 on black */
-  --footer-line: #595959; /* the Light / Dark switch's 1px border */
-  --footer-quiet: #bfbfbf; /* the switch's unchosen option: 11.4:1 on black */
-  --footer-icon: #d9d6cf; /* Contact Sheltüh's line icons */
+  --footer-label: #a3a3a3; /* column labels and "Theme" (Mono/S; the 1201 frames' text/disabled): 8.3:1 on black */
+  --footer-line: #5c5c5c; /* the Light / Dark switch's 1px border (the 1201 frames' text/secondary) */
+  --footer-quiet: #a3a3a3; /* the switch's unchosen option (the 1201 frames' text/disabled): 8.3:1 on black */
+  --footer-icon: #e5e3de; /* Contact Sheltüh's line icons (the 1201 frames' border/subtle) */
 }
 
 /* Dark (docs/design/theme-white-dark.md §2.2): set on <html> by the no-flash script
@@ -239,32 +239,6 @@
   --signal-text: #d03e00;
   background: var(--background);
   color: var(--foreground);
-}
-
-/* The header's search (components/SearchBar.tsx `inHeader`; Latte's 1203 "Header search" component), once it's the
-   inline bar from 1280px: pinned to Light in both themes (the dark-mode dev note 953:7908), so it stays white with
-   black text on the black header. The Light colour tokens exactly as in :root (and [data-surface="paper"]). Below
-   1280px it's the full-screen search sheet, which follows the page's theme ([data-surface="page"] on the sheet). */
-@media (width >= 80rem) {
-  [data-header-search] [data-search-bar] {
-    color-scheme: light;
-    --background: #ffffff;
-    --card: #ffffff;
-    --surface: #f2f1ee;
-    --surface-border: #e5e3de;
-    --foreground: #000000;
-    --muted: #5c5c5c;
-    --hover: #fffae7;
-    --disabled: #a3a3a3;
-    --accent: #000000;
-    --accent-strong: #262626;
-    --accent-foreground: #ffffff;
-    --danger: #b3261e;
-    --danger-foreground: #ffffff;
-    --signal-ink: #a02a00;
-    --signal-text: #d03e00;
-    color: var(--foreground);
-  }
 }
 
 /* Back to the page's theme inside an ink section: the header's avatar menu (components/nav/AccountMenu.tsx),
@@ -1208,22 +1182,30 @@ h4 {
   --umlaut-mask: var(--umlaut-mask-nav);
 }
 
-/* The header's words (the 1203 "Header · 64" row): Discover, Nearby, Community, Sign in and For organisers in
-   Label/Button, Instrument Sans Medium 16/1.3 with -0.75% tracking (the phone drawer keeps label-nav). */
+/* The header's words (Latte's 1201 "Site header"): Discover, Nearby, Community, Sign in, Admin, For organisers and
+   Messages in Label/Nav, Instrument Sans Medium 18/1.3 with -0.75% tracking, from 1280px. The frames draw only 1440;
+   at 1024–1279px they're 16px (Label/Button, as the 1203 frames' row there), so an admin's row fits. The phone
+   drawer keeps label-nav. */
 @utility label-header {
   font-family: var(--face-sans);
   font-weight: 500;
   letter-spacing: -0.0075em;
   font-size: 1rem;
   line-height: 1.3;
+  @media (width >= 80rem) {
+    font-size: 1.125rem;
+  }
 }
 
-/* The header's nav button ("For organisers"), with `umlaut`: 40px tall as the 1203 frames draw it (a 16/1.3 Medium
-   label, 16px sides inside the 1.5px stroke), radius 8. Its dots are the header's pair (two 6px squares, 20px across)
-   10px above the button's outer edge, not on the label (the ::before is placed from inside the stroke, so the stroke
-   is taken off too), on the avatar's and the nav items' row; hover adds the --hover fill, and the current page fills
-   it in the text colour (no underline: the fill carries the state). In the black (ink) header: a white stroke and
-   label in both themes. */
+/* The header's nav buttons ("Admin" and "For organisers", the 1201 "Nav button"), with `umlaut`: from 1280px 42px
+   tall (an 18/1.3 Medium label, 8px above and below and 24px sides inside the 1.5px stroke); at 1024–1279px 40px (a
+   16px label, 16px sides: the 1203 frames' row there, so an admin's row fits); radius 8. Its dots are the
+   header's pair (two 6px squares, 20px across) 9px above the button's outer edge (10px for the 40px one), not on
+   the label (the ::before is
+   placed from inside the stroke, so the stroke is taken off too), on the avatar's and the nav items' row, 2px under
+   the header's top; hover adds the --hover fill, and the current page fills it in the text colour (no underline: the
+   fill carries the state), except Admin (data-outline-current), which the admin's frames draw outlined with its dots
+   on. In the black (ink) header: a white stroke and label in both themes. */
 @utility nav-button {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
@@ -1243,22 +1225,29 @@ h4 {
   font-size: 1rem;
   line-height: 1.3;
   color: var(--foreground);
+  @media (width >= 80rem) {
+    --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+    min-height: 2.625rem;
+    padding: 0.5rem 1.5rem;
+    font-size: 1.125rem;
+  }
   @media (hover: hover) {
-    &:hover:not([aria-current="page"]) {
+    &:hover:not([aria-current="page"]:not([data-outline-current])) {
       background: var(--hover);
     }
   }
-  &[aria-current="page"] {
+  &[aria-current="page"]:not([data-outline-current]) {
     background: var(--foreground);
     color: var(--background);
   }
 }
 
 /* The header's Messages button (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`:
-   outlined, not filled. The same 40px and 16/1.3 Medium label as For organisers (nav-button), 24px sides inside a
+   outlined, not filled. The same height and label as For organisers (nav-button: 42px and 18/1.3 Medium from 1280px,
+   40px and 16px below), 24px sides inside a
    1.5px stroke in text/secondary (--muted: #a3a3a3 in the black ink header, in both themes), radius 8, the white
-   label and the count 8px apart. Its dots are the header's pair, 10px above it on the same row as For organisers'
-   (from inside the stroke, as there); hover adds the --hover fill. The count is CountBadge's orange 16px pill
+   label and the count 8px apart. Its dots are the header's pair on the same row as For organisers' (from inside the
+   stroke, as there); hover adds the --hover fill. The count is CountBadge's orange 16px pill
    (shape="pill") at the frames' 12px Medium, radius 8, centred on the label. */
 @utility nav-outline {
   --umlaut-w: 20px;
@@ -1280,10 +1269,19 @@ h4 {
   font-size: 1rem;
   line-height: 1.3;
   color: var(--foreground);
+  @media (width >= 80rem) {
+    --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+    min-height: 2.625rem;
+    font-size: 1.125rem;
+  }
   @media (hover: hover) {
     &:hover {
       background: var(--hover);
     }
+  }
+  /* The admin's header (807:10904) draws Messages' stroke white, as its foot rule. */
+  &[data-admin-area] {
+    border-color: var(--foreground);
   }
   & > [data-unread-badge] {
     font-weight: 500;

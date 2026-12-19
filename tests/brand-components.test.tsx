@@ -111,7 +111,7 @@ describe("DotsMark", () => {
 
 describe("Footer", () => {
   // Latte's 1120 footer frames: the orange wordmark 151 × 34 at every width (owner, 22 Oct 2026: never full width).
-  it("is an ink section with the decorative orange wordmark, 34px tall at every width; the © line carries the name", () => {
+  it("is an ink section with the decorative orange wordmark, 34px tall at every width; no legal row or © line (the 1201 frames)", () => {
     const { container } = render(<Footer />);
     const footer = container.querySelector("footer");
     expect(footer).toHaveAttribute("data-surface", "ink");
@@ -120,14 +120,16 @@ describe("Footer", () => {
     expect(wordmark).toHaveClass("text-signal", "h-8.5", "w-auto");
     expect(wordmark?.getAttribute("class")).not.toMatch(/(?:^|\s)(?:sm|md|lg|xl):h-/);
     expect(wordmark).not.toHaveClass("w-full");
-    expect(screen.getByText(`© ${new Date().getFullYear()} Sheltüh`)).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Legal" })).toBeInTheDocument();
+    // Latte's 1201 "Site footer" (769:12532) has no bottom row: the legal links are Our company's.
+    expect(screen.queryByText(/©/)).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Legal" })).toBeNull();
+    expect(footer?.querySelector(".border-t")).toBeNull();
   });
 
-  it("keeps the proposal's columns, Fan support first, then Explore, Our company and Contact Sheltüh, and the legal links", () => {
+  it("keeps the proposal's columns, Fan support first, then Explore, Our company (with the legal links) and Contact Sheltüh", () => {
     render(<Footer />);
     const groups = screen.getAllByRole("navigation").map((nav) => nav.getAttribute("aria-label"));
-    expect(groups).toEqual(["Fan support", "Explore", "Our company", "Contact Sheltüh", "Legal"]);
+    expect(groups).toEqual(["Fan support", "Explore", "Our company", "Contact Sheltüh"]);
     const links = (name: string) =>
       within(screen.getByRole("navigation", { name }))
         .getAllByRole("link")
@@ -142,9 +144,13 @@ describe("Footer", () => {
       ["Nearby", "/map"],
       ["For organisers", "/organisers/apply"],
     ]);
+    // The frames' two, then the legal links (Privacy Act, ACL: reachable from every page), as its links.
     expect(links("Our company")).toEqual([
       ["About Sheltüh", "/about"],
       ["Become a partner", "/partners"],
+      ["Privacy Policy", "/privacy"],
+      ["Terms of Use", "/terms"],
+      ["Purchase Terms", "/purchase-terms"],
     ]);
     // Latte's 1120 set and order: LinkedIn, Instagram (Sheltüh's own, owner 13 Nov 2026), then email, each named for
     // screen readers, the socials opening a new tab. No TikTok: Latte's frames don't have it.
@@ -158,26 +164,12 @@ describe("Footer", () => {
       expect(social).toHaveAttribute("target", "_blank");
       expect(social).toHaveAttribute("rel", "noopener noreferrer");
     }
-    expect(links("Legal")).toEqual([
-      ["Privacy Policy", "/privacy"],
-      ["Terms of Use", "/terms"],
-      ["Purchase Terms", "/purchase-terms"],
-    ]);
   });
 
-  it("keeps the legal links (not in Latte's frames) quietly in the footer's Mono/S grey, underlined, at least 24px tall", () => {
-    render(<Footer />);
-    for (const link of within(screen.getByRole("navigation", { name: "Legal" })).getAllByRole("link")) {
-      expect(link).toHaveClass("font-mono", "text-xs", "leading-4", "text-footer-label", "min-h-6", "underline");
-      expect(link).not.toHaveClass("uppercase");
-    }
-    expect(screen.getByText(`© ${new Date().getFullYear()} Sheltüh`)).toHaveClass("font-mono", "text-footer-label");
-  });
-
-  it("keeps the campaign line (heard as one sentence), Label/Nav (Medium 18/24), under the wordmark", () => {
+  it("keeps the campaign line (heard as one sentence), Label/Nav (Medium 18/1.3, the 1201 frames), under the wordmark", () => {
     const { container } = render(<Footer />);
     const line = screen.getByText("Where is your Sheltüh?").closest("p");
-    expect(line).toHaveClass("label-nav");
+    expect(line).toHaveClass("label-header");
     expect(line).not.toHaveClass("font-semibold");
     expect(line).not.toHaveClass("display-lg");
     const wordmark = container.querySelector(`svg[viewBox="${WORDMARK.viewBox}"]`);
@@ -194,33 +186,34 @@ describe("Footer", () => {
     expect(theme.compareDocumentPosition(support) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("shows every link without expanding anything: no disclosures, Mono/S labels, Body/S rows 28 apart with 24px targets, three groups in a row with Contact below, then one row", () => {
+  it("shows every link without expanding anything: no disclosures, Mono/S labels, Body/S (14/1.3) rows 8 apart with 24px targets, three groups in a row with Contact below, then one row", () => {
     const { container } = render(<Footer />);
     // The only buttons are the theme switch's two.
     expect(within(container).queryAllByRole("button").filter((b) => !b.closest("[data-theme-switch]"))).toEqual([]);
     for (const name of ["Fan support", "Explore", "Our company"]) {
       const nav = screen.getByRole("navigation", { name });
       expect(within(nav).getByRole("list").className).not.toMatch(/(?:^|\s)hidden(?:\s|$)/);
-      // Latte's column label: IBM Plex Mono Regular 12/16 in #999, as written.
+      // Latte's column label: IBM Plex Mono Regular 12 in text/disabled (#a3a3a3).
       expect(within(nav).getByText(name)).toHaveClass("font-mono", "text-xs", "leading-4", "font-normal", "text-footer-label");
       expect(within(nav).getByText(name)).not.toHaveClass("eyebrow");
-      // 8 between rows (Latte's 28px rhythm), at every width.
+      // 8 between rows, at every width.
       expect(within(nav).getByRole("list")).toHaveClass("flex", "flex-col", "gap-2");
-      // Body/S (14/20) at every width (Figma 1120), block-level on its 20px line; 2px of padding each way (cancelled
-      // by the margin, so the rhythm holds) makes a 24px-tall target (WCAG 2.5.8).
+      // Body/S as the 1201 frames set it (14/1.3) at every width, block-level; 3px of padding each way (cancelled by
+      // the margin, so the rhythm holds) makes a 24px-tall target (WCAG 2.5.8).
       for (const link of within(nav).getAllByRole("link")) {
-        expect(link).toHaveClass("body-s", "block", "py-0.5", "-my-0.5");
+        expect(link).toHaveClass("text-sm", "leading-[1.3]", "font-normal", "block", "py-[3px]", "-my-[3px]");
         expect(link).not.toHaveClass("body-m", "min-h-11");
       }
     }
-    // LinkedIn, Instagram and email: 40px tiles 8 apart in Latte's light grey, each a 24px icon, decorative (the label names it).
+    // LinkedIn, Instagram and email: 40px tiles 8 apart in Latte's light grey, each a 26px icon (in the frames' 28px
+    // icon frame), decorative (the label names it).
     const contact = screen.getByRole("navigation", { name: "Contact Sheltüh" });
     expect(within(contact).getByText("Contact Sheltüh")).toHaveClass("font-mono", "text-footer-label");
     expect(within(contact).getByRole("list")).toHaveClass("gap-2");
     for (const icon of within(contact).getAllByRole("link")) {
       expect(icon).toHaveClass("size-10", "text-footer-icon");
       expect(icon.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-      expect(icon.querySelector("svg")).toHaveClass("size-6");
+      expect(icon.querySelector("svg")).toHaveClass("size-[26px]");
     }
     // Figma 1120 (mobile footer): Fan support, Explore and Our company side by side in one row, spread across the
     // width; Contact Sheltüh on its own row below, 24 between them. From lg (Latte's 1440) the row dissolves

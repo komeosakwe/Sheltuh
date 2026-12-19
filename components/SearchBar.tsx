@@ -25,19 +25,27 @@ function SearchIcon({ className }: { className: string }) {
   );
 }
 
+/** The phone bar's search icon, as "Icon/Search" in "Header / Mobile" (769:12534) draws it: a 14px ring and a
+ * handle set apart from it, 2px strokes. */
+function HeaderSearchIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-6">
+      <circle cx="10" cy="10" r="6" />
+      <path d="m15 17 3.5 4.5" />
+    </svg>
+  );
+}
+
 /**
- * Where the bar is inline (`lg`, or `xl` in the header) and below it, where it's the one control that opens the
+ * Where the bar is inline (`lg`; never in the header) and below it, where it's the one control that opens the
  * search sheet. Whole class names, for Tailwind.
  *
  * `page` (/search, Nearby): from lg one row, "Search events" | Where | an orange Search, radius 8 with the 1.5px
  * black stroke on white, 8px inside, 48px targets. Below lg a full-width field opens the sheet.
  *
- * `header` (the site header, Latte's 1203 "Header search" component): from xl (1280px) one compact white row, 44px
- * tall, radius 8 with no stroke, 4px inside (16px on the left): the search icon and "Search events", a 24px
- * divider, Where (the place alone) and a 36px orange square Search with the icon only (its name is still "Search").
- * It's pinned to Light in both themes (globals.css `[data-header-search] [data-search-bar]`). Below xl it's the
- * header's search button: a 40px white outline square at 1024–1279px, the bare icon in the phone bar, opening
- * the same search sheet.
+ * `header` (the phone bar's search, "Header / Mobile" 769:12534): the bare search icon, opening the search sheet.
+ * Below lg only: the desktop header has no search (Latte's 1201 frames), so the sheet closes if the window widens
+ * past lg while it's open.
  */
 const LAYOUT = {
   page: {
@@ -56,26 +64,25 @@ const LAYOUT = {
     wide: "(width >= 64rem)",
   },
   header: {
-    form: "relative flex w-full justify-end xl:block xl:max-w-140",
-    trigger:
-      "flex h-12 w-10 shrink-0 items-center justify-center rounded-control text-foreground lg:size-10 lg:border-control lg:border-foreground xl:hidden",
-    sheet: "xl:contents",
-    sheetHead: "xl:hidden",
-    bar: "flex flex-col gap-4 text-foreground xl:h-11 xl:flex-row xl:items-center xl:gap-0 xl:rounded-control xl:bg-card xl:py-1 xl:pr-1 xl:pl-4",
-    field: "relative flex items-center xl:min-w-0 xl:flex-1 xl:gap-2",
-    fieldIcon: "pointer-events-none absolute left-4 size-5 xl:static xl:shrink-0",
-    input: "xl:h-9 xl:border-0 xl:bg-transparent xl:px-0 xl:py-0 xl:focus-visible:-outline-offset-2!",
-    divider: "hidden h-6 w-px shrink-0 bg-surface-border xl:block",
-    submit: "btn btn-signal btn-lg w-full shrink-0 gap-2 xl:size-9 xl:min-h-9 xl:p-0 xl:focus-visible:-outline-offset-2!",
-    submitWord: "xl:sr-only",
-    wide: "(width >= 80rem)",
+    form: "relative flex w-full justify-end",
+    trigger: "flex h-12 w-10 shrink-0 items-center justify-center rounded-control text-foreground",
+    sheet: "",
+    sheetHead: "",
+    bar: "flex flex-col gap-4 text-foreground",
+    field: "relative flex items-center",
+    fieldIcon: "pointer-events-none absolute left-4 size-5",
+    input: "",
+    divider: "hidden",
+    submit: "btn btn-signal btn-lg w-full shrink-0 gap-2",
+    submitWord: "",
+    wide: "(width >= 64rem)",
   },
 } as const;
 
 /**
  * Site search, one bar (the rules' Search board: "Search once … One bar, one location menu"), as
- * a plain GET form to /search?q=…&near=… that works without JS. In the site header (`inHeader`, every page but
- * /search and Nearby, which have their own; Latte's 1203 homepage frames), on /search and on Nearby. When is deferred: /search reads only `q` and
+ * a plain GET form to /search?q=…&near=… that works without JS. In the phone bar of the site header (`inHeader`,
+ * every page but /search and Nearby, which have their own), on /search and on Nearby. When is deferred: /search reads only `q` and
  * `near`. The search landmark and its field are both named "Search events", the words it shows
  * (WCAG 2.5.3); the field is 16px, so iOS doesn't zoom.
  *
@@ -120,7 +127,7 @@ export default function SearchBar({
   autoFocus?: boolean;
   /** Events the page has already loaded (upcoming, in its order) to suggest under the empty field, with the time they were loaded at. */
   suggestedEvents?: { events: readonly SheltuhEvent[]; now: Date };
-  /** The site header's compact search (LAYOUT.header): inline from xl, the header's search button below it. */
+  /** The phone bar's search icon (LAYOUT.header): always the sheet, never inline. */
   inHeader?: boolean;
 }) {
   const layout = LAYOUT[inHeader ? "header" : "page"];
@@ -216,10 +223,10 @@ export default function SearchBar({
       <label htmlFor={inputId} className="sr-only">
         Search events
       </label>
-      {/* Below lg (xl in the header): the one control that opens the sheet. */}
+      {/* Below lg (always, in the header): the one control that opens the sheet. */}
       {inHeader ? (
         <button type="button" popoverTarget={sheetId} data-search-trigger="" aria-label="Search events" className={layout.trigger}>
-          <SearchIcon className="size-6" />
+          <HeaderSearchIcon />
         </button>
       ) : (
         <button
