@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { initialsFor } from "@/lib/initials";
 
 describe("initialsFor", () => {
@@ -16,5 +16,27 @@ describe("initialsFor", () => {
     ["   ", "·"],
   ])("%j → %j", (name, expected) => {
     expect(initialsFor(name)).toBe(expected);
+  });
+});
+
+describe("initialsFor without Intl.Segmenter (Hermes in the app)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it.each([
+    ["Mia T.", "MT"],
+    ["  Mia   van der Berg  ", "MB"],
+    ["Émile".normalize("NFD"), "É".normalize("NFD")],
+    ["山田 太郎", "山太"],
+    ["Ngaio 🎸", "N"],
+    ["🎸 Mia", "·"],
+    ["", "·"],
+  ])("%j → %j", async (name, expected) => {
+    vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
+    vi.resetModules();
+    const { initialsFor: fallback } = await import("@/lib/initials");
+    expect(fallback(name)).toBe(expected);
   });
 });
