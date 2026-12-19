@@ -179,13 +179,14 @@ function AttendeeCard({ event }: { event: OrganiserEventSummary }) {
       {external ? (
         <p className="dash-body-s text-muted">Tickets are sold on another site, so there&rsquo;s no list here.</p>
       ) : (
-        <dl className="grid grid-cols-3 gap-2">
+        <dl className="flex flex-col rounded-control bg-surface px-4">
           {[
             { label: "Tickets", value: attendance?.tickets },
             { label: "Checked in", value: attendance?.checkedIn },
             { label: "Passed on", value: attendance?.transfers },
           ].map((stat) => (
-            <div key={stat.label} className="flex flex-col gap-1 rounded-control bg-surface p-3">
+            // One row each, label left and count right (as Payouts' year rows): three side by side don't fit a card.
+            <div key={stat.label} className="flex items-center justify-between gap-4 border-b border-surface-border py-2.5 last:border-b-0">
               <dt className="dash-body-s text-muted">{stat.label}</dt>
               <dd className="text-lg leading-[1.2] font-bold tabular-nums">{stat.value === undefined ? "–" : formatCount(stat.value)}</dd>
             </div>
