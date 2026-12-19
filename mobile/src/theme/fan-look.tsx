@@ -12,7 +12,7 @@ export function useFanLook(): FanLook {
 }
 
 /**
- * Gives everything inside `value` as its look, as PaletteScope does for colours: a screen wraps its content (Search:
+ * Gives everything inside `value` as its look, as PaletteScope does for colours: a screen wraps its content (say,
  * `brandGuideLook`) and its chips, sheets, fields and rows follow, while the rest of the app keeps the default. It
  * reaches into RN `Modal` sheets opened inside it, as React context does.
  */

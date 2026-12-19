@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { renderRouter } from "expo-router/testing-library";
 import type { ReactElement } from "react";
 import { Text } from "react-native";
@@ -12,7 +12,7 @@ import { NO_FILTERS, stripDays } from "~/fan/filters";
 import { adaptPublicEvent } from "~/shared";
 import { FanLookProvider, useFanLook } from "~/theme/fan-look";
 import { PaletteScope } from "~/theme/palette";
-import { brand, brandGuideLook, dark, fanLook, light, radius, strokeControl, type FanLook } from "~/theme/tokens";
+import { brand, brandGuideLook, dark, fanLook, figma, light, radius, strokeControl, type FanLook } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Chip } from "~/ui/Chip";
 import { contrastRatio, fieldStroke, textActionLook, thumbRadius } from "~/ui/fan-look";
@@ -46,18 +46,18 @@ afterEach(() => {
 });
 
 describe("the fan side's look (tokens.ts fanLook)", () => {
-  it("follows the Figma by default, keeping the 1.5pt white field stroke (a grey hairline fails WCAG 1.4.11)", () => {
+  it("follows App v8 by default, keeping the 1.5pt white field stroke (a grey hairline fails WCAG 1.4.11)", () => {
     expect(fanLook).toEqual({
       selectedChip: "signal",
-      chipShape: "pill",
+      chipShape: "control",
       tabBar: "floating",
       factTone: "signal",
-      sheet: "light",
+      sheet: "dark",
       textLink: "signal",
       focusStroke: "signal",
-      thumbShape: "round",
+      thumbShape: "control",
       hostSections: "tabs",
-      sheetFooter: "pair",
+      sheetFooter: "single",
       fieldStroke: "foreground",
     });
   });
@@ -65,9 +65,9 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
   describe("selectedChip and chipShape", () => {
     const renderChip = () => show(<Chip kind="option" label="Tonight" selected onPress={jest.fn()} />);
 
-    it("by default: an orange pill with a black label and no dots", async () => {
+    it("by default: orange, radius 8, a black label and no dots", async () => {
       await renderChip();
-      expect(screen.getByRole("radio", { name: "Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 999 });
+      expect(screen.getByRole("radio", { name: "Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: radius.control });
       expect(screen.getByText("Tonight")).toHaveStyle({ color: brand.signalForeground });
       expect(dots()).toHaveLength(0);
     });
@@ -80,14 +80,20 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
       expect(dots()).toHaveLength(1);
     });
 
-    it("shapes unselected chips too, and keeps day cells radius 8 (as the Figma draws them)", async () => {
+    it("the earlier Figma's pill", async () => {
+      flip({ chipShape: "pill" });
+      await renderChip();
+      expect(screen.getByRole("radio", { name: "Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 999 });
+    });
+
+    it("draws unselected chips as App v8's glass, and keeps day cells radius 8", async () => {
       await show(
         <>
           <Chip kind="option" label="Free" onPress={jest.fn()} />
           <DayStrip days={stripDays(NOW)} selected="2026-11-14" onSelect={jest.fn()} />
         </>,
       );
-      expect(screen.getByRole("radio", { name: "Free" })).toHaveStyle({ borderRadius: 999, borderColor: dark.foreground });
+      expect(screen.getByRole("radio", { name: "Free" })).toHaveStyle({ borderRadius: radius.control, backgroundColor: figma.glass, borderColor: figma.glassStroke, borderWidth: 1 });
       const saturday = screen.getByRole("radio", { name: /Saturday/, checked: true });
       expect(saturday).toHaveStyle({ backgroundColor: brand.signal, borderRadius: radius.control });
     });
@@ -133,19 +139,18 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
       expect(screen.getByRole("button", { name: "Search events" })).toHaveStyle({ borderColor: dark.foreground, borderWidth: strokeControl });
     });
 
-    it("the alternatives: a white focus stroke; the Figma's hairline at rest (which fails 3:1, hence not the default)", async () => {
+    it("the alternatives: a white focus stroke; the Figma's hairline at rest (16% white, which fails 3:1, hence not the default)", async () => {
       flip({ focusStroke: "foreground", fieldStroke: "hairline" });
       expect(fieldStroke(look, dark, true)).toEqual({ borderColor: dark.foreground, borderWidth: 2 });
       await show(<SearchEntry onPress={jest.fn()} />);
-      expect(screen.getByRole("button", { name: "Search events" })).toHaveStyle({ borderColor: dark.surfaceBorder, borderWidth: 1 });
-      expect(contrastRatio(dark.surfaceBorder, dark.background)).toBeLessThan(3);
+      expect(screen.getByRole("button", { name: "Search events" })).toHaveStyle({ borderColor: figma.glassStroke, borderWidth: 1 });
     });
   });
 
   describe("thumbShape", () => {
-    it("by default: round host logos and suggestion thumbnails; the brand's: radius 8", () => {
-      expect(thumbRadius(fanLook, 40)).toBe(20);
-      expect(thumbRadius({ ...fanLook, thumbShape: "control" }, 40)).toBe(radius.control);
+    it("by default: radius 8 host logos and suggestion thumbnails (App v8); the earlier Figma's: round", () => {
+      expect(thumbRadius(fanLook, 40)).toBe(radius.control);
+      expect(thumbRadius({ ...fanLook, thumbShape: "round" }, 40)).toBe(20);
     });
   });
 
@@ -163,7 +168,27 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
         </Sheet>,
       );
 
-    it("by default: a white sheet with a grabber, and Clear beside an orange Show events (no count)", async () => {
+    it("by default: App v8's raised dark sheet with its grabber, Clear in the header, one orange Show events in the bottom bar", async () => {
+      const onClear = jest.fn();
+      const onShow = jest.fn();
+      await renderSheet(onClear, onShow);
+      expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: figma.raised });
+      expect(screen.getByTestId("sheet-grabber", { includeHiddenElements: true })).toHaveStyle({ backgroundColor: figma.handle });
+      expect(screen.getByRole("header", { name: "Filters" })).toHaveStyle({ color: dark.foreground });
+      // Clear takes the close button's place (the scrim still closes).
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+      expect(screen.getByText("Clear")).toHaveStyle({ color: dark.foreground, textDecorationLine: "underline" });
+      expect(screen.getByRole("button", { name: "Show events" })).toHaveStyle({ backgroundColor: brand.signal });
+      expect(screen.getByText("Show events")).toHaveStyle({ color: brand.signalForeground });
+      expect(screen.getByRole("radio", { name: "Free" })).toHaveStyle({ backgroundColor: figma.glass, borderColor: figma.glassStroke });
+      await fireEvent.press(screen.getByRole("button", { name: "Clear all filters" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Show events" }));
+      expect(onClear).toHaveBeenCalledTimes(1);
+      expect(onShow).toHaveBeenCalledTimes(1);
+    });
+
+    it("the earlier Figma's light sheet: a grabber, and Clear beside an orange Show events (no count)", async () => {
+      flip({ sheet: "light", sheetFooter: "pair" });
       const onClear = jest.fn();
       const onShow = jest.fn();
       await renderSheet(onClear, onShow);
@@ -185,8 +210,8 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
       expect(onShow).toHaveBeenCalledTimes(1);
     });
 
-    it("single: one centred black button, and Clear in the header in black, underlined (orange fails on white)", async () => {
-      flip({ sheetFooter: "single" });
+    it("light and single: one centred black button, and Clear in the header in black, underlined (orange fails on white)", async () => {
+      flip({ sheet: "light", sheetFooter: "single" });
       await renderSheet();
       expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
       expect(screen.getByText("Clear")).toHaveStyle({ color: light.foreground, textDecorationLine: "underline" });
@@ -194,44 +219,49 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
       expect(screen.getByText("Show events")).toHaveStyle({ color: light.accentForeground });
     });
 
-    it("the brand's dark sheet: no grabber, and the header's Clear in orange, which reads there", async () => {
-      flip({ sheet: "dark", sheetFooter: "single" });
+    it("dark with the pair: the header keeps Close, and Clear sits outlined beside the orange button", async () => {
+      flip({ sheetFooter: "pair" });
       await renderSheet();
-      expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: dark.card });
-      expect(screen.queryByTestId("sheet-grabber", { includeHiddenElements: true })).toBeNull();
-      expect(screen.getByText("Clear")).toHaveStyle({ color: brand.signal });
-      expect(screen.getByText("Clear")).not.toHaveStyle({ textDecorationLine: "underline" });
+      expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Clear all filters" })).toHaveStyle({ borderColor: dark.foreground });
+      expect(screen.getByRole("button", { name: "Show events" })).toHaveStyle({ backgroundColor: brand.signal });
     });
 
-    it("the Price sheet (A7): Reset in the header in black, underlined (orange fails on white); one full-width black button", async () => {
+    it("the Price sheet (App v8): Reset in the header, white and underlined; one orange Done; orange thumbs", async () => {
+      await show(<SceneFilters filters={NO_FILTERS} onChange={jest.fn()} now={NOW} />);
+      await fireEvent.press(screen.getByRole("button", { name: "Price, any" }));
+      expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: figma.raised });
+      expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+      expect(screen.getByText("Reset")).toHaveStyle({ color: dark.foreground, textDecorationLine: "underline" });
+      expect(screen.getByRole("button", { name: "Done, any price" })).toHaveStyle({ backgroundColor: brand.signal });
+      expect(screen.getByText("Any price", { includeHiddenElements: true })).toHaveStyle({ color: dark.foreground });
+    });
+
+    it("the Price sheet on the earlier light sheet: Reset in black, underlined (orange fails on white); one full-width black button", async () => {
+      flip({ sheet: "light", sheetFooter: "pair" });
       await show(<SceneFilters filters={NO_FILTERS} onChange={jest.fn()} now={NOW} />);
       await fireEvent.press(screen.getByRole("button", { name: "Price, any" }));
       expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: light.card });
       expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
       expect(screen.getByText("Reset")).toHaveStyle({ color: light.foreground, textDecorationLine: "underline" });
-      const apply = screen.getByRole("button", { name: "Show events, any price" });
+      const apply = screen.getByRole("button", { name: "Done, any price" });
       expect(apply).toHaveStyle({ backgroundColor: light.accent });
       expect(apply).not.toHaveStyle({ alignSelf: "center" });
-      expect(screen.getByText("Any price")).toHaveStyle({ color: light.accentForeground });
       expect(screen.getByTestId("range-thumb-dot-low")).toHaveStyle({ backgroundColor: light.foreground });
       expect(screen.getByTestId("range-track")).toHaveStyle({ backgroundColor: light.surfaceBorder });
       expect(screen.getByText("A$100+", { includeHiddenElements: true })).toHaveStyle({ color: light.muted });
     });
 
-    it("the Price sheet in the brand's look: a dark sheet, its button centred, thumbs white", async () => {
-      look = brandGuideLook;
-      await show(<SceneFilters filters={NO_FILTERS} onChange={jest.fn()} now={NOW} />);
-      await fireEvent.press(screen.getByRole("button", { name: "Price, any" }));
-      expect(screen.getByRole("button", { name: "Show events, any price" })).toHaveStyle({ backgroundColor: dark.accent, alignSelf: "center" });
-      expect(screen.getByTestId("range-thumb-dot-low")).toHaveStyle({ backgroundColor: dark.foreground });
-    });
-
-    it("on the light sheet, every colour Scene's When sheet uses reads on white", async () => {
-      await show(<SceneFilters filters={NO_FILTERS} onChange={jest.fn()} now={NOW} />);
-      await fireEvent.press(screen.getByRole("button", { name: "When, any" }));
-      expect(screen.getByRole("radio", { name: "Any" })).toHaveStyle({ backgroundColor: brand.signal });
-      expect(screen.getByText("Any")).toHaveStyle({ color: brand.signalForeground });
-      expect(screen.getByText("Tonight")).toHaveStyle({ color: light.foreground });
+    it("on the light sheet, every colour the Date sheet uses reads on white", async () => {
+      flip({ sheet: "light", sheetFooter: "pair" });
+      await show(<SceneFilters filters={{ ...NO_FILTERS, when: { kind: "tonight" } }} onChange={jest.fn()} now={NOW} />);
+      await fireEvent.press(screen.getByRole("button", { name: "Date, Tonight" }));
+      expect(screen.getByRole("radio", { name: "Tonight" })).toHaveStyle({ backgroundColor: brand.signal });
+      expect(within(screen.getByRole("radio", { name: "Tonight" })).getByText("Tonight")).toHaveStyle({ color: brand.signalForeground });
+      // Unselected chips keep the outline on white (not the dark side's glass).
+      expect(screen.getByRole("radio", { name: "Tomorrow" })).toHaveStyle({ borderColor: light.foreground, borderWidth: strokeControl });
+      expect(screen.getByText("Tomorrow")).toHaveStyle({ color: light.foreground });
+      await fireEvent.press(screen.getByRole("button", { name: "Pick dates" }));
       expect(screen.getAllByText("Today")[0]).toHaveStyle({ color: light.muted });
       // Text 4.5:1, strokes and fills 3:1, against the sheet's white.
       for (const ink of [light.foreground, light.muted]) expect(contrastRatio(ink, light.card)).toBeGreaterThanOrEqual(4.5);
@@ -253,13 +283,11 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
         { wrapper: ({ children }) => <FanLookProvider value={look}>{children}</FanLookProvider> },
       );
 
-    it("by default: a floating pill on its own black strip, laid out below the screen (nothing hides behind it)", async () => {
+    it("by default: App v8's bar floating over the screen (which leaves room for it: useTabBarSpace)", async () => {
       await renderTabs();
-      const bar = screen.getByTestId("tab-bar");
-      expect(bar).toHaveStyle({ backgroundColor: dark.background, paddingTop: 8 });
-      expect(bar).not.toHaveStyle({ position: "absolute" });
-      expect(screen.getByTestId("tab-list")).toHaveStyle({ borderRadius: 999, backgroundColor: dark.card });
-      expect(screen.getByRole("tab", { name: "Scene" }).props.accessibilityState).toMatchObject({ selected: true });
+      expect(screen.getByTestId("tab-bar")).toHaveStyle({ position: "absolute", bottom: 0 });
+      expect(screen.getByTestId("tab-list")).toHaveStyle({ borderRadius: figma.barRadius, backgroundColor: figma.nav });
+      expect(screen.getByRole("tab", { name: "Map" }).props.accessibilityState).toMatchObject({ selected: true });
       expect(dots()).toHaveLength(0);
     });
 
@@ -308,9 +336,9 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
         </>,
         { scoped: false },
       );
-      expect(screen.getByText("Outside: light sheet, signal chips")).toBeTruthy();
+      expect(screen.getByText("Outside: dark sheet, signal chips")).toBeTruthy();
       expect(screen.getByText("Inside: dark sheet, mark chips")).toBeTruthy();
-      expect(screen.getByRole("radio", { name: "Outside" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 999 });
+      expect(screen.getByRole("radio", { name: "Outside" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: radius.control });
       expect(screen.getByRole("radio", { name: "Inside" })).toHaveStyle({ backgroundColor: dark.foreground, borderRadius: radius.control });
       expect(screen.getByText("Inside")).toHaveStyle({ color: dark.background });
       // Only the guide's chip has the two dots.
@@ -338,14 +366,13 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
         { scoped: false },
       );
       expect(screen.getByText("In the sheet: dark sheet, mark chips")).toBeTruthy();
-      expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: dark.card });
-      expect(screen.queryByTestId("sheet-grabber", { includeHiddenElements: true })).toBeNull();
-      // The brand's single footer: Reset in the header, white and underlined; one centred button.
+      expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: figma.raised });
+      // The single footer: Reset in the header, white and underlined.
       expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
       expect(screen.getByText("Reset")).toHaveStyle({ color: dark.foreground, textDecorationLine: "underline" });
-      expect(screen.getByRole("button", { name: "Show events" })).toHaveStyle({ backgroundColor: dark.accent, alignSelf: "center" });
+      // The guide's selected chip inside; the default's orange one outside.
       expect(screen.getByRole("radio", { name: "Free" })).toHaveStyle({ backgroundColor: dark.foreground, borderRadius: radius.control });
-      expect(screen.getByRole("radio", { name: "Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 999 });
+      expect(screen.getByRole("radio", { name: "Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: radius.control });
     });
   });
 });

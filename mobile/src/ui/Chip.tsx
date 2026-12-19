@@ -2,7 +2,7 @@ import type { Ref } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityRole, type PressableInstance } from "react-native";
 import { usePalette } from "~/theme/palette";
 import { useFanLook } from "~/theme/fan-look";
-import { brand, figma, space, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
+import { brand, figma, light, space, strokeControl, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { Dots } from "./Dots";
 import { chipRadius } from "./fan-look";
@@ -71,7 +71,10 @@ export function Chip({ label, onPress, selected = false, kind, accessibilityLabe
         }
         return [
           styles.chip,
-          { borderRadius: corners, backgroundColor: figma.glass, borderColor: disabled ? palette.disabled : figma.glassStroke },
+          // On the light sheet the glass would be a grey slab under black words: the outline instead.
+          palette === light
+            ? { borderRadius: corners, borderWidth: strokeControl, borderColor: disabled ? palette.disabled : palette.foreground }
+            : { borderRadius: corners, backgroundColor: figma.glass, borderColor: disabled ? palette.disabled : figma.glassStroke },
           pressed && !disabled && { backgroundColor: palette.hover },
         ];
       }}

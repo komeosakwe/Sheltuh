@@ -2,7 +2,7 @@ import { brand, figma, radius, strokeControl, type FanLook, type Palette } from 
 
 /*
  * The look switches' shared rules. Each takes the look in scope (`useFanLook()`, theme/fan-look.tsx), never the
- * app's default directly, so a screen under its own FanLookProvider (Search: `brandGuideLook`) gets its own.
+ * app's default directly, so a screen under its own FanLookProvider (say, `brandGuideLook`) gets its own.
  */
 
 /** WCAG 2's relative luminance of a `#rrggbb` colour. */

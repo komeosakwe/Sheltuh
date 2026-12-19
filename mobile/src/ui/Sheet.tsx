@@ -66,8 +66,8 @@ interface Props {
  * A bottom sheet (docs/design/app-fan-b1.md §5.7) on RN's Modal, as the door's UndoSheet builds it: a scrim that
  * closes it, a panel anchored to the bottom that scrolls inside at 90% of the screen, modal to screen readers,
  * with focus moved to its title on open and back to the opener on close. Its look is the one in scope
- * (`useFanLook()`, which reaches inside the Modal): the Figma's light sheet has a grabber (FanLook.sheet); the dark
- * one has none, as there's no drag gesture.
+ * (`useFanLook()`, which reaches inside the Modal): App v8's raised dark sheet (FanLook.sheet), or the earlier light
+ * one, each with the Figma's grabber (drawn only: the scrim, the close button, back and escape close it).
  */
 export function Sheet({
   visible,
