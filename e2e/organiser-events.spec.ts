@@ -136,9 +136,13 @@ for (const vp of [
       const main = page.locator("[data-organiser-main]");
       await expect(main.getByRole("heading", { level: 1, name: "Your events" })).toBeVisible({ timeout: 30_000 });
       await expect(main.locator("[data-org-event-card]")).toHaveCount(6, { timeout: 30_000 });
-      await expect(
-        page.getByRole("navigation", { name: "Organiser" }).getByRole("link", { name: "Events", exact: true }),
-      ).toHaveAttribute("aria-current", "page");
+      // Events is the current place. From 768 to 1023px the places sit in the side panel's » (shown by its
+      // drawer), so there the mark is checked on the panel's nav while it is folded away.
+      const folded = vp.width >= 768 && vp.width < 1024;
+      const places = folded
+        ? page.locator("[data-organiser-sidebar]").getByRole("link", { name: "Events", exact: true, includeHidden: true })
+        : page.getByRole("navigation", { name: "Organiser" }).getByRole("link", { name: "Events", exact: true });
+      await expect(places).toHaveAttribute("aria-current", "page");
       await expect(main.getByRole("group", { name: "Filter events" }).getByRole("button")).toHaveText(["All · 6", "Needs action · 0", "Live · 3", "Drafts · 2", "Past · 1"]);
       await expect(main.getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
       await expect(main.locator('[data-org-event-card="evt-zine"]')).toContainText("Sold out");
