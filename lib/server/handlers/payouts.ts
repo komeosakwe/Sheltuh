@@ -1,6 +1,7 @@
 import { requireAdmin, requireCaller } from "../auth";
 import type { Deps } from "../deps";
 import { requireCronSecret } from "../cron-auth";
+import { csvResponse, type CsvCell } from "../csv";
 import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import { sendOpsAlertsSoon } from "../email-outbox";
@@ -200,6 +201,84 @@ export const getMyPayouts: Handler = async (req, _params, deps) => {
     ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
   };
   return okPrivate(body);
+};
+
+/** Per organiser account (take_rate_limit): each statement reads every event of a year. */
+export const STATEMENT_LIMIT = { bucket: "payout_statements", hits: 20, window: "1 hour" } as const;
+
+/** The statement's columns, in order. */
+export const STATEMENT_HEADER = ["Event", "Ended", "Status", "Gross", "Refunds", "Fees absorbed", "Amount", "Paid/Due date"];
+
+/**
+ * GET /api/organisers/me/payouts/statement.csv?year=YYYY — the caller's
+ * statement for one calendar year (events by their end date in their own
+ * zone, EVENT_YEAR), oldest end first, one row per event with orders ever
+ * paid by card, then a Total row: the event's title, the local date it ended,
+ * Status (`Due` while a share is waiting for its transfer, with its due date;
+ * `Refunded` when every order was refunded in full; otherwise `Paid`, dated by
+ * the last transfer if there was one: shares paid with the payment, and ones
+ * an admin paid by hand, have no date), Gross
+ * (beforeRefundsCents), Refunds (refunded in full; partial refunds aren't
+ * subtracted), Fees absorbed, Amount (paid out + sent + pending) and the date,
+ * in dollars. Money and dates only, never buyer data. 400 fieldErrors.year
+ * (not a year from 2000 to 2100); 401; 404 without an organiser application;
+ * 429 past 20 an hour per account. `private, no-store`, as an attachment.
+ */
+export const getMyPayoutStatement: Handler = async (req, _params, deps) => {
+  const caller = await requireCaller(req, deps.verifyAccessToken);
+  const organiser = await findOrganiserByOwner(deps.db, caller.userId);
+  if (!organiser) throw new HttpError(404, "No organiser application found.");
+  const raw = new URL(req.url).searchParams.get("year") ?? "";
+  const year = /^\d{4}$/.test(raw) ? Number(raw) : NaN;
+  if (!(year >= 2000 && year <= 2100)) fail({ year: "Choose a year, as four digits." });
+  const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
+    `select private.take_rate_limit($1, $2, $3, $4::interval) as allowed`,
+    [caller.userId, STATEMENT_LIMIT.bucket, STATEMENT_LIMIT.hits, STATEMENT_LIMIT.window],
+  );
+  if (!allowed) {
+    throw tooManyRequests("Too many statements downloaded. Try again later.", windowSeconds(STATEMENT_LIMIT.window), undefined, {
+      code: "rate_limited",
+    });
+  }
+
+  const rows = await deps.db.query<PayoutSumsRow & { title: string; ended: string; due_on: string; paid_on: string | null }>(
+    `select e.title, to_char(e.ends_at at time zone e.time_zone, 'YYYY-MM-DD') as ended,
+            to_char((e.ends_at + $3::interval) at time zone e.time_zone, 'YYYY-MM-DD') as due_on,
+            to_char(max(t.sent_at) filter (where t.stripe_transfer_id is not null) at time zone e.time_zone, 'YYYY-MM-DD') as paid_on,
+            ${PAYOUT_SUMS}
+     ${PAYOUT_FROM}
+        and ${EVENT_YEAR} = $2
+      group by e.id
+      order by e.ends_at, e.id`,
+    [organiser.organiserId, year, TRANSFER_DELAY],
+  );
+  const total = { gross: 0, refunded: 0, absorbed: 0, amount: 0 };
+  const lines: CsvCell[][] = rows.map((row) => {
+    const pending = Number(row.pending);
+    const settled = Number(row.paid_out) + Number(row.sent);
+    const amount = settled + pending;
+    total.gross += Number(row.before_refunds);
+    total.refunded += Number(row.refunded);
+    total.absorbed += Number(row.absorbed_fees);
+    total.amount += amount;
+    const refundedInFull = Number(row.refunded) >= Number(row.before_refunds);
+    const [status, date] = pending > 0 ? ["Due", row.due_on] : refundedInFull ? ["Refunded", null] : ["Paid", row.paid_on];
+    return [
+      row.title,
+      row.ended,
+      status,
+      { cents: Number(row.before_refunds) },
+      { cents: Number(row.refunded) },
+      { cents: Number(row.absorbed_fees) },
+      { cents: amount },
+      date,
+    ];
+  });
+  return csvResponse(`sheltuh-statement_${year}.csv`, [
+    STATEMENT_HEADER,
+    ...lines,
+    ["Total", null, null, { cents: total.gross }, { cents: total.refunded }, { cents: total.absorbed }, { cents: total.amount }, null],
+  ]);
 };
 
 /** The default view of the admin list: what still needs sending or deciding. */

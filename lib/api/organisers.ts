@@ -1,4 +1,5 @@
 import type { EventCategory } from "@/lib/types";
+import { fetchCsv } from "./analytics";
 import { ApiError, apiFetch, isApiConfigured, type GetToken } from "./client";
 import type { OrganiserPayouts, OrganiserRecord, OrganiserTagsInput, PublicOrganiserProfile } from "./types";
 
@@ -209,4 +210,15 @@ export async function getMyPayouts(getToken: GetToken, query: { limit?: number; 
     ...(query.cursor ? { cursor: query.cursor } : {}),
   });
   return apiFetch<OrganiserPayouts>(`/organisers/me/payouts${qs.size > 0 ? `?${qs}` : ""}`, { token });
+}
+
+/**
+ * The signed-in organiser's payouts statement for one calendar year
+ * (OrganiserPayouts.statementYears), as a CSV file: per event, Gross,
+ * Refunds (in full; partial refunds aren't subtracted), Fees absorbed,
+ * Amount, and the paid or due date. No buyer data. ApiError 400 (not a year),
+ * 404 without an organiser application, 429 past 20 an hour.
+ */
+export function downloadPayoutStatement(year: number, getToken: GetToken): Promise<Blob> {
+  return fetchCsv(`/organisers/me/payouts/statement.csv?year=${encodeURIComponent(String(year))}`, getToken);
 }
