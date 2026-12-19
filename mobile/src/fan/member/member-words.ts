@@ -1,8 +1,11 @@
 import type { MemberErrorKind } from "~/api/member";
 import type { MemberAction } from "./member-store";
 
-/** What the sign-in prompt is about: a save or follow, or joining a sold-out event's waitlist (app-fan-b4 §5.6). */
-export type MemberReason = MemberAction | "waitlist";
+/**
+ * What the sign-in prompt is about: a save or follow, joining a sold-out event's waitlist (app-fan-b4 §5.6), or
+ * saying "I'm going" (App v8's Going button).
+ */
+export type MemberReason = MemberAction | "waitlist" | "going";
 
 /** The sign-in prompt's title. */
 export function signInPromptTitle(reason: MemberReason): string {
@@ -13,6 +16,8 @@ export function signInPromptTitle(reason: MemberReason): string {
       return "Sign in to follow hosts";
     case "waitlist":
       return "Sign in to join the waitlist";
+    case "going":
+      return "Sign in to say you’re going";
   }
 }
 
@@ -25,6 +30,8 @@ export function signInPromptBody(reason: MemberReason): string {
       return "Follow hosts to keep up with what they put on next.";
     case "waitlist":
       return "We’ll email you if tickets come up for this event.";
+    case "going":
+      return "Mark the nights you’re going to, so they add to the count.";
   }
 }
 

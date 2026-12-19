@@ -14,10 +14,10 @@ export function shownGoingCount(summary: GoingSummary): number | null {
 
 /**
  * How many are going to `event` (plan §2.4): Who's Going for a Sheltüh-ticketed event, the count-only external one
- * for an event sold elsewhere. Read once per event. The count is an extra beside the event's own facts: while it
- * loads, or if it can't be read, there's simply no line (the page's own load says when Sheltüh can't be reached).
+ * for an event sold elsewhere. Read once per event, and again after the account says it's going or not (`changes`).
+ * The count is an extra beside the event's own facts: while it loads, or if it can't be read, there's simply no line (the page's own load says when Sheltüh can't be reached).
  */
-export function useGoing(api: ApiClient | null, event: Pick<SheltuhEvent, "id" | "ticketingMode"> | null): number | null {
+export function useGoing(api: ApiClient | null, event: Pick<SheltuhEvent, "id" | "ticketingMode"> | null, changes = 0): number | null {
   const id = event?.id ?? null;
   const mode = event?.ticketingMode;
   const [shown, setShown] = useState<{ id: string; count: number | null } | null>(null);
@@ -33,6 +33,6 @@ export function useGoing(api: ApiClient | null, event: Pick<SheltuhEvent, "id" |
       },
     );
     return () => controller.abort();
-  }, [api, id, mode]);
+  }, [api, id, mode, changes]);
   return shown && shown.id === id ? shown.count : null;
 }

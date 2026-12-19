@@ -9,10 +9,12 @@ import { AvatarStack } from "./CardActions";
 import { stateTags } from "./CategoryTag";
 import { EventImage } from "./EventImage";
 import { whenLine } from "./figma-labels";
+import { GoingButton } from "./GoingButton";
 import { GoodToKnow, goodToKnowRows } from "./GoodToKnow";
 import { HostRow } from "./HostRow";
 import { LocationCard, venueLocation } from "./LocationSheet";
 import { ticketsNote } from "./TicketList";
+import type { ImGoing } from "./useImGoing";
 
 interface Props {
   event: SheltuhEvent;
@@ -21,16 +23,18 @@ interface Props {
   now: Date;
   /** "{n} going", or null for no line. */
   going: number | null;
+  /** The account's own "I'm going" (App v8's Going button), when the page has one. */
+  imGoing?: ImGoing;
   onHost: (organiserId: string) => void;
 }
 
 /**
  * The event page's content (App v8 E1), top to bottom as it's read: the photo (358 by 288 at a 390 width, radius 8),
  * then, 24 apart: the type (orange) beside when (mono) over the title; the host row; who's going; About; Location;
- * Good to know. The tickets are in the action bar's sheet (E3), not on the page. The Figma's "I'm going" button isn't
- * here: the app has no way to mark going without a ticket yet.
+ * Good to know. The tickets are in the action bar's sheet (E3), not on the page. The going row has the count on the
+ * left and the Going button on the right, when either is there.
  */
-export function EventDetails({ event, assetUrl, now, going, onHost }: Props) {
+export function EventDetails({ event, assetUrl, now, going, imGoing, onHost }: Props) {
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
   const location = venueLocation(event);
@@ -81,13 +85,25 @@ export function EventDetails({ event, assetUrl, now, going, onHost }: Props) {
             onOpen={() => onHost(hostId)}
           />
         ) : null}
-        {going !== null ? (
-          <View style={styles.going} accessible accessibilityLabel={goingLabel(going)}>
-            <AvatarStack />
-            <AppText variant="fBodyM" tone="muted">
-              {goingLabel(going)}
-            </AppText>
+        {going !== null || imGoing?.shown ? (
+          <View style={styles.goingRow}>
+            {going !== null ? (
+              <View style={styles.going} accessible accessibilityLabel={goingLabel(going)}>
+                <AvatarStack />
+                <AppText variant="fBodyM" tone="muted">
+                  {goingLabel(going)}
+                </AppText>
+              </View>
+            ) : (
+              <View style={styles.going} />
+            )}
+            {imGoing?.shown ? <GoingButton going={imGoing.going} busy={imGoing.busy} title={event.title} onPress={imGoing.press} /> : null}
           </View>
+        ) : null}
+        {imGoing?.error ? (
+          <AppText variant="fBodyS" tone="danger">
+            {imGoing.error}
+          </AppText>
         ) : null}
         {description ? (
           <View style={styles.about}>
@@ -109,6 +125,8 @@ const styles = StyleSheet.create({
   titleBlock: { rowGap: space(1) },
   tagRow: { flexDirection: "row", flexWrap: "wrap", columnGap: space(1) },
   when: { flexShrink: 1 },
-  going: { minHeight: 32, flexDirection: "row", alignItems: "center", columnGap: space(1) },
+  // E1's going row: who's going on the left, the Going button (94 by 32) on the right.
+  goingRow: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
+  going: { flex: 1, minHeight: 32, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   about: { rowGap: space(1) },
 });

@@ -36,6 +36,8 @@ export type {
   JoinWaitlistResult,
   MAX_UNDO_REASON_LENGTH,
   MIN_UNDO_REASON_LENGTH,
+  MyExternalGoing,
+  MyGoingStatus,
   MyTicketItem,
   MyTicketOrderItem,
   MyTicketReceivedItem,

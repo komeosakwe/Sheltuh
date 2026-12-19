@@ -20,6 +20,7 @@ import { trackingRefs } from "~/fan/tracking-refs";
 import { useEvent } from "~/fan/useEvent";
 import { ticketPanel } from "~/fan/ticket-panel";
 import { useGoing } from "~/fan/useGoing";
+import { useImGoing } from "~/fan/useImGoing";
 import { hasEnded, parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
@@ -52,7 +53,8 @@ export default function EventScreen() {
   const [shareFailedFor, setShareFailedFor] = useState<string | null>(null);
   const shareFailed = shareFailedFor === slug;
   const event = state.status === "ready" ? state.event : null;
-  const going = useGoing(api, event);
+  const imGoing = useImGoing(api, event, now);
+  const going = useGoing(api, event, imGoing.changes);
   const backTo = useBackTo();
 
   // Back from checkout on Android (Custom Tabs put the app in the background): read the event again, quietly.
@@ -134,6 +136,7 @@ export default function EventScreen() {
                 assetUrl={(path) => api?.assetUrl(path)}
                 now={now}
                 going={going}
+                imGoing={imGoing}
                 // Opened from this host's page: back to it, rather than another copy on top.
                 onHost={(organiserId) => {
                   if (!backTo("organisers/[organiserId]", { organiserId })) router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } });

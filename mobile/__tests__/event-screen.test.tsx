@@ -53,10 +53,16 @@ interface Answers {
   /** The event, or a function (throw to fail; never resolve to stay loading). */
   event: PublicEvent | (() => unknown);
   going?: GoingSummary | (() => unknown);
+  /** The account's own going (GET, PUT, DELETE …/going/me): the answer for a method. */
+  mine?: (method: string) => unknown;
 }
 
-function route({ event, going = OPEN_GOING }: Answers) {
+function route({ event, going = OPEN_GOING, mine }: Answers) {
   return (path: string, options: RequestOptions = {}) => {
+    if (path.endsWith("/going/me") || path.endsWith("/external-going/me")) {
+      if (!mine) throw new ApiError(404, "Not found.");
+      return mine(options.method ?? "GET");
+    }
     // A signed-in account's own reads and its Save.
     if (path === "/favourites/ids") return { eventIds: [] };
     if (path === "/me/following/ids") return { organiserIds: [] };
@@ -357,6 +363,77 @@ describe("the event page", () => {
       await openEvent(publicEvent(1, { title: "Nowhere", venueName: "", venueAddress: "", suburb: "" }));
       await screen.findByRole("header", { name: "Nowhere" });
       expect(screen.queryByRole("header", { name: "Location" })).toBeNull();
+    });
+  });
+
+  describe("I’m going (App v8's Going button)", () => {
+    const EXTERNAL = { ticketingMode: "external" as const, ticketTypes: [], externalTicketUrl: "https://tickets.example/x" };
+
+    it("signed in on an event sold elsewhere: I’m going, then Going, and the count is read again", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      let going = false;
+      const mine = (method: string) => {
+        if (method === "PUT") going = true;
+        if (method === "DELETE") going = false;
+        return { going, open: true };
+      };
+      await openEvent(publicEvent(1, { title: "Here & Now", ...EXTERNAL }), {}, { mine });
+      const button = await screen.findByRole("button", { name: "I’m going to Here & Now" });
+      const counts = () => mockApi.calls.filter((call) => call.path === `/events/${eventId(1)}/external-going`).length;
+      const before = counts();
+      await fireEvent.press(button);
+      expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
+      expect(mockApi.calls.some((call) => call.path === `/events/${eventId(1)}/external-going/me` && call.options.method === "PUT")).toBe(true);
+      expect(counts()).toBeGreaterThan(before);
+      // Tap again to undo.
+      await fireEvent.press(screen.getByRole("button", { name: "Going to Here & Now" }));
+      expect(await screen.findByRole("button", { name: "I’m going to Here & Now" })).toBeTruthy();
+      expect(mockApi.calls.some((call) => call.path === `/events/${eventId(1)}/external-going/me` && call.options.method === "DELETE")).toBe(true);
+    });
+
+    it("signed out on an event sold elsewhere: the button opens the sign-in prompt", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now", ...EXTERNAL }));
+      await fireEvent.press(await screen.findByRole("button", { name: "I’m going to Here & Now" }));
+      expect(await screen.findByRole("header", { name: "Sign in to say you’re going" })).toBeTruthy();
+    });
+
+    it("on a Sheltüh-ticketed event, only for a ticket holder who can join Who’s Going", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine: () => ({ going: false, eligible: false, hasProfile: true }) });
+      await screen.findByRole("header", { name: "Here & Now" });
+      await act(async () => undefined);
+      expect(screen.queryByRole("button", { name: "I’m going to Here & Now" })).toBeNull();
+    });
+
+    it("a ticket holder with a profile joins Who’s Going with it", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      let going = false;
+      const mine = (method: string) => {
+        if (method === "PUT") going = true;
+        return { going, eligible: true, hasProfile: true };
+      };
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine });
+      await fireEvent.press(await screen.findByRole("button", { name: "I’m going to Here & Now" }));
+      expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
+      expect(mockApi.calls.some((call) => call.path === `/events/${eventId(1)}/going/me` && call.options.method === "PUT")).toBe(true);
+    });
+
+    it("signed out on a Sheltüh-ticketed event: no button", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await screen.findByRole("header", { name: "Here & Now" });
+      expect(screen.queryByRole("button", { name: /^I’m going/ })).toBeNull();
+    });
+
+    it("says a failed change and puts it back", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      const mine = (method: string) => {
+        if (method === "PUT") throw new ApiError(500, "Server error");
+        return { going: false, open: true };
+      };
+      await openEvent(publicEvent(1, { title: "Here & Now", ...EXTERNAL }), {}, { mine });
+      await fireEvent.press(await screen.findByRole("button", { name: "I’m going to Here & Now" }));
+      expect(await screen.findByText("Couldn’t update going. Try again.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "I’m going to Here & Now" })).toBeTruthy();
     });
   });
 
