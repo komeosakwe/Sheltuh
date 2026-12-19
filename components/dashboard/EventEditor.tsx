@@ -78,6 +78,7 @@ import {
   type SectionDraft,
 } from "@/components/dashboard/editor/manage/SectionsEditor";
 import WhosGoingOption from "@/components/dashboard/editor/manage/WhosGoingOption";
+import { PAYOUT_ACCOUNT_FALLBACK, usePayoutAccount } from "@/components/dashboard/usePayoutAccount";
 import { InsightsBox, useEventInsights } from "@/components/dashboard/editor/manage/ManageInsights";
 import {
   BODY_S_STRONG,
@@ -737,6 +738,8 @@ export default function EventEditor(props: Props) {
   const [showTicketNote, setShowTicketNote] = useState(() => Boolean(initial?.ticketNote));
   const [previewOpen, setPreviewOpen] = useState(false);
   const insights = useEventInsights(manage && initial ? initial.eventId : null, getToken);
+  // Step 3's Payouts row names the bank Stripe pays (frame 807:12226: "CommBank •••• 2210") once payouts are on.
+  const payoutBank = usePayoutAccount(!isAdmin && !manage && props.payoutsEnabled === true, getToken);
   // When the editor was opened: what the checklist's "already ended" is judged against (advisory; the server decides).
   const [openedAt] = useState(() => Date.now());
   // The photo as it'd show (an object URL from EventImageField), for the summary and the live preview.
@@ -3997,8 +4000,8 @@ export default function EventEditor(props: Props) {
             key: "payouts",
             state: payoutsNeeded ? ("todo" as const) : ("done" as const),
             name: "Payouts",
-            // The frame names the bank account ("CommBank ···· 2210"); until the API sends it, the Stripe account.
-            value: payoutsNeeded ? "Set up payouts before you submit" : "Stripe account · Connected",
+            // The frame names the bank account ("CommBank •••• 2210"); the Stripe account while that isn't known.
+            value: payoutsNeeded ? "Set up payouts before you submit" : (payoutBank ?? PAYOUT_ACCOUNT_FALLBACK),
             action: payoutsNeeded ? (
               <Link href={PAYOUTS_SETUP_HREF} className={CHECK_ACTION}>
                 Set up payouts <span aria-hidden="true">→</span>
