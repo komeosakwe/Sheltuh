@@ -151,7 +151,7 @@ export function RangeSlider({ count, low, high, onChange, mayMeet = never, names
       onAccessibilityAction={step(which)}
       // Touches fall through to the slider, which picks the thumb (and gets its own coordinates).
       pointerEvents="box-none"
-      style={[styles.target, { left: x - INSET }]}
+      style={[styles.target, { left: x - TARGET_MIN / 2 }]}
     >
       <View testID={`range-thumb-dot-${which}`} pointerEvents="none" style={[styles.thumb, { backgroundColor: palette.foreground }]} />
     </View>
