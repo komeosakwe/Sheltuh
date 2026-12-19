@@ -6,6 +6,7 @@ import EventSections from "@/components/events/EventSections";
 import { ApiError } from "@/lib/api/client";
 import type { EventRecord } from "@/lib/api/types";
 import { AGE_RESTRICTION_TIGHTENED } from "@/lib/age-restriction";
+import { TICKETING_LINK_REFUSED } from "@/lib/event-sections";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
 
@@ -19,6 +20,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const updateEventDraft = vi.fn();
 const updateLiveEvent = vi.fn();
 const setWhosGoing = vi.fn();
+const publishEvent = vi.fn();
 vi.mock("@/lib/api/events", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/events")>();
   return {
@@ -27,7 +29,7 @@ vi.mock("@/lib/api/events", async (importOriginal) => {
     updateLiveEvent: (...args: unknown[]) => updateLiveEvent(...args),
     setWhosGoing: (...args: unknown[]) => setWhosGoing(...args),
     createEventDraft: vi.fn(),
-    publishEvent: vi.fn(),
+    publishEvent: (...args: unknown[]) => publishEvent(...args),
     uploadEventImage: vi.fn(),
     deleteEventImage: vi.fn(),
     releaseTickets: vi.fn(),
@@ -56,7 +58,7 @@ afterEach(() => {
 });
 beforeEach(() => {
   stubMatchMedia();
-  for (const fn of [updateEventDraft, updateLiveEvent, setWhosGoing]) fn.mockReset();
+  for (const fn of [updateEventDraft, updateLiveEvent, setWhosGoing, publishEvent]) fn.mockReset();
 });
 
 const EVENT: EventRecord = {
@@ -169,6 +171,23 @@ describe("Manage event — sections", () => {
       { type: "lineup", items: [{ name: "Moody Blue", detail: "" }] },
       { type: "custom", title: "Getting here", body: "Tram 86 stops out front." },
     ]);
+  });
+});
+
+describe("Manage event — a publish refused for a ticketing link", () => {
+  it("puts the refusal by the link it names, in its section", async () => {
+    const links = { type: "links" as const, items: [{ label: "Tickets", url: "https://tix.example.com/neon" }] };
+    const withLinks = { ...EVENT, sections: [links] };
+    updateEventDraft.mockResolvedValue(withLinks);
+    // Publish rechecks the links the event keeps (409 with fieldErrors by path, no code).
+    publishEvent.mockRejectedValue(new ApiError(409, TICKETING_LINK_REFUSED, { "sections[0].items[0].url": TICKETING_LINK_REFUSED }));
+    renderManage({ sections: [links] });
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Publish now" }));
+    await waitFor(() => expect(publishEvent).toHaveBeenCalledTimes(1));
+    const section = within(document.querySelector("[data-section-fields='links']") as HTMLElement);
+    await waitFor(() => expect(section.getByLabelText("Web address")).toHaveAccessibleDescription(expect.stringContaining(TICKETING_LINK_REFUSED)));
+    expect(section.getByLabelText("Web address")).toHaveAttribute("aria-invalid", "true");
   });
 });
 
