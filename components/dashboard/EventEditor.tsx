@@ -3741,8 +3741,10 @@ export default function EventEditor(props: Props) {
             />
           }
           notices={
-            moderationNote || alerts ? (
+            // Just published here: the outcome (focused) stays on the page, now the live event's editor.
+            outcome || moderationNote || alerts ? (
               <>
+                {outcome && <PublishOutcomeView outcome={outcome} ref={outcomeRef} />}
                 {moderationNote}
                 {alerts}
               </>
