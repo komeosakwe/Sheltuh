@@ -236,7 +236,7 @@ export default function DashMenu({
               look === "list" ? (
                 <>
                   <span
-                    className={`min-w-0 text-sm leading-[1.3] tracking-[-0.0075em] break-words ${item.tone === "danger" ? "text-signal" : ""}`.trim()}
+                    className={`min-w-0 text-sm leading-[1.3] tracking-[-0.0075em] break-words ${item.tone === "danger" ? "text-danger" : ""}`.trim()}
                   >
                     {item.label}
                   </span>

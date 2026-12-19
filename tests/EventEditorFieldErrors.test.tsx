@@ -170,15 +170,16 @@ describe("EventEditor — field errors are tied to their fields", () => {
 describe("EventEditor — the buttons", () => {
   it("Save draft, Next, Back, Publish… (and its question's buttons) and Add ticket type are at least 44px tall", () => {
     renderEditor(PINNED_EVENT);
-    // The bar's buttons are the frames' 48px (h-12); Add ticket type the dashed row's 52 (min-h-13).
+    // The bar's buttons are the frames' 48px (min-h-12, exactly h-12 from sm: a long label wraps inside on a
+    // narrow phone); Add ticket type the dashed row's 52 (min-h-13).
     for (const name of ["Save draft", "Next: Tickets"]) {
-      expect(screen.getByRole("button", { name })).toHaveClass("h-12");
+      expect(screen.getByRole("button", { name })).toHaveClass("min-h-12", "sm:h-12");
     }
     showStep(2);
     expect(screen.getByRole("button", { name: "Add ticket type" })).toHaveClass("min-h-13");
     showStep(3);
     expect(screen.getByRole("button", { name: "Publish…" })).toHaveClass("min-h-11");
-    expect(screen.getByRole("button", { name: "Back: Tickets" })).toHaveClass("h-12");
+    expect(screen.getByRole("button", { name: "Back: Tickets" })).toHaveClass("min-h-12", "sm:h-12");
     fireEvent.click(screen.getByRole("button", { name: "Publish…" }));
     for (const name of ["Publish now", "Cancel"]) {
       expect(screen.getByRole("button", { name })).toHaveClass("min-h-11");
