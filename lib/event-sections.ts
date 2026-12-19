@@ -305,3 +305,22 @@ export function previewEventSections(
 ): EventSection[] | null {
   return input ? validateEventSections(input, options).sections : null;
 }
+
+/**
+ * The links of sections already saved that go to a ticketing site, by the
+ * path validateEventSections would name (`sections[0].items[1].url`:
+ * TICKETING_LINK_REFUSED): for an event that is, or is being made,
+ * Sheltüh-ticketed without sending its sections (switched from external
+ * ticketing, or published), which would otherwise keep them. Playlists are
+ * never ticketing links. Empty when there's none.
+ */
+export function storedTicketingLinkErrors(sections: readonly EventSection[] | null | undefined): Record<string, string> {
+  const errors: Record<string, string> = {};
+  (sections ?? []).forEach((section, index) => {
+    if (section.type !== "links") return;
+    section.items.forEach((item, row) => {
+      if (ticketProviderName(item.url) !== null) errors[`sections[${index}].items[${row}].url`] = TICKETING_LINK_REFUSED;
+    });
+  });
+  return errors;
+}
