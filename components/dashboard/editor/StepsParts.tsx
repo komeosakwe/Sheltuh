@@ -6,7 +6,7 @@ import { calculateOrderSummary } from "@/lib/fees";
 import { formatAud, formatEventDateShort, formatEventTime } from "@/lib/format";
 import { initialsFor } from "@/lib/initials";
 import { EVENT_CATEGORIES, type EventPoster, type ImageFocus, type SheltuhEvent } from "@/lib/types";
-import { CARD_TITLE, FORM_HINT, FORM_LABEL } from "./form-styles";
+import { CARD_TITLE, FORM_HINT, FORM_LABEL, TEXT_LINK } from "./form-styles";
 
 /**
  * The New event steps' own parts, as the FINAL frames draw them (807:11955 Step 1, 807:12112 Step 2, 807:12226
@@ -38,7 +38,8 @@ export function StepsHeader({ backHref, title, saved }: { backHref: string; titl
     <div className="flex flex-col gap-2">
       <Link
         href={backHref}
-        className="inline-flex min-h-11 items-center self-start text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground underline-offset-4 hover:underline sm:min-h-0"
+        // At its text's height (18), as drawn; its 44px target is the ::after, which takes no room.
+        className="relative inline-flex items-center self-start text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground underline-offset-4 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-[''] hover:underline"
       >
         <span aria-hidden="true">←&nbsp;</span>Your events
       </Link>
@@ -176,7 +177,7 @@ export function PreviewColumnHead({ shown, onToggle, controls }: { shown: boolea
           aria-controls={controls}
           aria-label={shown ? "Hide preview" : "Show preview"}
           onClick={onToggle}
-          className="-my-3 inline-flex min-h-11 items-center underline underline-offset-4"
+          className={TEXT_LINK}
         >
           {shown ? "Hide" : "Show"}
         </button>
@@ -227,7 +228,7 @@ export function Segmented<V extends string>({
         {options.map((option) => (
           <label
             key={option.value}
-            className="inline-flex min-h-9 cursor-pointer items-center has-disabled:cursor-not-allowed rounded-[4px] px-6 py-2 text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground has-checked:bg-foreground has-checked:text-background has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground"
+            className="inline-flex cursor-pointer items-center pointer-coarse:min-h-11 has-disabled:cursor-not-allowed rounded-[4px] px-6 py-2 text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground has-checked:bg-foreground has-checked:text-background has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground"
           >
             <input
               type="radio"

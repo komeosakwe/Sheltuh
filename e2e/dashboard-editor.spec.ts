@@ -196,7 +196,8 @@ function createdDraft(input: Record<string, unknown>) {
 }
 
 test.describe("/dashboard/new with reserved seating", () => {
-  test.use({ viewport: { width: 320, height: 640 } });
+  // A touch phone: the form's controls are 44px targets there (39 tall with a mouse, as the frames draw them).
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
 
   test("choosing Reserved seating saves the draft, then lands on its seat map", async ({ page }) => {
     let draft: ReturnType<typeof createdDraft> | null = null;
@@ -245,8 +246,12 @@ test.describe("/dashboard/new with reserved seating", () => {
     await form.getByLabel("Start time").fill("20:00");
     await form.getByLabel("Ends · date").fill("2027-03-06");
     await form.getByLabel("End time").fill("23:30");
-    // Last entry, named with the zone as Starts is. Clear is there before anything is typed (off), so nothing shifts.
+    // Last entry isn't drawn in the frames: it waits behind its own button, and opens focused.
+    await expect(form.getByLabel("Last entry (Melbourne time, optional)")).toHaveCount(0);
+    await form.getByRole("button", { name: "+ Last entry (optional)" }).click();
+    // Named with the zone as Starts is. Clear is there before anything is typed (off), so nothing shifts.
     const lastEntry = form.getByLabel("Last entry (Melbourne time, optional)");
+    await expect(lastEntry).toBeFocused();
     const clear = form.getByRole("button", { name: "Clear last entry" });
     await expect(clear).toHaveAttribute("aria-disabled", "true");
     // Where Clear sits on the page (not the viewport: filling the input may scroll it).
@@ -276,7 +281,10 @@ test.describe("/dashboard/new with reserved seating", () => {
     await showStep(page, "Tickets");
     await form.getByLabel("Name", { exact: true }).fill("Stalls");
     await form.getByLabel("Price (A$)").fill("35");
+    // The ticket's line waits behind its own button too (at the foot of Seating and refunds).
+    await form.getByRole("button", { name: "+ Line on the ticket (optional)" }).click();
     const note = form.getByLabel("Line on the ticket (optional)");
+    await expect(note).toBeFocused();
     await expect(note).not.toHaveAttribute("placeholder");
     await expect(form.locator("[data-ticket-note-count]")).toHaveText("0/600 of 60 characters");
     await note.fill("Be here. Be now. Phones stay in the pouch.");
@@ -302,7 +310,8 @@ test.describe("/dashboard/new with reserved seating", () => {
 });
 
 test.describe("/dashboard/new: an event in Perth (owner plan S8)", () => {
-  test.use({ viewport: { width: 375, height: 800 } });
+  // A touch phone: the form's controls are 44px targets there (39 tall with a mouse, as the frames draw them).
+  test.use({ viewport: { width: 375, height: 800 }, hasTouch: true });
 
   test("the suburb gives the state and zone, the legends say Perth time, and the draft is sent with them", async ({ page }) => {
     const created: Record<string, unknown>[] = [];
@@ -351,6 +360,8 @@ test.describe("/dashboard/new: an event in Perth (owner plan S8)", () => {
     await form.getByLabel("Name", { exact: true }).fill("Drawing place");
     await form.getByLabel("Price (A$)").fill("30");
 
+    // Save draft is step 1's (frame 807:11955); the Tickets step's bar is Back and Next: Publish.
+    await showStep(page, "Event page");
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect.poll(() => created.length, { timeout: 30_000 }).toBe(1);
     expect(created[0]).toMatchObject({
@@ -404,7 +415,8 @@ test.describe("/dashboard/new: an event in Perth (owner plan S8)", () => {
 });
 
 test.describe("/dashboard/[eventId]: refund policy at 320px", () => {
-  test.use({ viewport: { width: 320, height: 640 } });
+  // A touch phone: the form's controls are 44px targets there (39 tall with a mouse, as the frames draw them).
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
 
   test("choosing days saves them; a refused tightening is shown by the policy, with focus there", async ({ page }) => {
     const draft = {
@@ -937,13 +949,20 @@ for (const vp of [
         for (const box of boxes) expect(box.height).toBeLessThan(110);
       }
 
-      // The bar is on every step, in view, with 44px buttons.
+      // The bar is on every step, in view, with 44px buttons: Save draft and Next: Tickets, Back and Next: Publish,
+      // Back and Submit for review (frames 807:11955, 807:12112, 807:12226).
       const bar = page.locator("[data-edit-bar]");
-      for (const step of ["Event page", "Tickets", "Publish"] as const) {
+      for (const [step, buttons] of [
+        ["Event page", ["Save draft", "Next: Tickets"]],
+        ["Tickets", ["Back", "Next: Publish"]],
+        ["Publish", ["Back", "Submit for review"]],
+      ] as const) {
         await showStep(page, step);
         await expect(bar).toBeInViewport({ ratio: 1 });
-        const save = bar.getByRole("button", { name: "Save draft" });
-        expect((await save.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+        await expect(bar.getByRole("button")).toHaveText([...buttons]);
+        for (const box of await bar.getByRole("button").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) {
+          expect(box).toBeGreaterThanOrEqual(44);
+        }
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       }
 
@@ -971,8 +990,9 @@ for (const vp of [
       await page.goto("/dashboard/new");
       await expect(page.getByLabel(EVENT_NAME, { exact: true })).toBeVisible({ timeout: 30_000 });
       await showStep(page, "Tickets");
+      // The Tickets step's bar has no Save draft (frame 807:12112): Enter in a field still saves.
       await page.getByLabel("Price (A$)").fill("0.5");
-      await page.getByRole("button", { name: "Save draft" }).click();
+      await page.getByLabel("Price (A$)").press("Enter");
 
       // The first bad field is on the Event page step: it's shown and focused.
       await expect(page.getByLabel(EVENT_NAME, { exact: true })).toBeFocused();

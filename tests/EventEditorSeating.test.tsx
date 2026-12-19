@@ -149,6 +149,10 @@ describe("EventEditor seating — organiser, new event", () => {
     const group = seatingGroup();
     expect(within(group).getAllByRole("option").map((option) => option.textContent)).toEqual([GENERAL, RESERVED]);
     expect(seatingSelect()).toHaveValue("general");
+    // The Tickets step's bar is Back and Next: Publish, as frame 807:12112 draws it; Save draft is step 1's.
+    expect(screen.queryByRole("button", { name: /^Save draft/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Next: Publish" })).toBeInTheDocument();
+    showStep(1);
     expect(screen.getByRole("button", { name: "Save draft" })).toBeInTheDocument();
     expect(within(group).queryByText(/set up next/)).toBeNull();
   });
@@ -202,6 +206,9 @@ describe("EventEditor seating — organiser, new event", () => {
     chooseSeating("reserved");
     chooseSeating("general");
     fillNewEvent();
+    // General admission again: the save is step 1's (Save draft) once more.
+    expect(screen.queryByRole("button", { name: /^Save draft/ })).toBeNull();
+    showStep(1);
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard/evt-9"));
   });

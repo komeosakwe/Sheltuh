@@ -773,7 +773,7 @@ for (const width of [390, 768, 1280]) {
       expect(await h1.evaluate((el) => !!(el.compareDocumentPosition(document.querySelector("[data-featured-carousel]") as Node) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
       const ys = await Promise.all(
         [
-          // The header (its search icon below lg only: the desktop header has none, Latte's 1201 frames).
+          // The header (with its search icon, which from lg grows into the bar).
           page.locator("header"),
           banner,
           page.getByRole("group", { name: "Browse by category" }),

@@ -7,7 +7,7 @@ import { fetchPrivateEventImage } from "@/lib/api/events";
 import type { GetToken } from "@/lib/api/client";
 import { ImageError, prepareEventImage } from "@/lib/image";
 import type { BannerFit, EventPoster, ImageFocus } from "@/lib/types";
-import { FORM_HINT, FORM_LABEL } from "@/components/dashboard/editor/form-styles";
+import { FORM_HINT, FORM_LABEL, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
 
 /** A photo whose preparation ended once publishing had started (`locked`): not taken. */
 export const PHOTO_NOT_ADDED_WHILE_PUBLISHING =
@@ -165,7 +165,7 @@ export default function EventImageField({
         <div
           role={shown ? "img" : undefined}
           aria-label={shown ? "Event photo preview" : undefined}
-          className="relative aspect-[200/112] w-full shrink-0 overflow-hidden rounded-control bg-surface sm:w-50"
+          className="relative aspect-[276/160] w-full shrink-0 overflow-hidden rounded-control bg-surface sm:aspect-[200/112] sm:w-50"
         >
           {shown || !hasImage ? (
             <EventArt
@@ -219,7 +219,7 @@ export default function EventImageField({
                 else onRemovedChange(true);
                 if (goes) inputRef.current?.focus();
               }}
-              className="inline-flex min-h-11 items-center text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground underline underline-offset-4"
+              className={TEXT_LINK}
             >
               {pending ? "Discard new photo" : "Remove photo"}
             </button>
@@ -228,8 +228,8 @@ export default function EventImageField({
       </div>
       {/* Where the photo is cropped round, and how the home banner shows it: not in the frames, kept one click away. */}
       {hasImage && (
-        <details data-photo-options="" className="group/options -mt-2">
-          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground underline underline-offset-4 [&::-webkit-details-marker]:hidden">
+        <details data-photo-options="" className="group/options">
+          <summary className={`${TEXT_LINK} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
             Crop and home banner
           </summary>
           <div className="flex flex-col gap-4 pt-2">

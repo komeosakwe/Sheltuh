@@ -51,6 +51,12 @@ function renderOverview(auth: AuthContextValue = fakeAuthValue()) {
   );
 }
 
+/** Opens the top bar's ••• (the date range, compare and export). */
+function openMore() {
+  const more = screen.getByRole("button", { name: "Date range and export" });
+  if (more.getAttribute("aria-expanded") !== "true") fireEvent.click(more);
+}
+
 /** The stat grid as label → [value, change?] (the first dl on the page). */
 function statValues() {
   const grid = document.querySelector("dl");
@@ -119,7 +125,7 @@ describe("AnalyticsOverview — states", () => {
     expect(api.getAnalyticsOverview).toHaveBeenCalledTimes(2);
   });
 
-  it("no events yet (FINAL 807:11685): the head and the grey No orders yet block, no range and nothing to export", async () => {
+  it("no events yet (FINAL 807:11685): the head, the top bar and the grey No orders yet block, nothing to export", async () => {
     api.getAnalyticsOverview.mockResolvedValue(overview({ events: [] }));
     renderOverview();
     expect(await screen.findByRole("heading", { level: 2, name: "No orders yet" })).toBeInTheDocument();
@@ -127,8 +133,66 @@ describe("AnalyticsOverview — states", () => {
       screen.getByText("When people buy tickets, each order shows up here with the buyer, tickets and money in. You can export it as a CSV."),
     ).toBeInTheDocument();
     expect(screen.getByText("Orders, sales and page views across your events.")).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search your events" })).toBeInTheDocument();
+    openMore();
+    expect(screen.getByRole("combobox", { name: "Date range" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
-    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+});
+
+describe("AnalyticsOverview — head and top bar (FINAL 807:11685)", () => {
+  it("the H1 is in the text colour, not faded; the line under it is secondary", async () => {
+    api.getAnalyticsOverview.mockResolvedValue(overview());
+    renderOverview();
+    await screen.findByRole("region", { name: "By event" });
+    const h1 = screen.getByRole("heading", { level: 1, name: "Analytics" });
+    expect(h1).toHaveClass("dash-h1");
+    expect(h1).not.toHaveClass("text-muted");
+    expect(screen.getByText("Orders, sales and page views across your events.")).toHaveClass("text-muted");
+  });
+
+  it("no date range, compare or export in the head: they're behind •••, which opens and closes", async () => {
+    api.getAnalyticsOverview.mockResolvedValue(overview());
+    renderOverview();
+    await screen.findByRole("region", { name: "By event" });
+    const more = screen.getByRole("button", { name: "Date range and export" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox", { name: "Date range" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Compare with the previous period" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("combobox", { name: "Date range" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Compare with the previous period" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export CSV for Last 30 days" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Date range" }), { key: "Escape" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(more).toHaveFocus();
+  });
+
+  it("the In: chips go to Events and mark Analytics as this page", async () => {
+    api.getAnalyticsOverview.mockResolvedValue(overview());
+    renderOverview();
+    await screen.findByRole("region", { name: "By event" });
+    const places = screen.getByRole("navigation", { name: "Analytics places" });
+    expect(within(places).getByRole("link", { name: "Events" })).toHaveAttribute("href", "/dashboard/events");
+    expect(within(places).getByRole("link", { name: "Analytics" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("the search narrows By event to matching titles, hiding the all-events total while it does", async () => {
+    api.getAnalyticsOverview.mockResolvedValue(overview());
+    renderOverview();
+    const panel = await screen.findByRole("region", { name: "By event" });
+    const table = within(panel).getByRole("table", { name: "Views and sales by event" });
+    const before = within(table).getAllByRole("link").length;
+    expect(before).toBeGreaterThan(0);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search your events" }), { target: { value: "zzz no match" } });
+    expect(within(table).queryAllByRole("link")).toHaveLength(0);
+    expect(within(table).queryByRole("rowheader", { name: "Total" })).toBeNull();
+    expect(within(panel).getByRole("status")).toHaveTextContent("No events match “zzz no match”.");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search your events" }), { target: { value: "" } });
+    expect(within(table).getAllByRole("link")).toHaveLength(before);
+    expect(within(table).getByRole("rowheader", { name: "Total" })).toBeInTheDocument();
   });
 });
 
@@ -214,6 +278,7 @@ describe("AnalyticsOverview — report", () => {
     api.getAnalyticsOverview.mockResolvedValue(overview());
     renderOverview();
     await screen.findByRole("region", { name: "By event" });
+    openMore();
     fireEvent.change(screen.getByLabelText("Date range"), { target: { value: "7d" } });
     expect(replace).toHaveBeenCalledWith("/dashboard/analytics?range=7d", { scroll: false });
     expect(screen.queryByRole("option", { name: "All time" })).toBeNull();
@@ -223,6 +288,7 @@ describe("AnalyticsOverview — report", () => {
     api.getAnalyticsOverview.mockResolvedValue(overview());
     renderOverview();
     await screen.findByRole("region", { name: "By event" });
+    openMore();
     fireEvent.change(screen.getByLabelText("Date range"), { target: { value: "custom" } });
     expect(replace).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-10-10" } });
@@ -244,6 +310,9 @@ describe("AnalyticsOverview — report", () => {
     renderOverview();
     expect(await screen.findByText("Choose a range of two years or less.")).toBeInTheDocument();
     expect(screen.getByLabelText("To")).toHaveAttribute("aria-invalid", "true");
+    // ••• opens by itself so the message is seen.
+    expect(screen.getByRole("button", { name: "Date range and export" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Choose a range of two years or less.")).toBeVisible();
   });
 
   it("Export CSV downloads the API's file for the range", async () => {
@@ -253,6 +322,8 @@ describe("AnalyticsOverview — report", () => {
     Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     renderOverview();
+    await screen.findByRole("region", { name: "By event" });
+    openMore();
     const button = await screen.findByRole("button", { name: "Export CSV for Last 30 days" });
     fireEvent.click(button);
     await waitFor(() => expect(click).toHaveBeenCalled());
@@ -266,6 +337,8 @@ describe("AnalyticsOverview — report", () => {
     api.getAnalyticsOverview.mockResolvedValue(overview());
     api.downloadAnalyticsOverviewCsv.mockRejectedValue(new ApiError(500, "boom"));
     renderOverview();
+    await screen.findByRole("region", { name: "By event" });
+    openMore();
     fireEvent.click(await screen.findByRole("button", { name: "Export CSV for Last 30 days" }));
     expect(await screen.findByText("Couldn't prepare the file. Try again.")).toHaveAttribute("role", "alert");
   });

@@ -376,7 +376,7 @@ describe("Nav — what left the header", () => {
 
 // The 1203 frames' "Header search": in the header on every page but those with a search of their own.
 describe("Nav — the header search", () => {
-  it("is the phone bar's search icon (SearchBar inHeader) inside the Primary nav, between the places and the account area, hidden from lg (the 1201 desktop row has no search)", () => {
+  it("is the search icon (SearchBar inHeader) inside the Primary nav, between the places and the account area, at every width (from lg it grows into the 1203 frames' bar)", () => {
     for (const path of ["/", "/events", "/events/neon-static", "/community"]) {
       pathname = path;
       const { container } = renderNav(fakeAuthValue({ status: "signed-out" }));
@@ -389,12 +389,13 @@ describe("Nav — the header search", () => {
       const account = desktopNav.querySelector("[data-header-account]") as HTMLElement;
       expect(places.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(search.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      // Phones and tablets only: from lg the slot is the row's empty spacer.
-      expect(search.parentElement).toHaveClass("contents", "lg:hidden");
-      expect(search.parentElement?.parentElement).toHaveClass("flex-1", "justify-end");
-      // Only the icon that opens the sheet: never the inline bar.
-      expect(within(search).getByRole("button", { name: "Search events" })).not.toHaveClass("lg:size-10");
-      expect(search.querySelector("[data-search-sheet]")?.className).not.toMatch(/\bxl:/);
+      // At the slot's right edge, before the account area, at every width (the owner's call, Dec 2026).
+      expect(search.parentElement).toHaveAttribute("data-header-search-slot");
+      expect(search.parentElement).toHaveClass("flex-1", "justify-end");
+      expect(search.parentElement?.className).not.toMatch(/\bhidden\b/);
+      // One icon: below lg it opens the sheet; from lg (a 40px button) it grows into the bar, which the sheet is there.
+      expect(within(search).getByRole("button", { name: "Search events" })).toHaveClass("lg:size-10");
+      expect(search.querySelector("[data-search-sheet]")).toHaveClass("lg:contents");
       // One search per page.
       expect(within(headerRow(container)).getAllByRole("search")).toHaveLength(1);
       cleanup();
@@ -472,8 +473,8 @@ describe("Nav — header", () => {
     const search = within(bar).getByRole("button", { name: "Search events" });
     const menu = screen.getByRole("button", { name: "Menu" });
     for (const control of [search, menu]) expect(control).toHaveClass("h-12", "w-10");
-    // The bare icon (the frames' "Icon/Search"); the slot holding it is gone from lg.
-    expect(search.closest("[role='search']")?.parentElement).toHaveClass("lg:hidden");
+    // The bare icon (the frames' "Icon/Search"), kept from lg, where it grows into the header's search bar.
+    expect(search.closest("[role='search']")?.parentElement).toHaveAttribute("data-header-search-slot");
     expect(menu).toHaveClass("lg:hidden");
     for (const hidden of [bar.querySelector("[data-header-places]"), bar.querySelector("[data-header-account]")]) expect(hidden).toHaveClass("hidden", "lg:flex");
     // The pair hangs 8px into the 16px margin, as drawn.

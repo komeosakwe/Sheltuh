@@ -102,8 +102,10 @@ function MenuIcon({ open }: { open: boolean }) {
  * the account area (components/AuthNavLinks.tsx: Sign in and For organisers, or the signed-in member's: Admin for
  * admins, For organisers, Messages and the avatar), whose avatar opens the avatar menu. 64px in from 1280px, 32px
  * at 1024px; 32px between every item. The frames draw only 1440: at 1024–1279px the words are 16px, the buttons
- * 40px with 16px sides and the gaps 24px (the 1203 frames' row there), so an admin's row fits. No search in the desktop row (the 1201 frames draw none): searching is on
- * Nearby and /search, and on the phone bar.
+ * 40px with 16px sides and the gaps 24px (the 1203 frames' row there), so an admin's row fits. Before the account area
+ * the search icon (the owner's call, Dec 2026, over the 1201 frames, which draw no search): it grows into the 1203
+ * frames' search bar (components/SearchBar.tsx `inHeader`), laid over the row so nothing in it moves. Not on Nearby
+ * and /search, which have their own.
  *
  * Below `lg` (phones and tablets): the orange wordmark (19px tall), the search icon (the header's SearchBar, which
  * opens the full-screen search sheet; not on /search and Nearby, which have their own, nor while the drawer is
@@ -271,13 +273,10 @@ export default function Nav() {
               </Link>
             ))}
           </div>
-          {/* The spacer; below lg it holds the search icon at its right edge (the desktop row has no search). */}
+          {/* The spacer, with the search icon at its right edge: below lg it opens the search sheet; from lg it grows
+              into the 1203 frames' bar, laid over the row (centred here when 560px fit, else over the places). */}
           <div data-header-search-slot="" className="flex min-w-0 flex-1 justify-end">
-            {showSearch && (
-              <div className="contents lg:hidden">
-                <SearchBar inHeader suggestedEvents={suggestedEvents} />
-              </div>
-            )}
+            {showSearch && <SearchBar inHeader suggestedEvents={suggestedEvents} />}
           </div>
           <div data-header-account="" className="hidden shrink-0 items-center gap-6 lg:flex xl:gap-8">
             <HeaderAccount account={account} />

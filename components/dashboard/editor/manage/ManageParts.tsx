@@ -215,8 +215,9 @@ export function CategoryChips({
   look?: "manage" | "form";
 }) {
   const chip = (checked: boolean) =>
-    `inline-flex min-h-11 items-center justify-center rounded-control bg-background px-4 py-2 font-medium leading-[1.3] tracking-[-0.0075em] whitespace-nowrap text-foreground ${
-      look === "form" ? "text-sm sm:min-h-9" : "text-xs sm:min-h-8"
+    `inline-flex items-center justify-center rounded-control bg-background px-4 py-2 font-medium leading-[1.3] tracking-[-0.0075em] whitespace-nowrap text-foreground ${
+      // The form's are 36 tall as drawn (44 on a touch screen); the Manage page's keep their own sizes.
+      look === "form" ? "min-h-9 text-sm pointer-coarse:min-h-11" : "min-h-11 text-xs sm:min-h-8"
     } ${checked ? "border-2 border-signal" : "border border-foreground"}`;
   const row = look === "form" ? "flex flex-wrap gap-2 sm:grid sm:grid-cols-3" : "flex flex-wrap gap-2";
   if (readOnly || !onChange) {
