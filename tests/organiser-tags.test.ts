@@ -53,13 +53,17 @@ describe("ORGANISER_TAGS", () => {
 
 describe("tagsForEventCategories", () => {
   it("maps each reviewed event category to a list item, in list order", () => {
+    // Six categories since fashion (20261219000000_event_category_fashion.sql): every one maps, and the chips stop
+    // at MAX_PROFILE_TAGS (5), in list order.
+    expect(EVENT_CATEGORIES).toHaveLength(6);
     expect(tagsForEventCategories(EVENT_CATEGORIES.map((c) => c.value))).toEqual([
       "live-music",
       "art",
       "theatre",
+      "fashion",
       "workshops",
-      "pop-ups-markets",
     ]);
+    expect(tagsForEventCategories(["pop-up", "fashion"])).toEqual(["fashion", "pop-ups-markets"]);
     expect(tagsForEventCategories(["pop-up"])).toEqual(["pop-ups-markets"]);
     expect(tagsForEventCategories(["workshop", "workshop"])).toEqual(["workshops"]);
     expect(tagsForEventCategories([])).toEqual([]);
