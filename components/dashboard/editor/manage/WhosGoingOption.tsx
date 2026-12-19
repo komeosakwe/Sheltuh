@@ -32,12 +32,15 @@ export default function WhosGoingOption({
   locked: savedLocked,
   getToken,
   onSaved,
+  disabled = false,
 }: {
   eventId: string;
   shown: boolean;
   locked: boolean;
   getToken: GetToken;
   onSaved: (setting: WhosGoingSetting) => void;
+  /** Can't be changed just now (the page is saving). */
+  disabled?: boolean;
 }) {
   const [shown, setShown] = useState(savedShown && !savedLocked);
   const [locked, setLocked] = useState(savedLocked);
@@ -45,7 +48,7 @@ export default function WhosGoingOption({
   const [message, setMessage] = useState<string | null>(null);
 
   async function change(next: boolean) {
-    if (busy || locked) return;
+    if (busy || locked || disabled) return;
     setBusy(true);
     setMessage(null);
     setShown(next);
@@ -74,7 +77,7 @@ export default function WhosGoingOption({
         <Toggle
           checked={shown}
           onCheckedChange={(next) => void change(next)}
-          disabled={locked}
+          disabled={locked || disabled}
           aria-busy={busy || undefined}
           aria-labelledby="option-whos-going"
           aria-describedby={locked || message ? noteId : undefined}

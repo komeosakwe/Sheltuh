@@ -134,15 +134,19 @@ describe("Tickets and Publish", () => {
   });
 
   it("Payouts names the bank Stripe pays (frame 807:12226: \"CommBank •••• 2210\")", async () => {
+    getPayoutAccount.mockClear();
     getPayoutAccount.mockResolvedValue({ account: { bankName: "CommBank", last4: "2210" } });
     render(
       <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
         <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={EVENT} onSaved={vi.fn()} payoutsEnabled />
       </FakeAuthProvider>,
     );
+    // Not read until the Publish step is shown.
+    expect(getPayoutAccount).not.toHaveBeenCalled();
     showStep(3);
     const row = document.querySelector<HTMLElement>("[data-check='payouts']");
     await waitFor(() => expect(row).toHaveTextContent("CommBank •••• 2210"));
+    expect(getPayoutAccount).toHaveBeenCalledTimes(1);
     expect(row).toHaveAttribute("data-state", "done");
   });
 

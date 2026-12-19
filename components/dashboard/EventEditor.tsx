@@ -189,6 +189,7 @@ import {
   updateEventDraft,
   updateLiveEvent,
   uploadEventImage,
+  getMyEvent,
   type EventInput,
   type LiveEventUpdateInput,
 } from "@/lib/api/events";
@@ -359,7 +360,8 @@ type ManagePanel =
   // A section's own panel (SectionsEditor.tsx sectionPanelName).
   | `section-${string}`;
 
-const MANAGE_PANELS: readonly ManagePanel[] = ["cover", "when", "venue", "tickets", "refunds", "publish"];
+// "live-tickets": a live event's line on the ticket is there (its own Tickets panel isn't drawn then).
+const MANAGE_PANELS: readonly ManagePanel[] = ["cover", "when", "venue", "tickets", "refunds", "publish", "live-tickets"];
 
 /** The panel a control is in, for a control that isn't on the page yet (the last entry's date, only for a long event). */
 function panelOfControlId(id: string): ManagePanel | null {
@@ -470,13 +472,6 @@ function errorId(key: string): string {
   return `${key}-error`;
 }
 
-/**
- * The control to focus for each error (this form's, or the API's
- * fieldErrors), in the form's order: the first one present is focused when
- * a save doesn't validate or is refused. A zone error goes to the zone
- * choice while it's shown (`zoneChoice`), else to the suburb it comes from;
- * a "Before you go" error to its first input with one (`beforeYouGoId`).
- */
 /** A 409 for an edit made to a version that's changed since: a live edit's `event_changed`, a draft's `event_edit_conflict`. */
 function isStaleEditError(err: unknown): boolean {
   return err instanceof ApiError && err.status === 409 && (err.body?.code === "event_changed" || err.body?.code === EVENT_EDIT_CONFLICT_CODE);
@@ -485,6 +480,24 @@ function isStaleEditError(err: unknown): boolean {
 /** The Manage page's Age select (its errors are focused there). */
 const AGE_SELECT_ID = "option-age-select";
 
+/** A live event's Save changes, in the Manage page's top bar. */
+const LIVE_SAVE_ID = "live-save-changes";
+
+/** The Manage page's Show more (the "Before you go" rows). */
+const MANAGE_SHOW_MORE_ID = "manage-show-more";
+
+/** A "+ Link", "+ Lineup", "+ Playlist" or "+ New section" button. */
+function addSectionId(type: EventSectionType): string {
+  return `add-section-${type}`;
+}
+
+/**
+ * The control to focus for each error (this form's, or the API's
+ * fieldErrors), in the form's order: the first one present is focused when
+ * a save doesn't validate or is refused. A zone error goes to the zone
+ * choice while it's shown (`zoneChoice`), else to the suburb it comes from;
+ * a "Before you go" error to its first input with one (`beforeYouGoId`).
+ */
 function invalidControlIds(
   errors: Record<string, string>,
   ticketCount: number,
@@ -660,7 +673,14 @@ export default function EventEditor(props: Props) {
   const [publish, setPublish] = useState(false);
   const [reason, setReason] = useState("");
   // The version being edited (expectedUpdatedAt): the loaded one, then each save's.
-  const [version, setVersion] = useState(initial?.updatedAt);
+  const [version, setVersionState] = useState(initial?.updatedAt);
+  /**
+   * The version only moves forward: answers can land out of order (a Who's going change and a save), and an older
+   * one must never be sent as the expected version (the save would be refused as changed meanwhile).
+   */
+  function setVersion(next: string) {
+    setVersionState((prev) => (!prev || Date.parse(next) > Date.parse(prev) ? next : prev));
+  }
   const [conflict, setConflict] = useState(false);
 
   const [imageFile, setImageFile] = useState<Blob | null>(null);
@@ -705,7 +725,12 @@ export default function EventEditor(props: Props) {
   });
   // The event as last saved, here: its photo is what the photo field shows, even when the
   // clip step after it failed (and the page wasn't told, or left).
-  const [savedRecord, setSavedRecord] = useState<EventRecord | undefined>(initial);
+  const [savedRecord, setSavedRecordState] = useState<EventRecord | undefined>(initial);
+  /** The record as the server last answered it: shown here, and its version is the one the next save is made against. */
+  function setSavedRecord(record: EventRecord) {
+    setSavedRecordState(record);
+    setVersion(record.updatedAt);
+  }
   const formRef = useRef<HTMLFormElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const descriptionFormatting = useTextFormatting(descriptionRef, setDescription);
@@ -739,7 +764,10 @@ export default function EventEditor(props: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const insights = useEventInsights(manage && initial ? initial.eventId : null, getToken);
   // Step 3's Payouts row names the bank Stripe pays (frame 807:12226: "CommBank •••• 2210") once payouts are on.
-  const payoutBank = usePayoutAccount(!isAdmin && !manage && props.payoutsEnabled === true, getToken);
+  // Read once the Publish step is first shown (its checklist names the bank), not on every New event's open.
+  const [publishStepSeen, setPublishStepSeen] = useState(false);
+  if (step === 3 && !publishStepSeen) setPublishStepSeen(true);
+  const payoutBank = usePayoutAccount(!isAdmin && !manage && props.payoutsEnabled === true && publishStepSeen, getToken);
   // When the editor was opened: what the checklist's "already ended" is judged against (advisory; the server decides).
   const [openedAt] = useState(() => Date.now());
   // The photo as it'd show (an object URL from EventImageField), for the summary and the live preview.
@@ -795,6 +823,8 @@ export default function EventEditor(props: Props) {
   const focusRefund = useRef<"choice" | "days" | null>(null);
   // A save that didn't validate here: focus goes to the first field that needs fixing, once its error is shown.
   const focusInvalidId = useRef<string | null>(null);
+  // Focus goes to the first of these that's on the page once it renders (a section removed: the next row, …).
+  const focusFirstOf = useRef<string[] | null>(null);
   const stepTitleRef = useRef<HTMLHeadingElement>(null);
   // Set by a step change the person made (Next, Back, the rail): the new step's title is scrolled to and focused.
   const focusStepTitle = useRef(false);
@@ -810,6 +840,17 @@ export default function EventEditor(props: Props) {
       const element = document.getElementById(focusInvalidId.current);
       focusInvalidId.current = null;
       element?.focus();
+    }
+    if (focusFirstOf.current) {
+      const ids = focusFirstOf.current;
+      focusFirstOf.current = null;
+      for (const id of ids) {
+        const element = document.getElementById(id);
+        if (element) {
+          element.focus();
+          break;
+        }
+      }
     }
     if (focusRefund.current) {
       const element = focusRefund.current === "days" ? refundDaysRef.current : refundChoiceRef.current;
@@ -1068,8 +1109,18 @@ export default function EventEditor(props: Props) {
     setPanel(sectionPanelName(added));
   }
 
-  /** Remove this section: off the page (on the next save); the panel closes and focus goes back to the page. */
+  /**
+   * Remove this section: off the page (on the next save); the panel closes and focus goes to the next section's row,
+   * else the "+ …" button that's back for its kind, else Show more.
+   */
   function removeSection(index: number) {
+    const removed = sections[index];
+    const next = sections[index + 1];
+    focusFirstOf.current = [
+      ...(next ? [`section-row-${next.id}`] : []),
+      ...(removed ? [addSectionId(removed.type)] : []),
+      MANAGE_SHOW_MORE_ID,
+    ];
     setSections((prev) => prev.filter((_, i) => i !== index));
     showSectionErrors({});
     clearErrors("sections");
@@ -1163,10 +1214,13 @@ export default function EventEditor(props: Props) {
       ticketNote,
     });
     // The sections, checked as the API checks them: each input shows its own error, the summary has one entry.
-    const sectionCheck = validateEventSections(sectionInputs(sections), { ticketingMode });
-    showSectionErrors(sectionCheck.errors);
-    const sectionProblem = Object.values(sectionCheck.errors)[0];
-    if (sectionProblem) nextErrors.sections = sectionProblem;
+    // Only the Manage page has them (the steps and the admin's editor don't, so no entry could point anywhere).
+    if (manage) {
+      const sectionCheck = validateEventSections(sectionInputs(sections), { ticketingMode });
+      showSectionErrors(sectionCheck.errors);
+      const sectionProblem = Object.values(sectionCheck.errors)[0];
+      if (sectionProblem) nextErrors.sections = sectionProblem;
+    }
     setErrors(nextErrors);
     // Each "Before you go" input shows its own error (the summary has the one entry, nextErrors.beforeYouGo).
     setBeforeYouGoErrors(validateBeforeYouGo(beforeYouGo)?.rows ?? []);
@@ -1789,7 +1843,8 @@ export default function EventEditor(props: Props) {
   const savedAge = current?.ageRestriction ?? null;
   const ageWord = ageRestriction ? AGE_RESTRICTION_LABELS[ageRestriction] : "Not set";
   const ageOptions = [
-    { value: "", label: "Not set", disabled: places.sold > 0 && savedAge !== null },
+    // Clearing it loosens it (no restriction), so it's always allowed.
+    { value: "", label: "Not set", disabled: places.sold > 0 && ageRestrictionTightens(savedAge, null) },
     ...AGE_RESTRICTIONS.map((code) => ({
       value: code,
       label: AGE_RESTRICTION_LABELS[code],
@@ -2205,6 +2260,8 @@ export default function EventEditor(props: Props) {
             shown={current.whosGoingShown ?? true}
             locked={current.whosGoingLocked ?? false}
             getToken={saveToken}
+            // Not while the form is saving: both move the version, and the save would be refused as changed meanwhile.
+            disabled={saving || submitting}
             onSaved={(setting) => setVersion(setting.updatedAt)}
           />
         )}
@@ -2223,6 +2280,20 @@ export default function EventEditor(props: Props) {
   // A live event's panels: its tickets (more released, the order they open in), why its date and venue can't change
   // here, and messaging its ticket holders. On its Manage page whether or not it can still be edited.
   // `ticketNote`: the line on the ticket, while it can still change (a live event that can be edited).
+  /**
+   * A release or a release-order change moves the event's version on the server (not through this form): the event is
+   * read again so the next Save changes is made against it. If the read fails, that save is refused as changed
+   * meanwhile and says to reload, so nothing is lost.
+   */
+  async function catchUpAfterTicketChange() {
+    if (!current || props.mode === "admin") return;
+    try {
+      setSavedRecord(await getMyEvent(current.eventId, getToken));
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err;
+    }
+  }
+
   function liveManagePanels(ticketNote: ReactNode = null) {
     if (!published || !current) return null;
     return (
@@ -2236,8 +2307,8 @@ export default function EventEditor(props: Props) {
           subtitle="Release more, or change the order they go on sale."
           note={null}
         >
-          <ReleaseTicketsPanel event={current} getToken={getToken} />
-          <TicketLockPanel event={current} getToken={getToken} />
+          <ReleaseTicketsPanel event={current} getToken={getToken} onChanged={() => void catchUpAfterTicketChange()} />
+          <TicketLockPanel event={current} getToken={getToken} onChanged={() => void catchUpAfterTicketChange()} />
           {ticketNote}
         </EditorPanel>
         <EditorPanel
@@ -2293,6 +2364,7 @@ export default function EventEditor(props: Props) {
           .map((kind) => (
             <button
               key={kind.type}
+              id={addSectionId(kind.type)}
               type="button"
               data-add-section={kind.type}
               aria-haspopup="dialog"
@@ -2335,6 +2407,7 @@ export default function EventEditor(props: Props) {
           <div data-new-section="" className="flex flex-wrap items-center justify-center gap-4">
             <p className="text-base leading-[1.3] tracking-[-0.0075em] text-muted">More to say?</p>
             <button
+              id={addSectionId("custom")}
               type="button"
               data-add-section="custom"
               aria-haspopup="dialog"
@@ -2354,7 +2427,17 @@ export default function EventEditor(props: Props) {
     const name = sectionPanelName(draft);
     const title = { links: "Links", lineup: "Lineup", playlist: "Playlist", custom: "Your section" }[draft.type];
     return (
-      <EditorPanel key={draft.id} name={name} open={panel === name} onClose={closePanel(name)} title={title}>
+      <EditorPanel
+        key={draft.id}
+        name={name}
+        open={panel === name}
+        onClose={() => {
+          closePanel(name)();
+          // Back to its row (the "+ …" that opened it is gone now). Removed, there's no row: removeSection chose.
+          document.getElementById(`section-row-${draft.id}`)?.focus();
+        }}
+        title={title}
+      >
         <SectionFields
           draft={draft}
           index={index}
@@ -2856,7 +2939,8 @@ export default function EventEditor(props: Props) {
                 showSessionExpired(false);
                 setSubmitError(null);
                 setStatus(signedInAgainMessage("save"));
-                (manage ? document.getElementById("title") : saveRef.current)?.focus();
+                // A live event has no title field here: its Save changes, then.
+                (manage ? (document.getElementById("title") ?? document.getElementById(LIVE_SAVE_ID)) : saveRef.current)?.focus();
               }}
             />
           ) : (
@@ -3690,6 +3774,7 @@ export default function EventEditor(props: Props) {
 
     const showMoreButton = (
       <button
+        id={MANAGE_SHOW_MORE_ID}
         type="button"
         aria-expanded={showMore}
         aria-controls="event-essentials"
@@ -3718,7 +3803,12 @@ export default function EventEditor(props: Props) {
                   {/* busy, not disabled: the button keeps focus while it works (a disabled one drops it to the page).
                       It saves what's on screen, then sends it (the panel's checklist first). Live: Save changes, at once. */}
                   {liveEdit ? (
-                    <button type="submit" aria-busy={saving || undefined} className={manageButtonClass("signal")}>
+                    <button
+                      id={LIVE_SAVE_ID}
+                      type="submit"
+                      aria-busy={saving || undefined}
+                      className={manageButtonClass("signal")}
+                    >
                       {saving ? "Saving…" : "Save changes"}
                     </button>
                   ) : (

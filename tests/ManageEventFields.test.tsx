@@ -21,6 +21,8 @@ const updateEventDraft = vi.fn();
 const updateLiveEvent = vi.fn();
 const setWhosGoing = vi.fn();
 const publishEvent = vi.fn();
+const releaseTickets = vi.fn();
+const getMyEvent = vi.fn();
 vi.mock("@/lib/api/events", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/events")>();
   return {
@@ -32,7 +34,8 @@ vi.mock("@/lib/api/events", async (importOriginal) => {
     publishEvent: (...args: unknown[]) => publishEvent(...args),
     uploadEventImage: vi.fn(),
     deleteEventImage: vi.fn(),
-    releaseTickets: vi.fn(),
+    releaseTickets: (...args: unknown[]) => releaseTickets(...args),
+    getMyEvent: (...args: unknown[]) => getMyEvent(...args),
     setTicketLock: vi.fn(),
   };
 });
@@ -54,11 +57,14 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   unstubMatchMedia();
 });
 beforeEach(() => {
+  // A fixed "now" before the fixtures' event (6 March 2027): a live event stays editable whatever today's date.
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-02T12:00:00.000Z") });
   stubMatchMedia();
-  for (const fn of [updateEventDraft, updateLiveEvent, setWhosGoing, publishEvent]) fn.mockReset();
+  for (const fn of [updateEventDraft, updateLiveEvent, setWhosGoing, publishEvent, releaseTickets, getMyEvent]) fn.mockReset();
 });
 
 const EVENT: EventRecord = {
@@ -113,7 +119,7 @@ describe("Manage event — Age", () => {
   it("can only be relaxed once tickets have sold", () => {
     renderManage({ ageRestriction: "16_plus", ticketsSold: { ga: 3 } });
     const options = Object.fromEntries([...ageSelect().options].map((o) => [o.text, o.disabled]));
-    expect(options).toEqual({ "Not set": true, "All ages": false, "15+": false, "16+": false, "18+": true });
+    expect(options).toEqual({ "Not set": false, "All ages": false, "15+": false, "16+": false, "18+": true });
     expect(screen.getByText("Tickets have sold, so it can only be relaxed.")).toBeInTheDocument();
   });
 });
@@ -127,6 +133,34 @@ describe("Manage event — Show who's going", () => {
     expect(setWhosGoing).toHaveBeenCalledWith("evt-1", false, expect.any(Function));
     await waitFor(() => expect(screen.getByText("Sheltüh turned this off for this event. Contact support.")).toBeInTheDocument());
     expect(whosGoing()).toBeDisabled();
+  });
+
+  it("goes back when the change fails, with the API's words for a 429", async () => {
+    setWhosGoing.mockRejectedValueOnce(new Error("Network down"));
+    renderManage({ whosGoingShown: true });
+    fireEvent.click(whosGoing());
+    expect(whosGoing()).toHaveAttribute("aria-checked", "false");
+    await waitFor(() => expect(whosGoing()).toHaveAttribute("aria-checked", "true"));
+    expect(screen.getByText("Couldn’t change it. Try again.")).toBeInTheDocument();
+    expect(whosGoing()).not.toBeDisabled();
+
+    setWhosGoing.mockRejectedValueOnce(new ApiError(429, "Too many changes. Try again in a minute."));
+    fireEvent.click(whosGoing());
+    await waitFor(() => expect(screen.getByText("Too many changes. Try again in a minute.")).toBeInTheDocument());
+    expect(whosGoing()).toHaveAttribute("aria-checked", "true");
+    expect(whosGoing()).not.toBeDisabled();
+  });
+
+  it("can't be changed while the page is saving", async () => {
+    let finish: (record: EventRecord) => void = () => {};
+    updateLiveEvent.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    renderManage(LIVE);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(whosGoing()).toBeDisabled());
+    fireEvent.click(whosGoing());
+    expect(setWhosGoing).not.toHaveBeenCalled();
+    finish({ ...LIVE, updatedAt: "2026-11-03T00:00:00.000Z" });
+    await waitFor(() => expect(whosGoing()).not.toBeDisabled());
   });
 
   it("is off and disabled when Sheltüh locked it, and left out for an event ticketed elsewhere", () => {
@@ -174,6 +208,28 @@ describe("Manage event — sections", () => {
   });
 });
 
+describe("Manage event — focus around sections", () => {
+  it("Done goes back to the section's row; Remove goes to the next row, else the + button back for it", async () => {
+    renderManage();
+    fireEvent.click(screen.getByRole("button", { name: "+ Lineup" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Playlist" }));
+    const lineupRow = () => document.querySelector<HTMLElement>("[data-field-row='Lineup']");
+    const playlistRow = () => document.querySelector<HTMLElement>("[data-field-row='Playlist']");
+    // The Playlist panel is open; Done closes it, back to its row (its "+ Playlist" is gone).
+    fireEvent.click(within(document.querySelector("[data-section-fields='playlist']")?.closest("dialog") as HTMLElement).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(playlistRow()).toHaveFocus());
+    // Remove the lineup: on to the next section's row.
+    fireEvent.click(lineupRow() as HTMLElement);
+    fireEvent.click(within(document.querySelector("[data-section-fields='lineup']") as HTMLElement).getByRole("button", { name: "Remove this section" }));
+    await waitFor(() => expect(playlistRow()).toHaveFocus());
+    expect(lineupRow()).toBeNull();
+    // Remove the last one: to its "+ Playlist", back on the page.
+    fireEvent.click(playlistRow() as HTMLElement);
+    fireEvent.click(within(document.querySelector("[data-section-fields='playlist']") as HTMLElement).getByRole("button", { name: "Remove this section" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "+ Playlist" })).toHaveFocus());
+  });
+});
+
 describe("Manage event — a publish refused for a ticketing link", () => {
   it("puts the refusal by the link it names, in its section", async () => {
     const links = { type: "links" as const, items: [{ label: "Tickets", url: "https://tix.example.com/neon" }] };
@@ -192,6 +248,19 @@ describe("Manage event — a publish refused for a ticketing link", () => {
 });
 
 describe("Manage event — a live event's Save changes", () => {
+  it("after publishing here, the first save is made against the published version", async () => {
+    updateEventDraft.mockResolvedValue({ ...EVENT, updatedAt: "2026-10-21T00:00:00.000Z" });
+    publishEvent.mockResolvedValue({ ...LIVE, slug: "neon-static", updatedAt: "2026-10-22T00:00:00.000Z" });
+    updateLiveEvent.mockResolvedValue({ ...LIVE, updatedAt: "2026-10-23T00:00:00.000Z" });
+    renderManage();
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Publish now" }));
+    await waitFor(() => expect(publishEvent).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateLiveEvent).toHaveBeenCalledTimes(1));
+    expect(updateLiveEvent.mock.calls[0][1].expectedUpdatedAt).toBe("2026-10-22T00:00:00.000Z");
+  });
+
   it("saves what can change live against the version on screen (a Who's going change moves it)", async () => {
     setWhosGoing.mockResolvedValue({ eventId: "evt-1", shown: false, locked: false, updatedAt: "2026-11-02T00:00:00.000Z" });
     updateLiveEvent.mockResolvedValue({ ...LIVE, description: "Five bands.", updatedAt: "2026-11-03T00:00:00.000Z" });
@@ -242,6 +311,78 @@ describe("Manage event — a live event's Save changes", () => {
     updateLiveEvent.mockRejectedValueOnce(new ApiError(409, "This event has ended, so it can't be changed.", undefined, { code: "event_ended" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(screen.getByText("This event has ended, so it can't be changed.")).toBeInTheDocument());
+  });
+
+  it("a second save is made against the first one's version", async () => {
+    updateLiveEvent.mockResolvedValueOnce({ ...LIVE, updatedAt: "2026-11-03T00:00:00.000Z" });
+    updateLiveEvent.mockResolvedValueOnce({ ...LIVE, updatedAt: "2026-11-04T00:00:00.000Z" });
+    renderManage(LIVE);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.getByText("Saved. Your event page shows the changes now.")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateLiveEvent).toHaveBeenCalledTimes(2));
+    expect(updateLiveEvent.mock.calls[0][1].expectedUpdatedAt).toBe("2026-11-01T00:00:00.000Z");
+    expect(updateLiveEvent.mock.calls[1][1].expectedUpdatedAt).toBe("2026-11-03T00:00:00.000Z");
+  });
+
+  it("a Who's going answer that lands after a save never takes the version back", async () => {
+    let whosGoingDone: (setting: unknown) => void = () => {};
+    setWhosGoing.mockReturnValue(new Promise((resolve) => (whosGoingDone = resolve)));
+    updateLiveEvent.mockResolvedValueOnce({ ...LIVE, updatedAt: "2026-11-05T00:00:00.000Z" });
+    updateLiveEvent.mockResolvedValueOnce({ ...LIVE, updatedAt: "2026-11-06T00:00:00.000Z" });
+    renderManage(LIVE);
+    fireEvent.click(whosGoing());
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.getByText("Saved. Your event page shows the changes now.")).toBeInTheDocument());
+    // Who's going's answer is older than the save's.
+    whosGoingDone({ eventId: "evt-1", shown: false, locked: false, updatedAt: "2026-11-04T00:00:00.000Z" });
+    await waitFor(() => expect(whosGoing()).toHaveAttribute("aria-checked", "false"));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateLiveEvent).toHaveBeenCalledTimes(2));
+    expect(updateLiveEvent.mock.calls[1][1].expectedUpdatedAt).toBe("2026-11-05T00:00:00.000Z");
+  });
+
+  it("after releasing tickets, the event is read again and the save is made against it", async () => {
+    releaseTickets.mockResolvedValue({ quantityAvailable: 20, quantitySold: 0 });
+    getMyEvent.mockResolvedValue({ ...LIVE, ticketTypes: [{ ...LIVE.ticketTypes[0], quantityAvailable: 20 }], updatedAt: "2026-11-07T00:00:00.000Z" });
+    updateLiveEvent.mockResolvedValue({ ...LIVE, updatedAt: "2026-11-08T00:00:00.000Z" });
+    renderManage(LIVE);
+    const total = document.getElementById("release-ga") as HTMLInputElement;
+    fireEvent.change(total, { target: { value: "20" } });
+    fireEvent.submit(total.closest("form") as HTMLFormElement);
+    await waitFor(() => expect(getMyEvent).toHaveBeenCalledWith("evt-1", expect.any(Function)));
+    await waitFor(() => expect(screen.getByText("Released. Now 20 on sale.")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateLiveEvent).toHaveBeenCalledTimes(1));
+    expect(updateLiveEvent.mock.calls[0][1].expectedUpdatedAt).toBe("2026-11-07T00:00:00.000Z");
+  });
+
+  it("a live save refused with 429 says why and keeps what was typed", async () => {
+    updateLiveEvent.mockRejectedValue(new ApiError(429, "Too many saves. Try again in a minute."));
+    renderManage(LIVE);
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Five bands." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.getByText("Too many saves. Try again in a minute.")).toBeInTheDocument());
+    expect(screen.getByLabelText("Description")).toHaveValue("Five bands.");
+  });
+
+  it("a line on the ticket that's too long opens the Tickets panel at it (ours, and the API's 400)", async () => {
+    renderManage(LIVE);
+    const note = document.getElementById("ticketNote") as HTMLInputElement;
+    fireEvent.change(note, { target: { value: "x".repeat(700) } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(note).toHaveFocus());
+    expect(document.getElementById("panel-live-tickets")).toHaveAttribute("open");
+    expect(updateLiveEvent).not.toHaveBeenCalled();
+
+    fireEvent.change(note, { target: { value: "Phones stay in the pouch." } });
+    fireEvent.click(within(document.getElementById("panel-live-tickets") as HTMLElement).getByRole("button", { name: "Done" }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    updateLiveEvent.mockRejectedValue(new ApiError(400, "Please fix the highlighted fields.", { ticketNote: "Keep it shorter." }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(note).toHaveAccessibleDescription(expect.stringContaining("Keep it shorter.")));
+    await waitFor(() => expect(note).toHaveFocus());
+    expect(document.getElementById("panel-live-tickets")).toHaveAttribute("open");
   });
 
   it("isn't offered once the event has ended", () => {
