@@ -86,7 +86,7 @@
      avatar all draw this pair (umlaut-nav, nav-button, nav-outline, nav-avatar), on one row 2px under the header's top. */
   --umlaut-mask-nav: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 6'%3E%3Crect width='6' height='6'/%3E%3Crect x='14' width='6' height='6'/%3E%3C/svg%3E");
   --buybar-h: 4rem; /* 64px sticky event-page buy bar, < lg (before the safe area) */
-  --editbar-h: 4rem; /* 64px sticky save bar on the event editor, before the safe area */
+  --editbar-h: 5rem; /* 80px sticky save bar on the event editor (48px buttons, 16px above and below), before the safe area */
   --seatbar-h: 5.5rem; /* 88px phone summary bar on /events/[slug]/seats (before safe area) */
   /* Continue with Apple (docs/design/social-sign-in.md §2): Apple's own button colours, which
      invert with the page like btn-solid (Apple Black on the White theme). Page backgrounds only,

@@ -57,13 +57,15 @@ const EVENT_ANALYTICS_PATH = /^\/dashboard\/events\/[^/]+\/analytics\/?$/;
 
 /**
  * Organiser pages that are their own full-screen surface, with their own way back, so no frame
- * or nav: the door scanner (docs/design/check-in.md) and the seat-map editor (a grid the height of
- * the screen, docs/design/seating.md §5.13).
+ * or nav: the door scanner (docs/design/check-in.md), the seat-map editor (a grid the height of
+ * the screen, docs/design/seating.md §5.13), and a new event's steps (the FINAL New event frames,
+ * 807:11955 to 807:12351: one panel on the page with "← Your events", no side menu).
  */
 const FULL_SCREEN_PATH = /^\/dashboard\/[^/]+\/(check-in|seat-map)\/?$/;
+const NEW_EVENT_PATH = /^\/dashboard\/new\/?$/;
 
 export function isFullScreenOrganiserPath(pathname: string): boolean {
-  return FULL_SCREEN_PATH.test(pathname);
+  return FULL_SCREEN_PATH.test(pathname) || NEW_EVENT_PATH.test(pathname);
 }
 
 /**

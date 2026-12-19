@@ -1,4 +1,3 @@
-import { fieldClass } from "@/components/ui/Field";
 import {
   BEFORE_YOU_GO_MAX_ITEMS,
   BEFORE_YOU_GO_SUGGESTED_LABELS,
@@ -11,6 +10,7 @@ import {
   type BeforeYouGoRow,
   type BeforeYouGoRowErrors,
 } from "./before-you-go-rows";
+import { FORM_LABEL, FORM_INPUT } from "@/components/dashboard/editor/form-styles";
 
 /** Under the group's heading (lib/before-you-go.ts has the limits it gives). */
 export const BEFORE_YOU_GO_HINT = `What people should know before they arrive. Up to ${BEFORE_YOU_GO_MAX_ITEMS} short rows. No links.`;
@@ -21,8 +21,8 @@ export const BEFORE_YOU_GO_GROUP_ERROR_ID = "beforeYouGo-error";
 /** The owner's reference rows, as each starter row's placeholder (rows 4 and 5 have none). */
 const VALUE_PLACEHOLDERS: readonly string[] = ["7:30 pm – 10:30 pm", "18+ · Photo ID required", "Free earplugs at the bar"];
 
-/** 48px on phones, 44px from 640px (fieldClass is 40 there). */
-const INPUT_CLASS = `${fieldClass} min-h-12 sm:min-h-11`;
+/** 48px on phones, 44px from 640px (FORM_INPUT is 40 there). */
+const INPUT_CLASS = `${FORM_INPUT} min-h-12 sm:min-h-11`;
 
 /**
  * The editor's "Before you go" rows (docs/architecture.md, "Before you go"): a group headed
@@ -60,7 +60,7 @@ export default function BeforeYouGoFields({
     const described = [error ? errorId : "", groupDescribed ? BEFORE_YOU_GO_GROUP_ERROR_ID : ""].filter(Boolean).join(" ");
     return (
       <div className={`flex min-w-0 flex-col gap-1 ${part === "value" ? "sm:col-span-2" : ""}`.trim()}>
-        <label htmlFor={id} className="eyebrow text-muted">
+        <label htmlFor={id} className={FORM_LABEL}>
           {part === "label" ? "Label" : "Value"}
         </label>
         <input
@@ -87,7 +87,7 @@ export default function BeforeYouGoFields({
 
   return (
     <fieldset aria-describedby={describedBy} data-before-you-go-fields="" className="flex min-w-0 flex-col gap-4">
-      <legend className="eyebrow mb-1 text-muted">{BEFORE_YOU_GO_TITLE} (optional)</legend>
+      <legend className={`${FORM_LABEL} mb-1`}>{BEFORE_YOU_GO_TITLE} (optional)</legend>
       <div className="flex flex-col gap-1">
         <p id={HINT_ID} className="text-xs leading-4 text-muted">
           {BEFORE_YOU_GO_HINT}
@@ -107,7 +107,7 @@ export default function BeforeYouGoFields({
           className="flex min-w-0 flex-col gap-2 border-t border-surface-border pt-3"
         >
           <div className="flex items-center justify-between gap-3">
-            <p id={`beforeYouGo-${index}-title`} className="eyebrow text-muted">
+            <p id={`beforeYouGo-${index}-title`} className={FORM_LABEL}>
               Row {index + 1}
             </p>
             <button

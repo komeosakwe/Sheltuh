@@ -345,7 +345,7 @@ describe("EventEditor — last entry for an event of 24 hours or more", () => {
     updateEventDraft.mockResolvedValue(EVENT);
     renderEditor({ ...EVENT, lastEntryAt: "2027-03-06T11:30:00.000Z" });
     expect(document.getElementById("lastEntry-date")).toBeNull();
-    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-08" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-08" } });
     expect(dateInput()).toHaveValue("2027-03-06");
     expect(control("lastEntry")).toHaveValue("22:30");
     expect(control("lastEntry")).toHaveAccessibleName("Last entry time");
@@ -414,10 +414,9 @@ describe("EventEditor — the line on the ticket", () => {
     expect(input).not.toHaveAttribute("placeholder");
     // No native maxlength (it counts UTF-16 units, not the code points the limit is in): checked on save.
     expect(input).not.toHaveAttribute("maxlength");
-    // After the ticket types, before the refund policy.
-    const types = screen.getByRole("heading", { level: 3, name: "Ticket types" });
-    expect(types.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(card.compareDocumentPosition(screen.getByRole("group", { name: /Refund policy/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Not in the frames' Tickets step: kept after its cards (Ticket types, Booking fee, Seating and refunds).
+    const refunds = screen.getByRole("group", { name: "Refunds" });
+    expect(refunds.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("counts the characters as the limit does (cleaned, by code point), read out only near the limit", () => {
