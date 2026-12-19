@@ -119,7 +119,7 @@ export {
   zoneSuffix,
 } from "@/lib/format";
 export { localToUtcIso, PLATFORM_TIME_ZONE, zoneLabel } from "@/lib/time-zones";
-export { EVENT_CATEGORIES, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
+export { EVENT_CATEGORIES, type Coordinates, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
 export { adaptPublicEvent } from "@/lib/live/adapt";
 export { assignPoster } from "@/lib/live/assign-poster";
 export {
@@ -216,6 +216,7 @@ export {
 } from "@/lib/ticket-qr";
 export { eventPlaceName, venueLines } from "@/lib/place";
 export { appleMapsHref, directionsHref, googlePlaceHref } from "@/lib/maps";
+export { MELBOURNE_DEFAULT_CENTER, resolveMapCoordinates } from "@/lib/geo";
 export { formatRuns, type TextRun } from "@/lib/formatted-text";
 export { initialsFor } from "@/lib/initials";
 export {

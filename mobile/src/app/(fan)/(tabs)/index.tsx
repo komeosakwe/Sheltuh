@@ -1,10 +1,13 @@
 import { useRouter, useScrollToTop } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FlatList, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
 import { FeedItem } from "~/fan/FeedItem";
+import { clusterEvents, comingUpCount, nearbyHeading, regionAround, START_REGION, type EventCluster, type MapRegion } from "~/fan/map/clusters";
+import { EventMap } from "~/fan/map/EventMap";
+import { FeedSheet, type SheetSnap } from "~/fan/map/FeedSheet";
 import { FeedFooter, FeedPlaceholder, RefreshNotice, SearchEntry } from "~/fan/FeedParts";
 import { feedHeading, hasFilters, NO_FILTERS, otherFiltersLine, type EventFilters } from "~/fan/filters";
 import { useMember } from "~/fan/member/MemberProvider";
@@ -15,6 +18,7 @@ import type { SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
+import { Icon } from "~/ui/Icon";
 import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 import { topBarTop } from "~/ui/Screen";
@@ -25,9 +29,11 @@ import { useReducedMotion } from "~/ui/useReducedMotion";
 const LIST_PADDING = space(2);
 
 /**
- * Scene: the For you feed (docs/design/app-fan-b1.md §6.2, frames A3 and A8). Upcoming events, those under way
- * first; When, Price and Scene filter it; pull to refresh; it reads on as it scrolls. Re-tapping its tab scrolls
- * back to the top.
+ * Scene, App v8's map home (C1, C5, C2): a dark map of upcoming events under the search bar and filters, with the
+ * For you feed in a sheet over it. Drag the sheet up (or press its grabber) for the whole feed and Map to go back;
+ * tap a poster stack to open it out and put its events first (C5). The feed is as before: those under way first;
+ * When, Price and Scene filter it; pull to refresh; it reads on as it scrolls; re-tapping the tab scrolls it to the
+ * top.
  */
 export default function SceneScreen() {
   const router = useRouter();
@@ -58,80 +64,160 @@ export default function SceneScreen() {
   });
   useScrollToTop(scrollTarget);
 
-  const events = state.status === "ready" ? state.events : [];
+  // The map: where it shows (for its stacks), the tapped stack and where to move to.
+  const [region, setRegion] = useState<MapRegion>(START_REGION);
+  const [tapped, setTapped] = useState<{ events: SheltuhEvent[]; focus: MapRegion | null } | null>(null);
+  const [snap, setSnap] = useState<SheetSnap>("peek");
+  const [screenHeight, setScreenHeight] = useState(0);
+  const [topBarBottom, setTopBarBottom] = useState(0);
+
+  const loaded = useMemo(() => (state.status === "ready" ? state.events : []), [state]);
+  const clusters = useMemo(() => clusterEvents(loaded, region), [loaded, region]);
+  // A tapped stack's events first (C5), then the rest of the feed.
+  const events = useMemo(() => {
+    if (!tapped) return loaded;
+    const first = new Set(tapped.events.map((event) => event.id));
+    return [...tapped.events.filter((event) => loaded.some((item) => item.id === event.id)), ...loaded.filter((event) => !first.has(event.id))];
+  }, [loaded, tapped]);
   const refreshing = (state.status === "ready" || state.status === "empty") && state.refreshing;
   const refreshError = state.status === "ready" || state.status === "empty" ? state.refreshError : null;
   const filtersLine = otherFiltersLine(filters);
+  const full = snap === "full";
 
-  const header = (
-    <View style={[styles.header, { paddingTop: topBarTop(insets.top) }]}>
-      <View style={styles.inset}>
-        <SearchEntry
-          onPress={() => {
-            requestSearchFocus();
-            router.navigate("/search");
-          }}
-        />
-      </View>
-      <View style={styles.filters}>
-        <SceneFilters filters={filters} onChange={setFilters} now={now} />
-      </View>
-      <View style={[styles.inset, styles.heading]}>
-        {refreshError ? <RefreshNotice /> : null}
-        <AppText variant="fH3" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
-          {feedHeading(filters)}
-        </AppText>
-        {filtersLine ? (
-          <AppText variant="fMono" tone="muted">
-            {filtersLine}
-          </AppText>
-        ) : null}
-      </View>
-    </View>
+  const count = comingUpCount(loaded.length, state.status === "ready" && state.next !== "end");
+  const comingUp = loaded.length > 0 ? `${count} ${loaded.length === 1 ? "event" : "events"} coming up` : "";
+  const [first] = tapped?.events ?? [];
+  const title = first && !full ? nearbyHeading(tapped?.events ?? []) : feedHeading(filters);
+  const line = first
+    ? full
+      ? `Starting from ${first.title} · ${count} coming up`
+      : "Swipe up to keep scrolling"
+    : [comingUp, !full && loaded.length > 0 ? "swipe up for all" : ""].filter(Boolean).join(" · ");
+
+  const openStack = useCallback(
+    (cluster: EventCluster) => {
+      setTapped({ events: cluster.events, focus: cluster.events.length > 1 ? regionAround(cluster.events) : null });
+      setSnap("nearby");
+      list.current?.scrollToOffset({ offset: 0, animated: false });
+    },
+    [],
   );
+  const clearStack = useCallback(() => {
+    setTapped(null);
+    setSnap((current) => (current === "nearby" ? "peek" : current));
+  }, []);
+  const changeSnap = useCallback((next: SheetSnap) => setSnap(next), []);
+
+  // Until the screen is measured, the window's height.
+  const window = useWindowDimensions();
+  const sheetHeight = Math.max(0, (screenHeight || window.height) - topBarBottom);
+  const assetUrl = useCallback((path: string | undefined) => api?.assetUrl(path), [api]);
 
   return (
-    <FlatList
-      ref={list}
-      testID="scene-feed"
-      style={{ backgroundColor: palette.background }}
-      contentContainerStyle={[
-        styles.content,
-        { paddingLeft: LIST_PADDING + insets.left, paddingRight: LIST_PADDING + insets.right, paddingBottom: tabBarSpace },
-      ]}
-      data={events}
-      keyExtractor={(event) => event.id}
-      renderItem={({ item }) => (
-        <FeedItem
-          event={item}
-          imageUri={api?.assetUrl(item.imageUrl)}
-          logoUri={api?.assetUrl(item.organiserLogoThumbUrl)}
-          now={now}
-          origin={siteUrl("")}
-          onOpen={() => router.push({ pathname: "/events/[slug]", params: { slug: item.slug } })}
-          onHost={(organiserId) => router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } })}
-        />
-      )}
-      ItemSeparatorComponent={Separator}
-      ListHeaderComponent={header}
-      ListEmptyComponent={
-        <Body state={state} filtered={hasFilters(filters)} onRetry={reload} onClear={() => setFilters(NO_FILTERS)} onLoadMore={loadMore} />
-      }
-      ListFooterComponent={
-        state.status === "ready" && state.events.length > 0 ? (
-          <FeedFooter next={state.next} loadingMore={state.loadingMore} moreError={state.moreError} onLoadMore={loadMore} />
-        ) : undefined
-      }
-      onEndReached={() => {
-        if (state.status === "ready" && state.next === "auto" && !state.moreError) loadMore();
-      }}
-      onEndReachedThreshold={1}
-      refreshControl={
-        state.status === "ready" || state.status === "empty" ? (
-          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.foreground} colors={[palette.foreground]} />
-        ) : undefined
-      }
-    />
+    <View style={[styles.fill, { backgroundColor: palette.background }]} onLayout={(layout) => setScreenHeight(layout.nativeEvent.layout.height)}>
+      <EventMap
+        clusters={clusters}
+        selectedId={first?.id ?? null}
+        focus={tapped?.focus ?? null}
+        reducedMotion={reducedMotion}
+        onRegion={setRegion}
+        onPressCluster={openStack}
+        onPressMap={clearStack}
+        assetUrl={assetUrl}
+      />
+      {/* Open, the feed fills the screen under the top bar: black behind the bar too (C2). */}
+      {full ? <View style={[styles.topShade, { height: topBarBottom, backgroundColor: palette.background }]} /> : null}
+      {sheetHeight > 0 ? (
+        <FeedSheet
+          snap={snap}
+          onSnap={changeSnap}
+          nearby={tapped !== null}
+          height={sheetHeight}
+          reducedMotion={reducedMotion}
+          title={title}
+          lines={[line, first ? "" : filtersLine]}
+          notice={refreshError ? <View style={styles.notice}><RefreshNotice /></View> : null}
+        >
+          {(open) => (
+            <FlatList
+              ref={list}
+              testID="scene-feed"
+              scrollEnabled={open}
+              contentContainerStyle={[
+                styles.content,
+                { paddingLeft: LIST_PADDING + insets.left, paddingRight: LIST_PADDING + insets.right, paddingBottom: tabBarSpace },
+              ]}
+              data={events}
+              keyExtractor={(event) => event.id}
+              renderItem={({ item }) => (
+                <FeedItem
+                  event={item}
+                  imageUri={api?.assetUrl(item.imageUrl)}
+                  logoUri={api?.assetUrl(item.organiserLogoThumbUrl)}
+                  now={now}
+                  origin={siteUrl("")}
+                  onOpen={() => router.push({ pathname: "/events/[slug]", params: { slug: item.slug } })}
+                  onHost={(organiserId) => router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } })}
+                />
+              )}
+              ItemSeparatorComponent={Separator}
+              ListEmptyComponent={
+                <Body state={state} filtered={hasFilters(filters)} onRetry={reload} onClear={() => setFilters(NO_FILTERS)} onLoadMore={loadMore} />
+              }
+              ListFooterComponent={
+                state.status === "ready" && state.events.length > 0 ? (
+                  <FeedFooter next={state.next} loadingMore={state.loadingMore} moreError={state.moreError} onLoadMore={loadMore} />
+                ) : undefined
+              }
+              onEndReached={() => {
+                if (state.status === "ready" && state.next === "auto" && !state.moreError) loadMore();
+              }}
+              onEndReachedThreshold={1}
+              refreshControl={
+                state.status === "ready" || state.status === "empty" ? (
+                  <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.foreground} colors={[palette.foreground]} />
+                ) : undefined
+              }
+            />
+          )}
+        </FeedSheet>
+      ) : null}
+      {/* C1's top bar over the map: the search entry and the filters. */}
+      <View
+        style={[styles.topBar, { paddingTop: topBarTop(insets.top), paddingLeft: insets.left, paddingRight: insets.right }]}
+        pointerEvents="box-none"
+        onLayout={(layout) => setTopBarBottom(layout.nativeEvent.layout.y + layout.nativeEvent.layout.height)}
+      >
+        <View style={styles.inset}>
+          <SearchEntry
+            onPress={() => {
+              requestSearchFocus();
+              router.navigate("/search");
+            }}
+          />
+        </View>
+        <View style={styles.filters}>
+          <SceneFilters filters={filters} onChange={setFilters} now={now} />
+        </View>
+      </View>
+      {/* C2's Map button, over the open feed: back to the map. */}
+      {full ? (
+        <View style={[styles.mapButtonRow, { bottom: tabBarSpace + space(1) }]} pointerEvents="box-none">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Map"
+            accessibilityHint="Shows the map"
+            onPress={() => setSnap(tapped ? "nearby" : "peek")}
+            style={({ pressed }) => [styles.mapButton, pressed && styles.mapButtonPressed]}
+          >
+            <Icon name="map" size={20} color="#000000" />
+            <AppText variant="fBodyMStrong" style={styles.mapButtonText}>
+              Map
+            </AppText>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -179,13 +265,26 @@ function Body({
   return null;
 }
 
-// App v8 (C2): the top bar 48 from the top, its chips 8 under the search bar, "For you" 24 under them and the
-// first post 16 under the heading; posts 24 apart.
+// App v8 (C1/C2): the top bar 48 from the top, its chips 8 under the search bar; in the sheet, posts 24 apart.
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   content: { width: "100%", maxWidth: 560 + 2 * LIST_PADDING, alignSelf: "center" },
-  header: { paddingBottom: space(2) },
-  inset: {},
-  filters: { marginTop: space(1), marginHorizontal: -LIST_PADDING },
-  heading: { marginTop: space(3) },
+  topBar: { position: "absolute", left: 0, right: 0, top: 0, paddingBottom: space(1) },
+  topShade: { position: "absolute", left: 0, right: 0, top: 0 },
+  inset: { paddingHorizontal: LIST_PADDING },
+  filters: { marginTop: space(1) },
+  notice: { paddingHorizontal: LIST_PADDING, paddingBottom: space(1) },
   separator: { height: space(3) },
+  mapButtonRow: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+  mapButton: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    columnGap: space(1),
+    paddingHorizontal: space(3),
+    borderRadius: 8,
+    backgroundColor: "#ffffff",
+  },
+  mapButtonPressed: { backgroundColor: "#e5e5e5" },
+  mapButtonText: { color: "#000000" },
 });
