@@ -10,7 +10,7 @@ import {
   type PlaceDetails,
   type PlaceSuggestion,
 } from "@/lib/api/places";
-import { FORM_LABEL, FORM_INPUT } from "@/components/dashboard/editor/form-styles";
+import { FORM_LABEL, FORM_INPUT, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
 import { PinIcon } from "@/components/dashboard/ui/icons";
 
 /** Typing pauses this long before a search is sent. */
@@ -332,7 +332,8 @@ export default function VenuePlaceSearch({ getToken, suburbBinding = { text: "" 
       <button
         type="button"
         onClick={() => onManual("chosen")}
-        className="inline-flex min-h-11 items-center self-start text-sm leading-[1.3] font-medium tracking-[-0.0075em] text-foreground underline underline-offset-4"
+        // 16 under the field, as drawn (807:11955); its 44px target takes no room (TEXT_LINK).
+        className={`${TEXT_LINK} mt-2`}
       >
         Can&rsquo;t find it? Enter it yourself
       </button>
