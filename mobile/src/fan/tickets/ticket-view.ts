@@ -41,6 +41,9 @@ export interface OrderTicketView extends TicketEvent {
   reference: string;
   buyerName?: string;
   totalCents: number;
+  /** The tickets' price and the booking fee, for Order details (App v8 H2); unset in copies saved before them. */
+  subtotalCents?: number;
+  buyerFeeCents?: number;
   refundPolicy?: CustomerOrder["refundPolicy"];
   refundDays?: number;
   tickets: PassTicket[];
@@ -94,6 +97,8 @@ export function orderView(order: CustomerOrder): OrderTicketView {
     reference: order.reference,
     ...(order.buyerName ? { buyerName: order.buyerName } : {}),
     totalCents: order.totalCents,
+    subtotalCents: order.subtotalCents,
+    buyerFeeCents: order.buyerFeeCents,
     ...(order.refundPolicy ? { refundPolicy: order.refundPolicy } : {}),
     ...(order.refundDays !== undefined ? { refundDays: order.refundDays } : {}),
     tickets: order.status === "paid" ? order.tickets.map(passOf) : [],

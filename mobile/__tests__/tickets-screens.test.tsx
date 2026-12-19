@@ -246,12 +246,33 @@ describe("Ticket", () => {
     expect(screen.getAllByRole("image", { name: "QR code for ticket 8LRN-3JYE, checked in", includeHiddenElements: true })).toHaveLength(1);
     expect(screen.getByText("Ready to scan")).toBeTruthy();
     expect(screen.getByText("Checked in", { includeHiddenElements: true })).toBeTruthy();
-    expect(screen.getAllByText("Alex · General", { includeHiddenElements: true })).toHaveLength(2);
+    expect(screen.getByText("Alex · 1 of 2 · General")).toBeTruthy();
+    expect(screen.getByText("Alex · 2 of 2 · General", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByLabelText("Backup code 7KQM-2HXD")).toBeTruthy();
-    expect(screen.getByText("Ticket 1 of 2")).toBeTruthy();
+    // App v8 F3's header: "Your tickets", and which ticket is in view (said in full).
+    expect(screen.getByRole("header", { name: "Your tickets" })).toBeTruthy();
+    expect(screen.getByText("1 of 2").props.accessibilityLabel).toBe("Ticket 1 of 2");
+    expect(screen.getByText("Swipe for your next ticket")).toBeTruthy();
     expect(screen.getByText("Show this at the door. Your screen stays on while it’s open.")).toBeTruthy();
-    expect(screen.getByText("Order #7C1F2E0A")).toBeTruthy();
-    expect(screen.getByText("A$49.76 paid")).toBeTruthy();
+    // The order's details are in More (H1): Order details (H2) and Ticket information (H3).
+    expect(screen.queryByText("#7C1F2E0A · A$49.76 paid")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "More" }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Order details, #7C1F2E0A · A$49.76 paid" }));
+    expect(screen.getByRole("header", { name: "Order details" })).toBeTruthy();
+    expect(screen.getByLabelText("Order, #7C1F2E0A")).toBeTruthy();
+    expect(screen.getByLabelText("2 × General, A$46")).toBeTruthy();
+    expect(screen.getByLabelText("Booking fee, A$3.76")).toBeTruthy();
+    expect(screen.getByLabelText("Total, A$49.76")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Back to the menu" }));
+    await fireEvent.press(screen.getByRole("link", { name: "Ticket information" }));
+    expect(screen.getByLabelText("Ticket 1 of 2, Ready")).toBeTruthy();
+    expect(screen.getByLabelText("Ticket 2 of 2, Checked in")).toBeTruthy();
+    expect(screen.getAllByLabelText("Name on ticket, Alex")).toHaveLength(2);
+    expect(screen.getByLabelText("Backup code, 8LRN-3JYE")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Back to the menu" }));
+    expect(screen.getByRole("link", { name: "Contact Sheltüh support" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("link", { name: "Event page" }));
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/events/[slug]", params: { slug: "neon-static" } });
     expect(useKeepAwake).toHaveBeenCalledWith("ticket");
     expect(cache.writeView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, orderView(ORDER), 0);
     // The pager's ends are said as dimmed; Next moves on.
@@ -275,7 +296,8 @@ describe("Ticket", () => {
     await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
     const qr = await screen.findByRole("image", { name: "QR code for ticket 7KQM-2HXD" });
     expect(qr.props.style).toMatchObject({ width: 264, height: 264 });
-    expect(screen.queryByText(/^Ticket 1 of/)).toBeNull();
+    expect(screen.queryByText(/^1 of/)).toBeNull();
+    expect(screen.queryByText("Swipe for your next ticket")).toBeNull();
   });
 
   it("offline, draws the saved passes with the notice, and keeps the screen on", async () => {
@@ -296,12 +318,12 @@ describe("Ticket", () => {
     chooseTicket("acct-1", ITEM);
     mockRequest.mockResolvedValue(ORDER);
     await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
-    await screen.findByText("Ticket 1 of 2");
+    await screen.findByLabelText("Ticket 1 of 2");
     expect(screen.getByTestId("pass-page-0", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(false);
     expect(screen.getByTestId("pass-page-1", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
     expect(screen.getByTestId("pass-page-1", { includeHiddenElements: true }).props.importantForAccessibility).toBe("no-hide-descendants");
     await fireEvent.press(screen.getByRole("button", { name: "Next ticket" }));
-    expect(screen.getByText("Ticket 2 of 2, checked in")).toBeTruthy();
+    expect(screen.getByText("2 of 2").props.accessibilityLabel).toBe("Ticket 2 of 2, checked in");
     expect(announce).toHaveBeenCalledWith("Ticket 2 of 2, checked in");
     expect(screen.getByTestId("pass-page-0", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(true);
     expect(screen.getByTestId("pass-page-1", { includeHiddenElements: true }).props.accessibilityElementsHidden).toBe(false);

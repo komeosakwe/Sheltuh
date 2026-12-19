@@ -1,6 +1,6 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useIsFocused, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   AccessibilityInfo,
   FlatList,
@@ -14,21 +14,26 @@ import {
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type PressableInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { accountOf, useAuth } from "~/auth/AuthProvider";
-import { eventZone, formatAud, formatDayTime, formatEventPageLastEntry, refundTermsLine } from "~/shared";
+import { eventZone, formatAud, formatDayTime, formatEventPageLastEntry, refundTermsLine, ticketNameWithGroup } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { figma, radius, space } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 import { StateMessage } from "~/ui/StateMessage";
 import { useNow } from "~/ui/useNow";
 import { useReducedMotion } from "~/ui/useReducedMotion";
-import { FanHeader } from "../FanHeader";
+import { EventImage } from "../EventImage";
+import { useEvent } from "../useEvent";
+import { IconButton } from "~/ui/IconButton";
+import { Sheet } from "~/ui/Sheet";
+import { topBarTop } from "~/ui/Screen";
 import { factColor } from "../fact-tone";
 import { MenuRow } from "../MenuRow";
 import { CachedNotice } from "./CachedNotice";
@@ -52,8 +57,8 @@ import type { TicketsCache } from "./tickets-cache";
 import { chosenTicket } from "./tickets-store";
 import { useTicket } from "./useTicket";
 
-/** The pass's widest (docs/design/app-fan-b4.md §5.10). */
-const PASS_MAX = 360;
+/** App v8 F3's ticket card, 296 wide: room for the full-size QR (264) and the paper's 16 sides. */
+const PASS_MAX = 296;
 
 /** Keeps the screen on while it's mounted (a ticket's QR is showing, and the screen is in view). */
 function KeepAwake() {
@@ -92,12 +97,38 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
 
   const view = state.status === "ready" ? state.view : null;
   const passes = view ? passesOf(view) : [];
+  const [index, setIndex] = useState(0);
+  const shown = Math.min(index, Math.max(0, passes.length - 1));
+  const [menu, setMenu] = useState(false);
+  const more = useRef<PressableInstance>(null);
+  const reducedMotion = useReducedMotion();
+  const list = useRef<FlatList<PassTicket>>(null);
+  // The poster: the event's photo, read like the event page reads it (the order itself carries none).
+  const event = useEvent(api, view?.eventListed && view.eventSlug ? view.eventSlug : "").state;
+  const poster = (aspect: number) =>
+    event.status === "ready" ? <EventImage event={event.event} uri={api?.assetUrl(event.event.imageUrl)} aspect={aspect} radius={0} /> : null;
+  // The scroll view's height: the card fits it (its top padding and the body's top margin aside), QR in view.
+  const [viewport, setViewport] = useState(0);
+
+  /** To another pass: from the bottom row's buttons (a swipe moves `index` itself). */
+  const go = (next: number) => {
+    const ticket = passes[next];
+    if (!ticket) return;
+    setIndex(next);
+    list.current?.scrollToIndex({ index: next, animated: !reducedMotion });
+    // Android says the line through its live region; iOS has none, so it's said here.
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(pagerLine(next, passes.length, ticket.checkedInAt !== null));
+  };
 
   let content: ReactNode;
   if (state.status === "loading") content = <TicketPlaceholder />;
   else if (state.status === "pending") {
     content = (
-      <StateMessage title="Your tickets are on their way" body="We’re still confirming your payment. Try again in a moment." action={{ label: "Try again", onPress: reload }} />
+      <StateMessage
+        title="Your tickets are on their way"
+        body="We’re still confirming your payment. Try again in a moment."
+        action={{ label: "Try again", onPress: reload }}
+      />
     );
   } else if (state.status === "error") {
     content = state.failure.notFound ? (
@@ -109,81 +140,297 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
     content = (
       <>
         {state.cachedAt !== null && (state.refreshError || auth.status === "offline") ? (
-          <CachedNotice text={cachedTicketNotice(formatDayTime(new Date(state.cachedAt).toISOString(), now), state.refreshError !== null && auth.status !== "offline")} onRetry={retry} />
+          <CachedNotice
+            text={cachedTicketNotice(formatDayTime(new Date(state.cachedAt).toISOString(), now), state.refreshError !== null && auth.status !== "offline")}
+            onRetry={retry}
+          />
         ) : null}
-        <TicketBody view={state.view} passes={passes} now={now} onEventPage={(slug) => router.push({ pathname: "/events/[slug]", params: { slug } })} />
+        <TicketBody
+          view={state.view}
+          passes={passes}
+          now={now}
+          shown={shown}
+          onShown={setIndex}
+          list={list}
+          poster={poster}
+          room={viewport ? viewport - space(3) : undefined}
+        />
       </>
     );
   }
 
   return (
     <View style={[styles.fill, { backgroundColor: palette.background }]}>
-      <FanHeader onBack={back} />
+      {/* App v8 F3's header: "Your tickets", which ticket is in view, and More (H1). */}
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: topBarTop(insets.top),
+            paddingLeft: space(2) + insets.left,
+            paddingRight: space(2) + insets.right,
+          },
+        ]}
+      >
+        <AppText variant="fH2" accessibilityRole="header" style={styles.flex}>
+          Your tickets
+        </AppText>
+        {passes.length > 1 && passes[shown] ? (
+          <AppText
+            variant="fMono"
+            tone="muted"
+            accessibilityLabel={pagerLine(shown, passes.length, passes[shown].checkedInAt !== null)}
+            accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
+          >
+            {`${shown + 1} of ${passes.length}`}
+          </AppText>
+        ) : null}
+        {view ? <IconButton ref={more} glass={40} icon="more" label="More" onPress={() => setMenu(true)} /> : null}
+      </View>
       {focused && passes.length > 0 ? <KeepAwake /> : null}
       <ScrollView
         style={styles.fill}
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space(4), paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right }]}
+        onLayout={(e) => setViewport(e.nativeEvent.layout.height)}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingBottom: insets.bottom + space(4),
+            paddingLeft: space(2) + insets.left,
+            paddingRight: space(2) + insets.right,
+          },
+        ]}
       >
         <View style={styles.column}>{content}</View>
       </ScrollView>
+      {/* App v8 F3's bottom row: the swipe's buttons (WCAG 2.5.1) either side of Close. */}
+      <View style={[styles.actions, { paddingBottom: Math.max(insets.bottom, space(2)) }]}>
+        {passes.length > 1 ? <PagerButton icon="chevronLeft" label="Previous ticket" disabled={shown === 0} onPress={() => go(shown - 1)} /> : null}
+        <PagerButton icon="close" label="Close" disabled={false} onPress={back} />
+        {passes.length > 1 ? (
+          <PagerButton icon="chevronRight" label="Next ticket" disabled={shown === passes.length - 1} onPress={() => go(shown + 1)} />
+        ) : null}
+      </View>
+      {view ? (
+        <Sheet visible={menu} title={view.eventTitle} onClose={() => setMenu(false)} returnFocusTo={more}>
+          <TicketMenu
+            view={view}
+            passes={passes}
+            now={now}
+            onEventPage={(slug) => {
+              setMenu(false);
+              router.push({ pathname: "/events/[slug]", params: { slug } });
+            }}
+          />
+        </Sheet>
+      ) : null}
     </View>
   );
 }
 
-function TicketBody({ view, passes, now, onEventPage }: { view: TicketView; passes: PassTicket[]; now: Date; onEventPage: (slug: string) => void }) {
+function TicketBody({
+  view,
+  passes,
+  now,
+  shown,
+  onShown,
+  list,
+  poster,
+  room,
+}: {
+  view: TicketView;
+  passes: PassTicket[];
+  now: Date;
+  shown: number;
+  onShown: (index: number) => void;
+  list: RefObject<FlatList<PassTicket> | null>;
+  poster: (aspect: number) => ReactNode;
+  room: number | undefined;
+}) {
   const zone = eventZone(view.eventTimeZone);
-  let main: ReactNode;
+  let ended: ReactNode = null;
   if (view.kind === "order" && (view.status === "oversold_refund_required" || view.refundReason === "oversold")) {
-    main = <Ended title="We couldn’t reserve your tickets" body={oversoldBody(view.eventTitle)} />;
+    ended = <Ended title="We couldn’t reserve your tickets" body={oversoldBody(view.eventTitle)} />;
   } else if (view.kind === "order" && (view.status === "refunded" || view.refundReason === "refunded")) {
-    main = <Ended title="This order has been refunded" body={refundedBody(view.eventTitle)} />;
+    ended = <Ended title="This order has been refunded" body={refundedBody(view.eventTitle)} />;
   } else if (view.kind === "received" && view.status === "void") {
-    main = <Ended title="This ticket no longer works" body="The order it came from was refunded, or it was sent on." />;
+    ended = <Ended title="This ticket no longer works" body="The order it came from was refunded, or it was sent on." />;
   } else if (passes.length === 0) {
-    main = <Ended title="These tickets were sent on" body="They’re now in the other person’s account." />;
-  } else {
-    main = (
-      <>
-        <Passes passes={passes} holderName={view.kind === "order" ? view.buyerName : view.holderName} timeZone={zone} now={now} />
-        <AppText variant="bodyS" tone="muted" style={styles.atTheDoor}>
-          {AT_THE_DOOR}
-        </AppText>
-      </>
+    ended = <Ended title="These tickets were sent on" body="They’re now in the other person’s account." />;
+  }
+  if (ended) {
+    return (
+      <View>
+        <EventBlock view={view} />
+        <View style={styles.main}>{ended}</View>
+      </View>
     );
   }
-  const refundLine =
-    view.kind === "order" && view.refundPolicy ? refundTermsLine(view.refundPolicy, view.refundDays, view.eventStartsAt, { timeZone: zone, now }) : null;
+  const listed = view.eventListed && Boolean(view.eventStartsAt);
+  const venue = venueLine(view);
+  const lines = listed ? [whenLine(view), venue].filter((line): line is string => Boolean(line)) : [];
   return (
-    <View>
-      <EventBlock view={view} />
-      <View style={styles.main}>{main}</View>
-      <View style={styles.order}>
-        {view.kind === "order" ? (
-          <>
-            <AppText variant="label" tone="muted">{`Order ${view.reference}`}</AppText>
-            <AppText variant="metaM" tone="muted">
-              {paidLine(view.totalCents, formatAud)}
-            </AppText>
-            {refundLine ? (
-              <AppText variant="bodyS" tone="muted">
-                {refundLine}
-              </AppText>
-            ) : null}
-          </>
-        ) : (
-          <>
-            <AppText variant="label" tone="muted">{`From ${view.fromName}`}</AppText>
-            <AppText variant="metaM" tone="muted">
-              {view.reference}
-            </AppText>
-          </>
-        )}
-      </View>
-      {view.eventListed && view.eventSlug ? (
-        <View style={styles.eventPage}>
-          <MenuRow title="Event page" last onPress={() => onEventPage(view.eventSlug ?? "")} />
-        </View>
+    <View style={styles.main}>
+      {listed ? null : <EventBlock view={view} />}
+      <Passes
+        passes={passes}
+        holderName={view.kind === "order" ? view.buyerName : view.holderName}
+        timeZone={zone}
+        now={now}
+        shown={shown}
+        onShown={onShown}
+        list={list}
+        card={{ title: view.eventTitle, lines, poster, room }}
+      />
+      {passes.length > 1 ? (
+        <AppText variant="fMono" tone="muted" style={styles.centred}>
+          Swipe for your next ticket
+        </AppText>
       ) : null}
+      <AppText variant="bodyS" tone="muted" style={styles.centred}>
+        {AT_THE_DOOR}
+      </AppText>
+      {view.eventLastEntryAt && view.eventStartsAt ? (
+        <AppText variant="fMono" tone="muted" style={styles.centred}>
+          {`Last entry ${formatEventPageLastEntry(view.eventLastEntryAt, view.eventStartsAt, view.eventEndsAt, zone)}`}
+        </AppText>
+      ) : null}
+      {view.ticketNote ? (
+        <AppText variant="bodyS" style={styles.centred}>
+          {view.ticketNote}
+        </AppText>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * App v8's ticket menu (H1), as far as the app can act: Order details (H2), Ticket information (H3), the event page,
+ * and Sheltüh support by email. The Figma's Contact the host, Refunds, Cancel order and Report this event (H4–H10) have
+ * no API yet, so a refund's terms are under Order details and support takes the rest.
+ */
+function TicketMenu({ view, passes, now, onEventPage }: { view: TicketView; passes: PassTicket[]; now: Date; onEventPage: (slug: string) => void }) {
+  const [page, setPage] = useState<"menu" | "order" | "tickets">("menu");
+  const [noMail, setNoMail] = useState(false);
+  useAnnouncement(noMail ? NO_MAIL_APP : null);
+  if (page !== "menu") {
+    return (
+      <View style={styles.menu}>
+        <View style={styles.subHeader}>
+          <IconButton glass={40} icon="back" label="Back to the menu" onPress={() => setPage("menu")} />
+          <AppText variant="fH4" accessibilityRole="header">
+            {page === "order" ? "Order details" : "Ticket information"}
+          </AppText>
+        </View>
+        {page === "order" ? <OrderDetails view={view} now={now} /> : <TicketInformation view={view} passes={passes} />}
+      </View>
+    );
+  }
+  return (
+    <View style={styles.menu}>
+      <View>
+        <MenuRow
+          title="Order details"
+          detail={view.kind === "order" ? `${view.reference} · ${paidLine(view.totalCents, formatAud)}` : view.reference}
+          onPress={() => setPage("order")}
+        />
+        {passes.length > 0 ? <MenuRow title="Ticket information" onPress={() => setPage("tickets")} /> : null}
+        {view.eventListed && view.eventSlug ? <MenuRow title="Event page" onPress={() => onEventPage(view.eventSlug ?? "")} /> : null}
+        <MenuRow
+          title="Contact Sheltüh support"
+          last
+          onPress={() => {
+            setNoMail(false);
+            Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => setNoMail(true));
+          }}
+        />
+      </View>
+      {noMail ? (
+        <AppText variant="fBodyS" tone="muted" accessibilityRole="alert" selectable>
+          {`${NO_MAIL_APP} ${SUPPORT_EMAIL}`}
+        </AppText>
+      ) : null}
+    </View>
+  );
+}
+
+/** A label and its value on one line (App v8 H2/H3): the value in mono, read as one. */
+function DetailRow({ label, value, strong = false, last = false }: { label: string; value: string; strong?: boolean; last?: boolean }) {
+  const palette = usePalette();
+  return (
+    <View
+      style={[
+        styles.detail,
+        !last && {
+          borderBottomWidth: 1,
+          borderBottomColor: palette.surfaceBorder,
+        },
+      ]}
+      accessible
+      accessibilityLabel={`${label}, ${value}`}
+    >
+      <AppText variant={strong ? "fBodyMStrong" : "fBodyM"} tone={strong ? undefined : "muted"} style={styles.flex}>
+        {label}
+      </AppText>
+      <AppText variant="fMono" selectable>
+        {value}
+      </AppText>
+    </View>
+  );
+}
+
+/** App v8's Order details (H2): the order's reference, what was paid for, the booking fee and the total, and refunds. */
+function OrderDetails({ view, now }: { view: TicketView; now: Date }) {
+  const zone = eventZone(view.eventTimeZone);
+  if (view.kind === "received") {
+    return (
+      <View>
+        <DetailRow label="From" value={view.fromName} />
+        <DetailRow label="Reference" value={view.reference} last />
+      </View>
+    );
+  }
+  const refundLine = view.refundPolicy
+    ? refundTermsLine(view.refundPolicy, view.refundDays, view.eventStartsAt, {
+        timeZone: zone,
+        now,
+      })
+    : null;
+  const count = view.tickets.length;
+  const kinds = [...new Set(view.tickets.map((ticket) => ticket.ticketTypeName))];
+  const what = count > 0 ? `${count} × ${kinds.length === 1 ? kinds[0] : "tickets"}` : "Tickets";
+  return (
+    <View style={styles.menu}>
+      <View>
+        <DetailRow label="Order" value={view.reference} />
+        {view.subtotalCents !== undefined ? <DetailRow label={what} value={formatAud(view.subtotalCents)} /> : null}
+        {view.buyerFeeCents !== undefined ? <DetailRow label="Booking fee" value={formatAud(view.buyerFeeCents)} /> : null}
+        <DetailRow label="Total" value={view.totalCents === 0 ? "Free" : formatAud(view.totalCents)} strong last />
+      </View>
+      {refundLine ? (
+        <AppText variant="fBodyS" tone="muted">
+          {refundLine}
+        </AppText>
+      ) : null}
+    </View>
+  );
+}
+
+/** App v8's Ticket information (H3): each ticket's status, the name on it, its type and its backup code. */
+function TicketInformation({ view, passes }: { view: TicketView; passes: PassTicket[] }) {
+  const holder = view.kind === "order" ? view.buyerName : view.holderName;
+  return (
+    <View style={styles.menu}>
+      {passes.map((pass, at) => (
+        <View key={pass.ticketCode} style={styles.ticketInfo}>
+          <DetailRow
+            label={`Ticket ${at + 1} of ${passes.length}`}
+            value={pass.checkedInAt !== null ? "Checked in" : pass.offerTo !== undefined ? "On offer" : "Ready"}
+          />
+          {holder ? <DetailRow label="Name on ticket" value={holder} /> : null}
+          <DetailRow label="Type" value={ticketNameWithGroup(pass.ticketTypeName, pass.group)} />
+          <DetailRow label="Backup code" value={pass.ticketCode} last />
+        </View>
+      ))}
     </View>
   );
 }
@@ -261,47 +508,57 @@ function Ended({ title, body }: { title: string; body: string }) {
 }
 
 /** The passes: one, or a pager (a swipe, or Previous and Next, which move together). */
-function Passes({ passes, holderName, timeZone, now }: { passes: PassTicket[]; holderName?: string; timeZone: string; now: Date }) {
-  const reducedMotion = useReducedMotion();
+function Passes({
+  passes,
+  holderName,
+  timeZone,
+  now,
+  shown,
+  onShown,
+  list,
+  card,
+}: {
+  passes: PassTicket[];
+  holderName?: string;
+  timeZone: string;
+  now: Date;
+  shown: number;
+  onShown: (index: number) => void;
+  list: RefObject<FlatList<PassTicket> | null>;
+  card: {
+    title: string;
+    lines: string[];
+    poster: (aspect: number) => ReactNode;
+    room?: number;
+  };
+}) {
   // The column's width (the window less its 16 margins, at most 560) until it's measured.
   const window = useWindowDimensions();
   const [width, setWidth] = useState(() => Math.max(0, Math.min(window.width - space(4), 560)));
-  const [index, setIndex] = useState(0);
-  const list = useRef<FlatList<PassTicket>>(null);
   const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
   const passWidth = Math.min(width, PASS_MAX);
-  const shown = Math.min(index, passes.length - 1);
-
-  const go = (next: number) => {
-    const ticket = passes[next];
-    if (!ticket) return;
-    setIndex(next);
-    list.current?.scrollToIndex({ index: next, animated: !reducedMotion });
-    // Android says the line through its live region; iOS has none, so it's said here.
-    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(pagerLine(next, passes.length, ticket.checkedInAt !== null));
-  };
   // The page in view follows the scroll as it moves (a swipe, or the buttons' scroll), not only when it settles.
   const scrolled = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (width <= 0) return;
     const at = Math.max(0, Math.min(passes.length - 1, Math.round(event.nativeEvent.contentOffset.x / width)));
-    setIndex((current) => (current === at ? current : at));
+    if (at !== shown) onShown(at);
   };
 
-  const pass = (ticket: PassTicket) => <TicketPass ticket={ticket} holderName={holderName} timeZone={timeZone} now={now} width={passWidth} />;
+  const pass = (ticket: PassTicket, at: number) => (
+    <TicketPass
+      ticket={ticket}
+      holderName={[holderName, passes.length > 1 ? `${at + 1} of ${passes.length}` : null].filter(Boolean).join(" · ") || undefined}
+      timeZone={timeZone}
+      now={now}
+      width={passWidth}
+      card={card}
+    />
+  );
   const current = passes[shown];
   return (
     <View onLayout={onLayout}>
-      {passes.length > 1 && current ? (
-        <View style={styles.pager}>
-          <PagerButton icon="chevronLeft" label="Previous ticket" disabled={shown === 0} onPress={() => go(shown - 1)} />
-          <AppText variant="label" style={styles.pagerLine} accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}>
-            {pagerLine(shown, passes.length, current.checkedInAt !== null)}
-          </AppText>
-          <PagerButton icon="chevronRight" label="Next ticket" disabled={shown === passes.length - 1} onPress={() => go(shown + 1)} />
-        </View>
-      ) : null}
       {width === 0 ? null : passes.length === 1 && current ? (
-        pass(current)
+        pass(current, 0)
       ) : (
         <FlatList
           ref={list}
@@ -310,19 +567,23 @@ function Passes({ passes, holderName, timeZone, now }: { passes: PassTicket[]; h
           showsHorizontalScrollIndicator={false}
           data={passes}
           keyExtractor={(_, at) => `pass:${at}`}
-          getItemLayout={(_, at) => ({ length: width, offset: width * at, index: at })}
+          getItemLayout={(_, at) => ({
+            length: width,
+            offset: width * at,
+            index: at,
+          })}
           onScroll={scrolled}
           scrollEventThrottle={16}
           extraData={shown}
           renderItem={({ item: ticket, index: at }) => (
-            // Only the pass in view is there for a screen reader: the pager is the way between them.
+            // Only the pass in view is there for a screen reader: the bottom row's buttons are the way between them.
             <View
               style={{ width }}
               accessibilityElementsHidden={at !== shown}
               importantForAccessibility={at !== shown ? "no-hide-descendants" : "auto"}
               testID={`pass-page-${at}`}
             >
-              {pass(ticket)}
+              {pass(ticket, at)}
             </View>
           )}
         />
@@ -331,7 +592,17 @@ function Passes({ passes, holderName, timeZone, now }: { passes: PassTicket[]; h
   );
 }
 
-function PagerButton({ icon, label, disabled, onPress }: { icon: "chevronLeft" | "chevronRight"; label: string; disabled: boolean; onPress: () => void }) {
+function PagerButton({
+  icon,
+  label,
+  disabled,
+  onPress,
+}: {
+  icon: "chevronLeft" | "chevronRight" | "close";
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
   const palette = usePalette();
   // Still focusable at the ends (said as dimmed), its glyph in `disabled`, so the pager's shape stays the same.
   return (
@@ -349,7 +620,16 @@ function PagerButton({ icon, label, disabled, onPress }: { icon: "chevronLeft" |
 
 function TicketPlaceholder() {
   const palette = usePalette();
-  const bar = (height: number, width: `${number}%`) => <View style={{ height, width, borderRadius: radius.control, backgroundColor: palette.surface }} />;
+  const bar = (height: number, width: `${number}%`) => (
+    <View
+      style={{
+        height,
+        width,
+        borderRadius: radius.control,
+        backgroundColor: palette.surface,
+      }}
+    />
+  );
   return (
     <View accessible accessibilityLabel="Loading your ticket" accessibilityState={{ busy: true }} style={styles.placeholder}>
       <View style={[styles.placeholderPass, { backgroundColor: palette.surface }]} />
@@ -361,19 +641,65 @@ function TicketPlaceholder() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  flex: { flex: 1 },
+  header: {
+    minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    columnGap: space(2),
+    paddingBottom: space(1),
+  },
   content: { paddingTop: space(1) },
   column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   event: { rowGap: space(0.5) },
   note: { marginTop: space(1) },
   link: { textDecorationLine: "underline" },
-  main: { marginTop: space(3), rowGap: space(2) },
-  atTheDoor: { textAlign: "center" },
-  order: { marginTop: space(4), rowGap: 2 },
-  eventPage: { marginTop: space(3) },
+  main: { marginTop: space(2), rowGap: space(2) },
+  centred: { textAlign: "center" },
+  menu: { rowGap: space(2) },
+  subHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    columnGap: space(1.5),
+  },
+  detail: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    columnGap: space(2),
+    paddingVertical: space(1),
+  },
+  ticketInfo: {
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: figma.glassStroke,
+    paddingHorizontal: space(2),
+  },
+  order: { rowGap: 2 },
   ended: { rowGap: space(1) },
-  pager: { minHeight: 48, flexDirection: "row", alignItems: "center", marginBottom: space(2) },
-  pagerLine: { flex: 1, textAlign: "center", fontVariant: ["tabular-nums"] },
-  pagerButton: { width: TARGET_MIN, height: TARGET_MIN, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
+  // App v8 F3's actions: 48 glass squares, 24 apart, centred.
+  actions: {
+    flexDirection: "row",
+    justifyContent: "center",
+    columnGap: space(3),
+    paddingTop: space(2),
+  },
+  pagerButton: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.control,
+    borderWidth: 1,
+    borderColor: figma.glassStroke,
+    backgroundColor: figma.glass,
+  },
   placeholder: { rowGap: space(1.5) },
-  placeholderPass: { width: "100%", maxWidth: PASS_MAX, aspectRatio: 1, alignSelf: "center", borderRadius: radius.card },
+  placeholderPass: {
+    width: "100%",
+    maxWidth: PASS_MAX,
+    aspectRatio: 0.6,
+    alignSelf: "center",
+    borderRadius: 16,
+  },
 });
