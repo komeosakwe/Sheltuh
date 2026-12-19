@@ -89,6 +89,9 @@ describe("Me", () => {
     const auth = await renderMe(fakeAuth(SIGNED_IN));
     expect(screen.getByText("Signed in as")).toBeTruthy();
     expect(screen.getByText("fan@example.com").props.selectable).toBe(true);
+    // App v8 F1's avatar: the email's first letter, for the eye only.
+    expect(screen.getByText("F", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByText("F")).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
     expect(screen.queryByRole("header", { name: "Your account" })).toBeNull();
     expect(screen.getByRole("link", { name: "Door check-in, For hosts and their door staff" })).toBeTruthy();

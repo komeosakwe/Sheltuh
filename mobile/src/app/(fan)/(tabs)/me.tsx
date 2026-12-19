@@ -7,11 +7,11 @@ import { useAuth } from "~/auth/AuthProvider";
 import { useAccountSignOut } from "~/door/sign-out";
 import { useLargeText } from "~/fan/large-text";
 import { MenuRow } from "~/fan/MenuRow";
-import { FAN_SIGN_IN, FAN_SIGN_UP } from "~/fan/member/MemberProvider";
+import { FAN_SIGN_IN, FAN_SIGN_UP, useMemberCounts } from "~/fan/member/MemberProvider";
 import { TabPlaceholder, TabState } from "~/fan/member/TabState";
 import { TabScreen } from "~/fan/TabScreen";
 import { useTicketsRow } from "~/fan/tickets/useTicketsRow";
-import { space } from "~/theme/tokens";
+import { figma, space } from "~/theme/tokens";
 import { announceQueued, focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
@@ -41,6 +41,7 @@ export default function MeScreen() {
   // "Create an account" needs 189 to stay on one line: the pairs stack on phones, and full width at large text.
   const paired = large ? "full" : 189;
   const tickets = useTicketsRow();
+  const counts = useMemberCounts();
 
   useEffect(() => {
     if (!justSignedOut || state.status !== "signed-out") return;
@@ -59,13 +60,23 @@ export default function MeScreen() {
   return (
     <TabScreen title="Me">
       {state.status === "signed-in" ? (
+        // App v8's profile block (F1), as far as the account has it: the avatar (the email's first letter), who's
+        // signed in, and the counts. Fans have no name, photo, bio, links or followers yet, so nor does this.
         <View>
-          <AppText variant="label" tone="muted">
+          <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <AppText variant="fH2">{(state.email ?? "S").slice(0, 1).toUpperCase()}</AppText>
+          </View>
+          <AppText variant="label" tone="muted" style={styles.signedInAs}>
             Signed in as
           </AppText>
-          <AppText selectable style={styles.email}>
+          <AppText variant="fH3" selectable style={styles.email}>
             {state.email ?? "your Sheltüh account"}
           </AppText>
+          {counts ? (
+            <AppText variant="fMonoRegular" tone="muted" style={styles.counts}>
+              {`${counts.saved} saved · ${counts.following} following`}
+            </AppText>
+          ) : null}
           {signOutButton}
         </View>
       ) : state.status === "signed-out" ? (
@@ -122,7 +133,20 @@ export default function MeScreen() {
 }
 
 const styles = StyleSheet.create({
+  // F1's avatar: 88, its corners 16, on the raised grey.
+  avatar: {
+    width: 88,
+    height: 88,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: figma.raised,
+    borderWidth: 1,
+    borderColor: figma.glassStroke,
+  },
+  signedInAs: { marginTop: space(2) },
   email: { marginTop: space(0.5) },
+  counts: { marginTop: space(1) },
   signOut: { marginTop: space(2) },
   // TabScreen's column puts 24 between blocks; the rows and the version line sit 32 below what's above them.
   rows: { marginTop: space(1) },

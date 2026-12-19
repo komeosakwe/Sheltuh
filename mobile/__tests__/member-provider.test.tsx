@@ -92,6 +92,7 @@ function Probe() {
           otherSaved: member.isSaved(OTHER_EVENT),
           following: member.isFollowing(HOST),
           pending: member.isPending("save", EVENT),
+          counts: member.counts,
         })}
       </Text>
       <Pressable ref={opener} accessibilityRole="button" accessibilityLabel="Save" onPress={() => member.toggleSave(EVENT, opener)} />
@@ -131,7 +132,7 @@ async function dismissLastAlert() {
   await act(async () => buttons[0]?.onPress?.());
 }
 
-const shown = () => JSON.parse(String(screen.getByTestId("state").props.children)) as Record<string, boolean>;
+const shown = () => JSON.parse(String(screen.getByTestId("state").props.children)) as Record<string, unknown>;
 
 describe("MemberProvider", () => {
   let appStateListener: ((state: AppStateStatus) => void) | undefined;
@@ -155,6 +156,10 @@ describe("MemberProvider", () => {
     await waitFor(() => expect(shown()).toMatchObject({ signedIn: true, otherSaved: true, following: true, saved: false }));
     expect(calls.savedIds).toHaveBeenCalledTimes(1);
     expect(calls.followingIds).toHaveBeenCalledTimes(1);
+    // Me's profile line counts them (App v8 F1); signed out, there's nothing to count.
+    expect(shown().counts).toEqual({ saved: 1, following: 1 });
+    await act(async () => setAuth({ status: "signed-out" }));
+    expect(shown().counts).toBeNull();
   });
 
   it("shows a save at once, keeps one request per id, and takes the server's answer", async () => {
@@ -256,10 +261,10 @@ describe("MemberProvider", () => {
     expect(shown()).toMatchObject({ saved: true, following: false });
 
     await act(async () => setAuth({ status: "signed-out" }));
-    expect(shown()).toEqual({ signedIn: false, saved: false, otherSaved: false, following: false, pending: false });
+    expect(shown()).toEqual({ signedIn: false, saved: false, otherSaved: false, following: false, pending: false, counts: null });
     await act(async () => held.save[0]?.resolve(true));
     await act(async () => held.unfollow[0]?.reject(new MemberError("rate-limited", "Slow down.", 429)));
-    expect(shown()).toEqual({ signedIn: false, saved: false, otherSaved: false, following: false, pending: false });
+    expect(shown()).toEqual({ signedIn: false, saved: false, otherSaved: false, following: false, pending: false, counts: null });
     expect(alert).not.toHaveBeenCalled();
   });
 
