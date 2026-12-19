@@ -551,21 +551,51 @@ test.describe("near you at 320px", () => {
   });
 });
 
-// The desktop header has no search (Latte's 1201 frames): from lg searching is on /search and Nearby, which have
-// their own bars (the phone bar's search icon is below lg only).
+// From lg the header's search is an icon that grows into the 1203 frames' bar (the owner's call, Dec 2026). On /search
+// and Nearby the header leaves it out: they have their own bars.
 for (const width of [1024, 1440]) {
-  test.describe(`no header search at ${width}px`, () => {
+  test.describe(`header search at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test("the header has no search on the home and /events; /search still has its bar", async ({ page }) => {
+    test("the icon grows into the bar on the home and /events, which searches as the bar does; /search has only its own", async ({ page }) => {
+      await page.addInitScript(([key]) => localStorage.setItem(key, JSON.stringify({ suburb: "Fitzroy", state: "VIC" })), [NEAR_STORAGE_KEY]);
       await mockApi(page);
       for (const path of ["/", "/events"]) {
         await page.goto(path);
-        await expect(page.locator("header").getByRole("link", { name: "Sign in" }).first()).toBeVisible({ timeout: 30_000 });
-        await expect(page.locator("header").getByRole("search")).toBeHidden();
-        await expect(page.locator("header").getByRole("button", { name: "Search events" })).toBeHidden();
+        const header = page.locator("header");
+        await expect(header.getByRole("link", { name: "Sign in" }).first()).toBeVisible({ timeout: 30_000 });
+        const toggle = header.getByRole("button", { name: "Search events" });
+        const field = header.getByRole("combobox", { name: "Search events" });
+        // Closed: the icon only; the bar and everything in it hidden, so none of it is a stop for Tab.
+        await expect(toggle).toBeVisible();
+        await expect(field).toBeHidden();
+        await expect(header.getByRole("button", { name: "Where: Fitzroy" })).toBeHidden();
+        await toggle.click();
+        await expect(field).toBeFocused();
+        await expect(header.getByRole("button", { name: "Where: Fitzroy" })).toBeVisible();
+        // Never the phone's sheet.
+        await expect(page.getByRole("dialog", { name: "Search events" })).toHaveCount(0);
+        // Tab moves through the bar: the field, Where, Search.
+        await page.keyboard.press("Tab");
+        await expect(header.getByRole("button", { name: "Where: Fitzroy" })).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(header.getByRole("button", { name: "Search", exact: true })).toBeFocused();
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Shift+Tab");
+        await expect(field).toBeFocused();
+        if (path === "/events") {
+          await field.fill("jazz");
+          await field.press("Enter");
+          await expect(page).toHaveURL(/\/search\?q=jazz&near=Fitzroy/);
+        } else {
+          // A press outside with nothing typed closes it.
+          await page.mouse.click(width / 2, 600);
+          await expect(toggle).toHaveAttribute("aria-expanded", "false");
+          await expect(field).toBeHidden();
+        }
       }
       await page.goto("/search");
+      await expect(page.locator("header").getByRole("search")).toHaveCount(0);
       const search = page.getByRole("search", { name: "Search events" });
       await expect(search).toHaveCount(1);
       await expect(search.locator("[data-search-bar]")).toBeVisible({ timeout: 30_000 });

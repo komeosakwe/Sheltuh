@@ -6,8 +6,8 @@ import type { AdminSummary } from "@/lib/api/types";
  * both themes, an ink section like the footer, the owner's call of 22 Nov 2026) is one 64px row at every desktop
  * width, in Light and Dark (its 1px #a3a3a3 rule drawn inside it), whoever is signed in: signed out, Sign in and the
  * For organisers button; signed in, For organisers, the outlined Messages button with its count and the round avatar
- * (plus the outlined Admin button first, with its badge, for admins), with no search in the row (the 1201 frames draw
- * none) and no sideways scroll. Live mode, with a stored test session (the Supabase URL is a local placeholder) and every /api/* request
+ * (plus the outlined Admin button first, with its badge, for admins), with the search icon before them (the owner's
+ * call, Dec 2026: it grows into the 1203 frames' bar) and no sideways scroll. Live mode, with a stored test session (the Supabase URL is a local placeholder) and every /api/* request
  * answered here.
  */
 
@@ -88,10 +88,51 @@ async function measure(page: Page, who: Who) {
   return { height: Math.round(box?.height ?? 0), controls, overflow };
 }
 
-/** No search in the desktop row (Latte's 1201 frames): the phone bar's icon is gone from lg. */
-async function expectNoHeaderSearch(page: Page) {
-  await expect(page.locator("header").getByRole("search")).toHaveCount(0);
-  await expect(page.locator("header").getByRole("button", { name: "Search events" })).toHaveCount(0);
+/**
+ * The search icon before the account area (the owner's call, Dec 2026), which grows into the 1203 frames' bar: 44px
+ * tall and at most 560px wide, inside the row and the screen and clear of the wordmark, with nothing in the row moving.
+ * Escape (twice: the first closes the suggestions) closes it, with focus back on the icon.
+ */
+async function expectHeaderSearch(page: Page, width: number) {
+  const header = page.locator("header").first();
+  await expect(header.getByRole("search")).toHaveCount(1);
+  const toggle = header.getByRole("button", { name: "Search events" });
+  // While the bar is open the icon is hidden under it (out of the accessibility tree), so it's found by its hook then.
+  const trigger = header.locator("[data-search-trigger]");
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const toggleBox = await toggle.boundingBox();
+  expect(Math.round(toggleBox?.width ?? 0)).toBe(40);
+  const positions = () =>
+    page.getByRole("navigation", { name: "Primary" }).locator("a").evaluateAll((links) =>
+      links
+        .filter((link) => !link.closest("[role='search']"))
+        .map((link) => link.getBoundingClientRect())
+        .map((r) => [Math.round(r.x), Math.round(r.y), Math.round(r.width)]),
+    );
+  const before = await positions();
+  await toggle.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(trigger).toBeHidden();
+  await expect(header.getByRole("combobox", { name: "Search events" })).toBeFocused();
+  const bar = header.locator("[data-search-bar]");
+  await expect.poll(() => bar.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+  const box = await bar.boundingBox();
+  if (!box) throw new Error("bar not laid out");
+  const logo = await header.getByRole("link", { name: "Sheltüh home" }).first().boundingBox();
+  expect(Math.round(box.height)).toBe(44);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(64);
+  expect(box.width).toBeLessThanOrEqual(560.5);
+  expect(box.x).toBeGreaterThanOrEqual((logo?.x ?? 0) + (logo?.width ?? 0));
+  expect(box.x + box.width).toBeLessThanOrEqual(width);
+  // Laid over the row: nothing in it moves (the places it covers fade out instead).
+  expect(await positions()).toEqual(before);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
 }
 
 for (const width of [1024, 1280, 1440, 1920]) {
@@ -99,7 +140,7 @@ for (const width of [1024, 1280, 1440, 1920]) {
     test.describe(`desktop header at ${width}px in ${theme === "light" ? "Light" : "Dark"}`, () => {
       test.use({ viewport: { width, height: 900 } });
 
-      test("is one 64px row, as tall signed in (member, admin with badge) as signed out, with no search in it", async ({ page }) => {
+      test("is one 64px row, as tall signed in (member, admin with badge) as signed out, its search icon growing into the bar in place", async ({ page }) => {
         const themed = async (p: Page) => {
           if (theme === "dark") await p.addInitScript(() => localStorage.setItem("sheltuh:theme", "dark"));
         };
@@ -110,7 +151,7 @@ for (const width of [1024, 1280, 1440, 1920]) {
         expect(signedOut.height).toBe(64);
         expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--header-h").trim())).toBe("4rem");
         expect(signedOut.overflow).toBeLessThanOrEqual(0);
-        await expectNoHeaderSearch(page);
+        await expectHeaderSearch(page, width);
 
         for (const who of ["member", "admin"] as const) {
           const signedInPage = await page.context().newPage();
@@ -127,7 +168,7 @@ for (const width of [1024, 1280, 1440, 1920]) {
             expect(control.height, who).toBeGreaterThanOrEqual(32);
             expect(control.right, who).toBeLessThanOrEqual(width);
           }
-          await expectNoHeaderSearch(signedInPage);
+          await expectHeaderSearch(signedInPage, width);
           // No heart on the desktop row: Saved is on /account (and in the phone menu).
           await expect(signedInPage.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Saved" })).toHaveCount(0);
           // The avatar (Latte's 1201 frames): a 40px circle with the member's photo (here none: the cream placeholder
@@ -334,7 +375,7 @@ test.describe("desktop header at 1440px, signed in", () => {
     }
   });
 
-  test("keyboard: the wordmark, Discover, Nearby, Community, For organisers, Messages, then the avatar, each with a visible ring", async ({ page }) => {
+  test("keyboard: the wordmark, Discover, Nearby, Community, Search events, For organisers, Messages, then the avatar, each with a visible ring", async ({ page }) => {
     await as(page, "member");
     await measure(page, "member");
     await page.locator("header").getByRole("link", { name: "Sheltüh home" }).focus();
@@ -343,6 +384,8 @@ test.describe("desktop header at 1440px, signed in", () => {
       { control: primary.getByRole("link", { name: "Discover" }), ring: "rgb(255, 255, 255)" },
       { control: primary.getByRole("link", { name: "Nearby" }), ring: "rgb(255, 255, 255)" },
       { control: primary.getByRole("link", { name: "Community" }), ring: "rgb(255, 255, 255)" },
+      // The search icon (collapsed: the bar and everything in it are hidden, so it's one stop).
+      { control: primary.getByRole("button", { name: "Search events" }), ring: "rgb(255, 255, 255)" },
       { control: primary.getByRole("link", { name: "For organisers" }), ring: "rgb(255, 255, 255)" },
       { control: primary.getByRole("link", { name: READY.member }), ring: "rgb(255, 255, 255)" },
       { control: primary.getByRole("button", { name: "Account" }), ring: "rgb(255, 255, 255)" },

@@ -8,7 +8,7 @@ import { sampleEvents } from "@/lib/sample-events";
  *
  * - "Suggest events to search up": the hero's empty search field opens a list of the categories
  *   and the first events coming up (a WAI-ARIA combobox): in the phone's sheet on the home, and the
- *   categories in /search's bar on desktop (the desktop header has no search).
+ *   categories in /search's bar on desktop, and in the desktop header's bar the search icon grows into.
  * - "Lists across the website should be rounded": an open select's list is the customizable select
  *   (globals.css, "Dropdown lists") where Chromium has it.
  */
@@ -63,8 +63,8 @@ async function mockApi(page: Page): Promise<PublicEvent[]> {
   return events;
 }
 
-// The desktop header has no search (Latte's 1201 frames): on desktop the suggestions are /search's bar's, the
-// categories only (the home's loaded events are suggested in the phone's sheet, below).
+// On /search the suggestions are its bar's, the categories only (the home's loaded events are suggested in the
+// header's search, below).
 test.describe("search suggestions on /search, desktop", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -136,6 +136,42 @@ test.describe("search suggestions on /search, desktop", () => {
     await field.click();
     await list.getByRole("option", { name: "Art" }).click();
     await expect(page).toHaveURL(/\/events\?category=art$/, { timeout: 30_000 });
+  });
+});
+
+// From lg the header's search icon grows into the bar (the owner's call, Dec 2026); its field opens the suggestions,
+// with the home's events coming up, floating under the bar.
+test.describe("search suggestions in the desktop header's bar", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("the icon opens the bar with focus in the field and the list under it; Escape closes the list, then the bar", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/");
+    const header = page.locator("header");
+    const toggle = header.getByRole("button", { name: "Search events" });
+    const field = header.getByRole("combobox", { name: "Search events" });
+    await expect(async () => {
+      if (!(await field.isVisible())) await toggle.click();
+      await expect(field).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+    // Hidden under the open bar (out of the accessibility tree), so found by its hook.
+    await expect(header.locator("[data-search-trigger]")).toHaveAttribute("aria-expanded", "true");
+    const list = page.getByRole("listbox", { name: "Search suggestions" });
+    await expect(list).toBeVisible();
+    await expect(list.getByRole("group", { name: "Categories" })).toBeVisible();
+    // Under the bar, over the page, within the screen.
+    const bar = await header.locator("[data-search-bar]").boundingBox();
+    const box = await list.boundingBox();
+    expect(box && bar && box.y).toBeGreaterThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0));
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(1440);
+
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(field).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(field).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toBeFocused();
   });
 });
 
