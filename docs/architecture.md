@@ -1269,12 +1269,12 @@ before Location, then a `<dl>` of ruled rows, "01 / ENTRY" (the number
 decorative, the label uppercased by CSS in the small-text orange,
 `--signal-text`) beside its right-aligned value. The editor
 (`components/dashboard/editor/BeforeYouGoFields.tsx`) starts with three empty
-rows (Entry, Age, Extras as placeholders), adds up to 5 and checks the rows as
+rows (Entry, Access, Extras as placeholders), adds up to 5 and checks the rows as
 typed on save, each input showing its own error. They're also for the ticket email, the
 reminder, the free-ticket confirmation, the event-changed email and the
 buyer's ticket page, whose displays come separately. Migration
 `20261204000000_event_before_you_go.sql`; rules in `lib/before-you-go.ts`
-(client-safe: the limits, `BEFORE_YOU_GO_SUGGESTED_LABELS` (Entry, Age,
+(client-safe: the limits, `BEFORE_YOU_GO_SUGGESTED_LABELS` (Entry, Access,
 Extras), `normaliseBeforeYouGo`, and `validateBeforeYouGo`, which returns
 each row's errors at its index for the editor), parsed by `parseBeforeYouGo`
 in `lib/server/event-input.ts`.

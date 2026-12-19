@@ -25,8 +25,11 @@ export const BEFORE_YOU_GO_MAX_ITEMS = 5;
 export const BEFORE_YOU_GO_LABEL_MAX_LENGTH = 20;
 /** Most characters in a value (code points after NFC), once cleaned. */
 export const BEFORE_YOU_GO_VALUE_MAX_LENGTH = 80;
-/** The labels the editor offers (the owner's reference); any label is accepted. */
-export const BEFORE_YOU_GO_SUGGESTED_LABELS = ["Entry", "Age", "Extras"] as const;
+/**
+ * The labels the editor offers (the owner's reference); any label is accepted. No "Age": an event's age
+ * restriction is its own field (lib/age-restriction.ts), shown on the event page's facts.
+ */
+export const BEFORE_YOU_GO_SUGGESTED_LABELS = ["Entry", "Access", "Extras"] as const;
 
 /**
  * Longer raw lists than this are refused before any row is looked at, and a
