@@ -1,7 +1,7 @@
 import type { EventCategory } from "@/lib/types";
 import { fetchCsv } from "./analytics";
 import { ApiError, apiFetch, isApiConfigured, type GetToken } from "./client";
-import type { OrganiserPayouts, OrganiserRecord, OrganiserTagsInput, PublicOrganiserProfile } from "./types";
+import type { OrganiserPayouts, OrganiserRecord, OrganiserTagsInput, PayoutAccount, PublicOrganiserProfile } from "./types";
 
 /**
  * Social handles, as the organiser types them: a leading '@' and surrounding
@@ -221,4 +221,14 @@ export async function getMyPayouts(getToken: GetToken, query: { limit?: number; 
  */
 export function downloadPayoutStatement(year: number, getToken: GetToken): Promise<Blob> {
   return fetchCsv(`/organisers/me/payouts/statement.csv?year=${encodeURIComponent(String(year))}`, getToken);
+}
+
+/**
+ * The bank the signed-in organiser's payouts go to (bank name and last 4
+ * digits, from Stripe), or `{ account: null }` when there's none to show.
+ * ApiError 404 without an organiser application, 429 past 30 in 10 minutes.
+ */
+export async function getPayoutAccount(getToken: GetToken): Promise<PayoutAccount> {
+  const token = await getToken();
+  return apiFetch<PayoutAccount>("/organisers/me/payout-account", { token });
 }

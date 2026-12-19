@@ -2172,6 +2172,17 @@ export interface OrganiserPayouts {
   nextCursor?: string;
 }
 
+/**
+ * GET /api/organisers/me/payout-account: the bank Stripe pays the organiser
+ * into (Australian dollars), read from Stripe each time and never stored.
+ * `null` when there's nothing to show: no Stripe account, payouts not
+ * enabled, no AUD bank account, or Stripe couldn't be asked. `bankName` is
+ * null when Stripe doesn't know the bank's name.
+ */
+export interface PayoutAccount {
+  account: { bankName: string | null; last4: string } | null;
+}
+
 // ---------------------------------------------------------------------------
 // Admin summary
 // ---------------------------------------------------------------------------
