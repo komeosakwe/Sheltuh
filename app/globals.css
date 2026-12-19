@@ -1095,18 +1095,25 @@ h4 {
 }
 
 /* The header's words (Latte's 1201 "Site header"): Discover, Nearby, Community, Sign in, Admin, For organisers and
-   Messages in Label/Nav, Instrument Sans Medium 18/1.3 with -0.75% tracking (the phone drawer keeps label-nav). */
+   Messages in Label/Nav, Instrument Sans Medium 18/1.3 with -0.75% tracking, from 1280px. The frames draw only 1440;
+   at 1024–1279px they're 16px (Label/Button, as the 1203 frames' row there), so an admin's row fits. The phone
+   drawer keeps label-nav. */
 @utility label-header {
   font-family: var(--face-sans);
   font-weight: 500;
   letter-spacing: -0.0075em;
-  font-size: 1.125rem;
+  font-size: 1rem;
   line-height: 1.3;
+  @media (width >= 80rem) {
+    font-size: 1.125rem;
+  }
 }
 
-/* The header's nav buttons ("Admin" and "For organisers", the 1201 "Nav button"), with `umlaut`: 42px tall (an
-   18/1.3 Medium label, 8px above and below and 24px sides inside the 1.5px stroke), radius 8. Its dots are the
-   header's pair (two 6px squares, 20px across) 9px above the button's outer edge, not on the label (the ::before is
+/* The header's nav buttons ("Admin" and "For organisers", the 1201 "Nav button"), with `umlaut`: from 1280px 42px
+   tall (an 18/1.3 Medium label, 8px above and below and 24px sides inside the 1.5px stroke); at 1024–1279px 40px (a
+   16px label, 16px sides: the 1203 frames' row there, so an admin's row fits); radius 8. Its dots are the
+   header's pair (two 6px squares, 20px across) 9px above the button's outer edge (10px for the 40px one), not on
+   the label (the ::before is
    placed from inside the stroke, so the stroke is taken off too), on the avatar's and the nav items' row, 2px under
    the header's top; hover adds the --hover fill, and the current page fills it in the text colour (no underline: the
    fill carries the state), except Admin (data-outline-current), which the admin's frames draw outlined with its dots
@@ -1114,22 +1121,28 @@ h4 {
 @utility nav-button {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+  --umlaut-top: calc(-0.625rem - var(--stroke-control));
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.625rem;
-  padding: 0.5rem 1.5rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1rem;
   border: var(--stroke-control) solid var(--foreground);
   border-radius: var(--radius-control);
   font-family: var(--face-sans);
   font-weight: 500;
   letter-spacing: -0.0075em;
-  font-size: 1.125rem;
+  font-size: 1rem;
   line-height: 1.3;
   color: var(--foreground);
+  @media (width >= 80rem) {
+    --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+    min-height: 2.625rem;
+    padding: 0.5rem 1.5rem;
+    font-size: 1.125rem;
+  }
   @media (hover: hover) {
     &:hover:not([aria-current="page"]:not([data-outline-current])) {
       background: var(--hover);
@@ -1142,21 +1155,22 @@ h4 {
 }
 
 /* The header's Messages button (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`:
-   outlined, not filled. The same 42px and 18/1.3 Medium label as For organisers (nav-button), 24px sides inside a
+   outlined, not filled. The same height and label as For organisers (nav-button: 42px and 18/1.3 Medium from 1280px,
+   40px and 16px below), 24px sides inside a
    1.5px stroke in text/secondary (--muted: #a3a3a3 in the black ink header, in both themes), radius 8, the white
-   label and the count 8px apart. Its dots are the header's pair, 9px above it on the same row as For organisers'
-   (from inside the stroke, as there); hover adds the --hover fill. The count is CountBadge's orange 16px pill
+   label and the count 8px apart. Its dots are the header's pair on the same row as For organisers' (from inside the
+   stroke, as there); hover adds the --hover fill. The count is CountBadge's orange 16px pill
    (shape="pill") at the frames' 12px Medium, radius 8, centred on the label. */
 @utility nav-outline {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+  --umlaut-top: calc(-0.625rem - var(--stroke-control));
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.625rem;
+  min-height: 2.5rem;
   padding: 0.5rem 1.5rem;
   border: var(--stroke-control) solid var(--muted);
   border-radius: var(--radius-control);
@@ -1164,9 +1178,14 @@ h4 {
   font-family: var(--face-sans);
   font-weight: 500;
   letter-spacing: -0.0075em;
-  font-size: 1.125rem;
+  font-size: 1rem;
   line-height: 1.3;
   color: var(--foreground);
+  @media (width >= 80rem) {
+    --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+    min-height: 2.625rem;
+    font-size: 1.125rem;
+  }
   @media (hover: hover) {
     &:hover {
       background: var(--hover);

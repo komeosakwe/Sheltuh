@@ -382,20 +382,23 @@ describe("current page in the nav", () => {
       return css.slice(start, css.indexOf("\n@utility ", start + 1));
     };
     const button = block("nav-button");
-    // Latte's 1201 "Nav button": 42px, an 18/1.3 Medium label, 24px sides, the stroke, radius 8.
-    expect(button).toContain("min-height: 2.625rem;");
-    expect(button).toContain("font-size: 1.125rem;");
+    // Latte's 1201 "Nav button" from 1280px: 42px, an 18/1.3 Medium label, 24px sides, the stroke, radius 8. At
+    // 1024–1279px (no frame there) 40px, 16px and 16px sides, so an admin's row fits.
+    expect(button).toContain("min-height: 2.5rem;");
+    expect(button).toContain("font-size: 1rem;");
+    expect(button).toContain("padding: 0.5rem 1rem;");
+    expect(button).toMatch(/@media \(width >= 80rem\) \{\s*--umlaut-top: calc\(-0\.5625rem - var\(--stroke-control\)\);\s*min-height: 2\.625rem;\s*padding: 0\.5rem 1\.5rem;\s*font-size: 1\.125rem;/);
     expect(button).toContain("line-height: 1.3;");
     expect(button).toContain("font-weight: 500;");
-    expect(button).toContain("padding: 0.5rem 1.5rem;");
     expect(button).not.toContain("translate:");
     expect(button).toContain("border: var(--stroke-control) solid var(--foreground);");
     expect(button).toContain("border-radius: var(--radius-control);");
-    // The header's dots (two 6px squares, 20px across: Latte's FINAL header 912:58917), 9px above the 42px button's
-    // outer edge (placed from inside the 1.5px stroke), on the avatar's row inside the 64px header.
+    // The header's dots (two 6px squares, 20px across: Latte's FINAL header 912:58917), 10px above the 40px button's
+    // outer edge, 9px above the 42px one's (placed from inside the 1.5px stroke), on the avatar's row, 2px under the
+    // 64px header's top.
     expect(button).toContain("--umlaut-w: 20px;");
     expect(button).toContain("--umlaut-h: 6px;");
-    expect(button).toContain("--umlaut-top: calc(-0.5625rem - var(--stroke-control));");
+    expect(button).toContain("--umlaut-top: calc(-0.625rem - var(--stroke-control));");
     expect(button).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
     expect(button).toContain("--umlaut-line: none;");
     // Current fills it, except Admin (data-outline-current), which the admin's frames draw outlined with its dots.
@@ -405,9 +408,10 @@ describe("current page in the nav", () => {
     // Medium at radius 8, centred (no nudge).
     expect(css).not.toContain("@utility nav-chip");
     const outline = block("nav-outline");
-    expect(outline).toContain("min-height: 2.625rem;");
+    expect(outline).toContain("min-height: 2.5rem;");
     expect(outline).toContain("padding: 0.5rem 1.5rem;");
-    expect(outline).toContain("font-size: 1.125rem;");
+    expect(outline).toContain("font-size: 1rem;");
+    expect(outline).toMatch(/@media \(width >= 80rem\) \{\s*--umlaut-top: calc\(-0\.5625rem - var\(--stroke-control\)\);\s*min-height: 2\.625rem;\s*font-size: 1\.125rem;/);
     expect(outline).toContain("line-height: 1.3;");
     expect(outline).toContain("font-weight: 500;");
     expect(outline).toContain("gap: 0.5rem;");
@@ -421,7 +425,7 @@ describe("current page in the nav", () => {
     expect(outline).toMatch(/& > \[data-unread-badge\] \{\s*font-weight: 500;\s*border-radius: var\(--radius-control\);/);
     expect(outline).toContain("--umlaut-w: 20px;");
     expect(outline).toContain("--umlaut-h: 6px;");
-    expect(outline).toContain("--umlaut-top: calc(-0.5625rem - var(--stroke-control));");
+    expect(outline).toContain("--umlaut-top: calc(-0.625rem - var(--stroke-control));");
     // White in the admin's header (807:10904).
     expect(outline).toMatch(/&\[data-admin-area\] \{\s*border-color: var\(--foreground\);/);
     expect(outline).toContain("--umlaut-mask: var(--umlaut-mask-nav);");

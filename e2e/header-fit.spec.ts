@@ -2,13 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import type { AdminSummary } from "@/lib/api/types";
 
 /**
- * The desktop header (Latte's final 1203 homepage frames, "Header · 64"; black in both themes, an ink section like the
- * footer, the owner's call of 22 Nov 2026) is one 64px row at every desktop width, in Light and Dark (its rule drawn
- * inside it), whoever is signed in: signed out, Sign in and the For organisers button; signed in, For organisers, the
- * outlined Messages button with its count and the round avatar (Latte's 1201 frames; plus Admin and its badge for
- * admins), with the header search between
- * the places and the account area (the compact white bar from 1280px, a 40px button at 1024–1279px) and no sideways
- * scroll. Live mode, with a stored test session (the Supabase URL is a local placeholder) and every /api/* request
+ * The desktop header (Latte's FINAL 1201 "Site header" and the admin's "Header"; 64px as the 1203 dev notes; black in
+ * both themes, an ink section like the footer, the owner's call of 22 Nov 2026) is one 64px row at every desktop
+ * width, in Light and Dark (its 1px #a3a3a3 rule drawn inside it), whoever is signed in: signed out, Sign in and the
+ * For organisers button; signed in, For organisers, the outlined Messages button with its count and the round avatar
+ * (plus the outlined Admin button first, with its badge, for admins), with no search in the row (the 1201 frames draw
+ * none) and no sideways scroll. Live mode, with a stored test session (the Supabase URL is a local placeholder) and every /api/* request
  * answered here.
  */
 
@@ -89,25 +88,10 @@ async function measure(page: Page, who: Who) {
   return { height: Math.round(box?.height ?? 0), controls, overflow };
 }
 
-/** The header search: from 1280px the compact white bar (at most 560 × 44, centred); at 1024–1279px a 40px button. */
-async function expectHeaderSearch(page: Page, width: number) {
-  const search = page.locator("header").getByRole("search", { name: "Search events" });
-  await expect(search).toHaveCount(1);
-  const bar = search.locator("[data-search-bar]");
-  const trigger = search.getByRole("button", { name: "Search events" });
-  if (width >= 1280) {
-    await expect(bar).toBeVisible();
-    await expect(trigger).toBeHidden();
-    const box = await bar.boundingBox();
-    expect(Math.round(box?.height ?? 0)).toBe(44);
-    expect(box?.width ?? Infinity).toBeLessThanOrEqual(560);
-    expect(box && box.y >= 0 && box.y + box.height <= 64).toBe(true);
-  } else {
-    await expect(bar).toBeHidden();
-    await expect(trigger).toBeVisible();
-    const box = await trigger.boundingBox();
-    expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([40, 40]);
-  }
+/** No search in the desktop row (Latte's 1201 frames): the phone bar's icon is gone from lg. */
+async function expectNoHeaderSearch(page: Page) {
+  await expect(page.locator("header").getByRole("search")).toHaveCount(0);
+  await expect(page.locator("header").getByRole("button", { name: "Search events" })).toHaveCount(0);
 }
 
 for (const width of [1024, 1280, 1440, 1920]) {
@@ -115,7 +99,7 @@ for (const width of [1024, 1280, 1440, 1920]) {
     test.describe(`desktop header at ${width}px in ${theme === "light" ? "Light" : "Dark"}`, () => {
       test.use({ viewport: { width, height: 900 } });
 
-      test("is one 64px row, as tall signed in (member, admin with badge) as signed out, with the header search", async ({ page }) => {
+      test("is one 64px row, as tall signed in (member, admin with badge) as signed out, with no search in it", async ({ page }) => {
         const themed = async (p: Page) => {
           if (theme === "dark") await p.addInitScript(() => localStorage.setItem("sheltuh:theme", "dark"));
         };
@@ -126,7 +110,7 @@ for (const width of [1024, 1280, 1440, 1920]) {
         expect(signedOut.height).toBe(64);
         expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--header-h").trim())).toBe("4rem");
         expect(signedOut.overflow).toBeLessThanOrEqual(0);
-        await expectHeaderSearch(page, width);
+        await expectNoHeaderSearch(page);
 
         for (const who of ["member", "admin"] as const) {
           const signedInPage = await page.context().newPage();
@@ -135,14 +119,15 @@ for (const width of [1024, 1280, 1440, 1920]) {
           const result = await measure(signedInPage, who);
           expect(result.height, `${who}: ${JSON.stringify(result)}`).toBe(signedOut.height);
           expect(result.overflow, who).toBeLessThanOrEqual(0);
-          // One row: every control inside the bar, 32px or taller (Messages and For organisers are 40), and none past the right edge.
+          // One row: every control inside the bar, 32px or taller (Admin, For organisers and Messages are 40, 42 from
+          // 1280px), and none past the right edge.
           for (const control of result.controls) {
             expect(control.top, `${who}: ${JSON.stringify(control)}`).toBeGreaterThanOrEqual(0);
             expect(control.bottom, `${who}: ${JSON.stringify(control)}`).toBeLessThanOrEqual(64);
             expect(control.height, who).toBeGreaterThanOrEqual(32);
             expect(control.right, who).toBeLessThanOrEqual(width);
           }
-          await expectHeaderSearch(signedInPage, width);
+          await expectNoHeaderSearch(signedInPage);
           // No heart on the desktop row: Saved is on /account (and in the phone menu).
           await expect(signedInPage.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Saved" })).toHaveCount(0);
           // The avatar (Latte's 1201 frames): a 40px circle with the member's photo (here none: the cream placeholder
@@ -172,17 +157,18 @@ for (const width of [1024, 1280, 1440, 1920]) {
   }
 }
 
-// The 1203 frames' 16px Medium nav labels; the header no longer tightens once the page has scrolled: 64px throughout.
+// The 1201 frames' Label/Nav (18 Medium) from 1280px, 16px at 1024–1279px (no frame there); the header no longer
+// tightens once the page has scrolled: 64px throughout.
 for (const width of [1024, 1440]) {
   test.describe(`desktop header at ${width}px, scrolled`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test("stays 64px and sticky when scrolled; the nav is 16px Medium", async ({ page }) => {
+    test(`stays 64px and sticky when scrolled; the nav is ${width >= 1280 ? 18 : 16}px Medium`, async ({ page }) => {
       await as(page, "signed-out");
       await measure(page, "signed-out");
       const header = page.locator("header").first();
       const discover = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Discover" });
-      expect(await discover.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight])).toEqual(["16px", "500"]);
+      expect(await discover.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight])).toEqual([width >= 1280 ? "18px" : "16px", "500"]);
       // Room to scroll, whatever the mocked page holds.
       await page.evaluate(() => document.querySelector("main")?.style.setProperty("min-height", "300vh"));
       await page.evaluate(() => window.scrollTo(0, 400));
@@ -237,6 +223,14 @@ test.describe("desktop header at 1440px, signed in", () => {
       expect(Math.abs(d.offCentre)).toBeLessThanOrEqual(1);
     }
     expect(dots[0].mask).toContain("viewBox='0 0 20 6'");
+    // The admin's "Header" (807:10904): Admin first, outlined in white like For organisers beside it.
+    const [adminBox, organisersBox] = await Promise.all([items[3].boundingBox(), items[4].boundingBox()]);
+    expect((adminBox?.x ?? 0) + (adminBox?.width ?? 0)).toBeLessThan(organisersBox?.x ?? 0);
+    expect(await items[3].evaluate((el) => [getComputedStyle(el).borderTopStyle, getComputedStyle(el).borderTopColor, getComputedStyle(el).backgroundColor])).toEqual([
+      "solid",
+      "rgb(255, 255, 255)",
+      "rgba(0, 0, 0, 0)",
+    ]);
     // Discover is current on /events: its dots show, orange.
     expect(await items[0].evaluate((el) => [getComputedStyle(el, "::before").opacity, getComputedStyle(el, "::before").backgroundColor])).toEqual([
       "1",
@@ -258,16 +252,17 @@ test.describe("desktop header at 1440px, signed in", () => {
       expect(await header.evaluate((el) => getComputedStyle(el).backgroundColor), theme).toBe(
         await themed.locator("footer").evaluate((el) => getComputedStyle(el).backgroundColor),
       );
-      // The 1px rule under it only where the black bar meets the black page (Dark), in ink's #333; none in Light.
-      expect(await header.evaluate((el) => [getComputedStyle(el, "::after").display, getComputedStyle(el, "::after").backgroundColor]), theme).toEqual(
-        theme === "light" ? ["none", "rgb(51, 51, 51)"] : ["block", "rgb(51, 51, 51)"],
-      );
+      // The 1201 frames' 1px rule along its foot, text/secondary (#a3a3a3), in both themes.
+      expect(await header.evaluate((el) => [getComputedStyle(el, "::after").display, getComputedStyle(el, "::after").backgroundColor]), theme).toEqual([
+        "block",
+        "rgb(163, 163, 163)",
+      ]);
       const primary = themed.getByRole("navigation", { name: "Primary" });
-      // The wordmark 64px in, white (currentColor, ink's text colour); the places 16px, white, Discover's current
+      // The wordmark 64px in, 89px wide, white (currentColor, ink's text colour); the places white, Discover's current
       // dots orange.
       const wordmarkSvg = themed.locator("header [data-header-row]").getByRole("link", { name: "Sheltüh home" }).locator("svg");
       const wordmark = await wordmarkSvg.boundingBox();
-      expect(Math.round(wordmark?.x ?? 0)).toBe(64);
+      expect([Math.round(wordmark?.x ?? 0), Math.round(wordmark?.width ?? 0)]).toEqual([64, 89]);
       expect(await wordmarkSvg.evaluate((el) => getComputedStyle(el).color), theme).toBe("rgb(255, 255, 255)");
       const discover = primary.getByRole("link", { name: "Discover" });
       expect(
@@ -277,9 +272,9 @@ test.describe("desktop header at 1440px, signed in", () => {
       for (const name of ["Nearby", "Community"]) {
         expect(await primary.getByRole("link", { name }).evaluate((el) => getComputedStyle(el).color), `${theme} ${name}`).toBe("rgb(255, 255, 255)");
       }
-      // The signed-in For organisers is the outlined nav button (the 1203 frames' "Nav button"): a 16px Medium label,
-      // 8px above and below it and 16px sides inside the 1.5px stroke, 40px tall (Chrome draws the stroke 1px on a 1x
-      // screen, so the inside is 38px there).
+      // The signed-in For organisers is the outlined nav button (the 1201 frames' "Nav button"): an 18px Medium label,
+      // 8px above and below it and 24px sides inside the 1.5px stroke, 42px tall (Chrome draws the stroke 1px on a 1x
+      // screen, so the inside is 40px there).
       const organisers = primary.getByRole("link", { name: "For organisers" });
       expect(
         await organisers.evaluate((el) => {
@@ -287,13 +282,13 @@ test.describe("desktop header at 1440px, signed in", () => {
           return [el.clientHeight, style.paddingTop, style.paddingLeft, style.borderTopStyle, style.fontSize, style.fontWeight];
         }),
         theme,
-      ).toEqual([38, "8px", "16px", "solid", "16px", "500"]);
+      ).toEqual([40, "8px", "24px", "solid", "18px", "500"]);
       // Outlined in white on the black bar: a white stroke and label, no fill.
       expect(
         await organisers.evaluate((el) => [getComputedStyle(el).borderTopColor, getComputedStyle(el).color, getComputedStyle(el).backgroundColor]),
         theme,
       ).toEqual(["rgb(255, 255, 255)", "rgb(255, 255, 255)", "rgba(0, 0, 0, 0)"]);
-      // Messages (Latte's 1201 frames): outlined, not filled. 40px and a 16px Medium label like For organisers, 24px sides
+      // Messages (Latte's 1201 frames): outlined, not filled. 42px and an 18px Medium label like For organisers, 24px sides
       // inside the 1.5px stroke in text/secondary grey (#a3a3a3), radius 8, a white label, in both themes.
       const chip = primary.getByRole("link", { name: READY.member });
       expect(
@@ -313,7 +308,7 @@ test.describe("desktop header at 1440px, signed in", () => {
           ];
         }),
         theme,
-      ).toEqual([40, "16px", "500", "24px", "24px", "solid", "rgb(163, 163, 163)", "8px", "rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"]);
+      ).toEqual([42, "18px", "500", "24px", "24px", "solid", "rgb(163, 163, 163)", "8px", "rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"]);
       // The same height and label as For organisers beside it, on the same line.
       const [chipBox, organisersBox] = await Promise.all([chip.boundingBox(), organisers.boundingBox()]);
       expect([Math.round(chipBox?.height ?? 0), Math.round(chipBox?.y ?? 0)], theme).toEqual([Math.round(organisersBox?.height ?? 0), Math.round(organisersBox?.y ?? 0)]);
@@ -335,26 +330,19 @@ test.describe("desktop header at 1440px, signed in", () => {
       // The avatar: 40px tall, its right edge 64px from the screen's (the row's padding).
       const avatarBox = await primary.getByRole("button", { name: "Account" }).boundingBox();
       expect([Math.round(avatarBox?.height ?? 0), Math.round(1440 - (avatarBox?.x ?? 0) - (avatarBox?.width ?? 0))]).toEqual([40, 64]);
-      // The header search stays Light in both themes: a white bar.
-      expect(await themed.locator("header [data-search-bar]").evaluate((el) => getComputedStyle(el).backgroundColor), theme).toBe("rgb(255, 255, 255)");
       await themed.close();
     }
   });
 
-  test("keyboard: the wordmark, Discover, Nearby, Community, the search (field, Where, Search), For organisers, Messages, then the avatar, each with a visible ring", async ({ page }) => {
+  test("keyboard: the wordmark, Discover, Nearby, Community, For organisers, Messages, then the avatar, each with a visible ring", async ({ page }) => {
     await as(page, "member");
     await measure(page, "member");
     await page.locator("header").getByRole("link", { name: "Sheltüh home" }).focus();
     const primary = page.getByRole("navigation", { name: "Primary" });
-    const search = primary.getByRole("search", { name: "Search events" });
     const steps = [
       { control: primary.getByRole("link", { name: "Discover" }), ring: "rgb(255, 255, 255)" },
       { control: primary.getByRole("link", { name: "Nearby" }), ring: "rgb(255, 255, 255)" },
       { control: primary.getByRole("link", { name: "Community" }), ring: "rgb(255, 255, 255)" },
-      // The search is Light-pinned (a white bar): its rings are black on it.
-      { control: search.getByRole("combobox", { name: "Search events" }), ring: "rgb(0, 0, 0)" },
-      { control: search.getByRole("button", { name: /^Where: / }), ring: "rgb(0, 0, 0)" },
-      { control: search.getByRole("button", { name: "Search", exact: true }), ring: "rgb(0, 0, 0)" },
       { control: primary.getByRole("link", { name: "For organisers" }), ring: "rgb(255, 255, 255)" },
       { control: primary.getByRole("link", { name: READY.member }), ring: "rgb(255, 255, 255)" },
       { control: primary.getByRole("button", { name: "Account" }), ring: "rgb(255, 255, 255)" },
@@ -362,7 +350,7 @@ test.describe("desktop header at 1440px, signed in", () => {
     for (const { control, ring } of steps) {
       await page.keyboard.press("Tab");
       await expect(control).toBeFocused();
-      // The global ring: 2px, white on the black header (never orange), black on the white search bar.
+      // The global ring: 2px, white on the black header (never orange).
       expect(await control.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineColor])).toEqual(["solid", ring]);
     }
   });

@@ -136,14 +136,13 @@ for (const theme of ["light", "dark"] as const) {
     test.describe(`search bar at ${viewport.width}px in ${theme === "light" ? "Light" : "Dark"}`, () => {
       test.use({ viewport });
 
-      test("an orange Search with a black icon, radius 8, 48px targets (36 in the header's bar), and a ring that's never orange", async ({ page }) => {
+      test("an orange Search with a black icon, radius 8, 48px targets, and a ring that's never orange", async ({ page }) => {
         if (theme === "dark") await page.addInitScript(() => localStorage.setItem("sheltuh:theme", "dark"));
         await mockApi(page);
-        await page.goto("/");
-        // Phones and tablets (below lg): the sheet. The home's search is the header's (Latte's 1203 frames): its
-        // compact bar from 1280px.
+        // Phones and tablets (below lg): the home's, the phone bar's search icon opening the sheet. From lg the desktop
+        // header has no search (Latte's 1201 frames), so the bar is /search's own, inline.
         const phone = viewport.width < 1024;
-        const header = viewport.width >= 1280;
+        await page.goto(phone ? "/" : "/search");
         // Below lg: one field that opens the full-screen sheet with the form in it.
         const search = await openSheet(page);
         const submit = search.getByRole("button", { name: "Search", exact: true });
@@ -163,9 +162,9 @@ for (const theme of ["light", "dark"] as const) {
           };
         });
         // Never a white icon or label on orange; radius 8, no circle. In the sheet it's the L button.
-        expect(look).toEqual({ bg: "rgb(255, 72, 0)", text: "rgb(0, 0, 0)", icon: "rgb(0, 0, 0)", radius: "8px", height: phone ? 56 : header ? 36 : 48 });
-        // 48px targets: the field and Where (and the submit); 36px inside the header's 44px bar, as the frames draw it.
-        const target = header ? 36 : 48;
+        expect(look).toEqual({ bg: "rgb(255, 72, 0)", text: "rgb(0, 0, 0)", icon: "rgb(0, 0, 0)", radius: "8px", height: phone ? 56 : 48 });
+        // 48px targets: the field and Where (and the submit).
+        const target = 48;
         expect((await search.getByRole("button", { name: /^Where: / }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(target);
         expect((await search.getByRole("combobox", { name: "Search events" }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(target);
         const bar = search.locator("[data-search-bar]");
@@ -186,25 +185,6 @@ for (const theme of ["light", "dark"] as const) {
           await page.keyboard.press("Escape");
           await expect(field).toBeHidden();
           await expect(search.locator("[data-search-trigger]")).toBeFocused();
-          return;
-        }
-        if (header) {
-          // The header's bar (the 1203 "Header search"): white in both themes (pinned to Light), 44px tall, radius 8,
-          // no stroke, 4px inside; its ring black on the white bar in both themes, drawn inside it.
-          const headerLook = await bar.evaluate((el) => ({
-            radius: getComputedStyle(el).borderTopLeftRadius,
-            border: getComputedStyle(el).borderTopWidth,
-            bg: getComputedStyle(el).backgroundColor,
-            height: Math.round(el.getBoundingClientRect().height),
-          }));
-          expect(headerLook).toEqual({ radius: "8px", border: "0px", bg: "rgb(255, 255, 255)", height: 44 });
-          await expect(page.locator("header").getByRole("search", { name: "Search events" })).toHaveCount(1);
-          const headerField = search.getByRole("combobox", { name: "Search events" });
-          await headerField.focus();
-          await page.keyboard.press("Shift+Tab");
-          await page.keyboard.press("Tab");
-          const headerRing = await headerField.evaluate((el) => ({ offset: getComputedStyle(el).outlineOffset, color: getComputedStyle(el).outlineColor }));
-          expect(headerRing).toEqual({ offset: "-2px", color: "rgb(0, 0, 0)" });
           return;
         }
         // From lg: one bar, radius 8 with the 1.5px stroke (Chromium draws it in whole device pixels:
@@ -571,55 +551,28 @@ test.describe("near you at 320px", () => {
   });
 });
 
-// The header's search (Latte's 1203 "Header search"): the compact bar from 1280px on every page but /search and Nearby.
-test.describe("the header's bar at 1440px", () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
+// The desktop header has no search (Latte's 1201 frames): from lg searching is on /search and Nearby, which have
+// their own bars (the phone bar's search icon is below lg only).
+for (const width of [1024, 1440]) {
+  test.describe(`no header search at ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 } });
 
-  test("in the header on /events and the home; the menu is 360px, under Where, within the bar's edges", async ({ page }) => {
-    await mockApi(page);
-    await page.goto("/events");
-    await expect(page.locator("header").getByRole("link", { name: "Sign in" }).first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("search")).toHaveCount(1);
-    await expect(page.locator("header").getByRole("search", { name: "Search events" }).locator("[data-search-bar]")).toBeVisible();
-
-    await page.goto("/");
-    const { search, location, panel } = await openPanel(page);
-    const segment = await location.boundingBox();
-    const bar = await search.locator("[data-search-bar]").boundingBox();
-    const box = await panel.boundingBox();
-    if (!segment || !bar || !box) throw new Error("not laid out");
-    expect(Math.round(box.width)).toBe(360);
-    expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height + 7);
-    expect(box.x).toBeGreaterThanOrEqual(bar.x - 1);
-    expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
-    expect(Math.round(box.x)).toBe(Math.round(Math.max(bar.x, Math.min(segment.x, bar.x + bar.width - 360))));
-    // Open: Where is cream with the black stroke (the rules' Search board), no orange ring.
-    const open = await location.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, border: getComputedStyle(el).borderTopColor }));
-    expect(open).toEqual({ bg: "rgb(255, 250, 231)", border: "rgb(0, 0, 0)" });
+    test("the header has no search on the home and /events; /search still has its bar", async ({ page }) => {
+      await mockApi(page);
+      for (const path of ["/", "/events"]) {
+        await page.goto(path);
+        await expect(page.locator("header").getByRole("link", { name: "Sign in" }).first()).toBeVisible({ timeout: 30_000 });
+        await expect(page.locator("header").getByRole("search")).toBeHidden();
+        await expect(page.locator("header").getByRole("button", { name: "Search events" })).toBeHidden();
+      }
+      await page.goto("/search");
+      const search = page.getByRole("search", { name: "Search events" });
+      await expect(search).toHaveCount(1);
+      await expect(search.locator("[data-search-bar]")).toBeVisible({ timeout: 30_000 });
+      await expect(search.getByRole("combobox", { name: "Search events" })).toBeVisible();
+    });
   });
-});
-
-// At 1024–1279px the header's search is a 40px button: it opens the full-screen sheet, where Where's list is a bottom sheet.
-test.describe("the header's search at 1024px", () => {
-  test.use({ viewport: { width: 1024, height: 900 } });
-
-  test("is a 40px button that opens the search sheet; Where's list there is a bottom sheet", async ({ page }) => {
-    await mockApi(page);
-    await page.goto("/");
-    const trigger = page.locator("header").getByRole("button", { name: "Search events" });
-    await expect(trigger).toBeVisible({ timeout: 30_000 });
-    const triggerBox = await trigger.boundingBox();
-    expect([Math.round(triggerBox?.width ?? 0), Math.round(triggerBox?.height ?? 0)]).toEqual([40, 40]);
-    const { panel } = await openPanel(page);
-    const sheet = await page.locator("[data-search-sheet]").boundingBox();
-    expect(sheet && [Math.round(sheet.x), Math.round(sheet.y), Math.round(sheet.width), Math.round(sheet.height)]).toEqual([0, 0, 1024, 900]);
-    const box = await panel.boundingBox();
-    if (!box) throw new Error("not laid out");
-    expect(Math.round(box.x)).toBe(0);
-    expect(Math.round(box.width)).toBe(1024);
-    expect(Math.round(box.y + box.height)).toBe(900);
-  });
-});
+}
 
 test.describe("near you on an iPhone-sized touch screen, as WebKit moves focus", () => {
   const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["iPhone 13"];

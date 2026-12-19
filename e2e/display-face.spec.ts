@@ -41,8 +41,9 @@ test("the home h1 is Instrument Sans Bold (the 1203 frames' render), read plainl
   expect(await fontFamily(page, "body")).toMatch(/^"Instrument Sans", /);
   expect(await fontFamily(page, "main h2")).toMatch(/^"Instrument Sans", /);
   expect(await fontFamily(page, "main h3")).toMatch(/^"Instrument Sans", /);
-  const search = page.getByRole("combobox", { name: "Search events" });
-  expect(await search.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
+  // The header's place links (the 1201 header has no search bar from 1024px): Instrument Sans.
+  const discover = page.locator("header").getByRole("link", { name: "Discover", exact: true });
+  expect(await discover.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
   // Eyebrows: Instrument Sans labels in sentence case, normal tracking (the home's "For organisers", "Community").
   const eyebrow = page.locator("main .eyebrow").first();
   expect(await eyebrow.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);

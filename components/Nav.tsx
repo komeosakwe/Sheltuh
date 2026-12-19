@@ -101,7 +101,8 @@ function MenuIcon({ open }: { open: boolean }) {
  * Community (Label/Nav, 18 Medium; the two 6px orange squares over the current one and on hover), a spacer, and
  * the account area (components/AuthNavLinks.tsx: Sign in and For organisers, or the signed-in member's: Admin for
  * admins, For organisers, Messages and the avatar), whose avatar opens the avatar menu. 64px in from 1280px, 32px
- * at 1024px; 32px between every item. No search in the desktop row (the 1201 frames draw none): searching is on
+ * at 1024px; 32px between every item. The frames draw only 1440: at 1024–1279px the words are 16px, the buttons
+ * 40px with 16px sides and the gaps 24px (the 1203 frames' row there), so an admin's row fits. No search in the desktop row (the 1201 frames draw none): searching is on
  * Nearby and /search, and on the phone bar.
  *
  * Below `lg` (phones and tablets): the orange wordmark (19px tall), the search icon (the header's SearchBar, which
@@ -245,7 +246,7 @@ export default function Nav() {
       <div
         ref={compactBarRef}
         data-header-row=""
-        className="flex h-16 items-center pl-4 pr-2 md:pl-8 md:pr-6 lg:gap-8 lg:px-8 xl:px-16"
+        className="flex h-16 items-center pl-4 pr-2 md:pl-8 md:pr-6 lg:gap-6 lg:px-8 xl:gap-8 xl:px-16"
       >
         {/* Below lg the orange wordmark, 19px tall (the "Header / Mobile" and "Menu drawer / Mobile" boards); from lg
             the white one, 89px wide (the 1201 frames' 89 × 26 logo box). The link carries the name. */}
@@ -262,8 +263,8 @@ export default function Nav() {
         )}
         {/* The row's navigation landmark: the places, the spacer (holding the phone bar's search icon) and the
             account area, in visual order. */}
-        <nav aria-label="Primary" className="flex min-w-0 flex-1 items-center lg:gap-8">
-          <div data-header-places="" className="hidden shrink-0 items-center gap-8 lg:flex">
+        <nav aria-label="Primary" className="flex min-w-0 flex-1 items-center lg:gap-6 xl:gap-8">
+          <div data-header-places="" className="hidden shrink-0 items-center gap-6 lg:flex xl:gap-8">
             {PRIMARY_LINKS.map((link) => (
               <Link key={link.href} href={link.href} className={PLACE_CLASS} aria-current={current(link.href)}>
                 {link.label}
@@ -278,7 +279,7 @@ export default function Nav() {
               </div>
             )}
           </div>
-          <div data-header-account="" className="hidden shrink-0 items-center gap-8 lg:flex">
+          <div data-header-account="" className="hidden shrink-0 items-center gap-6 lg:flex xl:gap-8">
             <HeaderAccount account={account} />
           </div>
         </nav>
