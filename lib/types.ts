@@ -9,7 +9,8 @@ export type EventCategory =
   | "art"
   | "workshop"
   | "pop-up"
-  | "theatre";
+  | "theatre"
+  | "fashion";
 
 export const EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [
   { value: "live-music", label: "Live music" },
@@ -17,6 +18,7 @@ export const EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [
   { value: "workshop", label: "Workshop" },
   { value: "pop-up", label: "Pop-up" },
   { value: "theatre", label: "Theatre" },
+  { value: "fashion", label: "Fashion" },
 ];
 
 /**

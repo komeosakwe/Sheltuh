@@ -332,6 +332,8 @@ select version, file, coalesce(applied, false) as applied
                    and pg_get_constraintdef(oid) like '%last_entry_at%')
       and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%lastEntryAt%')
       and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%lastEntryAt%')
-      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%'))
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%')),
+    ('20261219000000', 'event_category_fashion',
+      exists (select 1 from pg_enum where enumtypid = to_regtype('public.event_category') and enumlabel = 'fashion'))
   ) as m(version, file, applied)
  order by version;
