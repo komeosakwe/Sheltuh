@@ -322,6 +322,22 @@ describe("Events tab — what the list always said, kept on the card", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Showing 2 events that need action.");
   });
 
+  it("Needs action: a first page of plain drafts reads on until it finds one, so later ones aren't hidden", async () => {
+    const counts: OrganiserEventCounts = { ...COUNTS, all: 8, drafts: 4, byStage: { ...COUNTS.byStage, changes_needed: 1 } };
+    getOrganiserEventsSummary.mockResolvedValue(page([event("evt-d", "Plain Draft", "draft")], { counts }));
+    renderEvents();
+    await loaded();
+    getOrganiserEventsSummary.mockReset();
+    getOrganiserEventsSummary
+      .mockResolvedValueOnce(page([event("evt-d", "Plain Draft", "draft")], { counts, nextCursor: "c1" }))
+      .mockResolvedValueOnce(page([event("evt-late", "Late Night Listening", "changes_needed")], { counts }));
+    fireEvent.click(screen.getByRole("button", { name: "Needs action 1" }));
+    await waitFor(() => expect(document.querySelectorAll("[data-org-event-card]")).toHaveLength(1));
+    expect(screen.getByRole("heading", { name: "Late Night Listening" })).toBeInTheDocument();
+    expect(getOrganiserEventsSummary).toHaveBeenLastCalledWith(expect.any(Function), expect.objectContaining({ filter: "drafts", cursor: "c1" }));
+    expect(document.querySelector("[data-events-empty]")).toBeNull();
+  });
+
   it("a paid draft while payouts aren't set up: set up payouts first (not a free one, not once they're set up)", async () => {
     organiser = { ...APPROVED, payoutsEnabled: false };
     getOrganiserEventsSummary.mockResolvedValue(

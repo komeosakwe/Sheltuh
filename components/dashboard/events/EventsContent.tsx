@@ -41,6 +41,25 @@ function itemsFor(chip: EventsChip, items: OrganiserEventSummary[]): OrganiserEv
   return chip === "needs_action" ? items.filter((item) => NEEDS_ACTION_STAGES.has(item.stage)) : items;
 }
 
+/**
+ * A page of the chip's events. Needs action is filtered here from the drafts list, so a page of
+ * ordinary drafts would come back empty while later pages hold events that need action: keep
+ * reading until a page has one, or the list ends.
+ */
+async function fetchChipPage(
+  getToken: Parameters<typeof getOrganiserEventsSummary>[0],
+  chip: EventsChip,
+  options: { cursor?: string; signal?: AbortSignal } = {},
+): Promise<{ items: OrganiserEventSummary[]; nextCursor?: string; counts: OrganiserEventCounts }> {
+  let page = await getOrganiserEventsSummary(getToken, { filter: apiFilter(chip), ...options });
+  let items = itemsFor(chip, page.items);
+  while (items.length === 0 && page.nextCursor) {
+    page = await getOrganiserEventsSummary(getToken, { filter: apiFilter(chip), cursor: page.nextCursor, signal: options.signal });
+    items = itemsFor(chip, page.items);
+  }
+  return { items, nextCursor: page.nextCursor, counts: page.counts };
+}
+
 function countFor(chip: EventsChip, counts: OrganiserEventCounts): number {
   if (chip !== "needs_action") return counts[chip];
   return counts.byStage.in_review + counts.byStage.changes_needed + counts.byStage.unpublished;
@@ -135,10 +154,10 @@ function Events({ organiser }: { organiser: OrganiserRecord }) {
   useEffect(() => {
     const request = ++requestRef.current;
     const controller = new AbortController();
-    getOrganiserEventsSummary(getToken, { filter: apiFilter(filter), signal: controller.signal })
+    fetchChipPage(getToken, filter, { signal: controller.signal })
       .then((page) => {
         if (request !== requestRef.current) return;
-        setLoad({ status: "ready", filter, items: itemsFor(filter, page.items), nextCursor: page.nextCursor, counts: page.counts });
+        setLoad({ status: "ready", filter, items: page.items, nextCursor: page.nextCursor, counts: page.counts });
         setCounts(page.counts);
         setMore({ loading: false, error: null });
         setRetrying(false);
@@ -187,10 +206,10 @@ function Events({ organiser }: { organiser: OrganiserRecord }) {
     const loadedFilter = shown.filter;
     const seen = new Set(shown.items.map((item) => item.eventId));
     setMore({ loading: true, error: null });
-    getOrganiserEventsSummary(getToken, { filter: apiFilter(loadedFilter), cursor: shown.nextCursor })
+    fetchChipPage(getToken, loadedFilter, { cursor: shown.nextCursor })
       .then((page) => {
         if (request !== requestRef.current) return;
-        const added = itemsFor(loadedFilter, page.items).filter((item) => !seen.has(item.eventId));
+        const added = page.items.filter((item) => !seen.has(item.eventId));
         setLoad((current) =>
           current.status !== "ready" || current.filter !== loadedFilter
             ? current
