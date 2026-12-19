@@ -139,16 +139,16 @@ for (const vp of [
       await expect(
         page.getByRole("navigation", { name: "Organiser" }).getByRole("link", { name: "Events", exact: true }),
       ).toHaveAttribute("aria-current", "page");
-      await expect(main.getByRole("group", { name: "Filter events" }).getByRole("button")).toHaveText(["All · 6", "Live · 3", "Drafts · 2", "Past · 1"]);
+      await expect(main.getByRole("group", { name: "Filter events" }).getByRole("button")).toHaveText(["All · 6", "Needs action · 0", "Live · 3", "Drafts · 2", "Past · 1"]);
       await expect(main.getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
       await expect(main.locator('[data-org-event-card="evt-zine"]')).toContainText("Sold out");
       await expect(main.locator('[data-org-event-card="evt-zine"]')).toContainText("140 / 140 sold · A$3,080");
       await expect(main.locator('[data-org-event-card="evt-late"]')).toContainText("0 / 80 sold · —");
       await expect(main.getByRole("link", { name: "Continue Late Night Listening" })).toHaveAttribute("href", "/dashboard/evt-late");
-      // A published event says it's live and how to change it, as the list always did.
+      // FINAL 807:11451's card: its foot and nothing more (no menu, no extra lines).
       const here = main.locator('[data-org-event-card="evt-here"]');
-      await expect(here).toContainText("Live on Sheltüh. Contact Sheltüh to change it.");
-      await expect(here.getByRole("link", { name: "Contact Sheltüh" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+      await expect(here.getByRole("link", { name: "Manage Here & Now" })).toHaveAttribute("href", "/dashboard/evt-here");
+      await expect(here.getByRole("button")).toHaveCount(0);
 
       // Columns: three from 1280 (col-lg inside the frame), two from 640, one below.
       const lefts = new Set<number>();
@@ -156,13 +156,13 @@ for (const vp of [
       expect(lefts.size).toBe(vp.width >= 1280 ? 3 : vp.width >= 640 ? 2 : 1);
 
       await noSidewaysScroll(page);
-      // Every card is a target the size of the card; the chips and ··· buttons fit inside the screen.
+      // Every card is a target the size of the card; the chips fit inside the screen.
       for (const c of await main.locator("[data-org-event-card]").all()) {
         const box = await c.boundingBox();
         expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
         expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(vp.width);
       }
-      for (const control of await main.locator("[data-events-filter], [aria-haspopup=menu]").all()) {
+      for (const control of await main.locator("[data-events-filter]").all()) {
         const box = await control.boundingBox();
         expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
         expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(vp.width);
@@ -194,7 +194,7 @@ test("a chip shows its events and keeps the filter in the address; the Overview'
   await expect(main.locator("[data-org-event-card]")).toHaveCount(6);
 });
 
-test("a touch screen: chips, ··· and Create event are 44px tall", async ({ browser }) => {
+test("a touch screen: chips and Create event are 44px tall", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   await signedInOrganiser(page);
@@ -203,7 +203,6 @@ test("a touch screen: chips, ··· and Create event are 44px tall", async ({ br
   await expect(main.locator("[data-org-event-card]")).toHaveCount(6, { timeout: 30_000 });
   for (const control of [
     ...(await main.locator("[data-events-filter]").all()),
-    ...(await main.locator("[aria-haspopup=menu]").all()),
     main.getByRole("link", { name: "Create event" }),
   ]) {
     expect((await control.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -212,7 +211,7 @@ test("a touch screen: chips, ··· and Create event are 44px tall", async ({ br
   await context.close();
 });
 
-test("keyboard: Create event, the chips, then each card's ··· and Manage; ··· opens its menu on Enter", async ({ page }) => {
+test("keyboard: Create event, the chips, then each card's link, which rings the whole card", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
   await signedInOrganiser(page);
   await page.goto("/dashboard/events");
@@ -220,30 +219,16 @@ test("keyboard: Create event, the chips, then each card's ··· and Manage; ·�
   await expect(main.locator("[data-org-event-card]")).toHaveCount(6, { timeout: 30_000 });
   const create = main.getByRole("link", { name: "Create event" });
   await create.focus();
-  for (const name of ["All 6", "Live 3", "Drafts 2", "Past 1"]) {
+  for (const name of ["All 6", "Needs action 0", "Live 3", "Drafts 2", "Past 1"]) {
     await page.keyboard.press("Tab");
     await expect(main.getByRole("button", { name })).toBeFocused();
   }
-  // The first card: its line's Contact Sheltüh, its ···, then Manage (which rings the whole card).
-  await page.keyboard.press("Tab");
-  await expect(main.locator('[data-org-event-card="evt-here"]').getByRole("link", { name: "Contact Sheltüh" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  const more = main.getByRole("button", { name: "More for Here & Now" });
-  await expect(more).toBeFocused();
-  expect(await more.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe("none");
   await page.keyboard.press("Tab");
   const manage = main.getByRole("link", { name: "Manage Here & Now" });
   await expect(manage).toBeFocused();
   expect(await manage.evaluate((el) => getComputedStyle(el.closest("article") ?? el).outlineStyle)).not.toBe("none");
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Enter");
-  const menu = page.getByRole("menu", { name: "More for Here & Now" });
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem")).toHaveText(["View public page", "QR code", "Orders", "Analytics", "Check-in"]);
-  await expect(menu.getByRole("menuitem", { name: "View public page" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-  await expect(more).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(main.getByRole("link", { name: "Manage Open Studio" })).toBeFocused();
 });
 
 test("the undrawn states keep their words on the card, and Sheltüh's note", async ({ page }) => {
@@ -261,7 +246,10 @@ test("the undrawn states keep their words on the card, and Sheltüh's note", asy
   const main = page.locator("[data-organiser-main]");
   await expect(main.locator("[data-org-event-card]")).toHaveCount(3, { timeout: 30_000 });
   await expect(main.locator('[data-org-event-card="evt-review"]')).toContainText("In review");
-  await expect(main.locator('[data-org-event-card="evt-back"]')).toContainText("Sheltüh’s note: Add the venue's accessibility details.");
+  // Sheltüh's note is the card's foot line, with Fix and resubmit (FINAL 807:11451).
+  const back = main.locator('[data-org-event-card="evt-back"]');
+  await expect(back).toContainText("Add the venue's accessibility details.");
+  await expect(back.getByRole("link", { name: "Fix and resubmit Tape Swap" })).toHaveAttribute("href", "/dashboard/evt-back");
   const dad = main.locator('[data-org-event-card="evt-dad"]');
   await expect(dad).toContainText("Paid tickets: set up payouts before you publish it.");
   if (process.env.EVENTS_SHOTS) {
@@ -273,14 +261,15 @@ test("the undrawn states keep their words on the card, and Sheltüh's note", asy
   await expect(page).toHaveURL(/\/dashboard\/payouts$/, { timeout: 30_000 });
 });
 
-test("no events yet: Create your first event", async ({ page }) => {
+test("no events yet (FINAL 807:11661): Create your first event, with Create event in the head and the block", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await signedInOrganiser(page, []);
   await page.goto("/dashboard/events");
-  const create = page.getByRole("link", { name: "Create your first event" });
-  await expect(create).toBeVisible({ timeout: 30_000 });
-  await expect(create).toHaveAttribute("href", "/dashboard/new");
-  await expect(page.getByRole("main").getByRole("link", { name: "Create event" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2, name: "Create your first event" })).toBeVisible({ timeout: 30_000 });
+  const creates = page.getByRole("main").getByRole("link", { name: "Create event" });
+  await expect(creates).toHaveCount(2);
+  for (const link of await creates.all()) await expect(link).toHaveAttribute("href", "/dashboard/new");
+  await expect(page.getByRole("group", { name: "Filter events" })).toHaveCount(0);
   await noSidewaysScroll(page);
 });
 
@@ -296,10 +285,12 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(page.locator("[data-org-event-card]")).toHaveCount(6, { timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
     // Nothing outside the site footer reaches past the screen's edge. (The footer's theme switch does at 320px with
-    // 200% text: site-wide, outside this page.)
+    // 200% text: site-wide, outside this page.) The phone's row of tabs scrolls sideways inside itself by design (the
+    // 390 frames cut it at the screen's edge), so its tabs may sit past the edge; the row itself may not.
     const wide = await page.evaluate(() =>
       [...document.querySelectorAll("body *")]
-        .filter((el) => !el.closest("footer") && !el.closest(".sr-only") && el.getBoundingClientRect().right > window.innerWidth + 1)
+        .filter((el) => !el.closest("footer") && !el.closest(".sr-only") && !el.closest("[data-organiser-tabs] ul"))
+        .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
         .map((el) => `${el.tagName} ${(el.textContent ?? "").slice(0, 30)}`),
     );
     expect(wide).toEqual([]);

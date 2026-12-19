@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Button, ButtonLink } from "@/components/ui/Button";
-import { EmptyState, Notice, PageHeader, Panel } from "@/components/ui/Section";
+import { Button } from "@/components/ui/Button";
+import DashEmptyState from "@/components/dashboard/ui/DashEmptyState";
+import { TicketIcon } from "@/components/dashboard/ui/icons";
+import { Notice, Panel } from "@/components/ui/Section";
 import { viewsCoverage, isViewsUnreliable, unreliableDays } from "@/lib/analytics-data";
 import { daysInRange, formatAudExact, formatCount } from "@/lib/analytics-format";
 import { rangeLabel, rangeSearch, toQuery } from "@/lib/analytics-range";
@@ -36,14 +38,19 @@ export default function AnalyticsOverview() {
   );
 }
 
+/**
+ * The page's head (Latte's FINAL 807:11685): "Analytics" (Heading/H1, 40, -6%, drawn in text/secondary there) and,
+ * 24px under it, its line (Body/M, text/secondary); the CSV export at the right when there's a report.
+ */
 function header(action?: ReactNode) {
   return (
-    <PageHeader
-      size="md"
-      eyebrow="Organiser"
-      title="Analytics"
-      action={action}
-    />
+    <div data-analytics-head="" className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-6">
+        <h1 className="dash-h1 break-words text-muted">Analytics</h1>
+        <p className="dash-body-m text-muted">Orders, sales and page views across your events.</p>
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
   );
 }
 
@@ -86,17 +93,22 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
     />
   );
 
+  // No events at all (the report lists every one of them, whatever the range): Latte's empty frame (807:11685), the
+  // head straight over the grey block, with no range to choose and nothing to export.
+  const noEvents = Boolean(data && !error && data.events.length === 0);
+
+  // 24px between the head and what follows, as on every FINAL dashboard frame (Events, Analytics).
   return (
-    <>
-      {header(exportButton || undefined)}
-      <div className="flex flex-col gap-12 sm:gap-16">
-        {controls}
+    <div className="flex flex-col gap-6">
+      {header(noEvents ? undefined : exportButton || undefined)}
+      <div className={`flex flex-col ${noEvents ? "gap-6" : "gap-12 sm:gap-16"}`}>
+        {!noEvents && controls}
         {renderResults()}
       </div>
       <p role="status" className="sr-only">
         {data && !loading && !error ? `Showing ${label}.` : ""}
       </p>
-    </>
+    </div>
   );
 
   function renderResults() {
@@ -121,16 +133,15 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
     }
     if (data.events.length === 0) {
       return (
-        <EmptyState
-          title="Nothing to show yet"
-          action={
-            <ButtonLink size="lg" href="/dashboard/new">
-              New event
-            </ButtonLink>
-          }
+        <DashEmptyState
+          name="analytics"
+          icon={TicketIcon}
+          title="No orders yet"
+          headingLevel={2}
         >
-          Analytics start when your first event is published.
-        </EmptyState>
+          When people buy tickets, each order shows up here with the buyer, tickets and money in. You can export it as a
+          CSV.
+        </DashEmptyState>
       );
     }
     return <OverviewBody data={data} busy={loading || stale} />;

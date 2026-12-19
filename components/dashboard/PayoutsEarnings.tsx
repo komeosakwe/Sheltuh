@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/Button";
+import { useEffect, useState, type ReactNode } from "react";
+import { DashButton } from "@/components/dashboard/ui/DashButton";
+import StatusPill from "@/components/dashboard/ui/StatusPill";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { Notice } from "@/components/ui/Section";
 import { ApiError } from "@/lib/api/client";
 import { getMyPayouts } from "@/lib/api/organisers";
 import type { OrganiserPayoutEvent, OrganiserPayouts } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { formatAud, formatDayWithYear } from "@/lib/format";
+import { formatEventDateShort } from "@/lib/format";
 import { DELAYED_PAYOUTS_COPY } from "@/lib/payouts-copy";
 
 const PAGE_SIZE = 20;
@@ -22,26 +23,56 @@ function errorText(err: unknown, fallback: string) {
   return err instanceof ApiError && err.status >= 400 && err.status < 500 ? err.message : fallback;
 }
 
-/** The lines worth saying for an event: amounts that are zero are left out. */
-function eventAmounts(item: OrganiserPayoutEvent): { label: string; value: string }[] {
-  const lines: { label: string; value: string }[] = [];
-  if (item.paidOutCents > 0) lines.push({ label: "Paid out", value: formatAud(item.paidOutCents) });
+const WHOLE = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
+const WITH_CENTS = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** "A$6,234", "A$45.50": the frame's amounts, grouped, with cents only when there are some. */
+export function payoutAmount(cents: number): string {
+  return `A$${(cents % 100 === 0 ? WHOLE : WITH_CENTS).format(cents / 100)}`;
+}
+
+/** A row's state in the frame's words: Scheduled (due later), Processing (due, not sent yet), Paid. */
+type RowState = { label: "Scheduled" | "Processing" | "Paid"; tone: "lilac" | "yellow" | "green" };
+
+function rowState(item: OrganiserPayoutEvent, now: number): RowState {
   if (item.pendingCents > 0) {
-    lines.push({
-      label: "Pending",
-      value: `${formatAud(item.pendingCents)}${item.dueAt ? `, due ${formatDayWithYear(item.dueAt)}` : ""}`,
-    });
+    return item.dueAt && new Date(item.dueAt).getTime() > now
+      ? { label: "Scheduled", tone: "lilac" }
+      : { label: "Processing", tone: "yellow" };
   }
-  if (item.sentCents > 0) lines.push({ label: "Sent", value: formatAud(item.sentCents) });
-  return lines;
+  return { label: "Paid", tone: "green" };
+}
+
+/** Only when an event's share is partly paid and partly not: "A$10 paid · A$45.50 scheduled". */
+function partsLine(item: OrganiserPayoutEvent, state: RowState): string | null {
+  const paid = item.paidOutCents + item.sentCents;
+  if (paid === 0 || item.pendingCents === 0) return null;
+  return `${payoutAmount(paid)} paid · ${payoutAmount(item.pendingCents)} ${state.label.toLowerCase()}`;
+}
+
+/** The soonest due date among the loaded pending shares, and the events they're from. */
+function nextPayout(items: OrganiserPayoutEvent[]): { dueAt?: string; titles: string[] } {
+  const pending = items.filter((item) => item.pendingCents > 0);
+  const dueAt = pending
+    .map((item) => item.dueAt)
+    .filter((due): due is string => Boolean(due))
+    .sort()[0];
+  return { dueAt, titles: [...new Set(pending.map((item) => item.title || "Untitled event"))] };
+}
+
+function joinTitles(titles: string[]): string {
+  if (titles.length <= 1) return titles.join("");
+  return `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
 }
 
 /**
- * The organiser's money on /dashboard/payouts: totals (paid out, pending,
- * sent) and a list per event, newest first. Amounts are the organiser's
- * share. When payouts are delayed, says when the share is sent.
+ * The organiser's money on /dashboard/payouts, laid out as Latte's FINAL Payouts frame (807:11867): the orange
+ * "Next payout" card (what's pending, when it's due and from which events, holding the Stripe account row the
+ * page passes in), the total as a tinted row, "History" (one row per event, newest first, with its state pill),
+ * then the timing note. Amounts are the organiser's share. What the frame draws that the API has no data for
+ * (bank name, booking fees absorbed, refunds, gross, statements) is left out rather than made up.
  */
-export default function PayoutsEarnings() {
+export default function PayoutsEarnings({ account, payoutsEnabled }: { account?: ReactNode; payoutsEnabled: boolean }) {
   const auth = useAuth();
   const getToken = auth.getAccessToken;
   const [attempt, setAttempt] = useState(0);
@@ -49,6 +80,7 @@ export default function PayoutsEarnings() {
   const state: LoadState = result?.attempt === attempt ? result.state : { status: "loading" };
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
+  const [now] = useState(() => Date.now());
 
   useEffect(() => {
     let cancelled = false;
@@ -95,15 +127,34 @@ export default function PayoutsEarnings() {
     }
   }
 
+  const ready = state.status === "ready" ? state.payouts : null;
+  const pendingCents = ready?.totals.pendingCents ?? 0;
+  const next = ready ? nextPayout(ready.items) : null;
+  const nextLine =
+    pendingCents > 0 && next
+      ? [next.dueAt ? `Due ${formatEventDateShort(next.dueAt)}` : null, next.titles.length ? `from ${joinTitles(next.titles)}` : null]
+          .filter(Boolean)
+          .join(" · ")
+      : "Nothing waiting to be paid";
+  // The orange card is there once payouts are on (it holds the account row); before that, only if money is waiting.
+  const showNext = payoutsEnabled || pendingCents > 0;
+
   return (
-    <section
-      aria-labelledby="payouts-share-heading"
-      aria-busy={state.status === "loading" ? true : undefined}
-      className="flex flex-col gap-3 border-t border-foreground pt-5"
-    >
-      <h2 id="payouts-share-heading" className="font-heading text-xl text-foreground">
-        Your share
-      </h2>
+    <div aria-busy={state.status === "loading" ? true : undefined} className="flex flex-col gap-6">
+      {showNext && (
+        <section aria-labelledby="next-payout-heading" data-next-payout="" className="flex flex-col gap-2 rounded-card bg-signal p-6 text-ink">
+          <h2 id="next-payout-heading" className="dash-body-s font-medium">
+            Next payout
+          </h2>
+          {ready && (
+            <>
+              <p className="dash-h2 tabular-nums">{payoutAmount(pendingCents)}</p>
+              {nextLine && <p className="dash-mono-m break-words">{nextLine}</p>}
+            </>
+          )}
+          {account}
+        </section>
+      )}
 
       {state.status === "loading" && <LoadingState text="Loading your payouts…" />}
 
@@ -112,75 +163,77 @@ export default function PayoutsEarnings() {
           <Notice tone="danger" role="alert">
             {state.message}
           </Notice>
-          <Button variant="outline" size="sm" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>
+          <DashButton variant="outline" onClick={() => setAttempt((n) => n + 1)} className="pointer-coarse:min-h-11">
             Try again
-          </Button>
+          </DashButton>
         </div>
       )}
 
-      {state.status === "ready" && (
-        <>
-          {state.payouts.delayedPayouts && <p className="text-sm text-muted">{DELAYED_PAYOUTS_COPY}</p>}
+      {ready &&
+        (ready.items.length === 0 ? (
+          <p className="dash-body-s rounded-card bg-surface p-6 text-muted">No ticket sales yet.</p>
+        ) : (
+          <>
+            <dl data-payout-totals="" className="flex flex-col gap-2">
+              <Total label="Paid out so far" cents={ready.totals.paidOutCents + ready.totals.sentCents} tag="pop-up" />
+            </dl>
 
-          {state.payouts.items.length === 0 ? (
-            <p className="text-sm text-muted">No ticket sales yet.</p>
-          ) : (
-            <>
-              <dl className="grid grid-cols-3 gap-3 text-sm">
-                <Total label="Paid out" cents={state.payouts.totals.paidOutCents} />
-                <Total label="Pending" cents={state.payouts.totals.pendingCents} />
-                <Total label="Sent" cents={state.payouts.totals.sentCents} />
-              </dl>
-
-              <ul className="flex flex-col">
-                {state.payouts.items.map((item) => {
-                  const lines = eventAmounts(item);
+            <section aria-labelledby="payouts-history-heading" className="flex flex-col gap-4">
+              <h2 id="payouts-history-heading" className="dash-h4">
+                History
+              </h2>
+              <ul className="flex flex-col divide-y divide-surface-border rounded-card border border-surface-border">
+                {ready.items.map((item) => {
+                  const row = rowState(item, now);
+                  const parts = partsLine(item, row);
                   return (
-                    <li key={item.eventId} className="flex flex-col gap-1 border-t border-surface-border py-3">
-                      <h3 className="font-sans text-base font-semibold normal-case tracking-normal break-words">
-                        {item.title}
-                      </h3>
-                      <p className="text-sm text-muted">Ended {formatDayWithYear(item.endsAt)}</p>
-                      {lines.length > 0 && (
-                        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                          {lines.map((line) => (
-                            <div key={line.label} className="contents">
-                              <dt className="text-muted">{line.label}</dt>
-                              <dd className="break-words">{line.value}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
+                    <li key={item.eventId} data-payout-row={row.label.toLowerCase()} className="flex flex-col gap-2 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="dash-mono-s text-muted">
+                          {item.pendingCents > 0 && item.dueAt
+                            ? formatEventDateShort(item.dueAt)
+                            : `Ended ${formatEventDateShort(item.endsAt)}`}
+                        </p>
+                        <StatusPill tone={row.tone}>{row.label}</StatusPill>
+                      </div>
+                      <div className="dash-body-s flex items-start justify-between gap-4 font-medium">
+                        <h3 className="dash-body-s min-w-0 font-medium break-words">{item.title || "Untitled event"}</h3>
+                        <p className="shrink-0 tabular-nums">
+                          {payoutAmount(item.paidOutCents + item.sentCents + item.pendingCents)}
+                        </p>
+                      </div>
+                      {parts && <p className="dash-body-s text-muted">{parts}</p>}
                     </li>
                   );
                 })}
               </ul>
-
-              {state.payouts.nextCursor && (
+              {ready.nextCursor && (
                 <div className="flex flex-col items-start gap-3">
                   {moreError && (
                     <Notice tone="danger" role="alert">
                       {moreError}
                     </Notice>
                   )}
-                  <Button variant="outline" busy={loadingMore} onClick={loadMore} className="min-h-11">
+                  <DashButton variant="outline" busy={loadingMore} onClick={loadMore} className="min-h-11">
                     {loadingMore ? "Loading…" : "Load more"}
-                  </Button>
+                  </DashButton>
                 </div>
               )}
-            </>
-          )}
-        </>
-      )}
-    </section>
+            </section>
+          </>
+        ))}
+
+      {ready?.delayedPayouts && <p className="dash-body-s text-muted">{DELAYED_PAYOUTS_COPY}</p>}
+    </div>
   );
 }
 
-function Total({ label, cents }: { label: string; cents: number }) {
+/** A total as the frame draws its year rows: a tinted bar, radius 16, the label (Body/S) left, the amount (Bold 18) right. */
+function Total({ label, cents, tag }: { label: string; cents: number; tag: string }) {
   return (
-    <div className="flex flex-col gap-1">
-      <dt className="text-muted">{label}</dt>
-      <dd className="font-heading text-xl text-foreground">{formatAud(cents)}</dd>
+    <div data-tag={tag} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-card p-4">
+      <dt className="dash-body-s">{label}</dt>
+      <dd className="text-lg leading-[1.2] font-bold tabular-nums">{payoutAmount(cents)}</dd>
     </div>
   );
 }

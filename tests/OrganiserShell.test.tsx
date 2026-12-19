@@ -90,13 +90,13 @@ function current(nav: HTMLElement) {
 }
 
 describe("organiser nav places", () => {
-  it("are the built pages, in the frames' order (Overview, Events, the Orders slot's Analytics, Payouts, the Settings slot's Profile)", () => {
+  it("are the built pages, in the FINAL frames' order (Overview, Events, Analytics, Payouts, and Settings for the public profile; no Attendees page yet)", () => {
     expect(ORGANISER_NAV.map((link) => [link.label, link.href])).toEqual([
       ["Overview", "/dashboard"],
       ["Events", "/dashboard/events"],
       ["Analytics", "/dashboard/analytics"],
       ["Payouts", "/dashboard/payouts"],
-      ["Profile", "/dashboard/profile"],
+      ["Settings", "/dashboard/profile"],
     ]);
   });
 
@@ -145,28 +145,35 @@ describe("OrganiserShell — an approved organiser", () => {
     const shell = document.querySelector("[data-organiser-shell]");
     expect(shell).toContainElement(sidebar());
     expect(shell).toContainElement(rail());
-    // Desktop only / tablet and phone only.
+    // Desktop only / tablet only (and the desktop's collapsed sidebar) / phone only, above the panel.
     expect(sidebar()).toHaveClass("hidden", "lg:flex");
-    expect(rail()).toHaveClass("lg:hidden");
+    expect(rail()).toHaveClass("hidden", "md:flex", "lg:hidden");
+    const tabs = document.querySelector("[data-organiser-tabs]");
+    expect(tabs).toHaveClass("md:hidden");
+    expect(document.querySelector("[data-organiser-body]")).not.toContainElement(tabs as HTMLElement);
   });
 
-  it("the sidebar: an ink column with their initials, name and 'Organiser', the places, and a white Log out", () => {
+  it("the sidebar: an ink card with their initials tile, name and 'Organiser', «, the places, and an orange Log out", () => {
     renderShell();
     const aside = sidebar();
     expect(aside).toHaveAttribute("data-surface", "ink");
     expect(aside.tagName).toBe("ASIDE");
     expect(aside).toHaveAccessibleName("Organiser account");
-    expect(aside.querySelector('[data-organiser-mark="sidebar"]')).toHaveTextContent("HC");
+    // "Here & Now Collective" → "H&N", as FINAL 807:11407's tile.
+    expect(aside.querySelector('[data-organiser-mark="tile"]')).toHaveTextContent("H&N");
+    expect(aside.querySelector('[data-organiser-mark="tile"]')).toHaveClass("size-12", "rounded-control", "bg-signal");
     expect(within(aside).getByText("Here & Now Collective")).toBeInTheDocument();
-    expect(within(aside).getByText("Organiser")).toBeInTheDocument();
+    expect(within(aside).getByRole("button", { name: "Hide organiser menu" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(aside).getByText("Organiser · Naarm")).toHaveClass("dash-mono-s");
     const nav = within(aside).getByRole("navigation", { name: "Organiser" });
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Payouts", "Profile"]);
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Payouts", "Settings"]);
+    // Text only: no bullets or icons in the expanded sidebar.
+    expect(nav.querySelector("svg")).toBeNull();
     const logOut = within(aside).getByRole("button", { name: "Log out" });
-    expect(logOut).toHaveClass("text-foreground");
-    expect(logOut).not.toHaveClass("text-signal");
+    expect(logOut).toHaveClass("text-signal");
   });
 
-  it("shows their logo in the circle when they have one, and the initials if it fails", () => {
+  it("shows their logo in the tile when they have one, and the initials if it fails", () => {
     organiser = { ...APPROVED, logoUrl: "/api/organisers/org-1/logo?v=3" };
     renderShell();
     const logo = sidebar().querySelector("img");
@@ -175,29 +182,35 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(logo).toHaveAttribute("alt", "");
     fireEvent.error(logo);
     expect(sidebar().querySelector("img")).toBeNull();
-    expect(sidebar().querySelector('[data-organiser-mark="sidebar"]')).toHaveTextContent("HC");
+    expect(sidebar().querySelector('[data-organiser-mark="tile"]')).toHaveTextContent("H&N");
   });
 
   it.each([
     ["/dashboard", "Overview", "page"],
     ["/dashboard/events", "Events", "page"],
     ["/dashboard/payouts", "Payouts", "page"],
-    ["/dashboard/profile", "Profile", "page"],
+    ["/dashboard/profile", "Settings", "page"],
     ["/dashboard/analytics", "Analytics", "page"],
     ["/dashboard/new", "Events", "true"],
     ["/dashboard/evt-1", "Events", "true"],
     ["/dashboard/events/evt-1/orders", "Events", "true"],
     ["/dashboard/events/evt-1/qr", "Events", "true"],
     ["/dashboard/events/evt-1/analytics", "Analytics", "true"],
-  ])("at %s, %s is current (aria-current=%s) in both the sidebar and the rail, and only it", (path, label, state) => {
+  ])("at %s, %s is current (aria-current=%s) in the sidebar, the rail and the phone's tabs, and only it", (path, label, state) => {
     renderShell(path);
+    const tabs = document.querySelector<HTMLElement>("[data-organiser-tabs]");
+    if (!tabs) throw new Error("no tabs");
     expect(current(within(sidebar()).getByRole("navigation"))).toEqual([[label, state]]);
     expect(current(within(rail()).getByRole("navigation"))).toEqual([[label, state]]);
-    expect(within(sidebar()).getByRole("link", { name: label })).toHaveClass("bg-surface", "text-signal");
+    expect(current(tabs)).toEqual([[label, state]]);
+    // The current place is filled orange with black words, in the sidebar and the rail; only it.
+    const sidebarLink = within(sidebar()).getByRole("link", { name: label });
+    expect(sidebarLink).toHaveClass("bg-signal", "text-signal-foreground");
+    expect(within(sidebar()).getAllByRole("link").filter((link) => link.classList.contains("bg-signal"))).toEqual([sidebarLink]);
     const railLink = within(rail()).getByRole("link", { name: label });
-    expect(railLink).toHaveClass("bg-surface");
-    // The rail's orange dot, only on the current place.
-    expect(within(rail()).getAllByRole("link").filter((link) => link.querySelector(".bg-signal"))).toEqual([railLink]);
+    expect(within(rail()).getAllByRole("link").filter((link) => link.classList.contains("bg-signal"))).toEqual([railLink]);
+    // The phone's tab: underlined.
+    expect(within(tabs).getByRole("link", { name: label })).toHaveClass("border-foreground", "text-foreground");
   });
 
   it("the rail: each place an icon over its visible label, 56px, then Log out (labelled too)", async () => {
@@ -212,7 +225,7 @@ describe("OrganiserShell — an approved organiser", () => {
       ["Events", "/dashboard/events", "events"],
       ["Analytics", "/dashboard/analytics", "analytics"],
       ["Payouts", "/dashboard/payouts", "payouts"],
-      ["Profile", "/dashboard/profile", "profile"],
+      ["Settings", "/dashboard/profile", "profile"],
     ]);
     for (const link of links) {
       expect(link).toHaveClass("w-[56px]", "min-h-[56px]");
@@ -221,7 +234,7 @@ describe("OrganiserShell — an approved organiser", () => {
       expect(within(link).getByText(link.textContent ?? "")).not.toHaveClass("sr-only");
     }
     // Hover and focus fill differently from the current place.
-    expect(links[0]).toHaveClass("bg-surface");
+    expect(links[0]).toHaveClass("bg-signal");
     expect(links[0]).not.toHaveClass("hover:bg-surface-border");
     expect(links[1]).toHaveClass("hover:bg-surface-border", "focus-visible:bg-surface-border");
     fireEvent.click(within(aside).getByRole("button", { name: "Log out" }));
@@ -417,6 +430,42 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(screen.getByRole("heading", { name: "Your events" })).toBeInTheDocument();
   });
 
+  it("« collapses the desktop sidebar to a single » (FINAL 807:16303, State=Collapsed), remembered in this browser; » opens it; focus stays", async () => {
+    renderShell("/dashboard/events");
+    const toggle = within(sidebar()).getByRole("button", { name: "Hide organiser menu" });
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(localStorage.getItem("sheltuh:organiser-sidebar")).toBe("collapsed");
+    // Still the desktop's (the tablet rail stays hidden from 1024px), now only the black ».
+    expect(sidebar()).toHaveClass("lg:flex");
+    expect(sidebar()).toHaveAttribute("data-collapsed", "");
+    expect(sidebar()).not.toHaveAttribute("data-surface");
+    expect(rail()).toHaveClass("lg:hidden");
+    const expand = within(sidebar()).getByRole("button", { name: "Show organiser menu" });
+    expect(expand).toBe(toggle);
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    expect(expand).toHaveClass("size-12", "bg-[var(--sidebar)]");
+    expect(expand).toHaveFocus();
+    // The places stay mounted, hidden.
+    expect(within(sidebar()).queryByText("Here & Now Collective")).toBeNull();
+    expect(within(sidebar()).queryByRole("navigation", { name: "Organiser" })).toBeNull();
+
+    fireEvent.click(expand);
+    expect(localStorage.getItem("sheltuh:organiser-sidebar")).toBe("expanded");
+    expect(sidebar()).not.toHaveAttribute("data-collapsed");
+    expect(sidebar()).toHaveAttribute("data-surface", "ink");
+    expect(within(sidebar()).getByRole("button", { name: "Hide organiser menu" })).toHaveFocus();
+    expect(current(within(sidebar()).getByRole("navigation", { name: "Organiser" }))).toEqual([["Events", "page"]]);
+  });
+
+  it("starts collapsed when this browser last collapsed it", () => {
+    localStorage.setItem("sheltuh:organiser-sidebar", "collapsed");
+    renderShell();
+    expect(sidebar()).toHaveAttribute("data-collapsed", "");
+    expect(within(sidebar()).getByRole("button", { name: "Show organiser menu" })).toHaveAttribute("aria-expanded", "false");
+    expect(rail()).toHaveClass("lg:hidden");
+  });
+
   it("is the organiser layout's frame", async () => {
     const { default: DashboardLayout } = await import("@/app/dashboard/layout");
     pathname = "/dashboard/payouts";
@@ -491,7 +540,7 @@ describe("OrganiserShell — anyone else gets the page alone", () => {
     organiserLoading = true;
     renderShell("/dashboard", fakeAuthValue({ userId: "user-1" }));
     expect(document.querySelector("[data-organiser-shell]")).not.toBeNull();
-    expect(within(sidebar()).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Payouts", "Profile"]);
+    expect(within(sidebar()).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Payouts", "Settings"]);
     expect(sidebar().querySelector("[data-organiser-mark]")).toHaveTextContent("");
     cleanup();
     renderShell("/dashboard", fakeAuthValue({ userId: "user-2" }));

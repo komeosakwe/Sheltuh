@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import DashDrawer from "@/components/dashboard/ui/DashDrawer";
-import DashSidebar, { ariaCurrent, DashSidebarBody, SIDEBAR_COLUMN, type DashNavItem } from "@/components/dashboard/ui/DashSidebar";
+import { ariaCurrent, type DashNavItem } from "@/components/dashboard/ui/DashSidebar";
 import {
   CalendarIcon,
   ChartIcon,
@@ -12,34 +12,40 @@ import {
   ExpandIcon,
   GridIcon,
   LogOutIcon,
-  StoreIcon,
+  SettingsIcon,
   WalletIcon,
 } from "@/components/dashboard/ui/icons";
-import type { OrganiserRecord } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useSignOutEverywhere, type SignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { ORGANISER_NAV, organiserCurrent, type OrganiserNavIcon } from "@/lib/organiser-nav";
+import { useOrganiserSidebarCollapsed } from "@/lib/organiser-sidebar-pref";
 import OrganiserAvatar from "./OrganiserAvatar";
+import {
+  CURRENT_FORCED_COLORS,
+  OrganiserSidebarHeader,
+  OrganiserSidebarPlaces,
+  SIDEBAR_TOGGLE_CLASS,
+  type SidebarOrganiser,
+} from "./OrganiserSidebarBody";
 
 const ICONS: Record<OrganiserNavIcon, ComponentType<{ className?: string }>> = {
   grid: GridIcon,
   calendar: CalendarIcon,
   chart: ChartIcon,
   wallet: WalletIcon,
-  store: StoreIcon,
+  settings: SettingsIcon,
 };
 
 /** The landmark around the organiser's identity and places (the sidebar, or the rail). */
 const ASIDE_LABEL = "Organiser account";
-/** The places' nav, in the sidebar, the rail and the drawer (only one is ever shown). */
+/** The places' nav, in the sidebar, the rail, the drawer and the phone's tab row (only one is ever shown). */
 const NAV_LABEL = "Organiser";
-/**
- * The line under the organiser's name. The frames draw "Organiser · Naarm": organisers have no
- * city on file, so the city is left out until they do (organiser-dashboard plan §2.1).
- */
-const ORGANISER_META = "Organiser";
 
-type Organiser = Pick<OrganiserRecord, "displayName" | "logoUrl">;
+/** The « / » buttons' names: one name for what they show and hide, on every width. */
+const SHOW_MENU = "Show organiser menu";
+const HIDE_MENU = "Hide organiser menu";
+
+type Organiser = SidebarOrganiser;
 
 function useOrganiserNav(pathname: string) {
   const router = useRouter();
@@ -55,50 +61,97 @@ function useOrganiserNav(pathname: string) {
   return { items, auth, goHome };
 }
 
-/** DashSidebarBody's Log out failure, from a useSignOutEverywhere. */
+/** OrganiserSidebarPlaces' Log out failure, from a useSignOutEverywhere. */
 function failureOf(logOut: SignOutEverywhere) {
   return logOut.error ? { error: logOut.error, thisDeviceOnly: () => void logOut.signOutThisDevice() } : null;
 }
 
 /**
- * The organiser's desktop sidebar (Latte's "Org / Sidebar" 466:7547, from 1024px): the shared
- * dashboard sidebar with their logo or initials (112px, orange), their name, "Organiser", the
- * places, and "→ Log out" in white (as the organiser frames draw it).
+ * The collapsed sidebar's » (Latte's FINAL "Org / Sidebar · 1201" 807:16303, State=Collapsed: "a single menu
+ * button"): the sidebar's own black (the warm near-black in Dark) as a 48px square, radius 8, white chevrons and
+ * no edge, as the frame draws it.
+ */
+const COLLAPSED_TOGGLE_CLASS =
+  "flex size-12 shrink-0 items-center justify-center rounded-control bg-[var(--sidebar)] text-paper hover:bg-signal hover:text-ink motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out";
+
+/**
+ * The organiser's desktop sidebar (Latte's FINAL "Org / Sidebar · 1201" 807:16303, from 1024px): a 264px black card
+ * down the panel's left (the warm near-black in Dark, as the account sidebar), 24px above and below and 16 at the
+ * sides: their initials tile, name and "Organiser · Naarm", « that collapses it, the places (text only, the current
+ * one a full-width orange block with black words), and "Log out" in orange at the foot.
+ *
+ * Collapsed (State=Collapsed: "a single menu button; click it to open, click « to close") it's only the black »
+ * at the panel's top left, and the page takes the width; the choice is remembered in this browser
+ * (lib/organiser-sidebar-pref.ts). The toggle is one button throughout (aria-expanded, named for what it does), so
+ * focus stays on it; the places and Log out stay mounted (hidden) while collapsed. If Log out fails it comes back
+ * out to say why; collapsing it again puts the failure away.
  */
 export function OrganiserSidebar({ organiser, pathname }: { organiser: Organiser; pathname: string }) {
   const { items, auth, goHome } = useOrganiserNav(pathname);
   // Signs out everywhere; if that fails they're still signed in, and it says so under Log out.
   const logOut = useSignOutEverywhere(auth, goHome);
+  const [tuckedIn, toggle] = useOrganiserSidebarCollapsed();
+  const collapsed = tuckedIn && !logOut.error;
+  const placesId = useId();
+  function onToggle() {
+    // Shown open to say why Log out failed: « collapses it (whatever was chosen before) and puts the failure away.
+    if (logOut.error) {
+      logOut.dismiss();
+      if (!tuckedIn) toggle();
+      return;
+    }
+    toggle();
+  }
+  const button = (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={!collapsed}
+      aria-controls={placesId}
+      aria-label={collapsed ? SHOW_MENU : HIDE_MENU}
+      title={collapsed ? SHOW_MENU : HIDE_MENU}
+      data-organiser-sidebar-toggle=""
+      className={collapsed ? COLLAPSED_TOGGLE_CLASS : SIDEBAR_TOGGLE_CLASS}
+    >
+      {collapsed ? <ExpandIcon className="size-6" /> : <CollapseIcon className="size-6" />}
+    </button>
+  );
   return (
-    <DashSidebar
-      area="organiser"
-      label={ASIDE_LABEL}
-      navLabel={NAV_LABEL}
-      avatar={<OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="sidebar" />}
-      name={organiser.displayName}
-      meta={ORGANISER_META}
-      items={items}
-      onLogOut={logOut.signOut}
-      logOutTone="plain"
-      logOutPending={logOut.pending}
-      logOutFailure={failureOf(logOut)}
-    />
+    <aside
+      data-surface={collapsed ? undefined : "ink"}
+      data-organiser-sidebar=""
+      data-collapsed={collapsed ? "" : undefined}
+      aria-label={ASIDE_LABEL}
+      className={`hidden shrink-0 flex-col lg:flex ${collapsed ? "pt-6 pl-6" : "w-66 gap-8 rounded-card px-4 py-6"}`}
+    >
+      <OrganiserSidebarHeader organiser={collapsed ? null : organiser} button={button} />
+      <div id={placesId} hidden={collapsed} className="flex w-full flex-1 flex-col">
+        <OrganiserSidebarPlaces
+          navLabel={NAV_LABEL}
+          items={items}
+          onLogOut={logOut.signOut}
+          logOutPending={logOut.pending}
+          logOutFailure={failureOf(logOut)}
+        />
+      </div>
+    </aside>
   );
 }
 
-/** The » / « buttons: 48 × 48, radius 8, the icon centred, filled #1f1f1f (surface on ink) under the pointer or focus. */
+/** The rail's » buttons: 48 × 48, radius 8, the icon centred, filled #1f1f1f (surface on ink) under the pointer or focus. */
 const RAIL_BUTTON =
-  "inline-flex size-[48px] shrink-0 items-center justify-center rounded-control text-foreground hover:bg-surface focus-visible:bg-surface motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out";
+  "size-[48px] shrink-0 items-center justify-center rounded-control text-foreground hover:bg-surface focus-visible:bg-surface motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out";
 
 /**
  * A rail place (and Log out): its icon over its short label (Label/Tag), 56px wide and at least
  * 56px tall. The rail's sizes are in px, not rem, so larger text grows the labels (which wrap) but
- * not the rail itself, which would otherwise take a phone's width from the page. Under the pointer or keyboard focus it fills #333 (border/subtle on ink); the current
- * place fills #1f1f1f with the orange dot, so the two never look alike.
+ * not the rail itself. Under the pointer or keyboard focus it fills #333 (border/subtle on ink); the
+ * current place is filled orange with black words, as the sidebar's current row is, and outlined in
+ * forced colours (which drop the fill).
  */
 function railItemClass(current: boolean) {
-  return `relative flex min-h-[56px] w-[56px] flex-col items-center justify-center gap-[2px] rounded-control px-0 py-[6px] text-center text-foreground motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out ${
-    current ? "bg-surface" : "hover:bg-surface-border focus-visible:bg-surface-border"
+  return `relative flex min-h-[56px] w-[56px] flex-col items-center justify-center gap-[2px] rounded-control px-0 py-[6px] text-center motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out ${
+    current ? `bg-signal text-signal-foreground ${CURRENT_FORCED_COLORS}` : "text-foreground hover:bg-surface-border focus-visible:bg-surface-border"
   }`;
 }
 
@@ -121,15 +174,14 @@ function focusPageHeading() {
 }
 
 /**
- * The organiser's tablet and phone navigation (Latte's "Org / Sidebar · Collapsed" 495:19097 and
- * "Nav expanded" 495:22558 / 495:22467, below 1024px): a 64px black rail down the panel's left
- * with their 40px mark, » (opens the full sidebar as a drawer), a divider, each place as its icon
- * over a short visible label (Latte draws icons alone; the labels say what they are without a
- * hover, which touch screens don't have), and Log out at the foot. The current place is filled,
- * has a 6px orange dot at its left, and says aria-current. The drawer (264px, from the left over a
- * 50% scrim) is the desktop sidebar's contents with « at its top right: focus moves into it and
- * goes round inside, Escape, «, the scrim or choosing a place closes it; focus goes back to », or
- * to the new page's heading when a place was chosen.
+ * The organiser's tablet navigation (768–1023px): a 64px black rail down the
+ * panel's left with their 40px mark, », a divider, each place as its icon over a short visible label, and Log out
+ * at the foot. The current place is filled orange and says aria-current.
+ *
+ * » opens the full sidebar as a drawer (264px, from the left over a 50% scrim): focus moves into it and goes round
+ * inside; Escape, «, the scrim or choosing a place closes it; focus goes back to », or to the new page's heading
+ * when a place was chosen. Phones get the tab row
+ * (OrganiserTabs), as the 390 frames draw it ("tab row, no icon rail").
  */
 export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; pathname: string }) {
   const { items, auth, goHome } = useOrganiserNav(pathname);
@@ -161,18 +213,18 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
         data-surface="ink"
         data-organiser-rail=""
         aria-label={ASIDE_LABEL}
-        className="flex w-[64px] shrink-0 flex-col items-center gap-[8px] px-[4px] py-[24px] lg:hidden"
+        className="hidden w-[64px] shrink-0 flex-col items-center gap-[8px] px-[4px] py-[24px] md:flex lg:hidden"
       >
         <OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="rail" />
         <button
           type="button"
-          aria-label="Show organiser menu"
+          aria-label={SHOW_MENU}
           aria-haspopup="dialog"
           aria-expanded={open}
-          title="Show organiser menu"
+          title={SHOW_MENU}
           onClick={() => setOpen(true)}
           data-organiser-expand=""
-          className={RAIL_BUTTON}
+          className={`inline-flex ${RAIL_BUTTON}`}
         >
           <ExpandIcon />
         </button>
@@ -192,9 +244,6 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
                   >
                     <Icon />
                     <span className={RAIL_LABEL}>{item.label}</span>
-                    {current && (
-                      <span aria-hidden="true" className="absolute top-[18px] left-[2px] size-[6px] rounded-full bg-signal" />
-                    )}
                   </Link>
                 </li>
               );
@@ -217,26 +266,26 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
         </span>
       </aside>
       <DashDrawer open={open} onClose={close} side="left" label="Organiser menu" name="organiser-drawer">
-        <div className={`relative flex min-h-full ${SIDEBAR_COLUMN}`}>
-          <button
-            type="button"
-            aria-label="Hide organiser menu"
-            title="Hide organiser menu"
-            onClick={close}
-            data-organiser-collapse=""
-            className={`absolute top-4 right-2 ${RAIL_BUTTON}`}
-          >
-            <CollapseIcon />
-          </button>
-          <DashSidebarBody
-            area="organiser"
-            avatar={<OrganiserAvatar name={organiser.displayName} logoUrl={organiser.logoUrl} size="sidebar" />}
-            name={organiser.displayName}
-            meta={ORGANISER_META}
+        <div data-organiser-drawer-body="" className="flex min-h-full w-66 flex-col gap-8 px-4 py-6">
+          <OrganiserSidebarHeader
+            organiser={organiser}
+            button={
+              <button
+                type="button"
+                aria-label={HIDE_MENU}
+                title={HIDE_MENU}
+                onClick={close}
+                data-organiser-collapse=""
+                className={SIDEBAR_TOGGLE_CLASS}
+              >
+                <CollapseIcon className="size-6" />
+              </button>
+            }
+          />
+          <OrganiserSidebarPlaces
             navLabel={NAV_LABEL}
             items={items}
             onLogOut={drawerLogOut.signOut}
-            logOutTone="plain"
             logOutPending={drawerLogOut.pending}
             logOutFailure={failureOf(drawerLogOut)}
             onNavigate={chose}
@@ -244,5 +293,52 @@ export function OrganiserRail({ organiser, pathname }: { organiser: Organiser; p
         </div>
       </DashDrawer>
     </>
+  );
+}
+
+/**
+ * The organiser's places on a phone (below 768px; Latte's FINAL 390 frames 807:11772 and 807:11867, "Organiser
+ * tabs"): a row of links under the site header, Body/S Strong (Medium 14), 24px apart and 16px in, the current one in
+ * text/primary with a 2px underline and aria-current, the others text/secondary, and a 1px border/subtle line under
+ * the row. A nav of links, not ARIA tabs. It scrolls sideways (no scrollbar) and starts scrolled to the current
+ * place, as the Payouts frame draws it. Each link is 16px above and below its words (50px).
+ */
+export function OrganiserTabs({ pathname }: { pathname: string }) {
+  const { items } = useOrganiserNav(pathname);
+  const listRef = useRef<HTMLUListElement>(null);
+  const currentKey = items.find((item) => ariaCurrent(item.current) !== undefined)?.key;
+
+  // Bring the current place into the row's view, sideways only (scrollIntoView could move the page too).
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const link = currentKey ? list?.querySelector<HTMLElement>(`[data-organiser-tab="${currentKey}"]`) : null;
+    if (!list || !link) return;
+    const left = link.offsetLeft - list.offsetLeft;
+    const right = left + link.offsetWidth;
+    if (left < list.scrollLeft || right > list.scrollLeft + list.clientWidth) list.scrollLeft = Math.max(0, right - list.clientWidth + 16);
+  }, [currentKey]);
+
+  return (
+    <nav aria-label={NAV_LABEL} data-organiser-tabs="" className="border-b border-surface-border bg-background md:hidden">
+      <ul ref={listRef} className="no-scrollbar flex gap-6 overflow-x-auto px-4">
+        {items.map((item) => {
+          const current = ariaCurrent(item.current);
+          return (
+            <li key={item.key} className="flex shrink-0">
+              <Link
+                href={item.href}
+                aria-current={current}
+                data-organiser-tab={item.key}
+                className={`dash-body-s flex min-h-11 items-center border-b-2 py-4 font-medium whitespace-nowrap focus-visible:-outline-offset-2 hover:text-foreground ${
+                  current ? "border-foreground text-foreground" : "border-transparent text-muted"
+                }`}
+              >
+                {item.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }

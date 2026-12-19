@@ -7,12 +7,13 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { rememberFramed, useFramedHint } from "@/lib/organiser-frame-hint";
 import { isFullScreenOrganiserPath } from "@/lib/organiser-nav";
-import { OrganiserRail, OrganiserSidebar } from "./OrganiserNav";
+import { OrganiserRail, OrganiserSidebar, OrganiserTabs } from "./OrganiserNav";
 
 /**
- * Every organiser page's frame (app/dashboard/layout.tsx), in Latte's dashboard frames: the
+ * Every organiser page's frame (app/dashboard/layout.tsx), in Latte's FINAL dashboard frames: the
  * shared dashboard frame (DashFrame, the customer account area's too) with the organiser's black
- * sidebar on a desktop and its collapsed rail (and drawer) below 1024px, then the page.
+ * sidebar on a desktop (collapsible to the rail), the rail (and its drawer) on a tablet, and the
+ * tab row above the panel on a phone, then the page.
  *
  * Only a signed-in approved organiser gets it. Anyone else (signed out, an applicant, the demo,
  * still loading) gets the page alone: each page says why there's nothing to manage, and the nav
@@ -54,6 +55,7 @@ export default function OrganiserShell({ children }: { children: ReactNode }) {
       bare={!framed}
       sidebar={framed && shown ? <OrganiserSidebar organiser={shown} pathname={pathname} /> : null}
       rail={framed && shown ? <OrganiserRail organiser={shown} pathname={pathname} /> : null}
+      strip={framed ? <OrganiserTabs pathname={pathname} /> : null}
     >
       {children}
     </DashFrame>

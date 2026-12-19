@@ -148,7 +148,7 @@ test.describe("account area at 1440px", () => {
     await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
   });
 
-  test("the sidebar tucks in to an 80px rail and out again (« / »), and this browser remembers it", async ({ page }) => {
+  test("the sidebar collapses to a single 48px » and opens again (« / »; FINAL 771:15140), and this browser remembers it", async ({ page }) => {
     await signedIn(page);
     await page.goto("/saved");
     const sidebar = page.locator("[data-account-sidebar]");
@@ -159,9 +159,10 @@ test.describe("account area at 1440px", () => {
     await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(80);
-    // Each place is still a named link.
-    await expect(sidebar.getByRole("link", { name: /^Saved\s*, 12 events$/ })).toHaveAttribute("aria-current", "page");
+    await expect(toggle).toBeFocused();
+    const button = await toggle.boundingBox();
+    expect([button?.width, button?.height]).toEqual([48, 48]);
+    await expect(sidebar.getByRole("navigation", { name: "Account" })).toBeHidden();
     await noSidewaysScroll(page);
     await shot(page, "account-shell-sidebar-collapsed-1440");
 
@@ -172,7 +173,7 @@ test.describe("account area at 1440px", () => {
     expect(await page.evaluate(() => localStorage.getItem("sheltuh:account-sidebar"))).toBe("expanded");
   });
 
-  test("the sidebar's avatar is the member's photo, as the header's: a 48px rounded square (radius 8), tucked in too", async ({ page }) => {
+  test("the sidebar's avatar is the member's photo, as the header's: a 48px rounded square (radius 8)", async ({ page }) => {
     await signedIn(page, { avatar: true });
     await page.goto("/saved");
     const sidebar = page.locator("[data-account-sidebar]");
@@ -190,11 +191,6 @@ test.describe("account area at 1440px", () => {
     // The header's avatar shows the same photo.
     await expect(page.locator("header img[data-member-photo]").first()).toBeVisible();
     await expect(sidebar.getByText("Latte", { exact: true })).toBeVisible();
-
-    await sidebar.getByRole("button", { name: "Account sidebar" }).click();
-    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(80);
-    await expect.poll(loaded).toBe(true);
-    expect(await looks()).toEqual([48, 48, "8px", "cover"]);
   });
 
   test("Profile: its own page in the frame, the current place; the public profile once members can open it", async ({ page }) => {
