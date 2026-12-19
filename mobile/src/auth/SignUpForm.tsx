@@ -119,7 +119,7 @@ export function SignUpForm({ onCodeSent, onSignIn, onSubmit }: Props) {
           {error}
         </AppText>
       ) : null}
-      <Button label="Create account" busyLabel="Creating account…" variant="signal" busy={busy} onPress={() => void submit()} />
+      <Button label="Create account" busyLabel="Creating account…" variant="signal" hug busy={busy} onPress={() => void submit()} />
       <LegalNote />
       <TextLink label="Already have an account? Sign in" onPress={onSignIn} />
     </View>

@@ -16,7 +16,7 @@ export default function FanSignUpScreen() {
   // Each email sign-up clears the provider buttons' error: only the newest failure shows.
   const [formSubmits, setFormSubmits] = useState(0);
   return (
-    <AccountScreen title="Create an account">
+    <AccountScreen title="Create your account" subtitle="One account for tickets, saves and who’s going.">
       <ProviderButtons providers={providers} placement="screen" formSubmits={formSubmits} />
       <SignUpForm
         onSubmit={() => setFormSubmits((count) => count + 1)}

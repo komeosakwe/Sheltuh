@@ -155,7 +155,7 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
           formError={inForm("email")}
         />
         {formError}
-        <Button label="Send reset code" busyLabel="Sending…" variant="signal" busy={busy} onPress={() => void requestCode()} />
+        <Button label="Send reset code" busyLabel="Sending…" variant="signal" hug busy={busy} onPress={() => void requestCode()} />
         <TextLink label="Back to sign in" onPress={onBack} />
         <LegalNote lead="How we handle your details:" />
       </View>
@@ -196,7 +196,7 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
         formError={inForm("newPassword")}
       />
       {formError}
-      <Button label="Reset password" busyLabel="Resetting…" variant="signal" busy={busy} onPress={() => void confirm()} />
+      <Button label="Reset password" busyLabel="Resetting…" variant="signal" hug busy={busy} onPress={() => void confirm()} />
       <TextLink
         label="Send a new code"
         role="button"

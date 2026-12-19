@@ -139,7 +139,7 @@ export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers
         </AppText>
       ) : null}
       {unconfirmed !== null && onConfirmEmail ? <TextLink label="Enter your code" onPress={() => onConfirmEmail(unconfirmed)} /> : null}
-      <Button label="Sign in" busyLabel="Signing in…" variant="signal" busy={busy} onPress={() => void submit()} />
+      <Button label="Sign in" busyLabel="Signing in…" variant="signal" hug busy={busy} onPress={() => void submit()} />
       <LegalNote />
     </View>
   );

@@ -294,7 +294,7 @@ describe("the app's routes", () => {
       expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
       // As the Save or Follow prompt's Sign in does.
       await act(async () => router.push("/account/sign-in"));
-      expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
+      expect(await screen.findByRole("header", { name: "Welcome back" })).toBeTruthy();
       expect(app.getPathname()).toBe("/account/sign-in");
       await signIn();
       expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
@@ -312,7 +312,7 @@ describe("the app's routes", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
       expect(await screen.findByRole("header", { name: "Sign in to save events" })).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
-      expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
+      expect(await screen.findByRole("header", { name: "Welcome back" })).toBeTruthy();
       await signIn();
       expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
       expect(app.getPathname()).toBe("/events/event-1");
@@ -332,7 +332,7 @@ describe("the app's routes", () => {
       await screen.findByRole("header", { name: "Here & Now" });
       await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
       await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
-      await screen.findByRole("header", { name: "Sign in" });
+      await screen.findByRole("header", { name: "Welcome back" });
       await fireEvent.press(screen.getByRole("button", { name: "Back" }));
       expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
       expect(app.getPathname()).toBe("/events/event-1");
@@ -359,8 +359,8 @@ describe("the app's routes", () => {
       const app = await openApp({ status: "signed-out" });
       await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
       await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
-      await fireEvent.press(await screen.findByRole("link", { name: "New to Sheltüh? Create an account" }));
-      expect(await screen.findByRole("header", { name: "Create an account" })).toBeTruthy();
+      await fireEvent.press(await screen.findByRole("link", { name: "Create an account" }));
+      expect(await screen.findByRole("header", { name: "Create your account" })).toBeTruthy();
       expect(app.getPathname()).toBe("/account/sign-up");
       await fireEvent.changeText(screen.getByLabelText("Email"), "new@example.com");
       await fireEvent.changeText(screen.getByLabelText("Password"), "Correct-horse-1");

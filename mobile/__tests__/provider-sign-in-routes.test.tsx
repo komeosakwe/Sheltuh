@@ -158,7 +158,7 @@ describe("Continue with Apple or Google on the fan side's screens", () => {
     const app = await openApp();
     await saveFromEvent();
     await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Welcome back" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Continue with Apple" })).toBeTruthy();
     expect(screen.getByText("or")).toBeTruthy();
     expect(screen.getByText("Signed up with Apple or Google? Use the button above.")).toBeTruthy();
@@ -167,14 +167,14 @@ describe("Continue with Apple or Google on the fan side's screens", () => {
     await expectSavedOnceBackOnEvent(app);
     // No account screen is left behind.
     await act(async () => undefined);
-    expect(screen.queryByRole("header", { name: "Sign in" })).toBeNull();
+    expect(screen.queryByRole("header", { name: "Welcome back" })).toBeNull();
   });
 
   it("Create an account: Apple signs the new account in with no emailed code, and the save is done once", async () => {
     const app = await openApp();
     await saveFromEvent();
     await fireEvent.press(screen.getByRole("button", { name: "Create an account" }));
-    expect(await screen.findByRole("header", { name: "Create an account" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Create your account" })).toBeTruthy();
     await fireEvent.press(await screen.findByRole("button", { name: "Continue with Apple" }));
     expect(mockSignInWithProvider).toHaveBeenCalledWith("apple");
     await expectSavedOnceBackOnEvent(app);
@@ -194,7 +194,7 @@ describe("Continue with Apple or Google on the fan side's screens", () => {
     await openApp();
     await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
     await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Welcome back" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
     expect(screen.queryByText("or")).toBeNull();
     expect(screen.queryByText(/Signed up with/)).toBeNull();
