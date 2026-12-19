@@ -179,7 +179,8 @@ describe("Post, the + tab", () => {
     await openPost();
     expect(await screen.findByRole("header", { name: "Couldn’t load your host account" })).toBeTruthy();
     expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Try again" })).toHaveStyle({ alignSelf: "flex-start" });
+    // App v8's empty state: centred, the one next step hugging its label.
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveStyle({ alignSelf: "center" });
     fail = false;
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();

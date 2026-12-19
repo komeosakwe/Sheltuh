@@ -1,6 +1,8 @@
 import { adaptPublicEvent } from "~/shared";
 import {
   ANY_PRICE,
+  weekDates,
+  whenLabel,
   feedHeading,
   filterQuery,
   filtersKey,
@@ -70,13 +72,12 @@ describe("the feed's filters", () => {
     expect(predicate?.(externalFree)).toBe(true);
   });
 
-  it("runs from Free to A$100+ in A$5 stops", () => {
-    expect(priceAtStop(0)).toBe(0);
-    expect(priceAtStop(6)).toBe(3000);
-    expect(priceAtStop(PRICE_OPEN_STOP - 1)).toBe(10000);
+  it("runs over App v8's stops: Free, A$20, A$50, A$100 and A$100+", () => {
+    expect([0, 1, 2, 3].map(priceAtStop)).toEqual([0, 2000, 5000, 10000]);
+    expect(PRICE_OPEN_STOP).toBe(4);
     expect(priceAtStop(PRICE_OPEN_STOP)).toBeNull();
-    expect([stopLabel(0), stopLabel(6), stopLabel(PRICE_OPEN_STOP)]).toEqual(["Free", "A$30", "A$100+"]);
-    expect([stopOfPrice(0), stopOfPrice(3000), stopOfPrice(null)]).toEqual([0, 6, PRICE_OPEN_STOP]);
+    expect([0, 1, 2, 3, PRICE_OPEN_STOP].map(stopLabel)).toEqual(["Free", "A$20", "A$50", "A$100", "A$100+"]);
+    expect([stopOfPrice(0), stopOfPrice(2000), stopOfPrice(5000), stopOfPrice(10000), stopOfPrice(null)]).toEqual([0, 1, 2, 3, PRICE_OPEN_STOP]);
   });
 
   it("words the range for the chip, a screen reader and the sheet's button", () => {
@@ -121,6 +122,17 @@ describe("the feed's filters", () => {
     expect(predicate?.(melbourneEarlySunday)).toBe(false);
     expect(predicate?.(brisbaneSaturday)).toBe(true);
     expect(windowEnd).toBeGreaterThanOrEqual(Date.parse("2026-11-14T15:59:59.999Z"));
+  });
+
+  it("keeps This week to the seven days from the day it was chosen (App v8's Date chips)", () => {
+    expect(weekDates("2026-11-11")).toEqual(["2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17"]);
+    const week = at({ when: { kind: "week", from: "2026-11-11" } });
+    const { predicate } = filterQuery(week, NOW);
+    // Tue 17 Nov, 8pm in Melbourne is in; Wed 18 Nov, 8pm isn't.
+    expect(predicate?.(adaptPublicEvent(publicEvent(1, { startsAt: "2026-11-17T09:00:00.000Z", endsAt: "2026-11-17T11:00:00.000Z" })))).toBe(true);
+    expect(predicate?.(adaptPublicEvent(publicEvent(2, { startsAt: "2026-11-18T09:00:00.000Z", endsAt: "2026-11-18T11:00:00.000Z" })))).toBe(false);
+    expect([whenLabel(week.when), feedHeading(week)]).toEqual(["This week", "For you this week"]);
+    expect(filtersKey(week)).not.toBe(filtersKey(at({ when: { kind: "weekend" } })));
   });
 
   it("keeps This weekend to each zone's own weekend over the DST change (start: 4 Oct 2026; end: 5 Apr 2026)", () => {

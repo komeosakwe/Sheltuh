@@ -158,7 +158,7 @@ describe("the host page", () => {
       await screen.findByRole("header", { name: "Here & Now Collective" });
       await waitFor(() => expect(screen.queryByRole("button", { name: /^Follow/ })).toBeNull());
       const share = screen.getByRole("button", { name: "Share Here & Now Collective" });
-      expect(StyleSheet.flatten(share.props.style)).toMatchObject({ alignSelf: "flex-start", minWidth: 160 });
+      expect(StyleSheet.flatten(share.props.style)).toMatchObject({ alignSelf: "flex-start" });
     });
 
     it("isn't there while loading or for a host that isn't available", async () => {
@@ -392,7 +392,8 @@ describe("the host page", () => {
   describe("the logo (fanLook.thumbShape)", () => {
     const withCover = () => profile({ logoUrl: "/assets/logo.png", coverSmallUrl: "/assets/cover.png" });
 
-    it("is a circle by default (the Figma), its black ring round too over the cover", async () => {
+    it("is a circle the earlier Figma's way (thumbShape round), its black ring round too over the cover", async () => {
+      fanLook.thumbShape = "round";
       await openHost(withCover());
       await screen.findByRole("header", { name: "Here & Now Collective" });
       const logo = screen.getByTestId("host-logo", { includeHiddenElements: true });
@@ -400,8 +401,8 @@ describe("the host page", () => {
       expect(logo.parent).toHaveStyle({ borderRadius: 52, borderWidth: 4, borderColor: dark.background });
     });
 
-    it("is radius 8 the brand's way (thumbShape control)", async () => {
-      fanLook.thumbShape = "control";
+    it("is radius 8 by default (App v8: avatars are rounded squares, never circles)", async () => {
+      expect(fanLook.thumbShape).toBe("control");
       await openHost(withCover());
       await screen.findByRole("header", { name: "Here & Now Collective" });
       const logo = screen.getByTestId("host-logo", { includeHiddenElements: true });

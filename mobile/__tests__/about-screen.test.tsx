@@ -24,7 +24,10 @@ describe("About and legal", () => {
     expect(screen.getByRole("header", { name: "About and legal" })).toBeTruthy();
     expect(screen.getByRole("header", { name: "Acknowledgements" })).toBeTruthy();
     expect(screen.getByRole("header", { name: "Instrument Sans" })).toBeTruthy();
-    expect(screen.getByText(/SIL OPEN FONT LICENSE Version 1\.1/)).toBeTruthy();
+    expect(screen.getByRole("header", { name: "IBM Plex Mono" })).toBeTruthy();
+    // Each bundled face's licence in full: Instrument Sans's and IBM Plex Mono's.
+    expect(screen.getAllByText(/SIL OPEN FONT LICENSE Version 1\.1/)).toHaveLength(2);
+    expect(screen.getByText(/Reserved Font Name "Plex"/)).toBeTruthy();
   });
 
   it.each([

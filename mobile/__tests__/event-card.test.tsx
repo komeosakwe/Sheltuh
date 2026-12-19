@@ -69,9 +69,9 @@ describe("the feed's event card", () => {
     expect(card.props.accessibilityLabel).toMatch(/, Ended, Live music$/);
   });
 
-  it("tags reserved seating", async () => {
+  it("carries no tags, App v8's feed post (seating shows on the event page's Choose seats)", async () => {
     await renderCard({ seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] });
-    expect(screen.getByText("Reserved seating", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByText("Reserved seating", { includeHiddenElements: true })).toBeNull();
   });
 
   it("is one link that opens the event", async () => {
