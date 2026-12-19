@@ -9,8 +9,12 @@ import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 
 const getMyPayouts = vi.fn();
+const getPayoutAccount = vi.fn();
+const downloadPayoutStatement = vi.fn();
 vi.mock("@/lib/api/organisers", () => ({
   getMyPayouts: (...args: unknown[]) => getMyPayouts(...args),
+  getPayoutAccount: (...args: unknown[]) => getPayoutAccount(...args),
+  downloadPayoutStatement: (...args: unknown[]) => downloadPayoutStatement(...args),
   connectStripeOnboarding: vi.fn(),
   refreshStripeConnectStatus: vi.fn(),
 }));
@@ -20,8 +24,15 @@ vi.mock("@/lib/auth/useOrganiser", () => ({
   useOrganiser: () => ({ loading: false, organiser, error: null, refetch: vi.fn() }),
 }));
 
+const saveBlob = vi.fn();
+vi.mock("@/components/analytics/ExportCsvButton", () => ({ saveBlob: (...args: unknown[]) => saveBlob(...args) }));
+
 beforeEach(() => {
   getMyPayouts.mockReset();
+  getPayoutAccount.mockReset();
+  getPayoutAccount.mockResolvedValue({ account: null });
+  downloadPayoutStatement.mockReset();
+  saveBlob.mockReset();
   organiser = { organiserId: "org-1", status: "approved", payoutsEnabled: true };
 });
 afterEach(cleanup);
@@ -61,6 +72,67 @@ const DELAY_COPY =
   "We send your share about 2 days after your event ends. Stripe then pays your bank, usually in 1–3 business days.";
 
 describe("PayoutsPanel earnings", () => {
+  it("names the bank Stripe pays (FINAL 807:11867's \"CommBank •••• 2210\"), this year's three rows, each event's gross and refunds", async () => {
+    getPayoutAccount.mockResolvedValue({ account: { bankName: "CommBank", last4: "2210" } });
+    getMyPayouts.mockResolvedValue(
+      payouts({
+        year: { year: 2026, paidOutCents: 1_840_200, absorbedFeesCents: 21_400, refundedCents: 12_900 },
+        items: [
+          item({ pendingCents: 0, sentCents: 212_900, dueAt: undefined, paidAt: "2026-11-13T02:00:00.000Z", beforeRefundsCents: 218_000, refundedCents: 5_100 }),
+        ],
+      }),
+    );
+    renderPanel();
+    const next = screen.getByRole("region", { name: "Next payout" });
+    expect(await within(next).findByRole("heading", { name: "CommBank •••• 2210" })).toBeInTheDocument();
+    const totals = (await screen.findByText("Paid out this year", { selector: "dt" })).closest("dl") as HTMLElement;
+    expect(within(totals).getAllByRole("term").map((t) => t.textContent)).toEqual(["Paid out this year", "Booking fees absorbed", "Refunds this year"]);
+    expect(within(totals).getAllByRole("definition").map((d) => d.textContent)).toEqual(["A$18,402", "A$214", "A$129"]);
+    const row = within(screen.getByRole("region", { name: "History" })).getByRole("heading", { name: "Neon Static" }).closest("li") as HTMLElement;
+    expect(row).toHaveTextContent("Fri 13 Nov");
+    expect(row).toHaveTextContent("Gross A$2,180 · Refunds A$51");
+    // The truth about timing, never "every Friday"; refunds are those in full.
+    expect(screen.getByText(/Buyers paid the booking fee unless you chose to absorb it\. Refunds are tickets refunded in full\./)).toHaveTextContent(DELAY_COPY);
+    expect(screen.queryByText(/every Friday/)).toBeNull();
+  });
+
+  it("names a bank Stripe has no name for by its digits, and the Stripe account when it can't say", async () => {
+    getPayoutAccount.mockResolvedValue({ account: { bankName: null, last4: "0042" } });
+    getMyPayouts.mockResolvedValue(payouts());
+    renderPanel();
+    expect(await screen.findByRole("heading", { name: "Bank account •••• 0042" })).toBeInTheDocument();
+    cleanup();
+    getPayoutAccount.mockRejectedValue(new ApiError(500, "Stripe down"));
+    renderPanel();
+    await waitFor(() => expect(getPayoutAccount).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("heading", { name: "Stripe account · Connected" })).toBeInTheDocument();
+  });
+
+  it("Download statements saves this year's CSV, and an earlier year's from its link", async () => {
+    const csv = new Blob(["Event,Ended\n"], { type: "text/csv" });
+    downloadPayoutStatement.mockResolvedValue(csv);
+    getMyPayouts.mockResolvedValue(payouts({ statementYears: [2026, 2025] }));
+    renderPanel();
+    expect(await screen.findByRole("link", { name: "Statements" })).toHaveAttribute("href", "#payout-statements");
+    fireEvent.click(screen.getByRole("button", { name: "Download statements for 2026 (CSV)" }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(csv, "sheltuh-payouts-2026.csv"));
+    expect(downloadPayoutStatement).toHaveBeenCalledWith(2026, expect.any(Function));
+    fireEvent.click(screen.getByRole("button", { name: "Download the 2025 statement (CSV)" }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(csv, "sheltuh-payouts-2025.csv"));
+
+    downloadPayoutStatement.mockRejectedValue(new ApiError(429, "Too many downloads. Try again later."));
+    fireEvent.click(screen.getByRole("button", { name: "Download statements for 2026 (CSV)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many downloads. Try again later.");
+  });
+
+  it("has no statements without a year to show", async () => {
+    getMyPayouts.mockResolvedValue(payouts({ statementYears: [] }));
+    renderPanel();
+    await screen.findByRole("heading", { name: "Neon Static" });
+    expect(screen.queryByRole("button", { name: /Download statements/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Statements" })).toBeNull();
+  });
+
   it("lays the money out as FINAL 807:11867: Next payout with the account row, the total, History rows with pills", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-11-02T00:00:00.000Z") });
     getMyPayouts.mockResolvedValue(
@@ -79,10 +151,10 @@ describe("PayoutsPanel earnings", () => {
     const next = screen.getByRole("region", { name: "Next payout" });
     expect(within(next).getByRole("heading", { name: /Stripe account/ })).toBeInTheDocument();
     expect(within(next).getByRole("button", { name: "Change payout details" })).toBeInTheDocument();
-    expect(await screen.findByText(DELAY_COPY)).toBeInTheDocument();
+    expect(await screen.findByText((text) => text.startsWith(DELAY_COPY))).toBeInTheDocument();
     // What's pending (grouped thousands, cents only when there are some), when it's due, from which events.
     expect(within(next).getByText("A$50.50")).toBeInTheDocument();
-    expect(within(next).getByText(/^Due .* · from Neon Static and Tape Swap$/)).toBeInTheDocument();
+    expect(within(next).getByText(/^Goes out .* · from Neon Static and Tape Swap$/)).toBeInTheDocument();
 
     const totals = screen.getByText("Paid out so far", { selector: "dt" }).closest("dl")!;
     expect(within(totals).getByText("A$2,010")).toBeInTheDocument();
@@ -119,7 +191,7 @@ describe("PayoutsPanel earnings", () => {
     getMyPayouts.mockResolvedValue(payouts({ delayedPayouts: false }));
     renderPanel();
     await screen.findByRole("heading", { name: "Neon Static" });
-    expect(screen.queryByText(DELAY_COPY)).toBeNull();
+    expect(screen.queryByText((text) => text.includes("about 2 days after your event ends"))).toBeNull();
   });
 
   it("shows a loading state, then an empty state with no totals", async () => {

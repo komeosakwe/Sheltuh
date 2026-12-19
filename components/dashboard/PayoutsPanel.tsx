@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import PayoutsEarnings from "./PayoutsEarnings";
+import { usePayoutAccount } from "./usePayoutAccount";
 
 export default function PayoutsPanel() {
   const auth = useAuth();
@@ -18,6 +19,7 @@ export default function PayoutsPanel() {
   const [syncing, setSyncing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const hasSynced = useRef(false);
+  const bank = usePayoutAccount(Boolean(organiser?.payoutsEnabled) && organiser?.status === "approved", getToken);
 
   // Landing back here from Stripe's hosted onboarding — sync the real
   // account status once rather than trusting the URL flag on its own.
@@ -80,13 +82,18 @@ export default function PayoutsPanel() {
     </>
   );
 
-  // Payouts on: the frame's white row inside the Next payout card (807:11867 "CommBank •••• 2210 · Change"). The API
-  // has no bank name or last digits, so it names the Stripe account; Change opens Stripe's own update flow.
+  // Payouts on: the frame's white row inside the Next payout card (807:11867 "CommBank •••• 2210 · Change"): the bank
+  // Stripe pays (its name and last 4 digits), or the Stripe account while that isn't known. Change opens Stripe's own
+  // update flow.
   const account = enabled ? (
     <div className="flex flex-col gap-2 pt-2">
       <div data-payouts-account="" className="flex items-center justify-between gap-4 rounded-control bg-card p-4 text-foreground">
-        <h3 className="dash-body-s min-w-0 font-medium break-words">
-          Stripe account <span className="font-normal text-muted">· Connected</span>
+        <h3 data-payouts-bank="" className="dash-body-s min-w-0 font-medium break-words">
+          {bank ?? (
+            <>
+              Stripe account <span className="font-normal text-muted">· Connected</span>
+            </>
+          )}
         </h3>
         <button
           type="button"
