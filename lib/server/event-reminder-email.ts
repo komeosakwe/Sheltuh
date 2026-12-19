@@ -1,3 +1,4 @@
+import { EMAIL_DISPLAY } from "./email-display";
 import { formatEventDateShort } from "@/lib/format";
 import { cachedDateTimeFormat, PLATFORM_TIME_ZONE } from "@/lib/time-zones";
 import { subjectLine, type EmailMessage } from "./email";
@@ -7,10 +8,10 @@ import {
   kitDetails,
   kitFooter,
   kitFooterText,
-  kitHeader,
-  kitHelp,
   kitHelpText,
+  kitHeroImage,
   kitIntro,
+  kitIntroText,
   kitLink,
   kitPage,
   kitStack,
@@ -88,6 +89,7 @@ export function buildEventReminderEmail(input: {
   const eyebrow = `${day === "today" ? "Today" : "Tomorrow"} · ${shortDate}`;
   const heading = `See you ${day} at ${title}.`;
   const footer = { siteUrl, tone: "customer" as const, reason: EVENT_REMINDER_REASON };
+  const display = { siteUrl, image: EMAIL_DISPLAY.seeYouThere };
   const calendarLinks = [
     calendar.google ? ["Google", calendar.google] : null,
     calendar.apple ? ["Apple", calendar.apple] : null,
@@ -120,25 +122,24 @@ export function buildEventReminderEmail(input: {
     preheader: [when.lines[0] ?? "", venue].filter(Boolean).join(" · "),
     siteUrl,
     tone: "customer",
+    // The artwork full bleed (d1), so the ticket chip has none.
+    hero: kitHeroImage(eventImageEmailUrl(siteUrl, event.imageUrl), `Event image for ${title}`),
     body: kitStack([
-      kitHeader(),
-      kitIntro(eyebrow, heading),
+      kitIntro(eyebrow, heading, { display }),
       kitTicketCard({
         dateLine: `${shortDate} · ${formatStubTime(event.startsAt, event.endsAt, event)}`,
         title,
         venue,
-        imageUrl: eventImageEmailUrl(siteUrl, event.imageUrl),
+        imageUrl: null,
       }),
       kitDetails(siteUrl, rows),
-      kitButtons(siteUrl, [{ label: "Open your ticket", href: ticketsLink, kind: "primary" }]),
-      kitHelp("customer"),
+      kitButtons(siteUrl, [{ label: "Open your ticket", href: ticketsLink, kind: "primary", large: true }]),
       kitFooter(footer),
     ]),
   });
 
   const text = [
-    eyebrow,
-    heading,
+    ...kitIntroText(eyebrow, heading, { display }),
     "",
     title,
     `${shortDate} · ${formatStubTime(event.startsAt, event.endsAt, event)}`,

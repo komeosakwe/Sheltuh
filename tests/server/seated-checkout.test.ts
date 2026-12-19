@@ -311,9 +311,9 @@ describe("the webhook", () => {
     );
     await api.runDeferred();
     const email = api.sendEmail.mock.calls.at(-1)![0];
-    // Every seat is in the email: the first ticket's on its card ("Seat: …"), the others' on their rows.
+    // Every seat is in the email, each on its own ticket ("Seat: …").
     for (const seat of ["Stalls, Row A, Seat 1", "Stalls, Row A, Seat 2", "Stalls, Row B, Seat 3"]) expect(email.text).toContain(seat);
-    expect(email.text.match(/^Seat: Stalls, Row [AB], Seat \d$/gm)).toHaveLength(1);
+    expect(email.text.match(/^Seat: Stalls, Row [AB], Seat \d$/gm)).toHaveLength(3);
     for (const seat of ["Stalls · Row A · Seat 1", "Stalls · Row A · Seat 2", "Stalls · Row B · Seat 3"]) expect(email.html).toContain(seat);
     // A redelivery changes nothing.
     await api.send(stripeWebhook, completed(orderId));

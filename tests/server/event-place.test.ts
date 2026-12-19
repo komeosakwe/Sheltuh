@@ -553,9 +553,11 @@ describe("emails say the event's own time", () => {
     const created = (await create(eventInput({ ...PERTH, refundPolicy: "days_before", refundDays: 7 }))).body as EventRecord;
     const event = { ...(await findEventById(api.db, created.eventId))!, status: "published" } as EventRecord;
     const email = buildTicketEmail(order, event, "https://sheltuh.com.au", new Date("2027-01-01T00:00:00Z"));
-    // The redesigned email (docs/design/ticket-email.md §5.2): the When row, and the card's short stub time.
+    // The When panel, and the ticket stub's Date and Time fields (whose time, outside Melbourne's clock).
     expect(email.text).toContain("Saturday 6 March 2027, 8:00 – 11:30 pm Perth time (AWST)");
-    expect(email.text).toContain("Date: Sat 6 Mar · Time: 8–11:30 pm");
+    expect(email.text).toContain("\nSat 6 Mar · 8–11:30 pm Perth time\n");
+    expect(email.html).toContain(">Sat 6 Mar</p>");
+    expect(email.html).toContain(">8–11:30 pm Perth time</p>");
     expect(email.html).toContain(">8:00 – 11:30 pm Perth time (AWST)</p>");
     expect(ticketEmailRefundPolicy(order, event, new Date("2027-01-01T00:00:00Z"))).toBe(
       "Refunds available until Sat 27 Feb, 8:00 pm (7 days before the event).",
@@ -606,7 +608,9 @@ describe("emails say the event's own time", () => {
   it("waitlist, follower and free-confirmation emails use the event's zone", async () => {
     const created = (await create(eventInput(PERTH))).body as EventRecord;
     const event = (await findEventById(api.db, created.eventId))!;
-    const line = "Saturday 6 March 2027, 8:00 pm – 11:30 pm Perth time (AWST)";
+    // The event chip's line says whose time it is; the free confirmation keeps its full When line too.
+    const line = "Sat 6 Mar · 8–11:30 pm Perth time";
+    const full = "Saturday 6 March 2027, 8:00 pm – 11:30 pm Perth time (AWST)";
     expect(buildWaitlistAvailableEmail("fan@example.com", event, "https://x/e", "https://x/l").text).toContain(line);
     // The place as "Suburb, STATE" (owner decision D4).
     expect(where(event)).toBe(`${event.venueName}, Fremantle, WA`);
@@ -623,7 +627,7 @@ describe("emails say the event's own time", () => {
     ).toContain(line);
     expect(
       buildFreeConfirmationEmail("fan@example.com", event, [{ ticketTypeId: "ga", ticketTypeName: "GA", quantity: 1, unitPriceCents: 0, feePolicy: "buyer-pays" }], "https://x/c", 24).text,
-    ).toContain(line);
+    ).toContain(full);
   });
 
   it("the admins' review email reads the event's zone from the database", async () => {
@@ -634,6 +638,6 @@ describe("emails say the event's own time", () => {
     await api.call(submitEventForReview, { token: organiser.token, params: { eventId: created.eventId }, method: "POST" });
     await api.runDeferred();
     const [[message]] = api.sendEmail.mock.calls;
-    expect(message.text).toContain("Starts Saturday 6 March 2027, 8:00 pm Perth time (AWST)");
+    expect(message.text).toMatch(/\nDate: Sat 6 Mar · 8[^\n]* Perth time\n/);
   });
 });

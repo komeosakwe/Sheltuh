@@ -3,7 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { describeBookingFee, describeBookingFeeShort } from "@/lib/fees";
 import { DELAYED_PAYOUTS_COPY } from "@/lib/payouts-copy";
-import { KIT, KIT_ARROW_PATH } from "@/lib/server/email-kit";
+import { EMAIL_DISPLAY } from "@/lib/server/email-display";
+import { KIT } from "@/lib/server/email-kit";
 import {
   buildMemberWelcomeEmail,
   buildOrganiserAfterEventEmail,
@@ -15,10 +16,10 @@ import {
 } from "@/lib/server/onboarding-email";
 
 /*
- * The organiser emails as Latte's "1120 final- organiser email" page draws
- * them (A1 to A5, B1), and the member welcome on the same pieces: subjects and
- * preview text from the page's triggers table, the black hero, the orange
- * step chips, the orange call to action and the shared footer.
+ * The organiser emails (A1 to A5, B1) and the member welcome on the Front page
+ * system: subjects and preview text from Latte's triggers table, the label, one
+ * Bootzy headline (a hosted PNG) over the bold summary, d1's numbered rows, the
+ * one big orange call to action and the quiet footer.
  */
 
 const SITE = "https://sheltuh.test";
@@ -93,47 +94,26 @@ describe("the organiser look", () => {
     ["A4", a4],
     ["A5", () => a5()],
     ["B1", b1],
-  ] as const)("%s: warm grey page, the black hero (white then orange line), orange step chips, the wordmark inline, Need help?, no company line", (_name, build) => {
+  ] as const)("%s: the white page, one Bootzy headline (a PNG) over the summary, d1's numbered rows, the wordmark inline, the one big orange button", (_name, build) => {
     const { html, inlineImages } = build();
-    expect(html).toContain(`<body bgcolor="${KIT.surface}"`);
-    expect(html).toContain(`bgcolor="${KIT.black}" style="background-color:${KIT.black};border-radius:16px`);
-    expect(html).toMatch(/<h1 class="khh" style="[^"]*color:#ffffff[^"]*">[^<]+<br><span style="color:#ff4800">[^<]+<\/span><\/h1>/);
-    // Step chips, as the final Figma frames draw them (handoff 4.3's black badges are gone): orange, radius 8,
-    // the number in IBM Plex Mono Regular 14/1.3, black.
-    const chips = [
-      ...html.matchAll(
-        /bgcolor="#ff4800" style="width:48px;height:48px;border-radius:8px;background-color:#ff4800;font-family:'IBM Plex Mono','Courier New',monospace;font-size:14px;line-height:18px;font-weight:400;color:#000000">(\d\d)<\/td>/g,
-      ),
-    ];
-    expect(chips.length).toBeGreaterThanOrEqual(3);
-    expect(chips[0][1]).toBe("01");
-    expect(html).not.toMatch(/bgcolor="#000000" style="width:48px/);
-    // Each card: the title Medium 16/1.3 black, 8px under it the description Regular 14/1.3 muted (#5c5c5c).
-    const sans = "font-family:'Instrument Sans',Arial,Helvetica,sans-serif";
-    const cards = html.split(`style="width:48px;height:48px;`).slice(1);
-    expect(cards.length).toBe(chips.length);
-    for (const card of cards) {
-      expect(card).toContain(
-        `<td style="padding:0 0 8px 0"><p style="margin:0;${sans};font-size:16px;line-height:21px;font-weight:500;color:${KIT.black};letter-spacing:-0.12px;`,
-      );
-      expect(card).toMatch(
-        new RegExp(
-          `</p></td></tr><tr><td style="padding:0 0 (0|8)px 0"><p style="margin:0;${sans};font-size:14px;line-height:18px;font-weight:400;color:${KIT.muted};letter-spacing:-0\\.105px;`,
-        ),
-      );
-    }
+    expect(html).toContain(`<body bgcolor="${KIT.white}"`);
+    expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+    expect(html).toMatch(new RegExp(`<h1 style="margin:0"><img class="kdi kd\\d+" src="${SITE}/email/display/[a-z-]+\\.png"`));
+    // The rows (d1's welcome): a 1.5px black rule over each, the number in IBM Plex Mono Medium 28/32 orange
+    // (large text), the title Bold 19/26, the description 17/26 grey-600.
+    const numbers = [...html.matchAll(/border-top:1\.5px solid #000000;font-family:'IBM Plex Mono','Courier New',monospace;font-size:28px;line-height:32px;font-weight:500;color:#ff4800">(\d\d)<\/td>/g)];
+    expect(numbers.length).toBeGreaterThanOrEqual(3);
+    expect(numbers[0][1]).toBe("01");
+    expect(html).toContain("font-size:19px;line-height:26px;font-weight:700;color:#000000");
+    expect(html).toContain(`font-size:17px;line-height:26px;font-weight:400;color:${KIT.muted}`);
     expect(html.split(WORDMARK)).toHaveLength(3);
     expect((inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
-    expect(visible(html)).toContain("Need help? support@sheltuh.com.au");
+    expect(html).toContain('href="mailto:support@sheltuh.com.au"');
     expect(html).not.toMatch(/Pty Ltd|\bABN\s/);
-    // The organiser call to action hugs its label on a desktop, full width on a phone; Medium 18, -0.135px, then
-    // the 20px black arrow (hosted, decorative) 8px after the label.
-    expect(html).toContain('<table role="presentation" cellpadding="0" cellspacing="0" border="0" class="kw">');
-    expect(html).toMatch(
-      new RegExp(
-        `font-size:18px;line-height:24px;font-weight:500;color:#000000;letter-spacing:-0\\.135px;[^"]*">[^<]+<img src="${SITE}${KIT_ARROW_PATH}" width="20" height="20" alt="" style="display:inline-block;border:0;width:20px;height:20px;margin:0 0 0 8px;vertical-align:-4px"></a>`,
-      ),
-    );
+    // One orange call to action: 56px (18px label, 14.5px padding, a 1.5px border), black label, radius 8, no arrow.
+    expect(html.match(/<a class="kbp"/g)).toHaveLength(1);
+    expect(html).toMatch(/bgcolor="#ff4800" style="background-color:#ff4800;border:1\.5px solid #ff4800;border-radius:8px;[^"]*"><a class="kbp" href="[^"]+" style="display:block;padding:14\.5px 32px;[^"]*font-size:18px;line-height:24px;font-weight:600;color:#000000/);
+    expect(html).not.toContain("/email/icons/arrow-right-black.png");
     expect(html).not.toContain("&rarr;");
   });
 });
@@ -143,7 +123,7 @@ describe("A1 application received (the pending welcome)", () => {
     const { html, text } = a1();
     inOrder(visible(html), [
       "Application received",
-      "Thanks for applying. We’ll be in touch soon.",
+      "We’ll be in touch soon.",
       "Hi Sam,",
       "Thanks for applying to organise on Sheltüh. A person on our team reviews every organiser",
       "We usually reply within 2 business days. Here’s what happens next.",
@@ -154,9 +134,10 @@ describe("A1 application received (the pending welcome)", () => {
       "02 You hear back from us",
       "03 You set up your first event",
       "Here’s to bringing people together, The Sheltüh team",
-      "Need help?",
       "You’re getting this email because you applied to organise on Sheltüh.",
     ]);
+    expect(html).toContain(`alt="${EMAIL_DISPLAY.thanksForApplying.alt}"`);
+    expect(text).toContain("Thanks for applying.\nWe’ll be in touch soon.");
     expect(html).toContain(`href="${SITE}/dashboard"`);
     expect(text).toContain(`View your application: ${SITE}/dashboard`);
     expect(text).toContain("01 We review your application");
@@ -172,7 +153,7 @@ describe("A2 approved + onboarding", () => {
   it("reads as the frame", () => {
     inOrder(visible(a2().html), [
       "You’re approved",
-      "You make the space. Bring your people together.",
+      "Bring your people together.",
       "Hi Sam,",
       "Good news: your organiser profile is approved.",
       "Open organiser dashboard",
@@ -192,12 +173,12 @@ describe("the hero photo (the final frames: A1, A2 and B1 share one image)", () 
     ["A1", a1, "Application received"],
     ["A2", a2, "You’re approved"],
     ["B1", b1, "Great to meet you"],
-  ] as const)("%s: the photo on top, 16px in, then the eyebrow 24 / 24 / 32 padded", (_name, build, eyebrow) => {
+  ] as const)("%s: the photo full bleed under the header (600 wide, decorative, hosted), then the label", (_name, build, eyebrow) => {
     const { html, inlineImages } = build();
-    expect(html).toContain(
-      `<tr><td style="padding:16px 16px 0 16px"><img src="${SITE}${ORGANISER_MEETING_HERO_PATH}" width="504" alt="" style="display:block;border:0;width:100%;max-width:100%;height:auto;border-radius:16px"></td></tr>` +
-        `<tr><td style="padding:24px 24px 32px 24px"><p style="margin:0;font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:#ff4800">${eyebrow}</p>`,
-    );
+    inOrder(html, [
+      `<img class="kim" src="${SITE}${ORGANISER_MEETING_HERO_PATH}" width="600" alt="" style="display:block;border:0;width:100%;max-width:600px;height:auto;`,
+      `>${eyebrow}</p>`,
+    ]);
     expect(html.split(ORGANISER_MEETING_HERO_PATH)).toHaveLength(2);
     // Hosted, not attached.
     expect((inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
@@ -217,7 +198,7 @@ describe("A3 before your first event", () => {
     const { html, text } = a3();
     inOrder(visible(html), [
       "Before your first event",
-      "A few things to know. Then you’re ready to publish.",
+      "Then you’re ready to publish.",
       "Hey there,",
       "The essentials",
       "01 Your listings",
@@ -235,42 +216,36 @@ describe("A3 before your first event", () => {
     expect(text).toContain(`   Set up payouts: ${SITE}/dashboard/payouts`);
   });
 
-  it("keeps the hero without a photo (A3 to A5 have none), 40 / 32 padded (32 / 24 on a phone), its heading Bold 24/29, -0.18px, 16px under the eyebrow", () => {
+  it("has no photo (A3 to A5 have none): the label, the headline PNG (40/38 on a phone) and the summary", () => {
     const { html } = a3();
     expect(html).not.toContain(ORGANISER_MEETING_HERO_PATH);
-    // The two wordmarks and the button's arrow are its only images.
+    // The two wordmarks and the headline are its only images.
     expect(html.match(/<img /g)).toHaveLength(3);
-    expect(html).toMatch(
-      /<tr><td class="khp" style="padding:40px 32px"><p style="[^"]*font-size:12px;[^"]*color:#ff4800">Before your first event<\/p><h1 class="khh" style="margin:0;padding-top:16px;[^"]*font-size:24px;line-height:29px;font-weight:700;color:#ffffff;letter-spacing:-0\.18px;/,
-    );
-    // On a phone: the heading 20/24, -0.15px; the panel 32 / 24.
+    const d = EMAIL_DISPLAY.fewThings;
+    expect(html).toContain(`<h1 style="margin:0"><img class="kdi kd${d.width}" src="${SITE}${d.path}" width="${d.width}" height="${d.height}" alt="A few things to know."`);
     const phone = html.match(/@media only screen and \(max-width:620px\)\{([\s\S]*?)\n\}/)![1];
-    expect(phone).toContain(".khh{font-size:20px!important;line-height:24px!important;letter-spacing:-0.15px!important}");
-    expect(phone).toContain(".khp{padding:32px 24px!important}");
+    expect(phone).toContain(`.kd${d.width}{width:${Math.round((d.width * 40) / 52)}px!important;height:auto!important}`);
   });
 
-  it("the body: the greeting Medium, the paragraphs Regular, 16/21, -0.12px", () => {
+  it("the body: the greeting and the paragraphs 17/26, -0.085px", () => {
     const { html } = a3();
-    const body = (weight: number) =>
-      `font-size:16px;line-height:21px;font-weight:${weight};color:${KIT.black};letter-spacing:-0.12px;overflow-wrap:break-word;word-wrap:break-word">`;
-    expect(html).toContain(`${body(500)}Hey there,</p>`);
-    expect(html).toContain(`${body(400)}Here’s how listing, pricing, refunds and attendee privacy work on Sheltüh.</p>`);
+    const body = `font-size:17px;line-height:26px;font-weight:400;color:${KIT.black};letter-spacing:-0.085px;overflow-wrap:break-word;word-wrap:break-word">`;
+    expect(html).toContain(`${body}Hey there,</p>`);
+    expect(html).toContain(`${body}Here’s how listing, pricing, refunds and attendee privacy work on Sheltüh.</p>`);
   });
 
-  it("the step cards' links stay underlined and muted under the description, Medium 14/18, -0.105px", () => {
+  it("the step rows' links stay underlined under the description, Medium 15/22, black", () => {
     const { html } = a3();
     expect(html).toContain(
-      `font-size:14px;line-height:18px;font-weight:500;color:${KIT.muted};letter-spacing:-0.105px"><a href="${SITE}/terms" style="color:${KIT.muted};text-decoration:underline;text-underline-offset:2px">Terms</a></p>`,
+      `font-size:15px;line-height:22px;font-weight:500;color:${KIT.black};padding-top:8px"><a href="${SITE}/terms" style="color:${KIT.black};text-decoration:underline;text-underline-offset:3px">Terms</a></p>`,
     );
   });
 
-  it("the sign-off 16/21, each line 8px down, the second Medium; Need help? 14/18, -0.105px, centred", () => {
-    const { html } = a3();
-    expect(html).toContain(
-      `font-size:16px;line-height:21px;font-weight:400;color:${KIT.black};padding-top:8px">Here’s to bringing people together,</p>` +
-        `<p style="margin:0;font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:16px;line-height:21px;font-weight:500;color:${KIT.black};padding-top:8px">The Sheltüh team</p>`,
-    );
-    expect(html).toContain(`font-size:14px;line-height:18px;font-weight:400;color:${KIT.black};letter-spacing:-0.105px;text-align:center">Need help? <a href="mailto:`);
+  it("the sign-off 17/26, two lines; support's address is in the footer (and Need help? in the plain text)", () => {
+    const { html, text } = a3();
+    expect(html).toContain(`font-size:17px;line-height:26px;font-weight:400;color:${KIT.black};letter-spacing:-0.085px;overflow-wrap:break-word;word-wrap:break-word">Here’s to bringing people together,<br>The Sheltüh team</p>`);
+    expect(html).toContain('href="mailto:support@sheltuh.com.au"');
+    expect(text).toContain("Need help? support@sheltuh.com.au");
   });
 });
 
@@ -311,17 +286,14 @@ describe("A5 after your event (built, not sent yet)", () => {
     ]);
     expect(html).not.toContain("<Now>");
     expect(html).toContain(`href="${SITE}/dashboard/events/e1/analytics"`);
-    // The tiles: padding 24, 16px apart (8px each side of the gap, 16 between the rows), the value Bold 24/29,
-    // -0.15px (20/24 on a phone), 8px over its label 14/18.
+    // The tiles (d1's cream panel): radius 12, padding 24, two to a line (stacked on a phone), the value Bold 26/32
+    // over its mono label (12, capitals, grey-600).
+    expect(html).toContain(`bgcolor="${KIT.cream}" style="background-color:${KIT.cream};border-radius:12px;border-collapse:separate"><tr><td class="kt" style="padding:24px">`);
     expect(html).toContain(
-      `bgcolor="${KIT.cream}" style="background-color:${KIT.cream};border-radius:16px;border-collapse:separate"><tr><td style="padding:24px">` +
-        `<p class="ksv" style="margin:0;font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:24px;line-height:29px;font-weight:700;color:${KIT.black};letter-spacing:-0.15px">1,595</p>` +
-        `<p style="margin:0;font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:14px;line-height:18px;font-weight:400;color:${KIT.muted};padding-top:8px">Page views</p>`,
+      `font-size:26px;line-height:32px;font-weight:700;color:${KIT.black};letter-spacing:-0.39px">1,595</p><p style="margin:0;font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;`,
     );
-    expect(html.match(/<td width="50%" valign="top" style="width:50%;padding-right:8px">/g)).toHaveLength(2);
-    expect(html.match(/<td width="50%" valign="top" style="width:50%;padding-left:8px">/g)).toHaveLength(2);
-    expect(html).toMatch(/<tr><td style="padding:0 0 16px 0"><table [^>]*><tr><td width="50%" valign="top" style="width:50%;padding-right:8px">/);
-    expect(html).toContain(".ksv{font-size:20px!important;line-height:24px!important}");
+    expect(html.match(/<td class="ks" width="50%" valign="top" style="width:50%;padding:0 12px 0 0">/g)).toHaveLength(2);
+    expect(html.match(/<td class="ks ksg" width="50%" valign="top" style="width:50%;padding:0 0 0 12px">/g)).toHaveLength(2);
     expect(text).toContain("Page views: 1,595\nTickets sold: 64\nOrder conversion: 8.7%\nChecked in: 45");
     expect(text).not.toContain("View full report");
     expect(visible(a5(null).html)).toContain("– Order conversion");
@@ -332,7 +304,7 @@ describe("A5 after your event (built, not sent yet)", () => {
     const line =
       "Ticket revenue, minus fees, is paid to your account. We send your share about 2 days after your event ends. Stripe then pays your bank, usually in 1–3 business days.";
     expect(DELAYED_PAYOUTS_COPY).toBe(line.slice(line.indexOf("We send")));
-    expect(html).toContain(`;letter-spacing:-0.105px;overflow-wrap:break-word;word-wrap:break-word">${line}</p>`);
+    expect(html).toContain(`;letter-spacing:-0.085px;overflow-wrap:break-word;word-wrap:break-word">${line}</p>`);
     expect(text).toContain(`01 Your payout\n   ${line}\n   Payout details: ${SITE}/dashboard/payouts`);
     expect(`${html}${text}`).not.toMatch(/to be confirmed|\[payout/i);
   });
@@ -368,19 +340,20 @@ describe("B1 after a meeting (a template for the team; not sent automatically)",
     expect(`${html}${text}`).not.toContain("sheltuh.test/organisers/apply.");
   });
 
-  it("the hero: the 2:1 photo on top (absolute https URL, 504 wide, decorative), then the eyebrow and the Bold 24/29 heading", () => {
+  it("the hero: the photo full bleed (absolute URL, 600 wide, decorative), then the label, the Bootzy headline and the summary", () => {
     const { html, inlineImages } = b1();
-    expect(html).toContain(
-      `<tr><td style="padding:16px 16px 0 16px"><img src="${SITE}${ORGANISER_MEETING_HERO_PATH}" width="504" alt="" style="display:block;border:0;width:100%;max-width:100%;height:auto;border-radius:16px"></td></tr>` +
-        `<tr><td style="padding:24px 24px 32px 24px"><p style="margin:0;font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:#ff4800">Great to meet you</p>` +
-        `<h1 class="khh" style="margin:0;padding-top:16px;font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:24px;line-height:29px;font-weight:700;color:#ffffff;letter-spacing:-0.18px;`,
-    );
+    inOrder(html, [
+      `<img class="kim" src="${SITE}${ORGANISER_MEETING_HERO_PATH}" width="600" alt=""`,
+      ">Great to meet you</p>",
+      `alt="${EMAIL_DISPLAY.greatToMeetYou.alt}"`,
+      ">Let’s bring Here &#38; Now to Sheltüh. Here’s how to get started.</p>",
+    ]);
     expect(ORGANISER_MEETING_HERO_PATH).toBe("/email/organiser/meeting-hero.jpg");
     // Hosted, not attached: the attachments are still only the wordmark.
     expect((inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
     // A local http dev server's preview shows it too, off its own origin, as the other hosted images.
     const dev = buildOrganiserMeetingEmail({ to: "sam@example.com", firstName: "Sam", eventName: "X", teamMemberName: "Kome", siteUrl: "http://localhost:3000" });
-    expect(dev.html).toContain(`<img src="http://localhost:3000${ORGANISER_MEETING_HERO_PATH}" width="504" alt=""`);
+    expect(dev.html).toContain(`<img class="kim" src="http://localhost:3000${ORGANISER_MEETING_HERO_PATH}" width="600" alt=""`);
   });
 
   it("the photo ships in public/ as a 1008 x 504 JPEG (2x the 504 x 252 it's shown at)", () => {
@@ -392,31 +365,38 @@ describe("B1 after a meeting (a template for the team; not sent automatically)",
     expect([file.readUInt16BE(sof + 5), file.readUInt16BE(sof + 7)]).toEqual([504, 1008]);
   });
 
-  it("the step lists: a mono 12 muted eyebrow, the Bold 20/1.2 heading, then the cards, 16px apart", () => {
+  it("the step lists: the mono label, the Bold 22/30 heading, then d1's rows", () => {
     const { html } = b1();
-    expect(html).toContain(
-      `<tr><td style="padding:0 0 16px 0"><p style="margin:0;font-family:'IBM Plex Mono','Courier New',monospace;font-size:12px;line-height:16px;font-weight:400;color:${KIT.muted}">What you get</p></td></tr>` +
-        `<tr><td style="padding:0 0 16px 0"><p style="margin:0;font-family:'Instrument Sans',Arial,Helvetica,sans-serif;font-size:20px;line-height:24px;font-weight:700;color:${KIT.black};letter-spacing:-0.15px;overflow-wrap:break-word;word-wrap:break-word">Everything we talked about.</p></td></tr>` +
-        `<tr><td style="padding:0 0 16px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${KIT.cream}"`,
-    );
+    inOrder(html, [
+      `font-size:13px;line-height:20px;font-weight:500;color:${KIT.black};letter-spacing:0.08em;text-transform:uppercase;overflow-wrap:break-word;word-wrap:break-word;padding-bottom:12px">What you get</p>`,
+      `font-size:22px;line-height:30px;font-weight:700;color:${KIT.black};letter-spacing:-0.22px;padding-bottom:16px;overflow-wrap:break-word;word-wrap:break-word">Everything we talked about.</p>`,
+      `border-top:1.5px solid #000000;font-family:'IBM Plex Mono'`,
+    ]);
   });
 });
 
-describe("the member welcome (no frame: its copy on the 1120 pieces)", () => {
-  it("cream page, the hero, three steps, See who's going, the sign-off", () => {
-    const { html, subject } = buildMemberWelcomeEmail({ to: "fan@example.com", siteUrl: SITE });
+describe("the member welcome (d1's welcome, with Pass it on's band)", () => {
+  it("the band, the label, Find your place. Find your people., the heading, the lead, three rows, one button, the footer", () => {
+    const { html, text, subject } = buildMemberWelcomeEmail({ to: "fan@example.com", siteUrl: SITE });
     expect(subject).toBe("Welcome to Sheltüh — find your people");
-    expect(html).toContain(`<body bgcolor="${KIT.cream}"`);
-    inOrder(visible(html), [
-      "Welcome to Sheltüh",
-      "Find your room. Find your people.",
-      "Hey there,",
-      "Find your next event",
-      "Your kind of thing. Your kind of people.",
-      "01 Follow what you love",
-      "See who’s going",
-      "See you out there, The Sheltüh team",
-      "You’re receiving this because you created a Sheltüh account.",
+    expect(html).toContain(`<body bgcolor="${KIT.white}"`);
+    inOrder(html, [
+      `src="${SITE}/email/display/band-come-as-u-are.png" width="600" height="${EMAIL_DISPLAY.bandComeAsUAre.height}" alt="Come as you are."`,
+      ">Welcome</p>",
+      'alt="Find your place. Find your people."',
     ]);
+    inOrder(visible(html), [
+      "Welcome to Sheltüh.",
+      "You’re in. Here’s how to make the most of it.",
+      "01 Find events near you",
+      "02 Follow hosts",
+      "03 Bring friends",
+      "Discover events",
+      "You’re getting this email because you created a Sheltüh account.",
+    ]);
+    // A new member has no order: no "View order", and hosts, not organisers.
+    expect(`${html}${text}`).not.toContain("View order");
+    expect(`${html}${text}`).not.toContain("Follow organisers");
+    expect(text).toContain(`Discover events: ${SITE}/events`);
   });
 });

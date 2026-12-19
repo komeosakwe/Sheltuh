@@ -2,7 +2,6 @@ import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { describeBookingFee, describeBookingFeeShort } from "@/lib/fees";
 import { DELAYED_PAYOUTS_COPY } from "@/lib/payouts-copy";
-import { WHOS_GOING_SUMMARY } from "@/lib/whos-going-copy";
 import { subjectLine, type EmailMessage } from "./email";
 import {
   type EmailTone,
@@ -10,11 +9,15 @@ import {
   kitButtons,
   kitFooter,
   kitFooterText,
-  kitHeader,
-  kitHelp,
+  kitBand,
   kitHelpText,
   kitHero,
+  kitHeroImage,
+  kitHeroText,
+  kitIntro,
+  kitIntroText,
   kitNotice,
+  kitNumberedCards,
   kitPage,
   kitSignOff,
   kitStack,
@@ -22,7 +25,9 @@ import {
   type KitStep,
   kitSteps,
   kitStepsText,
+  kitText,
 } from "./email-kit";
+import { EMAIL_DISPLAY, type EmailDisplay } from "./email-display";
 import { escapeHtml } from "./email-layout";
 import { ticketAssetUrl, ticketWordmarkImage } from "./email-ticket-layout";
 
@@ -40,8 +45,8 @@ import { ticketAssetUrl, ticketWordmarkImage } from "./email-ticket-layout";
  * after your event (built, not sent yet: their triggers need new onboarding
  * and outbox kinds, a migration). Flow B: B1, the note our team sends after
  * a meeting (a template for the team; nothing sends it automatically). The
- * member welcome has no frame of its own and keeps its copy on the same
- * pieces, on the customer page colour.
+ * member welcome is Figma's "Member welcome" (578:12753 / 578:12811, 1125):
+ * the customer intro, black-chip step cards and two buttons.
  */
 
 export type OrganiserWelcomeStatus = "approved" | "pending";
@@ -84,7 +89,7 @@ interface Layout {
   tone: EmailTone;
   title: string;
   preheader: string;
-  /** `photo`: A1, A2 and B1 (the other emails have none). */
+  /** `photo`: A1, A2 and B1 (the other emails have none), full bleed under the header. */
   hero: { eyebrow: string; line1: string; line2: string; photo?: { src: string; alt: string } };
   greeting: string;
   paragraphs: string[];
@@ -100,23 +105,38 @@ interface Layout {
   reason: string;
 }
 
+/** Each organiser email's Bootzy headline (./email-display), by its label: one fixed phrase per email (brand supplement §1.2). */
+const DISPLAY_BY_EYEBROW: Readonly<Record<string, EmailDisplay>> = {
+  "Application received": EMAIL_DISPLAY.thanksForApplying,
+  "You’re approved": EMAIL_DISPLAY.youMakeTheSpace,
+  "Before your first event": EMAIL_DISPLAY.fewThings,
+  "Beyond tickets": EMAIL_DISPLAY.moreThanTickets,
+  "After your event": EMAIL_DISPLAY.thatsAWrap,
+  "Great to meet you": EMAIL_DISPLAY.greatToMeetYou,
+};
+
+function heroOf(l: Layout) {
+  const image = DISPLAY_BY_EYEBROW[l.hero.eyebrow];
+  return { eyebrow: l.hero.eyebrow, line1: l.hero.line1, line2: l.hero.line2, ...(image ? { display: { siteUrl: l.siteUrl, image } } : {}) };
+}
+
 function render(l: Layout): string {
-  const button = kitButtons(l.siteUrl, [{ label: l.button.label, href: l.button.href, kind: "primary" }], { hug: true });
+  const button = kitButtons(l.siteUrl, [{ label: l.button.label, href: l.button.href, kind: "primary", large: true }]);
   return kitPage({
     title: l.title,
     preheader: l.preheader,
     siteUrl: l.siteUrl,
     tone: l.tone,
+    ...(l.hero.photo ? { hero: kitHeroImage(l.hero.photo.src, l.hero.photo.alt) } : {}),
     body: kitStack([
-      kitHeader(),
-      kitHero(l.hero),
+      kitHero(heroOf(l)),
       kitBody(l.greeting, l.paragraphs),
       l.stats ? kitStats(l.stats) : "",
       l.buttonLast ? "" : button,
       ...l.sections.map((section) => kitSteps(section)),
       l.extra ? kitNotice(l.extra.title, [escapeHtml(l.extra.text)]) : "",
       l.buttonLast ? button : "",
-      kitStack([kitSignOff(...l.signOff), kitHelp(l.tone)], 32),
+      kitSignOff(...l.signOff),
       kitFooter({ siteUrl: l.siteUrl, tone: l.tone, reason: l.reason }),
     ]),
   });
@@ -125,8 +145,7 @@ function render(l: Layout): string {
 function renderText(l: Layout): string {
   const button = [`${l.button.label}: ${l.button.href}`, ""];
   return [
-    l.hero.eyebrow.toUpperCase(),
-    `${l.hero.line1} ${l.hero.line2}`,
+    ...kitHeroText(heroOf(l)),
     "",
     l.greeting,
     "",
@@ -157,32 +176,48 @@ function build(to: string, subject: string, l: Layout): EmailMessage {
 /** The welcome to a new member (no Latte frame: its own copy on the 1120 pieces, customer page colour). */
 export function buildMemberWelcomeEmail(input: { to: string; firstName?: string | null; siteUrl: string }): EmailMessage {
   const { to, siteUrl } = input;
-  return build(to, "Welcome to Sheltüh — find your people", {
+  // User-supplied: one line, and only when there's something left.
+  const name = input.firstName ? subjectLine(input.firstName) : "";
+  const heading = name ? `Welcome to Sheltüh, ${name}.` : "Welcome to Sheltüh.";
+  const lead = "You’re in. Here’s how to make the most of it.";
+  const steps = [
+    { title: "Find events near you", description: "Browse Discover or Nearby — filter by tonight, this weekend or free." },
+    { title: "Follow hosts", description: "We’ll email you when hosts you follow post something new." },
+    { title: "Bring friends", description: "Send a ticket to a friend, or share the event to your story." },
+  ];
+  // One action (d1): a new member has no order, so the frame's "View order" is gone.
+  const buttons = [{ label: "Discover events", href: link(siteUrl, "/events"), kind: "primary" as const, large: true }];
+  const display = { siteUrl, image: EMAIL_DISPLAY.findYourPlace };
+  const footer = { siteUrl, tone: "customer" as const, reason: "You’re getting this email because you created a Sheltüh account." };
+  const html = kitPage({
+    title: "Welcome to Sheltüh",
+    preheader: lead,
     siteUrl,
     tone: "customer",
-    title: "Welcome to Sheltüh",
-    preheader: "Find something you love. Meet people who love it too.",
-    hero: { eyebrow: "Welcome to Sheltüh", line1: "Find your room.", line2: "Find your people." },
-    greeting: greeting(input.firstName, "Hey"),
-    paragraphs: [
-      "A good night starts with something you’re into—and gets better with people who get it.",
-      "Sheltüh helps you discover creative events and the spaces bringing people together. Whether you’re bringing a friend or trying somewhere new, find something that feels like you.",
-    ],
-    button: { label: "Find your next event", href: link(siteUrl, "/events") },
-    sections: [
-      {
-        heading: "Your kind of thing. Your kind of people.",
-        steps: [
-          { title: "Follow what you love", description: "From live music and art to film nights and hands-on workshops." },
-          { title: "Find a place to connect", description: "Explore the spaces and events bringing your creative community together." },
-          { title: "Make the first move", description: "Find an event that catches your eye and make a plan to be there." },
-        ],
-      },
-    ],
-    extra: { title: "See who’s going", text: WHOS_GOING_SUMMARY },
-    signOff: ["See you out there,", "The Sheltüh team"],
-    reason: "You’re receiving this because you created a Sheltüh account.",
+    // Pass it on's band: "Come as Ü are", repeated on orange, full bleed.
+    hero: kitBand(siteUrl, EMAIL_DISPLAY.bandComeAsUAre),
+    body: kitStack([
+      kitIntro("Welcome", heading, { display }),
+      kitText(escapeHtml(lead)),
+      kitNumberedCards(steps),
+      kitButtons(siteUrl, buttons),
+      kitFooter(footer),
+    ]),
   });
+  const text = [
+    ...kitIntroText("Welcome", heading, { display }),
+    "",
+    lead,
+    "",
+    ...steps.map((st, i) => `${String(i + 1).padStart(2, "0")} ${st.title}\n   ${st.description}`),
+    "",
+    ...buttons.map((b) => `${b.label}: ${b.href}`),
+    "",
+    kitHelpText("customer"),
+    "",
+    kitFooterText(footer),
+  ].join("\n");
+  return { to, subject: subjectLine("Welcome to Sheltüh — find your people"), text, html, inlineImages: [ticketWordmarkImage()] };
 }
 
 /**

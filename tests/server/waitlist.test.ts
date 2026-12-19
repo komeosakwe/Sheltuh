@@ -301,7 +301,8 @@ describe("joining", () => {
     expect(message.to).toBe("fan@example.com");
     expect(message.subject).toBe("Confirm the waitlist: Neon Static");
     expect(message.text).toContain(`${SITE_URL}/waitlist/confirm#token=`);
-    expect(message.text).toContain("Joining doesn't reserve a ticket or charge you.");
+    expect(message.text).toContain("first come, first served");
+    expect(message.text).toContain("You only pay if you get them.");
     const token = tokenFromEmail("/waitlist/confirm");
     // Only a hash is stored.
     const [stored] = await api.db.query<{ token_hash: string }>(`select token_hash from private.event_waitlist_tokens`);

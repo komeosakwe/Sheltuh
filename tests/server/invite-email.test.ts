@@ -26,7 +26,7 @@ describe("buildInviteEmail", () => {
     expect(link).toBe(`${site}/invite#token=${token}`);
     for (const email of [organiser(), member()]) {
       expect(email.to).toBe("invitee@example.com");
-      expect(email.text).toContain(`Accept the invite: ${link}`);
+      expect(email.text).toMatch(new RegExp(`(Accept invite|Set up my organiser profile): ${link.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
       expect(email.html).toContain(`href="${link}"`);
       // The token appears nowhere but in that fragment (no query string, no tracking).
       expect(email.html.split(token)).toHaveLength(2);
@@ -53,10 +53,11 @@ describe("buildInviteEmail", () => {
     expect(o.html).toContain("Cellar &#60;script&#62;alert(&#34;x&#34;)&#60;/script&#62; &#38; Co");
     expect(o.html).not.toContain("<script>");
     expect(o.text).toContain(`Cellar <script>alert("x")</script> & Co`);
-    expect(o.html).toContain("You&#39;re invited to Sheltüh as an organiser");
+    // Figma 578:12870 / 578:12664's headings.
+    expect(o.html).toContain("You’re invited to organise on Sheltüh.");
 
     const m = member();
-    expect(m.html).toContain("You&#39;re invited to join Sheltüh");
+    expect(m.html).toContain("You’re invited to join Sheltüh.");
     expect(m.text).not.toMatch(/organiser/i);
   });
 

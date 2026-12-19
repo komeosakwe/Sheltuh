@@ -548,7 +548,7 @@ describe("joining (POST /api/organiser-links/join)", () => {
     expect(messages.map((m) => m.to).sort()).toEqual([admin.email, second.email].sort());
     for (const message of messages) {
       expect(message.subject).toBe("Organiser joined with a link");
-      expect(message.text).toContain(`Organiser name: ${DETAILS.displayName}`);
+      expect(message.text).toContain(`Organiser: ${DETAILS.displayName}`);
       expect(message.text).toContain(`${SITE_URL}/admin/organisers?status=approved`);
       expect(message.text).not.toContain(token);
       expect(message.text).not.toContain(person.email);
