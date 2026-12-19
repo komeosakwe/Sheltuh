@@ -1,13 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import type { ReactElement } from "react";
 import { AccessibilityInfo, Linking, StyleSheet } from "react-native";
-import SceneScreen from "~/app/(fan)/(tabs)/index";
+import SceneScreen, { MAP_BUTTON_HIDE_MS } from "~/app/(fan)/(tabs)/index";
 import { eventCache } from "~/fan/event-cache";
 import { clusterEvents, comingUpCount, nearbyHeading, pinLabel, regionAround, START_REGION } from "~/fan/map/clusters";
 import { adaptPublicEvent, type PublicEvent } from "~/shared";
 import { fakeApi, publicEvent } from "./fan-fixtures";
 import { FanProviders } from "./member-harness";
-import { MAP_BUTTON_HIDE_MS } from "~/app/(fan)/(tabs)/index";
 import { AROUND_ME } from "~/fan/map/locate";
 import { SQUARE_OFF, squaredOff } from "~/fan/map/FeedSheet";
 import { DENIED_NOTE } from "~/fan/map/LocateButton";
