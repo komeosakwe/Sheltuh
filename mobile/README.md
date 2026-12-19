@@ -14,6 +14,9 @@ only for the development build (see Builds). The exceptions are the two sign-in 
 and Google), which only a development or store build has. Don't add another library with its own native code without
 changing that plan first.
 
+Fonts: Instrument Sans and IBM Plex Mono (both OFL, credited in the app), and the owner's licensed Bootzy TM for App
+v8's display styles (commercial: see `assets/fonts/BOOTZY.md`).
+
 Scene's map is Apple's on iOS (no key) and Google's on Android. Expo Go brings its own Google key; a store or
 development build for Android needs one of ours: a Maps SDK for Android key restricted to the app's package and
 signing certificate, given to the `react-native-maps` config plugin as `androidGoogleMapsApiKey` in `app.config.ts`

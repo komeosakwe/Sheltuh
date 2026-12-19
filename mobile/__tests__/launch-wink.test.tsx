@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react-native";
 import * as SplashScreen from "expo-splash-screen";
 import { AccessibilityInfo, Animated, StyleSheet } from "react-native";
 import { U_MARK_PATH } from "~/brand/u-mark-path";
-import { LaunchWink, markParts, valueAt, WINK_RUNS, WINK_VARIANT, type WinkVariant } from "~/ui/LaunchWink";
+import { LaunchWink, markParts, valueAt, WINK } from "~/ui/LaunchWink";
 
 jest.mock("expo-splash-screen", () => ({ hideAsync: jest.fn(async () => undefined), preventAutoHideAsync: jest.fn(async () => undefined) }));
 
@@ -14,21 +14,13 @@ describe("the launch wink", () => {
     expect(leftDot.startsWith(" M 410.578125 291.90625")).toBe(true);
   });
 
-  it.each(Object.keys(WINK_RUNS) as WinkVariant[])("%s: the right dot closes to a line and opens again, then the Ü fades out", (variant) => {
-    const run = WINK_RUNS[variant];
-    expect(valueAt(run.eye, 0)).toBe(1);
-    expect(Math.min(...run.eye.values)).toBeCloseTo(0.1);
-    expect(valueAt(run.eye, 1)).toBe(1);
-    expect(valueAt(run.fade, 0)).toBe(1);
-    expect(valueAt(run.fade, 1)).toBe(0);
-    // It starts and ends at the splash's size, so the hand-over never jumps.
-    expect(valueAt(run.mark, 0)).toBe(1);
-    expect(valueAt(run.mark, 1)).toBe(1);
-    expect(run.duration).toBeLessThanOrEqual(1500);
-  });
-
-  it("uses the chosen option", () => {
-    expect(Object.keys(WINK_RUNS)).toContain(WINK_VARIANT);
+  it("closes the right dot to a line and opens it again, then fades the Ü out, inside 1.1s", () => {
+    expect(valueAt(WINK.eye, 0)).toBe(1);
+    expect(Math.min(...WINK.eye.values)).toBeCloseTo(0.1);
+    expect(valueAt(WINK.eye, 1)).toBe(1);
+    expect(valueAt(WINK.fade, 0)).toBe(1);
+    expect(valueAt(WINK.fade, 1)).toBe(0);
+    expect(WINK.duration).toBe(1100);
   });
 
   it("hides the splash once it's on screen, plays over the app without taking touches, then hands over", async () => {
@@ -36,15 +28,15 @@ describe("the launch wink", () => {
     try {
       const onDone = jest.fn();
       const timing = jest.spyOn(Animated, "timing");
-      await render(<LaunchWink variant="wink" onDone={onDone} />);
+      await render(<LaunchWink onDone={onDone} />);
       const cover = screen.getByTestId("launch-wink", { includeHiddenElements: true });
       expect(cover.props.pointerEvents).toBe("none");
       expect(cover.props.accessibilityElementsHidden).toBe(true);
       expect(StyleSheet.flatten(cover.props.style)).toMatchObject({ backgroundColor: "#000000" });
       await act(async () => cover.props.onLayout());
       expect(SplashScreen.hideAsync).toHaveBeenCalled();
-      expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1, duration: WINK_RUNS.wink.duration }));
-      await act(async () => jest.advanceTimersByTime(WINK_RUNS.wink.duration + 200));
+      expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1, duration: WINK.duration }));
+      await act(async () => jest.advanceTimersByTime(WINK.duration + 200));
       expect(onDone).toHaveBeenCalledTimes(1);
       timing.mockRestore();
     } finally {
@@ -58,7 +50,7 @@ describe("the launch wink", () => {
     const timing = jest.spyOn(Animated, "timing");
     try {
       const onDone = jest.fn();
-      await render(<LaunchWink variant="double" onDone={onDone} />);
+      await render(<LaunchWink onDone={onDone} />);
       await act(async () => undefined);
       timing.mockClear();
       await act(async () => jest.advanceTimersByTime(400));

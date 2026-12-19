@@ -59,7 +59,7 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost }: P
               {when}
             </AppText>
           </View>
-          {/* App v8 sets the title in Bootzy, which the app isn't licensed to use: Instrument Sans Bold here. */}
+          {/* App v8 sets the title in Bootzy (App/Display 32). */}
           <AppText variant="fDisplay" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
             {event.title}
           </AppText>

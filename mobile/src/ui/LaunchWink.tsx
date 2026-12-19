@@ -7,13 +7,6 @@ import { brand } from "~/theme/tokens";
 import { useReducedMotion } from "./useReducedMotion";
 
 /**
- * The launch wink's options (the owner picks one): `wink`, the right dot winks once; `pop`, the Ü gives a small hop
- * then winks; `double`, a quick wink then a slower one. Change this to switch.
- */
-export type WinkVariant = "wink" | "pop" | "double";
-export const WINK_VARIANT: WinkVariant = "wink";
-
-/**
  * The supplied Ü (src/brand/u-mark-path.ts, public/brand/sheltuh-u.svg) in its three parts, unchanged: the U, the
  * right dot and the left dot. Only the dot's own path moves, so the mark is never redrawn.
  */
@@ -35,35 +28,15 @@ interface Track {
   values: number[];
 }
 
-/** One option's run: how long it takes, the winking dot's height (1 open, 0.1 a line), the Ü's size and the fade. */
-export interface WinkRun {
-  duration: number;
-  eye: Track;
-  mark: Track;
-  fade: Track;
-}
-
-/** Each option's keyframes, as fractions of its run (the fade out at the end shows the map). */
-export const WINK_RUNS: Record<WinkVariant, WinkRun> = {
-  wink: {
-    duration: 1100,
-    eye: { at: [0, 0.25, 0.33, 0.4, 0.55, 1], values: [1, 1, 0.1, 0.1, 1, 1] },
-    mark: { at: [0, 1], values: [1, 1] },
-    fade: { at: [0, 0.78, 1], values: [1, 1, 0] },
-  },
-  pop: {
-    duration: 1300,
-    eye: { at: [0, 0.4, 0.47, 0.53, 0.66, 1], values: [1, 1, 0.1, 0.1, 1, 1] },
-    mark: { at: [0, 0.12, 0.24, 0.32, 1], values: [1, 1.08, 0.98, 1, 1] },
-    fade: { at: [0, 0.8, 1], values: [1, 1, 0] },
-  },
-  double: {
-    duration: 1500,
-    eye: { at: [0, 0.18, 0.23, 0.3, 0.42, 0.49, 0.56, 0.68, 1], values: [1, 1, 0.1, 1, 1, 0.1, 0.1, 1, 1] },
-    mark: { at: [0, 1], values: [1, 1] },
-    fade: { at: [0, 0.84, 1], values: [1, 1, 0] },
-  },
-};
+/**
+ * The wink, as fractions of its 1.1s: the right dot's height (1 open, 0.1 a line) closes and opens once, then the
+ * cover fades to show the map.
+ */
+export const WINK = {
+  duration: 1100,
+  eye: { at: [0, 0.25, 0.33, 0.4, 0.55, 1], values: [1, 1, 0.1, 0.1, 1, 1] },
+  fade: { at: [0, 0.78, 1], values: [1, 1, 0] },
+} satisfies { duration: number; eye: Track; fade: Track };
 
 /** A track's value at `t` (0 to 1), straight between its keyframes: for still frames and tests. */
 export function valueAt(track: Track, t: number): number {
@@ -76,8 +49,8 @@ export function valueAt(track: Track, t: number): number {
   return values[values.length - 1] ?? 1;
 }
 
-/** The Ü in signal orange, its right dot `eye` tall (1 open) and the whole `mark` size, as numbers or animated. */
-export function WinkMark({ eye, mark }: { eye: number | Animated.AnimatedInterpolation<number>; mark: number | Animated.AnimatedInterpolation<number> }) {
+/** The Ü in signal orange, its right dot `eye` tall (1 open), as a number or animated. */
+export function WinkMark({ eye }: { eye: number | Animated.AnimatedInterpolation<number> }) {
   const parts = markParts();
   const layer = (d: string) => (
     <Svg width={MARK_WIDTH} height={WINK_MARK_HEIGHT} viewBox={U_MARK_VIEW_BOX} fill={brand.signal}>
@@ -85,12 +58,12 @@ export function WinkMark({ eye, mark }: { eye: number | Animated.AnimatedInterpo
     </Svg>
   );
   return (
-    <Animated.View style={[styles.mark, { transform: [{ scale: mark }] }]}>
+    <View style={styles.mark}>
       <View style={StyleSheet.absoluteFill}>{layer(`${parts.body}${parts.leftDot}`)}</View>
       <Animated.View testID="wink-eye" style={[StyleSheet.absoluteFill, { transformOrigin: `50% ${DOT_LINE}`, transform: [{ scaleY: eye }] }]}>
         {layer(parts.rightDot)}
       </Animated.View>
-    </Animated.View>
+    </View>
   );
 }
 
@@ -99,21 +72,20 @@ export function WinkMark({ eye, mark }: { eye: number | Animated.AnimatedInterpo
  * fades to show the map underneath, already loading. With Reduce Motion on, no wink: the Ü holds a moment and goes.
  * Drawn over everything, it never takes a touch and screen readers skip it.
  */
-export function LaunchWink({ variant = WINK_VARIANT, onDone }: { variant?: WinkVariant; onDone: () => void }) {
+export function LaunchWink({ onDone }: { onDone: () => void }) {
   const reducedMotion = useReducedMotion();
-  const run = WINK_RUNS[variant];
   const [t] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (reducedMotion) {
       const timer = setTimeout(onDone, 400);
       return () => clearTimeout(timer);
     }
-    const play = Animated.timing(t, { toValue: 1, duration: run.duration, easing: Easing.linear, useNativeDriver: true });
+    const play = Animated.timing(t, { toValue: 1, duration: WINK.duration, easing: Easing.linear, useNativeDriver: true });
     play.start(({ finished }) => {
       if (finished) onDone();
     });
     return () => play.stop();
-  }, [t, run, reducedMotion, onDone]);
+  }, [t, reducedMotion, onDone]);
   const track = (values: Track) => t.interpolate({ inputRange: values.at, outputRange: values.values });
   return (
     <Animated.View
@@ -126,9 +98,9 @@ export function LaunchWink({ variant = WINK_VARIANT, onDone }: { variant?: WinkV
         // It rejects only when there's no native splash to hide (Expo Go's own, the web): nothing to do then.
         SplashScreen.hideAsync().catch(() => undefined);
       }}
-      style={[styles.cover, { opacity: reducedMotion ? 1 : track(run.fade) }]}
+      style={[styles.cover, { opacity: reducedMotion ? 1 : track(WINK.fade) }]}
     >
-      <WinkMark eye={reducedMotion ? 1 : track(run.eye)} mark={reducedMotion ? 1 : track(run.mark)} />
+      <WinkMark eye={reducedMotion ? 1 : track(WINK.eye)} />
     </Animated.View>
   );
 }

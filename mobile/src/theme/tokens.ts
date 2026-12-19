@@ -202,13 +202,20 @@ export function space(steps: number): number {
 /** The least height and width of anything tappable. */
 export const TARGET_MIN = 48;
 
-/** Instrument Sans, one family name per weight (the TTFs in assets/fonts, from app/fonts/og). No Bootzy. */
+/** Instrument Sans, one family name per weight (the TTFs in assets/fonts, from app/fonts/og). */
 export const fonts = {
   regular: "InstrumentSans-Regular",
   medium: "InstrumentSans-Medium",
   semibold: "InstrumentSans-SemiBold",
   bold: "InstrumentSans-Bold",
 } as const;
+
+/**
+ * Bootzy TM, the brand's display face (the owner's licence; assets/fonts/BOOTZY.md): Regular only, so a style in it
+ * never sets a weight (nothing synthesised). It lacks "·", "…", "→", "×" and macrons, so AppText sets those in
+ * Instrument Sans (ui/display-runs.ts).
+ */
+export const displayFont = "Bootzy-Regular";
 
 /** IBM Plex Mono (OFL), the brand's face for functional details: dates, places, prices and counts. */
 export const monoFonts = {
@@ -258,7 +265,7 @@ export const type = {
   button: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 20 },
   /** Counter numerals. */
   numeral: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 44 },
-  /** heading-h1's tracking (-0.015em): the event's title and a host's name. Instrument Sans, never Bootzy. */
+  /** heading-h1's tracking (-0.015em): a host's name. */
   display: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 40, letterSpacing: -0.5 },
   /** A list row's title: an event row, a ticket, a venue. */
   itemTitle: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 22 },
@@ -285,12 +292,10 @@ export const type = {
   fH3: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 24, letterSpacing: -0.15 },
   /** Mobile/H2: a screen's title ("Saved", "Your tickets"). */
   fH2: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 34, letterSpacing: -0.21 },
-  /**
-   * App/Display 20 and 32 (Bootzy in the Figma). Bootzy isn't licensed for the app (__tests__/brand-assets.test.ts),
-   * so the Figma's sizes in Instrument Sans Bold.
-   */
-  fDisplayS: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 24, letterSpacing: -0.3 },
-  fDisplay: { fontFamily: fonts.bold, fontSize: 36, lineHeight: 43, letterSpacing: -1.2 },
+  /** App/Display 20 · Bootzy: an event's name on a feed card. 120% line height, -0.75% tracking. */
+  fDisplayS: { fontFamily: displayFont, fontSize: 20, lineHeight: 24, letterSpacing: -0.15 },
+  /** App/Display 32 · Bootzy (36pt in App v8): the event page's title. 120% line height, -6% tracking. */
+  fDisplay: { fontFamily: displayFont, fontSize: 36, lineHeight: 43, letterSpacing: -2.16 },
   /** Mono/S Medium · app: dates, places, prices and counts. */
   fMono: { fontFamily: monoFonts.medium, fontSize: 12, lineHeight: 16 },
   /** Mono/S Regular: section labels ("Recent searches"). */
@@ -303,7 +308,7 @@ export const type = {
  * Each difference is one switch here, so the owner can flip any one back and every screen follows; a screen can also
  * take a whole other look (`FanLookProvider`, theme/fan-look.tsx). Not switches
  * (the brand or the law decides them): all-inclusive prices with no fee figure or stepper, the Instrument Sans
- * tabular "mono", no Bootzy, no facet counts, and the features B1 leaves out.
+ * tabular "mono", no facet counts, and the features B1 leaves out.
  */
 export interface FanLook {
   /**

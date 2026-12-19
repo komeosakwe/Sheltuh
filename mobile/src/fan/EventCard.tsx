@@ -19,8 +19,8 @@ interface Props {
 }
 
 /**
- * App v8's `Feed post` body: the photo (342 × 184 at 390, radius 8), then the title (the Figma's display face, in
- * Instrument Sans: Bootzy isn't licensed for the app) with the all-inclusive price at its right in orange mono, and
+ * App v8's `Feed post` body: the photo (342 × 184 at 390, radius 8), then the title (App/Display 20, Bootzy) with the
+ * all-inclusive price at its right in orange mono, and
  * the mono "when · venue" line under them. One link, one label (with the going count the action row shows). The
  * organiser row above and the actions below are its siblings (FeedItem), never inside it.
  */

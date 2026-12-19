@@ -81,7 +81,12 @@ Non-text: control boundaries use `foreground` (21:1). The filled bookmark (Save 
 the shape change (outline to filled) plus the announced state carry it, and the feed item already has orange in
 "Follow" and the price. `surfaceBorder` #333 is for 1pt dividers only, never as the only edge of something tappable.
 
-### 2.2 Type (Instrument Sans only; no Bootzy in the app)
+### 2.2 Type
+
+> **Owner decision, 19 Dec 2026: Bootzy is licensed for the app.** App v8's Bootzy styles are Bootzy in the app too:
+> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (App/Display 20: 20/24, -0.75%, an
+> event's name on a feed card). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
+> macrons) are set in Instrument Sans Bold (`mobile/src/ui/display-runs.ts`). This supersedes "no Bootzy" below.
 
 Existing styles stay. RN `letterSpacing` is in pt.
 
@@ -1216,6 +1221,6 @@ everywhere. Rows marked **Spec** keep the brand rule or the law, and aren't swit
 | 22 | F1 | "Alone?" row in Good to know | Only if the host wrote it | Content comes from the event's data | **Spec**: content from the data |
 | 23 | A6 | "Pick dates on a calendar" | 14-day strip only | Plan 2.3 | **Spec**: out of scope |
 | 24 | A3, A8 | Area chip ("Melbourne"), distances ("Coburg North · 2 km"), bell | Hidden; the suburb without a distance | B3, B7 | **Spec**: the host row shows the suburb only; distance and the area chip wait for B3, the bell for B7 |
-| 25 | B1 | Event title styled as Bootzy | Instrument Sans Bold 32/40 | Bootzy is web-licensed only | **Spec**: the font's licence |
+| 25 | B1 | Event title styled as Bootzy | Bootzy (App/Display 32) | Superseded 19 Dec 2026: Bootzy is licensed for the app | **Figma** |
 | 26 | B1 | Share and Save in the header, on grey circles | Share then Save as plain 48pt icon buttons | No decorative fills | **Figma** for Save in the header and the order (Share, Save); **Spec** for the circles (the header is black; nothing sits on the photo). Not a switch |
 | 27 | A3, crop 44 | "+" drawn as a plus in a rounded square | `post` icon, `rx` 4 | The icon set's hard corners | **Figma**: the rounded square is the icon's drawing, the set's one rounded icon. Not a switch |
