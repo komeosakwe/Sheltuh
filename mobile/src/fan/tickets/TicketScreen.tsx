@@ -3,8 +3,10 @@ import { useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AccessibilityInfo,
-  FlatList,
+  Animated,
+  Easing,
   Linking,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -12,8 +14,6 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
   type PressableInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -59,12 +59,15 @@ import type { TicketsCache } from "./tickets-cache";
 import { chosenTicket } from "./tickets-store";
 import { useTicket } from "./useTicket";
 
-/** App v8 F3's ticket card, 296 wide: room for the full-size QR (264) and the paper's 16 sides. */
+/** App v8 F3's ticket card, 296 wide. */
 const PASS_MAX = 296;
-/** The least of the neighbours' cards that shows either side (F3: the card 47 in from each side). */
-const PEEK_MIN = 24;
-/** Between the pager's pages. */
-const PAGE_GAP = 8;
+/** How much of each neighbour shows past the front card (F3: 24), and the deck's least margin outside that (20). */
+const PEEK = 24;
+const DECK_MARGIN = 20;
+/** F3's cards behind: 272 of 296. */
+const NEIGHBOUR_SCALE = 0.92;
+/** How far a swipe goes before it moves to the next pass. */
+const SWIPE_DISTANCE = 64;
 
 /** Keeps the screen on while it's mounted (a ticket's QR is showing, and the screen is in view). */
 function KeepAwake() {
@@ -508,7 +511,11 @@ function Ended({ title, body }: { title: string; body: string }) {
   );
 }
 
-/** The passes: one, or a pager (a swipe, or Previous and Next, which move together). */
+/**
+ * The passes, as App v8 F3 stacks them: the one in view in front, the ones before and after behind it (smaller,
+ * dimmed, 24 of each showing either side). A swipe across the front card moves to the next or the previous; a screen
+ * reader steps with the card's actions instead.
+ */
 function Passes({
   passes,
   holderName,
@@ -532,29 +539,50 @@ function Passes({
   };
 }) {
   const reducedMotion = useReducedMotion();
-  const list = useRef<FlatList<PassTicket>>(null);
-  // The pager spans the window (out past the column's 16 margins), so the cards either side peek in, as F3 draws.
+  // The deck spans the window (out past the column's 16 margins), so the cards either side show, as F3 draws.
   const window = useWindowDimensions();
   const [width, setWidth] = useState(() => window.width);
   const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
-  const passWidth = Math.min(PASS_MAX, Math.max(0, width - 2 * PEEK_MIN));
-  const page = passWidth + PAGE_GAP;
-  const sides = Math.max(0, (width - page) / 2);
-  // The page in view follows the scroll as it moves (a swipe, or a screen reader's step), not only when it settles.
-  const scrolled = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (page <= 0) return;
-    const at = Math.max(0, Math.min(passes.length - 1, Math.round(event.nativeEvent.contentOffset.x / page)));
-    if (at !== shown) onShown(at);
-  };
-  /** To another pass, from the card's screen reader actions (a swipe moves the page itself). */
-  const step = (next: number) => {
-    const ticket = passes[next];
-    if (!ticket) return;
-    onShown(next);
-    list.current?.scrollToOffset({ offset: next * page, animated: !reducedMotion });
-    // Android says the line through the header's live region; iOS has none, so it's said here.
-    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(pagerLine(next, passes.length, ticket.checkedInAt !== null));
-  };
+  const passWidth = Math.min(PASS_MAX, Math.max(0, width - 2 * (PEEK + DECK_MARGIN)));
+  // F3: a neighbour is the card at 0.92, its outer edge 24 past the front card's.
+  const aside = passWidth / 2 + PEEK - (passWidth * NEIGHBOUR_SCALE) / 2;
+  const [drag] = useState(() => new Animated.Value(0));
+
+  /** To another pass: announced on iOS (Android says the header's live region). */
+  const go = useCallback(
+    (next: number) => {
+      const ticket = passes[next];
+      if (!ticket) return;
+      onShown(next);
+      if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(pagerLine(next, passes.length, ticket.checkedInAt !== null));
+    },
+    [passes, onShown],
+  );
+  const count = passes.length;
+  const swipe = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => count > 1 && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderMove: (_, g) => drag.setValue(g.dx),
+        onPanResponderRelease: (_, g) => {
+          const far = Math.abs(g.dx) > SWIPE_DISTANCE || Math.abs(g.vx) > 0.5;
+          const to = far && g.dx < 0 && shown < count - 1 ? shown + 1 : far && g.dx > 0 && shown > 0 ? shown - 1 : shown;
+          if (to === shown || reducedMotion) {
+            if (to !== shown) go(to);
+            if (reducedMotion) drag.setValue(0);
+            else Animated.spring(drag, { toValue: 0, useNativeDriver: false, bounciness: 0 }).start();
+            return;
+          }
+          Animated.timing(drag, { toValue: to > shown ? -passWidth : passWidth, duration: 160, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(() => {
+            go(to);
+            drag.setValue(0);
+          });
+        },
+        onPanResponderTerminate: () => drag.setValue(0),
+      }),
+    [drag, count, shown, passWidth, reducedMotion, go],
+  );
 
   const pass = (ticket: PassTicket, at: number) => (
     <TicketPass
@@ -565,43 +593,44 @@ function Passes({
       width={passWidth}
       card={{
         ...card,
-        steps: passes.length > 1 ? { previous: at > 0 ? () => step(at - 1) : undefined, next: at < passes.length - 1 ? () => step(at + 1) : undefined } : undefined,
+        steps: passes.length > 1 ? { previous: at > 0 ? () => go(at - 1) : undefined, next: at < passes.length - 1 ? () => go(at + 1) : undefined } : undefined,
       }}
     />
   );
+  // Only the pass in front is there for a screen reader (its card's actions step between them).
+  const behind = (at: number, side: -1 | 1) => {
+    const ticket = passes[at];
+    if (!ticket) return null;
+    return (
+      <View
+        key={`pass:${at}`}
+        pointerEvents="none"
+        style={styles.behind}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        testID={`pass-page-${at}`}
+      >
+        <View style={[styles.aside, { transform: [{ translateX: side * aside }, { scale: NEIGHBOUR_SCALE }] }]}>{pass(ticket, at)}</View>
+      </View>
+    );
+  };
   const current = passes[shown];
+  if (!current) return null;
   return (
     <View onLayout={onLayout} style={styles.bleed}>
-      {width === 0 ? null : passes.length === 1 && current ? (
-        pass(current, 0)
-      ) : (
-        <FlatList
-          ref={list}
-          horizontal
-          snapToInterval={page}
-          decelerationRate="fast"
-          disableIntervalMomentum
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: sides }}
-          data={passes}
-          keyExtractor={(_, at) => `pass:${at}`}
-          getItemLayout={(_, at) => ({ length: page, offset: sides + page * at, index: at })}
-          onScroll={scrolled}
-          scrollEventThrottle={16}
-          extraData={shown}
-          renderItem={({ item: ticket, index: at }) => (
-            // Only the pass in view is there for a screen reader (its card's actions step between them); the ones
-            // either side are smaller and dimmed behind it, as F3 draws them.
-            <View
-              style={[styles.page, { width: page }, at !== shown && styles.aside]}
-              accessibilityElementsHidden={at !== shown}
-              importantForAccessibility={at !== shown ? "no-hide-descendants" : "auto"}
-              testID={`pass-page-${at}`}
-            >
-              {pass(ticket, at)}
-            </View>
-          )}
-        />
+      {width === 0 ? null : (
+        <View style={styles.deck} {...swipe.panHandlers}>
+          {behind(shown - 1, -1)}
+          {behind(shown + 1, 1)}
+          <Animated.View
+            style={{ transform: [{ translateX: drag }] }}
+            accessibilityElementsHidden={false}
+            importantForAccessibility="auto"
+            testID={`pass-page-${shown}`}
+          >
+            {pass(current, shown)}
+          </Animated.View>
+        </View>
       )}
     </View>
   );
@@ -690,9 +719,10 @@ const styles = StyleSheet.create({
   },
   hint: { paddingTop: space(2) },
   bleed: { marginHorizontal: -space(2) },
-  page: { alignItems: "center", paddingHorizontal: PAGE_GAP / 2 },
+  deck: { alignItems: "center" },
+  behind: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
   // F3's neighbours: smaller and dimmed behind the card in view.
-  aside: { opacity: 0.45, transform: [{ scale: 0.92 }] },
+  aside: { opacity: 0.45 },
   squareButton: {
     width: 48,
     height: 48,

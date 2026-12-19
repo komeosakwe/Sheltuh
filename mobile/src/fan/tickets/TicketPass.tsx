@@ -34,8 +34,8 @@ interface Props {
   };
 }
 
-/** The poster on the card: App v8 F3 draws it 296 by 292. */
-export const POSTER_ASPECT = 296 / 292;
+/** The poster on the card: App v8 F3 draws it square, 296 by 296, over a 176 stub (the card 296 by 472). */
+export const POSTER_ASPECT = 1;
 /** The poster's shortest, when a short window gives it less room. */
 const POSTER_MIN = 96;
 
@@ -157,7 +157,7 @@ export function TicketPass({ ticket, holderName, timeZone, now, width, card }: P
               {lines.map((line, at) => (
                 <AppText
                   key={line}
-                  variant="fMonoRegular"
+                  variant="fMono"
                   style={at < card.lines.length ? styles.ink : styles.lightMuted}
                   accessibilityLabel={said[at] === line ? undefined : said[at]}
                 >
@@ -225,14 +225,15 @@ const styles = StyleSheet.create({
   poster: { width: "100%", backgroundColor: figma.raised, overflow: "hidden" },
   // F3's paper: 176 tall at 296, the QR 28 under the line and 16 in from the right.
   paper: { overflow: "hidden", backgroundColor: figma.cream },
-  dash: { position: "absolute", top: 0, left: NOTCH + 2, right: NOTCH + 2, borderTopWidth: 2, borderStyle: "dashed", borderColor: brand.signal },
+  dash: { position: "absolute", top: 0, left: space(2), right: space(2), borderTopWidth: 2, borderStyle: "dashed", borderColor: brand.signal },
   notch: { position: "absolute", width: NOTCH * 2, height: NOTCH * 2, borderRadius: NOTCH, backgroundColor: brand.ink },
   notchLeft: { top: -NOTCH, left: -NOTCH },
   notchRight: { top: -NOTCH, right: -NOTCH },
   notchFoot: { bottom: -FOOT, left: "50%", marginLeft: -FOOT, width: FOOT * 2, height: FOOT * 2, borderRadius: FOOT },
-  paperRow: { flexDirection: "row", alignItems: "center", columnGap: space(1.5), paddingTop: 28, paddingBottom: 36, paddingHorizontal: space(2) },
+  // F3's stub: 176 tall, 24 over and 32 under its content, the words and the 112 QR 16 apart.
+  paperRow: { flexDirection: "row", alignItems: "center", columnGap: space(2), minHeight: 176, paddingTop: 24, paddingBottom: 32, paddingHorizontal: space(2) },
   words: { flex: 1, rowGap: space(1) },
-  lines: { rowGap: 2 },
+  lines: {},
   smallQr: { borderRadius: 2 },
   pressed: { opacity: 0.8 },
   big: { flex: 1 },
