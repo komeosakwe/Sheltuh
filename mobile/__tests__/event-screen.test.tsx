@@ -843,6 +843,11 @@ describe("the event page", () => {
       expect(screen.queryByRole("button", { name: /tickets|seats|checkout/i })).toBeNull();
       expect(screen.queryByText(/A\$/)).toBeNull();
       expect(screen.getByText("This event has ended.")).toBeTruthy();
+      // App v8 G1's bar: the night is over, and Follow host for the next one.
+      expect(screen.getByText("This night’s over.")).toBeTruthy();
+      // Two Follows (the host row's and the bar's), both naming the host.
+      expect(screen.getAllByRole("button", { name: /^Follow / })).toHaveLength(2);
+      expect(screen.getByText("Follow host")).toBeTruthy();
     });
 
     it("counts an external event's tap before opening its host's ticket site", async () => {

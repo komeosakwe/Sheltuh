@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { AccessibilityInfo, Alert, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import MeScreen from "~/app/(fan)/(tabs)/me";
-import { OFFLINE_MESSAGE } from "~/api/client";
+import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import { AuthContext, type AuthContextValue, type AuthState } from "~/auth/AuthProvider";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
@@ -14,6 +14,7 @@ const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useScrollToTop: jest.fn(),
+  useIsFocused: () => true,
 }));
 
 // The phone's Offline door store and recent searches (SQLite, the keychain and files aren't in Jest).
@@ -27,6 +28,20 @@ const mockTicketsCache = { readList: jest.fn(async (account: string | null) => (
 jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockTicketsCache }));
 
 // The phone's text size: large (at or past LARGE_TEXT_SCALE) when set.
+// Me reads the account's host application (GET /organisers/me) for Host on Sheltüh's status.
+let mockOrganiser: () => unknown = () => {
+  throw new ApiError(404, "Not found.");
+};
+const mockApi: ApiClient = {
+  origin: "https://sheltuh.example",
+  request: async <T,>(path: string) => {
+    if (path === "/organisers/me") return mockOrganiser() as T;
+    throw new Error(`unexpected ${path}`);
+  },
+  assetUrl: () => undefined,
+};
+jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+
 let mockLargeText = false;
 jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
 
@@ -268,5 +283,28 @@ describe("Me", () => {
     await renderMe();
     await fireEvent.press(screen.getByRole("link", { name: "About and legal" }));
     expect(mockPush).toHaveBeenCalledWith("/acknowledgements");
+  });
+});
+
+describe("Me's Host on Sheltüh row (App v8 HO5, PE0)", () => {
+  afterEach(() => {
+    mockOrganiser = () => {
+      throw new ApiError(404, "Not found.");
+    };
+  });
+
+  it("says where the account's application stands, once read", async () => {
+    mockOrganiser = () => ({ organiserId: "o1", displayName: "Here & Now", status: "pending" });
+    await renderMe(fakeAuth(SIGNED_IN));
+    expect(await screen.findByRole("link", { name: "Host on Sheltüh, Under review, Put your events on Sheltüh" })).toBeTruthy();
+    expect(screen.getByText("Under review")).toBeTruthy();
+  });
+
+  it("with no application, or signed out, the row has no status", async () => {
+    await renderMe(fakeAuth(SIGNED_IN));
+    expect(await screen.findByRole("link", { name: "Host on Sheltüh, Put your events on Sheltüh" })).toBeTruthy();
+    await screen.unmount();
+    await renderMe();
+    expect(screen.getByRole("link", { name: "Host on Sheltüh, Put your events on Sheltüh" })).toBeTruthy();
   });
 });

@@ -6,7 +6,7 @@ import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
 import type { AuthContextValue } from "~/auth/AuthProvider";
 import { eventCache } from "~/fan/event-cache";
-import { hostFacts, hostLinks, memberSinceLabel } from "~/fan/HostProfile";
+import { hostFacts, hostLinks, hostScenes, memberSinceLabel } from "~/fan/HostProfile";
 import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import type { PublicOrganiserProfile } from "~/shared";
@@ -182,6 +182,9 @@ describe("the host page", () => {
     expect(hostFacts({ eventCount: 24, followerCount: 1200, memberSince: "2026-03" })).toBe("24 events · 1,200 followers · Member since Mar\u00a02026");
     expect(hostFacts({ eventCount: 1, followerCount: null, memberSince: "2026-03" })).toBe("1 event · Member since Mar\u00a02026");
     expect(hostFacts({ eventCount: undefined, followerCount: undefined, memberSince: "2026-03" })).toBe("Member since Mar\u00a02026");
+    // App v8 HP1's scenes line, by label.
+    expect(hostScenes(["live-music"])).toBe("Live music");
+    expect(hostScenes([])).toBe("");
     expect(memberSinceLabel("2026-13")).toBe("2026-13");
     await openHost(profile({ followerCount: 1200 }));
     expect(await screen.findByText("24 events · 1,200 followers · Member since Mar\u00a02026")).toBeTruthy();

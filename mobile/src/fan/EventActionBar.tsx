@@ -9,6 +9,7 @@ import { Button } from "~/ui/Button";
 import { Sheet } from "~/ui/Sheet";
 import { BuyBar, OPEN_FAILED_MESSAGE } from "./BuyBar";
 import { externalTicketsText } from "./checkout-link";
+import { FollowButton } from "./FollowButton";
 import { whenLine } from "./figma-labels";
 
 type Props = Omit<ComponentProps<typeof BuyBar>, "inSheet"> & { now: Date };
@@ -88,6 +89,25 @@ export function EventActionBar(props: Props) {
           <BuyBar {...props} inSheet />
         </Sheet>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * An ended event's bar (App v8 G1): "This night's over." and Follow host, so a fan who missed it hears about the
+ * next one. Without a host to follow (no id), only the line.
+ */
+export function EndedBar({ event }: { event: Pick<ComponentProps<typeof BuyBar>["event"], "organiserId" | "organiserName"> }) {
+  const palette = usePalette();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.bar, { backgroundColor: palette.background, borderTopColor: DIVIDER, paddingBottom: Math.max(insets.bottom, space(2)) }]}>
+      <View style={styles.row}>
+        <AppText variant="fBodyMStrong" style={styles.price}>
+          This night’s over.
+        </AppText>
+        {event.organiserId ? <FollowButton variant="bar" organiserId={event.organiserId} hostName={event.organiserName} /> : null}
+      </View>
     </View>
   );
 }

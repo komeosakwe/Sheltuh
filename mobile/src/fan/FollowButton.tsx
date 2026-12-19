@@ -15,7 +15,8 @@ interface Props {
   hostName: string;
   /** "text": the feed's host row (orange words where they read at 4.5:1); "button": the host page's pair. */
   /** `small`: App v8's S (32) outline button, in the event page's host row. */
-  variant: "text" | "button" | "small";
+  /** "bar": the ended event's bar (App v8 G1): "Follow host" in orange, hugging its label. */
+  variant: "text" | "button" | "small" | "bar";
   /** Before the toggle (an item clears its last error). */
   onPress?: () => void;
   /** "button" only: its pair stacked full width (large text, §5.8). */
@@ -56,6 +57,22 @@ export function FollowButton({ organiserId, hostName, variant, onPress, stacked 
         variant="outline"
         icon={following ? "check" : undefined}
         label={following ? "Following" : "Follow"}
+        accessibilityLabel={label}
+        hint={hint}
+        pending={busy}
+        onPress={press}
+      />
+    );
+  }
+
+  if (variant === "bar") {
+    return (
+      <Button
+        ref={self}
+        hug
+        variant={following ? "outline" : "signal"}
+        icon={following ? "check" : undefined}
+        label={following ? "Following" : "Follow host"}
         accessibilityLabel={label}
         hint={hint}
         pending={busy}

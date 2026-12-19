@@ -8,7 +8,7 @@ import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
 import { viewBeacons } from "~/fan/beacons";
 import { useBackTo } from "~/fan/back-to";
-import { EventActionBar } from "~/fan/EventActionBar";
+import { EndedBar, EventActionBar } from "~/fan/EventActionBar";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
 import { useWaitlist } from "~/fan/checkout/useWaitlist";
 import { EventDetails } from "~/fan/EventDetails";
@@ -20,7 +20,7 @@ import { trackingRefs } from "~/fan/tracking-refs";
 import { useEvent } from "~/fan/useEvent";
 import { ticketPanel } from "~/fan/ticket-panel";
 import { useGoing } from "~/fan/useGoing";
-import { parseTrackingRef } from "~/shared";
+import { hasEnded, parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { IconButton } from "~/ui/IconButton";
@@ -155,6 +155,8 @@ export default function EventScreen() {
               onJoinWaitlist={waitlist.join}
               onLeaveWaitlist={waitlist.leave}
             />
+          ) : hasEnded(event, now) ? (
+            <EndedBar event={event} />
           ) : null}
         </>
       ) : (

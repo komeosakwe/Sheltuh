@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import type { HostProfile } from "~/api/events";
-import type { OrganiserSocialLinks, SheltuhEvent } from "~/shared";
+import { EVENT_CATEGORIES, type EventCategory, type OrganiserSocialLinks, type SheltuhEvent } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
@@ -46,6 +46,11 @@ export function hostFacts(profile: Pick<HostProfile, "eventCount" | "followerCou
   if (typeof profile.followerCount === "number") facts.push(countLabel(profile.followerCount, "follower", "followers"));
   if (profile.memberSince) facts.push(`Member since ${memberSinceLabel(profile.memberSince)}`);
   return facts.join(" · ");
+}
+
+/** The host's scenes, by their labels, as one line ("Live music · Art"); empty with none. */
+export function hostScenes(categories: readonly EventCategory[]): string {
+  return categories.map((category) => EVENT_CATEGORIES.find((known) => known.value === category)?.label ?? category).join(" · ");
 }
 
 /** An https address's host (lower case, as written) and path, or null: read by hand, as React Native's URL can't. */
@@ -138,6 +143,8 @@ export function HostProfileView({ profile, assetUrl, now, onEvent, actions }: Pr
   const reducedMotion = useReducedMotion();
   const cover = assetUrl(profile.coverSmallUrl);
   const facts = hostFacts(profile);
+  // App v8 HP1's mono line under the bio's facts: the host's scenes ("Live music · Art").
+  const scenes = hostScenes(profile.categories);
   const bio = profile.description.trim();
   return (
     <>
@@ -164,8 +171,13 @@ export function HostProfileView({ profile, assetUrl, now, onEvent, actions }: Pr
         {profile.displayName}
       </AppText>
       {facts ? (
-        <AppText variant="metaM" tone="muted" style={styles.facts}>
+        <AppText variant="fMonoRegular" tone="muted" style={styles.facts}>
           {facts}
+        </AppText>
+      ) : null}
+      {scenes ? (
+        <AppText variant="fMonoRegular" tone="muted" style={styles.scenes}>
+          {scenes}
         </AppText>
       ) : null}
       {bio ? (
@@ -193,6 +205,7 @@ const styles = StyleSheet.create({
   logoOverCover: { marginTop: -(LOGO_SIZE / 2 + LOGO_RING), marginLeft: space(2) - LOGO_RING, borderWidth: LOGO_RING, overflow: "hidden" },
   name: { marginTop: space(2) },
   facts: { marginTop: space(1) },
+  scenes: { marginTop: space(0.5) },
   bio: { marginTop: space(2) },
   actions: { marginTop: space(3) },
 });
