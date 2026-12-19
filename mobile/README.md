@@ -8,11 +8,16 @@ and the Offline door. Expo SDK 58, Expo Router, TypeScript strict. Its own packa
 from this folder, never from the repo root.
 
 Every module is an Expo SDK module that Expo Go includes (camera, secure-store, crypto, sqlite, haptics,
-keep-awake, NetInfo, image, web-browser, clipboard, at the versions in
+keep-awake, NetInfo, image, web-browser, clipboard, and react-native-maps for Scene's map, at the versions in
 `node_modules/expo/bundledNativeModules.json`), so it still runs in Expo Go on an iPhone; `expo-dev-client` is
 only for the development build (see Builds). The exceptions are the two sign-in libraries (see Continue with Apple
 and Google), which only a development or store build has. Don't add another library with its own native code without
 changing that plan first.
+
+Scene's map is Apple's on iOS (no key) and Google's on Android. Expo Go brings its own Google key; a store or
+development build for Android needs one of ours: a Maps SDK for Android key restricted to the app's package and
+signing certificate, given to the `react-native-maps` config plugin as `androidGoogleMapsApiKey` in `app.config.ts`
+(it isn't wired yet). Pins use each event's own pin or its suburb's centre, never Google's coordinates.
 
 ## Run it on an iPhone with Expo Go
 
