@@ -218,10 +218,11 @@ for (const { width, badge } of [
       for (const el of [h1, lede]) expect(await el.evaluate((node) => getComputedStyle(node).color)).toBe("rgb(255, 255, 255)");
       await expect(slogan.getByRole("link")).toHaveCount(0);
       await expect(slogan.locator("img")).toHaveCount(0);
-      // Below lg one search on the home: the phone bar's icon. From lg none: the desktop header has no search (Latte's
-      // 1201 frames). No search link either way.
-      await expect(page.getByRole("search")).toHaveCount(width < 1024 ? 1 : 0);
-      await expect(page.locator("header").getByRole("search", { name: "Search events" })).toHaveCount(width < 1024 ? 1 : 0);
+      // One search on the home, the header's: below lg the phone bar's icon (opening the sheet), from lg the icon that
+      // grows into the bar (the owner's call, Dec 2026). No search link either way.
+      await expect(page.getByRole("search")).toHaveCount(1);
+      await expect(page.locator("header").getByRole("search", { name: "Search events" })).toHaveCount(1);
+      await expect(page.locator("header").getByRole("button", { name: "Search events" })).toBeVisible();
       await expect(page.locator("header a[href='/search']")).toHaveCount(0);
       // FIND YOÜR / NEXT THING. is two lines at 100% text size.
       const lines = await h1.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));

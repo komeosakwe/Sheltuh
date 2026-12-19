@@ -241,6 +241,113 @@
   color: var(--foreground);
 }
 
+/* The desktop header's search (components/SearchBar.tsx `inHeader`; Latte's 1203 "Header search", 953:7388), from
+   1024px: an icon that grows into the bar. Pinned to Light in both themes (the dark-mode dev note 953:7908), so it's
+   white with black text on the black header: the Light colour tokens exactly as in :root. Laid over the header row,
+   so nothing in it moves: closed, it's the icon's box (hidden); open, it grows from there to its place
+   (SearchBar.tsx placeHeaderBar sets the --header-search-* lengths), and its contents fade in once there's room.
+   Closing runs it backwards, then hides it, so nothing in it can be focused. No growing for reduced motion. Below
+   1024px it's the full-screen search sheet, which follows the page's theme ([data-surface="page"] on the sheet). */
+@media (width >= 64rem) {
+  [data-header-search] [data-search-bar] {
+    color-scheme: light;
+    --background: #ffffff;
+    --card: #ffffff;
+    --surface: #f2f1ee;
+    --surface-border: #e5e3de;
+    --foreground: #000000;
+    --muted: #5c5c5c;
+    --hover: #fffae7;
+    --disabled: #a3a3a3;
+    --accent: #000000;
+    --accent-strong: #262626;
+    --accent-foreground: #ffffff;
+    --danger: #b3261e;
+    --danger-foreground: #ffffff;
+    --signal-ink: #a02a00;
+    --signal-text: #d03e00;
+    color: var(--foreground);
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    translate: 0 -50%;
+    left: var(--header-search-from-left, calc(100% - 2.5rem));
+    width: var(--header-search-from-width, 2.5rem);
+    visibility: hidden;
+    transition:
+      left 240ms cubic-bezier(0.2, 0, 0, 1),
+      width 240ms cubic-bezier(0.2, 0, 0, 1),
+      visibility 0s linear 240ms;
+  }
+  [data-header-search][data-expanded] [data-search-bar] {
+    left: var(--header-search-left, 0);
+    width: var(--header-search-width, 100%);
+    visibility: visible;
+    transition:
+      left 240ms cubic-bezier(0.2, 0, 0, 1),
+      width 240ms cubic-bezier(0.2, 0, 0, 1),
+      visibility 0s;
+  }
+  [data-header-search] [data-search-bar] > * {
+    opacity: 0;
+    transition: opacity 80ms ease-out;
+  }
+  [data-header-search][data-expanded] [data-search-bar] > * {
+    opacity: 1;
+    transition: opacity 120ms ease-out 120ms;
+  }
+  /* The suggestions appear with the open bar (from display: none, so no transition starts): the same fade, by an
+     animation. */
+  [data-header-search][data-expanded] [data-search-bar] > [data-search-suggestions] {
+    animation: header-search-fade-in 120ms ease-out 120ms backwards;
+  }
+  /* Focus in the field: the bar draws the ring around itself, in the header's white (--header-search-ring, the ink
+     --foreground, taken before the bar's Light tokens), as a card draws its link's; the field's own is dropped. */
+  [data-header-search] {
+    --header-search-ring: var(--foreground);
+  }
+  @supports selector(:has(a)) {
+    [data-header-search] [data-search-bar]:has(input[name="q"]:focus-visible) {
+      outline: 2px solid var(--header-search-ring);
+      outline-offset: 3px;
+    }
+    [data-header-search] [data-search-bar] input[name="q"]:focus-visible {
+      outline: none;
+    }
+  }
+  /* Where it's laid over the places (1024–1279px, or a long account area), they fade out while it's open, so no word
+     shows half covered and none of them is a stop for Tab under it. */
+  [data-header-places] {
+    transition: opacity 150ms ease-out;
+  }
+  [data-header-row]:has([data-header-search][data-expanded][data-overlay]) [data-header-places] {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 150ms ease-out,
+      visibility 0s linear 150ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-header-search][data-expanded] [data-search-bar] > [data-search-suggestions] {
+      animation: none;
+    }
+    [data-header-places],
+    [data-header-row]:has([data-header-search][data-expanded][data-overlay]) [data-header-places],
+    [data-header-search] [data-search-bar],
+    [data-header-search][data-expanded] [data-search-bar],
+    [data-header-search] [data-search-bar] > *,
+    [data-header-search][data-expanded] [data-search-bar] > * {
+      transition: none;
+    }
+  }
+}
+
+@keyframes header-search-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Back to the page's theme inside an ink section: the header's avatar menu (components/nav/AccountMenu.tsx),
    a popover that sits in the black header's DOM. The colour tokens ink re-scopes, as the page has them:
    Light's (as in :root), and Dark's in Dark. Tokens only: the element paints its own background. */
