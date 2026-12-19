@@ -316,13 +316,13 @@ describe("PATCH /api/events/{id}/live", () => {
     const { updatedAt } = await current();
     await expect(
       api.db.query(
-        `select * from private.organiser_edit_live_event($1, $2, $3, $4::timestamptz, $5::jsonb, 60, '1 hour'::interval, 30, '24 hours'::interval)`,
+        `select * from private.organiser_edit_live_event($1, $2, $3, $4::timestamptz, $5::text::jsonb, 60, '1 hour'::interval, 30, '24 hours'::interval)`,
         [event.eventId, organiser.organiserId, organiser.userId, updatedAt, JSON.stringify({ title: "Renamed" })],
       ),
     ).rejects.toThrow(/title can't be changed live/);
     // Another organiser's account, or none: not found.
     const [{ result }] = await api.db.query<{ result: string }>(
-      `select result from private.organiser_edit_live_event($1, $2, $3, $4::timestamptz, $5::jsonb, 60, '1 hour'::interval, 30, '24 hours'::interval)`,
+      `select result from private.organiser_edit_live_event($1, $2, $3, $4::timestamptz, $5::text::jsonb, 60, '1 hour'::interval, 30, '24 hours'::interval)`,
       [event.eventId, organiser.organiserId, admin.userId, updatedAt, JSON.stringify({ description: "x" })],
     );
     expect(result).toBe("not_found");
