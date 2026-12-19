@@ -3701,6 +3701,7 @@ export default function EventEditor(props: Props) {
     );
 
     return (
+      <>
       <form ref={formRef} onSubmit={liveEdit ? handleLiveSave : handleSave} className="flex flex-col gap-6" noValidate>
         {/* The form's default button: Enter in a field saves, as it always has (Save changes is in More ⋯). */}
         <button ref={saveRef} type="submit" hidden tabIndex={-1}>
@@ -3832,14 +3833,6 @@ export default function EventEditor(props: Props) {
             liveEdit ? (
               <>
                 {settingsPanel}
-                {liveManagePanels(
-                  !external && (
-                    <div className="flex flex-col gap-2 border-t border-surface-border pt-6">
-                      {ticketNoteCard}
-                      <p className="body-s text-muted">The line on the ticket is saved when you press Save changes.</p>
-                    </div>
-                  ),
-                )}
                 {sectionPanels}
               </>
             ) : (
@@ -3909,6 +3902,18 @@ export default function EventEditor(props: Props) {
         />
         {previewSheet}
       </form>
+      {/* A live event's ticket panels hold forms of their own (release, lock, message), so they sit outside this one
+          (a form can't hold a form). The line on the ticket is state, saved by this form's Save changes. */}
+      {liveEdit &&
+        liveManagePanels(
+          !external && (
+            <div className="flex flex-col gap-2 border-t border-surface-border pt-6">
+              {ticketNoteCard}
+              <p className="body-s text-muted">The line on the ticket is saved when you press Save changes.</p>
+            </div>
+          ),
+        )}
+      </>
     );
   }
 

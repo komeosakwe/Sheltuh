@@ -180,6 +180,8 @@ describe("Manage event — a live event's Save changes", () => {
     // The name can't change live; the description can.
     expect(screen.queryByLabelText("Title")).toBeNull();
     expect(screen.queryByRole("button", { name: "Submit for review" })).toBeNull();
+    // The ticket panels' own forms (release, lock, message) sit outside the editor's: a form can't hold a form.
+    expect(document.querySelector("form form")).toBeNull();
     fireEvent.click(whosGoing());
     await waitFor(() => expect(whosGoing()).toHaveAttribute("aria-checked", "false"));
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Five bands." } });
