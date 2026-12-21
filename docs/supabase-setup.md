@@ -1416,8 +1416,22 @@ in `private.newsletter_consents`, and the footer's pending links in
 `private.newsletter_confirmations`. beehiiv holds a copy, kept in line by the
 hourly cron (`GET /api/cron/newsletter`). Change people's state with the
 function below, never with an `update` (that would leave no consent row and
-nothing would tell beehiiv). Replace `<address>` with the address exactly as
-they wrote to you from (case doesn't matter).
+nothing would tell beehiiv).
+
+**First, find every address that may be theirs.** People write from one
+address and may have signed up with another form of it (a `+tag`, dots in a
+Gmail address, googlemail.com). List the candidates by the normalised key,
+replacing `<address>` with the one they wrote from:
+
+```sql
+select id, email, status, source, status_changed_at
+from private.newsletter_subscribers
+where private.email_key(email) = private.email_key('<address>');
+```
+
+Each row is a separate subscriber. Act only on the addresses they confirm
+are theirs, one at a time: in everything below, `<address>` is one such
+exact address (case doesn't matter).
 
 Someone's state and history:
 
@@ -1459,21 +1473,24 @@ opted out, so do it only on their request, in this order:
 
 ```sql
 begin;
-delete from private.newsletter_confirmations where email_key = private.email_key('<address>');
+delete from private.newsletter_confirmations where lower(email) = lower('<address>');
 delete from private.newsletter_subscribers where lower(email) = lower('<address>');
 commit;
 ```
 
-Without a request, retention does this on its own: footer links 7 days
-after they expire, and unsubscribed people 2 years after they unsubscribed
-(`private.purge_newsletter_data`, run by the cron).
+Without a request, retention does this on its own: footer links that were
+never confirmed as soon as they expire, confirmed ones 7 days after, and
+unsubscribed people 2 years after they unsubscribed
+(`private.purge_newsletter_data`, run hourly by the cron).
 
 **Unsubscribes not reaching beehiiv.** The cron logs `Weekly email: N
 unsubscribe(s) not at beehiiv 48 hours after they were asked for` (counts
 only, no addresses). What's waiting, and why (`last_sync_error` is a code:
 `provider_auth`: check `BEEHIIV_API_KEY` and `BEEHIIV_PUBLICATION_ID` in
 Vercel; `timeout`, `network`, `server_error`, `rate_limited`: beehiiv's
-side, retried with back-off up to once a day):
+side, retried with back-off up to once a day; `not_found`: beehiiv accepted
+this person's subscribe earlier but now says it has no such subscriber, see
+below):
 
 ```sql
 select id, status, sync_attempts, last_sync_error, next_sync_at
@@ -1487,6 +1504,20 @@ run instead of after their back-off (unsubscribes and retries only;
 ```sql
 update private.newsletter_subscribers set next_sync_at = now()
 where synced_version < version and next_sync_at is not null;
+```
+
+**`not_found` on an unsubscribe** is retried for ever, because a lost
+unsubscribe is worse than an alert. Search beehiiv's dashboard (Audience →
+Subscribers) for the address. If it's there and still subscribed,
+unsubscribe it there: our lookup by email is failing, so tell engineering
+(the adapter's assumptions, `lib/server/beehiiv.ts`). If it isn't there at
+all (deleted at beehiiv), record the unsubscribe as delivered, for that
+row only (`<id>` from the query above):
+
+```sql
+update private.newsletter_subscribers
+set synced_version = version, next_sync_at = null, last_sync_error = null, synced_at = now()
+where id = '<id>' and status = 'unsubscribed' and last_sync_error = 'not_found' and lease_token is null;
 ```
 
 ## 2. Stripe (Connect)

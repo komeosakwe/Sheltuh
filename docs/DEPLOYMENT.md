@@ -1174,17 +1174,26 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
          "off"`: we confirm addresses ourselves (the footer's link, or a
          verified account). Settings → Integrations → API: create an API key
          (keep it in your password manager) and note the publication id
-         (`pub_` and a UUID).
-      4. **Vercel → Settings → Environment Variables:** `BEEHIIV_API_KEY`
+         (`pub_` and a UUID). **Turn off beehiiv's own sign-up routes**: its
+         hosted subscribe page and any subscribe forms or embeds (whatever
+         beehiiv's current settings call them). Someone subscribed there
+         has no consent record in our database, didn't confirm through our
+         link and isn't in Settings; the only ways in must be ours.
+      4. **Supabase → Authentication → Sign In / Providers → Email:
+         "Confirm email" must stay on.** Signed-in opt-ins (sign-up's tick
+         box, Settings) are taken only from a verified email and count as
+         confirmed because Supabase confirmed it; with it off, anyone could
+         sign up with someone else's address and subscribe it.
+      5. **Vercel → Settings → Environment Variables:** `BEEHIIV_API_KEY`
          and `BEEHIIV_PUBLICATION_ID` for **Production only** (never
          `NEXT_PUBLIC_`). **Never on Preview while Preview uses the live
          database**: a preview's cron would sync real subscribers. Then
          **redeploy**.
-      5. **Check the cron:** Settings → Cron Jobs lists
+      6. **Check the cron:** Settings → Cron Jobs lists
          `/api/cron/newsletter` hourly at :15 (needs Pro). After the next
          run, its function log has no `BEEHIIV_API_KEY and
          BEEHIIV_PUBLICATION_ID` warning and no `401/403` error.
-      6. **Smoke test with the owner's own addresses only** (two of them):
+      7. **Smoke test with the owner's own addresses only** (two of them):
          - Footer form with address A: the email "Confirm your weekly what's
            on email" arrives; press Confirm on the page it opens. Within a
            minute beehiiv (Audience → Subscribers) shows A, active, with
@@ -1195,7 +1204,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
            no second welcome email.
          - The footer form again with A (already subscribed): the same
            "check your inbox" answer and email; a fourth try in a day sends
-           nothing.
+           nothing. The footer isn't on /signup, /login or /verify.
          - SQL editor: both addresses have `synced_version = version` and
            consent rows with the wording and version
            (`docs/supabase-setup.md`, "Weekly email: unsubscribe and
