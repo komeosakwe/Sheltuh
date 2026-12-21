@@ -6,6 +6,7 @@ import GoingRow from "@/components/ui/GoingRow";
 import PriceTag from "@/components/ui/PriceTag";
 import { cardMetaParts, cardWhenParts, cardWhereLabel } from "@/lib/event-card";
 import { formatEventTimeCompact, formatEventWeekday } from "@/lib/format";
+import { GOING_FILLER, type GoingFillerSource } from "@/lib/going-display";
 import { FREE_AND_PAID_LABEL, formatCardPriceLabel } from "@/lib/pricing";
 import type { SheltuhEvent } from "@/lib/types";
 
@@ -132,42 +133,122 @@ describe("PriceTag", () => {
   });
 });
 
+const SOURCE: GoingFillerSource = { organiserName: "Northside Noise" };
+
 describe("GoingRow", () => {
-  it("demo: small overlapping colour dots (no initials, decorative) and the count on one line, with no '(sample)'", () => {
+  it("demo: three small overlapping rounded squares (the app's Avatar stack; no initials, decorative) and the count, with no '(sample)'", () => {
     const { container } = render(
-      <GoingRow going={{ count: 12, sample: true }} faces={[{ name: "Mia T." }, { name: "Leo V." }, { name: "Aisha L." }]} />,
+      <GoingRow going={{ count: 12, sample: true }} faces={[{ name: "Mia T." }, { name: "Leo V." }, { name: "Aisha L." }]} source={SOURCE} />,
     );
     // The demo banner says it's sample data, so the card doesn't repeat it.
     expect(container.firstElementChild).toHaveTextContent(/^12 going$/);
+    expect(container.firstElementChild).not.toHaveAttribute("aria-hidden");
     const count = container.firstElementChild?.lastElementChild as HTMLElement;
     expect(count).toHaveClass("truncate");
     const faces = container.querySelector("[data-card-faces]") as HTMLElement;
     expect(faces).toHaveAttribute("aria-hidden", "true");
-    const dots = Array.from(faces.children);
-    expect(dots).toHaveLength(3);
-    for (const [i, dot] of dots.entries()) {
-      expect(dot).toHaveClass("size-5", "rounded-full");
-      expect(dot.textContent).toBe("");
-      if (i > 0) expect(dot).toHaveClass("-ml-1.5");
+    const squares = Array.from(faces.children);
+    expect(squares).toHaveLength(3);
+    for (const [i, square] of squares.entries()) {
+      // 24px, radius 6, each 8px over the last: never a circle.
+      expect(square).toHaveClass("size-6", "rounded-md", "ring-2");
+      expect(square).not.toHaveClass("rounded-full");
+      expect(square.textContent).toBe("");
+      if (i > 0) expect(square).toHaveClass("-ml-2");
     }
-    // Colour dots in turn, never the same fill twice in a row.
-    expect(dots[0].className).not.toBe(dots[1].className.replace(" -ml-1.5", ""));
+    expect(squares[0]).not.toHaveClass("-ml-2");
+    // Colour squares in turn, never the same fill twice in a row.
+    expect(squares[0].className).not.toBe(squares[1].className.replace(" -ml-2", ""));
+    expect(container.querySelector("[data-going-filler]")).toBeNull();
   });
 
-  it("shows a member's photo where there is one (decorative), else a dot", () => {
+  it("shows a member's photo where there is one (decorative), else a colour square", () => {
     const { container } = render(
-      <GoingRow going={{ count: 5, sample: false }} faces={[{ name: "Mia T.", photoUrl: "/a.webp" }, { name: "Leo V." }]} />,
+      <GoingRow going={{ count: 5, sample: false }} faces={[{ name: "Mia T.", photoUrl: "/a.webp" }, { name: "Leo V." }]} source={SOURCE} />,
     );
-    const [photo, dot] = Array.from(container.querySelectorAll("[data-card-face]"));
+    const [photo, square] = Array.from(container.querySelectorAll("[data-card-face]"));
     expect(photo.querySelector("img")).toHaveAttribute("src", "/a.webp");
     expect(photo.querySelector("img")).toHaveAttribute("alt", "");
-    expect(dot.querySelector("img")).toBeNull();
+    expect(square.querySelector("img")).toBeNull();
+    // Two faces, filled out to three squares.
+    expect(container.querySelectorAll("[data-card-faces] > *")).toHaveLength(3);
+    expect(container.querySelector("[data-going-filler]")).toHaveClass("-ml-2");
   });
 
-  it("live: the count alone, no faces", () => {
-    const { container } = render(<GoingRow going={{ count: 14, sample: false }} faces={[]} />);
+  it("live: the count with no faces still draws three squares (the filler)", () => {
+    const { container } = render(<GoingRow going={{ count: 14, sample: false }} faces={[]} source={SOURCE} />);
     expect(container.firstElementChild).toHaveTextContent(/^14 going$/);
-    expect(container.querySelector("[data-card-faces]")).toBeNull();
+    expect(container.querySelectorAll("[data-card-face]")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-going-filler='brand']")).toHaveLength(3);
+  });
+
+  it("no count: never '0 going', but the filler squares and 'Who’s going?', hidden from screen readers", () => {
+    const { container } = render(<GoingRow going={null} faces={[{ name: "Mia T." }]} source={SOURCE} />);
+    const row = container.firstElementChild as HTMLElement;
+    expect(row).toHaveAttribute("data-card-going-empty");
+    expect(row).not.toHaveAttribute("data-card-going");
+    expect(row).toHaveAttribute("aria-hidden", "true");
+    expect(row).toHaveTextContent(/^Who’s going\?$/);
+    expect(row).not.toHaveTextContent(/\d/);
+    // Faces only ever beside a count.
+    expect(container.querySelectorAll("[data-card-face]")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-card-faces] > *")).toHaveLength(3);
+  });
+
+  it("brand filler (the default): cream, orange and black squares with the two-dot and Ü marks, brand colours only", () => {
+    expect(GOING_FILLER).toBe("brand");
+    const { container } = render(<GoingRow going={null} faces={[]} source={SOURCE} />);
+    const tiles = Array.from(container.querySelectorAll("[data-going-filler='brand']"));
+    expect(tiles).toHaveLength(3);
+    // The cream square has a black edge, so it shows on white (and the event page's cream).
+    expect(tiles[0]).toHaveClass("bg-brand-cream", "text-signal", "border-foreground", "size-6", "rounded-md");
+    expect(tiles[1]).toHaveClass("bg-signal", "text-ink", "-ml-2");
+    expect(tiles[2]).toHaveClass("bg-foreground", "text-background", "-ml-2");
+    // A square under the next shows only its left 16px: its mark is centred there; the last one's in the middle.
+    expect(tiles[0]).toHaveClass("pr-2");
+    expect(tiles[1]).toHaveClass("pr-2");
+    expect(tiles[2]).not.toHaveClass("pr-2");
+    for (const tile of tiles) {
+      expect(tile).toHaveAttribute("aria-hidden", "true");
+      expect(tile.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
+  });
+
+  it("photo filler: the event's photo cropped across the squares in an orange duotone, and 'Be the first'; the brand squares without one", () => {
+    const { container } = render(
+      <GoingRow going={null} faces={[]} source={{ ...SOURCE, imageUrl: "https://cdn.example.com/p.jpg" }} filler="photo" />,
+    );
+    const tiles = Array.from(container.querySelectorAll("[data-going-filler='photo']"));
+    expect(tiles).toHaveLength(3);
+    const positions = tiles.map((tile) => (tile.querySelector("img") as HTMLImageElement).style.objectPosition);
+    expect(positions).toEqual(["0% 50%", "50% 50%", "100% 50%"]);
+    for (const tile of tiles) {
+      expect(tile.querySelector("img")).toHaveAttribute("alt", "");
+      expect(tile.querySelector("img")).toHaveClass("grayscale");
+      expect(tile.querySelector(".bg-signal.mix-blend-multiply")).not.toBeNull();
+    }
+    expect(container.firstElementChild).toHaveTextContent(/^Be the first$/);
+    cleanup();
+
+    const { container: noPhoto } = render(<GoingRow going={null} faces={[]} source={SOURCE} filler="photo" />);
+    expect(noPhoto.querySelectorAll("[data-going-filler='brand']")).toHaveLength(3);
+  });
+
+  it("host filler: the host's logo (or initial) first, then two outlined squares, and 'Who’s going?'", () => {
+    const { container } = render(
+      <GoingRow going={null} faces={[]} source={{ ...SOURCE, organiserLogoThumbUrl: "/api/organisers/o/logo?s=96" }} filler="host" />,
+    );
+    const logo = container.querySelector("[data-going-filler='host-logo']") as HTMLElement;
+    expect(logo.querySelector("img")).toHaveAttribute("src", "/api/organisers/o/logo?s=96");
+    expect(logo.querySelector("img")).toHaveAttribute("alt", "");
+    const open = container.querySelectorAll("[data-going-filler='host-open']");
+    expect(open).toHaveLength(2);
+    for (const square of open) expect(square).toHaveClass("border-dashed", "-ml-2");
+    expect(container.firstElementChild).toHaveTextContent(/^Who’s going\?$/);
+    cleanup();
+
+    const { container: initials } = render(<GoingRow going={null} faces={[]} source={SOURCE} filler="host" />);
+    expect(initials.querySelector("[data-going-filler='host-logo']")).toHaveTextContent(/^N$/);
   });
 });
 

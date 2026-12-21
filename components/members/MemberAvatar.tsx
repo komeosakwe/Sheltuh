@@ -19,8 +19,9 @@ const SIZE_CLASS = { md: "size-8", face: "size-9", nav: "size-10", card: "size-1
  * the avatar menu and the phone drawer, as the "Navigation" board draws it). An element: that, filling
  * the avatar's box (the account sidebar's orange initial).
  *
- * `shape="rounded"`: the photo in a rounded square (radius 8) rather than the circle (the account
- * sidebar, Latte's 1201 frames).
+ * `shape="rounded"`: the photo, and the initials without one, in a rounded square (radius 8) rather
+ * than the circle (the account sidebar, Latte's 1201 frames; Who's going's faces and list, as the app
+ * draws them, owner 21 Dec 2026).
  */
 export default function MemberAvatar({
   name,
@@ -77,9 +78,9 @@ export default function MemberAvatar({
       ) : typeof fallback !== "string" ? (
         fallback
       ) : fallback === "placeholder" ? (
-        <span data-avatar-placeholder="" className="size-full rounded-full bg-avatar-placeholder" />
+        <span data-avatar-placeholder="" className={`size-full bg-avatar-placeholder ${shape === "rounded" ? "rounded-control" : "rounded-full"}`} />
       ) : (
-        <InitialsAvatar name={name} index={index} size={size} />
+        <InitialsAvatar name={name} index={index} size={size} shape={shape === "rounded" ? "square" : "circle"} />
       )}
     </span>
   );

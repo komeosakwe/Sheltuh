@@ -33,6 +33,7 @@ import WhosGoing from "@/components/WhosGoing";
 import { WhosGoingProvider } from "@/components/whos-going/WhosGoingProvider";
 import type { PreviewMissing } from "@/components/dashboard/editor/preview-event";
 import WhosGoingCard from "@/components/whos-going/WhosGoingCard";
+import { goingFillerSource } from "@/lib/going-display";
 import { ageTagLabel } from "@/lib/age-tag";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { isSafeTicketUrl, reportEventHref } from "@/lib/event-url";
@@ -568,8 +569,8 @@ export default function EventDetailsView({
               </div>
             )}
             {/* Who's going (the owner's event mock): the count, a few faces and I'm going (or See who's going, View
-                attendees), to the panel further down. Nothing while there's no count to show and nothing to do. */}
-            {!preview && <WhosGoingCard />}
+                attendees), to the panel further down. Never empty: with no count, the filler squares and "Who’s going?". */}
+            {!preview && <WhosGoingCard source={goingFillerSource(event)} />}
           </div>
 
           <div className="flex min-w-0 flex-col gap-10 max-lg:pt-4 lg:col-span-7 lg:row-start-2 lg:gap-12 xl:col-span-8">

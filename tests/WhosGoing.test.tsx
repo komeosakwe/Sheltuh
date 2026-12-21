@@ -313,7 +313,9 @@ describe("Who's Going — signed out", () => {
     renderEvent(LIVE_EVENT, signedOut());
     const region = await panel();
     expect(region).not.toHaveTextContent(/\d/);
-    expect(summaryCard()).toBeNull();
+    // The row by the facts is still there (owner, 21 Dec 2026): never empty, never a number.
+    expect(summaryCard()).not.toHaveTextContent(/\d/);
+    expect(summaryCard()?.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
     expect(within(region).queryByText("Be one of the first to add yourself.")).toBeNull();
     expect(within(region).getByRole("link", { name: "Sign in to see who’s going" })).toBeInTheDocument();
   });
@@ -350,7 +352,9 @@ describe("Who's Going — signed in", () => {
     openList(region);
     expect(names(region)).toHaveLength(2);
     expect(within(region).queryByText("2")).toBeNull();
-    expect(summaryCard()).toBeNull();
+    // The row by the facts is still there (owner, 21 Dec 2026): never empty, never a number.
+    expect(summaryCard()).not.toHaveTextContent(/\d/);
+    expect(summaryCard()?.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?/);
     cleanup();
 
     member({ count: 0, attendees: [] });
