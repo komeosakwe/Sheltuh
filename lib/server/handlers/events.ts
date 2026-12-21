@@ -8,7 +8,9 @@ import {
   type Db,
 } from "../db";
 import { EVENT_EDIT_CONFLICT_CODE } from "@/lib/api/types";
+import { AGE_RESTRICTION_TIGHTENED, AGE_RESTRICTION_TIGHTENED_CODE } from "@/lib/age-restriction";
 import { REFUND_POLICY_TIGHTENED_CODE } from "@/lib/refund-policy";
+import { storedTicketingLinkErrors } from "@/lib/event-sections";
 import { sendReviewEmailsSoon } from "../email-outbox";
 import { parseEventInput, storedAdmitsOf, storedPlaceOf, type EventInput, type LocationInput } from "../event-input";
 import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
@@ -22,7 +24,7 @@ import {
   payoutsRequired,
 } from "../payouts-refusal";
 import { locationRequired } from "../location-refusal";
-import { EVENT_SELECT, toEvent } from "../records";
+import { ORGANISER_EVENT_LIST_SELECT, toEvent } from "../records";
 import type { Handler } from "../route";
 import type { EventRecord } from "../types";
 import {
@@ -221,6 +223,24 @@ function withStoredTicketing(body: Record<string, unknown>, current: EventRecord
 }
 
 /**
+ * Sections not sent are kept (parseEventSections), so they were never checked
+ * against this edit's ticketing: an event made Sheltüh-ticketed (an external
+ * one switched, without `sections`) would keep links to a ticketing site that
+ * a save sending them refuses. 400 naming each, as that save would
+ * (storedTicketingLinkErrors: TICKETING_LINK_REFUSED). Shared by the
+ * organiser's and the admin's edits.
+ */
+export function refuseKeptTicketingLinks(
+  body: Record<string, unknown>,
+  input: Pick<EventInput, "ticketingMode">,
+  current: Pick<EventRecord, "sections">,
+): void {
+  if (body.sections !== undefined || input.ticketingMode !== "sheltuh") return;
+  const errors = storedTicketingLinkErrors(current.sections);
+  if (Object.keys(errors).length > 0) fail(errors);
+}
+
+/**
  * An edit that would make the refund policy of an event with paid orders, or
  * pending ones that can still be paid (private.event_has_payable_orders), less
  * generous (private.refund_policy_tightens): buyers keep the terms they bought
@@ -233,6 +253,17 @@ export const REFUND_POLICY_TIGHTENED =
 export function refundPolicyTightened(): HttpError {
   return new HttpError(409, REFUND_POLICY_TIGHTENED, { refundPolicy: REFUND_POLICY_TIGHTENED }, {
     code: REFUND_POLICY_TIGHTENED_CODE,
+  });
+}
+
+/**
+ * The 409 for an age restriction made stricter on an event with orders that are paid or can still be paid
+ * (private.age_restriction_rank, private.event_has_payable_orders): `code: "age_restriction_tightened"`,
+ * fieldErrors.ageRestriction.
+ */
+export function ageRestrictionTightened(): HttpError {
+  return new HttpError(409, AGE_RESTRICTION_TIGHTENED, { ageRestriction: AGE_RESTRICTION_TIGHTENED }, {
+    code: AGE_RESTRICTION_TIGHTENED_CODE,
   });
 }
 
@@ -252,7 +283,14 @@ export function eventEditConflict(): HttpError {
 }
 
 /** What the organiser's edit answers (private.edit_event_draft, plus `stale` from EDIT_IF_CURRENT_SQL). */
-type EditResult = "updated" | "not_found" | "not_editable" | "ticketing_frozen" | "refund_policy_tightened" | "stale";
+type EditResult =
+  | "updated"
+  | "not_found"
+  | "not_editable"
+  | "ticketing_frozen"
+  | "refund_policy_tightened"
+  | "age_restriction_tightened"
+  | "stale";
 
 /**
  * private.edit_event_draft only if the event is still the version the client
@@ -285,9 +323,12 @@ const EDIT_IF_CURRENT_SQL = `
  * (only an admin can change them: PATCH /api/admin/events/[eventId]/ticketing).
  * The free flag of an external event, and everything else, stay editable.
  * Without `ticketingMode`, the stored ticketing is kept (withStoredTicketing);
- * without `refundPolicy`, the stored refund policy. A draft that has orders
+ * without `refundPolicy`, the stored refund policy. Without `sections`, the
+ * stored sections are kept, but on a Sheltüh-ticketed result a kept link to a
+ * ticketing site is a 400 naming it (refuseKeptTicketingLinks). A draft that has orders
  * (it was published, then unpublished) can't have its refund policy made less
- * generous: 409 `code: "refund_policy_tightened"` (refundPolicyTightened).
+ * generous: 409 `code: "refund_policy_tightened"` (refundPolicyTightened), nor its age restriction stricter:
+ * 409 `code: "age_restriction_tightened"` (ageRestrictionTightened).
  * Without `state` and `timeZone`, the stored place is kept and the times are
  * read in the stored zone (parseEventInput), so a client that predates them
  * re-saves an event outside Melbourne unchanged. Without `location`, the
@@ -328,6 +369,7 @@ export const updateEventDraft: Handler<{ eventId: string }> = async (req, { even
   }
   // Not for an event the edit can't change (private.edit_event_draft answers not_editable).
   if (current.status === "draft" || current.status === "rejected") {
+    refuseKeptTicketingLinks(raw, input, current);
     refuseStaleVenueLocation(input, current);
     await verifyVenuePlace(deps, caller, input, current);
   }
@@ -359,6 +401,7 @@ export const updateEventDraft: Handler<{ eventId: string }> = async (req, { even
     throw new HttpError(409, TICKETING_FROZEN, fieldErrors);
   }
   if (result === "refund_policy_tightened") throw refundPolicyTightened();
+  if (result === "age_restriction_tightened") throw ageRestrictionTightened();
   return okPrivate(await requireEvent(db, eventId));
 };
 
@@ -425,7 +468,10 @@ async function refuseSubmitWithoutPin(db: Db, organiserId: string, eventId: stri
   if (row && !row.pinned && !row.refused_earlier) throw locationRequired();
 }
 
-/** GET /api/organisers/me/events — newest first; the organiser's own records (`private, no-store`). */
+/**
+ * GET /api/organisers/me/events — newest first; the organiser's own records (`private, no-store`). Without
+ * their logs (`moderationLog: []`; `ticketingLocked` is read on its own): GET /organisers/me/events/{id} has it.
+ */
 export const listMyEvents: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
   const organiser = await requireApprovedOrganiser(db, caller);
@@ -434,7 +480,7 @@ export const listMyEvents: Handler = async (req, _params, { db, verifyAccessToke
   const offset = decodeCursor(url.searchParams.get("cursor"));
 
   const rows = await db.query(
-    `${EVENT_SELECT} where e.organiser_id = $1 order by e.created_at desc, e.id desc limit $2 offset $3`,
+    `${ORGANISER_EVENT_LIST_SELECT} where e.organiser_id = $1 order by e.created_at desc, e.id desc limit $2 offset $3`,
     [organiser.organiserId, limit + 1, offset],
   );
   return okPrivate(toPage(rows.map(toEvent), offset, limit));

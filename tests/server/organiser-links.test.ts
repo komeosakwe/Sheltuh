@@ -515,18 +515,18 @@ describe("joining (POST /api/organiser-links/join)", () => {
     expect(ok.body.displayName).toBe("Café Ünïcode ✨ & Co.");
   });
 
-  it("categories: at most 5 as sent (400), repeats dropped", async () => {
+  it("categories: at most 6 (one of each) as sent (400), repeats dropped", async () => {
     const { token } = await createLink();
     const person = await api.signUp();
     const tooMany = await join(person.token, {
       token,
       displayName: "Neon",
-      categories: ["live-music", "art", "workshop", "pop-up", "theatre", "art"],
+      categories: ["live-music", "art", "workshop", "pop-up", "theatre", "fashion", "art"],
     });
     expect(tooMany.status).toBe(400);
-    expect(tooMany.body.fieldErrors).toEqual({ categories: "Choose up to 5 categories." });
+    expect(tooMany.body.fieldErrors).toEqual({ categories: "Choose up to 6 categories." });
     const huge = await join(person.token, { token, displayName: "Neon", categories: Array(1000).fill("art") });
-    expect(huge.body.fieldErrors).toEqual({ categories: "Choose up to 5 categories." });
+    expect(huge.body.fieldErrors).toEqual({ categories: "Choose up to 6 categories." });
     expect(await organiserRows()).toEqual([]);
 
     const res = await join(person.token, { token, displayName: "Neon", categories: ["art", "art", "live-music", "art"] });

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { saveBlob } from "@/components/analytics/ExportCsvButton";
 import { DashButton } from "@/components/dashboard/ui/DashButton";
 import StatusPill from "@/components/dashboard/ui/StatusPill";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { Notice } from "@/components/ui/Section";
 import { ApiError } from "@/lib/api/client";
-import { getMyPayouts } from "@/lib/api/organisers";
+import { downloadPayoutStatement, getMyPayouts } from "@/lib/api/organisers";
 import type { OrganiserPayoutEvent, OrganiserPayouts } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { formatEventDateShort } from "@/lib/format";
@@ -65,12 +66,20 @@ function joinTitles(titles: string[]): string {
   return `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
 }
 
+/** A row's date: when its share goes out (pending), when it was sent, else when the event ended. */
+function rowDate(item: OrganiserPayoutEvent): string {
+  if (item.pendingCents > 0 && item.dueAt) return formatEventDateShort(item.dueAt);
+  if (item.paidAt) return formatEventDateShort(item.paidAt);
+  return `Ended ${formatEventDateShort(item.endsAt)}`;
+}
+
 /**
  * The organiser's money on /dashboard/payouts, laid out as Latte's FINAL Payouts frame (807:11867): the orange
- * "Next payout" card (what's pending, when it's due and from which events, holding the Stripe account row the
- * page passes in), the total as a tinted row, "History" (one row per event, newest first, with its state pill),
- * then the timing note. Amounts are the organiser's share. What the frame draws that the API has no data for
- * (bank name, booking fees absorbed, refunds, gross, statements) is left out rather than made up.
+ * "Next payout" card (what's pending, when it goes out and from which events, holding the bank row the page passes
+ * in), this year's three tinted rows (paid out, booking fees absorbed, refunds), "History" with "Statements ↓" (one
+ * row per event, newest first, with its state pill and its gross and refunds), the timing note, then Download
+ * statements (this year's CSV, and earlier years'). Amounts are the organiser's share. The timing is what happens
+ * (lib/payouts-copy.ts), not the frame's "every Friday"; refunds are those in full (a part refund isn't taken off).
  */
 export default function PayoutsEarnings({ account, payoutsEnabled }: { account?: ReactNode; payoutsEnabled: boolean }) {
   const auth = useAuth();
@@ -81,6 +90,19 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
+  const [statement, setStatement] = useState<{ year: number | null; error: string | null }>({ year: null, error: null });
+
+  /** Download statements: the year's CSV (GET /organisers/me/payouts/statement.csv), saved as a file. */
+  async function downloadStatement(year: number) {
+    if (statement.year !== null) return;
+    setStatement({ year, error: null });
+    try {
+      saveBlob(await downloadPayoutStatement(year, getToken), `sheltuh-payouts-${year}.csv`);
+      setStatement({ year: null, error: null });
+    } catch (err) {
+      setStatement({ year: null, error: errorText(err, "Couldn’t download the statement. Try again.") });
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -132,12 +154,13 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
   const next = ready ? nextPayout(ready.items) : null;
   const nextLine =
     pendingCents > 0 && next
-      ? [next.dueAt ? `Due ${formatEventDateShort(next.dueAt)}` : null, next.titles.length ? `from ${joinTitles(next.titles)}` : null]
+      ? [next.dueAt ? `Goes out ${formatEventDateShort(next.dueAt)}` : null, next.titles.length ? `from ${joinTitles(next.titles)}` : null]
           .filter(Boolean)
           .join(" · ")
       : "Nothing waiting to be paid";
   // The orange card is there once payouts are on (it holds the account row); before that, only if money is waiting.
   const showNext = payoutsEnabled || pendingCents > 0;
+  const statementYears = ready?.statementYears ?? [];
 
   return (
     <div aria-busy={state.status === "loading" ? true : undefined} className="flex flex-col gap-6">
@@ -175,13 +198,31 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
         ) : (
           <>
             <dl data-payout-totals="" className="flex flex-col gap-2">
-              <Total label="Paid out so far" cents={ready.totals.paidOutCents + ready.totals.sentCents} tag="pop-up" />
+              {ready.year ? (
+                <>
+                  <Total label="Paid out this year" cents={ready.year.paidOutCents} tag="pop-up" />
+                  <Total label="Booking fees absorbed" cents={ready.year.absorbedFeesCents} tag="live-music" />
+                  <Total label="Refunds this year" cents={ready.year.refundedCents} tag="fashion" />
+                </>
+              ) : (
+                <Total label="Paid out so far" cents={ready.totals.paidOutCents + ready.totals.sentCents} tag="pop-up" />
+              )}
             </dl>
 
             <section aria-labelledby="payouts-history-heading" className="flex flex-col gap-4">
-              <h2 id="payouts-history-heading" className="dash-h4">
-                History
-              </h2>
+              <div className="flex items-center justify-between gap-4">
+                <h2 id="payouts-history-heading" className="dash-h4">
+                  History
+                </h2>
+                {statementYears.length > 0 && (
+                  <a
+                    href="#payout-statements"
+                    className="dash-body-s inline-flex min-h-11 items-center gap-1 font-medium text-foreground underline underline-offset-4 hover:decoration-2 sm:min-h-0"
+                  >
+                    Statements<span aria-hidden="true">↓</span>
+                  </a>
+                )}
+              </div>
               <ul className="flex flex-col divide-y divide-surface-border rounded-card border border-surface-border">
                 {ready.items.map((item) => {
                   const row = rowState(item, now);
@@ -189,11 +230,7 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
                   return (
                     <li key={item.eventId} data-payout-row={row.label.toLowerCase()} className="flex flex-col gap-2 p-4">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="dash-mono-s text-muted">
-                          {item.pendingCents > 0 && item.dueAt
-                            ? formatEventDateShort(item.dueAt)
-                            : `Ended ${formatEventDateShort(item.endsAt)}`}
-                        </p>
+                        <p className="dash-mono-s text-muted">{rowDate(item)}</p>
                         <StatusPill tone={row.tone}>{row.label}</StatusPill>
                       </div>
                       <div className="dash-body-s flex items-start justify-between gap-4 font-medium">
@@ -202,6 +239,11 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
                           {payoutAmount(item.paidOutCents + item.sentCents + item.pendingCents)}
                         </p>
                       </div>
+                      {item.beforeRefundsCents !== undefined && (
+                        <p className="dash-body-s text-muted">
+                          Gross {payoutAmount(item.beforeRefundsCents)} · Refunds {payoutAmount(item.refundedCents ?? 0)}
+                        </p>
+                      )}
                       {parts && <p className="dash-body-s text-muted">{parts}</p>}
                     </li>
                   );
@@ -223,7 +265,53 @@ export default function PayoutsEarnings({ account, payoutsEnabled }: { account?:
           </>
         ))}
 
-      {ready?.delayedPayouts && <p className="dash-body-s text-muted">{DELAYED_PAYOUTS_COPY}</p>}
+      {ready && ready.items.length > 0 && (
+        <p data-payouts-note="" className="dash-body-s text-muted">
+          {ready.delayedPayouts ? `${DELAYED_PAYOUTS_COPY} ` : ""}Buyers paid the booking fee unless you chose to absorb it. Refunds
+          are tickets refunded in full.
+        </p>
+      )}
+      {ready && ready.items.length === 0 && ready.delayedPayouts && <p className="dash-body-s text-muted">{DELAYED_PAYOUTS_COPY}</p>}
+
+      {statementYears.length > 0 && (
+        <section id="payout-statements" aria-label="Statements" className="flex scroll-mt-24 flex-col gap-3">
+          <DashButton
+            variant="outline"
+            block
+            busy={statement.year === statementYears[0]}
+            onClick={() => void downloadStatement(statementYears[0])}
+            // Block: the frame's 326×55 bar with a body-size label (not the small buttons' 12px tag).
+            className="dash-body-m h-13.5 font-medium"
+          >
+            {statement.year === statementYears[0] ? "Preparing…" : "Download statements"}{" "}
+            <span className="sr-only">for {statementYears[0]} (CSV)</span>
+          </DashButton>
+          {statementYears.length > 1 && (
+            <p className="dash-body-s text-muted">
+              Earlier years:{" "}
+              {statementYears.slice(1).map((year, index) => (
+                <span key={year}>
+                  {index > 0 && <span aria-hidden="true"> · </span>}
+                  <button
+                    type="button"
+                    aria-busy={statement.year === year || undefined}
+                    onClick={() => void downloadStatement(year)}
+                    aria-label={`Download the ${year} statement (CSV)`}
+                    className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4 sm:min-h-0"
+                  >
+                    {year}
+                  </button>
+                </span>
+              ))}
+            </p>
+          )}
+          {statement.error && (
+            <p role="alert" className="dash-body-s text-danger">
+              {statement.error}
+            </p>
+          )}
+        </section>
+      )}
     </div>
   );
 }

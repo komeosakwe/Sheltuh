@@ -3,11 +3,11 @@ import type { OrganiserStatus } from "@/lib/api/types";
 /**
  * The organiser area's places (Latte's FINAL "Org / Sidebar · 1201" 807:16303 and the 390 frames' tab row), in the
  * frames' order, listing only the pages that are built. The frames draw Overview, Events, Analytics, Attendees,
- * Payouts and Settings. There's no organiser-wide Attendees page yet (each event's buyers are on its own Orders
- * page), so that place is left out until there is; "Settings" is the organiser's settings page that exists today,
- * their public profile (/dashboard/profile). Each later page swaps its entry in here.
+ * Payouts and Settings. Attendees is the organiser-wide counts page (/dashboard/attendees; each event's buyers are
+ * still on its own Orders page); "Settings" is the organiser's settings page that exists today, their public profile
+ * (/dashboard/profile). Each later page swaps its entry in here.
  */
-export type OrganiserNavKey = "overview" | "events" | "analytics" | "payouts" | "profile";
+export type OrganiserNavKey = "overview" | "events" | "analytics" | "attendees" | "payouts" | "profile";
 
 export interface OrganiserNavLink {
   key: OrganiserNavKey;
@@ -41,6 +41,7 @@ export const ORGANISER_NAV: OrganiserNavLink[] = [
   { key: "overview", label: "Overview", href: OVERVIEW_HREF },
   { key: "events", label: "Events", href: EVENTS_HREF },
   { key: "analytics", label: "Analytics", href: "/dashboard/analytics" },
+  { key: "attendees", label: "Attendees", href: "/dashboard/attendees" },
   { key: "payouts", label: "Payouts", href: "/dashboard/payouts" },
   { key: "profile", label: "Settings", href: "/dashboard/profile" },
 ];

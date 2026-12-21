@@ -339,6 +339,8 @@ describe("Overview — a new organiser, loading and errors", () => {
     expect(rows[0]).toHaveTextContent("Organiser profile (done)Done — buyers see your name, logo and links.");
     expect(within(rows[1]).getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
     expect(within(rows[2]).getByRole("link", { name: "Add bank account" })).toHaveAttribute("href", "/dashboard/payouts");
+    // When payouts happen, truthfully: after each event (not on a weekly day).
+    expect(rows[2]).toHaveTextContent("Add your bank account so we can pay you after each event.");
     const week = screen.getByRole("region", { name: "This week" });
     expect(within(week).getAllByText("0")).toHaveLength(3);
     expect(screen.queryByText("Nice work!")).toBeNull();

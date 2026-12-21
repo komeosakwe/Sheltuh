@@ -173,8 +173,9 @@ describe("Manage event — settings", () => {
     expect(screen.getByRole("button", { name: /^Tickets / })).toHaveAttribute("aria-controls", "panel-live-tickets");
   });
 
-  it("tells a screen reader why a live event can't be edited here", () => {
-    renderManage({ status: "published", ticketingMode: "sheltuh" });
+  it("tells a screen reader why a live event that has ended can't be edited here", () => {
+    // A live event still on sale can be edited (ManageEventFields.test.tsx); once it's ended, it can't.
+    renderManage({ status: "published", ticketingMode: "sheltuh", startsAt: "2026-03-06T09:00:00.000Z", endsAt: "2026-03-06T12:30:00.000Z" });
     expect(screen.getByText(/This event can.t be edited while it.s published/)).toBeInTheDocument();
   });
 });

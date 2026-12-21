@@ -104,7 +104,7 @@ test.describe("desktop 1440", () => {
     await expect(sidebar.getByText("Organiser · Naarm", { exact: true })).toBeVisible();
 
     const nav = sidebar.getByRole("navigation", { name: "Organiser" });
-    await expect(nav.getByRole("link")).toHaveText(["Overview", "Events", "Analytics", "Payouts", "Settings"]);
+    await expect(nav.getByRole("link")).toHaveText(["Overview", "Events", "Analytics", "Attendees", "Payouts", "Settings"]);
     await expect(nav.getByRole("link", { name: "Events" })).toHaveAttribute("aria-current", "page");
     for (const link of await nav.getByRole("link").all()) {
       expect((await link.boundingBox())?.height).toBe(48);
@@ -198,9 +198,9 @@ for (const vp of [{ width: 768, height: 1024 }]) {
       await expect(drawer.getByRole("button", { name: "Hide organiser menu" })).toBeFocused();
       await expect(drawer.getByRole("link", { name: "Payouts" })).toHaveAttribute("aria-current", "page");
 
-      // Tab goes round inside it: « , the five places, Log out, and back to «.
+      // Tab goes round inside it: « , the six places, Log out, and back to «.
       const seen: string[] = [];
-      for (let i = 0; i < 8; i += 1) {
+      for (let i = 0; i < 9; i += 1) {
         await page.keyboard.press("Tab");
         seen.push(
           await page.evaluate(() => {
@@ -210,7 +210,7 @@ for (const vp of [{ width: 768, height: 1024 }]) {
           }),
         );
       }
-      expect(seen).toEqual(["Overview", "Events", "Analytics", "Payouts", "Settings", "Log out", "Hide organiser menu", "Overview"]);
+      expect(seen).toEqual(["Overview", "Events", "Analytics", "Attendees", "Payouts", "Settings", "Log out", "Hide organiser menu", "Overview"]);
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
       await expect(drawer.getByRole("button", { name: "Log out" })).toBeFocused();
@@ -294,7 +294,7 @@ for (const vp of [
     await expect(page.locator("[data-organiser-sidebar]")).toBeHidden();
     await expect(page.getByRole("button", { name: "Show organiser menu" })).toHaveCount(0);
     await expect(tabs).toHaveAttribute("aria-label", "Organiser");
-    await expect(tabs.getByRole("link")).toHaveText(["Overview", "Events", "Analytics", "Payouts", "Settings"]);
+    await expect(tabs.getByRole("link")).toHaveText(["Overview", "Events", "Analytics", "Attendees", "Payouts", "Settings"]);
     await expect(tabs.getByRole("link", { name: "Events" })).toHaveAttribute("aria-current", "page");
     for (const link of await tabs.getByRole("link").all()) {
       expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
