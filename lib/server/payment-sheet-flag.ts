@@ -7,9 +7,13 @@
  * client secret, which can be confirmed again and again until the order's pay
  * deadline, so (docs/architecture.md, "App checkout") such a checkout needs a
  * signed-in member with a verified email buying for that same email
- * (requireAppBuyer, ./handlers/orders.ts), and its declines are limited per
- * order and per account (APP_DECLINE_LIMITS, counted from
- * payment_intent.payment_failed: over either limit, the checkout is closed).
+ * (requireAppBuyer, ./handlers/orders.ts), an account has one open app
+ * checkout at a time and starts at most 5 an hour (APP_CHECKOUT_LIMITS), and
+ * its declines are limited per order and per account (APP_DECLINE_LIMITS,
+ * counted from payment_intent.payment_failed: over either limit, the checkout
+ * is closed, and over the account's no new one is started), with a
+ * platform-wide breaker that answers as if this were off. Check the webhook
+ * events with `npm run webhook-events` (scripts/webhook-events.ts).
  *
  * The native app's payment sheet (checkout `paymentUi: "payment_sheet"`,
  * docs/architecture.md, "App checkout") is dark-launched behind

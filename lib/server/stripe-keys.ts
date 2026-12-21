@@ -7,7 +7,7 @@
  * returned in a reason: only which variable is wrong and the modes.
  */
 
-type StripeMode = "test" | "live";
+export type StripeMode = "test" | "live";
 
 /** `sk_`/`rk_` (secret or restricted) for the secret key, `pk_` for the publishable one. */
 function keyMode(key: string | undefined, prefixes: readonly string[]): StripeMode | undefined {
@@ -47,4 +47,13 @@ export function matchingPublishableKey(publishableKey: string | undefined, secre
   if (check.ok) return check.key;
   console.error(`Card payments are off: ${check.reason}`);
   return undefined;
+}
+
+/**
+ * The mode of the secret key the server calls Stripe with (`sk_live_` / `rk_live_`: live; `sk_test_` /
+ * `rk_test_`: test), or undefined when it's unset or not a secret key. The Stripe webhook ignores an event of
+ * the other mode (stripeWebhook, ./handlers/orders.ts). Never the key itself.
+ */
+export function secretKeyMode(secretKey: string | undefined): StripeMode | undefined {
+  return keyMode(secretKey, ["sk", "rk"]);
 }

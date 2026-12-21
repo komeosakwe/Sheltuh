@@ -2016,6 +2016,62 @@ intent in place of the Checkout Session, and no migration.
   order's buyer is a verified account (the app always sends its token and
   the account's email: `mobile/src/api/checkout.ts`), which the decline
   limits count on.
+- **Card-testing protection: one open checkout, and few new ones, per
+  account.** Without these, a tester could open many app checkouts before
+  any decline landed, read each one's client secret from the
+  unauthenticated `GET …/payment`, and try cards on all of them at once.
+  - **At most one open app checkout per account**
+    (`closeOtherAppCheckouts`). Once a new app checkout is open (its
+    payment intent recorded: `runPaidCheckout`'s `afterOpen`, never for a
+    replay or a refusal), every other pending order with the same
+    `lower(buyer_email)` that records a payment intent (`pi_…`) is closed
+    as Back closes one (`closePendingCheckout`: the payment intent
+    cancelled first, then the order failed and any seats released; one
+    Stripe already has a payment for is left to the webhook). Web
+    checkouts (`cs_…`) and other accounts' are never touched. Of several
+    made at the same moment, each closes every other one recorded before
+    its own look, so at most one is left open (two can close each other;
+    the buyer starts again). The read uses
+    `orders_pending_card_created_idx` (pending card orders by
+    `created_at`, a small set: the sweeper closes each at its pay
+    deadline), a day back. A close Stripe can't be asked about is logged
+    (a count and the new order's short reference) and left to the pay
+    deadline; the new checkout is made all the same.
+  - **5 new app checkouts an hour per account**
+    (`APP_CHECKOUT_LIMITS.perAccount`, bucket `app_checkouts:account`,
+    keyed `accountKey`; `takeAppCheckout`), taken in the attempt's
+    `createOrder`, so only when a new order is about to be made (never for
+    a replay or a reused order). Over it: 429 `code:
+    "account_rate_limited"`, `Retry-After` 3600, before the order is
+    written.
+  - **No new app checkout while the account is over its decline limit.**
+    `requireAppBuyer` reads (`keyedLimitOver`, a primary-key read of
+    `private.client_rate_limits`, no hit) the account's
+    `app_payment_declines:account` counter: once its 10th decline in the
+    day has landed, a new app checkout is a 429 `code:
+    "account_declines_limited"` ("Too many card payments have been
+    declined on your account. Try again later.", `Retry-After` the rest of
+    the window), before anything is written. The web's checkout (a guest
+    checkout on Stripe's own form) is unaffected.
+  - **A platform-wide breaker** (`APP_DECLINE_LIMITS.platform`, bucket
+    `app_payment_declines:platform` on the fixed `PLATFORM_KEY`, which
+    needs no secret). Every counted decline, all accounts together, hits
+    it; the 50th within 10 minutes of the window's first trips it. Until
+    the window ends, every new app checkout gets the 503 `PAYMENT_SHEET_OFF`
+    (as with `APP_PAYMENT_SHEET` unset; checked first in `requireAppBuyer`,
+    before the token, so the app falls back to the web checkout for
+    everyone), and the logs get one warning per window starting `OPS: app
+    payment breaker tripped` (bucket `app_payment_breaker_log`). Checkouts
+    already open keep their own limits. It bounds an attack spread over
+    many verified accounts, each within its own limits.
+  Order in a paid app checkout: the 400 / switch-off 503 of
+  `parsePaymentUi`, `requirePaymentSheetDetails`'s 400s, the breaker's
+  503, the 401 / 403 / 400 of the verified buyer, the account's decline
+  429, then (new orders only) the per-client limits in the attempt, the
+  account's checkout 429, the order, Stripe, and closing the account's
+  other app checkouts. All the counters are fixed windows on
+  `private.take_client_rate_limit` (no migration); without
+  `STRIPE_WEBHOOK_SECRET` the per-account ones fail open, logged.
 - **Card-testing protection: decline limits** (`APP_DECLINE_LIMITS`,
   `limitAppDeclines`). Each `payment_intent.payment_failed` for the payment
   intent recorded on a **pending** order (as for the other events: only
@@ -2025,10 +2081,12 @@ intent in place of the Checkout Session, and no migration.
   keyed HMAC of the lower-cased `buyer_email`, never the email itself), on
   `private.take_client_rate_limit` (no migration: new bucket names in
   `private.client_rate_limits`, salted from `STRIPE_WEBHOOK_SECRET`, purged
-  a day after their window starts). The 5th decline within an hour of the
-  order's first, or the 10th within a day of the account's first (across
-  its orders; from then on each new order of theirs on its first decline
-  until the day's window ends), closes the checkout with
+  a day after their window starts), and one on the platform's breaker
+  (above). The 5th decline within an hour of the order's first, or the
+  10th within a day of the account's first (across its orders; from then
+  until the day's window ends the account can't start an app checkout at
+  all, above, and any still open closes on its next decline), closes the
+  checkout with
   `closePendingCheckout`, as Back does: the payment intent is cancelled
   first, so it can't be confirmed again, then the order fails and any seats
   are released; `GET …/payment` then answers `closed` (`ended`) and the app
@@ -2159,8 +2217,9 @@ intent in place of the Checkout Session, and no migration.
 - **Deploy order:** the server with `APP_PAYMENT_SHEET` unset, then the
   Stripe webhook endpoint's `payment_intent.succeeded`,
   `payment_intent.canceled` and `payment_intent.payment_failed` events
-  (test and live mode, `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`),
-  then `APP_PAYMENT_SHEET=1` (tried on a Preview deployment in test mode
+  (test and live mode, `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`;
+  checked read-only by `npm run webhook-events -- --mode test|live`,
+  `scripts/webhook-events.ts`), then `APP_PAYMENT_SHEET=1` (tried on a Preview deployment in test mode
   first), and only then an app build that sends `paymentUi` (with the
   account's token and email, as `mobile/src/api/checkout.ts` does). Without the events, app payments are taken but never
   fulfilled; the sweeper's `stale_complete` warning is the signal (the
@@ -2191,7 +2250,17 @@ intent in place of the Checkout Session, and no migration.
   `TEST_DATABASE_URL`, the webhook
   racing the sweeper, the payment page and Back, a double press, two
   deliveries at once, a seated release race, and the decline limit's close
-  racing `payment_intent.succeeded`, general admission and seated), plus
+  racing `payment_intent.succeeded`, general admission and seated; one
+  account's checkouts started at once leaving at most one open, and past
+  its hourly limit making no more than the limit). Also: a new app
+  checkout closing the account's older one (general admission and seated;
+  any email case; web checkouts and other accounts untouched; one Stripe
+  has a payment for left to the webhook; Stripe unreachable logged), the
+  hourly limit (a replay not counted, seated too, another account
+  unaffected), the account's decline 429 (a read: no hit; the window's
+  end), the breaker (the 50th decline, the 503 for everyone, one warning,
+  open checkouts and the web unaffected, counted without the secret), and
+  the webhook's mode check, plus
   cases in
   `checkout-attempts`, `checkout-expiry`, `payment-refunds` and
   `order-transfers` (an app transfer order through the payouts job's
@@ -2217,18 +2286,42 @@ intent in place of the Checkout Session, and no migration.
   `GET …/payment` stays the order id's alone (the web's payment page and
   the app share it). The decline limits bound what that holder can do
   with it: at most 4 declines before the 5th closes the order.
-- **Card testing, what's left.** The decline limits act on Stripe's
-  `payment_intent.payment_failed`, so after the event arrives: declines
-  confirmed faster than webhooks are delivered can overshoot the limit by
-  however many were in flight. The per-account limit closes orders but
-  doesn't refuse new app checkouts: past it, an account still gets one
-  decline per new order, bounded by the per-client checkout limits
-  (`CHECKOUT_RATE_LIMITS.paidCheckout`, `CHECKOUT_LIMITS`; seated,
-  `SEAT_HOLD_LIMITS.perClient`) and by how many verified email addresses a
-  tester controls (one account per address). Stripe Radar's own
-  card-testing defences apply on top (on by default; any custom Radar rules
-  are the owner's call in the Dashboard). Refusing a checkout outright for
-  an account over its limit would be the next step if needed.
+- **Card testing, what's left.** One account has at most one open app
+  checkout and starts at most 5 an hour, and none once it's over its
+  decline limit, so one account tests at most a handful of cards an hour
+  however it parallelises. What's left:
+  - The decline limits act on Stripe's `payment_intent.payment_failed`,
+    so after the event arrives: declines confirmed faster than webhooks
+    are delivered can overshoot a limit by however many were in flight on
+    the one open checkout (Stripe's own per-payment-intent attempt limits
+    and Radar bound that burst).
+  - Closing the account's other checkouts happens just after the new one
+    is open: for that moment (a Stripe cancel call) two can be payable.
+    A close Stripe can't be asked about leaves the older one open until
+    its pay deadline (15 minutes, the sweeper). Both are logged.
+  - A tester with many verified email addresses (one account each) gets
+    each account's allowance; the platform breaker (50 declines in 10
+    minutes, all accounts) bounds that in all by sending every app buyer
+    to the web checkout while it's tripped. That is also its cost: a
+    tester can trip it on purpose and push everyone to the web checkout
+    for 10 minutes at a time (never a refusal; the web checkout is Stripe
+    Checkout, with Stripe's own card-testing defences). Ops see the
+    `OPS: app payment breaker tripped` warning in the logs; it isn't
+    emailed.
+  - The breaker counts only declines on the app's payment intents; the
+    web checkout's are Stripe Checkout's to handle, as before.
+  - Stripe Radar's own card-testing defences apply on top (on by default;
+    any custom Radar rules are the owner's call in the Dashboard).
+- **Per-account limits fail open without the secret.** Without
+  `STRIPE_WEBHOOK_SECRET` (which also stops the webhook) the per-order and
+  per-account counters, the hourly checkout limit and the account's
+  decline 429 are skipped, logged; one open checkout per account and the
+  platform breaker still apply.
+- **Events of the other mode are ignored.** The webhook ignores, with a
+  200 and a warning naming the event id and type, any event whose
+  `livemode` isn't the mode of `STRIPE_SECRET_KEY` (`sk_live_` /
+  `rk_live_`: live; `Deps.stripeKeyMode`). With a secret key whose mode
+  can't be told, nothing is checked (the deploy can't call Stripe anyway).
 - **Decline counts aren't deduplicated.** Stripe can deliver one event
   twice (and redelivers after a non-2xx; we answer 200): a duplicate counts
   as a second decline. It errs towards closing a checkout early, and the

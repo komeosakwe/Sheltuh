@@ -9,6 +9,7 @@ import type { EmailMessage } from "@/lib/server/email";
 import type { MailDomainAnswer } from "@/lib/server/mail-domain";
 import { PlacesUnavailableError, type GooglePlace, type PlaceSuggestion, type Places } from "@/lib/server/places";
 import type { AppleWalletConfig, GoogleWalletConfig } from "@/lib/server/wallet/config";
+import type { StripeMode } from "@/lib/server/stripe-keys";
 import { runHandler, type Handler } from "@/lib/server/route";
 
 export const WEBHOOK_SECRET = "whsec_test_secret";
@@ -326,12 +327,12 @@ export function createFakeStripe() {
 
 export type FakeStripe = ReturnType<typeof createFakeStripe>;
 
-/** A signed webhook request exactly as Stripe would send it. */
+/** A signed webhook request exactly as Stripe would send it: a test-mode event unless `livemode` says otherwise. */
 export function stripeWebhookRequest(
-  event: { type: string; data: { object: unknown }; id?: string; created?: number },
+  event: { type: string; data: { object: unknown }; id?: string; created?: number; livemode?: boolean },
   secret = WEBHOOK_SECRET,
 ) {
-  const payload = JSON.stringify({ id: "evt_test", object: "event", ...event });
+  const payload = JSON.stringify({ id: "evt_test", object: "event", livemode: false, ...event });
   const signature = realStripe.webhooks.generateTestHeaderString({ payload, secret });
   return new Request(`${SITE_URL}/api/stripe/webhook`, {
     method: "POST",
@@ -585,6 +586,8 @@ export class TestApi {
   cronSecret: string | undefined = CRON_SECRET;
   /** The Stripe publishable key as Deps reports it; undefined to simulate it unset or of the wrong mode. */
   stripePublishableKey: string | undefined = PUBLISHABLE_KEY;
+  /** STRIPE_SECRET_KEY's mode as Deps reports it (test, as PUBLISHABLE_KEY); undefined to simulate it unknown. */
+  stripeKeyMode: StripeMode | undefined = "test";
   /** DELAYED_PAYOUTS as Deps reports it: false (today's destination charges) unless a test turns it on. */
   delayedPayouts = false;
   /** Event clips' Storage; undefined to simulate SUPABASE_CLIP_STORAGE_KEY being unset. */
@@ -623,6 +626,7 @@ export class TestApi {
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
       stripePublishableKey: () => this.stripePublishableKey,
+      stripeKeyMode: () => this.stripeKeyMode,
       siteUrl: () => SITE_URL,
       sendEmail: this.sendEmail,
       defer: (task) => {

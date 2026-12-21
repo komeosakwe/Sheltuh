@@ -23,6 +23,24 @@ export async function takeKeyedLimit(db: Db, key: string, limit: KeyedLimit): Pr
 }
 
 /**
+ * A read of a keyed fixed-window counter, taking no hit: the seconds left in
+ * its window (at least 1) when the counter is over `limit` (its last
+ * takeKeyedLimit was refused: `hits` stops at `limit.hits + 1`), else null
+ * (within it, its window over, or never hit). A primary key lookup
+ * (client_rate_limits_pkey). A window is live while it started less than
+ * `limit.window` ago, as private.take_client_rate_limit counts it.
+ */
+export async function keyedLimitOver(db: Db, key: string, limit: KeyedLimit): Promise<number | null> {
+  const [row] = await db.query<{ retry_after: number }>(
+    `select greatest(1, ceil(extract(epoch from (r.window_started_at + $3::interval) - now())))::int as retry_after
+       from private.client_rate_limits r
+      where r.client_key = $1 and r.bucket = $2 and r.window_started_at > now() - $3::interval and r.hits > $4`,
+    [key, limit.bucket, limit.window, limit.hits],
+  );
+  return row ? Number(row.retry_after) : null;
+}
+
+/**
  * The secret rate-limit keys are salted with, or undefined when it isn't
  * configured (logged, naming only the limits skipped): the caller fails open.
  */

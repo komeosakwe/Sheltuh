@@ -430,6 +430,12 @@ export interface PaidCheckout {
   paymentUi: CheckoutPaymentUi | null;
   /** Makes pending order `orderId` (and, seated, its holds): throws on a refusal, having written nothing. */
   createOrder(orderId: string): Promise<void>;
+  /**
+   * Run once the checkout is open (its Stripe object recorded on order `orderId`), before the answer: never for a
+   * replay or a refusal. Must not throw. The app's checkout closes the account's other open ones here
+   * (closeOtherAppCheckouts, ./handlers/orders.ts).
+   */
+  afterOpen?(orderId: string): Promise<void>;
   /** The 429 for a refused per-client limit: the per-minute one, or one of the per-window ones. */
   limitError(limit: "minute" | "window"): HttpError;
 }
@@ -945,6 +951,7 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     throw CHECKOUT_EXPIRED();
   }
   if (finished.result !== "open") throw inProgress(null);
+  if (checkout.afterOpen) await checkout.afterOpen(orderId);
   // The order id goes back only to the client that made the order (it's in the payment page's URL and Stripe's
   // return URL anyway), so the page can cancel it if the buyer goes Back: never cached.
   // With the order access token: only this answer (and a replay to this client) ever carries it. A reused order

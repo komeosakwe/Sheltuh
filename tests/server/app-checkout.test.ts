@@ -4,9 +4,16 @@ import { calculateBookingFeeCents } from "@/lib/fees";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import { STRIPE_SESSION_REQUEST, UNUSED_INTENT_CANCEL_REQUEST } from "@/lib/server/checkout-attempts";
 import { CHECKOUT_EXPIRY_STRIPE_REQUEST, runCheckoutExpiry } from "@/lib/server/handlers/checkout-expiry";
+import { PLATFORM_KEY } from "@/lib/server/client-key";
+import type { Deps } from "@/lib/server/deps";
+import { runHandler } from "@/lib/server/route";
+import { PAYMENT_SHEET_OFF } from "@/lib/server/order-input";
 import {
   APP_BUYER_EMAIL_MISMATCH,
+  APP_CHECKOUT_LIMITS,
+  APP_CHECKOUTS_LIMITED,
   APP_DECLINE_LIMITS,
+  APP_DECLINES_LIMITED,
   APP_PAYMENT_LATEST_MINUTES,
   BUYER_STRIPE_REQUEST,
   cancelPendingOrder,
@@ -109,11 +116,24 @@ function checkout(
   });
 }
 
-/** A new app checkout (its own key); the pending order's id. */
-async function appOrder(body: Record<string, unknown> = BASKET, on?: EventRecord): Promise<string> {
-  const res = await checkout(body, { key: crypto.randomUUID(), on });
+/** A buyer for an app checkout: a signed-in member with a verified email, buying for it. */
+type AppMember = { token: string; email: string };
+
+/**
+ * A new app checkout (its own key); the pending order's id. By the fan unless `as` is another member: an account
+ * has at most one open app checkout (a new one closes its others), so a test that needs several open at once makes
+ * them as different members (newMember).
+ */
+async function appOrder(body: Record<string, unknown> = BASKET, on?: EventRecord, as?: AppMember): Promise<string> {
+  const res = await checkout(as ? { ...body, buyerEmail: as.email } : body, { key: crypto.randomUUID(), on, token: as?.token });
   expect(res.status).toBe(201);
   return res.body.orderId as string;
+}
+
+/** Another signed-in member with a verified email, for an app checkout of their own (appOrder's `as`). */
+async function newMember(): Promise<AppMember> {
+  const member = await api.signUp({ email: `member-${crypto.randomUUID().slice(0, 8)}@example.com` });
+  return { token: member.token, email: member.email };
 }
 
 const payment = (orderId: string) =>
@@ -572,7 +592,7 @@ describe("paying in the app switched off (APP_PAYMENT_SHEET unset)", () => {
 
   it("switched off after an app order was made: that order's payment page, Back and webhook still work (new checkouts only)", async () => {
     const orderId = await appOrder();
-    const other = await appOrder();
+    const other = await appOrder(BASKET, undefined, await newMember());
     vi.stubEnv("APP_PAYMENT_SHEET", undefined);
     expect((await checkout(BASKET, { key: crypto.randomUUID() })).status).toBe(503);
 
@@ -757,13 +777,14 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
   it("cancels each overdue app checkout's payment intent; Stripe's answer decides, as for sessions", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "info").mockImplementation(() => {});
-    const released = await appOrder();
-    const paid = await appOrder();
-    const processing = await appOrder();
-    const cancelled = await appOrder({ ...BASKET, lineItems: [{ ticketTypeId: "vip", quantity: 1 }] });
-    const unreachable = await appOrder({ ...BASKET, lineItems: [{ ticketTypeId: "vip", quantity: 2 }] });
-    const missing = await appOrder({ ...BASKET, lineItems: [{ ticketTypeId: "vip", quantity: 3 }] });
-    const fresh = await appOrder({ ...BASKET, lineItems: [{ ticketTypeId: "ga", quantity: 1 }] });
+    // Each its own member's: an account has one open app checkout at a time.
+    const released = await appOrder(BASKET, undefined, await newMember());
+    const paid = await appOrder(BASKET, undefined, await newMember());
+    const processing = await appOrder(BASKET, undefined, await newMember());
+    const cancelled = await appOrder({ ...BASKET, lineItems: [{ ticketTypeId: "vip", quantity: 1 }] }, undefined, await newMember());
+    const unreachable = await appOrder({ ...BASKET, lineItems: [{ ticketTypeId: "vip", quantity: 2 }] }, undefined, await newMember());
+    const missing = await appOrder({ ...BASKET, lineItems: [{ ticketTypeId: "vip", quantity: 3 }] }, undefined, await newMember());
+    const fresh = await appOrder({ ...BASKET, lineItems: [{ ticketTypeId: "ga", quantity: 1 }] }, undefined, await newMember());
     for (const id of [released, paid, processing, cancelled, unreachable, missing]) await age(id, CHECKOUT_PAY_MINUTES + 1);
     (await intentOf(paid)).status = "succeeded";
     (await intentOf(processing)).status = "processing";
@@ -888,7 +909,7 @@ describe("payment_intent.succeeded / payment_intent.canceled", () => {
     const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
     const seats = (seatIds: string[]) => ({ seats: { mapVersion: seated.seating!.version, seatIds }, ...APP });
     const sold = await appOrder(seats(["A1"]), seated);
-    const dropped = await appOrder(seats(["A2"]), seated);
+    const dropped = await appOrder(seats(["A2"]), seated, await newMember());
     await webhook(intentEvent("payment_intent.succeeded", sold));
     await webhook(intentEvent("payment_intent.canceled", dropped, {}, "evt_pi_2"));
     const states = await seatStates(api, seated.eventId);
@@ -1246,11 +1267,13 @@ describe("declined payments (payment_intent.payment_failed)", () => {
     await decline(orderId, 2, "evt_after");
     expect(await declineCounters()).toEqual(counters);
     expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledTimes(1);
-    // Keyed hashes only: one counter per order and one per account, 64 hex characters each.
-    expect(counters.map((c) => [c.bucket, c.client_key.length])).toEqual([
-      ["app_payment_declines:account", 64],
-      ["app_payment_declines:order", 64],
+    // Keyed hashes only: one counter per order and one per account, 64 hex characters each; and the platform's.
+    expect(counters.map((c) => [c.bucket, c.client_key.length, c.hits])).toEqual([
+      ["app_payment_declines:account", 64, 5],
+      ["app_payment_declines:order", 64, 5],
+      ["app_payment_declines:platform", 64, 5],
     ]);
+    expect(counters[2].client_key).toBe(PLATFORM_KEY);
   });
 
   it("seated: the 5th decline releases the seats", async () => {
@@ -1265,23 +1288,32 @@ describe("declined payments (payment_intent.payment_failed)", () => {
     expect((await payment(orderId)).body).toMatchObject({ status: "closed", reason: "ended", seated: true });
   });
 
-  it("per account, across orders: the 10th decline in a day closes its order, then each new order on its first", async () => {
+  it("per account, across orders: the 10th decline in a day closes its order; then no new app checkout until the window ends", async () => {
     expect(APP_DECLINE_LIMITS.perAccount).toEqual({ bucket: "app_payment_declines:account", declines: 10, window: "1 day" });
     const first = await appOrder();
-    const second = await appOrder();
-    const third = await appOrder();
     await decline(first, 4, "evt_a");
+    const second = await appOrder(); // closes the first: one open app checkout per account
+    expect((await orderRow(first)).status).toBe("failed");
     await decline(second, 4, "evt_b");
+    const third = await appOrder();
     await decline(third, 1, "evt_c"); // 9 for the account
-    expect((await allOrders()).map((o) => o.status)).toEqual(["pending", "pending", "pending"]);
+    expect((await orderRow(third)).status).toBe("pending");
     await decline(third, 1, "evt_c2"); // the 10th
     expect((await orderRow(third)).status).toBe("failed");
-    expect((await orderRow(first)).status).toBe("pending");
-    expect((await orderRow(second)).status).toBe("pending");
 
-    const fourth = await appOrder();
-    await decline(fourth, 1, "evt_d");
-    expect((await orderRow(fourth)).status).toBe("failed");
+    // Over the account's limit: a new app checkout is a 429 until the window ends, nothing written (a read: no hit).
+    const counters = await declineCounters();
+    const orders = await allOrders();
+    const refused = await checkout(BASKET, { key: crypto.randomUUID() });
+    expect([refused.status, refused.body.error, refused.body.code]).toEqual([429, APP_DECLINES_LIMITED, "account_declines_limited"]);
+    const retryAfter = Number(refused.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThan(86_400 - 120);
+    expect(retryAfter).toBeLessThanOrEqual(86_400);
+    expect(await declineCounters()).toEqual(counters);
+    expect(await allOrders()).toEqual(orders);
+    expect(intentCalls()).toHaveLength(3);
+    // The web's checkout is unaffected (a guest checkout on Stripe's form).
+    expect((await checkout(WEB_BASKET, { key: crypto.randomUUID() })).status).toBe(201);
 
     // Another account's checkout is its own.
     const other = await api.signUp({ email: "other@example.com" });
@@ -1289,6 +1321,12 @@ describe("declined payments (payment_intent.payment_failed)", () => {
     expect(res.status).toBe(201);
     await decline(res.body.orderId as string, 4, "evt_other");
     expect((await orderRow(res.body.orderId as string)).status).toBe("pending");
+
+    // A day after the account's first decline: allowed again.
+    await api.db.query(
+      `update private.client_rate_limits set window_started_at = now() - interval '1 day' where bucket = 'app_payment_declines:account'`,
+    );
+    expect((await checkout(BASKET, { key: crypto.randomUUID() })).status).toBe(201);
   });
 
   it.each(["processing", "succeeded"] as const)(
@@ -1337,7 +1375,7 @@ describe("declined payments (payment_intent.payment_failed)", () => {
     api.delayedPayouts = true;
     const webOrder = (await checkout(WEB_BASKET, { key: OTHER_KEY })).body.orderId as string;
     const appOrderId = await appOrder();
-    const paidOrder = await appOrder();
+    const paidOrder = await appOrder(BASKET, undefined, await newMember());
     expect((await webhook(intentEvent("payment_intent.succeeded", paidOrder, {}, "evt_paid"))).status).toBe(200);
     const failed = { object: "payment_intent", status: "requires_payment_method", amount: BASKET_TOTAL, currency: "aud" };
     const objects = [
@@ -1377,6 +1415,220 @@ describe("declined payments (payment_intent.payment_failed)", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Card-testing protection: one open app checkout per account, and how many it starts (APP_CHECKOUT_LIMITS)
+// ---------------------------------------------------------------------------
+
+describe("one open app checkout per account", () => {
+  it("a new app checkout closes the account's other open ones (payment intent cancelled, order failed); nobody else's", async () => {
+    const stranger = await newMember();
+    const theirs = await appOrder(BASKET, undefined, stranger);
+    // The fan's web checkout (a Checkout Session, guest) is never touched: only payment intents are closed.
+    const web = (await checkout(WEB_BASKET, { key: crypto.randomUUID() })).body.orderId as string;
+    const first = await appOrder();
+    expect(api.stripe.paymentIntents.cancel).not.toHaveBeenCalled();
+    // Any case of the same email is the same account.
+    const second = await appOrder({ ...BASKET, buyerEmail: "FAN@example.com" });
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledTimes(1);
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_test_app_2", { cancellation_reason: "abandoned" }, BUYER_STRIPE_REQUEST);
+    expect((await intentOf(first)).status).toBe("canceled");
+    expect((await orderRow(first)).status).toBe("failed");
+    expect((await payment(first)).body).toMatchObject({ status: "closed" });
+    expect((await payment(second)).body).toMatchObject({ status: "open" });
+    expect((await orderRow(theirs)).status).toBe("pending");
+    expect((await orderRow(web)).status).toBe("pending");
+    expect(api.stripe.checkout.sessions.expire).not.toHaveBeenCalled();
+    // A replay of the open one closes nothing more.
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("seated: the older checkout's seats are released", async () => {
+    const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
+    const seats = (seatIds: string[]) => ({ seats: { mapVersion: seated.seating!.version, seatIds }, ...APP });
+    const first = await appOrder(seats(["A1"]), seated);
+    const second = await appOrder(seats(["A2"]), seated);
+    const states = await seatStates(api, seated.eventId);
+    expect([states.A1, states.A2]).toEqual(["free", `held:${second}`]);
+    expect((await orderRow(first)).status).toBe("failed");
+  });
+
+  it("an older one Stripe already has a payment for is left to the webhook", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const first = await appOrder();
+    (await intentOf(first)).status = "processing";
+    api.stripe.paymentIntents.cancel.mockRejectedValueOnce(new Stripe.errors.StripeInvalidRequestError({ message: "processing", type: "invalid_request_error" }));
+    await appOrder();
+    expect((await orderRow(first)).status).toBe("pending");
+    expect((await webhook(intentEvent("payment_intent.succeeded", first))).status).toBe(200);
+    expect(await orderRow(first)).toMatchObject({ status: "paid", tickets: 2 });
+  });
+
+  it("Stripe can't be asked: the new checkout is still made, the older one left to its pay deadline, logged by reference only", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const first = await appOrder();
+    api.stripe.paymentIntents.cancel.mockRejectedValueOnce(stripeDown());
+    api.stripe.paymentIntents.retrieve.mockRejectedValueOnce(stripeDown());
+    const second = await appOrder();
+    expect((await orderRow(first)).status).toBe("pending");
+    expect((await orderRow(second)).status).toBe("pending");
+    const warned = warn.mock.calls.flat().map(String).join("\n");
+    expect(warned).toContain("1 of the account's other open app checkouts couldn't be closed");
+    expect(warned).not.toContain(first);
+    expect(warned).not.toContain(APP.buyerEmail);
+  });
+
+  it(`${APP_CHECKOUT_LIMITS.perAccount.hits} new app checkouts an hour per account: then 429 account_rate_limited, nothing written`, async () => {
+    expect(APP_CHECKOUT_LIMITS.perAccount).toEqual({ bucket: "app_checkouts:account", hits: 5, window: "1 hour" });
+    for (let i = 0; i < 4; i++) await appOrder();
+    const fifth = await checkout(BASKET, { key: KEY });
+    expect(fifth.status).toBe(201);
+    const accountCheckouts = () => api.db.query(`select hits from private.client_rate_limits where bucket = 'app_checkouts:account'`);
+    expect(await accountCheckouts()).toEqual([{ hits: 5 }]);
+    // A replay of the open one isn't a new checkout: not counted, and still answered.
+    expect((await checkout(BASKET, { key: KEY })).status).toBe(200);
+    expect(await accountCheckouts()).toEqual([{ hits: 5 }]);
+
+    const orders = await allOrders();
+    const refused = await checkout(BASKET, { key: crypto.randomUUID() });
+    expect([refused.status, refused.body.error, refused.body.code]).toEqual([429, APP_CHECKOUTS_LIMITED, "account_rate_limited"]);
+    expect(refused.headers.get("retry-after")).toBe("3600");
+    expect(await allOrders()).toEqual(orders);
+    expect(intentCalls()).toHaveLength(5);
+    // The open one (the fifth) is untouched by the refusal; the four before it were closed as each next one opened.
+    expect((await orderRow(fifth.body.orderId as string)).status).toBe("pending");
+    expect((await allOrders()).filter((o) => o.status === "pending")).toHaveLength(1);
+
+    // Seated, too; and another account has its own.
+    const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
+    const seatBody = { seats: { mapVersion: seated.seating!.version, seatIds: ["A1"] }, ...APP };
+    const seatRefused = await checkout(seatBody, { key: crypto.randomUUID(), on: seated });
+    expect([seatRefused.status, seatRefused.body.code]).toEqual([429, "account_rate_limited"]);
+    expect((await seatStates(api, seated.eventId)).A1).toBe("free");
+    expect((await appOrder(BASKET, undefined, await newMember())).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the platform's decline breaker (APP_DECLINE_LIMITS.platform)", () => {
+  /** The platform's decline counter, as if `hits` counted declines had happened just now. */
+  async function platformDeclines(hits: number) {
+    await api.db.query(
+      `insert into private.client_rate_limits (client_key, bucket, window_started_at, hits) values ($1, $2, now(), $3)
+       on conflict (client_key, bucket) do update set hits = excluded.hits, window_started_at = excluded.window_started_at`,
+      [PLATFORM_KEY, APP_DECLINE_LIMITS.platform.bucket, hits],
+    );
+  }
+
+  it("the 50th decline in 10 minutes, on any accounts: new app checkouts get the 503 of paying in the app being off; ops warned once", async () => {
+    expect(APP_DECLINE_LIMITS.platform).toEqual({ bucket: "app_payment_declines:platform", declines: 50, window: "10 minutes" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const orderId = await appOrder();
+    const other = await appOrder(BASKET, undefined, await newMember());
+    await platformDeclines(48);
+    await decline(orderId, 1, "evt_49th");
+    expect((await checkout(BASKET, { key: crypto.randomUUID() })).status).toBe(201);
+    const open = (await allOrders()).filter((o) => o.status === "pending").map((o) => o.id);
+
+    await decline(other, 1, "evt_50th");
+    const warned = () => warn.mock.calls.flat().map(String).filter((line) => line.includes("app payment breaker tripped"));
+    expect(warned()).toHaveLength(1);
+    expect(warned()[0]).toContain("OPS: app payment breaker tripped: 50 declined app payments within 10 minutes");
+
+    // Every account, general admission and seated, signed in or not: the switched-off 503 (the app goes to the web).
+    const { event: seated } = await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } });
+    const stranger = await newMember();
+    const limitsBefore = await rateLimits();
+    for (const token of [undefined, null, stranger.token]) {
+      const res = await checkout(BASKET, { key: crypto.randomUUID(), token });
+      expect([res.status, res.body.error, res.body.fieldErrors]).toEqual([503, PAYMENT_SHEET_OFF, { paymentUi: PAYMENT_SHEET_OFF }]);
+    }
+    const seatRes = await checkout({ seats: { mapVersion: seated.seating!.version, seatIds: ["A1"] }, ...APP }, { key: crypto.randomUUID(), on: seated });
+    expect(seatRes.status).toBe(503);
+    expect(await rateLimits()).toEqual(limitsBefore);
+    // Open checkouts carry on (their own limits apply); the web's checkout is unaffected.
+    expect((await allOrders()).filter((o) => o.status === "pending").map((o) => o.id)).toEqual(open);
+    expect((await checkout(WEB_BASKET, { key: crypto.randomUUID(), token: null })).status).toBe(201);
+
+    // More declines in the same window: still tripped, no second warning.
+    await decline(other, 1, "evt_51st");
+    expect(warned()).toHaveLength(1);
+
+    // The window over: app checkouts again.
+    await api.db.query(
+      `update private.client_rate_limits set window_started_at = now() - interval '10 minutes' where client_key = $1`,
+      [PLATFORM_KEY],
+    );
+    expect((await checkout(BASKET, { key: crypto.randomUUID() })).status).toBe(201);
+  });
+
+  it("counts even without the rate-limit secret (the per-order and per-account limits then fail open)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const orderId = await appOrder();
+    const deps = api.deps;
+    // The signature is checked with the real secret; every later read of it (rateLimitSecret) finds it missing.
+    let reads = 0;
+    const noSecret: Deps = {
+      ...deps,
+      stripeWebhookSecret: () => {
+        reads += 1;
+        if (reads === 1) return deps.stripeWebhookSecret();
+        throw new Error("unset");
+      },
+    };
+    const req = await intentEvent("payment_intent.payment_failed", orderId, { status: "requires_payment_method" }, "evt_nosecret");
+    const res = await runHandler(stripeWebhook, req, {}, noSecret);
+    expect(res.status).toBe(200);
+    expect((await declineCounters()).map((c) => [c.bucket, c.hits])).toEqual([["app_payment_declines:platform", 1]]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The webhook's mode check
+// ---------------------------------------------------------------------------
+
+describe("an event of the other mode (livemode isn't the secret key's)", () => {
+  it.each([
+    ["a live-mode event on a test key", "test", true],
+    ["a test-mode event on a live key", "live", false],
+  ] as const)("%s: 200, ignored (nothing fulfilled, counted or closed), logged by event id", async (_label, mode, livemode) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const orderId = await appOrder();
+    api.stripeKeyMode = mode;
+    const request = async (type: "payment_intent.succeeded" | "payment_intent.payment_failed", id: string) => {
+      const signed = await intentEvent(type, orderId, {}, id);
+      const event = JSON.parse(await signed.text()) as { type: string; data: { object: unknown }; id: string };
+      return stripeWebhookRequest({ ...event, livemode });
+    };
+    for (let i = 0; i < APP_DECLINE_LIMITS.perOrder.declines; i++) {
+      expect((await webhook(request("payment_intent.payment_failed", `evt_mode_declined_${i}`))).status).toBe(200);
+    }
+    expect((await webhook(request("payment_intent.succeeded", "evt_mode_paid"))).status).toBe(200);
+    expect(await orderRow(orderId)).toMatchObject({ status: "pending", tickets: 0 });
+    expect(await declineCounters()).toEqual([]);
+    expect(api.stripe.paymentIntents.cancel).not.toHaveBeenCalled();
+    const warned = warn.mock.calls.flat().map(String).join("\n");
+    expect(warned).toContain(`Stripe evt_mode_paid: a ${livemode ? "live" : "test"}-mode payment_intent.succeeded event, but STRIPE_SECRET_KEY is a ${mode} key: ignored.`);
+    expect(warned).not.toContain(orderId);
+  });
+
+  it("the same mode as the key (live and live, test and test) is handled; a key whose mode can't be told checks nothing", async () => {
+    for (const [mode, livemode] of [["live", true], ["test", false], [undefined, true]] as const) {
+      await reset();
+      api = new TestApi(api.db);
+      admin = await signUpAdmin(api);
+      organiser = await approvedOrganiser(api, admin);
+      event = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS });
+      await enablePayouts(api, organiser.organiserId);
+      fan = await api.signUp({ email: APP.buyerEmail });
+      api.stripeKeyMode = mode;
+      const orderId = await appOrder();
+      const signed = await intentEvent("payment_intent.succeeded", orderId);
+      const body = JSON.parse(await signed.text()) as { type: string; data: { object: unknown }; id: string };
+      expect((await webhook(stripeWebhookRequest({ ...body, livemode }))).status).toBe(200);
+      expect(await orderRow(orderId)).toMatchObject({ status: "paid", tickets: 2 });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Races (real Postgres only)
 // ---------------------------------------------------------------------------
 
@@ -1408,6 +1660,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("app checkout races (real Postgr
     expect(results.every((r) => [200, 201, 409].includes(r.status))).toBe(true);
     expect(await allOrders()).toHaveLength(1);
     expect(intentCalls()).toHaveLength(1);
+  });
+
+  it("one account's app checkouts started at once (different keys): at most one is left open", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const results = await Promise.all(Array.from({ length: 4 }, () => checkout(BASKET, { key: crypto.randomUUID() })));
+    expect(results.every((r) => [201, 429].includes(r.status))).toBe(true);
+    const made = results.filter((r) => r.status === 201).map((r) => r.body.orderId as string);
+    expect(made.length).toBeGreaterThan(0);
+    const statuses = await Promise.all(made.map(async (id) => (await orderRow(id)).status));
+    expect(statuses.filter((status) => status === "pending").length).toBeLessThanOrEqual(1);
+    // Every closed one's payment intent was cancelled before its order failed.
+    for (const [i, id] of made.entries()) {
+      if (statuses[i] === "failed") expect((await intentOf(id)).status).toBe("canceled");
+    }
+  });
+
+  it("one account's app checkouts past its hourly limit at once: no more than the limit are made", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const results = await Promise.all(Array.from({ length: 8 }, () => checkout(BASKET, { key: crypto.randomUUID() })));
+    expect(results.filter((r) => r.status === 201).length).toBeLessThanOrEqual(APP_CHECKOUT_LIMITS.perAccount.hits);
+    expect(results.filter((r) => r.status === 429).length).toBeGreaterThanOrEqual(8 - APP_CHECKOUT_LIMITS.perAccount.hits);
+    expect(intentCalls().length).toBeLessThanOrEqual(APP_CHECKOUT_LIMITS.perAccount.hits);
   });
 
   it("seated: Back racing payment_intent.canceled and the sweeper releases the seats once, without a deadlock", async () => {

@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { isIP } from "node:net";
 
 /**
@@ -113,3 +113,13 @@ export function orderKey(orderId: string, secret: string): string {
 export function accountKey(email: string, secret: string): string {
   return keyedHash(ACCOUNT_SALT_CONTEXT, email.trim().toLowerCase(), secret);
 }
+
+/**
+ * The key of a platform-wide counter (the app checkout's decline breaker,
+ * APP_DECLINE_LIMITS.platform in ./handlers/orders.ts): one fixed key, told
+ * apart by its bucket. A plain SHA-256 of a label, not keyed: it stands for
+ * nobody, so there's nothing to hide, and it works without the secret the
+ * per-client keys need (a platform-wide limit never fails open for want of
+ * it). 64 hex characters, as client_rate_limits requires.
+ */
+export const PLATFORM_KEY = createHash("sha256").update("sheltuh/platform-key/v1", "utf8").digest("hex");

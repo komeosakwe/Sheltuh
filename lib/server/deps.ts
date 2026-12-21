@@ -10,7 +10,7 @@ import { createSmtpSender, type SendEmail } from "./email";
 import { isPlainEmailAddress, redactForLog } from "./email-address";
 import { createMailDomainLookup, type MailDomainAnswer } from "./mail-domain";
 import { createPlaces, type Places } from "./places";
-import { matchingPublishableKey } from "./stripe-keys";
+import { matchingPublishableKey, secretKeyMode, type StripeMode } from "./stripe-keys";
 import {
   appleWalletGetter,
   googleWalletConfigFromEnv,
@@ -36,6 +36,11 @@ export interface Deps {
    * before anything is written when it's undefined.
    */
   stripePublishableKey(): string | undefined;
+  /**
+   * The mode of STRIPE_SECRET_KEY (secretKeyMode: `live` for sk_live_ / rk_live_, `test` for sk_test_ /
+   * rk_test_), or undefined when it's unset or isn't a secret key. The webhook ignores events of the other mode.
+   */
+  stripeKeyMode(): StripeMode | undefined;
   /** Public origin of this app, for Stripe redirect URLs, e.g. https://sheltuh.com.au */
   siteUrl(): string;
   /** Transactional email (ticket delivery). Throws if SMTP isn't configured. */
@@ -182,6 +187,7 @@ export function getDeps(): Deps {
     // same value the browser's bundle was built with.
     stripePublishableKey: () =>
       matchingPublishableKey(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, process.env.STRIPE_SECRET_KEY),
+    stripeKeyMode: () => secretKeyMode(process.env.STRIPE_SECRET_KEY?.trim()),
     siteUrl: () => requireEnv("NEXT_PUBLIC_SITE_URL").replace(/\/+$/, ""),
     // Without SMTP, sending fails (and is logged) rather than silently
     // succeeding, so the order's tickets_emailed_at stays null.
