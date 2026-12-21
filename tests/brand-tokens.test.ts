@@ -747,9 +747,11 @@ describe("the brand supplement (docs/design/brand-supplement.md, approved 15 Dec
     // Centred on the first line (from the element's own top edge, so its padding goes on a wrapper).
     expect(icon).toMatch(/inset-inline-start: 0;\s*top: calc\(\(1lh - 1rem\) \/ 2\);\s*width: 1rem;/);
     // Unlayered (outside every @layer), so it beats border-foreground on AuthField and DashField.
-    const rule = css.indexOf('textarea[aria-invalid="true"] {\n  border-color: var(--danger);');
+    const rule = css.indexOf('textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {\n  border-color: var(--danger);');
     expect(rule).toBeGreaterThan(0);
     const before = css.slice(0, rule);
     expect(before.lastIndexOf("@layer")).toBeLessThan(before.lastIndexOf("\n}\n"));
+    // A field that names its own invalid stroke keeps it (the event editor's signal stroke, FORM_INPUT).
+    expect(before).toContain('input:not([type="checkbox"]):not([type="radio"]):not([class*="aria-invalid:border-"])[aria-invalid="true"],');
   });
 });

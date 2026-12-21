@@ -1849,10 +1849,12 @@ h4 {
 
 /* A field in an error state (aria-invalid="true", with its message linked by aria-describedby) draws the --danger border
    (brand-supplement.md §4.3). Unlayered, so it wins over a field's own border-* utility (AuthField's, DashField's), and
-   as specific as the base input rule (its :not()s count). The focus ring stays the foreground's. */
-input:not([type="checkbox"]):not([type="radio"])[aria-invalid="true"],
-select[aria-invalid="true"],
-textarea[aria-invalid="true"] {
+   as specific as the base input rule (its :not()s count). A field that names its own invalid stroke
+   (`aria-invalid:border-*`: the event editor's FORM_INPUT draws the FINAL frames' 2px signal stroke, 807:12529) keeps
+   it. The focus ring stays the foreground's. */
+input:not([type="checkbox"]):not([type="radio"]):not([class*="aria-invalid:border-"])[aria-invalid="true"],
+select:not([class*="aria-invalid:border-"])[aria-invalid="true"],
+textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
   border-color: var(--danger);
 }
 

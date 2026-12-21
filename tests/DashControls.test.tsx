@@ -29,6 +29,14 @@ describe("DashButton", () => {
       expect(dashButtonClass(variant).split(" ")).toEqual(expect.arrayContaining(["min-h-11", "lg-fine:min-h-10"]));
       expect(dashButtonClass(variant)).toEqual(expect.stringContaining("label-tag"));
     }
+    // A caller's own height replaces the pair: lg-fine: would otherwise take a 44px "Load more" down to 40 with a mouse.
+    const own = dashButtonClass("outline", "min-h-11").split(" ");
+    expect(own).toContain("min-h-11");
+    expect(own).not.toContain("lg-fine:min-h-10");
+    // A height only for some pointers (pointer-coarse:min-h-11) keeps the default pair.
+    expect(dashButtonClass("outline", "pointer-coarse:min-h-11").split(" ")).toEqual(
+      expect.arrayContaining(["min-h-11", "lg-fine:min-h-10", "pointer-coarse:min-h-11"]),
+    );
     // The dialogs' call to action: full width, 48px, Label/Button (no Label/Tag).
     expect(dashButtonClass("dark", "", true)).toContain("w-full");
     expect(dashButtonClass("dark", "", true)).not.toContain("label-tag");
