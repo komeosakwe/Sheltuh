@@ -26,6 +26,12 @@ vi.mock("@/lib/api/profiles", () => ({
   updateMyProfile: (...args: unknown[]) => updateMyProfile(...args),
   deleteMyProfile: (...args: unknown[]) => deleteMyProfile(...args),
 }));
+const getMyNewsletter = vi.fn();
+const setMyNewsletter = vi.fn();
+vi.mock("@/lib/api/newsletter", () => ({
+  getMyNewsletter: (...args: unknown[]) => getMyNewsletter(...args),
+  setMyNewsletter: (...args: unknown[]) => setMyNewsletter(...args),
+}));
 const getMyOrganiser = vi.fn();
 vi.mock("@/lib/api/organisers", () => ({
   getMyOrganiser: (...args: unknown[]) => getMyOrganiser(...args),
@@ -48,6 +54,10 @@ beforeEach(() => {
   updateMyProfile.mockReset();
   deleteMyProfile.mockReset();
   getMyOrganiser.mockReset();
+  getMyNewsletter.mockReset();
+  setMyNewsletter.mockReset();
+  // Not getting the weekly email unless a test says so.
+  getMyNewsletter.mockResolvedValue({ subscribed: false });
   // Not an organiser unless a test says so.
   getMyOrganiser.mockRejectedValue(new ApiError(404, "No organiser application."));
 });
@@ -806,5 +816,107 @@ describe("AccountContent and the header share the profile", () => {
     getMyProfile.mockResolvedValue({ ...PROFILE, displayName: "Mia Fresh" });
     rerender(tree(fakeAuthValue({ email: "mia@example.com" })));
     await waitFor(() => expect(screen.getByTestId("header-profile")).toHaveTextContent("Mia Fresh"));
+  });
+});
+
+describe("AccountContent: the weekly email (Notifications)", () => {
+  const card = () => screen.getByRole("region", { name: "Notifications" });
+  const toggle = () => within(card()).getByRole("switch", { name: "Send me what's on each week" });
+
+  beforeEach(() => {
+    getMyProfile.mockResolvedValue(PROFILE);
+  });
+
+  it("loads once with the token getter, then shows the switch off, described by the registry's line", async () => {
+    renderAccount();
+    expect(within(card()).getByText("Loading")).toBeInTheDocument();
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "false"));
+    expect(toggle()).toHaveAccessibleDescription("One email a week. Unsubscribe any time.");
+    expect(getMyNewsletter).toHaveBeenCalledTimes(1);
+    expect(typeof getMyNewsletter.mock.calls[0][0]).toBe("function");
+    expect(setMyNewsletter).not.toHaveBeenCalled();
+  });
+
+  it("turns it on with the Settings consent version, moving at once, busy (focus kept) while it saves, then announces it", async () => {
+    let resolve: (value: { subscribed: boolean }) => void = () => {};
+    setMyNewsletter.mockReturnValue(new Promise((r) => (resolve = r)));
+    renderAccount();
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "false"));
+    toggle().focus();
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-checked", "true");
+    expect(toggle()).toHaveAttribute("aria-disabled", "true");
+    expect(toggle()).not.toBeDisabled();
+    expect(toggle()).toHaveFocus();
+    expect(setMyNewsletter).toHaveBeenCalledWith({ subscribed: true, consentVersion: "settings-2026-12" }, expect.any(Function));
+    // A second press while it saves does nothing.
+    fireEvent.click(toggle());
+    expect(setMyNewsletter).toHaveBeenCalledTimes(1);
+    await act(async () => resolve({ subscribed: true }));
+    expect(toggle()).toHaveAttribute("aria-checked", "true");
+    expect(toggle()).not.toHaveAttribute("aria-disabled");
+    expect(within(card()).getByRole("status")).toHaveTextContent("Turned on. One email a week.");
+  });
+
+  it("turns it off with no consent version", async () => {
+    getMyNewsletter.mockResolvedValue({ subscribed: true });
+    setMyNewsletter.mockResolvedValue({ subscribed: false });
+    renderAccount();
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "true"));
+    fireEvent.click(toggle());
+    await waitFor(() => expect(within(card()).getByRole("status")).toHaveTextContent("Turned off."));
+    expect(setMyNewsletter).toHaveBeenCalledWith({ subscribed: false }, expect.any(Function));
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("a failed save puts the switch back and says why in an alert", async () => {
+    setMyNewsletter.mockRejectedValue(new ApiError(429, "Too many changes. Try again in an hour.", undefined, { code: "rate_limited" }));
+    renderAccount();
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "false"));
+    fireEvent.click(toggle());
+    expect(await within(card()).findByRole("alert")).toHaveTextContent("Too many changes. Try again in an hour.");
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    expect(within(card()).getByRole("status")).toHaveTextContent("");
+  });
+
+  it("couldn't load: says so, with Try again, which loads it again", async () => {
+    getMyNewsletter.mockRejectedValueOnce(new ApiError(500, "boom"));
+    renderAccount();
+    expect(await within(card()).findByRole("alert")).toHaveTextContent("Couldn’t load your email settings.");
+    expect(within(card()).queryByRole("switch")).toBeNull();
+    fireEvent.click(within(card()).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "false"));
+    expect(getMyNewsletter).toHaveBeenCalledTimes(2);
+    expect(within(card()).queryByRole("alert")).toBeNull();
+  });
+
+  it("an expired session offers Sign in, back to /account", async () => {
+    getMyNewsletter.mockRejectedValue(new SessionExpiredError());
+    renderAccount();
+    const alert = await within(card()).findByRole("alert");
+    expect(alert).toHaveTextContent("Your session has expired. Sign in again to continue.");
+    expect(within(alert).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=%2Faccount");
+  });
+
+  it("not switched on for this deploy (503 newsletter_unavailable): the switch is disabled, with a short line", async () => {
+    getMyNewsletter.mockRejectedValue(
+      new ApiError(503, "The weekly email isn't available right now. Try again later.", undefined, { code: "newsletter_unavailable" }),
+    );
+    renderAccount();
+    await waitFor(() => expect(toggle()).toBeDisabled());
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    expect(within(card()).getByText("Not available right now. Try again later.")).toBeInTheDocument();
+    expect(within(card()).queryByRole("alert")).toBeNull();
+    fireEvent.click(toggle());
+    expect(setMyNewsletter).not.toHaveBeenCalled();
+  });
+
+  it("demo: the switch is there, off and disabled, and nothing is fetched", () => {
+    renderAccount(fakeAuthValue({ configured: false, status: "signed-out" }));
+    expect(toggle()).toBeDisabled();
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    // The page's one demo note covers it.
+    expect(screen.getAllByRole("note")).toHaveLength(1);
+    expect(getMyNewsletter).not.toHaveBeenCalled();
   });
 });

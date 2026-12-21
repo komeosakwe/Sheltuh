@@ -31,6 +31,11 @@ vi.mock("@/lib/api/profiles", () => ({
 vi.mock("@/lib/api/organisers", () => ({
   getMyOrganiser: () => Promise.reject(new ApiError(404, "No organiser application.")),
 }));
+// Settings' weekly email card (AccountContent): loaded, off.
+vi.mock("@/lib/api/newsletter", () => ({
+  getMyNewsletter: () => Promise.resolve({ subscribed: false }),
+  setMyNewsletter: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 let blobCount = 0;

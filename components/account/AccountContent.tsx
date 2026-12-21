@@ -6,6 +6,7 @@ import DemoNotice from "@/components/DemoNotice";
 import SignOutFailed from "@/components/auth/SignOutFailed";
 import { Button, ButtonLink, buttonClass } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/Section";
+import { accountKey } from "@/lib/auth/account";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { signInMethodsLabel } from "@/lib/auth/oauth";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
@@ -16,6 +17,7 @@ import { LoadingState } from "@/components/ui/ProgressLoader";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import AccountLinks, { EVENTS_ROWS, type AccountEventsRow } from "./AccountLinks";
 import DeleteProfile from "./DeleteProfile";
+import NewsletterCard, { DemoNewsletterCard } from "./NewsletterCard";
 import ProfileCard, { cardHeadingClass, DemoProfileCard, linkClass, settingsCardClass } from "./ProfileCard";
 
 const RETURN_TO = "/account";
@@ -25,9 +27,10 @@ const RETURN_TO = "/account";
  * 768px (stacked on phones). Left: Your profile (photo, display name, bio, Instagram, the
  * visibility switch: one Save) and Privacy (Blocked members, how we handle your information,
  * Delete your profile behind a disclosure). Right: Sign-in (the email and how it signs in, Sign
- * out: the only log-out on tablet and mobile), Events (Your events for organisers, else Organise
- * events; Organisers you follow), and how to delete the whole account. The frames' Notifications
- * card and Personalised picks have nothing behind them yet, so they aren't shown.
+ * out: the only log-out on tablet and mobile), Notifications (the weekly "what's on" email's switch:
+ * NewsletterCard), Events (Your events for organisers, else Organise events; Organisers you
+ * follow), and how to delete the whole account. The frames' Personalised picks has nothing behind
+ * it yet, so it isn't shown.
  */
 export default function AccountContent() {
   const auth = useAuth();
@@ -128,6 +131,9 @@ export default function AccountContent() {
           )}
         </section>
 
+        {/* Keyed on the account, so another account's choice is never shown or changed. */}
+        <NewsletterCard key={accountKey(auth) ?? ""} getToken={auth.getAccessToken} returnTo={RETURN_TO} />
+
         {eventsRow && (
           <section className={settingsCardClass} aria-labelledby="events-title">
             <h2 id="events-title" className={cardHeadingClass}>
@@ -159,6 +165,7 @@ function DemoAccount() {
         <DemoNotice>Accounts aren&rsquo;t available in this demo.</DemoNotice>
       </div>
       <DemoProfileCard />
+      <DemoNewsletterCard />
     </div>
   );
 }

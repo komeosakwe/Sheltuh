@@ -8,6 +8,8 @@ import Toggle from "./Toggle";
  * setting's name (Body/S Strong) over a line about it (Label/Tag, text/secondary), its switch on
  * the right. The switch is named by the title and described by the line, and the title is its
  * label: pressing the words toggles it too (a far bigger target than the 44 × 24 switch).
+ * `busy`: its change is being saved. Unlike `disabled`, the switch keeps keyboard focus; it's
+ * marked aria-disabled and ignores presses until the save is done.
  */
 export default function SettingRow({
   title,
@@ -15,12 +17,14 @@ export default function SettingRow({
   checked,
   onCheckedChange,
   disabled = false,
+  busy = false,
 }: {
   title: string;
   description?: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
+  busy?: boolean;
 }) {
   const id = useId();
   const titleId = `${id}-title`;
@@ -40,8 +44,11 @@ export default function SettingRow({
       <Toggle
         id={`${id}-switch`}
         checked={checked}
-        onCheckedChange={onCheckedChange}
+        onCheckedChange={(next) => {
+          if (!busy) onCheckedChange(next);
+        }}
         disabled={disabled}
+        aria-disabled={busy ? true : undefined}
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
       />
