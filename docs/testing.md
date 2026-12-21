@@ -91,15 +91,18 @@ $env:JOURNEY="1"; $env:TEST_DATABASE_URL="postgres://postgres@127.0.0.1:5432/pos
 decoder that read anything as a match, can't make the journeys pass
 vacuously.
 
-**Why not `next build` and `next start`?** `lib/server/deps.ts` builds
-`new Stripe(STRIPE_SECRET_KEY)` and has no API-base override. A server
-started with `next start` can't be pointed at a fake Stripe without changing
-production code. The plan's `STRIPE_API_BASE` override (D9, honoured only
-for `sk_test_` keys) needs its own change and a security review. With it in
-place, the same stubs could serve a `next start` on port 3190–3199 and a
-Playwright journey config with no `/api` interception. Until then, the
-journeys run at the HTTP level against the real route modules. Pages,
-`next.config.ts` headers and Next's own request handling aren't exercised.
+**Why not `next build` and `next start`?** When the harness was written,
+`lib/server/deps.ts` had no Stripe API host override, so a server started
+with `next start` couldn't be pointed at a fake Stripe. It now has one, for
+load tests: `STRIPE_API_HOST` (with `STRIPE_API_PORT` and
+`STRIPE_API_PROTOCOL`), honoured only with a test-mode key and never on the
+production deployment (`lib/server/stripe-api-override.ts`; the server refuses to
+start otherwise). `docs/load-testing.md` runs `next start` against a stand-in
+with it. The journeys still run at the HTTP level against the real route
+modules; moving them onto `next start` (port 3190–3199, a Playwright journey
+config with no `/api` interception) is now possible but not done. Until
+then, pages, `next.config.ts` headers and Next's own request handling aren't
+exercised by the journeys.
 
 ### The journeys, and what each adds beyond (a)
 

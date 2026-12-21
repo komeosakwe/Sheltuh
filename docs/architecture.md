@@ -6910,7 +6910,13 @@ What that means:
 - `lib/server/records.ts`: the SQL that reads each record, and the
   row → API-shape mappers.
 - `lib/server/deps.ts`: the production wiring (postgres.js, Supabase Auth,
-  Stripe, SMTP), read from env.
+  Stripe, SMTP), read from env. The Stripe client comes from
+  `lib/server/stripe-client.ts`: api.stripe.com, or, for load tests on a test
+  copy only, a stand-in named by `STRIPE_API_HOST` (refused, and the server
+  won't start via `instrumentation.ts`, on the production deployment or
+  without a test-mode key: `lib/server/stripe-api-override.ts`; tests
+  `tests/server/stripe-client.test.ts`). The
+  load test itself: `scripts/loadtest/`, `docs/load-testing.md`.
 - `lib/api/*`: the browser-side client for the same routes.
 - Usernames: rules `lib/username.ts` (browser-safe) and
   `lib/server/username-input.ts`, handlers `lib/server/handlers/usernames.ts`

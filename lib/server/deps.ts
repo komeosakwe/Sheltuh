@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { after } from "next/server";
-import Stripe from "stripe";
+import type Stripe from "stripe";
 import { parseAdminNotifyEmails } from "./admin-review-email";
 import type { VerifyAccessToken } from "./auth";
 import { createAuthAdmin, type AuthAdmin } from "./auth-admin";
@@ -10,6 +10,7 @@ import { createSmtpSender, type SendEmail } from "./email";
 import { isPlainEmailAddress, redactForLog } from "./email-address";
 import { createMailDomainLookup, type MailDomainAnswer } from "./mail-domain";
 import { createPlaces, type Places } from "./places";
+import { createStripeClient } from "./stripe-client";
 import { matchingPublishableKey } from "./stripe-keys";
 import {
   appleWalletGetter,
@@ -174,7 +175,8 @@ export function getDeps(): Deps {
       };
     },
     stripe() {
-      stripe ??= new Stripe(requireEnv("STRIPE_SECRET_KEY"));
+      // api.stripe.com; a load test's stand-in only with STRIPE_API_HOST on a test copy (./stripe-client.ts).
+      stripe ??= createStripeClient(requireEnv("STRIPE_SECRET_KEY"));
       return stripe;
     },
     stripeWebhookSecret: () => requireEnv("STRIPE_WEBHOOK_SECRET"),

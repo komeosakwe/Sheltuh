@@ -1,0 +1,74 @@
+/**
+ * The opt-in Stripe API host override the load test uses to point the
+ * server's Stripe client (./stripe-client.ts) at a local stand-in instead of
+ * api.stripe.com (docs/load-testing.md; scripts/loadtest/stripe-standin.mjs).
+ *
+ * The override is for test copies only. Stripe forbids load-testing its API
+ * and caps test mode at about 25 requests a second, so a checkout rush is
+ * rehearsed against a stand-in that answers like Stripe. Production must never
+ * be able to use one, so the override is refused outright (stripeApiOverride
+ * throws, and instrumentation.ts runs it when the server starts, so such a
+ * deploy never serves a request; no imports, so that check costs a cold start
+ * nothing):
+ * - on Vercel's production environment (VERCEL_ENV=production), whatever the keys;
+ * - unless STRIPE_SECRET_KEY is a test-mode key (sk_test_ or rk_test_): a
+ *   live key is never sent anywhere but Stripe;
+ * - with a live publishable key (pk_live_), which would mean a live deploy.
+ *
+ * Unset (or blank) STRIPE_API_HOST is today's client exactly: no options, api.stripe.com.
+ */
+
+export interface StripeApiOverride {
+  host: string;
+  port?: number;
+  protocol: "http" | "https";
+}
+
+type Env = Record<string, string | undefined>;
+
+/** A bare host name or IP address: no scheme, path, port, credentials or whitespace. */
+const HOST_PATTERN = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+
+/**
+ * The STRIPE_API_HOST override (with STRIPE_API_PORT and STRIPE_API_PROTOCOL),
+ * or undefined when it isn't set. Throws when it is set where it's never
+ * allowed (above), or when any of the three is malformed. Never logs or
+ * returns a key.
+ */
+export function stripeApiOverride(env: Env = process.env): StripeApiOverride | undefined {
+  const host = env.STRIPE_API_HOST?.trim();
+  const port = env.STRIPE_API_PORT?.trim();
+  const protocol = env.STRIPE_API_PROTOCOL?.trim();
+  if (!host) {
+    if (port || protocol) {
+      throw new Error("STRIPE_API_PORT and STRIPE_API_PROTOCOL only apply with STRIPE_API_HOST: unset them.");
+    }
+    return undefined;
+  }
+  if (env.VERCEL_ENV?.trim() === "production") {
+    throw new Error("STRIPE_API_HOST is set on the production deployment: refused. It's for load tests on test copies only.");
+  }
+  const secretKey = env.STRIPE_SECRET_KEY?.trim() ?? "";
+  if (!secretKey.startsWith("sk_test_") && !secretKey.startsWith("rk_test_")) {
+    throw new Error(
+      "STRIPE_API_HOST needs a test-mode STRIPE_SECRET_KEY (sk_test_… or rk_test_…): refused, so a live key is never sent anywhere but Stripe.",
+    );
+  }
+  if (env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim().startsWith("pk_live_")) {
+    throw new Error("STRIPE_API_HOST is set with a live publishable key (pk_live_…): refused.");
+  }
+  if (!HOST_PATTERN.test(host) || host.length > 253) {
+    throw new Error("STRIPE_API_HOST must be a bare host name or IP address (no scheme, port or path).");
+  }
+  let parsedPort: number | undefined;
+  if (port) {
+    parsedPort = Number(port);
+    if (!/^\d{1,5}$/.test(port) || parsedPort < 1 || parsedPort > 65535) {
+      throw new Error("STRIPE_API_PORT must be a port number (1–65535).");
+    }
+  }
+  if (protocol && protocol !== "http" && protocol !== "https") {
+    throw new Error('STRIPE_API_PROTOCOL must be "http" or "https".');
+  }
+  return { host, ...(parsedPort ? { port: parsedPort } : {}), protocol: protocol === "http" ? "http" : "https" };
+}

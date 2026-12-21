@@ -84,3 +84,6 @@ supabase/.temp/
 *service-account*.json
 # A Google Cloud key as downloaded: <project-id>-<12 hex digits of the key id>.json
 /mobile/*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json
+
+# Load test output (docs/load-testing.md)
+/loadtest-results/
