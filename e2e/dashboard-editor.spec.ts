@@ -1400,3 +1400,64 @@ for (const vp of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+/**
+ * The New event steps' segmented controls show what's chosen as a black fill, drawn from the value (not CSS
+ * :has(), which some browsers lack). Regression: with only a free ticket the Booking fee showed neither option
+ * chosen and a click looked like it did nothing.
+ */
+for (const vp of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 900 },
+]) {
+  test(`/dashboard/new at ${vp.width}px: Booking fee and Who can find this event? show the chosen option`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await signedInAsOrganiser(page);
+    await page.goto("/dashboard/new");
+    await expect(page.getByLabel(EVENT_NAME, { exact: true })).toBeVisible({ timeout: 30_000 });
+    await showStep(page, "Tickets");
+
+    const fee = page.getByRole("group", { name: "Who pays the booking fee" });
+    const option = (name: string) => fee.locator("label").filter({ hasText: name });
+    /** The option's fill: black when chosen, none otherwise. */
+    const fill = (name: string) => option(name).locator("span").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    const BLACK = "rgb(0, 0, 0)";
+
+    // The new event's ticket is free, and Buyer pays is chosen to start, as drawn.
+    await expect(page.locator("#ticket-0-price")).toHaveValue("0");
+    await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
+    expect(await fill("Buyer pays")).toBe(BLACK);
+    expect(await fill("I absorb it")).not.toBe(BLACK);
+
+    await option("I absorb it").click();
+    await expect(fee.getByRole("radio", { name: "I absorb it" })).toBeChecked();
+    await expect(fee.getByRole("radio", { name: "Buyer pays" })).not.toBeChecked();
+    expect(await fill("I absorb it")).toBe(BLACK);
+    expect(await fill("Buyer pays")).not.toBe(BLACK);
+    // The ticket's own select follows.
+    await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("organiser-absorbs");
+
+    await option("Buyer pays").click();
+    await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
+    expect(await fill("Buyer pays")).toBe(BLACK);
+    await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("buyer-pays");
+
+    // Given a price, it keeps the choice: the all-inclusive price includes the fee.
+    await page.locator("#ticket-0-name").fill("Early bird");
+    await page.locator("#ticket-0-price").fill("15");
+    await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
+    await expect(page.getByText("Buyers see one all-inclusive price: A$16.40 for Early bird.")).toBeVisible();
+
+    await showStep(page, "Publish");
+    const findable = page.getByRole("group", { name: "Who can find this event?" });
+    await expect(findable.getByRole("radio", { name: "Public" })).toBeChecked();
+    await expect(findable.getByRole("radio", { name: "Link only" })).toBeDisabled();
+    const findFill = (name: string) =>
+      findable.locator("label").filter({ hasText: name }).locator("span").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await findFill("Public")).toBe(BLACK);
+    expect(await findFill("Link only")).not.toBe(BLACK);
+    expect(await findable.locator("label").filter({ hasText: "Link only" }).evaluate((el) => getComputedStyle(el).cursor)).toBe("not-allowed");
+    await expect(page.getByText("Link only is coming soon.")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+}
