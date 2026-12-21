@@ -21,8 +21,11 @@ export const HOME_LOAD_ERROR = "Couldn’t load events. Check your connection an
 /** All events' section id: the category chips control it. */
 export const HOME_ALL_EVENTS_ID = "home-all-events";
 
-/** The space above each event section (Round 2 §1.4: 64px from 1024px, 48px from 768px, 40px on phones). */
-const SECTION = "mt-10 md:mt-12 lg:mt-16";
+/**
+ * The space above each event section: 40px from 1024px, 32px from 768px, 24px on phones (the owner's spacing fix,
+ * 21 Dec 2026, tightening Round 2 §1.4's 64 / 48 / 40; Home.tsx's SECTION_GAP matches).
+ */
+const SECTION = "mt-6 md:mt-8 lg:mt-10";
 
 /**
  * This weekend's and From organisers you follow's cards (Round 2 §1.2): a grid of three from 1024px
@@ -130,7 +133,7 @@ export default function HomeEventSections() {
 
         {loading && (
           <div aria-hidden="true" data-home-grid-loading="" className={SECTION}>
-            <div className="mb-8 h-10 w-56 max-w-full rounded-badge bg-surface" />
+            <div className="mb-4 h-10 w-56 max-w-full rounded-badge bg-surface" />
             <div className={HOME_GRID}>
               {Array.from({ length: 4 }, (_, i) => (
                 <EventCardPlaceholder key={i} className={i > 0 ? "max-md:hidden" : ""} />
