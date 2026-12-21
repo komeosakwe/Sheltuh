@@ -171,7 +171,7 @@ export const joinWaitlist: Handler<{ eventId: string }> = async (req, { eventId 
 /** The guest's confirmation link, after the response. Never throws: a failure drops the link and is logged without the address. */
 async function sendWaitlistConfirmation(deps: Deps, eventId: string, email: string, link: string, tokenHash: string) {
   try {
-    const event = await findEventById(deps.db, eventId);
+    const event = await findEventById(deps.db, eventId, { log: false });
     if (!event) throw new Error("the event no longer exists");
     await deps.sendEmail(buildWaitlistConfirmationEmail(email, event, link, WAITLIST_LIMITS.confirmHours));
   } catch (err) {

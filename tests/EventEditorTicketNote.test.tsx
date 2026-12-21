@@ -88,6 +88,12 @@ function renderEditor(initial: EventRecord | null = EVENT) {
       <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={initial ?? undefined} onSaved={vi.fn()} />
     </FakeAuthProvider>,
   );
+  // Neither is drawn in the New event frames: each waits behind its own "+ … (optional)" button until asked for (or
+  // there's one already). Open both, as a person adding them does.
+  for (const name of ["+ Last entry (optional)", "+ Line on the ticket (optional)"]) {
+    const opener = screen.queryByRole("button", { name, hidden: true });
+    if (opener) fireEvent.click(opener);
+  }
 }
 
 /** The zone the Starts legend names ("Melbourne time", or "local time" before the suburb is found). */
@@ -135,6 +141,42 @@ async function sentInput(): Promise<Record<string, unknown>> {
   await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
   return updateEventDraft.mock.calls[0][1] as Record<string, unknown>;
 }
+
+describe("EventEditor — last entry and the ticket's line wait behind their buttons on the steps", () => {
+  function renderBare(initial?: EventRecord) {
+    render(
+      <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
+        <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={initial} onSaved={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+  }
+
+  it("a new event shows neither field, only its button; pressing it opens the field, focused, and it stays open once emptied", async () => {
+    renderBare();
+    expect(document.getElementById("lastEntry")).toBeNull();
+    expect(document.getElementById("ticketNote")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "+ Last entry (optional)" }));
+    expect(screen.queryByRole("button", { name: "+ Last entry (optional)" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(control("lastEntry")));
+    type("lastEntry", "22:00");
+    type("lastEntry", "");
+    expect(control("lastEntry")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Line on the ticket (optional)", hidden: true }));
+    await waitFor(() => expect(document.activeElement).toBe(control("ticketNote")));
+    type("ticketNote", "x");
+    type("ticketNote", "");
+    expect(control("ticketNote")).toBeInTheDocument();
+  });
+
+  it("a draft that has them shows both fields straight away", () => {
+    renderBare({ ...EVENT, lastEntryAt: "2027-03-06T11:30:00.000Z", ticketNote: NOTE });
+    expect(control("lastEntry")).toHaveValue("22:30");
+    expect(control("ticketNote")).toHaveValue(NOTE);
+    expect(screen.queryByRole("button", { name: "+ Last entry (optional)", hidden: true })).toBeNull();
+    expect(screen.queryByRole("button", { name: "+ Line on the ticket (optional)", hidden: true })).toBeNull();
+  });
+});
 
 describe("EventEditor — last entry", () => {
   it("is an optional time after Ends in Date and time, labelled with the zone as Starts is, with its hint; Clear is there but off while it's empty", () => {
@@ -345,7 +387,7 @@ describe("EventEditor — last entry for an event of 24 hours or more", () => {
     updateEventDraft.mockResolvedValue(EVENT);
     renderEditor({ ...EVENT, lastEntryAt: "2027-03-06T11:30:00.000Z" });
     expect(document.getElementById("lastEntry-date")).toBeNull();
-    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-08" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-08" } });
     expect(dateInput()).toHaveValue("2027-03-06");
     expect(control("lastEntry")).toHaveValue("22:30");
     expect(control("lastEntry")).toHaveAccessibleName("Last entry time");
@@ -414,10 +456,9 @@ describe("EventEditor — the line on the ticket", () => {
     expect(input).not.toHaveAttribute("placeholder");
     // No native maxlength (it counts UTF-16 units, not the code points the limit is in): checked on save.
     expect(input).not.toHaveAttribute("maxlength");
-    // After the ticket types, before the refund policy.
-    const types = screen.getByRole("heading", { level: 3, name: "Ticket types" });
-    expect(types.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(card.compareDocumentPosition(screen.getByRole("group", { name: /Refund policy/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Not in the frames' Tickets step: kept after its cards (Ticket types, Booking fee, Seating and refunds).
+    const refunds = screen.getByRole("group", { name: "Refunds" });
+    expect(refunds.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("counts the characters as the limit does (cleaned, by code point), read out only near the limit", () => {

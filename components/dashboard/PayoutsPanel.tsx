@@ -6,8 +6,8 @@ import { connectStripeOnboarding, refreshStripeConnectStatus } from "@/lib/api/o
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { LoadingState } from "@/components/ui/ProgressLoader";
-import StatusBadge from "@/components/ui/StatusBadge";
 import PayoutsEarnings from "./PayoutsEarnings";
+import { usePayoutAccount } from "./usePayoutAccount";
 
 export default function PayoutsPanel() {
   const auth = useAuth();
@@ -19,6 +19,7 @@ export default function PayoutsPanel() {
   const [syncing, setSyncing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const hasSynced = useRef(false);
+  const bank = usePayoutAccount(Boolean(organiser?.payoutsEnabled) && organiser?.status === "approved", getToken);
 
   // Landing back here from Stripe's hosted onboarding — sync the real
   // account status once rather than trusting the URL flag on its own.
@@ -70,39 +71,58 @@ export default function PayoutsPanel() {
     }
   }
 
-  // Two sections in the page's column (the page spaces them).
-  return (
+  const status = (
     <>
-      <div className="flex flex-col gap-3 border-t border-foreground pt-5">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-heading text-xl text-foreground">Stripe account</h2>
-          <StatusBadge tone={enabled ? "approved" : "pending"}>{enabled ? "Connected" : "Not set up"}</StatusBadge>
-        </div>
-
-        {syncing && <p className="text-sm text-muted">Checking your Stripe status&hellip;</p>}
-
-        <p className="text-sm text-muted">
-          {enabled
-            ? "Payouts are on."
-            : "Needed before you sell paid tickets."}
+      {syncing && <p className="dash-body-s">Checking your Stripe status&hellip;</p>}
+      {actionError && (
+        <p role="alert" className="dash-body-s text-danger error-icon">
+          {actionError}
         </p>
+      )}
+    </>
+  );
 
-        {actionError && (
-          <p role="alert" className="text-sm text-danger error-icon">
-            {actionError}
-          </p>
-        )}
-
+  // Payouts on: the frame's white row inside the Next payout card (807:11867 "CommBank •••• 2210 · Change"): the bank
+  // Stripe pays (its name and last 4 digits), or the Stripe account while that isn't known. Change opens Stripe's own
+  // update flow.
+  const account = enabled ? (
+    <div className="flex flex-col gap-2 pt-2">
+      <div data-payouts-account="" className="flex items-center justify-between gap-4 rounded-control bg-card p-4 text-foreground">
+        <h3 data-payouts-bank="" className="dash-body-s min-w-0 font-medium break-words">
+          {bank ?? (
+            <>
+              Stripe account <span className="font-normal text-muted">· Connected</span>
+            </>
+          )}
+        </h3>
         <button
           type="button"
           onClick={handleConnect}
           disabled={connecting}
-          className="btn btn-solid min-h-11 w-fit"
+          aria-label={connecting ? "Redirecting to Stripe…" : "Change payout details"}
+          className="dash-body-s shrink-0 font-medium underline underline-offset-2 hover:decoration-2 disabled:opacity-60 pointer-coarse:min-h-11"
         >
-          {connecting ? "Redirecting to Stripe…" : enabled ? "Update payout details" : "Connect with Stripe"}
+          {connecting ? "Redirecting…" : "Change"}
         </button>
       </div>
-      <PayoutsEarnings />
+      {status}
+    </div>
+  ) : undefined;
+
+  return (
+    <>
+      {!enabled && (
+        // Not set up yet (no frame draws it): the account row as its own card, with the way to connect.
+        <div data-payouts-account="" className="flex flex-col items-start gap-3 rounded-card border border-surface-border bg-card p-6">
+          <h2 className="dash-label">Stripe account</h2>
+          <p className="dash-body-s text-muted">Not set up. Needed before you sell paid tickets.</p>
+          {status}
+          <button type="button" onClick={handleConnect} disabled={connecting} className="btn btn-signal min-h-11 w-fit">
+            {connecting ? "Redirecting to Stripe…" : "Connect with Stripe"}
+          </button>
+        </div>
+      )}
+      <PayoutsEarnings account={account} payoutsEnabled={enabled} />
     </>
   );
 }

@@ -1,5 +1,4 @@
 import type { Ref } from "react";
-import { fieldClass } from "@/components/ui/Field";
 import {
   isValidRefundDays,
   MAX_REFUND_DAYS,
@@ -10,6 +9,7 @@ import {
   type RefundPolicy,
   type RefundTerms,
 } from "@/lib/refund-policy";
+import { FORM_HINT, FORM_INPUT, FORM_LABEL } from "@/components/dashboard/editor/form-styles";
 
 interface Props {
   policy: RefundPolicy;
@@ -32,16 +32,14 @@ interface Props {
   timeZone?: string;
   /** Admin authoring: "the organiser" rather than "you". */
   admin: boolean;
-  /** The chosen option's radio, to focus when a save is refused because of the policy. */
-  checkedRef?: Ref<HTMLInputElement>;
+  /** The policy's select, to focus when a save is refused because of the policy. */
+  checkedRef?: Ref<HTMLSelectElement>;
   /** The days input, focused instead when a refused save was from one number of days to another. */
   daysRef?: Ref<HTMLInputElement>;
-  /** The section title's style (the editor's). */
+  /** The label's style (the editor's field label). */
   legendClassName: string;
 }
 
-const NONE_ID = "refund-policy-none";
-const DAYS_ID = "refund-policy-days";
 const POLICY_ERROR_ID = "refundPolicy-error";
 
 /** "It's currently 7 days: choose 7 or fewer, or keep it." for a saved `days_before`; null otherwise. */
@@ -52,16 +50,15 @@ export function savedRefundTermsHint(saved: Partial<RefundTerms> | undefined): s
 }
 
 /**
- * The event editor's "Refund policy" section (Sheltüh-ticketed events only:
- * an external event's ticketing site has its own terms; docs/architecture.md,
- * "Refund policy"). A radio group of two cards, each with a line on what it
- * means (as Seating's are): no refunds for change of mind (the default), or
- * refunds up to a number of days before the event. The days input (1–30) is
- * always usable: focusing or typing in it chooses its option, as does a click
- * anywhere on its card. Once the days are valid, a preview says what buyers
- * will see. The help says the Australian Consumer Law line that always goes
- * with it, and that once tickets are sold the policy can only become more
- * generous; a refused tightening says what it is now.
+ * The event editor's "Refunds" field (Sheltüh-ticketed events only: an
+ * external event's ticketing site has its own terms; docs/architecture.md,
+ * "Refund policy"), as the New event frame draws it (807:12112): a select of
+ * two choices, only if the event is cancelled or moved (the default) or up to
+ * a number of days before the event, whose days (1–30) are asked for under it
+ * once chosen. Once the days are valid, a preview says what buyers will see.
+ * The help gives the frame's Australian Consumer Law line, and tells screen
+ * readers the line buyers always see and that once tickets are sold the policy
+ * can only become more generous; a refused tightening says what it is now.
  */
 export default function RefundPolicyField({
   policy,
@@ -88,120 +85,77 @@ export default function RefundPolicyField({
   const savedHint = policyError ? savedRefundTermsHint(savedTerms) : null;
   const errorRef = policyError ? POLICY_ERROR_ID : null;
   const ids = (...list: (string | null)[]) => list.filter(Boolean).join(" ");
-  const chooseDays = () => {
-    if (!daysChosen) onPolicyChange("days_before");
-  };
-
-  // Each choice is a card; its label (the target) is at least 44px tall and the card's full width.
-  const card = "flex min-w-0 rounded-control border border-foreground bg-card text-sm text-foreground has-[:checked]:bg-surface";
-  const choice = "flex min-h-11 min-w-0 cursor-pointer items-start gap-3 p-3";
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-3" aria-describedby="refund-policy-help">
-      <legend className="mb-3">
-        <h3 className={legendClassName}>Refund policy</h3>
-      </legend>
-      <div id="refund-policy-help" className="flex flex-col gap-1 text-xs text-muted">
-        <p>
-          Buyers see this on the event page and before they pay, always with: &ldquo;{REFUND_ACL_STATEMENT}&rdquo;
-        </p>
-        <p>
+    <div className="flex min-w-0 flex-col gap-2" role="group" aria-labelledby="refund-policy-label" aria-describedby="refund-policy-help">
+      {/* A select, as the New event frame draws it (807:12112 "Field · Refunds"), and the days it needs under it. */}
+      <label id="refund-policy-label" htmlFor="refundPolicy" className={legendClassName}>
+        Refunds
+      </label>
+      <select
+        ref={checkedRef}
+        id="refundPolicy"
+        value={policy}
+        onChange={(e) => onPolicyChange(e.target.value === "days_before" ? "days_before" : "no_change_of_mind")}
+        aria-invalid={policyError ? true : undefined}
+        aria-describedby={ids("refund-policy-help", errorRef)}
+        className={`${FORM_INPUT} appearance-none`}
+      >
+        <option value="no_change_of_mind">Only if the event is cancelled or moved</option>
+        <option value="days_before">Up to a number of days before the event</option>
+      </select>
+      <div id="refund-policy-help" className="flex flex-col gap-1">
+        <p className={FORM_HINT}>Buyers are still covered by Australian Consumer Law if the event is cancelled or changes a lot.</p>
+        {/* What the frame leaves out, still said to screen readers: buyers see the law's line, and when it can change. */}
+        <p className="sr-only">
+          Buyers see this on the event page and before they pay, always with: &ldquo;{REFUND_ACL_STATEMENT}&rdquo;{" "}
           {admin
             ? "Once tickets have been ordered, it can only become more generous: people keep the refunds they were offered."
             : "After you publish, only Sheltüh can change it, and once tickets have been ordered only to something more generous."}
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-start">
-        <label className={`${card} ${choice}`}>
-          <input
-            ref={policy === "no_change_of_mind" ? checkedRef : undefined}
-            id={NONE_ID}
-            type="radio"
-            name="refundPolicy"
-            value="no_change_of_mind"
-            checked={policy === "no_change_of_mind"}
-            onChange={() => onPolicyChange("no_change_of_mind")}
-            aria-labelledby={`${NONE_ID}-title`}
-            aria-describedby={ids(`${NONE_ID}-help`, errorRef)}
-            className="mt-0.5 size-5 shrink-0"
-          />
-          <span className="flex min-w-0 flex-col gap-1">
-            <span id={`${NONE_ID}-title`} className="font-semibold">
-              No refunds for change of mind
-            </span>
-            <span id={`${NONE_ID}-help`} className="text-muted">
-              Buyers can&rsquo;t get their money back for changing their mind.
-            </span>
-          </span>
-        </label>
-
-        {/* A click anywhere on the card chooses it (its radio and days input are the keyboard's way). */}
-        <div className={`${card} cursor-pointer flex-col pb-3`} onClick={chooseDays}>
-          <label className={choice}>
-            <input
-              ref={daysChosen ? checkedRef : undefined}
-              id={DAYS_ID}
-              type="radio"
-              name="refundPolicy"
-              value="days_before"
-              checked={daysChosen}
-              onChange={() => onPolicyChange("days_before")}
-              aria-describedby={errorRef ?? undefined}
-              className="mt-0.5 size-5 shrink-0"
-            />
-            <span className="font-semibold">Refunds up to a number of days before the event</span>
+      {daysChosen && (
+        <div className="flex flex-col gap-2">
+          <label htmlFor="refundDays" className={FORM_LABEL}>
+            Days before the event
           </label>
-          {/* Under the choice's words (12px padding + the 20px radio + a 12px gap). */}
-          <div className="flex flex-col gap-1 pr-3 pl-11">
-            <label htmlFor="refundDays" className="eyebrow cursor-pointer text-muted">
-              Days before the event
-            </label>
-            <input
-              ref={daysRef}
-              id="refundDays"
-              type="number"
-              inputMode="numeric"
-              min={MIN_REFUND_DAYS}
-              max={MAX_REFUND_DAYS}
-              step={1}
-              value={days}
-              onFocus={chooseDays}
-              onChange={(e) => {
-                chooseDays();
-                onDaysChange(e.target.value);
-              }}
-              aria-invalid={daysError ? true : undefined}
-              aria-describedby={ids(
-                "refundDays-hint",
-                preview ? "refundDays-preview" : null,
-                daysError ? "refundDays-error" : null,
-              )}
-              className={`${fieldClass} max-w-32`}
-            />
-            <p id="refundDays-hint" className="text-xs text-muted">
-              A whole number from {MIN_REFUND_DAYS} to {MAX_REFUND_DAYS}. A bigger number closes refunds earlier.
+          <input
+            ref={daysRef}
+            id="refundDays"
+            type="number"
+            inputMode="numeric"
+            min={MIN_REFUND_DAYS}
+            max={MAX_REFUND_DAYS}
+            step={1}
+            value={days}
+            onChange={(e) => onDaysChange(e.target.value)}
+            aria-invalid={daysError ? true : undefined}
+            aria-describedby={ids("refundDays-hint", preview ? "refundDays-preview" : null, daysError ? "refundDays-error" : null)}
+            className={`${FORM_INPUT} max-w-32`}
+          />
+          <p id="refundDays-hint" className={FORM_HINT}>
+            A whole number from {MIN_REFUND_DAYS} to {MAX_REFUND_DAYS}. A bigger number closes refunds earlier.
+          </p>
+          {preview && (
+            <p id="refundDays-preview" data-refund-preview="" className="text-sm leading-[1.3] text-pretty text-foreground">
+              <span className="font-medium">Buyers will see:</span> {preview}
             </p>
-            {preview && (
-              <p id="refundDays-preview" data-refund-preview="" className="text-xs text-pretty text-foreground">
-                <span className="font-semibold">Buyers will see:</span> {preview}
-              </p>
-            )}
-            {daysError && (
-              <p id="refundDays-error" className="text-sm text-danger error-icon">
-                {daysError}
-              </p>
-            )}
-          </div>
+          )}
+          {daysError && (
+            <p id="refundDays-error" className="text-sm leading-[1.3] text-foreground error-icon">
+              {daysError}
+            </p>
+          )}
         </div>
-      </div>
+      )}
 
       {policyError && (
-        <div id={POLICY_ERROR_ID} className="flex flex-col gap-1 text-sm text-danger error-icon">
+        <div id={POLICY_ERROR_ID} className="flex flex-col gap-1 text-sm leading-[1.3] text-foreground error-icon">
           <p>{policyError}</p>
           {savedHint && <p className="font-semibold">{savedHint}</p>}
         </div>
       )}
-    </fieldset>
+    </div>
   );
 }

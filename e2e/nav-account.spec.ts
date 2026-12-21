@@ -73,7 +73,7 @@ async function openDrawer(page: Page) {
 test.describe("phone drawer at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("signed out: 40px bold places on a 72px pitch, 56px in, dots left of the current one; Sign in orange; Escape returns to Menu", async ({ page }) => {
+  test("signed out: 40px Bootzy places on a 72px pitch, 56px in, dots left of the current one; Sign in orange; Escape returns to Menu", async ({ page }) => {
     await as(page, "signed-out");
     await page.goto("/events");
     await expect(page.locator("#site-menu a[href='/login']")).toBeAttached({ timeout: 30_000 });
@@ -97,9 +97,11 @@ test.describe("phone drawer at 390px", () => {
     const places = ["Discover", "Nearby", "Community"].map((name) => site.getByRole("link", { name }));
     const boxes = await Promise.all(places.map((place) => place.boundingBox()));
     for (const [i, place] of places.entries()) {
-      expect(await place.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight, getComputedStyle(el).textTransform])).toEqual([
+      // Bootzy (the owner's call, Dec 2026), Regular only and as written.
+      expect(await place.evaluate((el) => [getComputedStyle(el).fontSize, /Bootzy/i.test(getComputedStyle(el).fontFamily), getComputedStyle(el).fontWeight, getComputedStyle(el).textTransform])).toEqual([
         "40px",
-        "700",
+        true,
+        "400",
         "none",
       ]);
       expect(Math.round(boxes[i]?.height ?? 0)).toBe(72);

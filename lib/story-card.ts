@@ -4,7 +4,7 @@ import { cardText, cardVersion } from "./share-card";
 import { daysUntilStart, soonLabel, type SoonFields, type SoonLabel } from "./soon";
 import { ticketStubDate, ticketStubTime } from "./ticket-times";
 import { localToUtcIso, wallClockParts } from "./time-zones";
-import type { SheltuhEvent } from "./types";
+import { EVENT_CATEGORIES, type SheltuhEvent } from "./types";
 
 /**
  * The "I’m going." story card (docs/design/story-card.md): the pure rules, browser-safe, so the
@@ -25,20 +25,58 @@ export const STORY_CARD_SIZES: Readonly<Record<StoryCardFormat, { width: number;
 };
 
 /** Bump with any change to how a card looks, so every cached card is made again (part of storyCardVersion). */
-export const STORY_CARD_RENDERER_VERSION = "1";
+export const STORY_CARD_RENDERER_VERSION = "2";
 
 export function isStoryCardFormat(value: unknown): value is StoryCardFormat {
   return typeof value === "string" && (STORY_CARD_FORMATS as readonly string[]).includes(value);
 }
 
-/** The card's address: a page-level path (not /api, which the demo can't call) with no image extension (public/sw.js would cache it). */
-export function storyCardPath(slug: string, format: StoryCardFormat): string {
-  return `/events/${encodeURIComponent(slug)}/story-card?format=${format}`;
+/**
+ * The story's templates (Latte's "Story share · 1201", Figma 802:8933: 360 × 640, exported at 3×): Photo (the
+ * event's photo under a 60% black, "I'M GOING. SEE YOÜ THERE."), Statement + photo (black, the photo as a strip,
+ * "SEE WHAT [TITLE] IS COMING ÜP.") and Statement (the same without the photo). A story without a photo can only be
+ * a Statement. The square post keeps the earlier "I’m going." card (it has no frame in the Figma).
+ */
+export const STORY_CARD_TEMPLATES = ["photo", "statement-photo", "statement"] as const;
+export type StoryCardTemplate = (typeof STORY_CARD_TEMPLATES)[number];
+
+/** The picker's labels, as the Figma's share screens name them. */
+export const STORY_CARD_TEMPLATE_LABELS: Readonly<Record<StoryCardTemplate, string>> = {
+  photo: "Photo",
+  "statement-photo": "Statement + photo",
+  statement: "Statement",
+};
+
+/** The template a story gets when none is asked for. */
+export const DEFAULT_STORY_CARD_TEMPLATE: StoryCardTemplate = "photo";
+
+export function isStoryCardTemplate(value: unknown): value is StoryCardTemplate {
+  return typeof value === "string" && (STORY_CARD_TEMPLATES as readonly string[]).includes(value);
 }
 
-/** The file name a saved or shared card gets: "sheltuh-neon-static-story.jpg". */
-export function storyCardFileName(slug: string, format: StoryCardFormat): string {
-  return `sheltuh-${slug}-${format}.jpg`;
+/** Whether a template draws the event's photo (a story without one is drawn as a Statement). */
+export function storyCardTemplateUsesPhoto(template: StoryCardTemplate): boolean {
+  return template !== "statement";
+}
+
+/** The templates offered for an event: all three with a photo, only Statement without one. */
+export function storyCardTemplatesFor(hasPhoto: boolean): readonly StoryCardTemplate[] {
+  return hasPhoto ? STORY_CARD_TEMPLATES : ["statement"];
+}
+
+/**
+ * The card's address: a page-level path (not /api, which the demo can't call) with no image extension (public/sw.js
+ * would cache it). A story names its template.
+ */
+export function storyCardPath(slug: string, format: StoryCardFormat, template?: StoryCardTemplate): string {
+  const base = `/events/${encodeURIComponent(slug)}/story-card?format=${format}`;
+  return format === "story" && template ? `${base}&template=${template}` : base;
+}
+
+/** The file name a saved or shared card gets: "sheltuh-neon-static-story.jpg", "sheltuh-neon-static-story-statement.jpg". */
+export function storyCardFileName(slug: string, format: StoryCardFormat, template?: StoryCardTemplate): string {
+  const named = format === "story" && template && template !== DEFAULT_STORY_CARD_TEMPLATE ? `-${template}` : "";
+  return `sheltuh-${slug}-${format}${named}.jpg`;
 }
 
 // ---------------------------------------------------------------- The tag
@@ -93,9 +131,9 @@ export function storyCardFreshSeconds(event: SoonFields, now: Date): number {
 }
 
 /**
- * The clock the demo's cards read. The sample events have fixed dates (lib/sample-events.ts),
- * mostly past, so a demo card is drawn as if it were 3 days before the start ("In 3 days") rather
- * than refused. The real clock when that's earlier, or when the start can't be read.
+ * The clock the demo's cards read. The sample events' schedule starts in the current week
+ * (lib/sample-schedule.ts), so a few may have passed: a demo card is drawn as if it were at most 3
+ * days before the start ("In 3 days") rather than refused. The real clock when that's earlier, or when the start can't be read.
  */
 export function demoCardNow(event: Pick<SoonFields, "startsAt">, realNow: Date): Date {
   const start = Date.parse(event.startsAt);
@@ -175,6 +213,10 @@ export const STORY_CARD_FALLBACK_TITLE = "Event";
 export interface StoryCardText {
   /** As written (the card uppercases it in the drawing): emoji removed, fitted to the font, at most 80 characters. */
   title: string;
+  /** The Photo template's kicker: the event's category, in capitals ("POP-UP"). Empty without one. */
+  kicker?: string;
+  /** The templates' venue line: the venue's name, else the bare suburb ("Brunswick Town Hall"). */
+  venue?: string;
   /** "Sat 14 Nov". */
   date: string;
   /** "5–9 pm", "8 pm Perth time". */
@@ -183,7 +225,8 @@ export interface StoryCardText {
   place: string;
 }
 
-export type StoryCardEventFields = Pick<SheltuhEvent, "title" | "startsAt" | "endsAt" | "timeZone" | "state" | "venueName" | "suburb">;
+export type StoryCardEventFields = Pick<SheltuhEvent, "title" | "startsAt" | "endsAt" | "timeZone" | "state" | "venueName" | "suburb"> &
+  Partial<Pick<SheltuhEvent, "category">>;
 
 /**
  * The card's words, every one drawable by the card's font (fitToStoryCardFont). Line 1 is the
@@ -195,14 +238,38 @@ export type StoryCardEventFields = Pick<SheltuhEvent, "title" | "startsAt" | "en
 export function storyCardText(event: StoryCardEventFields): StoryCardText {
   const venue = cardSafe(event.venueName);
   const title = cardSafe(event.title) || venue || STORY_CARD_FALLBACK_TITLE;
+  const suburb = cardSafe(bareSuburb(event.suburb, event.state));
+  const category = event.category ? EVENT_CATEGORIES.find((entry) => entry.value === event.category)?.label : undefined;
   return {
     title: cardText(title, STORY_CARD_TITLE_MAX),
+    kicker: category ? fitToStoryCardFont(category.toUpperCase()) : "",
+    venue: venue || suburb,
     date: fitToStoryCardFont(ticketStubDate(event.startsAt, event.timeZone)),
     time: fitToStoryCardFont(
       `${ticketStubTime(event.startsAt, event.endsAt, event.timeZone)}${zoneSuffix(event.timeZone, event.state, event.startsAt)}`,
     ),
-    place: [venue, cardSafe(bareSuburb(event.suburb, event.state))].filter(Boolean).join(", "),
+    place: [venue, suburb].filter(Boolean).join(", "),
   };
+}
+
+/** The Photo template's title sizes (Figma: Bold 40 on one line), largest first, for titles that need two lines. */
+const PHOTO_TITLE_SIZES = [40, 34, 28] as const;
+/** The Statement headline's sizes (Figma: Bold 48), largest first, so a long title still fits the card. */
+const STATEMENT_SIZES = [48, 40, 34, 28] as const;
+/** The templates' text width at 1× (360 less 24 each side). */
+const TEMPLATE_WIDTH = 312;
+
+/**
+ * A template's display size at 1× (multiply by 3 for the export): the Photo template's title (40, or smaller so it
+ * takes at most two lines), or the Statement headline (48, or smaller so "[TITLE]" takes at most three lines).
+ */
+export function storyTemplateTitleSize(title: string, template: StoryCardTemplate): number {
+  const [sizes, lines, text] =
+    template === "photo" ? [PHOTO_TITLE_SIZES, 2, title] : [STATEMENT_SIZES, 3, `[${title}]`];
+  for (const size of sizes) {
+    if (estimateTitleLines(text, size, TEMPLATE_WIDTH) <= lines) return size;
+  }
+  return sizes[sizes.length - 1];
 }
 
 /** Characters as a reader counts them (an accented letter or a flag is one). */
@@ -397,6 +464,8 @@ export function rgbCss({ r, g, b }: Rgb, alpha?: number): string {
 
 export interface StoryCardVersionInput {
   format: StoryCardFormat;
+  /** A story's template (none for the square post). */
+  template?: StoryCardTemplate;
   text: StoryCardText;
   tag: StoryCardTag;
   /** The photo's own version (its `?v=`), or null for none. */
@@ -409,11 +478,13 @@ export interface StoryCardVersionInput {
  * format, the words, the tag and the photo with its focus. Not the event's updated_at, which
  * changes for things the card doesn't show.
  */
-export function storyCardVersion({ format, text, tag, imageVersion, focus }: StoryCardVersionInput): string {
+export function storyCardVersion({ format, template, text, tag, imageVersion, focus }: StoryCardVersionInput): string {
   return cardVersion(
     STORY_CARD_RENDERER_VERSION,
-    format,
+    template ? `${format}:${template}` : format,
     text.title,
+    text.kicker ?? "",
+    text.venue ?? "",
     `${text.date} · ${text.time}`,
     text.place,
     tag,

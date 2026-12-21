@@ -110,7 +110,7 @@ export function draftErrors(input: DraftCheckInput): Record<string, string> {
   const beforeYouGoErrors = validateBeforeYouGo(input.beforeYouGo ?? []);
   if (beforeYouGoErrors) errors.beforeYouGo = beforeYouGoErrors.message;
   if (!input.venueName.trim()) errors.venueName = "Enter a venue name.";
-  if (!input.venueAddress.trim()) errors.venueAddress = "Enter a venue address.";
+  if (!input.venueAddress.trim()) errors.venueAddress = "Add the street address — buyers need it to find you.";
   const { place } = input;
   if (place.kind === "empty") errors.suburb = "Enter a suburb or town.";
   else if (place.kind === "unknown" || place.kind === "unavailable") errors.suburb = place.message;
@@ -276,7 +276,7 @@ export type EditorStep = 1 | 2 | 3;
 export const EDITOR_STEPS: readonly { step: EditorStep; label: string; description: string }[] = [
   { step: 1, label: "Event page", description: "Photo, details, venue and date" },
   { step: 2, label: "Tickets", description: "Prices, seating and refunds" },
-  { step: 3, label: "Publish", description: "Check it and go live" },
+  { step: 3, label: "Publish", description: "Check it and submit for review" },
 ];
 
 /**
@@ -362,6 +362,10 @@ export function errorFieldLabel(key: string): string {
       return "Photo";
     case "reason":
       return "Note";
+    case "ageRestriction":
+      return "Age";
+    case "sections":
+      return "Sections";
     default:
       return key;
   }

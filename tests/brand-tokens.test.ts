@@ -436,34 +436,46 @@ describe("current page in the nav", () => {
       return css.slice(start, css.indexOf("\n@utility ", start + 1));
     };
     const button = block("nav-button");
-    // Latte's 1203 "Header · 64" row: 40px (from 1024px with a fine pointer; 44px otherwise, brand-supplement.md §1.4),
-    // a 16/1.3 Medium label, 16px sides, the stroke, radius 8.
+    // Latte's 1201 "Nav button" from 1280px: 42px, an 18/1.3 Medium label, 24px sides, the stroke, radius 8. At
+    // 1024–1279px (no frame there) 40px, 16px and 16px sides, so an admin's row fits. Those are with a fine pointer:
+    // on a coarse one it's at least 44px (brand-supplement.md §1.4).
     expect(button).toContain("min-height: 2.75rem;");
     expect(button).toMatch(/@media \(width >= 64rem\) and \(pointer: fine\) \{\s*--umlaut-top: calc\(-0\.625rem - var\(--stroke-control\)\);\s*min-height: 2\.5rem;/);
+    expect(button).toMatch(/@media \(width >= 80rem\) and \(pointer: fine\) \{\s*--umlaut-top: calc\(-0\.5625rem - var\(--stroke-control\)\);\s*min-height: 2\.625rem;/);
+    // The 42px rule comes after the 40px one, so it wins from 1280px.
+    expect(button.indexOf("(width >= 80rem) and (pointer: fine)")).toBeGreaterThan(button.indexOf("(width >= 64rem) and (pointer: fine)"));
     expect(button).toContain("font-size: 1rem;");
+    expect(button).toContain("padding: 0.5rem 1rem;");
+    // 16px at -0.5%, 18px at -0.75% (brand-supplement.md §3).
+    expect(button).toContain("letter-spacing: -0.005em;");
+    expect(button).toMatch(/@media \(width >= 80rem\) \{\s*padding: 0\.5rem 1\.5rem;\s*font-size: 1\.125rem;\s*letter-spacing: -0\.0075em;/);
     expect(button).toContain("line-height: 1.3;");
     expect(button).toContain("font-weight: 500;");
-    expect(button).toContain("padding: 0.5rem 1rem;");
     expect(button).not.toContain("translate:");
     expect(button).toContain("border: var(--stroke-control) solid var(--foreground);");
     expect(button).toContain("border-radius: var(--radius-control);");
     // The header's dots (two 6px squares, 20px across: Latte's FINAL header 912:58917), 8px above the 44px button's
-    // outer edge (10px above the 40px one; placed from inside the 1.5px stroke), on the avatar's row inside the 64px header.
+    // outer edge, 10px above the 40px one's, 9px above the 42px one's (placed from inside the 1.5px stroke), on the
+    // avatar's row, 2px under the 64px header's top.
     expect(button).toContain("--umlaut-w: 20px;");
     expect(button).toContain("--umlaut-h: 6px;");
     expect(button).toContain("--umlaut-top: calc(-0.5rem - var(--stroke-control));");
     expect(button).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
     expect(button).toContain("--umlaut-line: none;");
-    expect(button).toMatch(/&\[aria-current="page"\] \{\s*background: var\(--foreground\);\s*color: var\(--background\);/);
-    // Messages (Latte's 1201 frames): outlined, not filled. The nav button's height and 16/1.3 Medium label, 24px sides,
-    // the 1.5px stroke in text/secondary (--muted, #a3a09a in the ink header), radius 8; its count's pill is 12px
+    // Current fills it, except Admin (data-outline-current), which the admin's frames draw outlined with its dots.
+    expect(button).toMatch(/&\[aria-current="page"\]:not\(\[data-outline-current\]\) \{\s*background: var\(--foreground\);\s*color: var\(--background\);/);
+    // Messages (Latte's 1201 frames): outlined, not filled. The nav button's heights and label (42px and 18/1.3 Medium
+    // from 1280px with a fine pointer), 24px sides, the 1.5px stroke in text/secondary (--muted, #a3a09a in the ink
+    // header), radius 8; its count's pill is 12px
     // Medium at radius 8, centred (no nudge).
     expect(css).not.toContain("@utility nav-chip");
     const outline = block("nav-outline");
     expect(outline).toContain("min-height: 2.75rem;");
     expect(outline).toMatch(/@media \(width >= 64rem\) and \(pointer: fine\) \{\s*--umlaut-top: calc\(-0\.625rem - var\(--stroke-control\)\);\s*min-height: 2\.5rem;/);
+    expect(outline).toMatch(/@media \(width >= 80rem\) and \(pointer: fine\) \{\s*--umlaut-top: calc\(-0\.5625rem - var\(--stroke-control\)\);\s*min-height: 2\.625rem;/);
     expect(outline).toContain("padding: 0.5rem 1.5rem;");
     expect(outline).toContain("font-size: 1rem;");
+    expect(outline).toMatch(/@media \(width >= 80rem\) \{\s*font-size: 1\.125rem;\s*letter-spacing: -0\.0075em;/);
     expect(outline).toContain("line-height: 1.3;");
     expect(outline).toContain("font-weight: 500;");
     expect(outline).toContain("gap: 0.5rem;");
@@ -478,6 +490,8 @@ describe("current page in the nav", () => {
     expect(outline).toContain("--umlaut-w: 20px;");
     expect(outline).toContain("--umlaut-h: 6px;");
     expect(outline).toContain("--umlaut-top: calc(-0.5rem - var(--stroke-control));");
+    // White in the admin's header (807:10904).
+    expect(outline).toMatch(/&\[data-admin-area\] \{\s*border-color: var\(--foreground\);/);
     expect(outline).toContain("--umlaut-mask: var(--umlaut-mask-nav);");
     // The avatar (the 1201 frames): 44px (40px from 1024px with a fine pointer) with no padding, fill, initial or caret
     // (round in the markup: rounded-full); its dots two 6px squares, 20px across, 2px under the header's top (the
@@ -662,10 +676,13 @@ describe("the type scale (the rules' Type board)", () => {
     }
     // Dates, times and counts keep lining up without the monospace.
     for (const name of ["meta", "mono-m", "mono-s"]) expect(utility(name), name).toContain("font-variant-numeric: tabular-nums;");
-    // Nothing else in the stylesheet reaches for the mono face but the font-mono theme key and the home banner's
-    // category and "date · venue" (banner-meta: Latte's 1203 frames set them in IBM Plex Mono).
-    expect(css.match(/var\(--face-mono\)/g)).toEqual(["var(--face-mono)", "var(--face-mono)"]);
+    // Nothing else in the stylesheet reaches for the mono face but the font-mono theme key, the home banner's
+    // category and "date · venue" (banner-meta: Latte's 1203 frames set them in IBM Plex Mono), and the organiser
+    // dashboard's Mono/S and Mono/M (dash-mono-s / dash-mono-m: the FINAL 06 frames, 807:11406, set event dates,
+    // "Organiser · Naarm" and the new organiser's date line in IBM Plex Mono).
+    expect(css.match(/var\(--face-mono\)/g)).toHaveLength(4);
     expect(utility("banner-meta")).toContain("font-family: var(--face-mono);");
+    for (const name of ["dash-mono-s", "dash-mono-m"]) expect(utility(name), name).toContain("font-family: var(--face-mono);");
   });
 
   it("points the old names at the new styles: display-lg is heading-h1, display-md heading-h3, title-lg display-m", () => {

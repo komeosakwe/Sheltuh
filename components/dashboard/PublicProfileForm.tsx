@@ -9,6 +9,8 @@ import FeaturedVideoField, {
 } from "@/components/organisers/FeaturedVideoField";
 import FormattingToolbar, { formattingHint, useTextFormatting } from "@/components/dashboard/FormattingToolbar";
 import SocialHandleFields from "@/components/organisers/SocialHandleFields";
+import { DashButton } from "@/components/dashboard/ui/DashButton";
+import { dashInputClass } from "@/components/dashboard/ui/DashField";
 import { Button } from "@/components/ui/Button";
 import { fieldClass } from "@/components/ui/Field";
 import FormattedText from "@/components/ui/FormattedText";
@@ -30,6 +32,16 @@ import {
 } from "@/lib/organiser-profile";
 
 const ID_PREFIX = "profile";
+
+function fieldIdIn(prefix: string, field: string) {
+  return `${prefix}-${field}`;
+}
+/**
+ * Which part of the profile a form edits: everything (the default), or one of the two halves the Settings page
+ * splits it into (Latte's Settings 434:7610): `about` (the Organiser profile card's About and Save changes) and
+ * `links` (the website, social links and featured video, in the Public profile card). Each sends only its own fields.
+ */
+export type ProfileFormSection = "all" | "about" | "links";
 type ProfileField = "description" | "websiteUrl" | SocialHandleField | "featuredVideoUrl";
 /** Form order, for moving focus to the first field with an error. */
 const FIELD_ORDER: readonly ProfileField[] = [
@@ -38,10 +50,6 @@ const FIELD_ORDER: readonly ProfileField[] = [
   ...SOCIAL_HANDLE_FIELDS.map((f) => f.field),
   "featuredVideoUrl",
 ];
-
-function fieldId(field: ProfileField) {
-  return `${ID_PREFIX}-${field}`;
-}
 
 function handlesOf(record: OrganiserRecord): SocialHandleValues {
   return socialHandleValuesOf(record);
@@ -60,6 +68,7 @@ interface Props {
   organiser: OrganiserRecord;
   /** Called with the saved record after a successful save. */
   onSaved?: (record: OrganiserRecord) => void;
+  section?: ProfileFormSection;
 }
 
 /**
@@ -67,7 +76,16 @@ interface Props {
  * featured video. Saved straight away (no new review). Only the fields that
  * changed are sent; a blank website, handle or video clears it.
  */
-export default function PublicProfileForm({ organiser, onSaved }: Props) {
+export default function PublicProfileForm({ organiser, onSaved, section = "all" }: Props) {
+  const withAbout = section !== "links";
+  const withLinks = section !== "about";
+  const idPrefix = section === "all" ? ID_PREFIX : `${ID_PREFIX}-${section}`;
+  const fieldId = (field: ProfileField) => fieldIdIn(idPrefix, field);
+  // The Settings page's look (Dash / Field, Dash / Button) for its halves; the original look for the whole form.
+  const dash = section !== "all";
+  const inputClass = dash ? dashInputClass : fieldClass;
+  // About is a Settings field (Mono/S); the links keep the social fields' own label style beside them.
+  const labelClass = section === "about" ? "dash-mono-s text-muted" : "text-sm font-medium text-foreground";
   // As in the application form: an expired-session recovery may only resume
   // as the account that was editing, and nothing is saved as anyone else
   // (the save's token is bound to that account: getOwnerToken).
@@ -100,8 +118,8 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
     if (!focusFirstError.current) return;
     focusFirstError.current = false;
     const first = FIELD_ORDER.find((field) => errors[field]);
-    if (first) document.getElementById(fieldId(first))?.focus();
-  }, [errors]);
+    if (first) document.getElementById(fieldIdIn(idPrefix, first))?.focus();
+  }, [errors, idPrefix]);
 
   /** Sets the status line, cancelling any message still waiting to be shown. */
   function showStatus(message: string | null) {
@@ -130,10 +148,13 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
 
   function validate(): Record<string, string> {
     const next: Record<string, string> = {};
-    if (!description.trim()) next.description = "Enter a bio.";
-    else if (description.length > MAX_BIO_LENGTH) {
-      next.description = `Your bio must be ${countFormatter.format(MAX_BIO_LENGTH)} characters or fewer.`;
+    if (withAbout) {
+      if (!description.trim()) next.description = "Enter a bio.";
+      else if (description.length > MAX_BIO_LENGTH) {
+        next.description = `Your bio must be ${countFormatter.format(MAX_BIO_LENGTH)} characters or fewer.`;
+      }
     }
+    if (!withLinks) return next;
     // The saved website, left as it is, is fine even from before the https rule.
     const websiteError = websiteUrlError(websiteUrl, saved.websiteUrl);
     if (websiteError) next.websiteUrl = websiteError;
@@ -146,7 +167,8 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
   function changes(): OrganiserProfileInput {
     const input: OrganiserProfileInput = {};
     const nextDescription = description.trim();
-    if (nextDescription !== saved.description) input.description = nextDescription;
+    if (withAbout && nextDescription !== saved.description) input.description = nextDescription;
+    if (!withLinks) return input;
     const nextWebsite = websiteUrl.trim() || null;
     if (nextWebsite !== (saved.websiteUrl ?? null)) input.websiteUrl = nextWebsite;
     const nextHandles = socialHandlesForRequest(handles);
@@ -218,128 +240,148 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
   const websiteError = errors.websiteUrl;
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={fieldId("description")} className="text-sm font-medium text-foreground">
-          Bio <span className="font-normal text-muted">(required)</span>
-        </label>
-        {/* Bold, italic and underline, stored as markers in the text (lib/formatted-text.ts). */}
-        <FormattingToolbar controls={fieldId("description")} formatting={descriptionFormatting} />
-        <textarea
-          ref={descriptionRef}
-          id={fieldId("description")}
-          rows={6}
-          value={description}
-          onChange={(e) => changeDescription(e.target.value)}
-          onKeyDown={descriptionFormatting.onKeyDown}
-          aria-invalid={descriptionError ? true : undefined}
-          aria-describedby={[
-            `${fieldId("description")}-hint`,
-            `${fieldId("description")}-count`,
-            descriptionError && `${fieldId("description")}-error`,
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          className={fieldClass}
-        />
-        {/* The error first, straight under the field, so nothing below can push it out of view. */}
-        {descriptionError && (
-          <p id={`${fieldId("description")}-error`} className="text-sm text-danger error-icon">
-            {descriptionError}
+    <form onSubmit={handleSubmit} className={`flex flex-col ${dash ? "gap-4" : "gap-6"}`} noValidate>
+      {withAbout && (
+        <div className={`flex flex-col ${dash ? "gap-2" : "gap-1"}`}>
+          {dash ? (
+            // Settings' "About" (Mono/S, text/secondary); required, which the field itself says (aria-required).
+            <label htmlFor={fieldId("description")} className={labelClass}>
+              About
+            </label>
+          ) : (
+            <label htmlFor={fieldId("description")} className={labelClass}>
+              Bio <span className="font-normal text-muted">(required)</span>
+            </label>
+          )}
+          {/* Bold, italic and underline, stored as markers in the text (lib/formatted-text.ts). On Settings it's under the
+              field, so the label sits straight over it as drawn. */}
+          {!dash && <FormattingToolbar controls={fieldId("description")} formatting={descriptionFormatting} />}
+          <textarea
+            ref={descriptionRef}
+            id={fieldId("description")}
+            rows={dash ? 1 : 6}
+            aria-required={dash ? true : undefined}
+            value={description}
+            onChange={(e) => changeDescription(e.target.value)}
+            onKeyDown={descriptionFormatting.onKeyDown}
+            aria-invalid={descriptionError ? true : undefined}
+            aria-describedby={[
+              `${fieldId("description")}-hint`,
+              `${fieldId("description")}-count`,
+              descriptionError && `${fieldId("description")}-error`,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            className={dash ? `${inputClass} field-sizing-content resize-none` : inputClass}
+          />
+          {/* The error first, straight under the field, so nothing below can push it out of view. */}
+          {descriptionError && (
+            <p id={`${fieldId("description")}-error`} className="text-sm text-danger error-icon">
+              {descriptionError}
+            </p>
+          )}
+          {dash && <FormattingToolbar controls={fieldId("description")} formatting={descriptionFormatting} />}
+          <p id={`${fieldId("description")}-hint`} className="text-xs text-muted">
+            {formattingHint(descriptionFormatting.apple)}
           </p>
-        )}
-        <p id={`${fieldId("description")}-hint`} className="text-xs text-muted">
-          {formattingHint(descriptionFormatting.apple)}
-        </p>
-        <p
-          id={`${fieldId("description")}-count`}
-          className={`text-xs tabular-nums ${remaining < 0 ? "text-danger" : "text-muted"}`}
+          <p
+            id={`${fieldId("description")}-count`}
+            className={`text-xs tabular-nums ${remaining < 0 ? "text-danger" : "text-muted"}`}
+          >
+            {remaining >= 0
+              ? `${characters(remaining)} left`
+              : `${characters(-remaining)} too many`}
+          </p>
+          {/* What the formatting looks like, once there is some: closed until asked for, so it never pushes the form down. */}
+          {hasFormatting(description) && (
+            <>
+              <button
+                type="button"
+                aria-expanded={previewOpen}
+                aria-controls={`${fieldId("description")}-preview`}
+                onClick={() => setPreviewOpen((open) => !open)}
+                className="inline-flex min-h-11 w-fit items-center text-sm text-foreground underline underline-offset-4 hover:decoration-2"
+              >
+                {previewOpen ? "Hide preview" : "Show preview"}
+              </button>
+              <div
+                id={`${fieldId("description")}-preview`}
+                hidden={!previewOpen}
+                data-bio-preview=""
+                className="border-l border-surface-border pl-3"
+              >
+                <p className="body-s break-words whitespace-pre-line">
+                  <FormattedText text={description} />
+                </p>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {withLinks && (
+      <>
+        <div className={`flex flex-col ${dash ? "gap-2" : "gap-1"}`}>
+          <label htmlFor={fieldId("websiteUrl")} className={labelClass}>
+            Website (optional)
+          </label>
+          <input
+            id={fieldId("websiteUrl")}
+            name="websiteUrl"
+            type="url"
+            inputMode="url"
+            autoComplete="url"
+            value={websiteUrl}
+            onChange={(e) => {
+              setWebsiteUrl(e.target.value);
+              edited();
+            }}
+            placeholder="https://"
+            aria-invalid={websiteError ? true : undefined}
+            aria-describedby={websiteError ? `${fieldId("websiteUrl")}-error` : undefined}
+            className={inputClass}
+          />
+          {websiteError && (
+            <p id={`${fieldId("websiteUrl")}-error`} className="text-sm text-danger error-icon">
+              {websiteError}
+            </p>
+          )}
+        </div>
+
+        <fieldset
+          id={dash ? undefined : "social-links"}
+          className={`flex flex-col gap-4 ${dash ? "" : "border-t border-foreground pt-5"}`.trim()}
+          aria-describedby={`${idPrefix}-social-note`}
         >
-          {remaining >= 0
-            ? `${characters(remaining)} left`
-            : `${characters(-remaining)} too many`}
-        </p>
-        {/* What the formatting looks like, once there is some: closed until asked for, so it never pushes the form down. */}
-        {hasFormatting(description) && (
-          <>
-            <button
-              type="button"
-              aria-expanded={previewOpen}
-              aria-controls={`${fieldId("description")}-preview`}
-              onClick={() => setPreviewOpen((open) => !open)}
-              className="inline-flex min-h-11 w-fit items-center text-sm text-foreground underline underline-offset-4 hover:decoration-2"
-            >
-              {previewOpen ? "Hide preview" : "Show preview"}
-            </button>
-            <div
-              id={`${fieldId("description")}-preview`}
-              hidden={!previewOpen}
-              data-bio-preview=""
-              className="border-l border-surface-border pl-3"
-            >
-              <p className="body-s break-words whitespace-pre-line">
-                <FormattedText text={description} />
-              </p>
-            </div>
-          </>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor={fieldId("websiteUrl")} className="text-sm font-medium text-foreground">
-          Website (optional)
-        </label>
-        <input
-          id={fieldId("websiteUrl")}
-          name="websiteUrl"
-          type="url"
-          inputMode="url"
-          autoComplete="url"
-          value={websiteUrl}
-          onChange={(e) => {
-            setWebsiteUrl(e.target.value);
-            edited();
-          }}
-          placeholder="https://"
-          aria-invalid={websiteError ? true : undefined}
-          aria-describedby={websiteError ? `${fieldId("websiteUrl")}-error` : undefined}
-          className={fieldClass}
-        />
-        {websiteError && (
-          <p id={`${fieldId("websiteUrl")}-error`} className="text-sm text-danger error-icon">
-            {websiteError}
+          <legend className={dash ? "dash-h4 mb-2" : "font-heading text-xl leading-6"}>Social links</legend>
+          <p id={`${idPrefix}-social-note`} className={dash ? "dash-body-s text-muted" : "text-sm text-muted"}>
+            All optional. Shown on your profile and your event pages.
           </p>
-        )}
-      </div>
+          <SocialHandleFields
+            idPrefix={idPrefix}
+            values={handles}
+            errors={errors}
+            onChange={(field, value) => {
+              setHandles((prev) => ({ ...prev, [field]: value }));
+              edited();
+            }}
+            inputClassName={inputClass}
+          />
+        </fieldset>
 
-      <fieldset id="social-links" className="flex flex-col gap-4 border-t border-foreground pt-5" aria-describedby={`${ID_PREFIX}-social-note`}>
-        <legend className="font-heading text-xl leading-6">Social links</legend>
-        <p id={`${ID_PREFIX}-social-note`} className="text-sm text-muted">
-          All optional. Shown on your profile and your event pages.
-        </p>
-        <SocialHandleFields
-          idPrefix={ID_PREFIX}
-          values={handles}
-          errors={errors}
-          onChange={(field, value) => {
-            setHandles((prev) => ({ ...prev, [field]: value }));
+        <FeaturedVideoField
+          id={fieldId("featuredVideoUrl")}
+          value={video}
+          onChange={(value) => {
+            setVideo(value);
             edited();
           }}
-          inputClassName={fieldClass}
+          error={errors.featuredVideoUrl}
+          labelClassName={labelClass}
+          inputClassName={inputClass}
         />
-      </fieldset>
-
-      <FeaturedVideoField
-        id={fieldId("featuredVideoUrl")}
-        value={video}
-        onChange={(value) => {
-          setVideo(value);
-          edited();
-        }}
-        error={errors.featuredVideoUrl}
-        labelClassName="text-sm font-medium text-foreground"
-        inputClassName={fieldClass}
-      />
+      </>
+      )}
 
       {submitError && sessionExpired && (
         <div role="alert" className="border-l-2 border-danger px-4 py-3 text-sm text-foreground">
@@ -368,9 +410,16 @@ export default function PublicProfileForm({ organiser, onSaved }: Props) {
         {status}
       </p>
 
-      <Button ref={saveRef} type="submit" size="lg" busy={saving} className="w-fit">
-        {saving ? "Saving…" : "Save profile"}
-      </Button>
+      {dash ? (
+        // Settings' Save changes: the Dark Dash button (Label/Tag, 40px), 44px tall on touch screens.
+        <DashButton ref={saveRef} type="submit" variant="dark" busy={saving} className="w-fit pointer-coarse:min-h-11">
+          {saving ? "Saving…" : section === "about" ? "Save changes" : "Save links"}
+        </DashButton>
+      ) : (
+        <Button ref={saveRef} type="submit" size="lg" busy={saving} className="w-fit">
+          {saving ? "Saving…" : "Save profile"}
+        </Button>
+      )}
     </form>
   );
 }

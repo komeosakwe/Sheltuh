@@ -1636,8 +1636,10 @@ from an email.
 - [ ] **Optional, later (owner): a Vercel Firewall rule for the story card.**
       Only if draws from odd spellings or many clients show up in usage.
       In the project's Firewall, a custom rule: path matches
-      `/events/*/story-card` **and** the raw query string is neither
-      `format=story` nor `format=square` → Deny. Canonical URLs pass;
+      `/events/*/story-card` **and** the raw query string is none of
+      `format=story`, `format=square` and
+      `format=story&template=photo|statement-photo|statement` (the three
+      template links the share screens use) → Deny. Canonical URLs pass;
       `?format=story&`, `?format=st%6Fry` and every other spelling are
       refused at the edge before a function runs. **Needs confirming before
       relying on it:** that the WAF's query condition matches the raw string

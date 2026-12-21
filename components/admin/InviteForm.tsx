@@ -10,6 +10,7 @@ import { SessionExpiredError } from "@/lib/auth/session-token";
 import { INVITE_LINK_DAYS } from "@/lib/invites";
 import { websiteUrlError } from "@/lib/organiser-profile";
 import { EVENT_CATEGORIES, type EventCategory } from "@/lib/types";
+import { adminInputClass, T } from "./admin-ui";
 import AdminSessionExpired from "./AdminSessionExpired";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -17,14 +18,14 @@ const SUMMARY_ID = "invite-form-summary";
 const SUBMIT_ID = "invite-form-submit";
 /** The form's name when it holds the page's sign-in form (InvitesAdmin's `reauthOwner`). */
 export const FORM_REAUTH_OWNER = "form";
-const inputClass = "border border-foreground bg-transparent px-3 py-2 text-foreground";
+const inputClass = adminInputClass;
 
 /** The form's fields, in order, by the API's fieldErrors keys (organiser fields are `organiser.<field>`). */
 const FIELDS = [
   "kind",
+  "organiser.displayName",
   "email",
   "emailConfirm",
-  "organiser.displayName",
   "organiser.contactEmail",
   "organiser.description",
   "organiser.categories",
@@ -41,7 +42,7 @@ const LABELS: Record<FormField, string> = {
   "organiser.contactEmail": "Contact email",
   "organiser.description": "Description",
   "organiser.categories": "Categories",
-  "organiser.websiteUrl": "Website",
+  "organiser.websiteUrl": "Website (optional)",
   consent: "They asked to be invited",
 };
 
@@ -239,8 +240,8 @@ export default function InviteForm({
 
   function textField(field: FormField, input: ReactNode, note?: ReactNode) {
     return (
-      <div className="flex flex-col gap-1">
-        <label htmlFor={controlId(field)} className="eyebrow text-muted">
+      <div className="flex flex-col gap-2">
+        <label htmlFor={controlId(field)} className={T.bodySStrong}>
           {LABELS[field]}
         </label>
         {input}
@@ -250,11 +251,13 @@ export default function InviteForm({
     );
   }
 
+  const noteClass = `${T.bodyS} text-muted`;
+
   // Every error, the ones no field shows (an unexpected key) included.
   const listed = Object.entries(errors).filter(([field]) => organiser || !field.startsWith("organiser."));
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5" aria-labelledby="invite-form-heading">
+    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6" aria-labelledby="invite-form-heading">
       {formError && (
         <div
           ref={summaryRef}
@@ -283,16 +286,22 @@ export default function InviteForm({
         </div>
       )}
 
+      {/* "UI / Segmented control": two radios in a 1px edge, the chosen one filled with the foreground. */}
       <fieldset className="flex flex-col gap-2" aria-describedby={errors.kind ? `${controlId("kind")}-error` : undefined}>
-        <legend className="eyebrow text-muted">{LABELS.kind}</legend>
-        <div className="flex flex-wrap gap-x-6">
+        <legend className={`mb-2 ${T.bodySStrong}`}>{LABELS.kind}</legend>
+        <div className="inline-flex self-start rounded-control border border-foreground p-[0.4375rem]">
           {(
             [
               ["organiser", "Organiser", "Approved as an organiser when they accept"],
               ["member", "Member", "An account only"],
             ] as const
           ).map(([value, label, hint]) => (
-            <label key={value} className="flex min-h-11 items-center gap-2 text-sm text-foreground">
+            <label
+              key={value}
+              className={`relative inline-flex h-9 min-w-28 cursor-pointer items-center justify-center rounded-[0.25rem] px-6 ${T.bodySStrong} has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground pointer-coarse:h-11 ${
+                kind === value ? "bg-foreground text-background" : "text-foreground hover:bg-hover"
+              }`}
+            >
               <input
                 id={`invite-kind-${value}`}
                 type="radio"
@@ -300,17 +309,29 @@ export default function InviteForm({
                 value={value}
                 checked={kind === value}
                 onChange={() => setKind(value)}
-                className="size-5 accent-accent"
+                className="sr-only"
               />
-              <span>
-                {label}
-                <span className="text-muted"> · {hint}</span>
-              </span>
+              {label}
+              <span className="sr-only">: {hint}</span>
             </label>
           ))}
         </div>
         {errorLine("kind")}
       </fieldset>
+
+      {organiser &&
+        textField(
+          "organiser.displayName",
+          <input
+            id={controlId("organiser.displayName")}
+            value={displayName}
+            placeholder="e.g. Print Club"
+            onChange={(e) => setDisplayName(e.target.value)}
+            aria-required
+            {...errorProps("organiser.displayName")}
+            className={inputClass}
+          />,
+        )}
 
       {textField(
         "email",
@@ -318,14 +339,15 @@ export default function InviteForm({
           id={controlId("email")}
           type="email"
           autoComplete="off"
+          placeholder="name@email.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           aria-required
           {...errorProps("email", ["invite-email-note"])}
           className={inputClass}
         />,
-        <p id="invite-email-note" className="text-sm text-muted">
-          The invite link goes here. They accept with this address.
+        <p id="invite-email-note" className={noteClass}>
+          We send the invite here.
         </p>,
       )}
 
@@ -335,34 +357,20 @@ export default function InviteForm({
           id={controlId("emailConfirm")}
           type="email"
           autoComplete="off"
+          placeholder="name@email.com"
           value={emailConfirm}
           onChange={(e) => setEmailConfirm(e.target.value)}
           aria-required
           {...errorProps("emailConfirm", ["invite-emailConfirm-note"])}
           className={inputClass}
         />,
-        <p id="invite-emailConfirm-note" className="text-sm text-muted">
+        <p id="invite-emailConfirm-note" className={noteClass}>
           To catch a typo: whoever gets this email can accept the invite.
         </p>,
       )}
 
       {organiser && (
-        <fieldset className="flex flex-col gap-5 border-t border-surface-border pt-4">
-          <legend className="font-heading text-lg text-foreground">The organiser</legend>
-          <p className="-mt-2 text-sm text-muted">
-            Public once they accept.
-          </p>
-          {textField(
-            "organiser.displayName",
-            <input
-              id={controlId("organiser.displayName")}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              aria-required
-              {...errorProps("organiser.displayName")}
-              className={inputClass}
-            />,
-          )}
+        <>
           {textField(
             "organiser.contactEmail",
             <input
@@ -375,7 +383,7 @@ export default function InviteForm({
               {...errorProps("organiser.contactEmail", ["invite-organiser-contactEmail-note"])}
               className={inputClass}
             />,
-            <p id="invite-organiser-contactEmail-note" className="text-sm text-muted">
+            <p id="invite-organiser-contactEmail-note" className={noteClass}>
               Starts as their email. Where buyers and Sheltüh reach the organiser.
             </p>,
           )}
@@ -388,30 +396,39 @@ export default function InviteForm({
               onChange={(e) => setDescription(e.target.value)}
               aria-required
               {...errorProps("organiser.description")}
-              className={inputClass}
+              className={`${inputClass} h-24 resize-y`}
             />,
           )}
+          {/* "UI / Category chip": checkboxes drawn as chips, a chosen one filled with the foreground. */}
           <fieldset
             className="flex flex-col gap-2"
             aria-describedby={errors["organiser.categories"] ? `${controlId("organiser.categories")}-error` : undefined}
           >
-            <legend className="eyebrow text-muted">{LABELS["organiser.categories"]}</legend>
-            <div className="flex flex-wrap gap-x-4">
-              {EVENT_CATEGORIES.map((c) => (
-                <label key={c.value} className="flex min-h-11 items-center gap-2 text-sm text-foreground">
-                  <input
-                    id={`invite-category-${c.value}`}
-                    type="checkbox"
-                    checked={categories.includes(c.value)}
-                    onChange={(e) =>
-                      setCategories((prev) => (e.target.checked ? [...prev, c.value] : prev.filter((v) => v !== c.value)))
-                    }
-                    aria-invalid={errors["organiser.categories"] ? true : undefined}
-                    className="size-5 accent-accent"
-                  />
-                  {c.label}
-                </label>
-              ))}
+            <legend className={`mb-2 ${T.bodySStrong}`}>{LABELS["organiser.categories"]}</legend>
+            <div className="flex flex-wrap gap-2">
+              {EVENT_CATEGORIES.map((c) => {
+                const checked = categories.includes(c.value);
+                return (
+                  <label
+                    key={c.value}
+                    className={`inline-flex cursor-pointer items-center rounded-control border border-foreground px-4 py-2 ${T.bodySStrong} has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground pointer-coarse:min-h-11 ${
+                      checked ? "bg-foreground text-background" : "text-foreground hover:bg-hover"
+                    }`}
+                  >
+                    <input
+                      id={`invite-category-${c.value}`}
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setCategories((prev) => (e.target.checked ? [...prev, c.value] : prev.filter((v) => v !== c.value)))
+                      }
+                      aria-invalid={errors["organiser.categories"] ? true : undefined}
+                      className="sr-only"
+                    />
+                    {c.label}
+                  </label>
+                );
+              })}
             </div>
             {errorLine("organiser.categories")}
           </fieldset>
@@ -423,18 +440,15 @@ export default function InviteForm({
               placeholder="https://"
               value={websiteUrl}
               onChange={(e) => setWebsiteUrl(e.target.value)}
-              {...errorProps("organiser.websiteUrl", ["invite-organiser-websiteUrl-note"])}
+              {...errorProps("organiser.websiteUrl")}
               className={inputClass}
             />,
-            <p id="invite-organiser-websiteUrl-note" className="text-sm text-muted">
-              Optional.
-            </p>,
           )}
-        </fieldset>
+        </>
       )}
 
-      <div className="flex flex-col gap-1">
-        <label className="flex min-h-11 items-start gap-3 text-sm text-foreground">
+      <div className="flex flex-col gap-6">
+        <label className={`flex min-h-5 items-center gap-4 ${T.bodySStrong} pointer-coarse:min-h-11`}>
           <input
             id={controlId("consent")}
             type="checkbox"
@@ -443,13 +457,13 @@ export default function InviteForm({
             required
             aria-required
             {...errorProps("consent", ["invite-consent-note"])}
-            className="mt-0.5 size-5 shrink-0 accent-accent"
+            className="size-5 shrink-0 accent-foreground"
           />
           <span>They asked to be invited (required)</span>
         </label>
-        <p id="invite-consent-note" className="text-sm text-muted">
-          We only email people who asked for an invite (Spam Act 2003). There are no reminders: one email now, and
-          another only if you resend it.
+        <p id="invite-consent-note" className={noteClass}>
+          We only email people who asked for an invite (Spam Act 2003). No reminders: one email now, and another only if
+          you resend it.
         </p>
         {errorLine("consent")}
       </div>
@@ -470,10 +484,10 @@ export default function InviteForm({
         <Button
           id={SUBMIT_ID}
           type="submit"
-          variant="solid"
+          variant="signal"
           busy={saving}
           aria-describedby={formError ? SUMMARY_ID : undefined}
-          className="min-h-11 w-full sm:w-auto"
+          className="min-h-12 w-full px-4 py-0 leading-[1.3] font-medium tracking-[-0.0075em] sm:w-40"
         >
           {saving ? "Sending…" : "Send invite"}
         </Button>

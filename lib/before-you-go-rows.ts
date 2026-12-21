@@ -44,7 +44,7 @@ export function emptyBeforeYouGoRow(): BeforeYouGoRow {
   return { id: newRowId(), label: "", value: "" };
 }
 
-/** The saved rows, or, with none, one empty row per suggested label (Entry, Age, Extras). */
+/** The saved rows, or, with none, one empty row per suggested label (Entry, Access, Extras). */
 export function initialBeforeYouGoRows(saved: readonly BeforeYouGoItem[] | null | undefined): BeforeYouGoRow[] {
   if (saved && saved.length > 0) return saved.map((item) => ({ id: newRowId(), label: item.label, value: item.value }));
   return BEFORE_YOU_GO_SUGGESTED_LABELS.map(() => emptyBeforeYouGoRow());

@@ -11,6 +11,7 @@ import { clampToAustralia } from "@/lib/geo";
 import { googlePlaceHref } from "@/lib/maps";
 import type { StateCode } from "@/lib/time-zones";
 import type { Coordinates } from "@/lib/types";
+import { FORM_LABEL } from "@/components/dashboard/editor/form-styles";
 
 /**
  * The event editor's venue location (docs/architecture.md, "Venue location";
@@ -476,7 +477,7 @@ export function VenuePinStep({ location, suburbCentre, waiting, suburbTyped, sub
 
   return (
     <div className="flex flex-col gap-2" data-pin-step="" data-pin-confirmed={String(confirmed)}>
-      <h3 id={VENUE_PIN_HEADING_ID} tabIndex={-1} className="eyebrow text-muted outline-offset-2">
+      <h3 id={VENUE_PIN_HEADING_ID} tabIndex={-1} className={`${FORM_LABEL} outline-offset-2`}>
         Check the pin
       </h3>
       <p className="text-sm text-muted">This pin is shown publicly on your event page and map.</p>

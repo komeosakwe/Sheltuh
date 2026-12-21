@@ -24,8 +24,8 @@ interface FrameProps {
 
 /**
  * The label over the control, 8px apart, with an optional hint and error under it. A Settings
- * label is Mono/S in text/secondary as drawn (Instrument Sans 12/16 here: the owner's 13 Nov 2026
- * decision keeps Plex Mono for machine codes only), 8px over the control; a dialog's is Body/S
+ * label is Mono/S (IBM Plex Mono 12, line-height 1.3) in text/secondary as drawn (the owner's 1 Dec 2026 rule:
+ * Plex Mono for functional details), 8px over the control; a dialog's is Body/S
  * Strong, 4px over it (as the Edit ticket type frame measures). The error says what's wrong in words, next to the
  * field, and marks the control aria-invalid.
  */
@@ -41,7 +41,7 @@ function FieldFrame({
 }: FrameProps & { id: string; hintId: string; errorId: string; children: ReactNode }) {
   return (
     <div data-dash-field="" className={`flex min-w-0 flex-col ${labelStyle === "dialog" ? "gap-1" : "gap-2"}`}>
-      <label htmlFor={id} className={labelStyle === "dialog" ? "body-s font-semibold" : "mono-s text-muted"}>
+      <label htmlFor={id} className={labelStyle === "dialog" ? "body-s font-semibold" : "dash-mono-s text-muted"}>
         {label}
       </label>
       {children}

@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { eventZone, formatDayMonth } from "@/lib/format";
 import { firstName } from "@/lib/person-name";
+import { refundTermsLine } from "@/lib/refund-policy";
 import { bareSuburb } from "@/lib/place";
 import { withNext } from "@/lib/safe-next-path";
 import { ticketNameWithGroup } from "@/lib/ticket-groups";
@@ -33,9 +34,6 @@ const TRANSFER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 type Load = { status: "loading" } | { status: "ready"; ticket: ReceivedTicketRecord } | { status: "error"; error: unknown };
 
 const titleClass = "heading-ticket break-words text-foreground";
-/** Show ticket (phones only): the ticket full screen, large for scanning at the door. */
-const showTicketClass =
-  "label-button flex min-h-14 w-full items-center justify-center gap-2 rounded-control bg-signal p-4 text-ink motion-safe:transition-colors motion-safe:duration-200 hover:bg-ink hover:text-signal focus-visible:bg-ink focus-visible:text-signal active:bg-ink active:text-signal md:hidden print:hidden";
 
 /**
  * A ticket someone sent the signed-in member, once accepted (`/tickets/received/{transferId}`; docs/architecture.md,
@@ -43,7 +41,7 @@ const showTicketClass =
  * ticket (360 wide from 1024; the full width on phones) with the member's own QR and their name, and beside it "From
  * Alex Chen · Accepted 3 Dec", the event as the h1 with its date and venue, Add to calendar, Getting there and
  * Ticket details (the ticket's type and the transfer's reference: never the order's, its amounts or its receipt,
- * which are the buyer's), then the help line. On phones, Show ticket under it opens it full screen for the door.
+ * which are the buyer's), then the help line. The QR opens the ticket full screen for the door ("Show ticket").
  *
  * Only for the account that accepted it: signed out, sign in first (the id in the address isn't a credential); any
  * other account gets "Ticket not found". A ticket that's no longer valid (the order it came from was refunded) says
@@ -150,6 +148,8 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
   const venue = ticketVenue({ unlisted: !listed, event, venueName: ticket.venueName, suburb: ticket.suburb, state: ticket.eventState });
   const eventPath = listed && ticket.eventSlug ? `/events/${encodeURIComponent(ticket.eventSlug)}` : null;
   const sender = firstName(ticket.fromName);
+  // The event's refund policy, from its public page once loaded (the frame's help line); until then, who refunds it.
+  const refunds = listed && event?.refundPolicy ? refundTermsLine(event.refundPolicy, event.refundDays, startsAt, { timeZone: zone }) : null;
   const calendar = useTicketCalendar({
     slug: listed ? ticket.eventSlug : undefined,
     id: event?.id,
@@ -191,12 +191,7 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
       <div data-received-ticket="" className={ticketPageClass}>
         <section aria-label="Your ticket" className={ticketColumnClass()}>
           {ticketProps ? (
-            <>
-              <FullTicket {...ticketProps} headingLevel={null} />
-              <button type="button" onClick={() => setFullScreen(true)} className={showTicketClass}>
-                Show ticket <span aria-hidden="true">→</span>
-              </button>
-            </>
+            <FullTicket {...ticketProps} headingLevel={null} onShowFull={() => setFullScreen(true)} />
           ) : (
             <div data-ticket-status="" className="rounded-control bg-surface px-3 py-2">
               <p className="body-s font-semibold text-foreground">This ticket is no longer valid. The order it came from was refunded.</p>
@@ -239,10 +234,10 @@ function ReceivedTicketView({ ticket }: { ticket: ReceivedTicketRecord }) {
 
           <p className="body-s text-muted">
             Need a hand?{" "}
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-2">
+            <a href={`mailto:${SUPPORT_EMAIL}`} className="underline-offset-2 hover:underline">
               {SUPPORT_EMAIL}
             </a>
-            . Refunds go through {sender}, who bought it. You’re still covered by Australian Consumer Law.
+            {refunds ? <> · {refunds.replace(/\.$/, "")} — you’re still covered by Australian Consumer Law.</> : <>. Refunds go through {sender}, who bought it. You’re still covered by Australian Consumer Law.</>}
           </p>
         </div>
 

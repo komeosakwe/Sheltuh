@@ -119,6 +119,7 @@ export default function EventCard({
   priority = false,
   now = new Date(),
   surface = "default",
+  titleFace = "heading",
   className = "",
 }: {
   event: SheltuhEvent;
@@ -130,6 +131,11 @@ export default function EventCard({
   now?: Date;
   /** What the card sits on: `cream` for a cream panel (an outlined white card, Round 2 §1.5). */
   surface?: "default" | "cream";
+  /**
+   * The title's face: Instrument Sans (Heading/H4, everywhere), or `display`, the brand's Bootzy, as entered (the
+   * home page's cards only: the owner, 19 Dec 2026).
+   */
+  titleFace?: "heading" | "display";
   className?: string;
 }) {
   const look = SURFACES[surface];
@@ -184,7 +190,7 @@ export default function EventCard({
           ))}
         </p>
         {/* The card's one link, named by the title alone (the rest is read as the text around it). */}
-        <h3 className="heading-h4 line-clamp-2 break-words">
+        <h3 data-card-title={titleFace} className={`${titleFace === "display" ? "event-title-display" : "heading-h4"} line-clamp-2 break-words`}>
           <Link
             href={href}
             data-card-link=""

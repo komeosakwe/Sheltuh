@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { HOME_CATEGORIES } from "@/components/home/CategoryRow";
 import LocationPicker from "@/components/search/LocationPicker";
 import SearchSuggestions, { suggestionOptionId } from "@/components/search/SearchSuggestions";
@@ -25,19 +25,30 @@ function SearchIcon({ className }: { className: string }) {
   );
 }
 
+/** The phone bar's search icon, as "Icon/Search" in "Header / Mobile" (769:12534) draws it: a 14px ring and a
+ * handle set apart from it, 2px strokes. */
+function HeaderSearchIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-6">
+      <circle cx="10" cy="10" r="6" />
+      <path d="m15 17 3.5 4.5" />
+    </svg>
+  );
+}
+
 /**
- * Where the bar is inline (`lg`, or `xl` in the header) and below it, where it's the one control that opens the
- * search sheet. Whole class names, for Tailwind.
+ * Where the bar is inline (`lg`) and below it, where it's the one control that opens the search sheet. Whole class
+ * names, for Tailwind.
  *
  * `page` (/search, Nearby): from lg one row, "Search events" | Where | an orange Search, radius 8 with the 1.5px
  * black stroke on white, 8px inside, 48px targets. Below lg a full-width field opens the sheet.
  *
- * `header` (the site header, Latte's 1203 "Header search" component): from xl (1280px) one compact white row, 44px
- * tall, radius 8 with no stroke, 4px inside (16px on the left): the search icon and "Search events", a 24px
- * divider, Where (the place alone) and a 36px orange square Search with the icon only (its name is still "Search").
- * It's pinned to Light in both themes (globals.css `[data-header-search] [data-search-bar]`). Below xl it's the
- * header's search button: a 40px white outline square at 1024–1279px, the bare icon in the phone bar, opening
- * the same search sheet.
+ * `header` (the site header): below lg the phone bar's bare search icon ("Header / Mobile" 769:12534), opening the
+ * search sheet. From lg the same icon, which grows into the 1203 frames' "Header search" bar (953:7388): one compact
+ * white row, 44px tall and at most 560px wide, radius 8 with no stroke, 4px inside (16px on the left): the search icon
+ * and "Search events", a 24px divider, Where (the place alone) and a 36px orange square Search with the icon only (its
+ * name is still "Search"). Pinned to Light in both themes, placed and animated by globals.css
+ * (`[data-header-search] [data-search-bar]`).
  */
 const LAYOUT = {
   page: {
@@ -56,26 +67,65 @@ const LAYOUT = {
     wide: "(width >= 64rem)",
   },
   header: {
-    form: "relative flex w-full justify-end xl:block xl:max-w-140",
-    trigger:
-      "flex h-12 w-11 shrink-0 items-center justify-center rounded-control text-foreground lg:size-11 lg-fine:size-10 lg:border-control lg:border-foreground xl:hidden",
-    sheet: "xl:contents",
-    sheetHead: "xl:hidden",
-    bar: "flex flex-col gap-4 text-foreground xl:h-11 xl:flex-row xl:items-center xl:gap-0 xl:rounded-control xl:bg-card xl:py-1 xl:pr-1 xl:pl-4",
-    field: "relative flex items-center xl:min-w-0 xl:flex-1 xl:gap-2",
-    fieldIcon: "pointer-events-none absolute left-4 size-5 xl:static xl:shrink-0",
-    input: "xl:h-9 xl:border-0 xl:bg-transparent xl:px-0 xl:py-0 xl:focus-visible:-outline-offset-2!",
-    divider: "hidden h-6 w-px shrink-0 bg-surface-border xl:block",
-    submit: "btn btn-signal btn-lg w-full shrink-0 gap-2 xl:size-9 xl:min-h-9 xl:p-0 xl:focus-visible:-outline-offset-2!",
-    submitWord: "xl:sr-only",
-    wide: "(width >= 80rem)",
+    form: "relative flex w-full justify-end",
+    trigger: "flex h-12 w-11 shrink-0 items-center justify-center rounded-control text-foreground lg:size-11 lg-fine:size-10 lg:hover:bg-hover",
+    sheet: "lg:static lg:contents",
+    sheetHead: "lg:hidden",
+    bar: "flex flex-col gap-4 text-foreground lg:h-11 lg:flex-row lg:items-center lg:gap-0 lg:rounded-control lg:bg-card lg:py-1 lg:pr-1 lg:pl-4",
+    field: "relative flex items-center lg:min-w-0 lg:flex-1 lg:gap-2",
+    fieldIcon: "pointer-events-none absolute left-4 size-5 lg:static lg:shrink-0 lg:text-muted",
+    // Body/M (16 Regular, -0.75%) with a Regular placeholder in text/secondary, as 953:7388 draws it. Its focus ring
+    // is the whole bar's (globals.css).
+    input: "lg:h-9 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:tracking-[-0.0075em] lg:placeholder:font-normal",
+    divider: "hidden h-6 w-px shrink-0 bg-surface-border lg:block",
+    submit: "btn btn-signal btn-lg w-full shrink-0 gap-2 lg:size-9 lg:min-h-9 lg:p-0 lg:focus-visible:-outline-offset-2!",
+    submitWord: "lg:sr-only",
+    wide: "(width >= 64rem)",
   },
 } as const;
 
+/** The header bar's width at most: the 1203 frames' 560px "Header search". */
+const HEADER_BAR_WIDTH = 560;
+/** Room kept between the wordmark and the header bar, where the bar has to cover the places to fit. */
+const HEADER_BAR_GAP = 24;
+
+/**
+ * Where the header bar sits, in its form's coordinates: centred in the room between the places and the account area
+ * when 560px fit there (the 1203 frames), otherwise as wide as it can be up to 560px, from the icon's right edge
+ * leftwards over the places (hidden meanwhile, `data-overlay`), stopping short of the wordmark. And where it grows
+ * from: the icon button.
+ */
+function placeHeaderBar(form: HTMLElement, toggle: HTMLElement) {
+  const box = form.getBoundingClientRect();
+  const icon = toggle.getBoundingClientRect();
+  const logo = form.closest("[data-header-row]")?.querySelector("a")?.getBoundingClientRect();
+  const minLeft = (logo ? logo.right + HEADER_BAR_GAP : HEADER_BAR_GAP) - box.left;
+  let left: number;
+  let width: number;
+  if (box.width >= HEADER_BAR_WIDTH) {
+    width = HEADER_BAR_WIDTH;
+    left = (box.width - HEADER_BAR_WIDTH) / 2;
+  } else {
+    width = Math.max(icon.width, Math.min(HEADER_BAR_WIDTH, box.width - minLeft));
+    left = box.width - width;
+  }
+  // Laid over the places: globals.css hides them while it's open, so no word shows half covered.
+  form.toggleAttribute("data-overlay", box.width < HEADER_BAR_WIDTH);
+  form.style.setProperty("--header-search-from-left", `${icon.left - box.left}px`);
+  form.style.setProperty("--header-search-from-width", `${icon.width}px`);
+  form.style.setProperty("--header-search-left", `${left}px`);
+  form.style.setProperty("--header-search-width", `${width}px`);
+}
+
+/** Whether two boxes overlap. */
+function overlaps(a: DOMRect, b: DOMRect): boolean {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
 /**
  * Site search, one bar (the rules' Search board: "Search once … One bar, one location menu"), as
- * a plain GET form to /search?q=…&near=… that works without JS. In the site header (`inHeader`, every page but
- * /search and Nearby, which have their own; Latte's 1203 homepage frames), on /search and on Nearby. When is deferred: /search reads only `q` and
+ * a plain GET form to /search?q=…&near=… that works without JS. In the phone bar of the site header (`inHeader`,
+ * every page but /search and Nearby, which have their own), on /search and on Nearby. When is deferred: /search reads only `q` and
  * `near`. The search landmark and its field are both named "Search events", the words it shows
  * (WCAG 2.5.3); the field is 16px, so iOS doesn't zoom.
  *
@@ -120,7 +170,7 @@ export default function SearchBar({
   autoFocus?: boolean;
   /** Events the page has already loaded (upcoming, in its order) to suggest under the empty field, with the time they were loaded at. */
   suggestedEvents?: { events: readonly SheltuhEvent[]; now: Date };
-  /** The site header's compact search (LAYOUT.header): inline from xl, the header's search button below it. */
+  /** The phone bar's search icon (LAYOUT.header): always the sheet, never inline. */
   inHeader?: boolean;
 }) {
   const layout = LAYOUT[inHeader ? "header" : "page"];
@@ -135,6 +185,15 @@ export default function SearchBar({
   // Escape closed the list: it stays closed until the field is typed in or focused again.
   const [dismissed, setDismissed] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  // The desktop header (from lg): whether the icon has grown into the bar, and whether the window is that wide.
+  const formRef = useRef<HTMLFormElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [wide, setWide] = useState(false);
+  // Set when the bar closes from Escape or the icon: focus goes back to the icon once it's showing again.
+  const focusToggleOnClose = useRef(false);
   const groups = useMemo(() => searchSuggestionGroups(HOME_CATEGORIES, suggestedEvents), [suggestedEvents]);
   const options = groups.flatMap((group) => group.options);
   const suggesting = focused && empty && !dismissed;
@@ -204,22 +263,134 @@ export default function SearchBar({
     };
   }, [layout.wide]);
 
+  // The desktop header's bar: measured before it grows, so it grows from the icon; kept in place while the header's
+  // width changes (a resize, the account area loading).
+  useEffect(() => {
+    const form = formRef.current;
+    const toggle = toggleRef.current;
+    if (!inHeader || !form || !toggle) return;
+    const wideQuery = typeof window.matchMedia === "function" ? window.matchMedia(layout.wide) : null;
+    const place = () => placeHeaderBar(form, toggle);
+    function handleWide() {
+      const isWide = wideQuery?.matches ?? false;
+      setWide(isWide);
+      if (!isWide) setExpanded(false);
+      else place();
+    }
+    handleWide();
+    // Clicked open before hydration on a wide screen: the icon opened the sheet (a popover), which is the bar here.
+    const sheet = sheetRef.current;
+    if (wideQuery?.matches && sheet && isPopoverOpen(sheet)) {
+      sheet.hidePopover?.();
+      setExpanded(true);
+    }
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    observer?.observe(form);
+    wideQuery?.addEventListener?.("change", handleWide);
+    return () => {
+      observer?.disconnect();
+      wideQuery?.removeEventListener?.("change", handleWide);
+    };
+  }, [inHeader, layout.wide]);
+
+  // Open: focus goes to the field. Closed by Escape or the icon: back to the icon.
+  useEffect(() => {
+    if (expanded) {
+      inputRef.current?.focus();
+    } else if (focusToggleOnClose.current) {
+      focusToggleOnClose.current = false;
+      toggleRef.current?.focus();
+    }
+  }, [expanded]);
+
+  // While open, a press anywhere outside the bar closes it, unless something is typed in it. If that leaves focus
+  // nowhere (a press on the page's text), it goes back to the icon.
+  useEffect(() => {
+    if (!expanded) return;
+    function handlePointerDown(event: PointerEvent) {
+      const form = formRef.current;
+      if (!form || !(event.target instanceof Node) || form.contains(event.target)) return;
+      if (inputRef.current?.value) return;
+      focusToggleOnClose.current = false;
+      setExpanded(false);
+      requestAnimationFrame(() => {
+        if (document.activeElement === null || document.activeElement === document.body) toggleRef.current?.focus();
+      });
+    }
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [expanded]);
+
+  function collapse(returnFocus: boolean) {
+    focusToggleOnClose.current = returnFocus;
+    setExpanded(false);
+  }
+
+  // From lg the header's icon grows into the bar (and closes it again) instead of opening the sheet.
+  function handleToggleClick(event: MouseEvent<HTMLButtonElement>) {
+    if (!wide) return;
+    event.preventDefault();
+    if (expanded) {
+      collapse(true);
+      return;
+    }
+    const form = formRef.current;
+    const toggle = toggleRef.current;
+    if (form && toggle) placeHeaderBar(form, toggle);
+    setExpanded(true);
+  }
+
+  // Escape closes the open bar, after it has closed the suggestions (the field's own handler takes that Escape) and
+  // never from inside the location menu, which Escape closes on its own.
+  function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (!expanded || event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.target instanceof Element && event.target.closest("[data-location-panel]")) return;
+    event.preventDefault();
+    collapse(true);
+  }
+
+  // Tabbing away closes the open bar when nothing is typed in it, or when focus lands on something it covers (the
+  // places, where it's laid over them at 1024–1279px).
+  function handleFormBlur(event: ReactFocusEvent<HTMLFormElement>) {
+    if (!expanded) return;
+    const next = event.relatedTarget;
+    if (!(next instanceof Element) || event.currentTarget.contains(next)) return;
+    const bar = barRef.current;
+    const covered = bar ? overlaps(bar.getBoundingClientRect(), next.getBoundingClientRect()) : false;
+    if (!inputRef.current?.value || covered) collapse(false);
+  }
+
   return (
     <form
+      ref={formRef}
       action="/search"
       method="get"
       role="search"
       aria-label="Search events"
       data-header-search={inHeader ? "" : undefined}
+      data-expanded={inHeader && expanded ? "" : undefined}
+      onKeyDown={inHeader ? handleFormKeyDown : undefined}
+      onBlur={inHeader ? handleFormBlur : undefined}
       className={layout.form}
     >
       <label htmlFor={inputId} className="sr-only">
         Search events
       </label>
-      {/* Below lg (xl in the header): the one control that opens the sheet. */}
+      {/* Below lg: the one control that opens the sheet. In the header from lg, the icon that grows into the bar
+          (hidden while the bar is open, which covers it, so it isn't a stop for Tab). */}
       {inHeader ? (
-        <button type="button" popoverTarget={sheetId} data-search-trigger="" aria-label="Search events" className={layout.trigger}>
-          <SearchIcon className="size-6" />
+        <button
+          ref={toggleRef}
+          type="button"
+          popoverTarget={sheetId}
+          data-search-trigger=""
+          aria-label="Search events"
+          aria-expanded={wide ? expanded : undefined}
+          aria-controls={wide ? sheetId : undefined}
+          onClick={handleToggleClick}
+          className={`${layout.trigger} ${expanded ? "lg:invisible" : ""}`.trim()}
+        >
+          <HeaderSearchIcon />
         </button>
       ) : (
         <button
@@ -264,10 +435,11 @@ export default function SearchBar({
             </svg>
           </button>
         </div>
-        <div data-search-bar="" className={layout.bar}>
+        <div ref={barRef} data-search-bar="" className={layout.bar}>
           <div className={layout.field}>
             <SearchIcon className={layout.fieldIcon} />
             <input
+              ref={inputRef}
               id={inputId}
               type="search"
               name="q"
@@ -312,7 +484,6 @@ export default function SearchBar({
             activeKey={active?.key ?? null}
             onActivate={setActiveKey}
             onPick={pick}
-            floatFrom={inHeader ? "xl" : "lg"}
           />
         </div>
       </div>

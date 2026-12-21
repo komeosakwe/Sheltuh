@@ -58,7 +58,7 @@ function MenuCount({ count, srText }: { count: number | null; srText: string }) 
  * from `lg`. The avatar (the member's photo in a 40px circle, Latte's 1201 frames) is a disclosure button: it
  * toggles a native `popover="auto"` panel holding `nav "Account"`: who's signed in, then Profile,
  * My tickets, Saved (its count), Messages (the unread badge), Your events (organisers), Admin
- * (admins), Settings and Log out.
+ * (admins; no count, as in the header), Settings and Log out.
  *
  * Keyboard: Tab from the avatar walks into the panel (it follows the button in the DOM), Arrow
  * Up / Down, Home and End move between its rows too, Escape closes it and puts focus back on
@@ -74,7 +74,6 @@ export default function AccountMenu({ account }: { account: NavAccount }) {
     auth,
     current,
     unreadCount,
-    adminWaiting,
     savedCount,
     profile,
     profileHref,
@@ -235,13 +234,7 @@ export default function AccountMenu({ account }: { account: NavAccount }) {
               current("/messages"),
             )}
             {showEvents && row("/dashboard", "Your events", undefined, current("/dashboard"))}
-            {auth.isAdmin &&
-              row(
-                "/admin",
-                "Admin",
-                <CountBadge count={adminWaiting} srText={`, ${adminWaiting} waiting`} dataAttribute="data-admin-badge" shape="pill" />,
-                current("/admin"),
-              )}
+            {auth.isAdmin && row("/admin", "Admin", undefined, current("/admin"))}
             {row("/account", "Settings", undefined, current("/account"))}
           </ul>
           <div aria-hidden="true" className={`my-2 ${dividerClass}`} />

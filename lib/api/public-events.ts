@@ -1,4 +1,6 @@
+import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventSection } from "@/lib/event-sections";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
 import type { AustralianTimeZone, StateCode } from "@/lib/time-zones";
@@ -163,6 +165,15 @@ export interface PublicEvent {
    * never here: it's for ticket holders only.)
    */
   lastEntryAt?: string;
+  /** The age restriction (EventRecord.ageRestriction, a code: ageRestrictionLabel shows it). Absent when there is none. */
+  ageRestriction?: AgeRestriction;
+  /**
+   * The event's sections, in order (EventRecord.sections): only on the single
+   * event (GET /events/slug/{slug}), never in the feed or other lists. Plain
+   * text, show it escaped; links open in a new tab with rel="noopener
+   * noreferrer nofollow ugc". Absent when there are none.
+   */
+  sections?: EventSection[];
   /**
    * Only for an event with a seat map (reserved seating): its version, for
    * GET /events/{id}/seat-map?v={version}. Its seated tiers carry
