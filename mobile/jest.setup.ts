@@ -11,7 +11,29 @@ jest.mock("@react-native-community/netinfo", () => jest.requireActual("@react-na
 // initializer, which throws under the JS stand-in; its plain one does the same set-up without that.
 jest.mock("react-native-worklets", () => jest.requireActual("react-native-worklets/src/mock"));
 jest.mock("react-native-reanimated/src/initializers", () => jest.requireActual("react-native-reanimated/src/initializers.ts"));
-jest.mock("react-native-reanimated", () => jest.requireActual("react-native-reanimated/mock"));
+// On a phone a worklet (an animated style, a derived value) runs on the UI thread, where a plain JS function it
+// captures can't be called: Worklets reports that as a fatal error, and in Expo Go the app closes at launch. Jest runs
+// worklets on the JS thread, where the call just works, so the mock's hooks check it: every function a worklet
+// captures must be a worklet itself (it carries the Babel plugin's __workletHash).
+jest.mock("react-native-reanimated", () => {
+  const mock = jest.requireActual<typeof import("react-native-reanimated")>("react-native-reanimated/mock");
+  const workletSafe = <Hook extends (...args: never[]) => unknown>(name: string, hook: Hook): Hook =>
+    ((...args: Parameters<Hook>) => {
+      const worklet = args[0] as unknown as { __closure?: unknown[] | Record<string, unknown> };
+      const captured = worklet.__closure ? Object.values(worklet.__closure) : [];
+      for (const value of captured) {
+        if (typeof value === "function" && !("__workletHash" in value)) {
+          throw new Error(`${name}'s worklet calls a plain function (${value.name || "anonymous"}): mark it "worklet", or work it out outside.`);
+        }
+      }
+      return hook(...args);
+    }) as Hook;
+  return {
+    ...mock,
+    useAnimatedStyle: workletSafe("useAnimatedStyle", mock.useAnimatedStyle),
+    useDerivedValue: workletSafe("useDerivedValue", mock.useDerivedValue),
+  };
+});
 
 // react-native-maps draws with the phone's own map, which Jest doesn't have: a pressable stand-in (press testID
 // "event-map" for a tap on the map), markers as buttons, `mockAnimateToRegion` recording where the map was asked to

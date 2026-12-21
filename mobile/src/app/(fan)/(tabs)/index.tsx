@@ -189,9 +189,12 @@ export default function SceneScreen() {
     const to = mapButtonHidden && !screenReader ? 0 : 1;
     mapButtonShown.set(reducedMotion ? to : withTiming(to, { duration: MAP_BUTTON_FADE_MS }));
   }, [mapButtonShown, mapButtonHidden, screenReader, reducedMotion]);
+  // Worked out here, not in the style: the style runs on the UI thread, where a plain JS function (space) can't be
+  // called (on a phone that's a fatal error at launch; the web and Jest run it on the JS thread and never show it).
+  const mapButtonDrop = reducedMotion ? 0 : space(2);
   const mapButtonStyle = useAnimatedStyle(() => ({
     opacity: mapButtonShown.value,
-    transform: [{ translateY: reducedMotion ? 0 : (1 - mapButtonShown.value) * space(2) }],
+    transform: [{ translateY: (1 - mapButtonShown.value) * mapButtonDrop }],
   }));
 
   // Until the screen is measured, the window's height.
