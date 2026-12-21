@@ -1,6 +1,14 @@
-import GoingFillerTiles, { GOING_TILE_BOX, GOING_TILE_OVERLAP } from "@/components/ui/GoingTiles";
+import GoingFillerTiles from "@/components/ui/GoingTiles";
 import type { CardGoing } from "@/lib/event-card";
-import { GOING_FILLER, GOING_TILES, goingEmptyLabel, type GoingFiller, type GoingFillerSource } from "@/lib/going-display";
+import {
+  GOING_EMPTY_LABEL,
+  GOING_FILLER,
+  GOING_TILE_BOX,
+  GOING_TILE_OVERLAP,
+  GOING_TILES,
+  type GoingFiller,
+  type GoingFillerSource,
+} from "@/lib/going-display";
 
 /** One face in a card's going row: a member's photo where there is one, else a colour square. */
 export interface GoingFace {
@@ -64,7 +72,7 @@ export default function GoingRow({
       {going ? (
         <span className="min-w-0 truncate tabular-nums">{going.count} going</span>
       ) : (
-        <span className="min-w-0 truncate font-medium text-muted">{goingEmptyLabel(filler, false)}</span>
+        <span className="min-w-0 truncate font-medium text-muted">{GOING_EMPTY_LABEL}</span>
       )}
     </p>
   );
