@@ -5,7 +5,8 @@ import { BANNER_PHOTO_SIZES, CARD_PHOTO_SIZES, isOptimizablePhoto, responsivePho
 
 /**
  * Stock photos at the size their box needs (lib/responsive-image.ts), through the image optimizer; an
- * organiser's event photo never goes through it (an optimized copy outlives its takedown: next.config.ts).
+ * organiser's event photo never goes through it (an optimized copy outlives its takedown: next.config.ts),
+ * and uses its own sized copies instead (lib/event-photo-sizes.ts).
  */
 
 const EVENT_PHOTO = "/api/events/5b0e1c8a-3f7d-4e2b-9a61-0c8d7e6f5a4b/image?v=1730000000";
@@ -25,11 +26,23 @@ describe("responsivePhoto", () => {
     expect(photo.src).toMatch(/^\/_next\/image\?url=/);
   });
 
-  it("leaves anything else as it is: a published event's photo, no sizes, an upload's object URL, another site's photo", () => {
+  it("serves an organiser's photo from its own sized copies (&w=), never the optimizer", () => {
+    const photo = responsivePhoto(EVENT_PHOTO, CARD_PHOTO_SIZES);
+    expect(photo).toEqual({
+      src: `${EVENT_PHOTO}&w=1280`,
+      srcSet: [320, 640, 1280, 1920].map((w) => `${EVENT_PHOTO}&w=${w} ${w}w`).join(", "),
+      sizes: CARD_PHOTO_SIZES,
+    });
+    // Without sizes (the editor's preview, the focus control): the photo as stored.
+    expect(responsivePhoto(EVENT_PHOTO, undefined)).toEqual({ src: EVENT_PHOTO });
+  });
+
+  it("leaves anything else as it is: no sizes, an upload's object URL, another site's photo, an unversioned URL", () => {
     expect(responsivePhoto("/events/street-market.jpg", undefined)).toEqual({ src: "/events/street-market.jpg" });
     for (const src of [
-      EVENT_PHOTO,
       "/api/events/5b0e1c8a-3f7d-4e2b-9a61-0c8d7e6f5a4b/image",
+      `${EVENT_PHOTO}&w=640`,
+      `https://example.com${EVENT_PHOTO}`,
       "blob:http://localhost/1234",
       "https://example.com/photo.jpg",
       "/events/../secret.jpg",

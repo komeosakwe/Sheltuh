@@ -1257,6 +1257,72 @@ string only as `DATABASE_URL`: if it's passed as an argument, the script
 refuses it without printing it, and you should reset the database password,
 because the string may now be in your shell history.
 
+### Event photo sizes (migration, deploy, backfill)
+
+Every event photo is now also stored as WebP copies 320, 640, 1280 and
+1920 px wide, and cards, the feed, the event page and the app download the
+copy their box needs instead of the photo as stored (`docs/architecture.md`,
+"Event photo sizes"). Uploads make the copies themselves. Photos uploaded
+before then need the one-off backfill below; until a photo has its copies,
+the photo as stored is served in their place, so nothing breaks in the
+meantime and the order of the backfill and the deploy doesn't matter.
+
+1. **Apply the migration before deploying the app**:
+   `supabase/migrations/20261221000300_event_image_sizes.sql` (SQL editor,
+   run as one query, or `npx supabase db push`). It only adds the table
+   `private.event_image_sizes` (RLS on, no grants); nothing existing
+   changes. Check it, which should return `1`:
+
+   ```sql
+   select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'private' and c.relname = 'event_image_sizes' and c.relrowsecurity;
+   ```
+
+   (`scripts/check-applied-migrations.sql` has a row for it too.) The app
+   before this never reads the table, so applying it early is safe; the new
+   app needs it (every photo read joins it).
+2. **Deploy the app.**
+3. **Backfill the copies.** Same connection setup as the metadata backfill
+   above (steps 1 to 3 of "Event photos stored before re-encoding": the
+   Session pooler URI as `DATABASE_URL` and the downloaded CA certificate
+   as `DATABASE_CA_CERT`, in a checkout of `main` that includes
+   `scripts/backfill-event-image-sizes.ts`). If you still have to run the
+   metadata backfill, run that first: it replaces photos, and copies made
+   before it would be redone anyway.
+
+   Dry run (the default: reads each photo without copies, makes its copies
+   in memory, changes nothing):
+
+   ```sh
+   npx tsx scripts/backfill-event-image-sizes.ts
+   ```
+
+   One line per photo without all its copies (the first 8 characters of
+   the event's id, its status, the stored size, and each copy's size), then
+   a summary. **FAILED** photos didn't decode (or a copy came out over
+   2 MB); animated photos are left without copies on purpose (a copy would
+   keep only the first frame). Both keep being served as stored; replacing
+   one through the admin event editor makes its copies. Then:
+
+   ```sh
+   npx tsx scripts/backfill-event-image-sizes.ts --apply
+   ```
+
+   Each photo's copies are saved in their own transaction, only if the
+   photo is still the one read (a photo replaced meanwhile is `skipped`:
+   run `--apply` again). The photos themselves, their versions and the
+   events' versions are never changed, so no URL changes and no admin's
+   open editor goes stale. Copies take over from the photo within about an
+   hour of being added (the stand-in's CDN and browser window). Run the
+   dry run again to check: `Would add copies: 0` (failed and animated
+   photos aside). Running it again any time is harmless. Exit codes: 0 done,
+   1 a photo failed (or the run stopped), 2 a setting is missing or wrong.
+4. Clear the variables, as for the metadata backfill.
+
+Storage: the copies add roughly 300 to 450 KB per photo (about as much
+again as the photo). Supabase's Database size page shows it under the
+`private.event_image_sizes` table.
+
 ### Free-ticket and email outbox retention (daily job)
 
 Guest free orders that were never confirmed are deleted a week after their

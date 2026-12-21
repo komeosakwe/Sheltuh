@@ -1,12 +1,14 @@
 import { getImageProps } from "next/image";
+import { EVENT_PHOTO_DEFAULT_WIDTH, eventPhotoSrcSet, eventPhotoUrl, isEventPhotoUrl } from "./event-photo-sizes";
 
 /**
  * Event photos the image optimizer may resize (`/_next/image`, next.config.ts `images.localPatterns`): only
  * the sample photos in public/events (the demo's, and the site's own stock photos). A published event's
  * photo (`/api/events/{id}/image?v=…`) never goes through it: an optimized copy outlives the photo's
- * takedown (next.config.ts says why), so it's used as it is, as is anything else (an object URL for a
- * photo being uploaded, another site's URL). Lower-case extensions only, as the optimizer's own patterns
- * match them (case-sensitively): a photo it would refuse is never sent to it.
+ * takedown (next.config.ts says why). It has its own sized copies instead, made when it's uploaded
+ * (lib/event-photo-sizes.ts). Anything else (an object URL for a photo being uploaded, another site's URL)
+ * is used as it is. Lower-case extensions only, as the optimizer's own patterns match them
+ * (case-sensitively): a photo it would refuse is never sent to it.
  */
 const OPTIMIZABLE_PHOTO = /^\/events\/[\w-]+\.(?:jpe?g|png|webp)$/;
 
@@ -52,14 +54,17 @@ export interface ResponsivePhoto {
 }
 
 /**
- * An event photo's `src`, `srcSet` and `sizes` for a plain `<img>` that fills its box: for a stock photo
- * (isOptimizablePhoto), the browser picks the smallest copy that is sharp at the box's width (`sizes`,
- * which must describe the layout) on its screen, in WebP or AVIF where it can show them, rather than the
- * full-size file. With no `sizes`, or any other photo (an organiser's upload above all), it's the photo
- * unchanged.
+ * An event photo's `src`, `srcSet` and `sizes` for a plain `<img>` that fills its box: the browser picks the
+ * smallest copy that is sharp at the box's width (`sizes`, which must describe the layout) on its screen,
+ * rather than the full-size file. For a stock photo (isOptimizablePhoto), the optimizer's copies, in WebP or
+ * AVIF where the browser can show them; for an organiser's photo (`/api/events/{id}/image?v=…`, the API's
+ * imageUrl), its own WebP copies (`&w=`, lib/event-photo-sizes.ts), each cached for a year in the browser.
+ * With no `sizes`, or any other URL, it's the photo unchanged.
  */
 export function responsivePhoto(src: string, sizes: string | undefined): ResponsivePhoto {
-  if (!sizes || !isOptimizablePhoto(src)) return { src };
+  if (!sizes) return { src };
+  if (isEventPhotoUrl(src)) return { src: eventPhotoUrl(src, EVENT_PHOTO_DEFAULT_WIDTH), srcSet: eventPhotoSrcSet(src), sizes };
+  if (!isOptimizablePhoto(src)) return { src };
   const { props } = getImageProps({ src, alt: "", fill: true, sizes });
   return { src: props.src, srcSet: props.srcSet, sizes: props.sizes };
 }

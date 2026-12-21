@@ -822,6 +822,19 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       the switch: it turns off every domain check (the typo list, the
       special-use names such as `.test` and `.local`, and DNS), leaving the
       format as the only one.
+- [ ] **Event photo sizes** (`20261221000300_event_image_sizes.sql`,
+      docs/architecture.md "Event photo sizes"). Apply the migration
+      **before** the code deploys: every photo read joins the new table.
+      It's additive (one private table, RLS on, no grants, no function); to
+      roll back, roll the code back and leave the table (the previous
+      release never reads it). After the deploy, run the backfill
+      (`scripts/backfill-event-image-sizes.ts`, dry run first; runbook in
+      `docs/supabase-setup.md`, "Event photo sizes"): until a photo has its
+      copies it's served as stored, so the order doesn't matter. Check, on
+      a published event: `curl -sI "https://<site>/api/events/<id>/image?v=<v>&w=640"`
+      answers `content-type: image/webp` and
+      `cache-control: public, max-age=31536000, s-maxage=3600, immutable`,
+      and a second request shows `x-vercel-cache: HIT`.
 - [ ] **Before go-live: Stripe test-mode check of the pay deadline**
       (unverified so far: what Stripe does when we expire a session whose
       payment is under way). In test mode, on the embedded checkout:

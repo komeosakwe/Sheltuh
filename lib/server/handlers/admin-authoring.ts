@@ -9,6 +9,7 @@ import { requireAdmin } from "../auth";
 import { PG_CHECK_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import { sendFollowerEmailsSoon, sendPublishEmailsSoon } from "../email-outbox";
 import { parseEventInput, storedAdmitsOf, storedPlaceOf, type EventInput, type ParseEventOptions } from "../event-input";
+import { attachEventImageSizes } from "../event-image-sizes";
 import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { socialInsertParts } from "../organiser-input";
@@ -375,12 +376,14 @@ export const adminPutEventImage: Handler<{ eventId: string }> = async (req, { ev
   await requireEventExists(db, eventId);
   // `?fx=&fy=` (whole percentages, both or neither): the photo's focus point; none means no focus.
   const focus = parseFocusQuery(req.url);
-  const { bytes, contentType } = await readEventImage(req);
+  const { bytes, contentType, sizes } = await readEventImage(req);
   const [row] = await db.query<{ result: "updated" | "not_found" }>(
     `select private.admin_put_event_image($1, $2, $3, $4::bytea, $5::smallint, $6::smallint) as result`,
     [eventId, admin.userId, contentType, bytes, focus?.x ?? null, focus?.y ?? null],
   );
   if (row.result === "not_found") throw new HttpError(404, EVENT_NOT_FOUND);
+  // Its sized copies, as for the organiser's upload (event-images.ts putEventImage).
+  await attachEventImageSizes(db, eventId, bytes, sizes);
   return okPrivate(await requireAdminEvent(db, eventId));
 };
 

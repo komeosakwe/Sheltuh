@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { EVENT_PHOTO_WIDTHS, type EventPhotoWidth } from "../event-photo-sizes";
 import { inEncodeSlot, loaderFormat, MAX_AVATAR_INPUT_PIXELS } from "./avatar";
 import { HttpError } from "./http";
 import { MAX_EVENT_IMAGE_BYTES, type ImageType } from "./image-upload";
@@ -65,35 +66,132 @@ const notAnImage = () =>
  * `image`; a full decode queue a 503.
  */
 export function encodeEventImage(input: Uint8Array): Promise<EncodedEventImage> {
-  return inEncodeSlot(async () => {
-    const format = await loaderFormat(input);
-    if (!format) throw notAnImage();
-    const encode = (as: Format): Promise<Buffer> => {
-      const pipeline = sharp(input, { limitInputPixels: MAX_EVENT_IMAGE_INPUT_PIXELS, failOn: "error", pages: 1 })
-        // Applies the EXIF orientation to the pixels (the tag itself isn't kept).
-        .rotate()
-        // Into sRGB, so the photo looks right without its embedded ICC profile.
-        .toColourspace("srgb")
-        // Stops a pathological file holding a shared decode slot (rejects: the 400 below).
-        .timeout({ seconds: EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS });
-      // No keepMetadata/withMetadata/keepExif/keepIccProfile/keepXmp: nothing is written but pixels.
-      const encoded =
-        as === "jpeg"
-          ? pipeline.jpeg({ quality: EVENT_IMAGE_JPEG_QUALITY })
-          : as === "png"
-            ? pipeline.png()
-            : pipeline.webp({ quality: EVENT_IMAGE_WEBP_QUALITY, effort: 4 });
-      return encoded.toBuffer().catch(() => {
-        throw notAnImage();
-      });
-    };
+  return inEncodeSlot(() => encodeOriginal(input));
+}
 
-    const same = await encode(format);
-    if (same.length <= MAX_EVENT_IMAGE_BYTES) return { bytes: same, contentType: `image/${format}` };
-    if (format !== "webp") {
-      const webp = await encode("webp");
-      if (webp.length <= MAX_EVENT_IMAGE_BYTES) return { bytes: webp, contentType: "image/webp" };
+async function encodeOriginal(input: Uint8Array): Promise<EncodedEventImage> {
+  const format = await loaderFormat(input);
+  if (!format) throw notAnImage();
+  const encode = (as: Format): Promise<Buffer> => {
+    const pipeline = sharp(input, { limitInputPixels: MAX_EVENT_IMAGE_INPUT_PIXELS, failOn: "error", pages: 1 })
+      // Applies the EXIF orientation to the pixels (the tag itself isn't kept).
+      .rotate()
+      // Into sRGB, so the photo looks right without its embedded ICC profile.
+      .toColourspace("srgb")
+      // Stops a pathological file holding a shared decode slot (rejects: the 400 below).
+      .timeout({ seconds: EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS });
+    // No keepMetadata/withMetadata/keepExif/keepIccProfile/keepXmp: nothing is written but pixels.
+    const encoded =
+      as === "jpeg"
+        ? pipeline.jpeg({ quality: EVENT_IMAGE_JPEG_QUALITY })
+        : as === "png"
+          ? pipeline.png()
+          : pipeline.webp({ quality: EVENT_IMAGE_WEBP_QUALITY, effort: 4 });
+    return encoded.toBuffer().catch(() => {
+      throw notAnImage();
+    });
+  };
+
+  const same = await encode(format);
+  if (same.length <= MAX_EVENT_IMAGE_BYTES) return { bytes: same, contentType: `image/${format}` };
+  if (format !== "webp") {
+    const webp = await encode("webp");
+    if (webp.length <= MAX_EVENT_IMAGE_BYTES) return { bytes: webp, contentType: "image/webp" };
+  }
+  throw new HttpError(413, "That image is too large.", { image: "Use a smaller image." });
+}
+
+// ---------------------------------------------------------------------------
+// Sizes (docs/architecture.md, "Event photo sizes")
+// ---------------------------------------------------------------------------
+
+/** WebP quality of the sized copies: a little under the stored photo's, as they're shown at or below their size. */
+export const EVENT_IMAGE_SIZE_WEBP_QUALITY = 80;
+
+/** Mirrors private.event_image_sizes' check constraint: a copy is never bigger than a stored photo may be. */
+export const MAX_EVENT_IMAGE_SIZE_BYTES = MAX_EVENT_IMAGE_BYTES;
+
+/** One sized copy of an event photo: a WebP at most `width` pixels wide (narrower only when the photo is). */
+export interface EventImageSize {
+  width: EventPhotoWidth;
+  bytes: Buffer;
+}
+
+/** The stored photo and its sized copies, as an upload is written. */
+export interface EncodedEventImageUpload extends EncodedEventImage {
+  /** Every EVENT_PHOTO_WIDTHS copy, or none when they couldn't be made (the photo is then served as stored). */
+  sizes: EventImageSize[];
+}
+
+/**
+ * The sized copies of a stored event photo (already re-encoded, or one stored
+ * before re-encoding: the EXIF orientation is applied either way), one per
+ * EVENT_PHOTO_WIDTHS: WebP, scaled down to that width keeping its shape (never
+ * enlarged: a photo narrower than a width is that copy at its own size), sRGB,
+ * transparency kept, no metadata. Decoded once (first frame, the upload's
+ * pixel limit and timeout), at most the widest copy's size; each copy is
+ * scaled from that. Rejects (an HttpError 400, as for an upload that doesn't
+ * decode) when the photo doesn't decode or a copy comes out over
+ * MAX_EVENT_IMAGE_SIZE_BYTES. Not in a decode slot: callers hold one.
+ */
+async function encodeSizes(stored: Uint8Array): Promise<EventImageSize[]> {
+  if (!(await loaderFormat(stored))) throw notAnImage();
+  const widest = EVENT_PHOTO_WIDTHS[EVENT_PHOTO_WIDTHS.length - 1];
+  const base = await sharp(stored, { limitInputPixels: MAX_EVENT_IMAGE_INPUT_PIXELS, failOn: "error", pages: 1 })
+    .rotate()
+    .toColourspace("srgb")
+    .resize({ width: widest, withoutEnlargement: true })
+    .timeout({ seconds: EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS })
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+    .catch(() => {
+      throw notAnImage();
+    });
+  const { width, height, channels } = base.info;
+  const raw = { width, height, channels: channels as 1 | 2 | 3 | 4 };
+  // Every copy is made before any is returned (allSettled), so the caller's decode slot isn't handed on while
+  // libvips is still busy with one.
+  const settled = await Promise.allSettled(
+    EVENT_PHOTO_WIDTHS.map((target) =>
+      sharp(base.data, { raw })
+        .resize({ width: target, withoutEnlargement: true })
+        .timeout({ seconds: EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS })
+        // No keepMetadata/withMetadata: nothing is written but pixels.
+        .webp({ quality: EVENT_IMAGE_SIZE_WEBP_QUALITY, effort: 4 })
+        .toBuffer(),
+    ),
+  );
+  return settled.map((result, i) => {
+    if (result.status === "rejected" || result.value.length > MAX_EVENT_IMAGE_SIZE_BYTES) throw notAnImage();
+    return { width: EVENT_PHOTO_WIDTHS[i], bytes: result.value };
+  });
+}
+
+/**
+ * The sized copies of a stored event photo (encodeSizes), in a decode slot of
+ * their own: for the owner's backfill (scripts/event-image-sizes-backfill.ts).
+ */
+export function encodeEventImageSizes(stored: Uint8Array): Promise<EventImageSize[]> {
+  return inEncodeSlot(() => encodeSizes(stored));
+}
+
+/**
+ * An upload, as it's stored (encodeEventImage) plus its sized copies, made
+ * from the stored photo in the same decode slot. The copies are best effort:
+ * the photo is served as stored wherever a copy is missing, so if they can't
+ * be made (which a photo that has just re-encoded shouldn't hit) the upload
+ * still succeeds without them, a warning is logged (no image data, no ids),
+ * and the owner's backfill makes them later.
+ */
+export function encodeEventImageUpload(input: Uint8Array): Promise<EncodedEventImageUpload> {
+  return inEncodeSlot(async () => {
+    const original = await encodeOriginal(input);
+    let sizes: EventImageSize[] = [];
+    try {
+      sizes = await encodeSizes(original.bytes);
+    } catch {
+      console.warn("event photo: the sized copies couldn't be made; the photo is served as stored until the backfill runs");
     }
-    throw new HttpError(413, "That image is too large.", { image: "Use a smaller image." });
+    return { ...original, sizes };
   });
 }
