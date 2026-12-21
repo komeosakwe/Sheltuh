@@ -161,12 +161,19 @@ export const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
-      // The pages emailed links open (a waitlist confirm or leave link, a
-      // follower email's unsubscribe link) carry their token in the fragment:
-      // the same headers as /checkout, so the URL is never a Referer and the
-      // pages stay out of search indexes.
+      // The pages emailed links open (a waitlist confirm or leave link, the
+      // weekly email's confirm link, a follower email's unsubscribe link)
+      // carry their token in the fragment: the same headers as /checkout, so
+      // the URL is never a Referer and the pages stay out of search indexes.
       {
         source: "/waitlist/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
+        source: "/newsletter/:path*",
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "X-Robots-Tag", value: "noindex, nofollow" },

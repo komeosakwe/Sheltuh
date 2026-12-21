@@ -11,7 +11,8 @@
  *    (utm_*) parameters on every page. That covers the pages whose addresses
  *    carry a credential: an order reference (/checkout/success?session_id=…),
  *    a one-time sign-in code (/auth/callback?code=…), and the tokens in the
- *    fragments of /waitlist/*, /following/*, /holder-messages/stop, /invite,
+ *    fragments of /waitlist/*, /newsletter/confirm (the weekly email's
+ *    double opt-in), /following/*, /holder-messages/stop, /invite,
  *    /organisers/join and /tickets/accept (a sent ticket's accept link). A
  *    suburb in /search?near= goes too. A campaign value is kept only in the
  *    shape our own links have (campaignParamValue): an email address or a

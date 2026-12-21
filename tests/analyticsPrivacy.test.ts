@@ -17,7 +17,7 @@ const ORIGIN = "https://sheltuh.com.au";
 
 describe("sanitizeUrl", () => {
   it("drops the fragment on every page (the emailed-link tokens live there)", () => {
-    for (const path of ["/waitlist/confirm", "/waitlist/leave", "/following/unsubscribe", "/holder-messages/stop", "/invite", "/organisers/join", "/checkout/confirm", "/tickets/accept"]) {
+    for (const path of ["/waitlist/confirm", "/waitlist/leave", "/newsletter/confirm", "/following/unsubscribe", "/holder-messages/stop", "/invite", "/organisers/join", "/checkout/confirm", "/tickets/accept"]) {
       expect(sanitizeUrl(`${ORIGIN}${path}#token=abc123secret`)).toBe(`${ORIGIN}${path}`);
     }
     expect(sanitizeUrl(`${ORIGIN}/events/night-market#tickets`)).toBe(`${ORIGIN}/events/night-market`);
