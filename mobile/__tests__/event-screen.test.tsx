@@ -9,7 +9,7 @@ import type { AuthContextValue } from "~/auth/AuthProvider";
 import { viewBeacons } from "~/fan/beacons";
 import { DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
-import { checkoutDraft } from "~/fan/checkout/checkout-draft";
+import { checkoutDraft, checkoutOpened } from "~/fan/checkout/checkout-draft";
 import { checkoutLook } from "~/fan/checkout/options";
 import { CHOOSE_AGAIN_ON_WEB } from "~/fan/checkout/selection";
 import { eventCache } from "~/fan/event-cache";
@@ -1125,6 +1125,8 @@ describe("the event page", () => {
       await pressInSheet();
       // The checkout sends it with the order (checkout-screen.test.tsx), and the web fallback carries it too.
       expect(checkoutDraft.get()).toMatchObject({ trackingCode: "abc234", webCheckoutUrl: siteUrl("/events/here-and-now?ref=abc234#tickets") });
+      // That checkout's screen came up (the router is mocked here): the next event's Checkout opens one again.
+      checkoutOpened();
 
       await openEvent(publicEvent(2, { slug: "over-there" }), { ref: "../door" });
       await pressInSheet();

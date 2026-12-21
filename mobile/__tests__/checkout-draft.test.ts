@@ -1,4 +1,4 @@
-import { checkoutDraft, draftFigures, draftLines, draftSeats, isEmptyDraft, openNativeCheckout, MAX_SEATS } from "~/fan/checkout/checkout-draft";
+import { checkoutDraft, checkoutOpened, draftFigures, draftLines, draftSeats, isEmptyDraft, openNativeCheckout, MAX_SEATS, OPEN_GUARD_MS } from "~/fan/checkout/checkout-draft";
 import { adaptPublicEvent, calculateOrderSummary } from "~/shared";
 import { publicEvent, ticket } from "./fan-fixtures";
 import { siteUrl } from "~/ui/legal";
@@ -13,6 +13,32 @@ const EVENT = adaptPublicEvent(
 beforeEach(() => checkoutDraft.clear());
 
 describe("openNativeCheckout", () => {
+  it("a double tap opens one checkout: the second press does nothing until the screen is up, the draft's dropped or time passes", async () => {
+    const push = jest.fn();
+    await Promise.all([
+      openNativeCheckout({ push }, EVENT, { eventId: EVENT.id, quantities: { t1: 2 } }),
+      openNativeCheckout({ push }, EVENT, { eventId: EVENT.id, quantities: { t2: 1 } }),
+    ]);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(checkoutDraft.get()?.quantities).toEqual({ t1: 2 });
+    // The screen is up: Checkout opens again (after it's closed).
+    checkoutOpened();
+    await openNativeCheckout({ push }, EVENT, { eventId: EVENT.id, quantities: { t2: 1 } });
+    expect(push).toHaveBeenCalledTimes(2);
+    // Closed (the draft dropped): again.
+    checkoutDraft.clear();
+    await openNativeCheckout({ push }, EVENT, { eventId: EVENT.id, quantities: { t1: 1 } });
+    expect(push).toHaveBeenCalledTimes(3);
+    // The screen never came: Checkout works again once OPEN_GUARD_MS have gone.
+    const now = jest.spyOn(Date, "now").mockReturnValue(Date.now() + OPEN_GUARD_MS);
+    try {
+      await openNativeCheckout({ push }, EVENT, { eventId: EVENT.id, quantities: { t1: 1 } });
+      expect(push).toHaveBeenCalledTimes(4);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("keeps the chosen counts (never a price), the tracking code and the web fallback, then opens /checkout", async () => {
     const push = jest.fn();
     await openNativeCheckout({ push }, EVENT, { eventId: EVENT.id, quantities: { t1: 2, t2: 0 } }, "k7m2qx");
@@ -38,6 +64,8 @@ describe("openNativeCheckout", () => {
     expect(draftSeats(draft)).toEqual({ mapVersion: 7, seatIds: seats.slice(0, MAX_SEATS).map((seat) => seat.seatId) });
     expect(draftLines(draft)).toEqual([]);
 
+    // The first checkout's screen came up (and closed): another opens.
+    checkoutOpened();
     await openNativeCheckout({ push: jest.fn() }, EVENT, { eventId: EVENT.id, quantities: { t1: 1 }, seats: { mapVersion: 7, seats: [] } });
     expect(checkoutDraft.get()).not.toHaveProperty("seats");
   });

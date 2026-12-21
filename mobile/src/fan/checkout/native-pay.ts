@@ -2,7 +2,7 @@ import { formatAudExact } from "~/shared";
 import { STRIPE_PUBLISHABLE_KEY_PATTERN } from "~/config/env";
 import { brand, dark, radius, type } from "~/theme/tokens";
 import type { CardFieldInput, InitStripeParams, PlatformPay, StripeError, StripeModule } from "./stripe-module";
-import { urlScheme } from "./stripe-redirect";
+import { noteStripeReady, urlScheme } from "./stripe-redirect";
 
 /**
  * Paying in the app checkout (App v8 E4; the server's side is lib/server/handlers/orders.ts, `paymentUi:
@@ -65,10 +65,14 @@ export function stripeInitParams(input: StripeSetup): InitStripeParams {
   };
 }
 
-/** Sets Stripe up with `input`'s key. False when the SDK refused (no card fields or wallets then). */
+/**
+ * Sets Stripe up with `input`'s key. False when the SDK refused (no card fields or wallets then). Once set up, the root
+ * layout hands Stripe its returns from a bank's page (stripe-redirect.ts useStripeRedirects).
+ */
 export async function setUpStripe(stripe: StripeModule, input: StripeSetup): Promise<boolean> {
   try {
     await stripe.initStripe(stripeInitParams(input));
+    noteStripeReady(stripe);
     return true;
   } catch {
     return false;
@@ -131,8 +135,13 @@ export type PayResult =
   | { kind: "completed" }
   /** The buyer closed the wallet's sheet or the bank's page: nothing was taken. */
   | { kind: "canceled" }
-  /** Declined, 3-D Secure failed, or any other Stripe error: Stripe's own words when it gave some. */
-  | { kind: "failed"; message: string | null };
+  /** Declined, or 3-D Secure failed: Stripe's own words when it gave some. Nothing was taken. */
+  | { kind: "failed"; message: string | null }
+  /**
+   * The SDK threw, or answered with an error it couldn't classify (`Unknown`): the payment may or may not have gone
+   * through. Never "you haven't been charged": the next press reads the payment again first.
+   */
+  | { kind: "unknown" };
 
 /** Stripe's message for the buyer: its localised one, else its plain one; null when there's none. */
 function stripeMessage(error: Pick<StripeError<string>, "localizedMessage" | "message"> | undefined): string | null {
@@ -143,6 +152,7 @@ function stripeMessage(error: Pick<StripeError<string>, "localizedMessage" | "me
 function resultOf(error: StripeError<string> | undefined): PayResult {
   if (!error) return { kind: "completed" };
   if (error.code === "Canceled") return { kind: "canceled" };
+  if (error.code === "Unknown") return { kind: "unknown" };
   return { kind: "failed", message: stripeMessage(error) };
 }
 
@@ -158,7 +168,7 @@ export async function confirmCard(stripe: StripeModule, input: { clientSecret: s
     });
     return resultOf(error);
   } catch {
-    return { kind: "failed", message: null };
+    return { kind: "unknown" };
   }
 }
 
@@ -168,7 +178,7 @@ export async function confirmWallet(stripe: StripeModule, input: { clientSecret:
     const { error } = await stripe.confirmPlatformPayPayment(input.clientSecret, walletParams(stripe, input));
     return resultOf(error);
   } catch {
-    return { kind: "failed", message: null };
+    return { kind: "unknown" };
   }
 }
 

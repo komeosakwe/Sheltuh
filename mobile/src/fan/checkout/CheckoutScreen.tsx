@@ -1,5 +1,4 @@
 import Constants, { ExecutionEnvironment } from "expo-constants";
-import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -29,7 +28,7 @@ import {
   PAYMENT_STILL_BUSY,
   VIEW_TICKETS,
 } from "./checkout-copy";
-import { checkoutDraft, draftFigures, draftLines, draftSeats, isEmptyDraft, type CheckoutDraft, type DraftEvent } from "./checkout-draft";
+import { checkoutDraft, checkoutOpened, draftFigures, draftLines, draftSeats, isEmptyDraft, type CheckoutDraft, type DraftEvent } from "./checkout-draft";
 import { canClose, checkoutReducer, classifyFailure, closeCancels, initialCheckout, isFree, type CheckoutEvent, type CheckoutState, type Failure } from "./checkout-machine";
 import { checkoutSelections } from "./checkout-store";
 import { holdTime } from "./CheckoutCountdown";
@@ -53,12 +52,14 @@ import {
 import { CARD_FIELD_HEIGHT } from "./PaymentOptions";
 import { loadStripeModule, type CardFieldInput, type StripeModule } from "./stripe-module";
 import { goingNoteFor, readShowGoing, showGoingUnavailable, type GoingNote, type ShowGoingCheck } from "./show-going";
-import { isStripeRedirect, stripeReturnUrl } from "./stripe-redirect";
+import { stripeReturnUrl } from "./stripe-redirect";
 
 /** Confirming: the order is read every 2 s, 12 times; 3 unanswered reads in a row show the offline line (§6.3). */
 export const CONFIRM_POLL = { everyMs: 2_000, tries: 12, offlineAfter: 3, rateLimitedWaitMs: 10_000 } as const;
 /** Unconfirmed: the payment is read again every 10 s, 3 times, as the web does. */
 export const UNCONFIRMED_POLL = { everyMs: 10_000, tries: 3 } as const;
+/** With no deadline known yet, the bank's check (App v8 C3) is looked for at most this long. */
+export const BANK_CHECK_MAX_MS = 15 * 60_000;
 /** At the deadline, the payment is read 1 s after it (as the web), for the server's own verdict. */
 export const DEADLINE_GRACE_MS = 1_000;
 /**
@@ -71,7 +72,9 @@ export const SEAT_RELEASE_WAIT_MS = 8_000;
  * Stripe busy (503 `payment_provider_unavailable` on the payment read or the cancel): asked again after the server's
  * Retry-After, or `defaultMs` when it didn't say, never sooner than `minMs` or later than `maxMs`. A cancel is tried
  * `cancelTries` times in all; the deadline's read `deadlineTries`; Pay is pressed again by itself `autoPays` times
- * after one press of the buyer's, then the footer says to try again later (Pay stays).
+ * after one press of the buyer's, then the footer says to try again later (Pay stays). With the wallet chosen, the
+ * screen only reads the payment again: Apple Pay's or Google Pay's sheet opens only on the buyer's own press. Never
+ * while "Leave checkout?" is up or the checkout is closing.
  */
 export const BUSY_RETRY = { defaultMs: 5_000, minMs: 1_000, maxMs: 60_000, cancelTries: 3, deadlineTries: 3, autoPays: 3 } as const;
 
@@ -149,6 +152,8 @@ export function CheckoutScreen() {
   const router = useRouter();
   const [draft] = useState(() => checkoutDraft.get());
   const usable = draft !== null && !isEmptyDraft(draft);
+  // On screen: the event page's Checkout can open one again (a double tap's second press opened nothing).
+  useEffect(checkoutOpened, []);
   useEffect(() => {
     if (usable) return;
     checkoutDraft.clear();
@@ -187,10 +192,17 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const cardComplete = useRef(false);
   const [cardFocused, setCardFocused] = useState(false);
   const [cardError, setCardError] = useState<string | null>(null);
-  const [leaving, setLeaving] = useState<string | null>(null);
+  const [leaving, setLeavingState] = useState<string | null>(null);
+  // X1 ("Leave checkout?") is up: read by the busy retry's timer, which never pays under it.
+  const leavingUp = useRef(false);
+  const setLeaving = useCallback((next: string | null) => {
+    leavingUp.current = next !== null;
+    setLeavingState(next);
+  }, []);
   const [bankCheck, setBankCheck] = useState(false);
-  const [showGoing, setShowGoing] = useState(true);
-  const showGoingRef = useRef(true);
+  // Off for every purchase: the buyer turns it on (their name and photo go to other ticket holders).
+  const [showGoing, setShowGoing] = useState(false);
+  const showGoingRef = useRef(false);
   // Whether "Show me as going" can work (read before Pay), and what E5 says when joining Who's Going was refused.
   const [goingCheck, setGoingCheck] = useState<ShowGoingCheck>("unknown");
   const [goingRefused, setGoingRefused] = useState<GoingNote | null>(null);
@@ -282,9 +294,11 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   /** Runs a card payment, showing App v8 C3 ("Check with your bank") while Stripe has the bank's check up. */
   const withBankCheck = useCallback(async (sdk: StripeModule, clientSecret: string, run: () => Promise<PayResult>): Promise<PayResult> => {
     let stopped = false;
+    // Never past the time to pay (or, with none known yet, BANK_CHECK_MAX_MS): Stripe's client-secret reads stop then.
+    const until = latest.current.deadline ?? Date.now() + BANK_CHECK_MAX_MS;
     const timer = setInterval(() => {
-      // The screen gone (the app closed it under a pending payment): no more reads.
-      if (!mounted.current) {
+      // The screen gone (the app closed it under a pending payment), or the time to pay is up: no more reads.
+      if (!mounted.current || Date.now() >= until) {
         clearInterval(timer);
         return;
       }
@@ -312,6 +326,28 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     [draft, email],
   );
 
+  const clearBusyRetry = useCallback(() => {
+    if (busyTimer.current) clearTimeout(busyTimer.current);
+    busyTimer.current = null;
+  }, []);
+
+  /**
+   * Stripe busy: Pay's step again by itself after `ms` (payAgain), only if the order's still open with the busy notice,
+   * the screen's still here, X1 isn't up and the checkout isn't closing.
+   */
+  const armBusyRetry = useCallback(
+    (ms: number) => {
+      clearBusyRetry();
+      busyTimer.current = setTimeout(() => {
+        busyTimer.current = null;
+        const now = latest.current;
+        if (!mounted.current || closing.current || leavingUp.current) return;
+        if (now.phase === "open" && now.notice?.kind === "busy") payAgain.current();
+      }, ms);
+    },
+    [clearBusyRetry],
+  );
+
   /** A failure, told: sign-in, the email alert, or the web's checkout when paying in the app is off. */
   const fail = useCallback(
     (err: unknown) => {
@@ -330,12 +366,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       dispatch({ type: "failure", failure });
       if (failure.kind === "busy") {
         autoPays.current += 1;
-        if (busyTimer.current) clearTimeout(busyTimer.current);
-        busyTimer.current = setTimeout(() => {
-          busyTimer.current = null;
-          const now = latest.current;
-          if (mounted.current && now.phase === "open" && now.notice?.kind === "busy") payAgain.current();
-        }, busyWaitMs(failure.retryAfterMs));
+        armBusyRetry(busyWaitMs(failure.retryAfterMs));
       }
       if (failure.kind === "signed_out") router.push(FAN_SIGN_IN);
       if (failure.kind === "unverified") member.askToConfirmEmail(CONFIRM_EMAIL_TO_BUY);
@@ -344,7 +375,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         WebBrowser.openBrowserAsync(draft.webCheckoutUrl).catch(() => undefined);
       }
     },
-    [dispatch, router, member, leave, draft.webCheckoutUrl, seated, handBack],
+    [dispatch, router, member, leave, draft.webCheckoutUrl, seated, handBack, armBusyRetry],
   );
 
   /** POST …/checkout, once more with a new key when the server ended the attempt (409 other client or expired). */
@@ -412,10 +443,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const pay = useCallback(async () => {
     const now = latest.current;
     if (now.phase === "starting" || now.phase === "paying" || !api) return;
-    if (busyTimer.current) {
-      clearTimeout(busyTimer.current);
-      busyTimer.current = null;
-    }
+    clearBusyRetry();
     // The buyer's own press starts the screen's tries again.
     if (!autoPress.current) autoPays.current = 0;
     autoPress.current = false;
@@ -481,14 +509,34 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     } catch (err) {
       fail(err);
     }
-  }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail]);
+  }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail, clearBusyRetry]);
+
+  /**
+   * The busy retry with the wallet chosen: the payment read again, nothing more. Apple Pay's and Google Pay's sheets open
+   * only on the buyer's own press, so the footer then says the wallet's ready.
+   */
+  const recheckPayment = useCallback(async () => {
+    const orderId = latest.current.orderId;
+    if (!api || !orderId) return;
+    try {
+      const lookup = await getCheckoutPayment(api, orderId);
+      dispatch({ type: "payment", lookup, receivedAt: Date.now() });
+      dispatch({ type: "busy_over", wallet: walletName(Platform.OS) });
+    } catch (err) {
+      fail(err);
+    }
+  }, [api, dispatch, fail]);
 
   useEffect(() => {
     payAgain.current = () => {
+      if (methodRef.current === "wallet" && wallet) {
+        recheckPayment();
+        return;
+      }
       autoPress.current = true;
       pay();
     };
-  }, [pay]);
+  }, [pay, recheckPayment, wallet]);
 
   // Gone: no press of Pay by itself after.
   useEffect(
@@ -498,8 +546,9 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     [],
   );
 
-  // "Show me as going" (App v8 E4, on by default): read before Pay whether it can work. It can't without a Who's Going
-  // profile, or with Who's Going off for the event: then it's off, can't be turned on, and says why (show-going.ts).
+  // "Show me as going" (App v8 E4, off until the buyer turns it on): read before Pay whether it can work. It can't
+  // without a Who's Going profile, or with Who's Going off for the event: then it's off, can't be turned on, and says
+  // why (show-going.ts).
   useEffect(() => {
     if (!api || !account) return;
     const controller = new AbortController();
@@ -521,6 +570,8 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     setLeaving(null);
     const now = latest.current;
     if (!canClose(now) || closing.current) return;
+    // Leaving: Pay is never pressed by itself after this.
+    clearBusyRetry();
     if (closeCancels(now) && api && now.orderId) {
       const cancel = cancelPatiently(api, now.orderId);
       cancel
@@ -547,7 +598,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       }
     }
     leave();
-  }, [api, router, leave, seated, handBack]);
+  }, [api, router, leave, seated, handBack, setLeaving, clearBusyRetry]);
 
   const viewTickets = useCallback(() => {
     const now = latest.current;
@@ -566,30 +617,33 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const back = useCallback(() => {
     const now = latest.current;
     if (!canClose(now) || closing.current) return;
+    // No Pay by itself under X1: Keep buying starts the wait again (keepBuying).
+    clearBusyRetry();
     if (closeCancels(now) && now.orderId) {
       setLeaving(now.deadline === null ? "" : holdTime(Math.max(0, now.deadline - Date.now())));
       return;
     }
     close();
-  }, [close]);
+  }, [close, setLeaving, clearBusyRetry]);
+
+  /** X1's Keep buying (or Android back over it): the dialog goes, and a busy retry that Back stopped waits again. */
+  const keepBuying = useCallback(() => {
+    setLeaving(null);
+    const now = latest.current;
+    if (!busyTimer.current && now.phase === "open" && now.notice?.kind === "busy") armBusyRetry(BUSY_RETRY.minMs);
+  }, [setLeaving, armBusyRetry]);
 
   // Android back does what Back does (and puts X1 away when it's up), and nothing while the order is being made or paid.
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (leaving !== null) setLeaving(null);
+      if (leaving !== null) keepBuying();
       else back();
       return true;
     });
     return () => subscription.remove();
-  }, [back, leaving]);
+  }, [back, keepBuying, leaving]);
 
-  // A bank's page sends the buyer back to the app: Stripe's return goes to Stripe (iOS), while this screen is open.
-  useEffect(() => {
-    const subscription = Linking.addEventListener("url", ({ url }) => {
-      if (isStripeRedirect(url)) stripe.current?.handleURLCallback(url).catch(() => undefined);
-    });
-    return () => subscription.remove();
-  }, []);
+  // A bank's page sends the buyer back to the app: the root layout hands Stripe's return to Stripe (stripe-redirect.ts).
 
   // A notice moves focus to itself (a cancel, a decline, a refusal, a total that changed).
   useEffect(() => {
@@ -802,7 +856,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       dialogs={{
         leaving: leaving !== null,
         timeLeft: leaving ?? "",
-        onKeepBuying: () => setLeaving(null),
+        onKeepBuying: keepBuying,
         onLeave: close,
         onWalletRetry: () => {
           dispatch({ type: "wallet_failure_seen" });

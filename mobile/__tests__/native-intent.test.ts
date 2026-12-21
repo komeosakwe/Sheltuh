@@ -3,7 +3,7 @@ import * as WebBrowser from "expo-web-browser";
 import { act, renderHook } from "@testing-library/react-native";
 import { APP_ID, DEV_APP_ID } from "../app.config";
 import { redirectSystemPath } from "~/app/+native-intent";
-import { isStripeRedirect, stripeReturnUrl } from "~/fan/checkout/stripe-redirect";
+import { forwardStripeRedirect, isStripeRedirect, noteStripeReady, stripeReturnUrl, useStripeRedirects } from "~/fan/checkout/stripe-redirect";
 import { APP_SCHEMES, resolveDeepLink, SITE_ORIGIN } from "~/fan/deep-link";
 import { useSiteLinks } from "~/fan/site-link";
 
@@ -254,7 +254,11 @@ describe("resolveDeepLink and redirectSystemPath", () => {
     `${DEV_APP_ID}://stripe-redirect/`,
     "exp://192.168.1.20:8081/--/stripe-redirect",
     "exp://u.expo.dev/abc/--/stripe-redirect?x=1",
-  ])("leaves Stripe's return from a bank's page to the open checkout while the app runs (%s), and lands on Scene at launch", (url) => {
+    // Stripe's iOS SDK returns confirmPayment's bank page to `<urlScheme>://safepay` (Mappers.swift mapToReturnURL).
+    `${APP_ID}://safepay?payment_intent_client_secret=pi_123_secret_abc`,
+    `${APP_ID}://safepay`,
+    `${DEV_APP_ID}://safepay/?payment_intent_client_secret=pi_123_secret_abc`,
+  ])("leaves Stripe's return from a bank's page to Stripe while the app runs (%s), and lands on Scene at launch", (url) => {
     expect(isStripeRedirect(url)).toBe(true);
     expect(redirectSystemPath({ path: url, initial: false })).toBeNull();
     expect(redirectSystemPath({ path: url, initial: true })).toBe("/");
@@ -269,6 +273,12 @@ describe("resolveDeepLink and redirectSystemPath", () => {
     `${APP_ID}://stripe-redirect/../events/x`,
     "evil.app://stripe-redirect",
     "exp://host/stripe-redirect",
+    `${SITE}/safepay?payment_intent_client_secret=pi_123_secret_abc`,
+    "/safepay",
+    `${APP_ID}://safepay-x`,
+    `${APP_ID}://events/safepay`,
+    "evil.app://safepay",
+    "exp://192.168.1.20:8081/--/safepay",
   ])("is never fooled by something that only looks like Stripe's return (%s)", (url) => {
     expect(isStripeRedirect(url)).toBe(false);
     expect(redirectSystemPath({ path: url, initial: false })).not.toBeNull();
@@ -278,6 +288,55 @@ describe("resolveDeepLink and redirectSystemPath", () => {
     expect(stripeReturnUrl()).toBe(`${APP_ID}://stripe-redirect`);
     expect(jest.mocked(Linking.createURL)).toHaveBeenCalledWith("stripe-redirect");
     expect(isStripeRedirect(stripeReturnUrl())).toBe(true);
+  });
+
+  describe("the root layout hands Stripe's return to Stripe (useStripeRedirects)", () => {
+    const SAFEPAY = `${APP_ID}://safepay?payment_intent_client_secret=pi_123_secret_abc`;
+    afterEach(() => noteStripeReady(null));
+
+    it("forwards a return once Stripe is set up, whatever screen is up, and nothing else", () => {
+      const handleURLCallback = jest.fn(async () => true);
+      expect(forwardStripeRedirect(SAFEPAY)).toBe(false);
+      noteStripeReady({ handleURLCallback });
+      expect(forwardStripeRedirect(SAFEPAY)).toBe(true);
+      expect(forwardStripeRedirect(`${APP_ID}://stripe-redirect?x=1`)).toBe(true);
+      expect(forwardStripeRedirect(`${SITE}/events/${SLUG}`)).toBe(false);
+      expect(forwardStripeRedirect(undefined)).toBe(false);
+      expect(handleURLCallback.mock.calls).toEqual([[SAFEPAY], [`${APP_ID}://stripe-redirect?x=1`]]);
+    });
+
+    it("never throws on a broken SDK", () => {
+      noteStripeReady({
+        handleURLCallback: () => {
+          throw new Error("native");
+        },
+      });
+      expect(forwardStripeRedirect(SAFEPAY)).toBe(true);
+      noteStripeReady({ handleURLCallback: jest.fn(async () => Promise.reject(new Error("native"))) });
+      expect(forwardStripeRedirect(SAFEPAY)).toBe(true);
+    });
+
+    it("listens to the system's URLs while mounted", async () => {
+      const handleURLCallback = jest.fn(async () => true);
+      noteStripeReady({ handleURLCallback });
+      const { Linking: RNLinking } = jest.requireActual<typeof import("react-native")>("react-native");
+      const listeners: ((event: { url: string }) => void)[] = [];
+      const remove = jest.fn();
+      const add = jest.spyOn(RNLinking, "addEventListener").mockImplementation((_type, listener) => {
+        listeners.push(listener as (event: { url: string }) => void);
+        return { remove } as unknown as ReturnType<typeof RNLinking.addEventListener>;
+      });
+      try {
+        const hook = await renderHook(() => useStripeRedirects());
+        expect(listeners).toHaveLength(1);
+        listeners.forEach((listener) => listener({ url: SAFEPAY }));
+        expect(handleURLCallback).toHaveBeenCalledWith(SAFEPAY);
+        await hook.unmount();
+        expect(remove).toHaveBeenCalled();
+      } finally {
+        add.mockRestore();
+      }
+    });
   });
 
   describe("a sheltuh.com.au page the app doesn't show", () => {

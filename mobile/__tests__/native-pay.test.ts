@@ -143,8 +143,15 @@ describe("paying", () => {
     expect(await run({ error: { code: "Failed", message: "declined", localizedMessage: "Your card was declined." } })).toEqual({ kind: "failed", message: "Your card was declined." });
     expect(await run({ error: { code: "Failed", message: "Your card has expired." } })).toEqual({ kind: "failed", message: "Your card has expired." });
     expect(await run({ error: { code: "Failed", message: " " } })).toEqual({ kind: "failed", message: null });
+  });
+
+  it("an SDK that throws, or can't say how it went (Unknown), is an unknown outcome, never a decline", async () => {
+    const run = (result: unknown) => confirmCard(fakeStripe({ confirmPayment: jest.fn(async () => result) }), { clientSecret: SECRET, buyerName: "A", email: undefined });
+    expect(await run({ error: { code: "Unknown", message: "Something went wrong" } })).toEqual({ kind: "unknown" });
     const throws = fakeStripe({ confirmPayment: jest.fn(async () => Promise.reject(new Error("native"))) });
-    expect(await confirmCard(throws, { clientSecret: SECRET, buyerName: "A", email: undefined })).toEqual({ kind: "failed", message: null });
+    expect(await confirmCard(throws, { clientSecret: SECRET, buyerName: "A", email: undefined })).toEqual({ kind: "unknown" });
+    const walletThrows = fakeStripe({ confirmPlatformPayPayment: jest.fn(async () => Promise.reject(new Error("native"))) });
+    expect(await confirmWallet(walletThrows, { clientSecret: SECRET, totalCents: 5188, publishableKey: TEST_KEY })).toEqual({ kind: "unknown" });
   });
 
   it("the wallet: confirmPlatformPayPayment with the wallet's params", async () => {

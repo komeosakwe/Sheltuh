@@ -8,10 +8,12 @@ import {
   NOT_CHARGED,
   OFFLINE_NOTICE,
   PAYMENT_BUSY_NOTICE,
+  PAYMENT_UNKNOWN_NOTICE,
   RATE_LIMITED_NOTICE,
   SIGN_IN_NOTICE,
   TICKETS_HELD_NOTICE,
   failedNotice,
+  paymentBackNotice,
   stockNotice,
   totalChangedNotice,
 } from "./checkout-copy";
@@ -52,6 +54,10 @@ export type NoticeKind =
   | "stock"
   | "held"
   | "busy"
+  /** Stripe's busy spell is over, and the wallet waits for the buyer's press (never opened by itself). */
+  | "ready"
+  /** The SDK couldn't say how the payment went (PayResult `unknown`): never "not charged". */
+  | "unknown"
   | "offline"
   | "rate_limited"
   | "sign_in"
@@ -122,6 +128,8 @@ export type CheckoutEvent =
   | { type: "presented" }
   | { type: "paid"; result: PayResult; via: PayMethod }
   | { type: "wallet_failure_seen" }
+  /** Stripe answered again after `busy`, and the order's still open: the busy notice gives way to `ready`. */
+  | { type: "busy_over"; wallet: string }
   | { type: "order"; order: CustomerOrderLookup }
   | { type: "confirm_offline"; offline: boolean }
   /** A free order not issued yet, or processing that resumes: watch the order. */
@@ -280,8 +288,15 @@ export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): Che
           // The wallet's refusal is AP3's dialog; a card's is the footer's notice.
           if (event.via === "wallet") return { ...state, phase: "open", notice: null, walletFailure: { message: event.result.message } };
           return { ...state, phase: "open", notice: { kind: "failed", text: failedNotice(event.result.message), tone: "danger" } };
+        case "unknown":
+          // Not AP3's dialog either way: it says "not charged", which isn't known here.
+          return { ...state, phase: "open", walletFailure: null, notice: { kind: "unknown", text: PAYMENT_UNKNOWN_NOTICE, tone: "danger" } };
       }
       return state;
+    case "busy_over":
+      return state.phase === "open" && state.notice?.kind === "busy"
+        ? { ...state, notice: { kind: "ready", text: paymentBackNotice(event.wallet), tone: "foreground" } }
+        : state;
     case "wallet_failure_seen":
       return { ...state, walletFailure: null };
     case "order":

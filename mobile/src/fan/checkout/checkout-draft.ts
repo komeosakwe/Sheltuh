@@ -86,8 +86,22 @@ export const checkoutDraft = {
   },
   clear(): void {
     current = null;
+    opening = null;
   },
 };
+
+/**
+ * A checkout on its way to the screen (when openNativeCheckout pushed it), until the screen is up (checkoutOpened), the
+ * draft is dropped, or OPEN_GUARD_MS have gone (the screen never came). A double tap's second press opens nothing, so
+ * two checkouts never stack (the route is also `dangerouslySingular`: src/app/(fan)/_layout.tsx).
+ */
+let opening: number | null = null;
+export const OPEN_GUARD_MS = 1_500;
+
+/** The checkout screen is up: Checkout can open one again. */
+export function checkoutOpened(): void {
+  opening = null;
+}
 
 /** The most seats one checkout can hold (CheckoutSeatsInput: 1 to 10). */
 export const MAX_SEATS = 10;
@@ -98,9 +112,12 @@ export const CHECKOUT_ROUTE = "/checkout";
 /**
  * Checkout from the event page (BuyBar's onCheckout, and the seat map's): keeps the draft and opens the checkout
  * screen. Resolves at once (BuyBar's button isn't busy: the screen is instant). The sign-in and email gates are the
- * screen's own, at Pay, so a selection survives them.
+ * screen's own, at Pay, so a selection survives them. A second call while one is on its way does nothing (a double tap).
  */
 export async function openNativeCheckout(router: Pick<ReturnType<typeof useRouter>, "push">, event: SheltuhEvent, selection: DraftSelection, trackingCode?: string | null): Promise<void> {
+  const now = Date.now();
+  if (opening !== null && now - opening < OPEN_GUARD_MS) return;
+  opening = now;
   const quantities = Object.fromEntries(Object.entries(selection.quantities).filter(([, quantity]) => quantity > 0));
   const seats = selection.seats && selection.seats.seats.length > 0 ? { mapVersion: selection.seats.mapVersion, seats: selection.seats.seats.slice(0, MAX_SEATS) } : undefined;
   checkoutDraft.set({

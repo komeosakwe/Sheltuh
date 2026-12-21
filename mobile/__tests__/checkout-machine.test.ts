@@ -110,6 +110,26 @@ describe("checkoutReducer", () => {
     expect(checkoutReducer(declined, START)).toMatchObject({ phase: "starting", notice: null, orderId: ORDER_ID });
   });
 
+  it("an unknown outcome (the SDK threw) never says the buyer wasn't charged, and isn't AP3's dialog", () => {
+    for (const via of ["card", "wallet"] as const) {
+      const unknown = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via, result: { kind: "unknown" } });
+      expect(unknown).toMatchObject({ phase: "open", walletFailure: null, notice: { kind: "unknown", tone: "danger" } });
+      expect(unknown.notice?.text).toBe("We couldn’t confirm your payment. Check Tickets before trying again.");
+      expect(unknown.notice?.text).not.toContain("haven’t been charged");
+      // The next press starts again from the payment's read (the screen's payOrder reads it first).
+      expect(checkoutReducer(unknown, START)).toMatchObject({ phase: "starting", notice: null, orderId: ORDER_ID });
+    }
+  });
+
+  it("Stripe back after busy: the busy notice gives way to the wallet's own press; any other notice stays", () => {
+    const busy = run(START, CREATED, { type: "failure", failure: { kind: "busy", retryAfterMs: null } });
+    expect(busy.notice?.kind).toBe("busy");
+    const back = checkoutReducer(busy, { type: "busy_over", wallet: "Apple Pay" });
+    expect(back.notice).toEqual({ kind: "ready", text: "Our payment provider’s back. Press Apple Pay to pay. You haven’t been charged.", tone: "foreground" });
+    const declined = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via: "card", result: { kind: "failed", message: null } });
+    expect(checkoutReducer(declined, { type: "busy_over", wallet: "Apple Pay" })).toBe(declined);
+  });
+
   it("the wallet's refusal is AP3's dialog (no footer notice), cleared once seen, by the next Pay or by Done", () => {
     const refused = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via: "wallet", result: { kind: "failed", message: "Apple Pay couldn’t take the payment." } });
     expect(refused).toMatchObject({ phase: "open", notice: null, walletFailure: { message: "Apple Pay couldn’t take the payment." } });

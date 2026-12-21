@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
 import { File } from "expo-file-system";
 import * as WebBrowser from "expo-web-browser";
 import { useImperativeHandle, type ReactNode, type Ref } from "react";
@@ -12,6 +12,7 @@ import { checkoutDraft, openNativeCheckout } from "~/fan/checkout/checkout-draft
 import { CheckoutScreen, SEAT_RELEASE_WAIT_MS } from "~/fan/checkout/CheckoutScreen";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { loadStripeModule, type CardFieldInput, type StripeModule } from "~/fan/checkout/stripe-module";
+import { useStripeRedirects } from "~/fan/checkout/stripe-redirect";
 import { seatCheckout } from "~/fan/seats/handoff";
 import type { TicketsCache } from "~/fan/tickets/tickets-cache";
 import { chosenTicket, clearTicketsStore } from "~/fan/tickets/tickets-store";
@@ -374,7 +375,11 @@ describe("the checkout screen", () => {
     expect(screen.getByText("Tickets and the receipt go to this email.")).toBeTruthy();
     expect(screen.getByText(/Your name and email are shared with the host of this event\./)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Privacy Policy" })).toBeTruthy();
-    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true });
+    // Off until the buyer turns it on, and says plainly what it does.
+    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false });
+    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityHint).toBe(
+      "Your name and photo appear to other ticket holders, who can send you a message request.",
+    );
     expect(screen.getByRole("header", { name: "Payment" })).toBeTruthy();
     // No Apple Pay merchant in this build: Card only, chosen, with Stripe's field (no postcode: Australia).
     expect(screen.queryByRole("radio", { name: "Apple Pay" })).toBeNull();
@@ -420,6 +425,7 @@ describe("the checkout screen", () => {
     await openWith(EVENT, { t1: 2 }, { ref: "k7m2qx" });
     checkoutSelections.set(EVENT.id, { t1: 2 });
     await show();
+    await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
     await fillIn();
     await press("Pay A$49.76");
 
@@ -445,7 +451,7 @@ describe("the checkout screen", () => {
     // The selection starts again, and the tickets are written to the encrypted cache (with the epoch from the start).
     expect(checkoutSelections.get(EVENT.id)).toBeUndefined();
     expect(mockCache.writeView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, expect.objectContaining({ kind: "order", reference: "#7C1F2E0A" }), 3);
-    // "Show me as going" was on: the buyer joins Who's Going (PUT …/going/me).
+    // "Show me as going" turned on: the buyer joins Who's Going (PUT …/going/me).
     expect(mockApi.request).toHaveBeenCalledWith(`/events/${EVENT.id}/going/me`, { method: "PUT" });
 
     await press("View tickets");
@@ -456,10 +462,9 @@ describe("the checkout screen", () => {
     expect(checkoutDraft.get()).toBeNull();
   });
 
-  it("with Show me as going off, Done doesn't join Who's Going", async () => {
+  it("Show me as going is off for every purchase: left alone, Done doesn't join Who's Going", async () => {
     await openWith(EVENT, { t1: 2 });
     await show();
-    await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
     expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false });
     await fillIn();
     await press("Pay A$49.76");
@@ -512,13 +517,15 @@ describe("the checkout screen", () => {
       expect(screen.queryByTestId("going-not-shown")).toBeNull();
     });
 
-    it("with a profile it stays on, joins, and E5 says nothing more", async () => {
+    it("with a profile it stays off until the buyer turns it on, then joins, and E5 says nothing more", async () => {
       answers();
       await openWith(EVENT, { t1: 2 });
       await show();
       await act(async () => undefined);
-      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true, disabled: false });
+      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false, disabled: false });
       expect(screen.queryByTestId("show-going-reason")).toBeNull();
+      await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
+      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true });
       await fillIn();
       await press("Pay A$49.76");
       await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
@@ -535,6 +542,8 @@ describe("the checkout screen", () => {
       });
       await openWith(EVENT, { t1: 2 });
       await show();
+      await act(async () => undefined);
+      await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
       await fillIn();
       await press("Pay A$49.76");
       await waitFor(() => expect(screen.getByTestId("going-profile-link")).toBeTruthy());
@@ -548,6 +557,8 @@ describe("the checkout screen", () => {
       });
       await openWith(EVENT, { t1: 2 });
       await show();
+      await act(async () => undefined);
+      await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
       await fillIn();
       await press("Pay A$49.76");
       await waitFor(() => expect(screen.getByTestId("going-not-shown")).toHaveTextContent("Couldn’t add you to Who’s going. Try again from the event page."));
@@ -617,6 +628,81 @@ describe("the checkout screen", () => {
       await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2), { timeout: 4000 });
       expect(cancel).toHaveBeenLastCalledWith(mockApi, ORDER_ID);
     });
+
+    const providerBusy = () => new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 1_000);
+    const pause = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+
+    it("Stripe busy, then Back: nothing is pressed by itself under Leave checkout?; Keep buying waits again, then pays", async () => {
+      payment.mockRejectedValueOnce(providerBusy());
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/payment provider’s busy/));
+      await press("Back");
+      expect(screen.getByText("Leave checkout?")).toBeTruthy();
+      await pause(1_500);
+      expect(payment).toHaveBeenCalledTimes(1);
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+      await press("Keep buying");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy(), { timeout: 4000 });
+      expect(payment).toHaveBeenCalledTimes(2);
+      expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+    });
+
+    it("Stripe busy, then Leave: the checkout's gone, and Pay is never pressed by itself after", async () => {
+      payment.mockRejectedValueOnce(providerBusy());
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/payment provider’s busy/));
+      await leaveCheckout();
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+      await pause(1_500);
+      expect(payment).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    });
+
+    it("Stripe busy with Apple Pay chosen: only the payment is read again; Apple Pay's sheet waits for the buyer's press", async () => {
+      applePayEnv.merchantId = "merchant.au.com.sheltuh";
+      stripe.isPlatformPaySupported.mockResolvedValue(true);
+      payment.mockRejectedValueOnce(providerBusy());
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("wallet-button")).toBeTruthy());
+      await typeName();
+      await fireEvent.press(screen.getByTestId("wallet-button"));
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/payment provider’s busy/));
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Our payment provider’s back. Press Apple Pay to pay. You haven’t been charged."), {
+        timeout: 4000,
+      });
+      expect(payment).toHaveBeenCalledTimes(2);
+      expect(stripe.confirmPlatformPayPayment).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByTestId("wallet-button"));
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(stripe.confirmPlatformPayPayment).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("Stripe's SDK throws: never says the buyer wasn't charged, and the next press reads the payment first", async () => {
+    stripe.confirmPayment.mockRejectedValueOnce(new Error("native"));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("We couldn’t confirm your payment. Check Tickets before trying again."));
+    expect(screen.getByTestId("checkout-notice")).not.toHaveTextContent(/haven’t been charged/);
+    expect(payment).toHaveBeenCalledTimes(1);
+    // Paid after all: the read says so, and nothing is confirmed again.
+    payment.mockResolvedValueOnce({ status: "done" });
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(payment).toHaveBeenCalledTimes(2);
+    expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it("You're going.: Share event, Share to story (the story card, as an image), Add to calendar", async () => {
@@ -1187,24 +1273,35 @@ describe("the checkout screen", () => {
   });
 
   // Last: its spy on Linking isn't put back as it was (the listener after it would get no subscription).
-  it("hands Stripe's return from a bank's page to Stripe while it's open", async () => {
+  it("once Stripe is set up, its return from a bank's page (iOS's safepay) reaches Stripe through the root layout, even with the checkout gone", async () => {
     const { Linking } = jest.requireActual<typeof import("react-native")>("react-native");
     const listeners: ((event: { url: string }) => void)[] = [];
     const add = jest.spyOn(Linking, "addEventListener").mockImplementation((_type, listener) => {
       listeners.push(listener as (event: { url: string }) => void);
       return { remove: jest.fn() } as unknown as ReturnType<typeof Linking.addEventListener>;
     });
+    const SAFEPAY = `au.com.sheltuh.app://safepay?payment_intent_client_secret=${SECRET}`;
     try {
+      // The root layout's listener (src/app/_layout.tsx), mounted for the whole run of the app.
+      await renderHook(() => useStripeRedirects());
       stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
       await openWith(EVENT, { t1: 2 });
       await show();
       await fillIn();
       await press("Pay A$49.76");
       await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+      // The checkout screen adds no listener of its own.
+      expect(listeners).toHaveLength(1);
+      await act(async () => listeners.forEach((listener) => listener({ url: SAFEPAY })));
+      expect(stripe.handleURLCallback).toHaveBeenCalledWith(SAFEPAY);
       await act(async () => listeners.forEach((listener) => listener({ url: "au.com.sheltuh.app://stripe-redirect?x=1" })));
-      expect(stripe.handleURLCallback).toHaveBeenCalledWith("au.com.sheltuh.app://stripe-redirect?x=1");
+      expect(stripe.handleURLCallback).toHaveBeenLastCalledWith("au.com.sheltuh.app://stripe-redirect?x=1");
       await act(async () => listeners.forEach((listener) => listener({ url: "https://sheltuh.com.au/events/x" })));
-      expect(stripe.handleURLCallback).toHaveBeenCalledTimes(1);
+      expect(stripe.handleURLCallback).toHaveBeenCalledTimes(2);
+      // The checkout gone: still handed on.
+      await screen.unmount();
+      await act(async () => listeners.forEach((listener) => listener({ url: SAFEPAY })));
+      expect(stripe.handleURLCallback).toHaveBeenCalledTimes(3);
     } finally {
       add.mockRestore();
     }

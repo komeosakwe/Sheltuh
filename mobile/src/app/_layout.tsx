@@ -7,6 +7,7 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth, type AuthState } from "~/auth/AuthProvider";
+import { useStripeRedirects } from "~/fan/checkout/stripe-redirect";
 import { useSiteLinks } from "~/fan/site-link";
 import { FONT_FILES } from "~/theme/fonts";
 import { usePalette } from "~/theme/palette";
@@ -27,6 +28,9 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FONT_FILES);
   // A sheltuh.com.au page a link brought that the app doesn't show (src/app/+native-intent.tsx).
   useSiteLinks();
+  // Stripe's return from a bank's page (3-D Secure), handed to Stripe whatever screen is up (+native-intent.tsx keeps
+  // the router off it).
+  useStripeRedirects();
   // The opening page (the Ü winks, then A1 Welcome or the map), once per cold start, over the app as it loads underneath.
   const [intro, setIntro] = useState(true);
   const introDone = useCallback(() => setIntro(false), []);

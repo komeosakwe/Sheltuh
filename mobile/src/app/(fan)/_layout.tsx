@@ -54,8 +54,9 @@ export default function FanLayout() {
             <Stack.Screen name="tickets/view" />
             {/* A seated event's seat picker (the event page's Choose seats, or a link to the web's seat page). */}
             <Stack.Screen name="seats/[slug]" />
-            {/* The app's own checkout: a full-screen modal over the event (its options are the route's own). */}
-            <Stack.Screen name="checkout" />
+            {/* The app's own checkout: a full-screen modal over the event (its options are the route's own). One at a
+                time: a second push brings the open one forward rather than stacking another (checkout-draft.ts). */}
+            <Stack.Screen name="checkout" dangerouslySingular />
           </Stack.Protected>
           <Stack.Protected guard={!open}>
             {/* Nothing under it to swipe back to. */}

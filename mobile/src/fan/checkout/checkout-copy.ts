@@ -33,9 +33,12 @@ export const EMAIL_HINT = "Tickets and the receipt go to this email.";
 export const HOST_DETAILS_LEAD = "Your name and email are shared with the host of this event.";
 export const PRIVACY_POLICY = "Privacy Policy";
 
-/** App v8 E4's opt-in to Who's Going, done once the tickets are issued (PUT /events/{id}/going/me). */
+/**
+ * App v8 E4's opt-in to Who's Going, done once the tickets are issued (PUT /events/{id}/going/me). Off for every
+ * purchase until the buyer turns it on (Privacy Act, APP 6: their name and photo go to other ticket holders).
+ */
 export const SHOW_GOING_TITLE = "Show me as going";
-export const SHOW_GOING_HELP = "Your avatar appears on the event.";
+export const SHOW_GOING_HELP = "Your name and photo appear to other ticket holders, who can send you a message request.";
 
 export const PAYMENT = "Payment";
 export const CARD = "Card";
@@ -106,6 +109,17 @@ export const TICKETS_HELD_NOTICE = TICKETS_IN_BASKETS;
 export const PAYMENT_BUSY_NOTICE = `Our payment provider’s busy. Trying again in a moment. ${NOT_CHARGED}`;
 /** Still busy after the screen's own tries (the footer adds NOT_CHARGED). */
 export const PAYMENT_STILL_BUSY = "Our payment provider’s still busy. Try again in a few minutes.";
+
+/** Back after Stripe was busy, with the wallet chosen: the wallet's sheet waits for the buyer's own press. */
+export function paymentBackNotice(wallet: string): string {
+  return `Our payment provider’s back. Press ${wallet} to pay. ${NOT_CHARGED}`;
+}
+
+/**
+ * Stripe's SDK threw, or couldn't say how the payment went: it may have gone through, so never "not charged". The
+ * next press reads the payment again before anything else.
+ */
+export const PAYMENT_UNKNOWN_NOTICE = "We couldn’t confirm your payment. Check Tickets before trying again.";
 
 /** A declined card or a failed check: Stripe's own words, then the money. */
 export function failedNotice(stripeMessage: string | null): string {

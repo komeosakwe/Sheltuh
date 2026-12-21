@@ -24,7 +24,8 @@ function isGoogleSignInReturn(path: string): boolean {
 export function redirectSystemPath(event: { path: string; initial: boolean }): string | null {
   try {
     if (!event.initial && typeof event.path === "string" && isGoogleSignInReturn(event.path)) return null;
-    // Stripe's return from a bank's page is Stripe's (the open checkout hands it on); at launch, Scene.
+    // Stripe's return from a bank's page (`stripe-redirect`, iOS's `safepay`) is Stripe's: the root layout hands it on
+    // (stripe-redirect.ts useStripeRedirects). At launch, Scene.
     if (isStripeRedirect(event.path)) return event.initial ? "/" : null;
     // The same rules at launch and while running: `initial` changes only when a browser page can open (site-link.ts).
     const target = resolveDeepLink(event.path);
