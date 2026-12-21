@@ -333,10 +333,19 @@ type PublishedEvent = EventRecord & { reviewReason?: string };
  * A publish refused with a 409 other than payouts (those have their own message and link), or with the 400 for an
  * organiser without a profile picture (`logo_required`).
  */
-type PublishRefusalCode = Exclude<PublishEventConflictCode, "payouts_required"> | LogoRequiredCode;
+type PublishRefusalCode = Exclude<PublishEventConflictCode, "payouts_required"> | LogoRequiredCode | PictureRefusalCode;
+
+/**
+ * The editor's own refusals about the picture field, never sent: `picture_uploading` (Publish now, Send for review or
+ * Submit for review pressed while the picture it needs is still on its way up), `picture_just_saved` (the API refused
+ * for want of one, but the picture finished saving after the publish was sent).
+ */
+type PictureRefusalCode = "picture_uploading" | "picture_just_saved";
 
 /** Said by the buttons when the organiser has no profile picture (the API's refusal, lib/server/logo-refusal.ts), and why. */
 const LOGO_REQUIRED_TEXT = "Add a profile picture before you publish or submit. It\u2019s shown on your profile and event pages.";
+/** Said by the buttons (never sent) when publishing or submitting is pressed while the picture it needs is uploading. */
+export const PICTURE_UPLOADING_TEXT = "Your picture is still uploading. Try again once it\u2019s saved.";
 /** The picture field's error when the bar's Submit for review is pressed without one (as the join flow's Continue). */
 export const PICTURE_SUBMIT_ERROR = "Add a profile picture before you submit.";
 
@@ -357,6 +366,11 @@ const PUBLISH_REFUSALS: Record<PublishRefusalCode, { text: string; reload: boole
   location_required: { text: LOCATION_REQUIRED_TEXT, reload: false },
   // The API's own words (lib/server/logo-refusal.ts), with the picture field under it to add one (publishControls).
   logo_required: { text: LOGO_REQUIRED_TEXT, reload: false },
+  picture_uploading: { text: PICTURE_UPLOADING_TEXT, reload: false },
+  picture_just_saved: {
+    text: "Your picture finished saving just after this was sent, so nothing was published. Try again now.",
+    reload: false,
+  },
 };
 
 /** The Manage event page's editors, each opened from its row (EditorPanel); the panel's element id is `panel-{name}`. */
@@ -836,6 +850,10 @@ export default function EventEditor(props: Props) {
   const [pictureError, setPictureError] = useState<string | null>(null);
   // Set by the bar's Submit for review: the picker is focused (scrolled to the middle) once its error is shown.
   const focusPicture = useRef(false);
+  // How many pictures the field has saved, and the latest (a publish refused for want of one checks whether one was
+  // saved since it was sent: then it's not "none").
+  const pictureSaves = useRef(0);
+  const latestPicture = useRef<string | undefined>(undefined);
   const payoutsErrorRef = useRef<HTMLDivElement>(null);
   const focusPayoutsError = useRef(false);
   // A save refused for making the refund policy less generous: focus goes to the days (from one number
@@ -1667,6 +1685,20 @@ export default function EventEditor(props: Props) {
   }
 
   /**
+   * Organisers: Publish now, Send for review or Submit for review pressed while the picture publishing needs is still
+   * uploading: refused here (never sent, which the API would refuse), said by the buttons, focused, the field under
+   * it. Once the upload is over, the refusal goes (pictureBusyChange). True then.
+   */
+  function refuseWhileUploading(): boolean {
+    if (!logoNeeded || !pictureBusy) return false;
+    setPublishConfirm(false);
+    setPublishRefusal("picture_uploading");
+    focusPublish.current = "refusal";
+    showSection(3, "publish");
+    return true;
+  }
+
+  /**
    * Organisers: publishing needs a profile picture (the API refuses it with `logo_required` otherwise). Without one,
    * it's said by the buttons, focused, with the picture field under it to add one in place; true then. `refused`:
    * the API just said so. Not while one is uploading in the field (it's on its way: the question opens as usual).
@@ -1714,7 +1746,9 @@ export default function EventEditor(props: Props) {
     setPublishRefusal(null);
     showSessionExpired(false);
     setStatus(null);
-    if (refuseWithoutPin() || refuseWithoutLogo()) return;
+    if (refuseWithoutPin() || refuseWhileUploading() || refuseWithoutLogo()) return;
+    // A picture saved after this is sent makes a refusal for want of one out of date (it's not "none" then).
+    const picturesAtStart = pictureSaves.current;
     // Publish what's on screen, not the last save: unsaved edits are saved
     // first, and nothing is published if they don't validate.
     setSubmitting(true);
@@ -1755,7 +1789,13 @@ export default function EventEditor(props: Props) {
       props.onSaved(record);
     } catch (err) {
       if (isLogoRequiredError(err)) {
-        refuseWithoutLogo(true);
+        if (pictureSaves.current !== picturesAtStart && latestPicture.current) {
+          // The picture was saved meanwhile: not "none" (the field shows it), just too late for this try.
+          setPublishConfirm(false);
+          setPublishRefusal("picture_just_saved");
+          focusPublish.current = "refusal";
+          showSection(3, "publish");
+        } else refuseWithoutLogo(true);
         return;
       }
       const code = publishConflictCode(err);
@@ -2973,6 +3013,33 @@ export default function EventEditor(props: Props) {
       )}
     </>
   );
+  // The Manage page's Publish panel is a modal dialog (the page behind it inert): while it's open, the expired-session
+  // sign-in is in it (its picture field's upload, or its own Publish now, found the session expired), so it can be used.
+  const reauthInPublishPanel = manage && panel === "publish";
+  const reauthNotice = submitError && sessionExpired && (
+    <div role="alert" className="border-l-2 border-danger px-4 py-3 text-sm text-foreground">
+      <p>{submitError}</p>
+      {reauthForm ? (
+        <InlineReauth
+          expectedAccount={owner}
+          onSignedIn={() => {
+            showSessionExpired(false);
+            setSubmitError(null);
+            setStatus(signedInAgainMessage("save"));
+            if (reauthInPublishPanel) {
+              // Still in the Publish panel: back to its question, or Publish….
+              focusPublish.current = publishConfirm ? "cancel" : "open";
+              return;
+            }
+            // A live event has no title field here: its Save changes, then.
+            (manage ? (document.getElementById("title") ?? document.getElementById(LIVE_SAVE_ID)) : saveRef.current)?.focus();
+          }}
+        />
+      ) : (
+        <p>Sign in again with the form below (under Trending), then save again.</p>
+      )}
+    </div>
+  );
   const alerts = (
     <>
       {conflict && (
@@ -2996,25 +3063,7 @@ export default function EventEditor(props: Props) {
         </div>
       )}
 
-      {submitError && sessionExpired && (
-        <div role="alert" className="border-l-2 border-danger px-4 py-3 text-sm text-foreground">
-          <p>{submitError}</p>
-          {reauthForm ? (
-            <InlineReauth
-              expectedAccount={owner}
-              onSignedIn={() => {
-                showSessionExpired(false);
-                setSubmitError(null);
-                setStatus(signedInAgainMessage("save"));
-                // A live event has no title field here: its Save changes, then.
-                (manage ? (document.getElementById("title") ?? document.getElementById(LIVE_SAVE_ID)) : saveRef.current)?.focus();
-              }}
-            />
-          ) : (
-            <p>Sign in again with the form below (under Trending), then save again.</p>
-          )}
-        </div>
-      )}
+      {!reauthInPublishPanel && reauthNotice}
       {submitError && !sessionExpired && (
         <p role="alert" className="text-sm text-danger">
           {submitError}
@@ -3667,15 +3716,40 @@ export default function EventEditor(props: Props) {
    * for it (the field, a sibling, stays put).
    */
   function pictureSaved(record: OrganiserRecord) {
+    pictureSaves.current += 1;
+    latestPicture.current = record.logoUrl;
     setPictureHere({ logoUrl: record.logoUrl });
     if (!record.logoUrl) return;
-    setPublishRefusal((refusal) => (refusal === "logo_required" ? null : refusal));
+    leavePictureRefusal(["logo_required", "picture_just_saved"]);
+    setPublishRefusal((refusal) => (refusal === "logo_required" || refusal === "picture_just_saved" ? null : refusal));
     setPictureError(null);
   }
-  /** The picture field's upload found the session expired: the editor's own sign-in (which keeps the event), not a link away. */
+  /** The picture field started or finished an upload (or a removal): once it's over, "still uploading" goes. */
+  function pictureBusyChange(busy: boolean) {
+    setPictureBusy(busy);
+    if (busy) return;
+    leavePictureRefusal(["picture_uploading"]);
+    setPublishRefusal((refusal) => (refusal === "picture_uploading" ? null : refusal));
+  }
+  /**
+   * A picture refusal of one of these kinds is about to go: if it has focus, focus goes on to Publish… (a saved draft),
+   * else to the picker, never to the page. Read from the page (the field's callbacks can be from an earlier render).
+   */
+  function leavePictureRefusal(kinds: PublishRefusalCode[]) {
+    const refusal = publishRefusalRef.current;
+    if (!refusal || !refusal.contains(document.activeElement)) return;
+    if (!kinds.some((kind) => refusal.dataset.refusal === kind)) return;
+    if (initial) focusPublish.current = "open";
+    else focusPicture.current = true;
+  }
+  /**
+   * The picture field's upload found the session expired: the editor's own sign-in (which keeps the event; in the
+   * Publish panel while that's open), not a link away, its password focused.
+   */
   function pictureSessionExpired() {
     showSessionExpired(true);
     setSubmitError(new SessionExpiredError().message);
+    focusFirstOf.current = ["reauth-password", "reauth-email"];
   }
   /**
    * The picture field: in one place only (with the publishing, after a refusal and before Publish…), so it's never
@@ -3687,8 +3761,9 @@ export default function EventEditor(props: Props) {
         organiser={pictureHere ?? {}}
         error={pictureError}
         onSaved={pictureSaved}
-        onBusyChange={setPictureBusy}
+        onBusyChange={pictureBusyChange}
         onSessionExpired={pictureSessionExpired}
+        sessionExpired={sessionExpired}
         unsavedWork
         savedMessage={initial ? "Profile picture saved. You can publish now." : "Profile picture saved. You can submit now."}
       />
@@ -3716,6 +3791,7 @@ export default function EventEditor(props: Props) {
         <div
           ref={publishRefusalRef}
           id={PUBLISH_REFUSAL_ID}
+          data-refusal={publishRefusal}
           tabIndex={-1}
           role="group"
           aria-labelledby={`${PUBLISH_REFUSAL_ID}-message`}
@@ -4088,6 +4164,11 @@ export default function EventEditor(props: Props) {
                 subtitle={stepIntro[3].intro}
                 note={null}
               >
+                {reauthInPublishPanel && reauthNotice}
+                {/* The page's status line is behind this modal panel (inert): signing in again here is said here. */}
+                <p role="status" className="text-sm text-foreground empty:sr-only">
+                  {reauthInPublishPanel ? status : null}
+                </p>
                 {checklistCard}
                 <div className="flex flex-col gap-4">{publishControls}</div>
               </EditorPanel>
@@ -4250,9 +4331,16 @@ export default function EventEditor(props: Props) {
       else if (first?.key === "tickets") jumpTo(controlForKey(ticketProblem ?? "") ?? "add-ticket-type");
       else if (first?.key === "refunds") jumpTo("refundDays");
       // Added here: the picture field, marked invalid with its error (as the join flow's Continue), its picker focused.
+      // While one is uploading: "still uploading", by the buttons, focused (it goes once the upload is over).
       else if (first?.key === "picture") {
-        setPictureError(PICTURE_SUBMIT_ERROR);
-        focusPicture.current = true;
+        if (pictureBusy) {
+          setPublishRefusal("picture_uploading");
+          focusPublish.current = "refusal";
+          showSection(3, "publish");
+        } else {
+          setPictureError(PICTURE_SUBMIT_ERROR);
+          focusPicture.current = true;
+        }
       }
       return;
     }

@@ -501,7 +501,9 @@ describe("EventEditor — publishing needs a profile picture", () => {
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Kept" } });
     fireEvent.change(picker(), { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
     const field = document.querySelector<HTMLElement>("[data-editor-picture]")!;
-    expect(await within(field).findByRole("alert")).toHaveTextContent(LOGO_SIGN_IN_IN_PLACE);
+    // The field's note points to the editor's sign-in (whose alert says it: the note isn't a second alert).
+    expect(await within(field).findByText(LOGO_SIGN_IN_IN_PLACE)).toBeInTheDocument();
+    expect(within(field).queryByRole("alert")).toBeNull();
     expect(within(field).queryByRole("link")).toBeNull();
     // The editor's sign-in form, for this draft's account.
     await waitFor(() => expect(screen.getByLabelText("Email")).toHaveValue("owner@example.com"));

@@ -260,9 +260,27 @@ describe("OrganiserLogoField", () => {
       </FakeAuthProvider>,
     );
     pick(png());
-    expect(await screen.findByRole("alert")).toHaveTextContent(LOGO_SIGN_IN_IN_PLACE);
+    // Not an alert: the page's own sign-in announces the expiry.
+    expect(await screen.findByText(LOGO_SIGN_IN_IN_PLACE)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(onSessionExpired).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("the note goes once the page's sign-in has (sessionExpired back to false)", async () => {
+    uploadOrganiserLogo.mockRejectedValue(new SessionExpiredError());
+    const tree = (expired: boolean) => (
+      <FakeAuthProvider value={fakeAuthValue({ status: "signed-in", ...OWNER })}>
+        <OrganiserLogoField organiser={RECORD} onSessionExpired={vi.fn()} sessionExpired={expired} />
+      </FakeAuthProvider>
+    );
+    const view = render(tree(false));
+    pick(png());
+    await screen.findByText(LOGO_SIGN_IN_IN_PLACE);
+    view.rerender(tree(true));
+    expect(screen.getByText(LOGO_SIGN_IN_IN_PLACE)).toBeInTheDocument();
+    view.rerender(tree(false));
+    expect(screen.queryByText(LOGO_SIGN_IN_IN_PLACE)).toBeNull();
   });
 
   it("where a reload would lose work (unsavedWork): says to save first", async () => {

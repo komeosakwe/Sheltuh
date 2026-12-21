@@ -27,8 +27,7 @@ export const LOGO_PICKER_ID = "organiser-logo";
 /** The field's own id: the target of every "Add logo" link (ADD_LOGO_HREF, `/dashboard/profile#logo`). */
 const FIELD_ID = "logo";
 /** Said in place of the "Sign in" link where the page signs in again itself (`onSessionExpired`: the event editor). */
-export const LOGO_SIGN_IN_IN_PLACE =
-  "Your session has expired. Sign in again with the form at the top of the page, then choose your picture again.";
+export const LOGO_SIGN_IN_IN_PLACE = "Your session has expired. Sign in again with the form above, then choose your picture again.";
 
 /**
  * Focuses the field's picker and scrolls the whole field into the middle of the screen (the picker itself is visually
@@ -67,6 +66,7 @@ export default function OrganiserLogoField({
   onSaved,
   onBusyChange,
   onSessionExpired,
+  sessionExpired = false,
   returnTo,
   unsavedWork = false,
   savedMessage = "Picture saved. It’s on your public profile now.",
@@ -90,6 +90,8 @@ export default function OrganiserLogoField({
    * session calls this, and the field says to sign in there, with no link away from the page.
    */
   onSessionExpired?: () => void;
+  /** With `onSessionExpired`: the page's sign-in is showing. Once it's gone (signed in again), so is the field's note. */
+  sessionExpired?: boolean;
   /** Where the "Sign in" link comes back to (without `onSessionExpired`); the current page, at this field, by default. */
   returnTo?: string;
   /** The page has work that a reload would lose (the event editor): advice to reload says to save it first. */
@@ -109,7 +111,14 @@ export default function OrganiserLogoField({
   }
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
-  const [error, setError] = useState<{ message: string; returnTo: string } | null>(null);
+  // `inPlace`: the expired-session note where the page signs in again itself (its own alert says it: this one doesn't).
+  const [error, setError] = useState<{ message: string; returnTo: string; inPlace?: boolean } | null>(null);
+  // The page's sign-in gone (signed in again): the note that pointed to it goes too (set while rendering).
+  const [sawExpired, setSawExpired] = useState(sessionExpired);
+  if (sessionExpired !== sawExpired) {
+    setSawExpired(sessionExpired);
+    if (!sessionExpired && error?.inPlace) setError(null);
+  }
   const [status, setStatus] = useState("");
 
   // The page is told when an upload or removal starts, and when it's over (or the field unmounts mid-way).
@@ -135,7 +144,7 @@ export default function OrganiserLogoField({
   function fail(message: string) {
     if (message === SESSION_EXPIRED_MESSAGE && onSessionExpired) {
       onSessionExpired();
-      setError({ message: LOGO_SIGN_IN_IN_PLACE, returnTo: "" });
+      setError({ message: LOGO_SIGN_IN_IN_PLACE, returnTo: "", inPlace: true });
       return;
     }
     setError({ message, returnTo: returnTo ?? `${window.location.pathname}${window.location.search}#${FIELD_ID}` });
@@ -300,7 +309,7 @@ export default function OrganiserLogoField({
           )}
         </div>
       </div>
-      {error && <ActionErrorNotice message={error.message} returnTo={error.returnTo} />}
+      {error && <ActionErrorNotice message={error.message} returnTo={error.returnTo} announce={!error.inPlace} />}
       <p role="status" className="sr-only">
         {status}
       </p>
