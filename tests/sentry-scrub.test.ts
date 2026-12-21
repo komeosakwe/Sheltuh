@@ -1,7 +1,7 @@
 import type { Breadcrumb, Event } from "@sentry/nextjs";
-import { describe, expect, it } from "vitest";
-import { DEFAULT_TRACES_SAMPLE_RATE, parseSampleRate, sentryOptions, serverSentrySettings } from "@/lib/sentry/options";
-import { redactText, scrubBreadcrumb, scrubEvent, stripUrl } from "@/lib/sentry/scrub";
+import { describe, expect, it, vi } from "vitest";
+import { DATA_COLLECTION, sentryOptions, serverSentrySettings, startWithoutTracing } from "@/lib/sentry/options";
+import { blankSpan, maskBreadcrumbAttribute, redactText, scrubBreadcrumb, scrubEvent, stripUrl } from "@/lib/sentry/scrub";
 
 const JWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiZW1haWwiOiJmYW5AZXhhbXBsZS5jb20ifQ.c2lnbmF0dXJlLXNpZ25hdHVyZQ";
 const LINK_TOKEN = "Zk3pQ9vX2mL7wR4tY8uI1oP6aS5dF0gHjKlZxCvBnM";
@@ -37,6 +37,11 @@ describe("redactText", () => {
     ["a token in a query string", "GET /api/waitlist/confirm?token=abc123&x=1", "GET /api/waitlist/confirm?token=[redacted]&x=1"],
     ["a token in a fragment", "/holder-messages/stop#token=abc123", "/holder-messages/stop#token=[redacted]"],
     ["an email in a query string", "/search?email=fan%40example.com&q=jazz", "/search?email=[redacted]&q=jazz"],
+    ["an escaped email anywhere", "/search?q=fan%40example.com", "/search?q=[email]"],
+    ["an order id parameter", "/verify?order=ord_x&x=1", "/verify?order=[redacted]&x=1"],
+    ["a `;` parameter", "/a;session=abc", "/a;session=[redacted]"],
+    ["a token in a URL inside a parameter", "/auth/callback?next=/verify?token=abc", "/auth/callback?next=/verify?token=[redacted]"],
+    ["a token after a `;`", "/a?x=1;token=abc", "/a?x=1;token=[redacted]"],
     ["a long opaque string", `link ${LINK_TOKEN}`, "link [redacted]"],
   ])("replaces %s", (_name, input, expected) => {
     expect(redactText(input)).toBe(expected);
@@ -50,6 +55,28 @@ describe("redactText", () => {
 
   it("bounds the work on a huge string", () => {
     expect(redactText("x ".repeat(100_000)).length).toBeLessThanOrEqual(8_192);
+  });
+
+  it("keeps a parameter whose name isn't sensitive", () => {
+    expect(redactText("/search?q=jazz&page=2")).toBe("/search?q=jazz&page=2");
+  });
+
+  // Inputs that made the earlier patterns backtrack super-linearly: each must take well under 50 ms.
+  it.each([
+    ["`;token` repeated (no `=`)", ";token".repeat(1366)],
+    ["a long run without an @", "a".repeat(8_192)],
+    ["a long run of local-part characters, then an @", `${"a.".repeat(4_000)}@`],
+    ["`?a` repeated", "?a".repeat(4_096)],
+    ["`&email` repeated", "&email".repeat(1_365)],
+    ["`%40` with nothing around it", "%4".repeat(4_096)],
+    ["dashes between letters", "a-".repeat(4_096)],
+    ["a word run then dashes", `a${"-".repeat(8_190)}`],
+    ["`_secret` repeated", "_secret".repeat(1_170)],
+  ])("runs in linear time: %s", (_name, input) => {
+    redactText(input); // warm up the patterns
+    const started = performance.now();
+    redactText(input);
+    expect(performance.now() - started).toBeLessThan(50);
   });
 });
 
@@ -114,9 +141,20 @@ describe("scrubEvent", () => {
     expectClean(scrubEvent(raw));
   });
 
-  it("keeps the trace ids and the error's type, and doesn't change the original", () => {
-    const event = scrubEvent(raw);
-    expect(event.contexts?.trace).toEqual(raw.contexts?.trace);
+  it("keeps the trace ids (and nothing else of the trace context) and the error's type, and doesn't change the original", () => {
+    const event = scrubEvent({
+      ...raw,
+      contexts: {
+        ...raw.contexts,
+        trace: {
+          trace_id: "0123456789abcdef0123456789abcdef",
+          span_id: "0123456789abcdef",
+          data: { "http.target": "/verify?email=fan@example.com", "http.request.header.x_order_access": LINK_TOKEN },
+          op: "http.server",
+        },
+      },
+    });
+    expect(event.contexts?.trace).toEqual({ trace_id: "0123456789abcdef0123456789abcdef", span_id: "0123456789abcdef" });
     expect(event.exception?.values?.[0].type).toBe("Error");
     expect(raw.request?.data).toBeDefined();
   });
@@ -129,24 +167,47 @@ describe("scrubEvent", () => {
     expect(navigation.data).toEqual({ from: "/checkout/pay", to: "/tickets/accept" });
   });
 
-  it("scrubs a transaction's name and its spans' descriptions and data", () => {
-    const event = scrubEvent({
-      type: "transaction",
-      transaction: `GET /checkout/success?session_id=${ORDER_ID}`,
-      spans: [
-        {
-          span_id: "a",
-          trace_id: "b",
-          start_timestamp: 0,
-          status: "ok",
-          description: `POST https://api.stripe.com/v1/payment_intents?customer_email=fan@example.com`,
-          data: { "http.query": `?token=${LINK_TOKEN}`, "db.statement": "select 1 where email = $1" },
-        },
-      ],
-    } as Event);
+  it("cuts an error's transaction name to its path", () => {
+    const event = scrubEvent({ ...raw, transaction: `GET /checkout/success?session_id=${ORDER_ID}` });
     expect(event.transaction).toBe("GET /checkout/success");
-    expect(event.spans?.[0].description).toBe("POST https://api.stripe.com/v1/payment_intents");
-    expectClean(event);
+  });
+});
+
+describe("blankSpan (beforeSendSpan)", () => {
+  it("leaves a span its ids and timing only: no name, attributes or links", () => {
+    const span = {
+      trace_id: "0123456789abcdef0123456789abcdef",
+      span_id: "0123456789abcdef",
+      parent_span_id: "fedcba9876543210",
+      name: "GET /verify?email=fan@example.com",
+      start_timestamp: 1,
+      end_timestamp: 2,
+      status: "ok" as const,
+      is_segment: true,
+      attributes: { "http.target": "/verify?email=fan@example.com", "x-order-access": LINK_TOKEN },
+      links: [{ context: { traceId: "a", spanId: "b" }, attributes: { email: "fan@example.com" } }],
+    };
+    expect(blankSpan(span)).toEqual({
+      trace_id: span.trace_id,
+      span_id: span.span_id,
+      parent_span_id: span.parent_span_id,
+      name: "span",
+      start_timestamp: 1,
+      end_timestamp: 2,
+      status: "ok",
+      is_segment: true,
+      attributes: {},
+    });
+  });
+});
+
+describe("maskBreadcrumbAttribute (click breadcrumbs)", () => {
+  it.each(["aria-label", "title", "alt", "name", "id", "placeholder", "data-member"])("masks %s", (key) => {
+    expect(maskBreadcrumbAttribute(key, "Remove Mia Rose")).toBe("[masked]");
+  });
+
+  it.each(["type", "class", "data-sentry-component", "data-sentry-element"])("keeps %s (code, not data)", (key) => {
+    expect(maskBreadcrumbAttribute(key, "submit")).toBe("submit");
   });
 });
 
@@ -164,46 +225,80 @@ describe("scrubBreadcrumb (beforeBreadcrumb)", () => {
 
 describe("sentryOptions", () => {
   it("is undefined (Sentry stays off) without a DSN", () => {
-    expect(sentryOptions({ dsn: undefined, environment: undefined, tracesSampleRate: undefined })).toBeUndefined();
-    expect(sentryOptions({ dsn: "   ", environment: "production", tracesSampleRate: "1" })).toBeUndefined();
+    expect(sentryOptions({ dsn: undefined, environment: undefined })).toBeUndefined();
+    expect(sentryOptions({ dsn: "   ", environment: "production" })).toBeUndefined();
   });
 
-  it("with a DSN: no default PII, the scrubber on every event, transaction and breadcrumb, no local variables, a low trace rate", () => {
-    const options = sentryOptions({ dsn: " https://k@o1.ingest.sentry.io/2 ", environment: undefined, tracesSampleRate: undefined });
+  it("with a DSN: errors only (no tracing, no propagation), nothing collected, the scrubber on every event and breadcrumb", () => {
+    const options = sentryOptions({ dsn: " https://k@o1.ingest.sentry.io/2 ", environment: undefined });
     expect(options).toMatchObject({
       dsn: "https://k@o1.ingest.sentry.io/2",
       environment: "production",
-      sendDefaultPii: false,
+      tracePropagationTargets: [],
+      beforeSendSpan: blankSpan,
       includeLocalVariables: false,
-      tracesSampleRate: DEFAULT_TRACES_SAMPLE_RATE,
       beforeSend: scrubEvent,
-      beforeSendTransaction: scrubEvent,
       beforeBreadcrumb: scrubBreadcrumb,
+      dataCollection: {
+        userInfo: false,
+        cookies: false,
+        httpHeaders: false,
+        httpBodies: [],
+        urlQueryParams: false,
+        databaseQueryData: false,
+        stackFrameVariables: false,
+        queues: false,
+      },
     });
-    expect(DEFAULT_TRACES_SAMPLE_RATE).toBe(0.05);
+    expect(options!.dataCollection).toBe(DATA_COLLECTION);
+    // Tracing is switched on only by a rate or a sampler: neither is ever set. sendDefaultPii no longer exists.
+    for (const key of ["tracesSampleRate", "tracesSampler", "sendDefaultPii", "beforeSendTransaction"]) {
+      expect(options).not.toHaveProperty(key);
+    }
+    // ignoreSpans matches any named span.
+    expect(options!.ignoreSpans.some((pattern) => pattern.test("GET /verify"))).toBe(true);
     // No session replay is ever configured.
     expect(Object.keys(options!).filter((key) => /replay/i.test(key))).toEqual([]);
   });
 
-  it("takes the trace rate from the environment, only from 0 to 1", () => {
-    expect(parseSampleRate("0.2")).toBe(0.2);
-    expect(parseSampleRate("0")).toBe(0);
-    expect(parseSampleRate("1")).toBe(1);
-    expect(parseSampleRate("2")).toBe(0.05);
-    expect(parseSampleRate("-0.1")).toBe(0.05);
-    expect(parseSampleRate("lots")).toBe(0.05);
-    expect(parseSampleRate("")).toBe(0.05);
-  });
-
-  it("reads the server's settings from SENTRY_*, the environment falling back to VERCEL_ENV", () => {
+  it("reads the server's settings from SENTRY_*, the environment falling back to VERCEL_ENV, and never a trace rate", () => {
     expect(serverSentrySettings({ SENTRY_DSN: "d", VERCEL_ENV: "preview", SENTRY_TRACES_SAMPLE_RATE: "0.1" })).toEqual({
       dsn: "d",
       environment: "preview",
-      tracesSampleRate: "0.1",
     });
     expect(serverSentrySettings({ SENTRY_DSN: "d", SENTRY_ENVIRONMENT: "staging", VERCEL_ENV: "production" }).environment).toBe(
       "staging",
     );
     expect(serverSentrySettings({}).dsn).toBeUndefined();
+  });
+});
+
+describe("startWithoutTracing", () => {
+  it("removes SENTRY_TRACES_SAMPLE_RATE before the SDK reads it (naming it, not its value) and strips any rate from the client", () => {
+    const env: Record<string, string | undefined> = { SENTRY_TRACES_SAMPLE_RATE: "1", SENTRY_DSN: "d" };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const clientOptions: Record<string, unknown> = { tracesSampleRate: 1, tracesSampler: () => 1, dsn: "d" };
+    let seenRate: string | undefined = "unread";
+    const client = startWithoutTracing(
+      () => {
+        seenRate = env.SENTRY_TRACES_SAMPLE_RATE;
+        return { getOptions: () => clientOptions } as never;
+      },
+      {},
+      env,
+    );
+    expect(client).toBeDefined();
+    expect(seenRate).toBeUndefined();
+    expect(env).toEqual({ SENTRY_DSN: "d" });
+    expect(clientOptions).toEqual({ dsn: "d" });
+    expect(warn).toHaveBeenCalledWith("SENTRY_TRACES_SAMPLE_RATE is ignored: error tracking sends errors only, never traces.");
+    warn.mockRestore();
+  });
+
+  it("warns about nothing when the variable isn't set, and copes with no client", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(startWithoutTracing(() => undefined, {}, {})).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

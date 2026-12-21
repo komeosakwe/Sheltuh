@@ -1454,18 +1454,29 @@ status only; uncaught browser errors; each cron run as a Sentry Crons
 check-in (`email-outbox` every 5 minutes, `payouts` hourly,
 `checkout-expiry` every 2 minutes; a missed, failed or overlong run becomes
 an issue after two in a row and resolves after one good run); "Email queue
-overdue" when a run leaves jobs overdue (docs/schedules.md); and 5% of
-requests and page loads as performance traces (`SENTRY_TRACES_SAMPLE_RATE`,
-`NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`).
+overdue" when a run leaves jobs overdue (docs/schedules.md). **Errors only:
+no performance tracing**, on the server or in the browser. Tracing is off in
+the SDK itself (no `tracesSampleRate`, which a rate of 0 wouldn't achieve: an
+incoming `sentry-trace` header marked "sampled" would still be followed), no
+tracing integration runs, `SENTRY_TRACES_SAMPLE_RATE` is ignored if set, and
+no `sentry-trace` or `baggage` header is added to any outgoing request
+(`tracePropagationTargets: []`). Spans would carry what the error scrubber
+never sees (request headers, URLs with their query strings), so none are
+recorded or sent (`tests/sentry-pipeline.test.ts`).
 
-**Privacy** (Privacy Act; the logs' rule applies). `sendDefaultPii: false`
-(no IP address, cookies or user); no session replay; local variables never
-captured. Every event, trace and breadcrumb passes `lib/sentry/scrub.ts`
-before it's sent: request bodies, cookies, query strings and environment
-dropped; only harmless headers kept (never `Authorization`, `Cookie`,
-`Referer` or the client's IP); URLs cut to their path; email addresses,
-tokens, JWTs, API keys, client secrets, order ids and long opaque strings
-replaced wherever they appear (`tests/sentry-scrub.test.ts`). **Sentry is a
+**Privacy** (Privacy Act; the logs' rule applies). The SDK collects nothing
+about the person or the request on its own (`dataCollection`,
+`lib/sentry/options.ts`: no user and so no IP address, the browser SDK
+telling Sentry not to infer one either; no cookies, headers, bodies, query
+strings, database query data or stack frames' variables); no session replay;
+click breadcrumbs mask element labels (`aria-label`, `title`, `alt`, `name`,
+ids), which can name members. Every error and breadcrumb passes
+`lib/sentry/scrub.ts` before it's sent: request bodies, cookies, query
+strings and environment dropped; only harmless headers kept (never
+`Authorization`, `Cookie`, `Referer`, the client's IP or Vercel's location
+headers); URLs cut to their path; email addresses, tokens, JWTs, API keys,
+client secrets, order ids and long opaque strings replaced wherever they
+appear (`tests/sentry-scrub.test.ts`). **Sentry is a
 new service provider holding technical data from visitors' requests (their
 browser, the page, what failed): the Privacy Policy needs to name it** (an
 overseas recipient: Sentry stores data in the US or the EU, the region chosen
@@ -1486,9 +1497,9 @@ when the organisation is created) before the DSN is set in Production.
        (Settings → Developer Settings → Organization Tokens → create one: it
        only has the source-map upload scope; a secret, never committed),
        `SENTRY_ORG` and `SENTRY_PROJECT` (the slugs in the project's URL).
-       Optional: `SENTRY_TRACES_SAMPLE_RATE` / `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`
-       (0 to 1, default 0.05). Redeploy (the `NEXT_PUBLIC_` value is baked in
-       at build time). Without `SENTRY_AUTH_TOKEN` errors are still reported,
+       Don't set `SENTRY_TRACES_SAMPLE_RATE`: tracing is off and the variable
+       is ignored (with a warning in the logs). Redeploy (the `NEXT_PUBLIC_`
+       value is baked in at build time). Without `SENTRY_AUTH_TOKEN` errors are still reported,
        but browser stack traces point at minified code.
 4. [ ] Check it: after the deploy, Issues should stay empty under normal
        use; Crons should show `email-outbox`, `payouts` and
@@ -1519,8 +1530,15 @@ when the organisation is created) before the DSN is set in Production.
 ## Uptime monitoring
 
 `GET /api/health` is the uptime check: `{"ok":true}` (200) when the database
-answered `select 1` within 3 seconds, `{"ok":false}` (503) otherwise. Public,
-never cached (`no-store`), nothing else in it (`lib/server/handlers/health.ts`).
+answered `select 1` within 3 seconds, `{"ok":false}` (503) otherwise (the
+query is cancelled at the limit). Public, never cached (`no-store`), nothing
+else in it (`lib/server/handlers/health.ts`). Each check takes one hit on a
+per-client limit, 30 a minute per IP address: past it the answer is
+`{"ok":false}` (429, `Retry-After`), so the route can't be used to load the
+database. A monitor checks once a minute at most and never comes near it.
+Optional, on Vercel: a Firewall rate-limit rule on the path `/api/health`
+(e.g. 60 requests a minute per IP, then deny) stops a flood before it reaches
+the function at all.
 
 1. [ ] Point one monitor at `https://sheltuh.com.au/api/health`, every 1 to 5
        minutes, alerting the owner by email (and SMS if offered) on a non-200

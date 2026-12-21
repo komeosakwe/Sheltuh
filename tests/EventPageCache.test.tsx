@@ -60,6 +60,29 @@ describe("/events/[slug] caching", () => {
     expect(html).not.toMatch(/@example\.com/);
   });
 
+  it.each([
+    ["uppercase", "Neon-Static"],
+    ["spaces and punctuation", "neon static!"],
+    ["a leading dash", "-neon"],
+    ["a double dash", "neon--static"],
+    ["a path-ish value", "..%2Fadmin"],
+    ["too long", "a".repeat(201)],
+    ["empty", ""],
+  ])("404s a slug no event can have (%s) before rendering anything, so junk paths don't become cached pages", async (_name, slug) => {
+    const { default: EventDetailsPage } = await import("@/app/events/[slug]/page");
+    await expect(EventDetailsPage({ params: Promise.resolve({ slug }) })).rejects.toMatchObject({
+      digest: expect.stringMatching(/^NEXT_HTTP_ERROR_FALLBACK;404/),
+    });
+    expect(browserFetches.getPublicEventBySlug).not.toHaveBeenCalled();
+  });
+
+  it("renders every real slug shape: the longest allowed, digits, a unique suffix", async () => {
+    const { default: EventDetailsPage } = await import("@/app/events/[slug]/page");
+    for (const slug of ["a".repeat(200), "2026-open-studio", "neon-static-3f9a1c"]) {
+      expect(renderToString(await EventDetailsPage({ params: Promise.resolve({ slug }) }))).toBeTruthy();
+    }
+  });
+
   it("no request-time API (cookies, headers, draft mode, search params) in the page, its layout or its metadata", () => {
     for (const file of ["app/layout.tsx", "app/events/[slug]/page.tsx", "lib/server/share-metadata.ts", "lib/share-metadata.ts"]) {
       const source = readFileSync(path.join(root, file), "utf8");

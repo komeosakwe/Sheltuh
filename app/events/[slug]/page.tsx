@@ -4,7 +4,7 @@ import EventDetailsView from "@/components/EventDetailsView";
 import LiveEventDetails from "@/components/LiveEventDetails";
 import { isApiConfigured } from "@/lib/api/client";
 import { getEventBySlug } from "@/lib/data";
-import { liveEventMetadata } from "@/lib/server/share-metadata";
+import { isEventSlug, liveEventMetadata } from "@/lib/server/share-metadata";
 import { EVENT_NOT_FOUND_METADATA, eventMetadata, siteOrigin } from "@/lib/share-metadata";
 
 interface EventDetailsPageProps {
@@ -50,6 +50,9 @@ export async function generateMetadata({ params }: EventDetailsPageProps): Promi
 
 export default async function EventDetailsPage({ params }: EventDetailsPageProps) {
   const { slug } = await params;
+  // Something that can't be an event's slug (events_slug_check: every real event's matches) is a 404 straight
+  // away, never the page's shell: random paths don't each become a cached page.
+  if (!isEventSlug(slug)) notFound();
 
   if (isApiConfigured) {
     // Live mode fetches (and shows loading/error states) client-side —

@@ -301,9 +301,10 @@ export function withErrorTracking(
     widenClientFileUpload: true,
     // Vercel bills an ISR write only when the output changed: keep what Sentry adds to a page identical between regenerations.
     deterministicPrerenders: true,
-    // No session replay is used: leave its code out of the browser bundle.
+    // Errors only: no tracing (lib/sentry/options.ts) and no session replay, so leave their code out of the bundle.
     bundleSizeOptimizations: {
       excludeDebugStatements: true,
+      excludeTracing: true,
       excludeReplayIframe: true,
       excludeReplayShadowDom: true,
       excludeReplayWorker: true,

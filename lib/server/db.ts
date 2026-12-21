@@ -13,7 +13,17 @@ import postgres from "postgres";
  * re-encoding the string as a JSON string literal.
  */
 export interface Db {
-  query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<T[]>;
+  query<T = Record<string, unknown>>(text: string, params?: unknown[], options?: QueryOptions): Promise<T[]>;
+}
+
+/** Per-query options. A driver that can't cancel (the tests' PGlite) ignores them. */
+export interface QueryOptions {
+  /**
+   * Cancels the query when aborted: a query still waiting for a connection
+   * never starts, a running one is cancelled on the server (as after
+   * QUERY_TIMEOUT_MS). Either way the promise rejects.
+   */
+  signal?: AbortSignal;
 }
 
 /** Hosts reached without leaving the machine: no TLS needed (local test clusters, the dev database). */
@@ -148,15 +158,20 @@ export function createPostgresDb(databaseUrl: string): Db {
   // a dozen queries at once, hung for 300s in production, 31 Oct 2026, with the database idle).
   const limit = concurrencyLimit(POOL_MAX);
   return {
-    query<T>(text: string, params: unknown[] = []) {
+    query<T>(text: string, params: unknown[] = [], options: QueryOptions = {}) {
+      const { signal } = options;
       return limit(async () => {
+        signal?.throwIfAborted();
         const pending = sql.unsafe(text, params as postgres.ParameterOrJSON<never>[]);
-        const timer = setTimeout(() => void pending.cancel(), QUERY_TIMEOUT_MS);
+        const cancel = () => void pending.cancel();
+        const timer = setTimeout(cancel, QUERY_TIMEOUT_MS);
+        signal?.addEventListener("abort", cancel, { once: true });
         try {
           const rows = await pending;
           return rows as unknown as T[];
         } finally {
           clearTimeout(timer);
+          signal?.removeEventListener("abort", cancel);
         }
       });
     },

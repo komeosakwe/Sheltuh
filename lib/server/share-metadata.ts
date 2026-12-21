@@ -36,9 +36,14 @@ import { isUuid } from "./pagination";
 const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_SLUG_LENGTH = 200;
 
+/** Whether `slug` could be an event's (events_slug_check, the length checked first). The event page 404s anything else. */
+export function isEventSlug(slug: string): boolean {
+  return slug.length <= MAX_SLUG_LENGTH && SLUG_PATTERN.test(slug);
+}
+
 /** The share fields of a published event, or null for anything else (unknown, draft, in review, rejected, unpublished). */
 export async function findPublicEventShare(db: Db, slug: string): Promise<EventShareFields | null> {
-  if (slug.length > MAX_SLUG_LENGTH || !SLUG_PATTERN.test(slug)) return null;
+  if (!isEventSlug(slug)) return null;
   const [row] = await db.query<{
     id: string;
     slug: string;
@@ -90,7 +95,7 @@ export interface PublicEventCover {
  * or an event without a photo.
  */
 export async function findPublicEventCover(db: Db, slug: string): Promise<PublicEventCover | null> {
-  if (slug.length > MAX_SLUG_LENGTH || !SLUG_PATTERN.test(slug)) return null;
+  if (!isEventSlug(slug)) return null;
   const [row] = await db.query<{ data: Uint8Array; focus_x: number | null; focus_y: number | null }>(
     `select i.data, i.focus_x, i.focus_y
        from public.events e
