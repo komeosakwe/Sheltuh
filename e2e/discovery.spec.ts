@@ -172,8 +172,9 @@ test.describe("/map sheet and focus at 320×640", () => {
     const sheetTop = (await sheet.boundingBox())?.y ?? 0;
     expect(sheetTop).toBeGreaterThan(0);
 
-    // Keyboard focus on to the footer's last link: it must end up above the sheet, not under it.
-    const footerLinks = page.locator("footer a");
+    // Keyboard focus on to the footer's last nav link (Contact Sheltüh's email; the weekly email's field follows it):
+    // it must end up above the sheet, not under it.
+    const footerLinks = page.locator("footer nav a");
     const count = await footerLinks.count();
     await footerLinks.nth(count - 2).focus();
     await page.keyboard.press("Tab");

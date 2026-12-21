@@ -233,7 +233,8 @@ test.describe("at 390×664 (phone viewport)", () => {
     await page.goto("/signup");
     await expect(googleButton(page)).toBeVisible({ timeout: 60_000 });
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    const signUp = await page.getByRole("button", { name: "Sign up", exact: true }).boundingBox();
+    // The form's (the footer's weekly email sign-up has a Sign up of its own).
+    const signUp = await page.locator("#main").getByRole("button", { name: "Sign up", exact: true }).boundingBox();
     const apple = await appleButton(page).boundingBox();
     const google = await googleButton(page).boundingBox();
     if (!signUp || !apple || !google) throw new Error("not laid out");

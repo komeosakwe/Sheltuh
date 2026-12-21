@@ -42,6 +42,7 @@ async function watch(page: Page): Promise<Seen> {
   return seen;
 }
 
+// The form's own fields and buttons are found in #main: the footer's weekly email sign-up has an Email and a Sign up too.
 for (const path of ["/login", "/signup", "/forgot-password", "/verify?email=mia%40example.com"]) {
   test(`${path}: no Turnstile without a site key, and only the site-wide frame-ancestors policy`, async ({ page }) => {
     const seen = await watch(page);
@@ -50,7 +51,7 @@ for (const path of ["/login", "/signup", "/forgot-password", "/verify?email=mia%
     expect(headers["content-security-policy"]).toBe(SITE_WIDE_CSP);
     expect(headers["content-security-policy-report-only"]).toBeUndefined();
 
-    await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator("#main").getByRole("textbox", { name: "Email" })).toBeVisible({ timeout: 60_000 });
     // Let anything lazy have its chance.
     await page.waitForTimeout(500);
     expect(seen.cloudflare).toEqual([]);
@@ -63,12 +64,12 @@ for (const path of ["/login", "/signup", "/forgot-password", "/verify?email=mia%
 test("sign-up without a site key: Supabase gets no CAPTCHA token, and /verify gets the email without keeping it in the URL", async ({ page }) => {
   const seen = await watch(page);
   await page.goto("/signup");
-  await page.getByRole("textbox", { name: "Email" }).fill("mia@example.com");
+  await page.locator("#main").getByRole("textbox", { name: "Email" }).fill("mia@example.com");
   await page.getByLabel("Password", { exact: true }).fill("Hunter22x!");
-  await page.getByRole("button", { name: "Sign up" }).click();
+  await page.locator("#main").getByRole("button", { name: "Sign up" }).click();
   // /verify reads ?email= into its field, then takes it out of the address bar.
   await expect(page).toHaveURL(/\/verify$/, { timeout: 30_000 });
-  await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue("mia@example.com");
+  await expect(page.locator("#main").getByRole("textbox", { name: "Email" })).toHaveValue("mia@example.com");
   const signup = seen.auth.find((call) => call.path.startsWith(`${SUPABASE}/signup`));
   expect(signup?.body).toMatchObject({ email: "mia@example.com" });
   expect((signup?.body.gotrue_meta_security as Record<string, unknown> | undefined)?.captcha_token).toBeUndefined();
