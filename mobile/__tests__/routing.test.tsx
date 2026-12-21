@@ -18,6 +18,7 @@ import * as FanResetPassword from "~/app/(fan)/account/reset-password";
 import * as FanSignIn from "~/app/(fan)/account/sign-in";
 import * as FanSignUp from "~/app/(fan)/account/sign-up";
 import * as FanVerifyEmail from "~/app/(fan)/account/verify-email";
+import * as Welcome from "~/app/(fan)/welcome";
 import * as EventPage from "~/app/(fan)/events/[slug]";
 import * as HostPage from "~/app/(fan)/organisers/[organiserId]";
 import * as HostLayout from "~/app/(host)/_layout";
@@ -25,6 +26,7 @@ import * as DoorPicker from "~/app/(host)/door/index";
 import * as ResetPassword from "~/app/(host)/reset-password";
 import * as SignIn from "~/app/(host)/sign-in";
 import { eventCache } from "~/fan/event-cache";
+import { redirectSystemPath } from "~/app/+native-intent";
 import { fakeApi, HOST_ID, publicEvent } from "./fan-fixtures";
 import { Profiler, type ComponentType } from "react";
 import { Image } from "expo-image";
@@ -85,6 +87,7 @@ const APP = {
   "(fan)/(tabs)/me": Me,
   "(fan)/events/[slug]": EventPage,
   "(fan)/organisers/[organiserId]": HostPage,
+  "(fan)/welcome": Welcome,
   "(fan)/account/sign-in": FanSignIn,
   "(fan)/account/sign-up": FanSignUp,
   "(fan)/account/verify-email": FanVerifyEmail,
@@ -131,16 +134,43 @@ const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "door@ex
 describe("the app's routes", () => {
   beforeEach(() => eventCache.clear());
 
-  it("opens on Scene, signed out, with no sign-in in the way", async () => {
+  it("opens on A1 Welcome signed out: no map, feed or tabs, only Log in and Sign up", async () => {
     const app = await openApp({ status: "signed-out" });
+    expect(await screen.findByRole("button", { name: "Sign up" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Log in" })).toBeTruthy();
+    expect(screen.getByTestId("welcome-actions")).toBeTruthy();
+    expect(app.getPathname()).toBe("/welcome");
+    expect(screen.queryByRole("header", { name: "For you" })).toBeNull();
+    expect(screen.queryByTestId("tab-list")).toBeNull();
+    expect((mockApi as ReturnType<typeof fakeApi>).calls.filter((call) => call.path.startsWith("/events?"))).toEqual([]);
+  });
+
+  it("opens on Scene when signed in (or signed in but offline)", async () => {
+    const app = await openApp(SIGNED_IN);
     expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
     expect(await screen.findByRole("link", { name: /^Here & Now, / })).toBeTruthy();
     expect(app.getPathname()).toBe("/");
     expect(screen.getByRole("tab", { name: "Map" }).props.accessibilityState).toMatchObject({ selected: true });
   });
 
+  it.each(["/", "/me", "/saved", "/events/event-1", `/organisers/${HOST_ID}`])("sends %s to Welcome while signed out, and nothing gets past it", async (url) => {
+    const app = await openApp({ status: "signed-out" }, url);
+    expect(await screen.findByRole("button", { name: "Sign up" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/welcome");
+    await act(async () => router.push("/me"));
+    expect(app.getPathname()).toBe("/welcome");
+  });
+
+  it("goes to Welcome when the session ends mid-use", async () => {
+    const app = await openApp(SIGNED_IN);
+    await screen.findByRole("header", { name: "For you" });
+    await act(async () => mockSetAuth({ status: "signed-out" }));
+    expect(await screen.findByRole("button", { name: "Sign up" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/welcome");
+  });
+
   it("has App v8's four tabs in order (Map, Search, Saved, Me), each opening its screen; Post opens from Me", async () => {
-    const app = await openApp({ status: "signed-out" });
+    const app = await openApp(SIGNED_IN);
     await screen.findByRole("header", { name: "For you" });
     const tabs = within(screen.getByTestId("tab-list")).getAllByRole("tab");
     expect(tabs.map((tab) => tab.props.accessibilityLabel)).toEqual(["Map", "Search", "Saved", "Me"]);
@@ -151,12 +181,12 @@ describe("the app's routes", () => {
     expect(await screen.findByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
     expect(app.getPathname()).toBe("/post");
     await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
-    expect(await screen.findByRole("header", { name: "Sign in to see what you’ve saved" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Saved" })).toBeTruthy();
     expect(app.getPathname()).toBe("/saved");
   });
 
   it("fits four tabs on a 320pt phone: each at least 48 wide, the selected one on App v8's white-16 square", async () => {
-    await openApp({ status: "signed-out" });
+    await openApp(SIGNED_IN);
     await screen.findByRole("header", { name: "For you" });
     const list = screen.getByTestId("tab-list");
     // 320 less the strip's 16 + 16: a 288 bar, 270 inside its padding and 1pt border, four 67 cells.
@@ -176,7 +206,7 @@ describe("the app's routes", () => {
   });
 
   it("slides the selected square to the tab pressed on the UI thread, with a spring and a light tick", async () => {
-    await openApp({ status: "signed-out" });
+    await openApp(SIGNED_IN);
     await screen.findByRole("header", { name: "For you" });
     const list = screen.getByTestId("tab-list");
     await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
@@ -199,7 +229,7 @@ describe("the app's routes", () => {
   });
 
   it("chooses a tab as the finger lands: the square and the orange move at once, the screen a frame later", async () => {
-    await openApp({ status: "signed-out" });
+    await openApp(SIGNED_IN);
     await screen.findByRole("header", { name: "For you" });
     const list = screen.getByTestId("tab-list");
     await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
@@ -227,7 +257,7 @@ describe("the app's routes", () => {
     expect(tintAt(101.25, 67.5, 2)).toBe(0.5);
     expect(tintAt(67.5, 67.5, 2)).toBe(0);
     expect(tintAt(0, 67.5, 3)).toBe(0);
-    await openApp({ status: "signed-out" });
+    await openApp(SIGNED_IN);
     await screen.findByRole("header", { name: "For you" });
     const list = screen.getByTestId("tab-list");
     await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
@@ -280,7 +310,7 @@ describe("the app's routes", () => {
     const prefetch = jest.spyOn(Image, "prefetch").mockResolvedValue(true);
     forgetPrefetched();
     try {
-      await openApp({ status: "signed-out" });
+      await openApp(SIGNED_IN);
       await screen.findByRole("link", { name: /^Here & Now, / });
       await act(async () => void jest.advanceTimersByTime(100));
       // The photos are hidden from screen readers (decorative).
@@ -313,7 +343,7 @@ describe("the app's routes", () => {
     const reduce = jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
     const spring = jest.spyOn(Reanimated, "withSpring");
     try {
-      await openApp({ status: "signed-out" });
+      await openApp(SIGNED_IN);
       await screen.findByRole("header", { name: "For you" });
       const list = screen.getByTestId("tab-list");
       await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
@@ -327,16 +357,9 @@ describe("the app's routes", () => {
     }
   });
 
-  it("takes Me → Door check-in to sign-in when signed out", async () => {
-    const app = await openApp({ status: "signed-out" });
-    await openDoorFromMe();
-    expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
-    expect(app.getPathname()).toBe("/sign-in");
-  });
-
-  it("lands on the door after signing in, and Back returns to Me", async () => {
-    const app = await openApp({ status: "signed-out" });
-    await openDoorFromMe();
+  it("lands on the door after signing in at the door's own sign-in, and Back returns to Me", async () => {
+    // Signed out, the door's sign-in is reached only by its address (the fan side shows Welcome).
+    const app = await openApp({ status: "signed-out" }, "/sign-in");
     await fireEvent.changeText(await screen.findByLabelText("Email"), "door@example.com");
     await fireEvent.changeText(screen.getByLabelText("Password"), "correct horse battery");
     await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
@@ -371,12 +394,12 @@ describe("the app's routes", () => {
     expect(app.getPathname()).toBe("/me");
   });
 
-  it("takes sign-in's Back to Me even when the app was opened there", async () => {
+  it("takes the door sign-in's Back to Welcome when signed out (Me is behind the sign-in)", async () => {
     const app = await openApp({ status: "signed-out" }, "/sign-in");
     expect(await screen.findByRole("header", { name: "Sign in" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Me" }));
-    expect(await screen.findByRole("link", { name: "About and legal" })).toBeTruthy();
-    expect(app.getPathname()).toBe("/me");
+    expect(await screen.findByRole("button", { name: "Sign up" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/welcome");
   });
 
   it("never reaches the door signed out, even by its address", async () => {
@@ -402,14 +425,14 @@ describe("the app's routes", () => {
   });
 
   it("opens an event from Scene and shows it at once from the feed's copy", async () => {
-    const app = await openApp({ status: "signed-out" });
+    const app = await openApp(SIGNED_IN);
     await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
     expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
     expect(app.getPathname()).toBe("/events/event-1");
   });
 
   it("opens the host from an event's Hosted by, and Back returns to the event", async () => {
-    const app = await openApp({ status: "signed-out" });
+    const app = await openApp(SIGNED_IN);
     await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
     await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
     expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
@@ -420,7 +443,7 @@ describe("the app's routes", () => {
   });
 
   it("goes back, not deeper, from the host's page to the event it was opened from", async () => {
-    const app = await openApp({ status: "signed-out" });
+    const app = await openApp(SIGNED_IN);
     await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
     await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
     expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
@@ -435,7 +458,7 @@ describe("the app's routes", () => {
   });
 
   it("goes back, not deeper, from an event to the host's page it was opened from", async () => {
-    const app = await openApp({ status: "signed-out" }, `/organisers/${HOST_ID}`);
+    const app = await openApp(SIGNED_IN, `/organisers/${HOST_ID}`);
     expect(await screen.findByRole("header", { name: "Here & Now Collective" })).toBeTruthy();
     await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
     await fireEvent.press(await screen.findByRole("link", { name: "Hosted by Here & Now Collective" }));
@@ -453,19 +476,41 @@ describe("the app's routes", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Log in" }));
     }
 
-    it("goes back to the event the fan came from after signing in, with no account screen left behind", async () => {
+    it("Welcome's Log in (App v8 A3), then the map: no account screen left, and it's said once", async () => {
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined).mockClear();
       const app = await openApp({ status: "signed-out" });
-      await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
-      expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
-      // As the Save or Follow prompt's Sign in does.
-      await act(async () => router.push("/account/sign-in"));
+      await fireEvent.press(await screen.findByRole("button", { name: "Log in" }));
       expect(await screen.findByRole("header", { name: "Welcome back" })).toBeTruthy();
       expect(app.getPathname()).toBe("/account/sign-in");
       // App v8 A3, one to one: "Log in" wording, and no privacy line under the button (A2's sign-up carries it).
       expect(screen.getByText("Log in to see your tickets and saves.")).toBeTruthy();
       expect(screen.queryByText(/By continuing you agree/)).toBeNull();
       expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+      // Back from it is Welcome.
+      await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+      expect(await screen.findByRole("button", { name: "Sign up" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/welcome");
+      await fireEvent.press(screen.getByRole("button", { name: "Log in" }));
       await signIn();
+      expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/");
+      expect(screen.queryByRole("header", { name: "Welcome back" })).toBeNull();
+      expect(announce.mock.calls.filter(([message]) => message === "You’re signed in.")).toHaveLength(1);
+      // Me shows the account (never the door).
+      await fireEvent.press(screen.getByRole("tab", { name: "Me" }));
+      expect(await screen.findByText("door@example.com")).toBeTruthy();
+      expect(app.getPathname()).toBe("/me");
+      announce.mockRestore();
+    });
+
+    it("opens the event a link asked for once the fan has signed in, and Back goes to the map", async () => {
+      // As a link to an event does when the app opens signed out (src/app/+native-intent.tsx).
+      expect(redirectSystemPath({ path: "https://sheltuh.com.au/events/event-1", initial: true })).toBe("/events/event-1");
+      const app = await openApp({ status: "signed-out" }, "/events/event-1");
+      await fireEvent.press(await screen.findByRole("button", { name: "Log in" }));
+      await signIn();
+      // The map first, then the event pushed over it.
+      await act(async () => void jest.advanceTimersByTime(500));
       expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
       expect(app.getPathname()).toBe("/events/event-1");
       await fireEvent.press(screen.getByRole("button", { name: "Back" }));
@@ -473,62 +518,20 @@ describe("the app's routes", () => {
       expect(app.getPathname()).toBe("/");
     });
 
-    it("Save, signed out: the prompt's Sign in, then back on the event it's saved once, and both are said", async () => {
-      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined).mockClear();
-      const app = await openApp({ status: "signed-out" });
-      await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
-      await screen.findByRole("header", { name: "Here & Now" });
-      await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
-      expect(await screen.findByRole("header", { name: "Sign in to save events" })).toBeTruthy();
-      await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
-      expect(await screen.findByRole("header", { name: "Welcome back" })).toBeTruthy();
-      await signIn();
-      expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
-      expect(app.getPathname()).toBe("/events/event-1");
-      const saves = () => (mockApi as ReturnType<typeof fakeApi>).calls.filter((call) => /\/favourite$/.test(call.path));
-      expect(await screen.findByRole("button", { name: "Save Here & Now", selected: true })).toBeTruthy();
-      expect(saves().map((call) => call.options.method)).toEqual(["PUT"]);
-      const said = announce.mock.calls.map(([message]) => message);
-      expect(said.filter((message) => message === "You’re signed in.")).toHaveLength(1);
-      expect(said.filter((message) => message === "Saved")).toHaveLength(1);
-      expect(said.indexOf("You’re signed in.")).toBeLessThan(said.indexOf("Saved"));
-      announce.mockRestore();
-    });
-
-    it("Save, signed out, then Back out of sign-in: nothing is saved by a later sign-in", async () => {
-      const app = await openApp({ status: "signed-out" });
-      await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
-      await screen.findByRole("header", { name: "Here & Now" });
-      await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
-      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
-      await screen.findByRole("header", { name: "Welcome back" });
-      await fireEvent.press(screen.getByRole("button", { name: "Back" }));
-      expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
-      expect(app.getPathname()).toBe("/events/event-1");
-      // The popped sign-in screen goes once its transition ends.
-      await act(async () => {
-        jest.advanceTimersByTime(1000);
-      });
+    it("opens a link's event after the sign-in is read at launch, signed in already", async () => {
+      expect(redirectSystemPath({ path: "https://sheltuh.com.au/events/event-1", initial: true })).toBe("/events/event-1");
+      const app = await openApp({ status: "loading" }, "/events/event-1");
       await act(async () => mockSetAuth(SIGNED_IN));
-      expect(await screen.findByRole("button", { name: "Save Here & Now", selected: false, busy: false })).toBeTruthy();
-      expect((mockApi as ReturnType<typeof fakeApi>).calls.filter((call) => /\/favourite$/.test(call.path))).toEqual([]);
+      await act(async () => void jest.advanceTimersByTime(500));
+      expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/events/event-1");
+      await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+      expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
     });
 
-    it("from Me: signs in and lands back on Me (never the door), showing the account", async () => {
+    it("creates an account from Welcome: sign-up, the emailed code, then the map", async () => {
       const app = await openApp({ status: "signed-out" });
-      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
-      expect(app.getPathname()).toBe("/account/sign-in");
-      await signIn();
-      expect(await screen.findByText("door@example.com")).toBeTruthy();
-      expect(app.getPathname()).toBe("/me");
-    });
-
-    it("creates an account in the app: sign-up, the emailed code, then back to where the fan was", async () => {
-      const app = await openApp({ status: "signed-out" });
-      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Create an account" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign up" }));
       expect(await screen.findByRole("header", { name: "Create your account" })).toBeTruthy();
       expect(app.getPathname()).toBe("/account/sign-up");
       await fireEvent.changeText(screen.getByLabelText("Email"), "new@example.com");
@@ -541,16 +544,15 @@ describe("the app's routes", () => {
       await fireEvent.changeText(screen.getByLabelText("Code"), "123456");
       const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => undefined).mockClear();
       await fireEvent.press(screen.getByRole("button", { name: "Confirm email" }));
-      expect(await screen.findByText("new@example.com")).toBeTruthy();
-      expect(app.getPathname()).toBe("/me");
+      expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/");
       expect(announce).toHaveBeenCalledWith("Email confirmed. You’re signed in.", { queue: true });
       announce.mockRestore();
     });
 
-    it("resets a password back to the fan sign-in, with its notice, then signs in back to Me", async () => {
+    it("resets a password back to the fan sign-in, with its notice, then signs in to the map", async () => {
       const app = await openApp({ status: "signed-out" });
-      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Log in" }));
       await fireEvent.press(await screen.findByRole("link", { name: "Forgot password?" }));
       expect(await screen.findByRole("header", { name: "Reset your password" })).toBeTruthy();
       expect(app.getPathname()).toBe("/account/reset-password");
@@ -562,8 +564,8 @@ describe("the app's routes", () => {
       expect(await screen.findByText("Your password has been changed. Sign in with your new password.")).toBeTruthy();
       expect(app.getPathname()).toBe("/account/sign-in");
       await signIn();
-      expect(await screen.findByText("door@example.com")).toBeTruthy();
-      expect(app.getPathname()).toBe("/me");
+      expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/");
     });
 
     it("lets a signed-in account confirm its email from Saved's or Post's Send code, then goes back", async () => {

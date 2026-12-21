@@ -25,8 +25,8 @@ export function accountScreensOnTop(routes: readonly { name: string }[]): number
 
 /**
  * On an account screen: once an account is signed in (a sign-in, or a confirmed email), every account screen closes
- * and the fan is back where they came from. Only the screen on show does it. With nothing under them (these screens
- * are never a link's target, src/fan/deep-link.ts), Scene. `enabled` false: a screen a signed-in account opens on
+ * and the fan is back where they came from. Only the screen on show does it. With nothing under them but Welcome
+ * (these screens are never a link's target, src/fan/deep-link.ts), Scene. `enabled` false: a screen a signed-in account opens on
  * purpose (confirming its email from Saved or Post) stays, and closes itself. A sign-in made here is then said
  * (`announcement`, "You’re signed in." by default), after anything already being said.
  */
@@ -46,7 +46,9 @@ export function useLeaveWhenSignedIn(enabled = true, announcement: string = SIGN
     const stack = navigation.getState();
     const routes = stack ? stack.routes.slice(0, stack.index + 1) : [];
     const count = accountScreensOnTop(routes);
-    if (count > 0 && count < routes.length) router.dismiss(count);
+    // Under them only Welcome (it goes as the account comes in, src/app/(fan)/_layout.tsx): the map.
+    const cameFrom = routes.slice(0, routes.length - count).filter((route) => route.name !== "welcome");
+    if (count > 0 && cameFrom.length > 0) router.dismiss(count);
     else router.replace("/");
     if (sawSignedOut.current) {
       sawSignedOut.current = false;

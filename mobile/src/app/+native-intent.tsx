@@ -1,5 +1,6 @@
 import { GOOGLE_IOS_SCHEME_PREFIX } from "~/config/env";
 import { resolveDeepLink } from "~/fan/deep-link";
+import { notePendingLink } from "~/fan/sign-in-first";
 import { openSiteLinkSoon } from "~/fan/site-link";
 
 /**
@@ -25,6 +26,8 @@ export function redirectSystemPath(event: { path: string; initial: boolean }): s
     // The same rules at launch and while running: `initial` changes only when a browser page can open (site-link.ts).
     const target = resolveDeepLink(event.path);
     if (target.openInBrowser) openSiteLinkSoon(target.openInBrowser);
+    // Signed out, the page waits for the sign-in (src/fan/sign-in-first.ts).
+    notePendingLink(target.path);
     return target.path;
   } catch {
     return "/";

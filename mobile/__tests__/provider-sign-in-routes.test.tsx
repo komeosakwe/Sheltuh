@@ -20,6 +20,8 @@ import * as FanSignUp from "~/app/(fan)/account/sign-up";
 import * as FanVerifyEmail from "~/app/(fan)/account/verify-email";
 import * as EventPage from "~/app/(fan)/events/[slug]";
 import * as HostPage from "~/app/(fan)/organisers/[organiserId]";
+import * as Welcome from "~/app/(fan)/welcome";
+import { redirectSystemPath } from "~/app/+native-intent";
 import * as HostLayout from "~/app/(host)/_layout";
 import * as DoorPicker from "~/app/(host)/door/index";
 import * as ResetPassword from "~/app/(host)/reset-password";
@@ -71,6 +73,7 @@ function DoorLayout() {
 const APP = {
   _layout: RootLayout,
   "(fan)/_layout": FanLayout,
+  "(fan)/welcome": Welcome,
   "(fan)/(tabs)/_layout": TabsLayout,
   "(fan)/(tabs)/index": Scene,
   "(fan)/(tabs)/search": Search,
@@ -131,69 +134,47 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-/** An event's Save, signed out: the prompt opens. */
-async function saveFromEvent() {
-  await fireEvent.press(await screen.findByRole("link", { name: /^Here & Now, / }));
-  await screen.findByRole("header", { name: "Here & Now" });
-  await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
-  await screen.findByRole("header", { name: "Sign in to save events" });
-}
-
-/** Back on the event, saved once, and "You're signed in." said once before "Saved". */
-async function expectSavedOnceBackOnEvent(app: Awaited<ReturnType<typeof openApp>>) {
-  expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
-  expect(app.getPathname()).toBe("/events/event-1");
-  expect(await screen.findByRole("button", { name: "Save Here & Now", selected: true })).toBeTruthy();
-  const saves = (mockApi as ReturnType<typeof fakeApi>).calls.filter((call) => /\/favourite$/.test(call.path));
-  expect(saves.map((call) => call.options.method)).toEqual(["PUT"]);
-  await waitFor(() => expect(announce.mock.calls.map(([message]) => message)).toContain("Saved"));
-  const said = announce.mock.calls.map(([message]) => message);
-  expect(said.filter((message) => message === "You’re signed in.")).toHaveLength(1);
-  expect(said.filter((message) => message === "Saved")).toHaveLength(1);
-  expect(said.indexOf("You’re signed in.")).toBeLessThan(said.indexOf("Saved"));
+/** On the map, with no account screen left behind, and "You're signed in." said once. */
+async function expectOnMap(app: Awaited<ReturnType<typeof openApp>>) {
+  expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+  expect(app.getPathname()).toBe("/");
+  await act(async () => undefined);
+  expect(screen.queryByRole("header", { name: "Welcome back" })).toBeNull();
+  await waitFor(() => expect(announce.mock.calls.map(([message]) => message)).toContain("You’re signed in."));
+  expect(announce.mock.calls.filter(([message]) => message === "You’re signed in.")).toHaveLength(1);
 }
 
 describe("Continue with Apple or Google on the fan side's screens", () => {
-  it("Sign in: the buttons above the form, then Google signs in, the screens close, and the save is done once", async () => {
+  it("Log in from Welcome: the buttons above the form, then Google signs in, the screens close, and the map shows", async () => {
     const app = await openApp();
-    await saveFromEvent();
-    await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Log in" }));
     expect(await screen.findByRole("header", { name: "Welcome back" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Continue with Apple" })).toBeTruthy();
     expect(screen.getByText("or")).toBeTruthy();
     expect(screen.getByText("Signed up with Apple or Google? Use the button above.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Continue with Google" }));
     expect(mockSignInWithProvider).toHaveBeenCalledWith("google");
-    await expectSavedOnceBackOnEvent(app);
-    // No account screen is left behind.
-    await act(async () => undefined);
-    expect(screen.queryByRole("header", { name: "Welcome back" })).toBeNull();
+    await expectOnMap(app);
   });
 
-  it("Create an account: Apple signs the new account in with no emailed code, and the save is done once", async () => {
-    const app = await openApp();
-    await saveFromEvent();
-    await fireEvent.press(screen.getByRole("button", { name: "Create an account" }));
+  it("Sign up from Welcome: Apple signs the new account in with no emailed code, then the event a link asked for", async () => {
+    expect(redirectSystemPath({ path: "https://sheltuh.com.au/events/event-1", initial: true })).toBe("/events/event-1");
+    const app = await openApp("/events/event-1");
+    await fireEvent.press(await screen.findByRole("button", { name: "Sign up" }));
     expect(await screen.findByRole("header", { name: "Create your account" })).toBeTruthy();
     await fireEvent.press(await screen.findByRole("button", { name: "Continue with Apple" }));
     expect(mockSignInWithProvider).toHaveBeenCalledWith("apple");
-    await expectSavedOnceBackOnEvent(app);
+    await act(async () => void jest.advanceTimersByTime(500));
+    expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/events/event-1");
     expect(screen.queryByRole("header", { name: "Confirm your email" })).toBeNull();
-  });
-
-  it("the prompt itself: Continue with Apple closes it, then the save is done once", async () => {
-    const app = await openApp();
-    await saveFromEvent();
-    await fireEvent.press(await screen.findByRole("button", { name: "Continue with Apple" }));
-    await waitFor(() => expect(screen.queryByRole("header", { name: "Sign in to save events" })).toBeNull());
-    await expectSavedOnceBackOnEvent(app);
+    expect(screen.queryByRole("header", { name: "Create your account" })).toBeNull();
   });
 
   it("with the flag off, the screens are as before: no buttons, no or, no password help", async () => {
     flag(undefined);
     await openApp();
-    await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-    await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Log in" }));
     expect(await screen.findByRole("header", { name: "Welcome back" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
     expect(screen.queryByText("or")).toBeNull();

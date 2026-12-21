@@ -6,12 +6,12 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { AuthProvider, useAuth } from "~/auth/AuthProvider";
+import { AuthProvider, useAuth, type AuthState } from "~/auth/AuthProvider";
 import { useSiteLinks } from "~/fan/site-link";
 import { FONT_FILES } from "~/theme/fonts";
 import { usePalette } from "~/theme/palette";
 import { AppHeader } from "~/ui/AppHeader";
-import { Opening } from "~/ui/Opening";
+import { Opening, type OpeningMode } from "~/ui/Opening";
 import { Screen } from "~/ui/Screen";
 import { StateMessage } from "~/ui/StateMessage";
 import { Waiting } from "~/ui/Waiting";
@@ -20,14 +20,14 @@ import { Waiting } from "~/ui/Waiting";
 // rejects only when there's no native splash (the web, a test): nothing to keep up then.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-/** The app opens on Scene ("/"), whatever the door's sign-in. */
+/** The app opens on the fan side ("/": Scene, or A1 Welcome until a fan signs in), whatever the door's sign-in. */
 export const unstable_settings = { anchor: "(fan)" };
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(FONT_FILES);
   // A sheltuh.com.au page a link brought that the app doesn't show (src/app/+native-intent.tsx).
   useSiteLinks();
-  // The opening page (the Ü winks, then A1), once per cold start, over the app as it loads underneath.
+  // The opening page (the Ü winks, then A1 Welcome or the map), once per cold start, over the app as it loads underneath.
   const [intro, setIntro] = useState(true);
   const introDone = useCallback(() => setIntro(false), []);
   // The app underneath has rendered (Routes' first effect, after all its screens'): the opening's clock can start.
@@ -39,10 +39,10 @@ export default function RootLayout() {
       <SafeAreaProvider>
         {/* Fan screens are black and the door's header is black: light text in the status bar everywhere. */}
         <StatusBar style="light" />
-        <AuthProvider>{fontsLoaded || fontError ? <Routes onReady={routesReady} /> : <Waiting />}</AuthProvider>
-        {intro ? (
-          <Opening fontsReady={fontsLoaded || Boolean(fontError)} appReady={appReady} onDone={introDone} />
-        ) : null}
+        <AuthProvider>
+          {fontsLoaded || fontError ? <Routes onReady={routesReady} /> : <Waiting />}
+          {intro ? <OpeningFor fontsReady={fontsLoaded || Boolean(fontError)} appReady={appReady} onDone={introDone} /> : null}
+        </AuthProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -50,8 +50,19 @@ export default function RootLayout() {
 
 const rootStyle = { flex: 1 } as const;
 
+/** Who the opening is for: signed out, it ends on A1 Welcome; signed in, on the map; null while the sign-in is read. */
+export function openingMode(status: AuthState["status"]): OpeningMode | null {
+  if (status === "loading") return null;
+  return status === "signed-out" ? "welcome" : "returning";
+}
+
+function OpeningFor(props: { fontsReady: boolean; appReady: boolean; onDone: () => void }) {
+  const { state } = useAuth();
+  return <Opening {...props} mode={openingMode(state.status)} />;
+}
+
 /**
- * The fan side (Scene, Search, Me, events) never waits on the door's sign-in: only the (host) group does (its own
+ * The fan side waits on a fan's own sign-in (its layout), never the door's: only the (host) group does (its own
  * layout). A build without its public env can do nothing, and says so.
  */
 function Routes({ onReady }: { onReady: () => void }) {

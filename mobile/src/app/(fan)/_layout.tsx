@@ -1,5 +1,8 @@
-import { Stack } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
+import { useEffect, useRef } from "react";
+import { useAuth } from "~/auth/AuthProvider";
 import { MemberProvider } from "~/fan/member/MemberProvider";
+import { canBrowse, setGateOpen, takePendingLink } from "~/fan/sign-in-first";
 import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { useReducedMotion } from "~/ui/useReducedMotion";
@@ -8,12 +11,31 @@ import { useReducedMotion } from "~/ui/useReducedMotion";
 export const unstable_settings = { anchor: "(tabs)" };
 
 /**
- * The fan side: always dark, whatever the phone's theme (docs/design/app-fan-b1.md §2). Never behind the door's
- * sign-in; a fan's own account (saved events, followed hosts) is MemberProvider's, with its sign-in under
- * `account/`. Stack pushes and pops use the platform's animation, none under Reduce Motion.
+ * The fan side: always dark, whatever the phone's theme (docs/design/app-fan-b1.md §2). Sign-in first (App v8: "No
+ * browsing without an account"): until an account is in, only A1 Welcome and the account screens are there, and any
+ * other page (a link, Back past them) goes to Welcome; once one is in, Welcome goes and the map shows, then the page
+ * a link asked for while they were shut (src/fan/sign-in-first.ts). Stack pushes and pops use the platform's
+ * animation, none under Reduce Motion.
  */
 export default function FanLayout() {
   const reducedMotion = useReducedMotion();
+  const { state } = useAuth();
+  const open = canBrowse(state.status);
+  const router = useRouter();
+  // Where the fan is as the screens open (the kept link isn't opened over itself).
+  const pathname = usePathname();
+  const where = useRef(pathname);
+  useEffect(() => {
+    where.current = pathname;
+  }, [pathname]);
+  useEffect(() => {
+    setGateOpen(open);
+    if (!open) return;
+    const link = takePendingLink();
+    if (link && link !== where.current) router.push(link);
+    // Gone (the app closing): shut, so a link meanwhile waits for the next sign-in.
+    return () => setGateOpen(false);
+  }, [open, router]);
   return (
     <PaletteScope palette={dark}>
       <MemberProvider>
@@ -23,7 +45,19 @@ export default function FanLayout() {
             contentStyle: { backgroundColor: dark.background },
             ...(reducedMotion ? { animation: "none" as const } : {}),
           }}
-        />
+        >
+          <Stack.Protected guard={open} redirectTo="welcome">
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="events/[slug]" />
+            <Stack.Screen name="organisers/[organiserId]" />
+            <Stack.Screen name="tickets/index" />
+            <Stack.Screen name="tickets/view" />
+          </Stack.Protected>
+          <Stack.Protected guard={!open}>
+            {/* Nothing under it to swipe back to. */}
+            <Stack.Screen name="welcome" options={{ gestureEnabled: false }} />
+          </Stack.Protected>
+        </Stack>
       </MemberProvider>
     </PaletteScope>
   );
