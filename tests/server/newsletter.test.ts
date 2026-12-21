@@ -773,7 +773,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("concurrency (real Postgres only
     await footerToken("cap@example.com");
     const [one, two] = connections();
     const request = (conn: postgres.Sql, n: number) =>
-      conn.unsafe(`select private.request_newsletter_confirmation('c.a.p+${n}@example.com', $1, $2, $3, '72 hours') as r`, [
+      // cap+n@example.com: the same person as cap@example.com (private.email_key drops the +tag).
+      conn.unsafe(`select private.request_newsletter_confirmation('cap+${n}@example.com', $1, $2, $3, '72 hours') as r`, [
         String(n).repeat(64).slice(0, 64),
         FOOTER.version,
         FOOTER.text,
