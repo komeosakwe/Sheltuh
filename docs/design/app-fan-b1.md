@@ -84,8 +84,8 @@ the shape change (outline to filled) plus the announced state carry it, and the 
 ### 2.2 Type
 
 > **Owner decision, 19 Dec 2026: Bootzy is licensed for the app.** App v8's Bootzy styles are Bootzy in the app too:
-> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (34/36, -2.5%: an event's name on its feed card's photo, the owner's
-> pick of the editorial card on 21 Dec 2026 in App v8's 342 × 184 photo; it replaces App/Display 20 and the 24/29 of 19 Dec). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
+> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (30/32, -2.5%: an event's name on its feed card's photo, the owner's
+> pick of the editorial card on 21 Dec 2026 in App v8's 342 × 184 photo, then a tad smaller than its first 34/36; it replaces App/Display 20 and the 24/29 of 19 Dec). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
 > macrons) are set in Instrument Sans Bold (`mobile/src/ui/display-runs.ts`). This supersedes "no Bootzy" below.
 
 Existing styles stay. RN `letterSpacing` is in pt.

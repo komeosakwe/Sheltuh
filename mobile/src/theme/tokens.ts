@@ -294,10 +294,10 @@ export const type = {
   fH2: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 34, letterSpacing: -0.21 },
   /**
    * Bootzy: an event's name on a feed card, set on its photo (the owner's pick of the editorial card, 21 Dec 2026, in
-   * App v8's 342 × 184 photo): 34 on a 36 line, -2.5% tracking, so two lines still clear the price tag. It replaces
-   * App v8's App/Display 20 and the 24 of 19 Dec.
+   * App v8's 342 × 184 photo): 30 on a 32 line (a tad under the 34 of 21 Dec, the owner's ask), -2.5% tracking, so
+   * two lines still clear the price tag. It replaces App v8's App/Display 20 and the 24 of 19 Dec.
    */
-  fDisplayS: { fontFamily: displayFont, fontSize: 34, lineHeight: 36, letterSpacing: -0.85 },
+  fDisplayS: { fontFamily: displayFont, fontSize: 30, lineHeight: 32, letterSpacing: -0.75 },
   /** App/Display 32 · Bootzy (36pt in App v8): the event page's title. 120% line height, -6% tracking. */
   fDisplay: { fontFamily: displayFont, fontSize: 36, lineHeight: 43, letterSpacing: -2.16 },
   /** Mono/S Medium · app: dates, places, prices and counts. */

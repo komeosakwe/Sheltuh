@@ -174,6 +174,24 @@ describe("Scene", () => {
     expect(await screen.findByRole("button", { name: "Date, Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 8 });
   });
 
+  it("has App v8's Melbourne chip between Date and Price: its sheet says the feed is Melbourne's, and filters nothing", async () => {
+    mockApi = fakeApi(() => ({ items: [publicEvent(1, { title: "Here & Now" })] }));
+    await show(<SceneScreen />);
+    await screen.findByRole("link", { name: /^Here & Now, / });
+    const chips = screen.getAllByRole("button", { name: /^(Date|Area|Price), / }).map((chip) => chip.props.accessibilityLabel);
+    expect(chips).toEqual(["Date, any", "Area, Melbourne", "Price, any"]);
+    expect(screen.getByText("Melbourne")).toBeTruthy();
+    const calls = mockApi.calls.length;
+    await fireEvent.press(screen.getByRole("button", { name: "Area, Melbourne" }));
+    expect(screen.getByRole("header", { name: "Area" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Melbourne" }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByText("Sheltüh is in Melbourne for now.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: "Melbourne" }));
+    await waitFor(() => expect(screen.queryByRole("header", { name: "Area" })).toBeNull());
+    // Nothing to filter by: the feed isn't read again.
+    expect(mockApi.calls).toHaveLength(calls);
+  });
+
   it("filters by Date, Price and Type through their sheets, and reloads from the top each time", async () => {
     mockApi = fakeApi((path) => {
       const query = queryOf(path);

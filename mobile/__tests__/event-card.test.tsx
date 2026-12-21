@@ -139,14 +139,14 @@ describe("the feed's event card", () => {
     expect(PHOTO_ASPECT).toBeCloseTo(342 / 184, 6);
   });
 
-  it("sets the name in Bootzy 34 on two lines at most, sized to Latte's photo (the owner's call)", async () => {
+  it("sets the name in Bootzy 30 on two lines at most, sized to Latte's photo (the owner's call)", async () => {
     await renderCard({ title: "Moonlight Market After Dark" });
     const name = screen.getByText("Moonlight Market After Dark", { includeHiddenElements: true });
     expect(StyleSheet.flatten(name.props.style)).toMatchObject({
       fontFamily: "Bootzy-Regular",
-      fontSize: 34,
-      lineHeight: 36,
-      letterSpacing: -0.85,
+      fontSize: 30,
+      lineHeight: 32,
+      letterSpacing: -0.75,
     });
     expect(name.props.numberOfLines).toBe(2);
     // The editorial card's -2.5% tracking, kept at the larger size; far above the host row's name (14).

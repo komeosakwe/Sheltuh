@@ -26,7 +26,7 @@ export default function FanSignInScreen() {
   return (
     <AccountScreen
       title="Welcome back"
-      subtitle="Sign in to see your tickets and saves."
+      subtitle="Log in to see your tickets and saves."
       footer={
         <>
           <AppText variant="fBodyS" tone="muted">
@@ -48,6 +48,7 @@ export default function FanSignInScreen() {
       ) : null}
       <ProviderButtons providers={providers} placement="screen" formSubmits={formSubmits} />
       <SignInForm
+        fanLogIn
         providers={providers}
         onSubmit={() => setFormSubmits((count) => count + 1)}
         notice={reset === "1" ? "Your password has been changed. Sign in with your new password." : undefined}

@@ -1,6 +1,7 @@
 import { useRef, useState, type RefObject } from "react";
-import { ScrollView, StyleSheet, type PressableInstance } from "react-native";
+import { ScrollView, StyleSheet, View, type PressableInstance } from "react-native";
 import { space } from "~/theme/tokens";
+import { AppText } from "~/ui/AppText";
 import { Chip } from "~/ui/Chip";
 import { Sheet } from "~/ui/Sheet";
 import { FilterButton } from "./FilterButton";
@@ -9,14 +10,19 @@ import { WhenOptions } from "./FilterOptions";
 import { FilterSheet } from "./FilterSheet";
 import { PriceRange } from "./PriceRange";
 
-type Section = "when" | "price" | "all";
+type Section = "when" | "area" | "price" | "all";
+
+/** The area the feed covers: Sheltüh is Melbourne-only for now (App v8's Melbourne chip). */
+export const AREA = "Melbourne";
+export const AREA_NOTE = "Sheltüh is in Melbourne for now.";
 
 /**
  * App v8's top-bar chips (`App / Top bar · Map`): the filter button (all filters, D1), then Date and Price, each
  * opening its own sheet. A chip shows its value and the On look once set. Choosing a date applies it and closes the
  * sheet (the feed reloads from the top); the Price sheet's slider is a draft until Done applies it (Reset puts it
- * back to any price; closing the sheet any other way discards it). The Figma's Melbourne (area) chip isn't here:
- * the API has no area filter.
+ * back to any price; closing the sheet any other way discards it). Between them, App v8's Melbourne (area) chip: the
+ * feed is Melbourne's (Sheltüh's only city for now, so the API has no area filter), and its sheet says so, with
+ * Melbourne as the one choice, already chosen.
  */
 export function SceneFilters({
   filters,
@@ -37,6 +43,7 @@ export function SceneFilters({
   const allButton = filtersButton ?? ownButton;
   const whenChip = useRef<PressableInstance>(null);
   const priceChip = useRef<PressableInstance>(null);
+  const areaChip = useRef<PressableInstance>(null);
   const whenValue = whenLabel(filters.when);
   const priceValue = priceLabel(filters.price);
   const setCount = [filters.when.kind !== "any", !isAnyPrice(filters.price), filters.category !== null].filter(Boolean).length;
@@ -61,6 +68,14 @@ export function SceneFilters({
           onPress={() => setOpen("when")}
         />
         <Chip
+          ref={areaChip}
+          kind="menu"
+          label={AREA}
+          accessibilityLabel={`Area, ${AREA}`}
+          hint="Opens area options"
+          onPress={() => setOpen("area")}
+        />
+        <Chip
           ref={priceChip}
           kind="menu"
           label={priceValue ?? "Price"}
@@ -79,6 +94,17 @@ export function SceneFilters({
 
       <Sheet visible={open === "when"} title="Date" onClose={close} returnFocusTo={whenChip}>
         <WhenOptions when={filters.when} now={now} onSelect={(when) => apply({ ...filters, when })} />
+      </Sheet>
+
+      <Sheet visible={open === "area"} title="Area" onClose={close} returnFocusTo={areaChip}>
+        <View style={styles.area}>
+          <View style={styles.areaChoice}>
+            <Chip kind="option" label={AREA} selected onPress={close} />
+          </View>
+          <AppText variant="fBodyS" tone="muted">
+            {AREA_NOTE}
+          </AppText>
+        </View>
       </Sheet>
 
       <Sheet
@@ -102,4 +128,6 @@ export function SceneFilters({
 
 const styles = StyleSheet.create({
   row: { paddingHorizontal: space(2), columnGap: space(1), alignItems: "center" },
+  area: { rowGap: space(2) },
+  areaChoice: { flexDirection: "row" },
 });

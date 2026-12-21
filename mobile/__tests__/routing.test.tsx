@@ -415,7 +415,7 @@ describe("the app's routes", () => {
     async function signIn() {
       await fireEvent.changeText(await screen.findByLabelText("Email"), "fan@example.com");
       await fireEvent.changeText(screen.getByLabelText("Password"), "Correct-horse-1");
-      await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Log in" }));
     }
 
     it("goes back to the event the fan came from after signing in, with no account screen left behind", async () => {
@@ -426,6 +426,10 @@ describe("the app's routes", () => {
       await act(async () => router.push("/account/sign-in"));
       expect(await screen.findByRole("header", { name: "Welcome back" })).toBeTruthy();
       expect(app.getPathname()).toBe("/account/sign-in");
+      // App v8 A3, one to one: "Log in" wording, and no privacy line under the button (A2's sign-up carries it).
+      expect(screen.getByText("Log in to see your tickets and saves.")).toBeTruthy();
+      expect(screen.queryByText(/By continuing you agree/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
       await signIn();
       expect(await screen.findByRole("header", { name: "Here & Now" })).toBeTruthy();
       expect(app.getPathname()).toBe("/events/event-1");

@@ -1,6 +1,6 @@
 import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 import { confirmSignUpErrorCopy, resendSignUpCodeErrorCopy, signUpErrorCopy } from "~/auth/auth-errors";
 import { AuthContext, type AuthContextValue } from "~/auth/AuthProvider";
 import { SignInForm } from "~/auth/SignInForm";
@@ -113,6 +113,12 @@ describe("creating an account", () => {
     expect(screen.getByText(/^By signing up you agree to the/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Privacy Policy" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Terms of Use" })).toBeTruthy();
+    // A2 draws them in the line's grey; the underline is kept as their non-colour cue (WCAG 1.4.1).
+    for (const name of ["Terms of Use", "Privacy Policy"]) {
+      const style = StyleSheet.flatten(screen.getByRole("link", { name }).props.style);
+      expect(style).toMatchObject({ textDecorationLine: "underline" });
+      expect(style.color).toBeUndefined();
+    }
   });
 });
 

@@ -4,7 +4,7 @@ import { categoryLabel, eventZone, formatEventPageLastEntry, hasEnded, type Shel
 import { brand, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { AboutText } from "./AboutText";
-import { goingLabel } from "./card-labels";
+import { GOING_EMPTY_LABEL, goingLabel } from "./card-labels";
 import { AvatarStack } from "./CardActions";
 import { stateTags } from "./CategoryTag";
 import { EventImage } from "./EventImage";
@@ -31,8 +31,8 @@ interface Props {
 /**
  * The event page's content (App v8 E1), top to bottom as it's read: the photo (358 by 288 at a 390 width, radius 8),
  * then, 24 apart: the type (orange) beside when (mono) over the title; the host row; who's going; About; Location;
- * Good to know. The tickets are in the action bar's sheet (E3), not on the page. The going row has the count on the
- * left and the Going button on the right, when either is there.
+ * Good to know. The tickets are in the action bar's sheet (E3), not on the page. The going row is always there: the
+ * count (or, with none to show, the empty stack and "Who’s going?") on the left, the Going button on the right.
  */
 export function EventDetails({ event, assetUrl, now, going, imGoing, onHost }: Props) {
   const zone = eventZone(event.timeZone);
@@ -85,21 +85,26 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost }: P
             onOpen={() => onHost(hostId)}
           />
         ) : null}
-        {going !== null || imGoing?.shown ? (
-          <View style={styles.goingRow}>
-            {going !== null ? (
-              <View style={styles.going} accessible accessibilityLabel={goingLabel(going)}>
-                <AvatarStack />
-                <AppText variant="fBodyM" tone="muted">
-                  {goingLabel(going)}
-                </AppText>
-              </View>
-            ) : (
-              <View style={styles.going} />
-            )}
-            {imGoing?.shown ? <GoingButton going={imGoing.going} busy={imGoing.busy} title={event.title} onPress={imGoing.press} /> : null}
-          </View>
-        ) : null}
+        {/* Always the row: with no count to show (fewer than 3, Who's going off, or not read yet) the feed card's empty
+            stack and "Who’s going?", hidden from screen readers as there's nothing to say. */}
+        <View style={styles.goingRow}>
+          {going !== null ? (
+            <View style={styles.going} accessible accessibilityLabel={goingLabel(going)}>
+              <AvatarStack />
+              <AppText variant="fBodyM" tone="muted">
+                {goingLabel(going)}
+              </AppText>
+            </View>
+          ) : (
+            <View testID="going-empty" style={styles.going} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <AvatarStack empty />
+              <AppText variant="fBodyM" tone="muted" numberOfLines={1}>
+                {GOING_EMPTY_LABEL}
+              </AppText>
+            </View>
+          )}
+          {imGoing?.shown ? <GoingButton going={imGoing.going} busy={imGoing.busy} title={event.title} onPress={imGoing.press} /> : null}
+        </View>
         {imGoing?.error ? (
           <AppText variant="fBodyS" tone="danger">
             {imGoing.error}

@@ -220,12 +220,17 @@ describe("the event page", () => {
     it.each([
       ["closed", { count: 0, closed: true, countHidden: false }],
       ["withheld below 3", { count: 0, closed: false, countHidden: true }],
-    ])("shows nothing when %s", async (_, going) => {
+    ])("shows no count when %s: the row's empty state, three empty squares and “Who’s going?”", async (_, going) => {
       await openEvent(publicEvent(1, { title: "Quiet" }), {}, { going });
       await screen.findByRole("header", { name: "Quiet" });
       await act(async () => undefined);
       expect(paths()).toContain(`/events/${eventId(1)}/going`);
-      expect(screen.queryByText(/ going$/)).toBeNull();
+      expect(screen.queryByText(/ going$/, { includeHiddenElements: true })).toBeNull();
+      const empty = screen.getByTestId("going-empty", { includeHiddenElements: true });
+      expect(within(empty).getByText("Who’s going?", { includeHiddenElements: true })).toBeTruthy();
+      expect(within(empty).getByTestId("avatar-stack-empty", { includeHiddenElements: true }).children).toHaveLength(3);
+      // Nothing for a screen reader to say.
+      expect(screen.queryByText("Who’s going?")).toBeNull();
     });
 
     it("shows nothing when the count can't be read", async () => {
