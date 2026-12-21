@@ -3,6 +3,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
+import { IMAGE_CACHE, imageFade } from "~/ui/image-cache";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 import { PosterArt } from "./PosterArt";
 
@@ -23,7 +24,7 @@ interface Props {
  * An event's photo (docs/design/app-fan-b1.md §4.1), decorative (the words beside it carry the meaning). A
  * landscape or square photo fills the box, centred on its focus point; a portrait photo in a box that isn't
  * portrait shows whole over a blurred copy of itself; square boxes always fill. No photo, or one that fails: the
- * event's generated poster. Cached on disk by expo-image.
+ * event's generated poster. Kept in memory and on disk (image-cache.ts), faded in only on its first load.
  */
 export function EventImage({ event, uri, aspect, size, radius, dimmed = false }: Props) {
   const palette = usePalette();
@@ -35,7 +36,6 @@ export function EventImage({ event, uri, aspect, size, radius, dimmed = false }:
   const position = focus ? { left: `${focus.x}%` as const, top: `${focus.y}%` as const } : ("center" as const);
   const showPhoto = uri !== undefined && failed !== uri;
   const whole = showPhoto && portrait && !square;
-  const transition = reducedMotion ? 0 : 150;
   const onLoad = (loaded: ImageLoadEventData) => setPortrait(loaded.source.height > loaded.source.width);
   return (
     <View
@@ -52,15 +52,16 @@ export function EventImage({ event, uri, aspect, size, radius, dimmed = false }:
         {showPhoto ? (
           <>
             {whole ? (
-              <Image source={{ uri }} style={[StyleSheet.absoluteFill, styles.backdrop]} contentFit="cover" blurRadius={24} cachePolicy="disk" />
+              <Image source={{ uri }} style={[StyleSheet.absoluteFill, styles.backdrop]} contentFit="cover" blurRadius={24} cachePolicy={IMAGE_CACHE} />
             ) : null}
             <Image
               source={{ uri }}
               style={StyleSheet.absoluteFill}
               contentFit={whole ? "contain" : "cover"}
               contentPosition={whole ? "center" : position}
-              transition={transition}
-              cachePolicy="disk"
+              testID="event-photo"
+              transition={imageFade(reducedMotion)}
+              cachePolicy={IMAGE_CACHE}
               onLoad={onLoad}
               onError={() => setFailed(uri)}
             />

@@ -8,6 +8,7 @@ import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { thumbRadius } from "~/ui/fan-look";
+import { IMAGE_CACHE, imageFade } from "~/ui/image-cache";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 import { AboutText } from "./AboutText";
 import { HostLogo } from "./HostLogo";
@@ -155,7 +156,7 @@ export function HostProfileView({ profile, assetUrl, now, onEvent, actions }: Pr
           importantForAccessibility="no-hide-descendants"
           style={[styles.cover, { backgroundColor: palette.surface }]}
         >
-          <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={reducedMotion ? 0 : 150} cachePolicy="disk" />
+          <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" transition={imageFade(reducedMotion)} cachePolicy={IMAGE_CACHE} />
         </View>
       ) : null}
       <View

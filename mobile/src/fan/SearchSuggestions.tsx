@@ -10,6 +10,7 @@ import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { focusOn, useAnnouncement } from "~/ui/announce";
 import { textActionLook, thumbRadius } from "~/ui/fan-look";
+import { IMAGE_CACHE } from "~/ui/image-cache";
 import { Icon } from "~/ui/Icon";
 import { EventImage } from "./EventImage";
 import { SceneOptions } from "./FilterOptions";
@@ -150,7 +151,7 @@ function HostLogo({ host, api }: { host: HostSuggestion; api: ApiClient | null }
       style={[styles.logo, { borderRadius: thumbRadius(look, LOGO_SIZE), backgroundColor: palette.surface }]}
     >
       {uri && !failed ? (
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="disk" onError={() => setFailed(true)} />
+        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy={IMAGE_CACHE} onError={() => setFailed(true)} />
       ) : (
         <AppText variant="label">{initialsFor(host.name)}</AppText>
       )}

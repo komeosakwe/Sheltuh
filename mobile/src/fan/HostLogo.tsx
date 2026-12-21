@@ -6,6 +6,7 @@ import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { AppText } from "~/ui/AppText";
 import { thumbRadius } from "~/ui/fan-look";
+import { IMAGE_CACHE, imageFade } from "~/ui/image-cache";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 
 /**
@@ -33,8 +34,8 @@ export function HostLogo({ name, uri, size }: { name: string; uri: string | unde
           source={{ uri }}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
-          transition={reducedMotion ? 0 : 150}
-          cachePolicy="disk"
+          transition={imageFade(reducedMotion)}
+          cachePolicy={IMAGE_CACHE}
           onError={() => setFailed(uri)}
         />
       ) : (

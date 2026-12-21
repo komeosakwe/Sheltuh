@@ -27,6 +27,8 @@ import * as SignIn from "~/app/(host)/sign-in";
 import { eventCache } from "~/fan/event-cache";
 import { fakeApi, HOST_ID, publicEvent } from "./fan-fixtures";
 import { Profiler, type ComponentType } from "react";
+import { Image } from "expo-image";
+import { forgetPrefetched } from "~/ui/image-cache";
 
 // The modules the tab bar calls (Reanimated's Jest mock, expo-haptics' stand-in), to spy on.
 const Reanimated = jest.requireMock<typeof import("react-native-reanimated")>("react-native-reanimated");
@@ -271,6 +273,39 @@ describe("the app's routes", () => {
       await act(async () => void jest.advanceTimersByTime(100));
       expect(renders).toEqual({ [name]: { mount: 0, update: 1 } });
       delete renders[name];
+    }
+  });
+
+  it("keeps the feed's photos on a tab round trip: no new image, kept in memory, fetched ahead once, no fade from a cache", async () => {
+    const prefetch = jest.spyOn(Image, "prefetch").mockResolvedValue(true);
+    forgetPrefetched();
+    try {
+      await openApp({ status: "signed-out" });
+      await screen.findByRole("link", { name: /^Here & Now, / });
+      await act(async () => void jest.advanceTimersByTime(100));
+      // The photos are hidden from screen readers (decorative).
+      const photos = () => screen.getAllByTestId("event-photo", { includeHiddenElements: true });
+      const before = photos();
+      expect(before.length).toBeGreaterThan(0);
+      for (const photo of before) {
+        expect(photo.props.cachePolicy).toBe("memory-disk");
+        expect(photo.props.transition).toEqual({ duration: 150, skipOnCacheHit: "all" });
+      }
+      // The feed's photo (and its host's logo, when it has one) asked for ahead, once.
+      const photoUrl = mockApi.assetUrl(publicEvent(1).imageUrl);
+      expect(prefetch).toHaveBeenCalledTimes(1);
+      expect(prefetch.mock.calls[0]?.[0]).toContain(photoUrl);
+      for (const tab of ["Search", "Saved", "Map"]) {
+        await fireEvent.press(screen.getByRole("tab", { name: tab }));
+        await act(async () => void jest.advanceTimersByTime(100));
+      }
+      // Back on Map: the very same image elements (none built again), and nothing fetched again.
+      const after = photos();
+      expect(after).toHaveLength(before.length);
+      after.forEach((photo, index) => expect(photo).toBe(before[index]));
+      expect(prefetch).toHaveBeenCalledTimes(1);
+    } finally {
+      prefetch.mockRestore();
     }
   });
 
