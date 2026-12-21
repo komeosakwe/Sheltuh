@@ -958,6 +958,62 @@ export interface LeaveWaitlistResult {
   eventTitle?: string;
 }
 
+// ---------------------------------------------------------------------------
+// Weekly email (docs/architecture.md, "Weekly email (beehiiv)")
+// ---------------------------------------------------------------------------
+
+/**
+ * POST /api/newsletter/subscribe (the footer; public). `consentVersion` is a
+ * footer version from lib/newsletter.ts (`currentNewsletterConsent("footer")`).
+ * `nl_hp` is the form's hidden honeypot field: sent as the browser filled
+ * it (empty for a person).
+ */
+export interface NewsletterSubscribeInput {
+  email: string;
+  consentVersion: string;
+  nl_hp?: string;
+}
+
+/**
+ * 202 from POST /api/newsletter/subscribe: a confirmation link was emailed,
+ * valid for `expiresInHours`. The same answer whatever the address's history
+ * (new, already subscribed, or over its daily links): show "check your inbox".
+ */
+export interface NewsletterSubscribeResult {
+  status: "confirmation_sent";
+  expiresInHours: number;
+}
+
+/** 200 from POST /api/newsletter/confirm `{token}` (the emailed link's fragment). */
+export interface NewsletterConfirmResult {
+  status: "subscribed";
+}
+
+/** GET and PUT /api/me/newsletter (signed in, verified email): whether the caller's address gets the weekly email. */
+export interface MyNewsletter {
+  subscribed: boolean;
+}
+
+/**
+ * PUT /api/me/newsletter. Subscribing needs `consentVersion`: a web sign-up,
+ * app sign-up or Settings version from lib/newsletter.ts (never the
+ * footer's). Unsubscribing needs none.
+ */
+export interface MyNewsletterInput {
+  subscribed: boolean;
+  consentVersion?: string;
+}
+
+/** The `code` of the weekly email routes' errors, beside `error` and `fieldErrors`. */
+export type NewsletterErrorCode =
+  | "rate_limited"
+  | "email_typo"
+  | "email_no_mail"
+  | "newsletter_busy"
+  | "newsletter_unavailable"
+  | "newsletter_link_expired"
+  | "newsletter_link_used";
+
 /**
  * GET /api/orders/by-session/{orderId}: what the buyer's confirmation page
  * needs, and nothing more. The order id in the URL is the only credential, so
