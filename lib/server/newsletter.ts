@@ -12,14 +12,19 @@ import type { Deps } from "./deps";
  * (private.claim_newsletter_syncs / private.finish_newsletter_sync).
  *
  * - A subscribe is sent with `reactivate` only on the first attempt for that
- *   action (sync_attempts 0; a retry doesn't re-subscribe someone who
- *   unsubscribed at the provider meanwhile), and `welcome` only while the
- *   provider has never confirmed anything for the row (synced_version 0):
- *   the provider's welcome email goes out on the first subscribe only, and
- *   a re-subscribe (the row existed and was synced before) gets none.
+ *   action (a retry doesn't re-subscribe someone who unsubscribed at the
+ *   provider meanwhile), and `welcome` only on the row's first subscribe
+ *   ever (a re-subscribe gets none). Both flags are taken when the row is
+ *   claimed (private.claim_newsletter_syncs), not inferred from recorded
+ *   outcomes, so a call that succeeded but whose outcome was never recorded
+ *   isn't repeated with them; they're given back only when the provider
+ *   answered without acting (401/403/404 on a subscribe, 429, 400/422).
  * - An unsubscribe of a row no subscribe was ever claimed for
  *   (provider_contacted false) is recorded as synced without a call: the
- *   provider never had the address.
+ *   provider never had the address. A 404 on an unsubscribe is done only if
+ *   the provider never accepted a subscribe of the row
+ *   (provider_subscribed false); otherwise it's retried as `not_found`, and
+ *   the cron's overdue-unsubscribe alert picks it up after 48 hours.
  * - Network, timeout, 5xx and 429 (after its Retry-After) are retried with
  *   the database's back-off; 401/403 too, logged as a configuration error;
  *   400/422 on a subscribe stops it (rejected). An unsubscribe is retried
@@ -63,13 +68,27 @@ interface ClaimedRow {
   status: "subscribed" | "unsubscribed";
   source: NewsletterSource;
   version: number;
-  synced_version: number;
-  sync_attempts: number;
   provider_contacted: boolean;
+  provider_subscribed: boolean;
+  /** Taken by this claim: the first attempt for this version. */
+  reactivate: boolean;
+  /** Taken by this claim: the row's first subscribe ever. */
+  welcome: boolean;
   lease_token: string;
 }
 
 type Outcome = { outcome: "synced" } | { outcome: "retry"; code: string; retryAfterSeconds?: number } | { outcome: "rejected"; code: string };
+
+/** One call's result, as recorded. */
+interface Sent {
+  outcome: Outcome;
+  /** The provider refused our key or publication. */
+  config: boolean;
+  /** A subscribe the provider accepted. */
+  providerSubscribed: boolean;
+  /** The provider answered without acting on the call: this claim's first-attempt flags are given back. */
+  unsent: boolean;
+}
 
 let warnedUnconfigured = false;
 let warnedSchema = false;
@@ -106,31 +125,44 @@ export async function newsletterSchemaMissing(db: Db, err: unknown): Promise<boo
   return true;
 }
 
-/** What a provider result means for the row. An unsubscribe is never given up on. */
-function outcomeOf(result: NewsletterProviderResult, isUnsubscribe: boolean): Outcome {
+/**
+ * What a provider result means for the row. An unsubscribe is never given up
+ * on; its 404 is done only when the provider never accepted a subscribe.
+ */
+function outcomeOf(result: NewsletterProviderResult, row: ClaimedRow): Outcome {
+  const isUnsubscribe = row.status === "unsubscribed";
   if (result.ok) return { outcome: "synced" };
+  if (result.kind === "missing") return row.provider_subscribed ? { outcome: "retry", code: result.code } : { outcome: "synced" };
   if (result.kind === "rejected" && !isUnsubscribe) return { outcome: "rejected", code: result.code };
   return { outcome: "retry", code: result.code, ...(result.kind === "retry" && result.retryAfterSeconds !== undefined ? { retryAfterSeconds: result.retryAfterSeconds } : {}) };
 }
 
-async function sendOne(provider: NewsletterProvider, row: ClaimedRow): Promise<{ outcome: Outcome; config: boolean }> {
-  if (row.status === "unsubscribed") {
-    // The provider never had the address from us: nothing to undo.
-    if (!row.provider_contacted) return { outcome: { outcome: "synced" }, config: false };
-    const result = await provider.unsubscribe(row.email);
-    return { outcome: outcomeOf(result, true), config: !result.ok && result.kind === "config" };
-  }
-  const result = await provider.subscribe(row.email, {
-    source: row.source,
-    reactivate: row.sync_attempts === 0,
-    welcome: row.synced_version === 0,
-  });
-  return { outcome: outcomeOf(result, false), config: !result.ok && result.kind === "config" };
+/** The provider answered without acting on the call. */
+function unsentOf(result: NewsletterProviderResult): boolean {
+  if (result.ok) return false;
+  return result.kind === "config" || result.kind === "rejected" || (result.kind === "retry" && result.unsent === true);
 }
 
-async function finish(db: Db, row: ClaimedRow, outcome: Outcome): Promise<string> {
+async function sendOne(provider: NewsletterProvider, row: ClaimedRow): Promise<Sent> {
+  if (row.status === "unsubscribed") {
+    // The provider never had the address from us: nothing to undo.
+    if (!row.provider_contacted) return { outcome: { outcome: "synced" }, config: false, providerSubscribed: false, unsent: false };
+    const result = await provider.unsubscribe(row.email);
+    return { outcome: outcomeOf(result, row), config: !result.ok && result.kind === "config", providerSubscribed: false, unsent: false };
+  }
+  const result = await provider.subscribe(row.email, { source: row.source, reactivate: row.reactivate, welcome: row.welcome });
+  return {
+    outcome: outcomeOf(result, row),
+    config: !result.ok && result.kind === "config",
+    providerSubscribed: result.ok,
+    unsent: unsentOf(result),
+  };
+}
+
+async function finish(db: Db, row: ClaimedRow, sent: Sent): Promise<string> {
+  const { outcome } = sent;
   const [result] = await db.query<{ result: string }>(
-    `select private.finish_newsletter_sync($1, $2::uuid, $3, $4, $5, $6) as result`,
+    `select private.finish_newsletter_sync($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9) as result`,
     [
       row.id,
       row.lease_token,
@@ -138,6 +170,9 @@ async function finish(db: Db, row: ClaimedRow, outcome: Outcome): Promise<string
       outcome.outcome,
       outcome.outcome === "synced" ? null : outcome.code,
       outcome.outcome === "retry" ? (outcome.retryAfterSeconds ?? null) : null,
+      sent.providerSubscribed,
+      sent.unsent && row.reactivate,
+      sent.unsent && row.welcome,
     ],
   );
   return result.result;
@@ -179,7 +214,7 @@ export async function runNewsletterSync(
     while (!drained && reserved < maxRows && Date.now() < deadline) {
       reserved += 1;
       const [row] = await deps.db.query<ClaimedRow>(
-        `select id, email, status, source, version, synced_version, sync_attempts, provider_contacted, lease_token
+        `select id, email, status, source, version, provider_contacted, provider_subscribed, reactivate, welcome, lease_token
            from private.claim_newsletter_syncs(1, $1::uuid)`,
         [options.subscriberId ?? null],
       );
@@ -190,9 +225,10 @@ export async function runNewsletterSync(
       }
       summary.claimed += 1;
       try {
-        const { outcome, config } = await sendOne(provider!, row);
-        if (config) configErrors += 1;
-        const recorded = await finish(deps.db, row, outcome);
+        const sent = await sendOne(provider!, row);
+        const { outcome } = sent;
+        if (sent.config) configErrors += 1;
+        const recorded = await finish(deps.db, row, sent);
         if (recorded === "lost") summary.retrying += 1;
         else if (outcome.outcome === "synced") summary.synced += 1;
         else if (outcome.outcome === "rejected") summary.rejected += 1;

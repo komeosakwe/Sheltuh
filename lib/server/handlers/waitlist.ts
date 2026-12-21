@@ -31,8 +31,10 @@ export const WAITLIST_LIMITS = {
   addressHourly: { hits: 3, window: "1 hour" },
   /**
    * Confirmation emails, platform-wide. They share the Workspace SMTP quota
-   * (about 2,000 a day) with ticket emails and guest free-ticket links
-   * (docs/architecture.md, "Accepted risks (waitlist)").
+   * (about 2,000 a day) with ticket emails, guest free-ticket links and the
+   * weekly email's footer links (100 a day, NEWSLETTER_LIMITS in
+   * ./newsletter.ts) (docs/architecture.md, "Accepted risks (waitlist)" and
+   * "Accepted risks (weekly email)").
    */
   platformHourly: { hits: 30, window: "1 hour" },
   platformDaily: { hits: 200, window: "24 hours" },

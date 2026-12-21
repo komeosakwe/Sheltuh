@@ -16,7 +16,15 @@
 --     next_sync_at is set; next_sync_at null means stopped: in sync, or a
 --     subscribe beehiiv rejected). `provider_contacted`: a subscribe may have
 --     reached beehiiv (set when one is claimed), so an unsubscribe of a row
---     never contacted is recorded as synced without a call. The lease
+--     never contacted is recorded as synced without a call.
+--     `provider_subscribed`: beehiiv has accepted a subscribe of this row (a
+--     2xx), so a 404 on its unsubscribe is a problem (retried and alerted),
+--     not "nothing to undo". `reactivated_version` and `welcome_requested`:
+--     the first-attempt flags, taken when a subscribe is claimed (beehiiv's
+--     `reactivate_existing` once per version, its welcome email once per
+--     row), so a retry after a call whose outcome wasn't recorded doesn't
+--     ask again; given back only when beehiiv answered without acting
+--     (401/403/404 on a subscribe, 429, or 400/422). The lease
 --     (lease_token, lease_expires_at, 2 minutes) gives a row to one worker
 --     at a time. `last_sync_error` is a short code (^[a-z_]{1,40}$), never a
 --     provider message.
@@ -36,26 +44,32 @@
 -- revoked from PUBLIC, anon and authenticated):
 --   * set_newsletter_subscription: the one writer of a subscriber's state
 --     and its consent row. Returns (result, subscriber_id): subscribed,
---     unsubscribed, or noop (an unsubscribe of an address with no row:
---     nothing written).
+--     unsubscribed, noop (an unsubscribe of an address with no row: nothing
+--     written) or, with p_skip_if_subscribed (the signed-in PUT), unchanged
+--     (a subscribe of an address already subscribed: nothing written, no
+--     sync).
 --   * request_newsletter_confirmation: a footer link, in
 --     request_waitlist_join's order: the platform caps (read-only), the
 --     address's advisory lock, its cap (3 links per normalised address,
 --     private.email_key, per 24 hours: capped), the platform caps taken
---     (newsletter_links_hour 50, newsletter_links_day 300), the insert.
+--     (newsletter_links_hour 20, newsletter_links_day 100: the links share
+--     the Workspace SMTP quota with ticket emails), the insert.
 --     Returns created, capped, busy (the hourly cap) or busy_daily.
 --   * confirm_newsletter_subscription: by token hash; locks the token, then
 --     subscribes (source footer, consented_at the link's created_at).
 --     Returns (result, subscriber_id): confirmed, unknown, expired or used.
 --   * claim_newsletter_syncs / finish_newsletter_sync: the worker's lease and
 --     outcome (synced, retry with back-off 5 min, 30 min, 2 h, 6 h, then
---     24 h or Retry-After if longer, rejected). An action that bumps the
---     version while a call is in flight leaves the row due: the older call's
---     outcome never stops or delays the newer state.
---   * purge_newsletter_data: confirmation links 7 days after they expire,
---     and unsubscribed subscribers (with their consent rows) 2 years after
---     unsubscribing, once beehiiv has that unsubscribe. Called by the
---     newsletter cron (GET /api/cron/newsletter) before each sync.
+--     24 h or Retry-After if longer, rejected). The claim takes the
+--     first-attempt flags and returns them (reactivate, welcome). An action
+--     that bumps the version while a call is in flight leaves the row due:
+--     the older call's outcome never stops or delays the newer state.
+--   * purge_newsletter_data: unconfirmed confirmation links once they
+--     expire (the per-address cap looks back 24 hours, a link lasts 72),
+--     confirmed ones 7 days after they expire, and unsubscribed subscribers
+--     (with their consent rows) 2 years after unsubscribing, once beehiiv
+--     has that unsubscribe. Called by the newsletter cron (GET
+--     /api/cron/newsletter) before each sync.
 --
 -- Locks: the address's advisory lock, then a confirmation token, then the
 -- subscriber row. set_newsletter_subscription takes the subscriber row only
@@ -103,6 +117,12 @@ create table private.newsletter_subscribers (
   version integer not null default 1 check (version >= 1),
   synced_version integer not null default 0,
   provider_contacted boolean not null default false,
+  -- beehiiv accepted a subscribe of this row (any 2xx).
+  provider_subscribed boolean not null default false,
+  -- The newest version a subscribe was claimed with reactivate_existing (once per version).
+  reactivated_version integer not null default 0,
+  -- A subscribe was claimed with send_welcome_email (once per row).
+  welcome_requested boolean not null default false,
   sync_attempts integer not null default 0 check (sync_attempts >= 0),
   -- Null: stopped (in sync, or a subscribe the provider rejected).
   next_sync_at timestamptz default now(),
@@ -113,6 +133,7 @@ create table private.newsletter_subscribers (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint newsletter_subscribers_synced_version check (synced_version between 0 and version),
+  constraint newsletter_subscribers_reactivated_version check (reactivated_version between 0 and version),
   constraint newsletter_subscribers_lease_pair check ((lease_token is null) = (lease_expires_at is null))
 );
 
@@ -210,12 +231,16 @@ create trigger newsletter_consents_append_only
 -- action bumps the version and makes the row due now (sync_attempts 0, no
 -- error), so the worker sends the newest state. A subscribe needs the consent
 -- version and its wording (the consent table's checks). An unsubscribe of an
--- address with no row writes nothing ('noop'). p_user_id is kept only while
--- that account exists. Returns (result, subscriber_id): 'subscribed',
--- 'unsubscribed' or 'noop' (subscriber_id null).
+-- address with no row writes nothing ('noop'). With p_skip_if_subscribed, a
+-- subscribe of an address already subscribed writes nothing either
+-- ('unchanged', with its subscriber_id): no version bump, so no sync and no
+-- beehiiv reactivation of someone who unsubscribed there. p_user_id is kept
+-- only while that account exists. Returns (result, subscriber_id):
+-- 'subscribed', 'unsubscribed', 'unchanged' or 'noop' (subscriber_id null).
 create function private.set_newsletter_subscription(
   p_email text, p_user_id uuid, p_subscribed boolean, p_source text,
   p_consent_version text, p_consent_text text, p_consented_at timestamptz default now(),
+  p_skip_if_subscribed boolean default false,
   out result text, out subscriber_id uuid
 )
 language plpgsql
@@ -226,6 +251,16 @@ declare
 begin
   if v_email is null or p_subscribed is null or p_source is null then
     raise exception 'set_newsletter_subscription: email, subscribed and source are required' using errcode = '22023';
+  end if;
+
+  if p_subscribed and coalesce(p_skip_if_subscribed, false) then
+    select s.id into subscriber_id from private.newsletter_subscribers s
+     where lower(s.email) = lower(v_email) and s.status = 'subscribed'
+       for update;
+    if subscriber_id is not null then
+      result := 'unchanged';
+      return;
+    end if;
   end if;
 
   if p_subscribed then
@@ -287,8 +322,10 @@ $$;
 --   'created'     the link is recorded (the API emails it)
 --   'capped'      the address (normalised) already had 3 links in 24 hours:
 --                 nothing recorded (the API answers the same 202)
---   'busy'        50 links platform-wide in the hour
---   'busy_daily'  300 links platform-wide in 24 hours
+--   'busy'        20 links platform-wide in the hour
+--   'busy_daily'  100 links platform-wide in 24 hours
+-- (the links go out over the Workspace SMTP account ticket emails use:
+-- docs/architecture.md, "Accepted risks (weekly email)").
 -- Whether the address is subscribed already isn't looked at: the same answer,
 -- and the same email, whatever its history.
 create function private.request_newsletter_confirmation(
@@ -301,10 +338,10 @@ declare
   v_email text := btrim(p_email);
   v_key text := private.email_key(btrim(p_email));
 begin
-  if private.platform_rate_limit_used_up('newsletter_links_hour', 50, interval '1 hour') then
+  if private.platform_rate_limit_used_up('newsletter_links_hour', 20, interval '1 hour') then
     return 'busy';
   end if;
-  if private.platform_rate_limit_used_up('newsletter_links_day', 300, interval '24 hours') then
+  if private.platform_rate_limit_used_up('newsletter_links_day', 100, interval '24 hours') then
     return 'busy_daily';
   end if;
 
@@ -314,10 +351,10 @@ begin
     return 'capped';
   end if;
 
-  if not private.take_platform_rate_limit('newsletter_links_hour', 50, interval '1 hour') then
+  if not private.take_platform_rate_limit('newsletter_links_hour', 20, interval '1 hour') then
     return 'busy';
   end if;
-  if not private.take_platform_rate_limit('newsletter_links_day', 300, interval '24 hours') then
+  if not private.take_platform_rate_limit('newsletter_links_day', 100, interval '24 hours') then
     return 'busy_daily';
   end if;
 
@@ -371,13 +408,19 @@ $$;
 -- Leases up to p_limit due rows (or only p_subscriber_id, if it's due) for 2
 -- minutes, soonest first, skipping rows another worker holds. Due: out of
 -- sync, not stopped, next_sync_at reached, and no live lease (a lapsed lease
--- is taken again). A claimed subscribe sets provider_contacted: from then on
--- the call may have reached the provider. Returns the claimed rows as they
--- are now (provider_contacted after that update).
+-- is taken again). A claimed subscribe sets provider_contacted (from then on
+-- the call may have reached the provider) and takes the first-attempt
+-- flags: `reactivate` is true only for the first claim of this version,
+-- `welcome` only for the row's first claimed subscribe ever. Both are
+-- decided here, not from the outcome, so a call whose outcome was never
+-- recorded (finish failed, the lease lapsed) isn't asked again; finish gives
+-- them back only when beehiiv answered without acting. Returns the claimed
+-- rows as they are now, with those two flags.
 create function private.claim_newsletter_syncs(p_limit integer, p_subscriber_id uuid default null)
 returns table (
-  id uuid, email text, status text, source text, version integer, synced_version integer,
-  sync_attempts integer, provider_contacted boolean, lease_token uuid
+  id uuid, email text, status text, source text, version integer,
+  provider_contacted boolean, provider_subscribed boolean, reactivate boolean, welcome boolean,
+  lease_token uuid
 )
 language plpgsql
 set search_path = ''
@@ -386,7 +429,8 @@ as $$
 begin
   return query
   with due as (
-    select s.id from private.newsletter_subscribers s
+    select s.id, s.reactivated_version as was_reactivated, s.welcome_requested as was_welcomed
+      from private.newsletter_subscribers s
      where s.synced_version < s.version
        and s.next_sync_at is not null
        and s.next_sync_at <= now()
@@ -399,16 +443,24 @@ begin
   update private.newsletter_subscribers s
      set lease_token = gen_random_uuid(),
          lease_expires_at = now() + interval '2 minutes',
-         provider_contacted = s.provider_contacted or s.status = 'subscribed'
+         provider_contacted = s.provider_contacted or s.status = 'subscribed',
+         reactivated_version = case when s.status = 'subscribed' then s.version else s.reactivated_version end,
+         welcome_requested = s.welcome_requested or s.status = 'subscribed'
     from due
    where s.id = due.id
-  returning s.id, s.email, s.status, s.source, s.version, s.synced_version,
-            s.sync_attempts, s.provider_contacted, s.lease_token;
+  returning s.id, s.email, s.status, s.source, s.version, s.provider_contacted, s.provider_subscribed,
+            (s.status = 'subscribed' and due.was_reactivated < s.version),
+            (s.status = 'subscribed' and not due.was_welcomed),
+            s.lease_token;
 end;
 $$;
 
 -- Records one call's outcome for the lease holder only ('lost' otherwise,
 -- nothing changed). p_version is the version the call sent.
+-- p_provider_subscribed: the call was a subscribe beehiiv accepted (sets
+-- provider_subscribed). p_unsent_reactivate / p_unsent_welcome: beehiiv
+-- answered without acting on a call that took that first-attempt flag, so
+-- the flag is given back for the next attempt (any outcome but 'synced').
 --   'synced'    synced_version moves up to p_version; the row stops (next_sync_at
 --               null, error cleared) if that's the newest version.
 --   'retry'     due again after the back-off for its attempt (5 min, 30 min,
@@ -421,7 +473,9 @@ $$;
 -- or delays the newer state. Returns the outcome recorded.
 create function private.finish_newsletter_sync(
   p_id uuid, p_lease_token uuid, p_version integer, p_outcome text,
-  p_error_code text default null, p_retry_after_seconds integer default null
+  p_error_code text default null, p_retry_after_seconds integer default null,
+  p_provider_subscribed boolean default false,
+  p_unsent_reactivate boolean default false, p_unsent_welcome boolean default false
 ) returns text
 language plpgsql
 set search_path = ''
@@ -441,6 +495,7 @@ begin
   if p_outcome = 'synced' then
     update private.newsletter_subscribers s
        set synced_version = greatest(v.synced_version, least(p_version, v.version)),
+           provider_subscribed = v.provider_subscribed or coalesce(p_provider_subscribed, false),
            synced_at = now(),
            lease_token = null,
            lease_expires_at = null,
@@ -448,6 +503,14 @@ begin
            last_sync_error = case when p_version >= v.version then null else v.last_sync_error end
      where s.id = p_id;
     return 'synced';
+  end if;
+
+  if coalesce(p_unsent_reactivate, false) or coalesce(p_unsent_welcome, false) then
+    update private.newsletter_subscribers s
+       set reactivated_version = case when coalesce(p_unsent_reactivate, false) and v.reactivated_version = p_version
+                                      then p_version - 1 else v.reactivated_version end,
+           welcome_requested = case when coalesce(p_unsent_welcome, false) then false else v.welcome_requested end
+     where s.id = p_id;
   end if;
 
   if v.version > p_version then
@@ -492,16 +555,20 @@ $$;
 -- Retention
 -- ---------------------------------------------------------------------------
 
--- Deletes footer confirmation links 7 days after they expired (used or not),
--- and unsubscribed subscribers, with their consent rows, 2 years after they
--- unsubscribed, once the provider has that unsubscribe (in sync, no lease).
--- Idempotent. Called by GET /api/cron/newsletter before each sync.
+-- Deletes footer confirmation links never confirmed once they expire (the
+-- per-address cap counts the last 24 hours; a link lasts 72), confirmed ones
+-- 7 days after they expire, and unsubscribed subscribers, with their consent
+-- rows, 2 years after they unsubscribed, once the provider has that
+-- unsubscribe (in sync, no lease). Idempotent. Called by GET
+-- /api/cron/newsletter before each sync.
 create function private.purge_newsletter_data(out confirmations_deleted integer, out subscribers_deleted integer)
 language plpgsql
 set search_path = ''
 as $$
 begin
-  delete from private.newsletter_confirmations c where c.expires_at < now() - interval '7 days';
+  delete from private.newsletter_confirmations c
+   where c.expires_at <= now()
+     and (c.used_at is null or c.expires_at < now() - interval '7 days');
   get diagnostics confirmations_deleted = row_count;
 
   delete from private.newsletter_subscribers s
@@ -514,10 +581,10 @@ end;
 $$;
 
 revoke all on function private.newsletter_consents_append_only() from public, anon, authenticated;
-revoke all on function private.set_newsletter_subscription(text, uuid, boolean, text, text, text, timestamptz)
+revoke all on function private.set_newsletter_subscription(text, uuid, boolean, text, text, text, timestamptz, boolean)
   from public, anon, authenticated;
 revoke all on function private.request_newsletter_confirmation(text, text, text, text, interval) from public, anon, authenticated;
 revoke all on function private.confirm_newsletter_subscription(text) from public, anon, authenticated;
 revoke all on function private.claim_newsletter_syncs(integer, uuid) from public, anon, authenticated;
-revoke all on function private.finish_newsletter_sync(uuid, uuid, integer, text, text, integer) from public, anon, authenticated;
+revoke all on function private.finish_newsletter_sync(uuid, uuid, integer, text, text, integer, boolean, boolean, boolean) from public, anon, authenticated;
 revoke all on function private.purge_newsletter_data() from public, anon, authenticated;

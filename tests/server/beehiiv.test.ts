@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BEEHIIV_API_ORIGIN,
+  BEEHIIV_MAX_RETRY_AFTER_SECONDS,
   BEEHIIV_TIMEOUT_MS,
   createBeehiiv,
   parseRetryAfter,
@@ -43,7 +44,7 @@ describe("createBeehiiv", () => {
 });
 
 describe("subscribe", () => {
-  it("POSTs the address with our options, the key in a header (trimmed), no redirects, an 8 s timeout", async () => {
+  it("POSTs the address (lower-cased) with our options, the key in a header (trimmed), no redirects, an 8 s timeout", async () => {
     const { fetch, calls } = fakeFetch(() => ok());
     const timeout = vi.spyOn(AbortSignal, "timeout");
     const provider = createBeehiiv(` ${KEY} `, PUB, fetch)!;
@@ -55,7 +56,7 @@ describe("subscribe", () => {
     expect(init.redirect).toBe("error");
     expect(init.headers).toMatchObject({ authorization: `Bearer ${KEY}`, "content-type": "application/json" });
     expect(JSON.parse(String(init.body))).toEqual({
-      email: "Fan@Example.com",
+      email: "fan@example.com",
       reactivate_existing: true,
       send_welcome_email: true,
       utm_source: "sheltuh",
@@ -76,8 +77,10 @@ describe("subscribe", () => {
     [401, {}, { ok: false, kind: "config", code: "provider_auth" }],
     [403, {}, { ok: false, kind: "config", code: "provider_auth" }],
     [404, {}, { ok: false, kind: "config", code: "not_found" }],
-    [429, { "retry-after": "120" }, { ok: false, kind: "retry", code: "rate_limited", retryAfterSeconds: 120 }],
-    [429, {}, { ok: false, kind: "retry", code: "rate_limited" }],
+    [429, { "retry-after": "120" }, { ok: false, kind: "retry", code: "rate_limited", retryAfterSeconds: 120, unsent: true }],
+    [429, {}, { ok: false, kind: "retry", code: "rate_limited", unsent: true }],
+    // Capped at 7 days for a subscribe.
+    [429, { "retry-after": String(30 * 24 * 3600) }, { ok: false, kind: "retry", code: "rate_limited", retryAfterSeconds: 7 * 24 * 3600, unsent: true }],
     [500, {}, { ok: false, kind: "retry", code: "server_error" }],
     [503, {}, { ok: false, kind: "retry", code: "server_error" }],
     [409, {}, { ok: false, kind: "retry", code: "unexpected_status" }],
@@ -117,9 +120,9 @@ describe("subscribe", () => {
 });
 
 describe("unsubscribe", () => {
-  it("PUTs {unsubscribe: true} to the address's by_email URL, encoded", async () => {
+  it("PUTs {unsubscribe: true} to the address's by_email URL, lower-cased and encoded", async () => {
     const { fetch, calls } = fakeFetch(() => ok());
-    expect(await createBeehiiv(KEY, PUB, fetch)!.unsubscribe("a+b/c?d#e@example.com")).toEqual({ ok: true });
+    expect(await createBeehiiv(KEY, PUB, fetch)!.unsubscribe("A+b/c?d#e@Example.com")).toEqual({ ok: true });
     const [{ url, init }] = calls;
     expect(url).toBe(`${BEEHIIV_API_ORIGIN}/v2/publications/${PUB}/subscriptions/by_email/a%2Bb%2Fc%3Fd%23e%40example.com`);
     expect(init.method).toBe("PUT");
@@ -128,7 +131,8 @@ describe("unsubscribe", () => {
   });
 
   it.each<[number, NewsletterProviderResult]>([
-    [404, { ok: true }],
+    // Not there: the worker decides from provider_subscribed whether that's done.
+    [404, { ok: false, kind: "missing", code: "not_found" }],
     [400, { ok: false, kind: "retry", code: "invalid_request" }],
     [422, { ok: false, kind: "retry", code: "invalid_request" }],
     [401, { ok: false, kind: "config", code: "provider_auth" }],
@@ -136,6 +140,24 @@ describe("unsubscribe", () => {
   ])("a %i answer is %j (never given up on)", async (status, expected) => {
     const { fetch } = fakeFetch(() => new Response("", { status }));
     expect(await createBeehiiv(KEY, PUB, fetch)!.unsubscribe("a@example.com")).toEqual(expected);
+  });
+
+  it("honours a 429's Retry-After for at most 24 hours (a subscribe: 7 days)", async () => {
+    expect(BEEHIIV_MAX_RETRY_AFTER_SECONDS).toEqual({ subscribe: 604_800, unsubscribe: 86_400 });
+    const answer = (retryAfter: string) => fakeFetch(() => new Response("", { status: 429, headers: { "retry-after": retryAfter } }));
+    expect(await createBeehiiv(KEY, PUB, answer("600").fetch)!.unsubscribe("a@example.com")).toEqual({
+      ok: false,
+      kind: "retry",
+      code: "rate_limited",
+      retryAfterSeconds: 600,
+      unsent: true,
+    });
+    expect(await createBeehiiv(KEY, PUB, answer(String(3 * 24 * 3600)).fetch)!.unsubscribe("a@example.com")).toMatchObject({
+      retryAfterSeconds: 86_400,
+    });
+    expect(
+      await createBeehiiv(KEY, PUB, answer(String(3 * 24 * 3600)).fetch)!.subscribe("a@example.com", { source: "footer", reactivate: false, welcome: false }),
+    ).toMatchObject({ retryAfterSeconds: 3 * 24 * 3600 });
   });
 });
 

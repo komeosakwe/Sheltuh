@@ -26,7 +26,11 @@
  *      welcome email for this subscribe.
  *   4. Unsubscribe: PUT {API}/publications/{publicationId}/subscriptions/
  *      by_email/{encodeURIComponent(email)} with {unsubscribe: true}; 404
- *      means beehiiv has no such subscriber (nothing to unsubscribe: done).
+ *      means beehiiv has no such subscriber. That is "nothing to undo" only
+ *      if beehiiv never accepted a subscribe of the row (the worker decides,
+ *      from provider_subscribed); otherwise it's retried and alerted on.
+ *      Addresses are sent lower-cased in both calls, so beehiiv's lookup by
+ *      email finds what the subscribe created whatever its case.
  *   5. Auth is `Authorization: Bearer <API key>`; a bad or revoked key, or
  *      a key without access to the publication, is 401 or 403.
  *   6. 429 may carry Retry-After (seconds or an HTTP date); 400 or 422 on a
@@ -41,17 +45,29 @@ export const BEEHIIV_API_ORIGIN = "https://api.beehiiv.com";
 /** One call's limit. No retries inside the adapter: the worker's back-off is the retry. */
 export const BEEHIIV_TIMEOUT_MS = 8_000;
 
+/**
+ * The longest a Retry-After is honoured for: a subscribe 7 days, an
+ * unsubscribe 24 hours (an opt-out shouldn't wait days on the provider's
+ * say-so; the worker's own back-off still applies on top).
+ */
+export const BEEHIIV_MAX_RETRY_AFTER_SECONDS = { subscribe: 7 * 24 * 3600, unsubscribe: 24 * 3600 } as const;
+
 /** `pub_` and a UUID, as beehiiv shows it in Settings → API (lower or upper case hex). */
 export const BEEHIIV_PUBLICATION_ID_PATTERN = /^pub_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What a call came to. `code` matches ^[a-z_]{1,40}$ and is safe to log and store. */
 export type NewsletterProviderResult =
   | { ok: true }
-  /** Network, timeout, 5xx, 429 (with `retryAfterSeconds` when the provider said), anything unexpected: try again later. */
-  | { ok: false; kind: "retry"; code: string; retryAfterSeconds?: number }
-  /** The provider refuses this subscribe for good (400 / 422): the address itself. */
+  /**
+   * Network, timeout, 5xx, 429 (with `retryAfterSeconds` when the provider said, capped), anything unexpected: try
+   * again later. `unsent`: the provider answered without acting on the call (429).
+   */
+  | { ok: false; kind: "retry"; code: string; retryAfterSeconds?: number; unsent?: true }
+  /** An unsubscribe of an address the provider doesn't have (404): done only if it never accepted a subscribe of it. */
+  | { ok: false; kind: "missing"; code: "not_found" }
+  /** The provider refuses this subscribe for good (400 / 422): the address itself. Never acted on. */
   | { ok: false; kind: "rejected"; code: string }
-  /** Our key or publication is wrong (401 / 403, or 404 on a subscribe): retried after the back-off, and logged as a configuration error. */
+  /** Our key or publication is wrong (401 / 403, or 404 on a subscribe): retried after the back-off, and logged as a configuration error. Never acted on. */
   | { ok: false; kind: "config"; code: string };
 
 export interface NewsletterSubscribeOptions {
@@ -121,11 +137,12 @@ export function createBeehiiv(
   }
 
   /** What a non-2xx answer means, the same for both calls apart from 400/422/404 (decided by the caller). */
-  function common(res: Response): NewsletterProviderResult | undefined {
+  function common(res: Response, maxRetryAfterSeconds: number): NewsletterProviderResult | undefined {
     if (res.status === 401 || res.status === 403) return { ok: false, kind: "config", code: "provider_auth" };
     if (res.status === 429) {
-      const retryAfterSeconds = parseRetryAfter(res.headers.get("retry-after"));
-      return { ok: false, kind: "retry", code: "rate_limited", ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) };
+      const said = parseRetryAfter(res.headers.get("retry-after"));
+      const retryAfterSeconds = said === undefined ? undefined : Math.min(said, maxRetryAfterSeconds);
+      return { ok: false, kind: "retry", code: "rate_limited", unsent: true, ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) };
     }
     if (res.status >= 500) return { ok: false, kind: "retry", code: "server_error" };
     return undefined;
@@ -134,7 +151,7 @@ export function createBeehiiv(
   return {
     async subscribe(email, options) {
       const res = await call(base, "POST", {
-        email,
+        email: email.toLowerCase(),
         reactivate_existing: options.reactivate,
         send_welcome_email: options.welcome,
         utm_source: "sheltuh",
@@ -144,7 +161,7 @@ export function createBeehiiv(
       if (!(res instanceof Response)) return res;
       await discard(res);
       if (res.ok) return { ok: true };
-      const known = common(res);
+      const known = common(res, BEEHIIV_MAX_RETRY_AFTER_SECONDS.subscribe);
       if (known) return known;
       if (res.status === 400 || res.status === 422) return { ok: false, kind: "rejected", code: "invalid_request" };
       // The publication isn't there (or not for this key).
@@ -153,12 +170,13 @@ export function createBeehiiv(
     },
 
     async unsubscribe(email) {
-      const res = await call(`${base}/by_email/${encodeURIComponent(email)}`, "PUT", { unsubscribe: true });
+      const res = await call(`${base}/by_email/${encodeURIComponent(email.toLowerCase())}`, "PUT", { unsubscribe: true });
       if (!(res instanceof Response)) return res;
       await discard(res);
-      // Not there: nothing to unsubscribe.
-      if (res.ok || res.status === 404) return { ok: true };
-      const known = common(res);
+      if (res.ok) return { ok: true };
+      // Not there: the worker decides whether that's done (provider_subscribed).
+      if (res.status === 404) return { ok: false, kind: "missing", code: "not_found" };
+      const known = common(res, BEEHIIV_MAX_RETRY_AFTER_SECONDS.unsubscribe);
       if (known) return known;
       // An unsubscribe is never given up on: every other answer is retried.
       return { ok: false, kind: "retry", code: res.status === 400 || res.status === 422 ? "invalid_request" : "unexpected_status" };

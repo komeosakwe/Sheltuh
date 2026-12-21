@@ -27,11 +27,11 @@ beforeAll(async () => {
   api = new TestApi(testDb.db);
   member = await api.signUp();
   await api.db.query(`drop function private.purge_newsletter_data()`);
-  await api.db.query(`drop function private.finish_newsletter_sync(uuid, uuid, integer, text, text, integer)`);
+  await api.db.query(`drop function private.finish_newsletter_sync(uuid, uuid, integer, text, text, integer, boolean, boolean, boolean)`);
   await api.db.query(`drop function private.claim_newsletter_syncs(integer, uuid)`);
   await api.db.query(`drop function private.confirm_newsletter_subscription(text)`);
   await api.db.query(`drop function private.request_newsletter_confirmation(text, text, text, text, interval)`);
-  await api.db.query(`drop function private.set_newsletter_subscription(text, uuid, boolean, text, text, text, timestamptz)`);
+  await api.db.query(`drop function private.set_newsletter_subscription(text, uuid, boolean, text, text, text, timestamptz, boolean)`);
   await api.db.query(`drop table private.newsletter_confirmations, private.newsletter_consents, private.newsletter_subscribers`);
   await api.db.query(`drop function private.newsletter_consents_append_only()`);
 });

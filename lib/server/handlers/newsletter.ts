@@ -41,15 +41,18 @@ export const NEWSLETTER_LIMITS = {
   /** Footer sign-ups per client (its keyed IP address) per hour, every attempt counted. */
   clientHourly: { bucket: "newsletter_signups", hits: 10, window: "1 hour" } as const satisfies KeyedLimit,
   /** Signed-in changes per account per hour (take_rate_limit). */
-  accountHourly: { bucket: "newsletter_changes", hits: 20, window: "1 hour" as RateWindow },
+  accountHourly: { bucket: "newsletter_changes", hits: 10, window: "1 hour" as RateWindow },
   /**
    * In SQL (private.request_newsletter_confirmation), mirrored here for
    * documentation and tests only; change both together: links per normalised
-   * address per 24 hours, and platform-wide per hour and per 24 hours.
+   * address per 24 hours, and platform-wide per hour and per 24 hours. The
+   * links share the Workspace SMTP quota (about 2,000 a day) with ticket
+   * emails, free-ticket links and the waitlist (docs/architecture.md,
+   * "Accepted risks (weekly email)").
    */
   addressDaily: 3,
-  platformHourly: { hits: 50, window: "1 hour" as RateWindow },
-  platformDaily: { hits: 300, window: "24 hours" as RateWindow },
+  platformHourly: { hits: 20, window: "1 hour" as RateWindow },
+  platformDaily: { hits: 100, window: "24 hours" as RateWindow },
 } as const;
 
 /** 32 random bytes, base64url: 43 characters. */
@@ -57,6 +60,8 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const hashToken = (token: string) => createHash("sha256").update(token, "utf8").digest("hex");
 
 const UNAVAILABLE = "The weekly email isn't available right now. Try again later.";
+/** Only our own form's JSON fetch: a cross-site HTML form (urlencoded, multipart, text/plain) can't send this type. */
+const JSON_CONTENT_TYPE = /^application\/json\s*(;|$)/i;
 const LINK_NOT_FOUND = "This link isn't valid. Check it's the whole link from your email.";
 const VERSION_REFUSED = "This form is out of date. Reload the page and try again.";
 
@@ -79,7 +84,10 @@ const sent = () => Response.json(SENT, { status: 202, headers: PRIVATE_NO_STORE 
 
 /**
  * POST /api/newsletter/subscribe {email, consentVersion, nl_hp?} — public,
- * no token read (the footer form). In order: the client's hourly allowance
+ * no token read (the footer form). In order: a Content-Type other than
+ * application/json (415 `unsupported_media_type`, nothing counted: a
+ * cross-site form can't send JSON without a CORS preflight, which fails);
+ * the client's hourly allowance
  * (429 `rate_limited`); the honeypot (filled: the same 202, nothing stored or
  * sent); the address's format and the consent version, a footer one (400
  * `fieldErrors.email` / `fieldErrors.consentVersion`); the typo list and DNS
@@ -92,6 +100,9 @@ const sent = () => Response.json(SENT, { status: 202, headers: PRIVATE_NO_STORE 
  * before the migration.
  */
 export const subscribeToNewsletter: Handler = async (req, _params, deps) => {
+  if (!JSON_CONTENT_TYPE.test(req.headers.get("content-type") ?? "")) {
+    throw new HttpError(415, "Send the sign-up as JSON.", undefined, { code: "unsupported_media_type" });
+  }
   const secret = rateLimitSecret(deps, "the weekly email sign-up's per-client limit is skipped");
   if (!(await takeClientLimit(req, deps, secret, NEWSLETTER_LIMITS.clientHourly, "A weekly email sign-up"))) {
     throw tooManyRequests(
@@ -223,8 +234,9 @@ export const getMyNewsletter: Handler = async (req, _params, deps) => {
  * refused: it is confirmed by email); unsubscribing needs none (source
  * `settings`). Records the action and its consent row, then syncs after the
  * response. 200 `{subscribed}` (unsubscribing an address that never
- * subscribed is a 200 that changes nothing); 400 `fieldErrors.subscribed` /
- * `fieldErrors.consentVersion`; 429 `rate_limited` over 20 changes an hour;
+ * subscribed, or subscribing one already subscribed, is a 200 that changes
+ * and syncs nothing); 400 `fieldErrors.subscribed` /
+ * `fieldErrors.consentVersion`; 429 `rate_limited` over 10 calls an hour;
  * 503 `newsletter_unavailable` before the migration.
  */
 export const putMyNewsletter: Handler = async (req, _params, deps) => {
@@ -248,7 +260,7 @@ export const putMyNewsletter: Handler = async (req, _params, deps) => {
 
   const [row] = await withSchema(deps, () =>
     deps.db.query<{ result: string; subscriber_id: string | null }>(
-      `select result, subscriber_id from private.set_newsletter_subscription($1, $2, $3, $4, $5, $6)`,
+      `select result, subscriber_id from private.set_newsletter_subscription($1, $2, $3, $4, $5, $6, now(), true)`,
       [
         caller.email,
         caller.userId,
@@ -259,6 +271,11 @@ export const putMyNewsletter: Handler = async (req, _params, deps) => {
       ],
     ),
   );
+  // Already subscribed: nothing written, nothing to sync.
+  if (row.result === "unchanged") {
+    const unchanged: MyNewsletter = { subscribed: true };
+    return okPrivate(unchanged);
+  }
   if (row.subscriber_id) {
     const subscriberId = row.subscriber_id;
     deps.defer(() => syncNewsletterSoon(deps, subscriberId));

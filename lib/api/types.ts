@@ -1012,7 +1012,9 @@ export type NewsletterErrorCode =
   | "newsletter_busy"
   | "newsletter_unavailable"
   | "newsletter_link_expired"
-  | "newsletter_link_used";
+  | "newsletter_link_used"
+  /** POST /api/newsletter/subscribe without a JSON Content-Type (415); lib/api always sends JSON. */
+  | "unsupported_media_type";
 
 /**
  * GET /api/orders/by-session/{orderId}: what the buyer's confirmation page

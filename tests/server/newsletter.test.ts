@@ -96,6 +96,9 @@ async function subscriber(email: string) {
     synced_version: number;
     sync_attempts: number;
     provider_contacted: boolean;
+    provider_subscribed: boolean;
+    reactivated_version: number;
+    welcome_requested: boolean;
     next_sync_at: Date | null;
     last_sync_error: string | null;
     lease_token: string | null;
@@ -260,11 +263,16 @@ describe("the footer: our own double opt-in", () => {
     expect((await footer("one-more@example.com", {}, "198.51.100.4")).status).toBe(202);
   });
 
-  it("answers 503 newsletter_busy for everyone once the platform's hourly or daily cap is used, recording nothing", async () => {
+  it("answers 503 newsletter_busy for everyone once the platform's hourly (20) or daily (100) cap is used, recording nothing", async () => {
+    // The links share the Workspace SMTP quota with ticket emails: kept small.
+    expect(NEWSLETTER_LIMITS.platformHourly.hits).toBe(20);
+    expect(NEWSLETTER_LIMITS.platformDaily.hits).toBe(100);
+    // One short of the hourly cap (the SQL's number is the constant's): one more link, then none.
     await api.db.query(
       `insert into private.platform_rate_limits (bucket, window_started_at, hits) values ('newsletter_links_hour', now(), $1)`,
-      [NEWSLETTER_LIMITS.platformHourly.hits],
+      [NEWSLETTER_LIMITS.platformHourly.hits - 1],
     );
+    expect((await footer("first@example.com")).status).toBe(202);
     const hourly = await footer("fan@example.com");
     expect(hourly.status).toBe(503);
     expect(hourly.body.code).toBe("newsletter_busy");
@@ -273,16 +281,47 @@ describe("the footer: our own double opt-in", () => {
     await api.db.query(`delete from private.platform_rate_limits`);
     await api.db.query(
       `insert into private.platform_rate_limits (bucket, window_started_at, hits) values ('newsletter_links_day', now(), $1)`,
-      [NEWSLETTER_LIMITS.platformDaily.hits],
+      [NEWSLETTER_LIMITS.platformDaily.hits - 1],
     );
+    expect((await footer("second@example.com")).status).toBe(202);
     const daily = await footer("fan@example.com");
     expect(daily.status).toBe(503);
     expect(daily.headers.get("retry-after")).toBe("86400");
 
     await api.runDeferred();
-    expect(api.sendEmail).not.toHaveBeenCalled();
-    const [{ n }] = await api.db.query<{ n: number }>(`select count(*)::int as n from private.newsletter_confirmations`);
-    expect(n).toBe(0);
+    expect(sentEmails().map((m) => m.to)).toEqual(["first@example.com", "second@example.com"]);
+    const links = await api.db.query<{ email: string }>(`select email from private.newsletter_confirmations order by email`);
+    expect(links.map((r) => r.email)).toEqual(["first@example.com", "second@example.com"]);
+  });
+
+  it("refuses anything but a JSON body with 415, before the client's allowance is counted", async () => {
+    const body = JSON.stringify({ email: "fan@example.com", consentVersion: FOOTER.version });
+    for (const type of ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "application/jsonp", ""]) {
+      const res = await api.call(subscribeToNewsletter, {
+        body: { email: "fan@example.com", consentVersion: FOOTER.version },
+        headers: { "content-type": type, "x-forwarded-for": IP },
+      });
+      expect([type, res.status]).toEqual([type, 415]);
+      expect(res.body.code).toBe("unsupported_media_type");
+    }
+    // No Content-Type at all (a body the browser didn't type).
+    const untyped = await api.send(
+      subscribeToNewsletter,
+      new Request(`${SITE_URL}/api/test`, { method: "POST", body: new TextEncoder().encode(body), headers: { "x-forwarded-for": IP } }),
+    );
+    expect(untyped.status).toBe(415);
+    // A charset parameter is fine, and none of the 415s used the client's 10 an hour.
+    for (let i = 0; i < NEWSLETTER_LIMITS.clientHourly.hits; i++) {
+      const res = await footer(`fan${i}@example.com`, {}, IP);
+      expect(res.status).toBe(202);
+    }
+    const charset = await api.call(subscribeToNewsletter, {
+      body: { email: "x@example.com", consentVersion: FOOTER.version },
+      headers: { "content-type": "application/json; charset=utf-8", "x-forwarded-for": "198.51.100.9" },
+    });
+    expect(charset.status).toBe(202);
+    await api.runDeferred();
+    expect(sentEmails().map((m) => m.to)).not.toContain("fan@example.com");
   });
 
   it("drops the link when the email can't be sent (the answer was already a 202), and logs no address", async () => {
@@ -402,6 +441,28 @@ describe("signed in: GET and PUT /api/me/newsletter", () => {
     expect(await api.db.query(`select 1 from private.newsletter_subscribers`)).toEqual([]);
   });
 
+  it("subscribing an address already subscribed is a 200 that writes and syncs nothing (no version bump, no reactivation)", async () => {
+    const member = await api.signUp({ email: "again@example.com" });
+    const put = (body: unknown) => api.call(putMyNewsletter, { token: member.token, method: "PUT", body });
+    await put({ subscribed: true, consentVersion: SETTINGS.version });
+    await api.runDeferred();
+    const before = await subscriber("again@example.com");
+    expect(before).toMatchObject({ version: 1, synced_version: 1 });
+
+    for (const consent of [SETTINGS, WEB_SIGNUP]) {
+      const res = await put({ subscribed: true, consentVersion: consent.version });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ subscribed: true });
+    }
+    expect(api.deferred).toHaveLength(0);
+    expect(await subscriber("again@example.com")).toMatchObject({ version: 1, synced_version: 1, next_sync_at: null });
+    expect(await consents("again@example.com")).toHaveLength(1);
+    expect(api.newsletter!.calls).toHaveLength(1);
+    // The footer's confirmed link still records a fresh consent: it's a new, emailed opt-in.
+    await confirm(await footerToken("again@example.com"));
+    expect(await consents("again@example.com")).toHaveLength(2);
+  });
+
   it("unsubscribing an address that never subscribed is a 200 that writes and syncs nothing", async () => {
     const member = await api.signUp();
     const res = await api.call(putMyNewsletter, { token: member.token, method: "PUT", body: { subscribed: false } });
@@ -436,7 +497,8 @@ describe("signed in: GET and PUT /api/me/newsletter", () => {
     expect(await subscriber("sam@example.com")).toMatchObject({ status: "subscribed", version: 3, synced_version: 3 });
   });
 
-  it("limits each account to 20 changes an hour (429 rate_limited, Retry-After)", async () => {
+  it("limits each account to 10 calls an hour (429 rate_limited, Retry-After)", async () => {
+    expect(NEWSLETTER_LIMITS.accountHourly.hits).toBe(10);
     const member = await api.signUp();
     for (let i = 0; i < NEWSLETTER_LIMITS.accountHourly.hits; i++) {
       const res = await api.call(putMyNewsletter, { token: member.token, method: "PUT", body: { subscribed: i % 2 === 0, consentVersion: SETTINGS.version } });
@@ -496,7 +558,7 @@ describe("the sync worker and the cron", () => {
     expect(await subscriber("quiet@example.com")).toMatchObject({ status: "unsubscribed", version: 2, synced_version: 2, next_sync_at: null });
   });
 
-  it("retries with back-off (5 min, 30 min, …), honours a longer Retry-After, and doesn't reactivate on a retry", async () => {
+  it("retries with back-off (5 min, 30 min, …), honours a longer Retry-After, and asks for neither reactivation nor the welcome on a retry", async () => {
     await subscribeAs("retry@example.com");
     const provider = api.newsletter!;
     provider.next.push({ ok: false, kind: "retry", code: "timeout" });
@@ -525,10 +587,86 @@ describe("the sync worker and the cron", () => {
 
     await makeDue("retry@example.com");
     expect((await cron()).body).toMatchObject({ claimed: 1, synced: 1 });
+    // The first call timed out: it may have reached beehiiv, so neither flag is asked for again.
     expect(provider.calls.map((c) => (c.op === "subscribe" ? c.options.reactivate : null))).toEqual([true, false, false, false]);
-    expect(provider.calls.map((c) => (c.op === "subscribe" ? c.options.welcome : null))).toEqual([true, true, true, true]);
+    expect(provider.calls.map((c) => (c.op === "subscribe" ? c.options.welcome : null))).toEqual([true, false, false, false]);
     row = await subscriber("retry@example.com");
     expect(row).toMatchObject({ synced_version: 1, next_sync_at: null, last_sync_error: null });
+  });
+
+  it("gives the first-attempt flags back when beehiiv answered without acting (429, 401/403/404), so the next attempt asks again", async () => {
+    await subscribeAs("unsent@example.com");
+    const provider = api.newsletter!;
+    provider.next.push({ ok: false, kind: "retry", code: "rate_limited", unsent: true }, { ok: false, kind: "config", code: "provider_auth" });
+    await api.runDeferred();
+    expect(await subscriber("unsent@example.com")).toMatchObject({ reactivated_version: 0, welcome_requested: false, sync_attempts: 1 });
+    await makeDue("unsent@example.com");
+    await cron();
+    await makeDue("unsent@example.com");
+    expect((await cron()).body).toMatchObject({ claimed: 1, synced: 1 });
+    expect(provider.calls.map((c) => (c.op === "subscribe" ? [c.options.reactivate, c.options.welcome] : null))).toEqual([
+      [true, true],
+      [true, true],
+      [true, true],
+    ]);
+    expect(await subscriber("unsent@example.com")).toMatchObject({ reactivated_version: 1, welcome_requested: true, provider_subscribed: true });
+  });
+
+  it("a call beehiiv took whose outcome was never recorded: the retry after the lease lapses asks for neither reactivation nor the welcome", async () => {
+    await subscribeAs("lostfinish@example.com");
+    api.deferred.length = 0;
+    // The database fails just as the outcome is recorded (once).
+    let failed = false;
+    const db = {
+      query: <T,>(text: string, params?: unknown[]) => {
+        if (!failed && text.includes("finish_newsletter_sync")) {
+          failed = true;
+          return Promise.reject(new Error("connection terminated"));
+        }
+        return api.db.query<T>(text, params);
+      },
+    };
+    const summary = await runNewsletterSync({ ...api.deps, db });
+    expect(summary).toMatchObject({ claimed: 1, synced: 0, retrying: 1 });
+    expect(failed).toBe(true);
+    // Still leased, nothing recorded; the lease lapses and a later run takes it again.
+    expect(await subscriber("lostfinish@example.com")).toMatchObject({ synced_version: 0, sync_attempts: 0, provider_subscribed: false });
+    expect((await cron()).body.claimed).toBe(0);
+    await api.db.query(`update private.newsletter_subscribers set lease_expires_at = now() - interval '1 second'`);
+    expect((await cron()).body).toMatchObject({ claimed: 1, synced: 1 });
+    expect(api.newsletter!.calls).toEqual([
+      { op: "subscribe", email: "lostfinish@example.com", options: { source: "settings", reactivate: true, welcome: true } },
+      { op: "subscribe", email: "lostfinish@example.com", options: { source: "settings", reactivate: false, welcome: false } },
+    ]);
+    expect(await subscriber("lostfinish@example.com")).toMatchObject({ synced_version: 1, provider_subscribed: true, next_sync_at: null });
+  });
+
+  it("a 404 on an unsubscribe is done only if beehiiv never accepted a subscribe of the row; otherwise it's retried as not_found", async () => {
+    // beehiiv accepted the subscribe, then answers 404 to the unsubscribe: something's wrong, so it's retried.
+    const member = await subscribeAs("gone@example.com");
+    await api.runDeferred();
+    expect(await subscriber("gone@example.com")).toMatchObject({ provider_subscribed: true });
+    await api.call(putMyNewsletter, { token: member.token, method: "PUT", body: { subscribed: false } });
+    api.newsletter!.next.push({ ok: false, kind: "missing", code: "not_found" });
+    await api.runDeferred();
+    const row = await subscriber("gone@example.com");
+    expect(row).toMatchObject({ status: "unsubscribed", version: 2, synced_version: 1, sync_attempts: 1, last_sync_error: "not_found" });
+    expect(row.next_sync_at).not.toBeNull();
+
+    // A subscribe was claimed but beehiiv never accepted it (rejected): its 404 means there's nothing to undo.
+    const other = await subscribeAs("never@example.com");
+    api.newsletter!.next.push({ ok: false, kind: "rejected", code: "invalid_request" });
+    await api.runDeferred();
+    await api.call(putMyNewsletter, { token: other.token, method: "PUT", body: { subscribed: false } });
+    api.newsletter!.next.push({ ok: false, kind: "missing", code: "not_found" });
+    await api.runDeferred();
+    expect(await subscriber("never@example.com")).toMatchObject({
+      provider_contacted: true,
+      provider_subscribed: false,
+      synced_version: 2,
+      next_sync_at: null,
+      last_sync_error: null,
+    });
   });
 
   it("stops a subscribe beehiiv rejects (400/422) until the next action; never stops an unsubscribe", async () => {
@@ -663,12 +801,19 @@ describe("the sync worker and the cron", () => {
 });
 
 describe("retention and the database's own rules", () => {
-  it("purges links 7 days after they expire and unsubscribed, synced subscribers 2 years after they left", async () => {
+  it("purges unconfirmed links once they expire, confirmed ones 7 days after, and unsubscribed, synced subscribers 2 years after they left", async () => {
     await footerToken("old-link@example.com");
     await footerToken("new-link@example.com");
+    await footerToken("expired-unused@example.com");
+    await confirm(await footerToken("used-recent@example.com"));
     await api.db.query(
-      `update private.newsletter_confirmations set created_at = now() - interval '11 days', expires_at = now() - interval '8 days'
+      `update private.newsletter_confirmations set created_at = now() - interval '11 days', expires_at = now() - interval '8 days',
+              used_at = now() - interval '10 days'
         where email = 'old-link@example.com'`,
+    );
+    await api.db.query(
+      `update private.newsletter_confirmations set created_at = now() - interval '73 hours', expires_at = now() - interval '1 hour'
+        where email in ('expired-unused@example.com', 'used-recent@example.com')`,
     );
     const insert = (email: string, status: string, synced: number, changed: string) =>
       api.db.query(
@@ -686,14 +831,14 @@ describe("retention and the database's own rules", () => {
 
     expect((await cron()).status).toBe(200);
     const emails = await api.db.query<{ email: string }>(`select email from private.newsletter_subscribers order by email`);
-    expect(emails.map((r) => r.email)).toEqual(["recent@example.com", "still@example.com", "unsynced@example.com"]);
+    expect(emails.map((r) => r.email)).toEqual(["recent@example.com", "still@example.com", "unsynced@example.com", "used-recent@example.com"]);
     const [{ n }] = await api.db.query<{ n: number }>(
       `select count(*)::int as n from private.newsletter_consents c
         where not exists (select 1 from private.newsletter_subscribers s where s.id = c.subscriber_id)`,
     );
     expect(n).toBe(0);
-    const links = await api.db.query<{ email: string }>(`select email from private.newsletter_confirmations`);
-    expect(links.map((r) => r.email)).toEqual(["new-link@example.com"]);
+    const links = await api.db.query<{ email: string }>(`select email from private.newsletter_confirmations order by email`);
+    expect(links.map((r) => r.email)).toEqual(["new-link@example.com", "used-recent@example.com"]);
   });
 
   it("consent rows are append-only, except the account's own set-null when it's deleted", async () => {
@@ -814,6 +959,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("concurrency (real Postgres only
     }
     expect(await subscriber("both@example.com")).toMatchObject({ version: 2 });
     expect(await consents("both@example.com")).toHaveLength(2);
+  });
+
+  it("a signed-in subscribe while an unsubscribe holds the row: it waits, sees the unsubscribe, and subscribes (not 'unchanged')", async () => {
+    await api.db.query(`select * from private.set_newsletter_subscription('flip@example.com', null, true, 'settings', $1, $2)`, [
+      SETTINGS.version,
+      SETTINGS.text,
+    ]);
+    const [one, two] = connections();
+    try {
+      await one.unsafe("begin");
+      await one.unsafe(`select * from private.set_newsletter_subscription('flip@example.com', null, false, 'settings', null, null)`);
+      const blocked = await waitUntilBlocked(two);
+      const pending = two
+        .unsafe(`select result from private.set_newsletter_subscription('flip@example.com', null, true, 'settings', $1, $2, now(), true)`, [
+          SETTINGS.version,
+          SETTINGS.text,
+        ])
+        .execute();
+      await blocked();
+      await one.unsafe("commit");
+      expect((await pending)[0].result).toBe("subscribed");
+    } finally {
+      await one.end();
+      await two.end();
+    }
+    expect(await subscriber("flip@example.com")).toMatchObject({ status: "subscribed", version: 3 });
   });
 
   it("two workers at once never claim the same row", async () => {
