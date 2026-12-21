@@ -131,9 +131,9 @@ export function storyCardFreshSeconds(event: SoonFields, now: Date): number {
 }
 
 /**
- * The clock the demo's cards read. The sample events have fixed dates (lib/sample-events.ts),
- * mostly past, so a demo card is drawn as if it were 3 days before the start ("In 3 days") rather
- * than refused. The real clock when that's earlier, or when the start can't be read.
+ * The clock the demo's cards read. The sample events' schedule starts in the current week
+ * (lib/sample-schedule.ts), so a few may have passed: a demo card is drawn as if it were at most 3
+ * days before the start ("In 3 days") rather than refused. The real clock when that's earlier, or when the start can't be read.
  */
 export function demoCardNow(event: Pick<SoonFields, "startsAt">, realNow: Date): Date {
   const start = Date.parse(event.startsAt);
