@@ -58,6 +58,15 @@ export function EventActionBar({ ref, ...props }: Props) {
     );
   };
 
+  // The seat picker is a screen pushed under this sheet's Modal: the sheet closes first, so the picker shows.
+  const { onChooseSeats } = props;
+  const chooseSeats = onChooseSeats
+    ? () => {
+        setOpen(false);
+        onChooseSeats();
+      }
+    : undefined;
+
   useImperativeHandle(ref, () => ({ openTickets: press }));
 
   return (
@@ -93,7 +102,7 @@ export function EventActionBar({ ref, ...props }: Props) {
       </View>
       {panel ? (
         <Sheet visible={open} title="Tickets" subtitle={`${event.title} · ${whenLine(event, now)}`} onClose={() => setOpen(false)} returnFocusTo={button}>
-          <BuyBar {...props} inSheet />
+          <BuyBar {...props} onChooseSeats={chooseSeats} inSheet />
         </Sheet>
       ) : null}
     </View>

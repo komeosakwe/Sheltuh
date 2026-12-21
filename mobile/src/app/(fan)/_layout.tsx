@@ -52,6 +52,8 @@ export default function FanLayout() {
             <Stack.Screen name="organisers/[organiserId]" />
             <Stack.Screen name="tickets/index" />
             <Stack.Screen name="tickets/view" />
+            {/* A seated event's seat picker (the event page's Choose seats, or a link to the web's seat page). */}
+            <Stack.Screen name="seats/[slug]" />
             {/* The app's own checkout: a full-screen modal over the event (its options are the route's own). */}
             <Stack.Screen name="checkout" />
           </Stack.Protected>

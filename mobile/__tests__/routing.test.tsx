@@ -21,6 +21,7 @@ import * as FanVerifyEmail from "~/app/(fan)/account/verify-email";
 import * as Welcome from "~/app/(fan)/welcome";
 import * as EventPage from "~/app/(fan)/events/[slug]";
 import * as Checkout from "~/app/(fan)/checkout";
+import * as Seats from "~/app/(fan)/seats/[slug]";
 import * as HostPage from "~/app/(fan)/organisers/[organiserId]";
 import * as HostLayout from "~/app/(host)/_layout";
 import * as DoorPicker from "~/app/(host)/door/index";
@@ -90,6 +91,7 @@ const APP = {
   "(fan)/(tabs)/me": Me,
   "(fan)/events/[slug]": EventPage,
   "(fan)/checkout": Checkout,
+  "(fan)/seats/[slug]": Seats,
   "(fan)/organisers/[organiserId]": HostPage,
   "(fan)/welcome": Welcome,
   "(fan)/account/sign-in": FanSignIn,
@@ -157,7 +159,7 @@ describe("the app's routes", () => {
     expect(screen.getByRole("tab", { name: "Map" }).props.accessibilityState).toMatchObject({ selected: true });
   });
 
-  it.each(["/", "/me", "/saved", "/events/event-1", `/organisers/${HOST_ID}`])("sends %s to Welcome while signed out, and nothing gets past it", async (url) => {
+  it.each(["/", "/me", "/saved", "/events/event-1", "/seats/event-1", `/organisers/${HOST_ID}`])("sends %s to Welcome while signed out, and nothing gets past it", async (url) => {
     const app = await openApp({ status: "signed-out" }, url);
     expect(await screen.findByRole("button", { name: "Sign up" })).toBeTruthy();
     expect(app.getPathname()).toBe("/welcome");

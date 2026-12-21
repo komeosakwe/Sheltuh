@@ -31,6 +31,8 @@ export const OPEN_FAILED_MESSAGE = "Couldn’t open checkout. Try again.";
 export const DETAILS_TOGGLE_LABEL = "Ticket details";
 /** The panel's heading, as a screen reader says it (it shows "Tickets"). */
 export const PANEL_HEADING_LABEL = "Buy tickets";
+/** Choose seats' hint when it opens the app's own seat picker. */
+export const SEAT_PICKER_HINT = "Opens the seat map";
 /** In place of Checkout when the build has no API to check out against (a demo, or a dev build without an origin). */
 export const CHECKOUT_UNAVAILABLE = "Checkout isn’t available in this demo.";
 
@@ -49,6 +51,11 @@ interface Props {
    * against (no API), so the panel says so in place of the button.
    */
   onCheckout?: (selection: CheckoutSelection) => Promise<void>;
+  /**
+   * A seated event's Choose seats in the app: the seat picker (src/app/(fan)/seats/[slug].tsx). Undefined: Choose
+   * seats opens the web's seat page (`onOpen`), as without an API to check out against.
+   */
+  onChooseSeats?: () => void;
   /**
    * A sold-out event's Join waitlist (the page runs it: the sign-in gate, the join, its busy state and failure).
    * Undefined: there's no API to join with, so the panel says so in place of the button.
@@ -100,7 +107,8 @@ function usePressWork(failedMessage: string) {
  *   all-inclusive total ("Checkout · A$51.88"), the booking fee stated once above it. While Checkout opens the web's
  *   checkout (checkoutLook.opensWeb), it's plain "Checkout" with "You’ll choose tickets again on sheltuh.com.au." under it.
  * - Every type sold out: the rows, muted, over the waitlist.
- * - A seated event: B1's read-only panel and "Choose seats", until the seat page comes to the app (D3).
+ * - A seated event: B1's read-only panel and "Choose seats", to the app's seat picker (`onChooseSeats`), or the web's
+ *   seat page without one.
  * - An external event: the button alone, to its host's site.
  *
  * The chevron collapses the details to the button alone.
@@ -115,7 +123,10 @@ export function BuyBar(props: Props) {
   let body: ReactNode;
   if (panel?.kind === "select") body = <SelectPanel key={key} {...props} rows={panel.rows} />;
   else if (panel?.kind === "waitlist") body = <WaitlistPanel key={key} {...props} rows={panel.rows} />;
-  else body = <OpenPanel key={key} target={props.target} seated={panel?.kind === "seated" ? panel.seated : null} onOpen={props.onOpen} />;
+  else {
+    const seated = panel?.kind === "seated" ? panel.seated : null;
+    body = <OpenPanel key={key} target={props.target} seated={seated} onOpen={props.onOpen} onChooseSeats={seated ? props.onChooseSeats : undefined} />;
+  }
   if (props.inSheet) {
     return (
       <InSheet.Provider value>
@@ -327,7 +338,17 @@ function WaitlistPanel({ event, rows, onJoinWaitlist, waitlist = NOT_ON_WAITLIST
  * An external event (the button alone) or a seated one (B1's panel, docs/design/app-fan-b1.md §6.3: one tier heads it
  * with its fee line; several are listed under "Tickets"): the button opens the host's site or the seat page.
  */
-function OpenPanel({ target, seated, onOpen }: { target: TicketTarget; seated: SeatedPanel | null; onOpen: (target: TicketTarget) => Promise<void> }) {
+function OpenPanel({
+  target,
+  seated,
+  onOpen,
+  onChooseSeats,
+}: {
+  target: TicketTarget;
+  seated: SeatedPanel | null;
+  onOpen: (target: TicketTarget) => Promise<void>;
+  onChooseSeats?: () => void;
+}) {
   const palette = usePalette();
   const details = useDetails();
   const { expanded } = details;
@@ -376,8 +397,8 @@ function OpenPanel({ target, seated, onOpen }: { target: TicketTarget; seated: S
             icon={target.kind === "external" ? "external" : undefined}
             busy={work.busy}
             busyLabel="Opening…"
-            hint={target.kind === "external" ? `Opens ${target.site} in a browser` : "Opens checkout in a browser"}
-            onPress={() => work.run(() => onOpen(target))}
+            hint={target.kind === "external" ? `Opens ${target.site} in a browser` : onChooseSeats ? SEAT_PICKER_HINT : "Opens checkout in a browser"}
+            onPress={() => (onChooseSeats ? onChooseSeats() : work.run(() => onOpen(target)))}
           />
         </View>
         {seated && !expanded ? toggle : null}

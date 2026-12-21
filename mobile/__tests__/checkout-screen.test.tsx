@@ -7,9 +7,10 @@ import { cancelCheckout, getCheckoutPayment, getOrder, startCheckout } from "~/a
 import { ApiError, type ApiClient } from "~/api/client";
 import { AuthContext, type AuthState } from "~/auth/AuthProvider";
 import { checkoutDraft, openNativeCheckout } from "~/fan/checkout/checkout-draft";
-import { CheckoutScreen } from "~/fan/checkout/CheckoutScreen";
+import { CheckoutScreen, SEAT_RELEASE_WAIT_MS } from "~/fan/checkout/CheckoutScreen";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { loadStripeModule, type StripeModule } from "~/fan/checkout/stripe-module";
+import { seatCheckout } from "~/fan/seats/handoff";
 import type { TicketsCache } from "~/fan/tickets/tickets-cache";
 import { chosenTicket, clearTicketsStore } from "~/fan/tickets/tickets-store";
 import { adaptPublicEvent, type CustomerOrder, type OrderPaymentLookup, type SheltuhEvent } from "~/shared";
@@ -152,6 +153,128 @@ beforeEach(() => {
   payment.mockResolvedValue(openLookup());
   order.mockResolvedValue(PAID);
   cancel.mockResolvedValue({ status: "released", eventTitle: "Neon Static" });
+});
+
+describe("a seated checkout (the seat picker's Continue) hands how it ended back to the picker", () => {
+  /** Two Stalls seats at A$30 buyer-pays: A$32.30 each, A$64.60 in all. */
+  const SEATED: SheltuhEvent = adaptPublicEvent(
+    publicEvent(3, { title: "Quartet", seating: { version: 4 }, ticketTypes: [ticket({ id: "s1", name: "Stalls", priceCents: 3000, seated: true } as Parameters<typeof ticket>[0])] }),
+  );
+  const SEATS = { mapVersion: 4, seats: [{ seatId: "B1", ticketTypeId: "s1", label: "Stalls · Row B · Seat 1" }, { seatId: "B2", ticketTypeId: "s1", label: "Stalls · Row B · Seat 2" }] };
+  const SEATED_PRICES = { seated: true, totalCents: 6460, buyerFeeCents: 460, subtotalCents: 6000, lines: [{ ticketTypeName: "Stalls", quantity: 2, unitTotalCents: 3230, lineTotalCents: 6460, buyerPaysFee: true }] };
+  const seatedLookup = () => openLookup(SEATED_PRICES);
+
+  async function payForSeats() {
+    await openWith(SEATED, {}, { seats: SEATS });
+    await show();
+    await typeName();
+    await fireEvent.press(screen.getByRole("button", { name: /^Pay A\$/ }));
+  }
+
+  beforeEach(() => {
+    seatCheckout.clearAll();
+    payment.mockResolvedValue(seatedLookup());
+  });
+
+  it.each([
+    ["409 seats_unavailable", new ApiError(409, "Some seats were taken.", { seats: "x" }, { code: "seats_unavailable", seatIds: ["B2"] }), { kind: "seats_taken", seatIds: ["B2"] }],
+    ["409 seat_map_changed", new ApiError(409, "The seat map has changed.", { seatMapVersion: "x" }, { code: "seat_map_changed" }), { kind: "map_changed" }],
+    ["429 hold_cap", new ApiError(429, "Busy.", undefined, { code: "hold_cap", seatIds: ["B1", "B2"] }), { kind: "busy", code: "hold_cap" }],
+    ["429 client_rate_limited", new ApiError(429, "Busy.", undefined, { code: "client_rate_limited" }), { kind: "busy", code: "client_rate_limited" }],
+  ])("%s: straight back to the picker, which says it", async (_, error, expected) => {
+    start.mockRejectedValueOnce(error);
+    await payForSeats();
+    await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual(expected);
+    expect(checkoutDraft.get()).toBeNull();
+    expect(payment).not.toHaveBeenCalled();
+  });
+
+  it("a refusal that isn't the picker's (a 409 without a seat code) stays on the checkout", async () => {
+    start.mockRejectedValueOnce(new ApiError(409, "Only 1 of these tickets is left."));
+    await payForSeats();
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    expect(seatCheckout.takeReturn(SEATED.id)).toBeUndefined();
+  });
+
+  it("Close after the order: waits for the cancel, then the picker hears the seats were released", async () => {
+    stripe.presentPaymentSheet.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    let answer: (value: { status: "released"; eventTitle: string }) => void = () => undefined;
+    cancel.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await payForSeats();
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    await press("Close checkout");
+    expect(cancel).toHaveBeenCalledWith(mockApi, ORDER_ID);
+    // Not back yet: the picker would read nothing as it came into view.
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    // A second Close (or Android back) while it waits does nothing more.
+    await press("Close checkout");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ status: "released", eventTitle: "Quartet" }));
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "released" });
+  });
+
+  it("Close whose cancel fails: release_failed (the hold lapses by itself)", async () => {
+    stripe.presentPaymentSheet.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    cancel.mockRejectedValueOnce(new ApiError(0, "offline"));
+    await payForSeats();
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    await press("Close checkout");
+    await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "release_failed" });
+  });
+
+  it("Close whose cancel doesn't answer in time: back anyway, release_failed", async () => {
+    stripe.presentPaymentSheet.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    cancel.mockImplementationOnce(() => new Promise(() => undefined));
+    await payForSeats();
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    jest.useFakeTimers();
+    try {
+      await press("Close checkout");
+      expect(mockRouter.back).not.toHaveBeenCalled();
+      await act(async () => jest.advanceTimersByTime(SEAT_RELEASE_WAIT_MS));
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+      expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "release_failed" });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("the time to pay runs out: expired", async () => {
+    stripe.presentPaymentSheet.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    const now = Date.now();
+    payment
+      .mockResolvedValueOnce(openLookup({ ...SEATED_PRICES, expiresAt: new Date(now + 1200).toISOString(), serverTime: new Date(now).toISOString() }))
+      .mockResolvedValueOnce({ status: "closed", reason: "time_up", eventTitle: "Quartet", seated: true });
+    await payForSeats();
+    await waitFor(() => expect(screen.getByRole("header", { name: "Time’s up" })).toBeTruthy(), { timeout: 6000 });
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "expired" });
+  });
+
+  it("paid: done (the picker forgets the seats)", async () => {
+    seatCheckout.keep(SEATED.id, { mapVersion: 4, selectedIds: ["B1", "B2"], gaQuantities: {} });
+    order.mockResolvedValue({ ...PAID, eventTitle: "Quartet" });
+    await payForSeats();
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going" })).toBeTruthy());
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "done" });
+    expect(seatCheckout.kept(SEATED.id)).toBeUndefined();
+  });
+
+  it("a general admission checkout hands nothing back", async () => {
+    stripe.presentPaymentSheet.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await typeName();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    await press("Close checkout");
+    // Not waited on: back at once, as before.
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(seatCheckout.takeReturn(EVENT.id)).toBeUndefined();
+  });
 });
 
 describe("the checkout screen", () => {
@@ -626,3 +749,4 @@ describe("the checkout screen", () => {
     }
   });
 });
+

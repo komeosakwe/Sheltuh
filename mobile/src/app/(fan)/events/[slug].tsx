@@ -24,7 +24,7 @@ import { useEvent } from "~/fan/useEvent";
 import { ticketPanel } from "~/fan/ticket-panel";
 import { useGoing } from "~/fan/useGoing";
 import { useImGoing } from "~/fan/useImGoing";
-import { hasEnded, parseTrackingRef } from "~/shared";
+import { goesToSeatPage, hasEnded, parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { IconButton } from "~/ui/IconButton";
@@ -33,8 +33,8 @@ import { StateMessage } from "~/ui/StateMessage";
 
 /**
  * An event (docs/design/app-fan-b1.md §6.3, frames B1 and F1): shown at once from the feed's copy, then read again.
- * The buy panel chooses tickets (docs/design/app-fan-b4.md §5.3); its Checkout opens the web's checkout in an
- * in-app browser until the app's own checkout plugs in (B4), as Choose seats does. A sold-out event's Join waitlist is
+ * The buy panel chooses tickets (docs/design/app-fan-b4.md §5.3); its Checkout opens the app's own checkout, and a
+ * seated event's Choose seats the app's seat picker, whose Continue opens the same checkout. A sold-out event's Join waitlist is
  * the app's own (§5.4: useWaitlist, with the sign-in prompt first when signed out); Share sends the page's
  * public address; Save keeps it in Saved. A view is counted once per event per run of the app, crediting a
  * tracking link's code.
@@ -181,6 +181,9 @@ export default function EventScreen() {
               // The chosen tickets' checkout: the app's own (src/app/(fan)/checkout.tsx, Stripe's PaymentSheet), with
               // the tracking code. Switched off on the server, it opens the web's checkout itself.
               onCheckout={api ? (selection) => openNativeCheckout(router, event, selection, ref) : undefined}
+              // A seated event on sale: the app's seat picker (src/app/(fan)/seats/[slug].tsx), behind the same
+              // sign-in as this page; its Continue opens the same native checkout. No API: the web's seat page.
+              onChooseSeats={api && goesToSeatPage(event) ? () => router.push({ pathname: "/seats/[slug]", params: { slug: event.slug } }) : undefined}
               waitlist={waitlist.view}
               onJoinWaitlist={waitlist.join}
               onLeaveWaitlist={waitlist.leave}

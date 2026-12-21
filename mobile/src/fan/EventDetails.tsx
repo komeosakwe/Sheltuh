@@ -5,12 +5,12 @@ import { categoryLabel, eventZone, formatEventPageLastEntry, hasEnded, type Shel
 import { brand, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { AboutText } from "./AboutText";
-import { GOING_EMPTY_LABEL, goingLabel } from "./card-labels";
-import { AvatarStack } from "./CardActions";
+import { GOING_EMPTY_LABEL, GOING_YOU_LABEL, goingLabel } from "./card-labels";
 import { stateTags } from "./CategoryTag";
 import { EventImage } from "./EventImage";
 import { whenLine } from "./figma-labels";
 import { GoingButton } from "./GoingButton";
+import { GoingTiles } from "./GoingTiles";
 import { GoodToKnow, goodToKnowRows } from "./GoodToKnow";
 import { HostRow } from "./HostRow";
 import { LocationCard, venueLocation } from "./LocationSheet";
@@ -22,7 +22,7 @@ interface Props {
   /** The API client's assetUrl: same-origin paths only, anything else is dropped. */
   assetUrl: (path: string | undefined) => string | undefined;
   now: Date;
-  /** "{n} going", or null for no line. */
+  /** "{n} going", or null for no count (fewer than 3, Who's going off, or not read yet). */
   going: number | null;
   /** The account's own "I'm going" (App v8's Going button), when the page has one. */
   imGoing?: ImGoing;
@@ -36,8 +36,9 @@ interface Props {
 /**
  * The event page's content (App v8 E1), top to bottom as it's read: the photo (358 by 288 at a 390 width, radius 8),
  * then, 24 apart: the type (orange) beside when (mono) over the title; the host row; who's going; About; Location;
- * Good to know. The tickets are in the action bar's sheet (E3), not on the page. The going row is always there: the
- * count (or, with none to show, the empty stack and "Who’s going?") on the left, the Going button on the right.
+ * Good to know. The tickets are in the action bar's sheet (E3), not on the page. The going row is always there and
+ * never blank: the brand tiles (GoingTiles) and what can honestly be said (goingRowText) on the left, the Going
+ * button on the right.
  */
 export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onGoingRow, goingRowRef }: Props) {
   const zone = eventZone(event.timeZone);
@@ -49,6 +50,7 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onG
   const tags = [categoryLabel(event), ...stateTags(event, now)].filter(Boolean).join(" · ");
   const when = whenLine(event, now);
   const note = ticketsNote(event, now);
+  const rowText = goingRowText(going, imGoing?.going === true && !ended);
   return (
     <>
       <EventImage event={event} uri={assetUrl(event.imageUrl)} aspect={358 / 288} radius={radius.control} dimmed={ended || event.soldOut === true} />
@@ -90,8 +92,9 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onG
             onOpen={() => onHost(hostId)}
           />
         ) : null}
-        {/* Always the row: with no count to show (fewer than 3, Who's going off, or not read yet) the feed card's empty
-            stack and "Who’s going?". A tap on it (while the event's on) asks "Are you going too?". */}
+        {/* Always the row, never blank: the brand tiles, and the count, "You’re going", or "Who’s going?" (no count:
+            fewer than 3, Who's going off, or not read yet). A tap on it (while the event's on) asks "Are you going
+            too?". */}
         <View style={styles.goingRow}>
           {onGoingRow && !ended ? (
             <Pressable
@@ -99,19 +102,19 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onG
               testID={going === null ? "going-empty" : "going-count"}
               style={({ pressed }) => [styles.going, pressed && styles.pressed]}
               accessibilityRole="button"
-              accessibilityLabel={going === null ? `${GOING_EMPTY_LABEL} Are you going too?` : `${goingLabel(going)}. Are you going too?`}
+              accessibilityLabel={`${withStop(rowText)} Are you going too?`}
               hitSlop={{ top: 6, bottom: 6 }}
               onPress={() => goingRowRef && onGoingRow(goingRowRef)}
             >
-              <GoingLine going={going} />
+              <GoingLine text={rowText} quiet={rowText === GOING_EMPTY_LABEL} />
             </Pressable>
-          ) : going !== null ? (
-            <View style={styles.going} accessible accessibilityLabel={goingLabel(going)}>
-              <GoingLine going={going} />
+          ) : rowText !== GOING_EMPTY_LABEL ? (
+            <View testID={going === null ? "going-empty" : "going-count"} style={styles.going} accessible accessibilityLabel={rowText}>
+              <GoingLine text={rowText} quiet={false} />
             </View>
           ) : (
             <View testID="going-empty" style={styles.going} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <GoingLine going={null} />
+              <GoingLine text={rowText} quiet />
             </View>
           )}
           {imGoing?.shown ? <GoingButton going={imGoing.going} busy={imGoing.busy} title={event.title} onPress={imGoing.press} /> : null}
@@ -136,13 +139,28 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onG
   );
 }
 
-/** The going row's left side: the stack and "{n} going", or the empty stack and "Who’s going?". */
-function GoingLine({ going }: { going: number | null }) {
+/**
+ * What the going row says (as the web's lib/going-display.ts): "{n} going" when the API sends a count; otherwise
+ * "You’re going" when this account says it is, or "Who’s going?". Below 3 the API reports none, one and two alike, so
+ * the row never claims nobody is going.
+ */
+export function goingRowText(going: number | null, youreGoing: boolean): string {
+  if (going !== null) return goingLabel(going);
+  return youreGoing ? GOING_YOU_LABEL : GOING_EMPTY_LABEL;
+}
+
+/** A label that runs on into "Are you going too?": a full stop unless it ends in a question mark already. */
+function withStop(text: string): string {
+  return /[?.!]$/.test(text) ? text : `${text}.`;
+}
+
+/** The going row's left side: the brand tiles and what the row says (muted while there's nothing to go on). */
+function GoingLine({ text, quiet }: { text: string; quiet: boolean }) {
   return (
     <>
-      <AvatarStack empty={going === null} />
-      <AppText variant="fBodyM" tone="muted" numberOfLines={1}>
-        {going === null ? GOING_EMPTY_LABEL : goingLabel(going)}
+      <GoingTiles />
+      <AppText variant="fBodyM" tone={quiet ? "muted" : undefined} numberOfLines={1}>
+        {text}
       </AppText>
     </>
   );

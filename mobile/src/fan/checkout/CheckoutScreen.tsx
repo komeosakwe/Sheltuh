@@ -14,6 +14,7 @@ import { CONFIRM_EMAIL_TO_BUY } from "~/fan/member/member-words";
 import { deviceTicketsCache } from "~/fan/tickets/device";
 import { itemKey, orderView } from "~/fan/tickets/ticket-view";
 import { chooseTicket } from "~/fan/tickets/tickets-store";
+import { seatCheckout, seatReturnFromCancel, seatReturnFromError, seatReturnFromOutcome, type SeatCheckoutReturn } from "~/fan/seats/handoff";
 import { buyerNameError, type CheckoutResult, type CustomerOrder, type MyTicketOrderItem } from "~/shared";
 import { announceQueued, focusOn } from "~/ui/announce";
 import { CHECKOUT_CLOSED_ANNOUNCEMENT, PAID_WHILE_CLOSING_BODY, PAID_WHILE_CLOSING_TITLE, VIEW_TICKETS } from "./checkout-copy";
@@ -31,6 +32,11 @@ export const CONFIRM_POLL = { everyMs: 2_000, tries: 12, offlineAfter: 3, rateLi
 export const UNCONFIRMED_POLL = { everyMs: 10_000, tries: 3 } as const;
 /** At the deadline, the payment is read 1 s after it (as the web), for the server's own verdict. */
 export const DEADLINE_GRACE_MS = 1_000;
+/**
+ * Closing a seated checkout waits this long for the cancel's answer before going back to the seat picker, so the
+ * picker says what happened to the held seats as it comes into view (otherwise: release_failed, the hold lapses).
+ */
+export const SEAT_RELEASE_WAIT_MS = 8_000;
 
 /** Where Me → Tickets and a ticket are. */
 const TICKETS = "/tickets";
@@ -103,6 +109,15 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const email = auth.status === "signed-in" ? auth.email : undefined;
   const account = auth.status === "signed-in" ? auth.userId : null;
   const eventId = draft.event.id;
+  // A seated checkout (the seat picker's Continue): how it ends goes back to the picker (src/fan/seats/handoff.ts).
+  const seated = draft.seats !== undefined;
+  const closing = useRef(false);
+  const handBack = useCallback(
+    (outcome: SeatCheckoutReturn | null) => {
+      if (seated && outcome) seatCheckout.finish(eventId, outcome);
+    },
+    [seated, eventId],
+  );
 
   // Every dispatch updates `latest` at once, so a press's later steps read what the earlier ones did.
   const dispatch = useCallback((event: CheckoutEvent) => {
@@ -144,6 +159,14 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   /** A failure, told: sign-in, the email alert, or the web's checkout when paying in the app is off. */
   const fail = useCallback(
     (err: unknown) => {
+      // Seats taken, a replaced map or too busy, before any order: back to the picker, which says it and acts on it.
+      const seatReturn = seated && latest.current.orderId === null ? seatReturnFromError(err) : null;
+      if (seatReturn) {
+        handBack(seatReturn);
+        dispatch({ type: "failure", failure: { kind: "cancelled" } });
+        leave();
+        return;
+      }
       const failure = classifyFailure(err, { hasOrder: latest.current.orderId !== null });
       dispatch({ type: "failure", failure });
       if (failure.kind === "signed_out") router.push(FAN_SIGN_IN);
@@ -153,7 +176,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         WebBrowser.openBrowserAsync(draft.webCheckoutUrl).catch(() => undefined);
       }
     },
-    [dispatch, router, member, leave, draft.webCheckoutUrl],
+    [dispatch, router, member, leave, draft.webCheckoutUrl, seated, handBack],
   );
 
   /** POST …/checkout, once more with a new key when the server ended the attempt (409 other client or expired). */
@@ -184,7 +207,10 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       }
       const sdk = await ensureStripe();
       if (!sdk) {
-        cancelCheckout(api, orderId).catch(() => undefined);
+        cancelCheckout(api, orderId).then(
+          (result) => handBack(seatReturnFromCancel(result)),
+          () => handBack(seatReturnFromCancel(null)),
+        );
         dispatch({ type: "stripe_missing" });
         return;
       }
@@ -206,7 +232,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       dispatch({ type: "presented" });
       dispatch({ type: "sheet", result: await presentSheet(sdk) });
     },
-    [api, dispatch, ensureStripe, email],
+    [api, dispatch, ensureStripe, email, handBack],
   );
 
   const pay = useCallback(async () => {
@@ -272,18 +298,34 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
 
   const close = useCallback(() => {
     const now = latest.current;
-    if (!canClose(now)) return;
+    if (!canClose(now) || closing.current) return;
     if (closeCancels(now) && api && now.orderId) {
-      cancelCheckout(api, now.orderId)
+      const cancel = cancelCheckout(api, now.orderId);
+      cancel
         .then((result) => {
           if (result.status !== "paid") return;
           Alert.alert(PAID_WHILE_CLOSING_TITLE, PAID_WHILE_CLOSING_BODY, [{ text: VIEW_TICKETS, onPress: () => router.push(TICKETS) }, { text: "OK" }]);
         })
         .catch(() => undefined);
       announceQueued(CHECKOUT_CLOSED_ANNOUNCEMENT);
+      if (seated) {
+        // The picker reads how it ended as it comes back into view: wait (a little) for the cancel's answer first.
+        closing.current = true;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const gaveUp = new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), SEAT_RELEASE_WAIT_MS);
+        });
+        Promise.race([cancel.catch(() => null), gaveUp]).then((result) => {
+          clearTimeout(timer);
+          handBack(seatReturnFromCancel(result));
+          closing.current = false;
+          leave();
+        });
+        return;
+      }
     }
     leave();
-  }, [api, router, leave]);
+  }, [api, router, leave, seated, handBack]);
 
   const viewTickets = useCallback(() => {
     const now = latest.current;
@@ -316,6 +358,12 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   useEffect(() => {
     if (state.notice) return focusOn(noticeRef);
   }, [state.notice]);
+
+  // A seated checkout's ending, for the seat picker: tickets issued, or the time to pay ran out.
+  const ending = state.phase === "outcome" ? state.outcome : null;
+  useEffect(() => {
+    if (ending) handBack(seatReturnFromOutcome(ending));
+  }, [ending, handBack]);
 
   // Done: the selection starts again, and the tickets are kept on this phone for the door (the encrypted cache).
   const done = state.outcome?.kind === "done" ? state.outcome.order : null;

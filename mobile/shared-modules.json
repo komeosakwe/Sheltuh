@@ -50,7 +50,10 @@
     "lib/checkout-pay.ts",
     "lib/buyer-details.ts",
     "lib/ticket-qr.ts",
-    "lib/qr/qrcodegen.ts"
+    "lib/qr/qrcodegen.ts",
+    "lib/seating/template.ts",
+    "lib/seating/availability.ts",
+    "lib/seating/selection.ts"
   ],
   "typeOnly": ["lib/api/types.ts", "lib/api/public-events.ts"]
 }

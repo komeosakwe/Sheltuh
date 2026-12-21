@@ -10,7 +10,8 @@ import { parseTrackingRef } from "~/shared";
  * store's or the development build's, app.config.ts APP_ID and DEV_APP_ID), and a bare path. Accepted paths:
  * - `/events/{slug}` (a well-formed slug, lower case), keeping only a well-formed `ref` (a tracking link: on Android
  *   it opens the app, and the event page passes it on to checkout so the web still credits the sale);
- * - `/events/{slug}/…` (calendar.ics, seats, story-card: Android can't leave them on the web) → `/events/{slug}`;
+ * - `/events/{slug}/seats` → `/seats/{slug}`, the app's seat picker (keeping a well-formed `ref` too);
+ * - `/events/{slug}/…` (calendar.ics, story-card: Android can't leave them on the web) → `/events/{slug}`;
  * - `/organisers/{uuid}`.
  * Anything else goes to Scene (`/`).
  */
@@ -95,7 +96,8 @@ function appPath(path: string, query: string): string | null {
   const [section, id, ...rest] = segments;
   if (section === "events" && isEventSlug(id) && rest.every((segment) => SUBPATH_SEGMENT.test(segment))) {
     const ref = trackingRef(query);
-    return ref ? `/events/${id}?ref=${ref}` : `/events/${id}`;
+    const base = rest.length === 1 && rest[0] === "seats" ? `/seats/${id}` : `/events/${id}`;
+    return ref ? `${base}?ref=${ref}` : base;
   }
   if (section === "organisers" && rest.length === 0 && typeof id === "string" && ORGANISER_ID.test(id)) {
     return `/organisers/${id}`;

@@ -53,7 +53,8 @@ describe("resolveDeepLink and redirectSystemPath", () => {
     [`${SITE}/events/${SLUG}?ref=${REF}`, `/events/${SLUG}?ref=${REF}`],
     [`${SITE}/events/${SLUG}?utm_source=ig&ref=${REF}&x=<b>`, `/events/${SLUG}?ref=${REF}`],
     [`${SITE}/events/${SLUG}?ref=${REF.toUpperCase()}`, `/events/${SLUG}?ref=${REF}`],
-    [`${SITE}/events/${SLUG}/seats?ref=${REF}`, `/events/${SLUG}?ref=${REF}`],
+    [`${SITE}/events/${SLUG}/seats?ref=${REF}`, `/seats/${SLUG}?ref=${REF}`],
+    [`${SITE}/events/${SLUG}/seats?ref=bad`, `/seats/${SLUG}`],
     [`${APP_ID}://events/${SLUG}?ref=${REF}`, `/events/${SLUG}?ref=${REF}`],
     [`${SITE}/events/${SLUG}?utm_source=ig&fbclid=abc`, `/events/${SLUG}`],
     [`${SITE}/events/${SLUG}?ref=bad`, `/events/${SLUG}`],
@@ -65,7 +66,17 @@ describe("resolveDeepLink and redirectSystemPath", () => {
     expect(redirect(input)).toBe(expected);
   });
 
-  it.each(["seats", "calendar.ics", "story-card", "seats/extra", "anything"])("takes /events/{slug}/%s to the event page", (sub) => {
+  it.each([
+    [`${SITE}/events/${SLUG}/seats`, `/seats/${SLUG}`],
+    [`${SITE}/events/${SLUG}/seats/`, `/seats/${SLUG}`],
+    [`${APP_ID}://events/${SLUG}/seats`, `/seats/${SLUG}`],
+    [`/events/${SLUG}/seats`, `/seats/${SLUG}`],
+  ])("opens the app's seat picker for an event's seat page: %s → %s", (input, expected) => {
+    expect(redirect(input)).toBe(expected);
+    expect(openBrowser).not.toHaveBeenCalled();
+  });
+
+  it.each(["calendar.ics", "story-card", "seats/extra", "anything"])("takes /events/{slug}/%s to the event page", (sub) => {
     expect(redirect(`${SITE}/events/${SLUG}/${sub}`)).toBe(`/events/${SLUG}`);
     expect(openBrowser).not.toHaveBeenCalled();
   });

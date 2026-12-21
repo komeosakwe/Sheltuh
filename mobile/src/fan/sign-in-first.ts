@@ -29,8 +29,8 @@ export function notePendingLink(path: string): void {
 }
 
 /**
- * The kept link, once: the fan layout opens it as the screens open. It's a path the allowlist made (an event or a
- * host page, src/fan/deep-link.ts), so it's one of the app's routes.
+ * The kept link, once: the fan layout opens it as the screens open. It's a path the allowlist made (an event, its
+ * seat picker or a host page, src/fan/deep-link.ts), so it's one of the app's routes.
  */
 export function takePendingLink(): Href | null {
   const link = pending;

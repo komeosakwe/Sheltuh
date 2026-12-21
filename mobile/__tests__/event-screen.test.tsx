@@ -227,20 +227,44 @@ describe("the event page", () => {
       expect(paths()).not.toContain(`/events/${eventId(1)}/going`);
     });
 
+    it("shows the count beside the brand tiles (no faces: the public count has none), in white, and still asks", async () => {
+      await openEvent(publicEvent(1, { title: "Busy" }));
+      const row = await screen.findByTestId("going-count");
+      expect(within(row).getByText("113 going", { includeHiddenElements: true })).toHaveStyle({ color: dark.foreground });
+      expect(within(row).getByTestId("going-tiles", { includeHiddenElements: true })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "113 going. Are you going too?" })).toBe(row);
+    });
+
     it.each([
-      ["closed", { count: 0, closed: true, countHidden: false }],
-      ["withheld below 3", { count: 0, closed: false, countHidden: true }],
-    ])("shows no count when %s: the row's empty state, three empty squares and “Who’s going?”", async (_, going) => {
+      ["withheld below 3 (none, one and two look the same)", { count: 0, closed: false, countHidden: true }],
+      ["closed (the host switched Who’s going off)", { count: 0, closed: true, countHidden: false }],
+    ])("no count when %s: the brand tiles and “Who’s going?”, never a number or “first”, and the row still asks", async (_, going) => {
       await openEvent(publicEvent(1, { title: "Quiet" }), {}, { going });
       await screen.findByRole("header", { name: "Quiet" });
       await act(async () => undefined);
       expect(paths()).toContain(`/events/${eventId(1)}/going`);
       expect(screen.queryByText(/ going$/, { includeHiddenElements: true })).toBeNull();
+      expect(screen.queryByText(/first/i, { includeHiddenElements: true })).toBeNull();
       const empty = screen.getByTestId("going-empty", { includeHiddenElements: true });
-      expect(within(empty).getByText("Who’s going?", { includeHiddenElements: true })).toBeTruthy();
-      expect(within(empty).getByTestId("avatar-stack-empty", { includeHiddenElements: true }).children).toHaveLength(3);
+      expect(within(empty).getByText("Who’s going?", { includeHiddenElements: true })).toHaveStyle({ color: dark.muted });
+      // Three brand tiles: the Ü on signal orange, cream, the two dots on white. Never a face.
+      const tiles = within(empty).getByTestId("going-tiles", { includeHiddenElements: true });
+      expect(tiles.children).toHaveLength(3);
+      expect(within(empty).getByTestId("going-tile-u", { includeHiddenElements: true })).toHaveStyle({ backgroundColor: brand.signal });
+      expect(within(empty).getByTestId("going-tile-cream", { includeHiddenElements: true })).toHaveStyle({ backgroundColor: "#fffae7" });
+      expect(within(empty).getByTestId("going-tile-dots", { includeHiddenElements: true })).toHaveStyle({ backgroundColor: "#ffffff" });
       // A button: a tap asks "Are you going too?" (signed out, sign-in first), and that's what a screen reader says.
-      expect(screen.getByRole("button", { name: /Are you going too\?$/ })).toBe(empty);
+      expect(screen.getByRole("button", { name: "Who’s going? Are you going too?" })).toBe(empty);
+    });
+
+    it("withheld below 3 with this account going: “You’re going” beside the tiles", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      const EXTERNAL = { ticketingMode: "external" as const, ticketTypes: [], externalTicketUrl: "https://tickets.example/x" };
+      await openEvent(publicEvent(1, { title: "Here & Now", ...EXTERNAL }), {}, { going: { count: 0, closed: false, countHidden: true }, mine: () => ({ going: true, open: true }) });
+      await screen.findByRole("button", { name: "Going to Here & Now" });
+      const row = screen.getByRole("button", { name: "You’re going. Are you going too?" });
+      expect(within(row).getByText("You’re going", { includeHiddenElements: true })).toHaveStyle({ color: dark.foreground });
+      expect(within(row).getByTestId("going-tiles", { includeHiddenElements: true })).toBeTruthy();
     });
 
     it("shows nothing when the count can't be read", async () => {
@@ -889,7 +913,7 @@ describe("the event page", () => {
       expect(panel.getByRole("button", { name: "Add one Door" })).toHaveProp("accessibilityValue", { text: "2" });
     });
 
-    it("keeps a seated event's tiers and its Choose seats button, with no steppers (until the app has seats)", async () => {
+    it("keeps a seated event's tiers and its Choose seats button, with no steppers (the seats are chosen on the seat map)", async () => {
       await openEvent(
         publicEvent(1, {
           slug: "here-and-now",
@@ -902,7 +926,8 @@ describe("the event page", () => {
       expect(panel.getByLabelText("Stalls, A$24.88, Incl. A$1.88 booking fee")).toBeTruthy();
       expect(panel.queryByRole("button", { name: /Add one/ })).toBeNull();
       await fireEvent.press(panel.getByRole("button", { name: "Choose seats · From A$24.88" }));
-      expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats"));
+      expect(mockPush).toHaveBeenCalledWith({ pathname: "/seats/[slug]", params: { slug: "here-and-now" } });
+      expect(openBrowser).not.toHaveBeenCalled();
     });
   });
 
@@ -932,9 +957,9 @@ describe("the event page", () => {
         if (type === "change") listeners.push(listener);
         return { remove: () => undefined };
       });
-      // The seat page still opens in the browser (until the app has seats).
-      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now", seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] }));
-      await pressInSheet(/^Choose seats/);
+      // An event sold elsewhere still opens its host's site in the browser.
+      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now", ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" }));
+      await fireEvent.press(await buyButton("Buy tickets"));
       expect(openBrowser).toHaveBeenCalledTimes(1);
       expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now"]);
 
@@ -990,16 +1015,27 @@ describe("the event page", () => {
       expect(checkoutDraft.get()).toMatchObject({ trackingCode: "xyz789", webCheckoutUrl: siteUrl("/events/here-and-now?ref=xyz789#tickets") });
     });
 
-    it("opens the seat page for a seated event on sale", async () => {
+    it("opens the app's seat picker for a seated event on sale, closing the Tickets sheet over it", async () => {
       await openEvent(publicEvent(1, { slug: "here-and-now", seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] }));
       await pressInSheet(/^Choose seats/);
-      expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats"));
+      expect(mockPush).toHaveBeenCalledWith({ pathname: "/seats/[slug]", params: { slug: "here-and-now" } });
+      expect(openBrowser).not.toHaveBeenCalled();
+      // The sheet is a Modal: left open, it would sit over the picker.
+      expect(screen.queryByTestId("buy-panel")).toBeNull();
     });
 
-    it("passes a tracking code on to a seated event's seat page", async () => {
+    it("keeps a tracking code for the seat picker's checkout (never in the route)", async () => {
       await openEvent(publicEvent(1, { slug: "here-and-now", seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] }), { ref: "abc234" });
       await pressInSheet(/^Choose seats/);
-      expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats?ref=abc234"));
+      expect(mockPush).toHaveBeenCalledWith({ pathname: "/seats/[slug]", params: { slug: "here-and-now" } });
+      expect(trackingRefs.get(eventId(1))).toBe("abc234");
+    });
+
+    it("sends a sold-out seated event to its waitlist, never the seat picker", async () => {
+      await openEvent(publicEvent(1, { slug: "here-and-now", soldOut: true, seating: { version: 1 }, ticketTypes: [ticket({ seated: true, soldOut: true })] }));
+      const panel = await buyPanel();
+      expect(panel.queryByRole("button", { name: /^Choose seats/ })).toBeNull();
+      expect(mockPush).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: "/seats/[slug]" }));
     });
 
     it("says plain Checkout for a free event while it opens the web (the earlier stage)", async () => {
@@ -1052,15 +1088,15 @@ describe("the event page", () => {
       expect(screen.queryByRole("button", { name: /tickets/i })).toBeNull();
     });
 
-    it("says so at once when the seat page can't open, every time", async () => {
+    it("says so at once when a host's ticket site can't open, every time", async () => {
       openBrowser.mockRejectedValueOnce(new Error("no browser")).mockRejectedValueOnce(new Error("no browser"));
-      await openEvent(publicEvent(1, { seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] }));
+      await openEvent(publicEvent(1, { ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" }));
       const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
-      await pressInSheet(/^Choose seats/);
+      await fireEvent.press(await buyButton("Buy tickets"));
       expect(await screen.findByText(OPEN_FAILED_MESSAGE)).toBeTruthy();
       // iOS has no live regions: the alert role alone isn't said.
       expect(announce).toHaveBeenCalledWith(OPEN_FAILED_MESSAGE);
-      await pressInSheet(/^Choose seats/);
+      await fireEvent.press(await buyButton("Buy tickets"));
       await act(async () => undefined);
       expect(announce.mock.calls.filter(([message]) => message === OPEN_FAILED_MESSAGE)).toHaveLength(2);
     });
