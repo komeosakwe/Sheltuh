@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import { runCheckoutExpiry } from "@/lib/server/handlers/checkout-expiry";
+import { confirmFreeOrder } from "@/lib/server/handlers/free-orders";
 import {
   cancelPendingOrder,
   createCheckout,
@@ -254,6 +255,101 @@ describe("a paid checkout holds its general admission tickets", () => {
     });
     expect([res.status, res.body.code]).toEqual([409, TICKETS_HELD_CODE]);
     expect(await sold()).toMatchObject({ free: 0 });
+  });
+});
+
+// Free bookings are bound by the holds in the database, not only by the API's early check: both
+// private.place_free_order and private.confirm_free_order take their tickets through
+// private.fulfil_order_detailed, which counts other orders' live holds after locking the ticket type.
+describe("free bookings respect holds in the database too", () => {
+  const FREE_LINE = (quantity: number) =>
+    JSON.stringify([{ ticketTypeId: "free", ticketTypeName: "Free list", unitPriceCents: 0, feePolicy: "buyer-pays", quantity }]);
+  const codes = (n: number, prefix: string) =>
+    JSON.stringify(
+      Array.from({ length: n }, (_, i) => ({ ticketCode: `${prefix}${i}AA-AAAA`, ticketTypeId: "free", ticketTypeName: "Free list" })),
+    );
+
+  /** private.place_free_order as the API calls it for a member, past the API's own check. */
+  async function placeFree(orderId: string, userId: string, quantity: number) {
+    const [row] = await api.db.query<{ r: string }>(
+      `select private.place_free_order($1, $2, $3, 'Neon Static', $4::text::jsonb, 'mia@example.com', null, $5, $6::text::jsonb,
+              4, 10, '24 hours') as r`,
+      [orderId, event.eventId, event.organiserId, FREE_LINE(quantity), userId, codes(quantity, "F")],
+    );
+    return row.r;
+  }
+
+  /** A guest's free booking (202, link emailed); its token, from the email's link. */
+  async function guestBooking(email: string, quantity: number): Promise<string> {
+    const res = await checkout([{ ticketTypeId: "free", quantity }], { body: { buyerEmail: email } });
+    expect(res.status, JSON.stringify(res.body)).toBe(202);
+    await api.runDeferred();
+    const match = api.sendEmail.mock.calls.at(-1)![0].text.match(/\/checkout\/confirm#token=([A-Za-z0-9_-]+)/);
+    if (!match) throw new Error("no confirmation link in the email");
+    return match[1];
+  }
+
+  const confirmLink = (token: string) => api.call(confirmFreeOrder, { body: { token } });
+
+  it("a member's free order that got past the API's check is sold out while a paid checkout holds the tickets", async () => {
+    const member = await api.signUp({ email: "mia@example.com" });
+    const paid = await pendingOrder([
+      { ticketTypeId: "ga", quantity: 1 },
+      { ticketTypeId: "free", quantity: 4 },
+    ]);
+    expect(await placeFree(`ord_${"5".repeat(32)}`, member.userId, 1)).toBe("sold_out");
+    // Nothing kept: no order, no sale, no daily allowance used.
+    expect(await api.db.query(`select id from public.orders where id = $1`, [`ord_${"5".repeat(32)}`])).toEqual([]);
+    expect(await sold()).toMatchObject({ free: 0 });
+    expect(await api.db.query(`select hits from private.rate_limits where user_id = $1`, [member.userId])).toEqual([]);
+
+    // The holder pays, with no refund; once the rest are released, a member's order goes through.
+    expect((await pay(paid)).status).toBe(200);
+    expect((await orderRow(paid)).status).toBe("paid");
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+    expect(await placeFree(`ord_${"6".repeat(32)}`, member.userId, 1)).toBe("sold_out");
+    await api.db.query(`update public.ticket_types set quantity_available = 5 where event_id = $1 and id = 'free'`, [event.eventId]);
+    expect(await placeFree(`ord_${"6".repeat(32)}`, member.userId, 1)).toBe("paid");
+  });
+
+  it("a guest's link confirmed while a paid checkout holds the tickets: 409 sold out, nothing issued, the order failed", async () => {
+    // Booked while nothing was held: a guest's pending booking holds nothing until its link is confirmed.
+    const token = await guestBooking("fan@example.com", 2);
+    const paid = await pendingOrder([
+      { ticketTypeId: "ga", quantity: 1 },
+      { ticketTypeId: "free", quantity: 4 },
+    ]);
+
+    const res = await confirmLink(token);
+    expect([res.status, res.body.error]).toEqual([409, "Those tickets just ran out."]);
+    const [guest] = await api.db.query<{ status: string; tickets: number }>(
+      `select status::text as status, (select count(*)::int from public.tickets t where t.order_id = o.id) as tickets
+         from public.orders o where o.confirmation_token_hash is not null`,
+    );
+    expect(guest).toEqual({ status: "failed", tickets: 0 });
+    expect(await sold()).toMatchObject({ free: 0 });
+
+    // The holder's payment goes through: nobody charged and refunded.
+    expect((await pay(paid)).status).toBe(200);
+    expect((await orderRow(paid)).status).toBe("paid");
+    expect(api.stripe.refunds.create).not.toHaveBeenCalled();
+    expect(await sold()).toMatchObject({ free: 4 });
+  });
+
+  it("a guest's link confirmed after the hold ended takes the released tickets", async () => {
+    const token = await guestBooking("fan@example.com", 2);
+    const second = await guestBooking("fan2@example.com", 2);
+    const paid = await pendingOrder([
+      { ticketTypeId: "ga", quantity: 1 },
+      { ticketTypeId: "free", quantity: 3 },
+    ]);
+    // One left beside the hold, the link wants two.
+    expect((await confirmLink(token)).status).toBe(409);
+
+    expect((await cancel(paid)).body.status).toBe("released");
+    const res = await confirmLink(second);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await sold()).toMatchObject({ free: 2 });
   });
 });
 
@@ -666,6 +762,106 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("concurrency (real Postgres only
     expect(["refunded", "oversold_refund_required"]).toContain((await orderRow(late)).status);
     expect(await sold()).toMatchObject({ ga: 0 });
     expect(await held()).toEqual({ ga: 1 });
+  });
+
+  // Free bookings against paid holds: whichever locks the ticket type first wins, and the other sees it.
+  const MIXED = JSON.stringify([
+    { ticketTypeId: "ga", ticketTypeName: "GA", unitPriceCents: 3000, feePolicy: "buyer-pays", quantity: 1 },
+    { ticketTypeId: "free", ticketTypeName: "Free list", unitPriceCents: 0, feePolicy: "buyer-pays", quantity: 4 },
+  ]);
+  const holdAllFree = (conn: postgres.Sql, orderId: string) =>
+    conn.unsafe(
+      `select result, ticket_type_id
+         from private.create_ga_order($1, $2, $3, 'Neon Static', $4::text::jsonb, 3000, 230, 3230, 230, 'fan@example.com',
+                                      null, 0, null, '20 minutes'::interval, null, null)`,
+      [orderId, event.eventId, event.organiserId, MIXED],
+    );
+  const freeCodes = (n: number, prefix: string) =>
+    JSON.stringify(
+      Array.from({ length: n }, (_, i) => ({ ticketCode: `${prefix}${i}AA-AAAA`, ticketTypeId: "free", ticketTypeName: "Free list" })),
+    );
+  const placeFree = (conn: postgres.Sql, orderId: string, userId: string, quantity: number) =>
+    conn.unsafe(
+      `select private.place_free_order($1, $2, $3, 'Neon Static', $4::text::jsonb, 'mia@example.com', null, $5, $6::text::jsonb,
+              4, 10, '24 hours') as r`,
+      [
+        orderId,
+        event.eventId,
+        event.organiserId,
+        JSON.stringify([{ ticketTypeId: "free", ticketTypeName: "Free list", unitPriceCents: 0, feePolicy: "buyer-pays", quantity }]),
+        userId,
+        freeCodes(quantity, "M"),
+      ],
+    );
+
+  it("a member's free order racing a paid hold of the last tickets: it waits for the hold, then is sold out", async () => {
+    const member = await api.signUp({ email: "mia@example.com" });
+    const one = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
+    const two = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
+    try {
+      await one.unsafe("begin");
+      expect((await holdAllFree(one, `ord_${"4".repeat(32)}`))[0].result).toBe("held");
+      const blocked = await waitUntilBlocked(two);
+      const pending = placeFree(two, `ord_${"5".repeat(32)}`, member.userId, 1).execute();
+      await blocked();
+      await one.unsafe("commit");
+      expect((await pending)[0].r).toBe("sold_out");
+    } finally {
+      await one.end();
+      await two.end();
+    }
+    expect(await sold()).toMatchObject({ free: 0 });
+    expect(await held()).toEqual({ free: 4, ga: 1 });
+    expect(await api.db.query(`select id from public.orders order by id`)).toEqual([{ id: `ord_${"4".repeat(32)}` }]);
+  });
+
+  it("a paid hold racing a member's free order for the last tickets: it waits for the sale, then is sold out", async () => {
+    const member = await api.signUp({ email: "mia@example.com" });
+    const one = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
+    const two = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
+    try {
+      await one.unsafe("begin");
+      expect((await placeFree(one, `ord_${"5".repeat(32)}`, member.userId, 1))[0].r).toBe("paid");
+      const blocked = await waitUntilBlocked(two);
+      const pending = holdAllFree(two, `ord_${"4".repeat(32)}`).execute();
+      await blocked();
+      await one.unsafe("commit");
+      expect((await pending)[0]).toMatchObject({ result: "sold_out", ticket_type_id: "free" });
+    } finally {
+      await one.end();
+      await two.end();
+    }
+    expect(await sold()).toMatchObject({ free: 1 });
+    expect(await held()).toEqual({});
+  });
+
+  it("a guest's link confirmed while a paid hold of the last tickets is being made: it waits, then is sold out and failed", async () => {
+    const booked = await checkout([{ ticketTypeId: "free", quantity: 2 }], { body: { buyerEmail: "fan@example.com" } });
+    expect(booked.status).toBe(202);
+    const [{ hash }] = await api.db.query<{ hash: string }>(
+      `select confirmation_token_hash as hash from public.orders where confirmation_token_hash is not null`,
+    );
+    const one = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
+    const two = postgres(serverUrl as string, { max: 1, onnotice: () => {} });
+    try {
+      await one.unsafe("begin");
+      expect((await holdAllFree(one, `ord_${"4".repeat(32)}`))[0].result).toBe("held");
+      const blocked = await waitUntilBlocked(two);
+      const pending = two.unsafe(`select * from private.confirm_free_order($1, $2::text::jsonb, 4)`, [hash, freeCodes(2, "G")]).execute();
+      await blocked();
+      await one.unsafe("commit");
+      expect((await pending)[0].result).toBe("sold_out");
+    } finally {
+      await one.end();
+      await two.end();
+    }
+    const [guest] = await api.db.query<{ status: string }>(
+      `select status::text as status from public.orders where confirmation_token_hash = $1`,
+      [hash],
+    );
+    expect(guest.status).toBe("failed");
+    expect(await sold()).toMatchObject({ free: 0 });
+    expect(await held()).toEqual({ free: 4, ga: 1 });
   });
 
   it("one client's concurrent checkouts can't pass its cap together (the client lock)", async () => {

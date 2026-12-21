@@ -1987,7 +1987,23 @@ pay instead of being charged and refunded.
   the tier: `quantity_sold + people + held by others <= quantity_available`.
   A payment that arrives after its own hold lapsed is still fulfilled if the
   tickets are there, otherwise it takes the oversold path and is refunded
-  in full (the backstop, unchanged).
+  in full (the backstop, unchanged). Free bookings take their tickets the
+  same way (`place_free_order`, `place_free_seated_order` and
+  `confirm_free_order` all go through `fulfil_order`), so a member's free
+  order or a guest's confirmation link can't take held tickets, whether it
+  races the hold or is clicked later: it gets its existing `sold_out`
+  outcome (409 "Those tickets just ran out."; a confirmed link's order is
+  marked failed). The API's early check is only the first, friendlier
+  refusal (`tests/server/ga-ticket-holds.test.ts`, with real-Postgres
+  races).
+- **Back on the web.** The ticket selector (as the seat page) stores the
+  pending order in `sessionStorage` before going to the payment page
+  (`lib/seating/pending-checkout.ts`), and releases it through the cancel
+  route when the buyer comes back: the payment page's Back link (which also
+  stores it, for a payment page opened on its own), the browser's Back
+  (`pageshow`), a reload, or the next Checkout, which waits for the release
+  first. The payment page says "Your tickets are held until h:mm. Going
+  back releases them."
 - **What buyers see.** Public `remaining` subtracts live holds; `soldOut`,
   `ticketsSold`, the waitlist and sequential releases stay sold-based (a
   tier whose rest are all held isn't sold out: they may come back). The
@@ -2016,24 +2032,15 @@ pay instead of being charged and refunded.
 
 ### Accepted risks (general admission holds)
 
-- **Free-only paths don't count holds.** A member's free order and a
-  guest's confirmation link (`place_free_order`, `confirm_free_order`) are
-  checked against holds by the API's early check only, not in the
-  database. A free tier that is also sold in paid orders can, in a race (or
-  through a confirmation link clicked later), take a ticket a paid checkout
-  holds; that checkout's payment is then refunded.
 - **Capacity lowered below what's held.** An admin edit that sets
   `quantity_available` below sold plus held leaves held checkouts to be
   refunded at payment.
 - **Hoarding from many addresses.** The per-client cap bounds one address;
   many addresses can still hold a small event's tickets for 20 minutes at a
   time (see "Accepted limits (checkout idempotency)").
-- **Back on the general admission payment page doesn't release.** The
-  seated flow cancels on Back; the general admission page's Back link goes
-  to the event page without calling the cancel route, so the hold lasts
-  until the pay deadline's sweep (at most about 17 minutes) unless the
-  buyer starts another checkout (the old order stays held: a frontend
-  follow-up).
+- **Leaving without Back.** A buyer who closes the tab, or opens the event
+  in another tab, leaves the hold until the pay deadline's sweep (at most
+  about 17 minutes): the stored order is this tab's only.
 
 ## App checkout
 

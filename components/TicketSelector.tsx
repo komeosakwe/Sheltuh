@@ -15,10 +15,11 @@ import WaitlistBlock from "@/components/waitlist/WaitlistBlock";
 import { ApiError, isApiConfigured } from "@/lib/api/client";
 import { rememberCheckoutStarted, track } from "@/lib/analytics";
 import { createCheckoutSession } from "@/lib/api/orders";
-import { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/api/types";
+import { MAX_FREE_TICKETS_PER_ORDER, SEAT_HOLD } from "@/lib/api/types";
 import { buyerNameError } from "@/lib/buyer-details";
 import { buyerEmailError, emailSuggestionOf } from "@/lib/buyer-email";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
+import { peekPendingCheckout, releasePendingCheckout, rememberPendingCheckout } from "@/lib/seating/pending-checkout";
 import { calculateOrderSummary, describeBookingFee, describeBookingFeeNote, sumOrderSummaries } from "@/lib/fees";
 import { formatAud, formatAudExact } from "@/lib/format";
 import { formatTicketHeadline, getTicketBuyerTotalCents, isSoldOut, pricedTicketTypes } from "@/lib/pricing";
@@ -47,6 +48,15 @@ import { getTrackingRef } from "@/lib/tracking-ref";
 import type { SheltuhEvent, TicketType } from "@/lib/types";
 
 const NAME_FIELD_ID = "buyer-name";
+
+/** Back from the payment page: the tickets the checkout held are free again (lib/seating/pending-checkout.ts). */
+const TICKETS_RELEASED = "You left the payment page, so the tickets held for you have been released. You weren’t charged.";
+/** …the release couldn't be done yet: it's tried again at Checkout, and the hold lapses anyway. */
+const TICKETS_RELEASE_FAILED = `Couldn’t release the tickets from your last checkout. We’ll retry at Checkout, and they’re released within ${SEAT_HOLD.holdMinutes} minutes anyway. You weren’t charged.`;
+/** …and again when Checkout was pressed, so the new checkout waits. */
+const TICKETS_RELEASE_FAILED_AT_CHECKOUT = `Couldn’t release the tickets from your last checkout, so we can’t start a new one. Try Checkout again; they’re released within ${SEAT_HOLD.holdMinutes} minutes anyway. You weren’t charged.`;
+/** The email was edited while the last checkout's tickets were being released: nothing was sent. */
+const EMAIL_CHANGED_AT_CHECKOUT = "Your email changed while we were getting your checkout ready. Check it, then press Checkout again.";
 /**
  * A row's quantity stepper's − and + (the owner's event reference, 13 Nov 2026): 44px squares joined into one
  * bordered control with the count between them. Fixed in px (size-stepper), so with very large text the stepper
@@ -77,6 +87,8 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Back from the payment page: the held tickets were released (shown under Checkout, said in the panel's status).
+  const [releasedNote, setReleasedNote] = useState<string | null>(null);
   // The panel's one live region: each change to the selection, and why a
   // stepper at its limit didn't change it (brand-direction-one.md §6.9).
   const [announcement, setAnnouncement] = useState("");
@@ -155,6 +167,39 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
+
+  // Back from the payment page (its "Back to the event" link, or the browser's Back: a page restored from
+  // the back/forward cache, or loaded afresh): release the tickets the checkout this tab started holds, rather
+  // than leave them held for the full SEAT_HOLD.holdMinutes, as the seat page does for seats. A release that
+  // fails is kept and tried again at the next chance: the next pageshow, a reload, or pressing Checkout.
+  const releasePending = useCallback(async () => {
+    if (!peekPendingCheckout()) return;
+    const outcome = await releasePendingCheckout();
+    if (outcome.kind === "failed") {
+      setError(TICKETS_RELEASE_FAILED);
+      return;
+    }
+    // Paid or being confirmed meanwhile: nothing was held for nothing, so nothing to say.
+    if (outcome.kind !== "done" || outcome.status !== "released") return;
+    setReleasedNote(TICKETS_RELEASED);
+    setAnnouncement(TICKETS_RELEASED);
+  }, []);
+  useEffect(() => {
+    if (!isApiConfigured) return;
+    let disposed = false;
+    // Deferred, so the effect body itself never sets state.
+    queueMicrotask(() => {
+      if (!disposed) void releasePending();
+    });
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) void releasePending();
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      disposed = true;
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [releasePending]);
 
   // An email error (ours or the API's) puts focus on the field it's about,
   // after the message is in the field's description.
@@ -309,6 +354,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   async function handleCheckout() {
     if (!event.organiserId || submitting.current) return;
     setError(null);
+    setReleasedNote(null);
     setEmailError(null);
     setEmailSuggestion(null);
     setNameError(null);
@@ -337,6 +383,24 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     if (isEmptyOther(support)) setSupport(NO_SUPPORT);
     submitting.current = true;
     setLoading(true);
+    // Tickets from this tab's last checkout that couldn't be released yet: released first, so they're free for
+    // this one and its stored order isn't replaced while still held. (Nothing stored: no wait at all.)
+    if (peekPendingCheckout()) {
+      if ((await releasePendingCheckout()).kind === "failed") {
+        submitting.current = false;
+        setLoading(false);
+        setError(TICKETS_RELEASE_FAILED_AT_CHECKOUT);
+        return;
+      }
+      // The address was edited while the release was under way: nothing is sent with the old one.
+      if (!stillSentEmail()) {
+        submitting.current = false;
+        setLoading(false);
+        setError(EMAIL_CHANGED_AT_CHECKOUT);
+        emailInputRef.current?.focus();
+        return;
+      }
+    }
     try {
       const lineItems = lineSummaries
         .filter((line) => line.quantity > 0)
@@ -365,6 +429,8 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         free: freeBooking,
       });
       if ("url" in result) {
+        // A paid checkout holds its tickets: coming Back releases them (releasePending, above).
+        if (result.orderId) rememberPendingCheckout(result.orderId, event.slug);
         rememberCheckoutStarted(result);
         window.location.href = result.url;
         // Deliberately no setLoading(false) here — the page is navigating
@@ -902,6 +968,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
                     : "Checkout"}
               </Button>
               {feeNote}
+              {releasedNote && <p className="mt-3 text-sm text-foreground">{releasedNote}</p>}
               {error && (
                 <div ref={errorRef} className="mt-3">
                   <Notice tone="danger" role="alert">

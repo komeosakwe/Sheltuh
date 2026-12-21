@@ -1,8 +1,11 @@
 /**
  * The checkout this tab has just sent to Stripe, so coming Back from Stripe
  * (the browser's Back button, not Stripe's own cancel link) can release its
- * hold straight away rather than leaving the seats held for the full
- * SEAT_HOLD.holdMinutes. Kept in sessionStorage: this tab only, gone when the
+ * hold straight away rather than leaving the seats, or the general admission
+ * tickets (docs/architecture.md, "General admission holds"), held for the full
+ * SEAT_HOLD.holdMinutes. Written by the seat page and the ticket selector
+ * before going to the payment page, and by the payment page's Back link;
+ * released by whichever of them the buyer comes back to. Kept in sessionStorage: this tab only, gone when the
  * tab closes. The order id is the order's credential (lib/api/types.ts
  * CheckoutResult): it's never logged or sent anywhere but the cancel call.
  * It stays stored until the release has an answer, so a transient failure is
