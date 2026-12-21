@@ -33,6 +33,7 @@ import { T, adminButtonClass, adminCardClass, adminTagClass, adminTextButtonClas
 import AdminSessionExpired from "./AdminSessionExpired";
 import { actionErrorText } from "./OrganiserItem";
 import PrivateEventImage from "./PrivateEventImage";
+import ReleaseTicketHolds from "./ReleaseTicketHolds";
 import { googlePlaceHref, pinMapHref } from "@/lib/maps";
 import { eventPlaceName } from "@/lib/place";
 
@@ -250,6 +251,11 @@ export default function EventQueueItem({
               )}
 
               <Tickets item={item} />
+
+              {/* Live, sold here, not over: an admin can release tickets hoarded in checkouts ("OPS: ticket holds high"). */}
+              {listStatus === "published" && !ended && item.ticketingMode !== "external" && (
+                <ReleaseTicketHolds eventId={id} title={item.title} getToken={getToken} />
+              )}
 
               {item.seating && (
                 // Reserved seating (docs/design/seating.md §5.14).

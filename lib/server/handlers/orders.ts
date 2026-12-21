@@ -886,15 +886,15 @@ export const CHECKOUT_RATE_LIMITS = {
  *   one address. Over it: 429 `client_rate_limited`. The per-client sum fails
  *   open without a client key, as the limits do.
  * - One order of more people than `perClientPeople` is never held, key or no
- *   key: it's made unheld.
- * - Per ticket type, all live holds at most half of what's unsold (rounded
- *   down; fixed in the database, not passed from here): never the last
- *   ticket, so however many addresses hold, at least half of what's left is
- *   sold first-to-pay and the type can sell out. An order over it is made
- *   unheld.
- * An unheld order holds nothing: it competes first to pay, as every order did
- * before holds (its payment is refunded if the tickets went meanwhile), and
- * the payment page doesn't say its tickets are held (`ticketsNotHeld`).
+ *   key: it's made unheld (so a large group booking still goes through). An
+ *   unheld order holds nothing: it competes first to pay, as every order did
+ *   before holds (its payment is refunded if the tickets went meanwhile), and
+ *   the payment page doesn't say its tickets are held (`ticketsNotHeld`).
+ * No cap per ticket type, on purpose: orders over one would be made unheld,
+ *   and in a sell-out rush those race and are charged and refunded as before
+ *   holds. Many addresses holding a type's stock are reported instead ("OPS:
+ *   ticket holds high", ./checkout-expiry.ts) and an admin can release the
+ *   holds (adminReleaseTicketHolds, ./admin.ts).
  */
 export const GA_HOLD_LIMITS = {
   hold: `${SEAT_HOLD.holdMinutes} minutes`,
@@ -1064,7 +1064,7 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
       ],
     );
     switch (made.result) {
-      // Unheld: over a hold cap (GA_HOLD_LIMITS), the order is made but competes first to pay.
+      // Unheld: over the per-order cap (GA_HOLD_LIMITS), the order is made but competes first to pay.
       case "held":
       case "unheld":
         return;

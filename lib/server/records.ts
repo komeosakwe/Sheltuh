@@ -434,8 +434,10 @@ const RECENT_LOG_COLUMN = `coalesce((
              from (select l.id, l.action, l.actor_id, l.created_at, l.reason, l.details
                      from public.event_moderation_log l
                     -- Admin curation of trending ('curated') stays out: editorial, admins
-                    -- only (GET /admin/events/{id}/curation).
-                    where l.event_id = e.id and l.action <> 'curated'
+                    -- only (GET /admin/events/{id}/curation). So does an admin's release of
+                    -- the event's ticket holds ('holds_released'): an ops action, audited
+                    -- in the log but not part of the event's history.
+                    where l.event_id = e.id and l.action not in ('curated', 'holds_released')
                     order by l.id desc
                     limit ${EVENT_LOG_LIMIT}) r
          ), '[]'::json) as moderation_log`;

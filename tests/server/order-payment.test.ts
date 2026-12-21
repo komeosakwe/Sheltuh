@@ -336,8 +336,6 @@ describe("GET /orders/by-session/{id}/payment", () => {
       venueName: "The Tote",
       suburb: "Collingwood",
       seated: false,
-      // VIP's 1 of 1 is the last ticket (never held), so the order is made unheld: the page doesn't say they're held.
-      ticketsNotHeld: true,
       refundPolicy: "no_change_of_mind",
       lines: [
         { ticketTypeName: "GA", quantity: 2, unitTotalCents: 3230, lineTotalCents: 6460, buyerPaysFee: true },

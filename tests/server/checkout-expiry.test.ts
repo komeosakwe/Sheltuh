@@ -505,6 +505,7 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
       leaseLost: 0,
       gaveUp: 0,
       staleComplete: 0,
+      holdsHigh: 0,
     });
     expect(expireCalls().sort()).toEqual([sessions.ga, sessions.seated].sort());
     // Bounded: each Stripe call has the sweeper's timeout and no automatic retry.
@@ -573,6 +574,7 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
       leaseLost: 0,
       gaveUp: 0,
       staleComplete: 0,
+      holdsHigh: 0,
     });
     expect(api.stripe.checkout.sessions.expire).not.toHaveBeenCalled();
     expect(api.stripe.checkout.sessions.retrieve).not.toHaveBeenCalled();

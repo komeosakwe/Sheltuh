@@ -1578,8 +1578,9 @@ export interface OrderPaymentSummary {
   seated: boolean;
   /**
    * Only when true: the order's general admission tickets aren't held for it
-   * (it went over a hold cap: docs/architecture.md, "General admission
-   * holds"), so they go to whoever pays first. Absent: they're held until
+   * (an order of more than 40 people, or an admin released the event's
+   * holds: docs/architecture.md, "General admission holds"), so they go to
+   * whoever pays first. Absent: they're held until
    * `expiresAt`'s hold, as seats are (or there are none).
    */
   ticketsNotHeld?: boolean;
