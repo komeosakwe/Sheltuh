@@ -1,13 +1,30 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { EventCard } from "~/fan/EventCard";
+import { cardWhere, EventCard, ON_PHOTO, SHADE } from "~/fan/EventCard";
 import { EventRow } from "~/fan/EventRow";
 import { adaptPublicEvent, type PublicEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
 import { StyleSheet } from "react-native";
-import { dark, type } from "~/theme/tokens";
+import { brand, dark, type } from "~/theme/tokens";
 import { publicEvent, ticket } from "./fan-fixtures";
+
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
+
+/** Relative luminance (WCAG 2) of an sRGB colour given as 0–255 channels. */
+function luminance([r, g, b]: number[]): number {
+  const linear = (c: number) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+function contrast(a: number[], b: number[]): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+const hex = (colour: string) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
 
 /** Wed 11 Nov 2026, noon in Melbourne: before the fixture's Sat 14 Nov. */
 const NOW = new Date("2026-11-11T01:00:00.000Z");
@@ -23,6 +40,49 @@ async function renderCard(overrides: Partial<PublicEvent> = {}, now = NOW) {
 }
 
 describe("the feed's event card", () => {
+  afterEach(() => {
+    mockLargeText = false;
+  });
+
+  it("is App v8's square photo with the words on its shaded foot: when in mono capitals, the name, venue and suburb", async () => {
+    await renderCard();
+    const words = screen.getByTestId("card-words");
+    expect(within(words).getByText("SAT 14 NOV · 5–9 PM")).toBeTruthy();
+    expect(within(words).getByText("Event 1")).toBeTruthy();
+    expect(within(words).getByText("Interconnect Studio, Coburg North")).toBeTruthy();
+    expect(StyleSheet.flatten(within(words).getByText("Event 1").props.style)).toMatchObject({ color: ON_PHOTO.name });
+    expect(StyleSheet.flatten(within(words).getByText("SAT 14 NOV · 5–9 PM").props.style)).toMatchObject({ color: ON_PHOTO.line, fontFamily: type.fMonoRegular.fontFamily });
+  });
+
+  it("keeps the words on the photo at 4.5:1 or more even on a white photo, the shade under them never under 0.6 black", () => {
+    const onWhite = Math.round(255 * (1 - SHADE.under));
+    for (const colour of [ON_PHOTO.name, ON_PHOTO.line]) {
+      expect(contrast(hex(colour), [onWhite, onWhite, onWhite])).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(SHADE.foot).toBeGreaterThanOrEqual(SHADE.under);
+  });
+
+  it("puts the price in the black tag at the top right, orange mono", async () => {
+    await renderCard();
+    const tag = screen.getByTestId("card-price");
+    expect(StyleSheet.flatten(tag.props.style)).toMatchObject({ position: "absolute", top: 12, right: 12, backgroundColor: "#000000" });
+    expect(StyleSheet.flatten(within(tag).getByText("A$24.88").props.style)).toMatchObject({ color: brand.signal, fontFamily: type.fMono.fontFamily });
+  });
+
+  it("moves the words under the photo at large text, in the page's colours", async () => {
+    mockLargeText = true;
+    await renderCard();
+    expect(screen.queryByTestId("card-words")).toBeNull();
+    expect(StyleSheet.flatten(screen.getByText("Event 1").props.style)).toMatchObject({ color: dark.foreground });
+    expect(screen.getByTestId("card-price")).toBeTruthy();
+  });
+
+  it("writes where as venue, suburb, or whichever there is", () => {
+    expect(cardWhere({ venueName: "The Tote", suburb: "Collingwood" })).toBe("The Tote, Collingwood");
+    expect(cardWhere({ venueName: " ", suburb: "Collingwood" })).toBe("Collingwood");
+    expect(cardWhere({ venueName: "The Tote", suburb: "" })).toBe("The Tote");
+  });
+
   it("shows the buyer's all-inclusive price: A$23 buyer-pays is A$24.88 (6% + A$0.50)", async () => {
     const { card } = await renderCard();
     expect(screen.getByText("A$24.88")).toBeTruthy();
@@ -75,17 +135,19 @@ describe("the feed's event card", () => {
     expect(screen.queryByText("Reserved seating", { includeHiddenElements: true })).toBeNull();
   });
 
-  it("sets the name in Bootzy 24 (larger than App v8's 20, the owner's call), well above the host's 14", async () => {
-    await renderCard({ title: "Moonlight Market" });
-    expect(StyleSheet.flatten(screen.getByText("Moonlight Market", { includeHiddenElements: true }).props.style)).toMatchObject({
+  it("sets the name in Bootzy 44 on two lines at most (the editorial card's 40, a little bigger: the owner's call)", async () => {
+    await renderCard({ title: "Moonlight Market After Dark" });
+    const name = screen.getByText("Moonlight Market After Dark", { includeHiddenElements: true });
+    expect(StyleSheet.flatten(name.props.style)).toMatchObject({
       fontFamily: "Bootzy-Regular",
-      fontSize: 24,
-      lineHeight: 29,
-      letterSpacing: -0.18,
+      fontSize: 44,
+      lineHeight: 46,
+      letterSpacing: -1.1,
     });
-    // App/Display's -0.75% tracking, kept at the larger size; the host row's name is type.fBodySStrong (14).
-    expect(type.fDisplayS.letterSpacing / type.fDisplayS.fontSize).toBeCloseTo(-0.0075, 4);
-    expect(type.fDisplayS.fontSize).toBeGreaterThanOrEqual(type.fBodySStrong.fontSize * 1.5);
+    expect(name.props.numberOfLines).toBe(2);
+    // The editorial card's -2.5% tracking, kept at the larger size; far above the host row's name (14).
+    expect(type.fDisplayS.letterSpacing / type.fDisplayS.fontSize).toBeCloseTo(-0.025, 4);
+    expect(type.fDisplayS.fontSize).toBeGreaterThanOrEqual(type.fBodySStrong.fontSize * 3);
   });
 
   it("is one link that opens the event", async () => {

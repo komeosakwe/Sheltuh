@@ -84,8 +84,8 @@ the shape change (outline to filled) plus the announced state carry it, and the 
 ### 2.2 Type
 
 > **Owner decision, 19 Dec 2026: Bootzy is licensed for the app.** App v8's Bootzy styles are Bootzy in the app too:
-> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (App/Display 20 in Figma, set at 24/29 by the owner on 19 Dec 2026 so it stands clear of the host's name: -0.75%, an
-> event's name on a feed card). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
+> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (44/46, -2.5%: an event's name on its feed card's photo, the owner's
+> pick of the editorial card on 21 Dec 2026; it replaces App/Display 20 and the 24/29 of 19 Dec). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
 > macrons) are set in Instrument Sans Bold (`mobile/src/ui/display-runs.ts`). This supersedes "no Bootzy" below.
 
 Existing styles stay. RN `letterSpacing` is in pt.
@@ -295,7 +295,13 @@ the screen. Items are 24 apart (the action row's bottom to the next host row's t
 At large text the row wraps (`flexWrap: "wrap"`): the host link takes the full width and "Follow" goes under it,
 `marginLeft` 32 so the word (not its target) lines up with the name.
 
-**`EventCard`** (`mobile/src/fan/EventCard.tsx`). Anatomy, top to bottom, inside one Pressable:
+**`EventCard`** (`mobile/src/fan/EventCard.tsx`). **Owner decision, 21 Dec 2026: the editorial card.** One
+Pressable: a square photo (radius 8) with a light shade at its top and, at its foot, the words over a black shade (0
+to 0.6 over the 64 above them, then 0.6 to 0.9 under them, so white and cream text keep 4.5:1 even on a white
+photo): when in mono capitals ("TUE 22 DEC · 8 PM", cream), the name (`fDisplayS`, white, 2 lines), then "venue,
+suburb" in mono (cream). The price (or Free, Sold out, Ended) sits in a black tag 12 in from the top right, orange
+mono. At large text the words move under the photo in the page's colours. The rest of the feed item (host row,
+actions) is as below. The older anatomy that follows is kept for its states and label rules:
 1. `EventImage` 2:1, radius 16.
 2. 12 gap. Tags row: category (always), then "Sold out" / "Ended" / "Reserved seating" from `cardState`.
 3. 8 gap. Title row: title (`heading` 20/26, `numberOfLines` 2; 4 at large text) with `flex: 1`; price on the
