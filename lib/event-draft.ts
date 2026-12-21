@@ -362,6 +362,10 @@ export function errorFieldLabel(key: string): string {
       return "Photo";
     case "reason":
       return "Note";
+    case "ageRestriction":
+      return "Age";
+    case "sections":
+      return "Sections";
     default:
       return key;
   }

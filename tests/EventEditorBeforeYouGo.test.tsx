@@ -139,10 +139,10 @@ describe("EventEditor — Before you go", () => {
 
     // Three empty rows, the owner's reference as their placeholders; each row a group with a labelled Label and Value.
     expect(rowCount()).toBe(3);
-    expect([0, 1, 2].map((i) => input(i, "label").placeholder)).toEqual(["Entry", "Age", "Extras"]);
+    expect([0, 1, 2].map((i) => input(i, "label").placeholder)).toEqual(["Entry", "Access", "Extras"]);
     expect([0, 1, 2].map((i) => input(i, "value").placeholder)).toEqual([
       "7:30 pm – 10:30 pm",
-      "18+ · Photo ID required",
+      "Step-free entry, seats on request",
       "Free earplugs at the bar",
     ]);
     const row2 = within(group()).getByRole("group", { name: "Row 2" });

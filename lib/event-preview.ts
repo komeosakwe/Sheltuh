@@ -1,4 +1,6 @@
+import { ageRestrictionLabel, type AgeRestriction } from "@/lib/age-restriction";
 import { normaliseBeforeYouGo, type BeforeYouGoItem } from "@/lib/before-you-go";
+import { previewEventSections, type EventSectionInput } from "@/lib/event-sections";
 import { admitsOf } from "@/lib/ticket-groups";
 import { resolveLastEntry, type LocalDateTimeInput } from "@/lib/last-entry";
 import { assignPoster } from "@/lib/live/assign-poster";
@@ -61,6 +63,10 @@ export interface PreviewDraft {
   refundPolicy: RefundPolicy;
   /** The days as typed, as a number (NaN when blank or not a number). */
   refundDays: number;
+  /** The age restriction as chosen (none: absent or null); the page shows its label. */
+  ageRestriction?: AgeRestriction | null;
+  /** The sections as typed; the page shows what the API would keep (lib/event-sections.ts previewEventSections). */
+  sections?: readonly EventSectionInput[] | null;
 }
 
 /** A moment far ahead, so an event with no date yet isn't treated as ended (its date line is a stand-in anyway). */
@@ -98,6 +104,8 @@ export function draftToPreviewEvent(draft: PreviewDraft): { event: SheltuhEvent;
   const days = Number.isInteger(draft.refundDays) ? draft.refundDays : undefined;
   // As the API will store it (cleaned; blank is none), so the box shows what goers would see.
   const beforeYouGo = normaliseBeforeYouGo(draft.beforeYouGo);
+  const ageRestriction = ageRestrictionLabel(draft.ageRestriction);
+  const sections = previewEventSections(draft.sections, { ticketingMode: draft.ticketingMode });
 
   const event: SheltuhEvent = {
     id: draft.eventId ?? "preview",
@@ -107,6 +115,8 @@ export function draftToPreviewEvent(draft: PreviewDraft): { event: SheltuhEvent;
     description: draft.description.trim(),
     category: draft.category,
     ...(beforeYouGo ? { beforeYouGo } : {}),
+    ...(ageRestriction ? { ageRestriction } : {}),
+    ...(sections ? { sections } : {}),
     suburb: draft.suburb,
     venueName: draft.venueName.trim(),
     venueAddress: draft.venueAddress.trim(),

@@ -10,6 +10,7 @@ import { recordEventView } from "@/lib/server/handlers/event-views";
 import { getMyEvent, submitEventForReview } from "@/lib/server/handlers/events";
 import { followOrganiser, unfollowOrganiser } from "@/lib/server/handlers/follows";
 import {
+  ATTENDANCE_SQL,
   EVENTS_WITH_STAGE,
   deltaPct,
   getMyEventsSummary,
@@ -391,7 +392,10 @@ describe("GET /organisers/me/events/summary", () => {
       capacity: 10,
       grossCents: 0,
       netCents: 0,
+      // Sheltüh-ticketed events carry attendance counts (tests/server/organiser-attendance.test.ts).
+      attendance: { tickets: 0, checkedIn: 0, transfers: 0 },
     });
+    expect(byTitle["External"]).not.toHaveProperty("attendance");
     expectNoBuyerData(res.body);
 
     // Each filter, with the same counts.
@@ -716,5 +720,8 @@ describe("query plans", () => {
 
     const followers = await plan(NEW_FOLLOWERS_SQL, [organiser.organiserId, addDays(today, -6), today]);
     expect(followers).toMatch(/organiser_follows_organiser_idx/);
+
+    const attendance = await plan(ATTENDANCE_SQL, [[event.eventId], organiser.organiserId]);
+    expect(attendance).not.toMatch(/Seq Scan on (events|tickets|orders|ticket_transfers)\b/);
   });
 });

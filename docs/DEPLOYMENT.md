@@ -1163,7 +1163,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       1. **Publish the Privacy Policy wording first** (owner to approve;
          drafts in `architecture.md`, "Weekly email (beehiiv)"), before any
          sign-up control is switched on (step 7).
-      2. **Apply `20261221000000_newsletter.sql` before deploying** the code
+      2. **Apply `20261221000200_newsletter.sql` before deploying** the code
          that uses it (check with `scripts/check-applied-migrations.sql`: its
          row reads true). Deployed without it, the routes answer 503
          `newsletter_unavailable` and the cron returns zeros: safe, but

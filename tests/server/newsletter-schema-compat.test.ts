@@ -11,7 +11,7 @@ import { resetNewsletterWarnings } from "@/lib/server/newsletter";
 import { CRON_SECRET, TestApi } from "./helpers/api";
 import { createTestDb } from "./helpers/test-db";
 
-// The new app on the old schema: deployed before 20261221000000_newsletter.sql
+// The new app on the old schema: deployed before 20261221000200_newsletter.sql
 // is applied (the documented order is the reverse, but a deploy window or a
 // database rollback can produce it). Every weekly email route answers 503
 // `newsletter_unavailable` and the cron answers zeros, warning once; nothing
@@ -69,7 +69,7 @@ describe("before the migration is applied", () => {
     await api.runDeferred();
     expect(api.sendEmail).not.toHaveBeenCalled();
     // Warned once for the process, naming the migration.
-    expect(warn.mock.calls.filter(([line]) => String(line).includes("20261221000000_newsletter.sql"))).toHaveLength(1);
+    expect(warn.mock.calls.filter(([line]) => String(line).includes("20261221000200_newsletter.sql"))).toHaveLength(1);
   });
 
   it("the cron answers zeros and warns once", async () => {
@@ -78,7 +78,7 @@ describe("before the migration is applied", () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ claimed: 0, synced: 0, retrying: 0, rejected: 0, overdueUnsubscribes: 0, configured: true });
     }
-    expect(warn.mock.calls.filter(([line]) => String(line).includes("20261221000000_newsletter.sql"))).toHaveLength(1);
+    expect(warn.mock.calls.filter(([line]) => String(line).includes("20261221000200_newsletter.sql"))).toHaveLength(1);
     expect(api.newsletter!.calls).toEqual([]);
   });
 

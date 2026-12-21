@@ -120,11 +120,12 @@ function current(nav: HTMLElement) {
 }
 
 describe("organiser nav places", () => {
-  it("are the built pages, in the FINAL frames' order (Overview, Events, Analytics, Payouts, and Settings for the public profile; no Attendees page yet)", () => {
+  it("are the built pages, in the FINAL frames' order (Overview, Events, Analytics, Attendees, Payouts, and Settings for the public profile)", () => {
     expect(ORGANISER_NAV.map((link) => [link.label, link.href])).toEqual([
       ["Overview", "/dashboard"],
       ["Events", "/dashboard/events"],
       ["Analytics", "/dashboard/analytics"],
+      ["Attendees", "/dashboard/attendees"],
       ["Payouts", "/dashboard/payouts"],
       ["Settings", "/dashboard/profile"],
     ]);
@@ -142,6 +143,7 @@ describe("organiser nav places", () => {
     expect(organiserSectionFor("/dashboard/payouts")).toBe("payouts");
     expect(organiserSectionFor("/dashboard/profile")).toBe("profile");
     expect(organiserSectionFor("/dashboard/analytics")).toBe("analytics");
+    expect(organiserSectionFor("/dashboard/attendees")).toBe("attendees");
     expect(organiserSectionFor("/dashboard/events/x/analytics")).toBe("analytics");
     expect(organiserSectionFor("/dashboard/payouts-ish")).toBe("events");
     expect(organiserSectionFor("/admin")).toBeNull();
@@ -199,7 +201,7 @@ describe("OrganiserShell — an approved organiser", () => {
     expect(within(aside).getByRole("button", { name: "Hide organiser menu" })).toHaveAttribute("aria-expanded", "true");
     expect(within(aside).getByText("Organiser · Naarm")).toHaveClass("dash-mono-s");
     const nav = within(aside).getByRole("navigation", { name: "Organiser" });
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Payouts", "Settings"]);
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Attendees", "Payouts", "Settings"]);
     // Text only: no bullets or icons in the expanded sidebar.
     expect(nav.querySelector("svg")).toBeNull();
     const logOut = within(aside).getByRole("button", { name: "Log out" });
@@ -224,6 +226,7 @@ describe("OrganiserShell — an approved organiser", () => {
     ["/dashboard/payouts", "Payouts", "page"],
     ["/dashboard/profile", "Settings", "page"],
     ["/dashboard/analytics", "Analytics", "page"],
+    ["/dashboard/attendees", "Attendees", "page"],
     ["/dashboard/evt-1", "Events", "true"],
     ["/dashboard/events/evt-1/orders", "Events", "true"],
     ["/dashboard/events/evt-1/qr", "Events", "true"],
@@ -480,7 +483,7 @@ describe("OrganiserShell — anyone else gets the page alone", () => {
     organiserLoading = true;
     renderShell("/dashboard", fakeAuthValue({ userId: "user-1" }));
     expect(document.querySelector("[data-organiser-shell]")).not.toBeNull();
-    expect(within(sidebar()).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Payouts", "Settings"]);
+    expect(within(sidebar()).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", "Events", "Analytics", "Attendees", "Payouts", "Settings"]);
     expect(sidebar().querySelector("[data-organiser-mark]")).toHaveTextContent("");
     cleanup();
     renderShell("/dashboard", fakeAuthValue({ userId: "user-2" }));

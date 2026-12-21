@@ -72,7 +72,7 @@ export default function GetStarted({ organiser, hasEvents }: { organiser: Organi
       key: "payouts",
       title: "Connect payouts",
       done: payoutsDone,
-      text: payoutsDone ? "Done — ticket sales are paid to your bank account." : "Add your bank account so we can pay you every Friday.",
+      text: payoutsDone ? "Done — ticket sales are paid to your bank account." : "Add your bank account so we can pay you after each event.",
       action: payoutsDone ? undefined : (
         <Link href={PAYOUTS_HREF} className={STEP_LINK}>
           Add bank account<span aria-hidden="true">→</span>

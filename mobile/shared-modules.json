@@ -40,6 +40,8 @@
     "lib/before-you-go.ts",
     "lib/contact-detail.ts",
     "lib/ticket-note.ts",
+    "lib/age-restriction.ts",
+    "lib/event-sections.ts",
     "lib/last-entry.ts",
     "lib/location.ts",
     "lib/localities.ts",

@@ -21,7 +21,7 @@ import { CRON_SECRET, FakeNewsletterProvider, SITE_URL, TestApi } from "./helper
 import { createTestDb } from "./helpers/test-db";
 
 // The weekly "what's on" email: docs/architecture.md, "Weekly email (beehiiv)";
-// supabase/migrations/20261221000000_newsletter.sql.
+// supabase/migrations/20261221000200_newsletter.sql.
 
 let api: TestApi;
 let reset: () => Promise<void>;

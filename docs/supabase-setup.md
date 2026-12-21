@@ -479,10 +479,21 @@ order by s.suspended_at desc;
 
 Switch Who's Going off for one event. The count becomes 0, the list empties
 and nobody can opt in. Opt-ins are kept, so switching it back on restores
-them:
+them. Set both columns: `whos_going_locked` stops the organiser turning it
+back on from their dashboard (since
+`20261219000200_event_whos_going_setting.sql`; the database refuses it
+locked and on at once):
 
 ```sql
-update events set whos_going_enabled = false where slug = 'the-event-slug';
+update events set whos_going_enabled = false, whos_going_locked = true where slug = 'the-event-slug';
+```
+
+To lift it, unlock it (the organiser can then turn it on themselves), or turn
+it back on as well:
+
+```sql
+update events set whos_going_locked = false where slug = 'the-event-slug';
+update events set whos_going_locked = false, whos_going_enabled = true where slug = 'the-event-slug';
 ```
 
 A suspension also stops them sending messages, and hides their conversations
@@ -1409,7 +1420,7 @@ behaviours aren't covered by the automated tests):
 
 ### Weekly email: unsubscribe and erasure (support)
 
-`20261221000000_newsletter.sql` (docs/architecture.md, "Weekly email
+`20261221000200_newsletter.sql` (docs/architecture.md, "Weekly email
 (beehiiv)") keeps the weekly email's subscribers in
 `private.newsletter_subscribers`, every opt-in and opt-out with its wording
 in `private.newsletter_consents`, and the footer's pending links in

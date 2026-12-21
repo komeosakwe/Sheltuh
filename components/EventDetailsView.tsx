@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import AddToCalendar from "@/components/AddToCalendar";
 import BeforeYouGo from "@/components/events/BeforeYouGo";
+import EventSections from "@/components/events/EventSections";
 import EventViewBeacon from "@/components/analytics/EventViewBeacon";
 import EventViewedTracker from "@/components/analytics/EventViewedTracker";
 import EventArt from "@/components/EventArt";
@@ -628,6 +629,9 @@ export default function EventDetailsView({
                 {missing?.description ? <Placeholder>Add a description</Placeholder> : <FormattedText text={event.description} />}
               </p>
             </Panel>
+
+            {/* The organiser's own sections (links, lineup, playlist, their own), in their order, under the description. */}
+            <EventSections sections={event.sections} />
 
             {/* Owner's order (30 Oct 2026): About, Who's Going, Location, Refunds, then Good to know. */}
             {!external && !preview && <WhosGoing />}

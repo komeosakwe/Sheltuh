@@ -33,6 +33,7 @@ import { getMyOrganiser } from "@/lib/server/handlers/organisers";
 import { getMyEventsSummary, getMyOverview } from "@/lib/server/handlers/organiser-summary";
 import { adminListPaymentExceptions } from "@/lib/server/handlers/payment-exceptions";
 import { runCheckoutExpiryCron } from "@/lib/server/handlers/checkout-expiry";
+import { getPayoutAccount } from "@/lib/server/handlers/payout-account";
 import { adminListTransfers, getMyPayouts, runPayoutsCron } from "@/lib/server/handlers/payouts";
 import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
 import { adminListReports } from "@/lib/server/handlers/reports";
@@ -132,6 +133,7 @@ const PRIVATE_GETS: Case[] = [
   // An organiser's own records
   { name: "getMyOrganiser", handler: h(getMyOrganiser), as: asOrganiser },
   { name: "getMyPayouts", handler: h(getMyPayouts), as: asOrganiser },
+  { name: "getPayoutAccount", handler: h(getPayoutAccount), as: asOrganiser },
   { name: "listMyEvents", handler: h(listMyEvents), as: asOrganiser },
   { name: "getMyEvent", handler: h(getMyEvent), as: asOrganiser, params: event },
   { name: "getAnalyticsOverview", handler: h(getAnalyticsOverview), as: asOrganiser },
@@ -199,6 +201,7 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getAppleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getGoogleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getReceivedTicket: "ticket-transfers.test.ts (a ticket the caller accepted)",
+  getMyPayoutStatement: "order-transfers.test.ts (needs ?year; a `private, no-store` CSV attachment)",
 };
 
 describe("authenticated GETs are private", () => {

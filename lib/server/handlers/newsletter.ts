@@ -21,7 +21,7 @@ import { fail, requireEmail } from "../validation";
 
 /**
  * The weekly "what's on" email (docs/architecture.md, "Weekly email
- * (beehiiv)"; supabase/migrations/20261221000000_newsletter.sql). Consent is
+ * (beehiiv)"; supabase/migrations/20261221000200_newsletter.sql). Consent is
  * recorded here, in private.newsletter_*, with the exact wording the person
  * saw (lib/newsletter.ts); beehiiv gets a copy through the sync worker
  * (lib/server/newsletter.ts), straight after the response and then hourly.

@@ -5,7 +5,7 @@ import type { Deps } from "./deps";
 
 /**
  * The weekly email's sync worker (docs/architecture.md, "Weekly email
- * (beehiiv)"; supabase/migrations/20261221000000_newsletter.sql). Each
+ * (beehiiv)"; supabase/migrations/20261221000200_newsletter.sql). Each
  * subscriber row holds the state the person last asked for and a version;
  * this sends the newest state to the provider (lib/server/beehiiv.ts) and
  * records the outcome under the row's lease
@@ -102,7 +102,7 @@ export function resetNewsletterWarnings(): void {
 /**
  * Deploy-order tolerance (as lib/server/payout-schema.ts): true when `err` is
  * an undefined function / table / column error AND the catalogue confirms
- * 20261221000000_newsletter.sql isn't applied; logged once per process.
+ * 20261221000200_newsletter.sql isn't applied; logged once per process.
  * When the catalogue can't be read either, false (the original error is the
  * one to throw).
  */
@@ -120,7 +120,7 @@ export async function newsletterSchemaMissing(db: Db, err: unknown): Promise<boo
   }
   if (!warnedSchema) {
     warnedSchema = true;
-    console.warn("Weekly email: migration 20261221000000_newsletter.sql isn't applied; sign-ups answer 503 until it is.");
+    console.warn("Weekly email: migration 20261221000200_newsletter.sql isn't applied; sign-ups answer 503 until it is.");
   }
   return true;
 }

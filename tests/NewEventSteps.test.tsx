@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventEditor, { pickerDate, pickerTime } from "@/components/dashboard/EventEditor";
 import type { EventRecord } from "@/lib/api/types";
@@ -16,6 +16,11 @@ import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
 vi.mock("@/components/dashboard/VenuePinMapLeaflet", async () => (await import("./test-utils/pinMapStub")).leafletStub());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const getPayoutAccount = vi.fn();
+vi.mock("@/lib/api/organisers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/organisers")>()),
+  getPayoutAccount: (...args: unknown[]) => getPayoutAccount(...args),
+}));
 vi.mock("@/lib/api/events", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/events")>();
   return {
@@ -128,7 +133,25 @@ describe("Tickets and Publish", () => {
     expect(screen.getByText(`${describeBookingFeeShort()} per paid ticket. Free tickets are free.`)).toBeInTheDocument();
   });
 
-  it("Payouts reads the Stripe account as connected (the bank's name and last digits aren't sent yet)", () => {
+  it("Payouts names the bank Stripe pays (frame 807:12226: \"CommBank •••• 2210\")", async () => {
+    getPayoutAccount.mockClear();
+    getPayoutAccount.mockResolvedValue({ account: { bankName: "CommBank", last4: "2210" } });
+    render(
+      <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
+        <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={EVENT} onSaved={vi.fn()} payoutsEnabled />
+      </FakeAuthProvider>,
+    );
+    // Not read until the Publish step is shown.
+    expect(getPayoutAccount).not.toHaveBeenCalled();
+    showStep(3);
+    const row = document.querySelector<HTMLElement>("[data-check='payouts']");
+    await waitFor(() => expect(row).toHaveTextContent("CommBank •••• 2210"));
+    expect(getPayoutAccount).toHaveBeenCalledTimes(1);
+    expect(row).toHaveAttribute("data-state", "done");
+  });
+
+  it("Payouts reads the Stripe account as connected while Stripe can't name the bank", () => {
+    getPayoutAccount.mockResolvedValue({ account: null });
     render(
       <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
         <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={EVENT} onSaved={vi.fn()} payoutsEnabled />

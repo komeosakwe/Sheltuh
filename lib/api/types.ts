@@ -1,4 +1,6 @@
+import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventSection, EventSectionInput } from "@/lib/event-sections";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
@@ -309,6 +311,38 @@ export interface TicketingFieldChange<T> {
   new: T | null;
 }
 
+/**
+ * A value an organiser's live edit logged without its text (PATCH
+ * /events/{id}/live; supabase/migrations/20261219000400_live_edit_log_digest.sql):
+ * a value whose JSON text is over LIVE_EDIT_LOG_VALUE_MAX_BYTES bytes (UTF-8)
+ * is logged as its size and hash, as the old side, the new side or both.
+ * The event itself holds the newest value. Only in `description`,
+ * `beforeYouGo`, `ticketNote` and `sections` of an `edited` entry; tell it
+ * apart with isLoggedValueDigest (none of those values is ever an object).
+ */
+export interface LoggedValueDigest {
+  omitted: true;
+  /** The value's JSON text (Postgres jsonb's own form: `value::text`) in UTF-8 bytes. */
+  bytes: number;
+  /** The SHA-256 of those bytes, lowercase hex: equal hashes, equal values. */
+  sha256: string;
+}
+
+/** Above this many bytes, a live edit logs a value as a LoggedValueDigest (the migration's own limit). */
+export const LIVE_EDIT_LOG_VALUE_MAX_BYTES = 1024;
+
+/** Whether a logged value is a LoggedValueDigest rather than the value itself. */
+export function isLoggedValueDigest(value: unknown): value is LoggedValueDigest {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).omitted === true &&
+    typeof (value as Record<string, unknown>).bytes === "number" &&
+    typeof (value as Record<string, unknown>).sha256 === "string"
+  );
+}
+
 /** What an admin's ticketing change changed: only the fields that did. */
 export interface TicketingChanges {
   ticketingMode?: TicketingFieldChange<TicketingMode>;
@@ -327,7 +361,8 @@ export interface TicketingChanges {
  */
 export interface EventEditChanges {
   title?: TicketingFieldChange<string>;
-  description?: TicketingFieldChange<string>;
+  /** A LoggedValueDigest on a side an organiser's live edit logged without its text (long). */
+  description?: TicketingFieldChange<string | LoggedValueDigest>;
   category?: TicketingFieldChange<EventCategory>;
   venueName?: TicketingFieldChange<string>;
   venueAddress?: TicketingFieldChange<string>;
@@ -357,14 +392,20 @@ export interface EventEditChanges {
   /** An admin changed the venue location (null: none, an event from before venue locations). */
   location?: TicketingFieldChange<VenueLocation>;
   /** An admin changed the "Before you go" rows: the old and new lists (null: none). */
-  beforeYouGo?: TicketingFieldChange<BeforeYouGoItem[]>;
+  beforeYouGo?: TicketingFieldChange<BeforeYouGoItem[] | LoggedValueDigest>;
   /** An admin changed the line on the ticket (null: none). */
-  ticketNote?: TicketingFieldChange<string>;
+  ticketNote?: TicketingFieldChange<string | LoggedValueDigest>;
   /**
    * An admin changed last entry, an ISO instant with an offset (null: none),
    * or moved the times so the stored one no longer fit (cleared: new null).
    */
   lastEntryAt?: TicketingFieldChange<string>;
+  /** An admin changed the age restriction (null: none). */
+  ageRestriction?: TicketingFieldChange<AgeRestriction>;
+  /** An admin changed the sections: the old and new lists (null: none). */
+  sections?: TicketingFieldChange<EventSection[] | LoggedValueDigest>;
+  /** The organiser turned Who's Going off (old true, new false) or on again (PUT /events/{id}/whos-going). */
+  whosGoing?: TicketingFieldChange<boolean>;
 }
 
 /**
@@ -447,6 +488,20 @@ export interface TicketLockResult {
   opensAfter?: TicketOpensAfter;
 }
 
+/**
+ * PUT /events/{eventId}/whos-going `{ shown }`: the event's Who's Going
+ * setting now (EventRecord.whosGoingShown / whosGoingLocked), and the event's
+ * `updatedAt` after it (a change moves it: send it as the next edit's
+ * `expectedUpdatedAt`).
+ */
+export interface WhosGoingSetting {
+  eventId: string;
+  shown: boolean;
+  /** Sheltüh switched it off: `shown` is false and turning it on is ApiError 409 `code: "whos_going_locked"`. */
+  locked: boolean;
+  updatedAt: string;
+}
+
 export interface ModerationLogEntry {
   /**
    * `ticketing_changed`: an admin changed the event's ticketing (PATCH
@@ -475,7 +530,11 @@ export interface ModerationLogEntry {
   by: string;
   at: string;
   reason?: string;
-  /** For `ticketing_changed` and `edited` only: the old and new value of each field that changed. */
+  /**
+   * For `ticketing_changed` and `edited` only: the old and new value of each
+   * field that changed. An organiser's live edit logs a long value as a
+   * LoggedValueDigest (isLoggedValueDigest), not the text.
+   */
   changes?: TicketingChanges & EventEditChanges;
 }
 
@@ -620,6 +679,35 @@ export interface EventRecord {
    */
   lastEntryAt?: string;
   /**
+   * The age restriction (lib/age-restriction.ts: a code; ageRestrictionLabel
+   * shows it). Absent when there is none. Once the event has orders that are
+   * paid or can still be paid, it can only be relaxed: ApiError 409 `code:
+   * "age_restriction_tightened"` (fieldErrors.ageRestriction) otherwise.
+   */
+  ageRestriction?: AgeRestriction;
+  /**
+   * The event page's optional sections, in order (lib/event-sections.ts).
+   * Only on single-event reads (the organiser's GET /organisers/me/events/{id},
+   * the create and edit responses, the admin's reads), never in lists; absent
+   * when there are none. Plain text: show it escaped.
+   */
+  sections?: EventSection[];
+  /**
+   * Whether the event shows Who's Going (organiser and admin records only,
+   * never public). Always sent by the API; optional so older fixtures stay
+   * valid (absent means shown). Always false for an external event's purposes
+   * (its Who's Going is always closed), whatever this says. Changed with PUT
+   * /events/{id}/whos-going (lib/api/events.ts setWhosGoing).
+   */
+  whosGoingShown?: boolean;
+  /**
+   * Sheltüh switched Who's Going off for this event: `whosGoingShown` is
+   * false and the organiser can't turn it on (show the toggle disabled, with
+   * "Sheltüh turned this off for this event. Contact support."). Always sent;
+   * optional for older fixtures (absent means false).
+   */
+  whosGoingLocked?: boolean;
+  /**
    * The event's seat map, when it has one. The organiser can change the map
    * only while `ticketingLocked` is false (never approved) and the event is a
    * draft or rejected; after that only an admin, while it has no orders.
@@ -632,6 +720,14 @@ export interface EventRecord {
    * or submitted again.
    */
   rejectionReason?: string;
+  /**
+   * Oldest first. In a read of one event (GET /organisers/me/events/{id},
+   * GET /admin/events/{id}, and what the organiser's and admin's writes
+   * return): its newest 50 entries (lib/server/records.ts EVENT_LOG_LIMIT;
+   * older ones aren't sent). In the admin's lists (GET /admin/events): only
+   * its `submitted` entries, without `reason` or `changes`. Everywhere else
+   * (the organiser's list): empty. `ticketingLocked` never depends on it.
+   */
   moderationLog: ModerationLogEntry[];
   createdAt: string;
   updatedAt: string;
@@ -727,6 +823,12 @@ export interface AdminEventRecord extends EventRecord {
    */
   publishedAt?: string;
   publishedBy?: "organiser" | "sheltuh";
+  /**
+   * GET /admin/events?status=published&edited=1 only ("Recently edited"):
+   * when the organiser last changed it themselves (a live edit or a Who's
+   * Going change; the event's log says what).
+   */
+  organiserEditedAt?: string;
 }
 
 /** An event's trending curation as AdminEventRecord carries it. */
@@ -2134,10 +2236,23 @@ export interface OrganiserPayoutEvent {
   sentCents: number;
   /** When the pending amount becomes due (the event's end plus 48 hours). Unset when nothing is pending. */
   dueAt?: string;
+  /**
+   * The share of every order ever paid by card for the event, refunds
+   * included ("Gross"). beforeRefundsCents - refundedCents = paidOutCents +
+   * pendingCents + sentCents, except for a transfer Sheltüh cancelled to pay
+   * you by hand. Always sent; optional so older fixtures stay valid.
+   */
+  beforeRefundsCents?: number;
+  /** The share of the orders refunded in full. A partial refund isn't subtracted. Always sent (0 for none). */
+  refundedCents?: number;
+  /** The booking fee you absorbed on paid orders (organiser-absorbs tickets). Always sent (0 for none). */
+  absorbedFeesCents?: number;
+  /** When the last transfer for the event was sent. Absent when none was. */
+  paidAt?: string;
 }
 
 /**
- * GET /api/organisers/me/payouts. Per event with paid orders, newest end first.
+ * GET /api/organisers/me/payouts. Per event with orders ever paid by card, newest end first.
  * Amounts are the organiser's share (not what buyers paid). Stripe then pays
  * the organiser's bank on its own schedule, usually 1 to 3 business days
  * after a transfer.
@@ -2149,8 +2264,32 @@ export interface OrganiserPayouts {
   payoutDelayHours: number;
   /** Over every event, not just this page. */
   totals: { paidOutCents: number; pendingCents: number; sentCents: number };
+  /**
+   * This calendar year (Melbourne), over the events that end in it (each by
+   * its end date in its own time zone): paid out (with the payment, or
+   * transferred), booking fees absorbed and refunded, in cents. Always sent;
+   * optional so older fixtures stay valid.
+   */
+  year?: { year: number; paidOutCents: number; absorbedFeesCents: number; refundedCents: number };
+  /**
+   * The years with a statement (an event with an order ever paid by card,
+   * by its end date in its own zone), newest first: GET
+   * /organisers/me/payouts/statement.csv?year=. Always sent; optional for older fixtures.
+   */
+  statementYears?: number[];
   items: OrganiserPayoutEvent[];
   nextCursor?: string;
+}
+
+/**
+ * GET /api/organisers/me/payout-account: the bank Stripe pays the organiser
+ * into (Australian dollars), read from Stripe each time and never stored.
+ * `null` when there's nothing to show: no Stripe account, payouts not
+ * enabled, no AUD bank account, or Stripe couldn't be asked. `bankName` is
+ * null when Stripe doesn't know the bank's name.
+ */
+export interface PayoutAccount {
+  account: { bankName: string | null; last4: string } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -3081,6 +3220,14 @@ export interface OrganiserEventSummary {
   netCents: number;
   /** `changes_needed` and `unpublished` only, when Sheltüh gave a reason. */
   rejectionReason?: string;
+  /**
+   * The Events tab only (GET …/events/summary), Sheltüh-ticketed events only:
+   * tickets of paid orders (ticket codes: a group ticket is one, unlike
+   * `ticketsSold`), how many are checked in, and how many were passed on
+   * (transfers accepted). Counts only. Optional: absent on external events,
+   * on the Overview, and from older servers.
+   */
+  attendance?: { tickets: number; checkedIn: number; transfers: number };
 }
 
 /** GET /api/organisers/me/events/summary?filter&cursor&limit. */
@@ -3927,6 +4074,29 @@ export interface EventInput {
    * the end.").
    */
   lastEntry?: { date: string; time: string } | null;
+  /**
+   * The age restriction (lib/age-restriction.ts AGE_RESTRICTIONS). Absent:
+   * none when creating; when editing, the stored one is kept. null: cleared.
+   * Anything else: ApiError 400 fieldErrors.ageRestriction. Making it stricter
+   * on an event with orders that are paid or can still be paid: ApiError 409
+   * `code: "age_restriction_tightened"`, fieldErrors.ageRestriction.
+   */
+  ageRestriction?: AgeRestriction | null;
+  /**
+   * The sections (lib/event-sections.ts: validateEventSections checks them as
+   * the API does). Absent: none when creating; when editing, the stored ones
+   * are kept. null, [] or sections left empty: cleared. Blank rows are
+   * dropped and an empty section is removed. At most one links (1–5 links),
+   * lineup (1–30 names) and playlist section, and three of the organiser's
+   * own, six in all; texts one line (a custom section's body several), no
+   * email addresses, no web addresses in the short texts; every URL a public
+   * https link (no shorteners); the playlist on Spotify, Apple Music,
+   * SoundCloud or YouTube; on a Sheltüh-ticketed event, no link to another
+   * ticketing site. ApiError 400 otherwise, with fieldErrors under `sections`
+   * (the list) or the part's path (`sections[0].items[1].url`,
+   * `sections[2].body`; positions as sent, from 0).
+   */
+  sections?: EventSectionInput[] | null;
 }
 
 /**
@@ -3949,6 +4119,30 @@ export interface EventUpdateInput extends EventInput {
 
 /** The 409's `code` when an organiser's edit sent a stale `expectedUpdatedAt` (EventUpdateInput). */
 export const EVENT_EDIT_CONFLICT_CODE = "event_edit_conflict";
+
+/**
+ * PATCH /api/events/{id}/live (updateLiveEvent): the organiser's change to
+ * their published event while it's on sale, saved at once with no re-review.
+ * `expectedUpdatedAt` is required (EventRecord.updatedAt as read; a Who's
+ * Going change returns the new one). Send at least one of the other fields;
+ * each absent is kept, and null clears `beforeYouGo`, `ticketNote`,
+ * `ageRestriction` and `sections`. They're checked as on the editor's save
+ * (EventInput). Nothing else can change live: any other field is ApiError 400
+ * with fieldErrors on it.
+ */
+export interface LiveEventUpdateInput {
+  expectedUpdatedAt: string;
+  description?: string;
+  category?: EventCategory;
+  beforeYouGo?: BeforeYouGoItem[] | null;
+  ticketNote?: string | null;
+  /** Only relaxed (or kept) once the event has orders: stricter is ApiError 409 `code: "age_restriction_tightened"`. */
+  ageRestriction?: AgeRestriction | null;
+  sections?: EventSectionInput[] | null;
+}
+
+/** The 409 codes of a live edit (besides `age_restriction_tightened`). */
+export type LiveEditConflictCode = "event_changed" | "event_not_published" | "event_ended" | "review_required";
 
 /** Google Places through our own routes (lib/api/places.ts, which says how a search session works). */
 /** One suggestion: the place's name (or street address), and the rest of its address. */

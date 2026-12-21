@@ -19,7 +19,7 @@ const HINT_ID = "beforeYouGo-hint";
 export const BEFORE_YOU_GO_GROUP_ERROR_ID = "beforeYouGo-error";
 
 /** The owner's reference rows, as each starter row's placeholder (rows 4 and 5 have none). */
-const VALUE_PLACEHOLDERS: readonly string[] = ["7:30 pm – 10:30 pm", "18+ · Photo ID required", "Free earplugs at the bar"];
+const VALUE_PLACEHOLDERS: readonly string[] = ["7:30 pm – 10:30 pm", "Step-free entry, seats on request", "Free earplugs at the bar"];
 
 /** 48px on phones, 44px from 640px (FORM_INPUT is 40 there). */
 const INPUT_CLASS = `${FORM_INPUT} min-h-12 sm:min-h-11`;

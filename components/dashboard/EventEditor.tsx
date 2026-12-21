@@ -66,6 +66,19 @@ import ErrorSummary, { type ErrorSummaryItem } from "@/components/dashboard/edit
 import { PreviewButton, PreviewPanel, PreviewSheet, usePreviewPlacement } from "@/components/dashboard/editor/PreviewPanel";
 import EditorPanel from "@/components/dashboard/editor/manage/EditorPanel";
 import ManageEventLayout from "@/components/dashboard/editor/manage/ManageEventLayout";
+import {
+  canAddSection,
+  emptySection,
+  SectionFields,
+  sectionDrafts,
+  sectionInputIdForPath,
+  sectionInputs,
+  sectionPanelName,
+  sectionSummary,
+  type SectionDraft,
+} from "@/components/dashboard/editor/manage/SectionsEditor";
+import WhosGoingOption from "@/components/dashboard/editor/manage/WhosGoingOption";
+import { PAYOUT_ACCOUNT_FALLBACK, usePayoutAccount } from "@/components/dashboard/usePayoutAccount";
 import { InsightsBox, useEventInsights } from "@/components/dashboard/editor/manage/ManageInsights";
 import {
   BODY_S_STRONG,
@@ -97,13 +110,17 @@ import DashMenu, { type DashMenuItem } from "@/components/dashboard/ui/DashMenu"
 import { downloadEventOrdersCsv } from "@/lib/api/event-orders";
 import DashSelect from "@/components/dashboard/ui/DashSelect";
 import {
+  AgeIcon,
   CalendarIcon,
   ChevronDownIcon,
   FeeIcon,
   GlobeIcon,
   HostIcon,
+  LinkIcon,
+  MusicIcon,
   PinIcon,
   RefundIcon,
+  TextIcon,
   TicketIcon,
   UsersIcon,
 } from "@/components/dashboard/ui/icons";
@@ -170,10 +187,14 @@ import {
   publishEvent,
   setEventImageDisplay,
   updateEventDraft,
+  updateLiveEvent,
   uploadEventImage,
+  getMyEvent,
   type EventInput,
+  type LiveEventUpdateInput,
 } from "@/lib/api/events";
 import { isPlacesUnavailableError } from "@/lib/api/places";
+import { EVENT_EDIT_CONFLICT_CODE } from "@/lib/api/types";
 import type {
   AdminEventRecord,
   BannerFit,
@@ -187,6 +208,15 @@ import { SessionExpiredError } from "@/lib/auth/AuthContext";
 import { useAccountOwner } from "@/lib/auth/useAccountOwner";
 import { normaliseBeforeYouGo, validateBeforeYouGo, type BeforeYouGoPart } from "@/lib/before-you-go";
 import { eventClipsEnabled } from "@/lib/clips-flag";
+import {
+  AGE_RESTRICTION_LABELS,
+  AGE_RESTRICTION_TIGHTENED_CODE,
+  AGE_RESTRICTIONS,
+  ageRestrictionTightens,
+  isAgeRestriction,
+  type AgeRestriction,
+} from "@/lib/age-restriction";
+import { validateEventSections, type EventSectionType } from "@/lib/event-sections";
 import { describeBookingFeeShort } from "@/lib/fees";
 import { eventZone, formatAud, formatEventDateShort, formatEventTime, formatTimeAgo, toDateTimeInputParts } from "@/lib/format";
 import { LAST_ENTRY_DATE_MESSAGE, lastEntryDate, lastEntryNeedsDate, resolveLastEntry, type LastEntryTyped } from "@/lib/last-entry";
@@ -316,9 +346,22 @@ const PUBLISH_REFUSALS: Record<PublishRefusalCode, { text: string; reload: boole
 };
 
 /** The Manage event page's editors, each opened from its row (EditorPanel); the panel's element id is `panel-{name}`. */
-type ManagePanel = "cover" | "when" | "venue" | "tickets" | "refunds" | "publish" | "live-tickets" | "live-details" | "message" | "settings";
+type ManagePanel =
+  | "cover"
+  | "when"
+  | "venue"
+  | "tickets"
+  | "refunds"
+  | "publish"
+  | "live-tickets"
+  | "live-details"
+  | "message"
+  | "settings"
+  // A section's own panel (SectionsEditor.tsx sectionPanelName).
+  | `section-${string}`;
 
-const MANAGE_PANELS: readonly ManagePanel[] = ["cover", "when", "venue", "tickets", "refunds", "publish"];
+// "live-tickets": a live event's line on the ticket is there (its own Tickets panel isn't drawn then).
+const MANAGE_PANELS: readonly ManagePanel[] = ["cover", "when", "venue", "tickets", "refunds", "publish", "live-tickets"];
 
 /** The panel a control is in, for a control that isn't on the page yet (the last entry's date, only for a long event). */
 function panelOfControlId(id: string): ManagePanel | null {
@@ -429,6 +472,25 @@ function errorId(key: string): string {
   return `${key}-error`;
 }
 
+/** A 409 for an edit made to a version that's changed since: a live edit's `event_changed`, a draft's `event_edit_conflict`. */
+function isStaleEditError(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 409 && (err.body?.code === "event_changed" || err.body?.code === EVENT_EDIT_CONFLICT_CODE);
+}
+
+/** The Manage page's Age select (its errors are focused there). */
+const AGE_SELECT_ID = "option-age-select";
+
+/** A live event's Save changes, in the Manage page's top bar. */
+const LIVE_SAVE_ID = "live-save-changes";
+
+/** The Manage page's Show more (the "Before you go" rows). */
+const MANAGE_SHOW_MORE_ID = "manage-show-more";
+
+/** A "+ Link", "+ Lineup", "+ Playlist" or "+ New section" button. */
+function addSectionId(type: EventSectionType): string {
+  return `add-section-${type}`;
+}
+
 /**
  * The control to focus for each error (this form's, or the API's
  * fieldErrors), in the form's order: the first one present is focused when
@@ -443,6 +505,7 @@ function invalidControlIds(
   end: { date: string },
   zoneChoice: boolean,
   beforeYouGoId: string,
+  sectionsId: string = "",
 ): string[] {
   const order: [string, string][] = [
     ["organiserId", "organiserId"],
@@ -465,8 +528,8 @@ function invalidControlIds(
   for (let i = 0; i < ticketCount; i++) {
     for (const field of ["name", "price", "admits", "qty", "lock"]) order.push([`ticket-${i}-${field}`, `ticket-${i}-${field}`]);
   }
-  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"]);
-  return order.filter(([key]) => errors[key]).map(([, id]) => id);
+  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"], ["ageRestriction", AGE_SELECT_ID], ["sections", sectionsId]);
+  return order.filter(([key, id]) => errors[key] && id).map(([, id]) => id);
 }
 
 /** The event's start as an instant, once both parts are filled in and real (in the event's zone); undefined otherwise. */
@@ -596,6 +659,11 @@ export default function EventEditor(props: Props) {
   // Its length as the limit counts it, for the counter under it.
   const ticketNoteUsed = ticketNoteLength(ticketNote);
   const ticketNoteLeft = TICKET_NOTE_MAX_LENGTH - ticketNoteUsed;
+  // The age restriction (lib/age-restriction.ts; null: not said) and the event page's sections as typed (SectionsEditor.tsx),
+  // with the sections' errors by the API's paths (`sections[0].items[1].url`).
+  const [ageRestriction, setAgeRestriction] = useState<AgeRestriction | null>(initial?.ageRestriction ?? null);
+  const [sections, setSections] = useState<SectionDraft[]>(() => sectionDrafts(initial?.sections));
+  const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
 
   // Admin mode only.
   const [organiser, setOrganiser] = useState<PickedOrganiser | null>(null);
@@ -605,7 +673,14 @@ export default function EventEditor(props: Props) {
   const [publish, setPublish] = useState(false);
   const [reason, setReason] = useState("");
   // The version being edited (expectedUpdatedAt): the loaded one, then each save's.
-  const [version, setVersion] = useState(initial?.updatedAt);
+  const [version, setVersionState] = useState(initial?.updatedAt);
+  /**
+   * The version only moves forward: answers can land out of order (a Who's going change and a save), and an older
+   * one must never be sent as the expected version (the save would be refused as changed meanwhile).
+   */
+  function setVersion(next: string) {
+    setVersionState((prev) => (!prev || Date.parse(next) > Date.parse(prev) ? next : prev));
+  }
   const [conflict, setConflict] = useState(false);
 
   const [imageFile, setImageFile] = useState<Blob | null>(null);
@@ -650,7 +725,12 @@ export default function EventEditor(props: Props) {
   });
   // The event as last saved, here: its photo is what the photo field shows, even when the
   // clip step after it failed (and the page wasn't told, or left).
-  const [savedRecord, setSavedRecord] = useState<EventRecord | undefined>(initial);
+  const [savedRecord, setSavedRecordState] = useState<EventRecord | undefined>(initial);
+  /** The record as the server last answered it: shown here, and its version is the one the next save is made against. */
+  function setSavedRecord(record: EventRecord) {
+    setSavedRecordState(record);
+    setVersion(record.updatedAt);
+  }
   const formRef = useRef<HTMLFormElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const descriptionFormatting = useTextFormatting(descriptionRef, setDescription);
@@ -683,6 +763,11 @@ export default function EventEditor(props: Props) {
   const [showTicketNote, setShowTicketNote] = useState(() => Boolean(initial?.ticketNote));
   const [previewOpen, setPreviewOpen] = useState(false);
   const insights = useEventInsights(manage && initial ? initial.eventId : null, getToken);
+  // Step 3's Payouts row names the bank Stripe pays (frame 807:12226: "CommBank •••• 2210") once payouts are on.
+  // Read once the Publish step is first shown (its checklist names the bank), not on every New event's open.
+  const [publishStepSeen, setPublishStepSeen] = useState(false);
+  if (step === 3 && !publishStepSeen) setPublishStepSeen(true);
+  const payoutBank = usePayoutAccount(!isAdmin && !manage && props.payoutsEnabled === true && publishStepSeen, getToken);
   // When the editor was opened: what the checklist's "already ended" is judged against (advisory; the server decides).
   const [openedAt] = useState(() => Date.now());
   // The photo as it'd show (an object URL from EventImageField), for the summary and the live preview.
@@ -738,6 +823,8 @@ export default function EventEditor(props: Props) {
   const focusRefund = useRef<"choice" | "days" | null>(null);
   // A save that didn't validate here: focus goes to the first field that needs fixing, once its error is shown.
   const focusInvalidId = useRef<string | null>(null);
+  // Focus goes to the first of these that's on the page once it renders (a section removed: the next row, …).
+  const focusFirstOf = useRef<string[] | null>(null);
   const stepTitleRef = useRef<HTMLHeadingElement>(null);
   // Set by a step change the person made (Next, Back, the rail): the new step's title is scrolled to and focused.
   const focusStepTitle = useRef(false);
@@ -753,6 +840,17 @@ export default function EventEditor(props: Props) {
       const element = document.getElementById(focusInvalidId.current);
       focusInvalidId.current = null;
       element?.focus();
+    }
+    if (focusFirstOf.current) {
+      const ids = focusFirstOf.current;
+      focusFirstOf.current = null;
+      for (const id of ids) {
+        const element = document.getElementById(id);
+        if (element) {
+          element.focus();
+          break;
+        }
+      }
     }
     if (focusRefund.current) {
       const element = focusRefund.current === "days" ? refundDaysRef.current : refundChoiceRef.current;
@@ -809,6 +907,20 @@ export default function EventEditor(props: Props) {
       setSubmitError(err.message);
       return;
     }
+    // An organiser's save of a version someone else has changed since (a live edit's `event_changed`, a draft's
+    // `event_edit_conflict`): the same "someone changed this, reload" note.
+    if (!isAdmin && isStaleEditError(err)) {
+      setConflict(true);
+      setSubmitError(null);
+      return;
+    }
+    // The event has orders, and its age restriction may only be relaxed: the reason is by Age, which is focused.
+    if (err instanceof ApiError && err.status === 409 && err.body?.code === AGE_RESTRICTION_TIGHTENED_CODE) {
+      setErrors((prev) => ({ ...prev, ageRestriction: err.fieldErrors?.ageRestriction ?? err.message }));
+      setSubmitError("Not saved: the age restriction can\u2019t be made stricter now. See Age.");
+      focusControl(AGE_SELECT_ID);
+      return;
+    }
     if (isAdmin && err instanceof ApiError && err.status === 409 && err.fieldErrors?.expectedUpdatedAt) {
       setConflict(true);
       setSubmitError(null);
@@ -841,7 +953,18 @@ export default function EventEditor(props: Props) {
     // Google couldn't check the place being saved: the pin alone instead (a confirmed pin is kept).
     if (isPlacesUnavailableError(err)) venueLocation.manual(PLACES_UNAVAILABLE_NOTE);
     if (err instanceof ApiError && err.fieldErrors) {
-      const fieldErrors = formKeyedFieldErrors(err.fieldErrors);
+      // The sections' errors are shown by their inputs (keyed by path), with one entry in the summary.
+      const sectionPaths: Record<string, string> = {};
+      const rest: Record<string, string> = {};
+      for (const [key, message] of Object.entries(err.fieldErrors)) {
+        if (key.startsWith("sections[")) sectionPaths[key] = message;
+        else rest[key] = message;
+      }
+      if (Object.keys(sectionPaths).length > 0) {
+        showSectionErrors(sectionPaths);
+        rest.sections ??= Object.values(sectionPaths)[0];
+      }
+      const fieldErrors = formKeyedFieldErrors(rest);
       setErrors((prev) => ({ ...prev, ...fieldErrors }));
       // Focus the first field the API refused, as for this form's own errors (its message is read with it).
       focusFirstInvalid(fieldErrors);
@@ -890,7 +1013,9 @@ export default function EventEditor(props: Props) {
     const element = document.getElementById(id);
     if (!element) return { panel: panelOfControlId(id), essentials: false };
     const name = element.closest<HTMLElement>("[data-editor-panel]")?.dataset.editorPanel;
-    const inPanel = MANAGE_PANELS.find((candidate) => candidate === name) ?? null;
+    const inPanel: ManagePanel | null = name?.startsWith("section-")
+      ? `section-${name.slice("section-".length)}`
+      : (MANAGE_PANELS.find((candidate) => candidate === name) ?? null);
     return {
       panel: inPanel,
       essentials: element.closest("[data-essentials]") !== null,
@@ -916,7 +1041,8 @@ export default function EventEditor(props: Props) {
   function focusFirstInvalid(fieldErrors: Record<string, string>) {
     // The rows as a save checks them: the first input with an error, else (the API's) the first input.
     const rowErrors = validateBeforeYouGo(beforeYouGo)?.rows ?? [];
-    const first = invalidControlIds(fieldErrors, ticketTypes.length, start, end, zoneChoice, beforeYouGoTarget(rowErrors))[0] ?? null;
+    const first =
+      invalidControlIds(fieldErrors, ticketTypes.length, start, end, zoneChoice, beforeYouGoTarget(rowErrors), sectionsTarget(sectionErrorsRef.current))[0] ?? null;
     focusInvalidId.current = first;
     if (first) revealControl(first);
   }
@@ -950,6 +1076,55 @@ export default function EventEditor(props: Props) {
       for (const key of Object.keys(next)) if (/^ticket-\d+-lock$/.test(key)) delete next[key];
       return next;
     });
+  }
+
+  /** The sections' errors (ours or the API's), kept in a ref too: a save focuses the first in the same turn. */
+  const sectionErrorsRef = useRef<Record<string, string>>({});
+  function showSectionErrors(next: Record<string, string>) {
+    sectionErrorsRef.current = next;
+    setSectionErrors(next);
+  }
+
+  /** Where a sections error is focused: the first input showing one, else the first section's row (on the page). */
+  function sectionsTarget(errorsByPath: Record<string, string> = sectionErrors): string {
+    for (const path of Object.keys(errorsByPath)) {
+      const spot = sectionInputIdForPath(path);
+      if (spot) return spot.id;
+    }
+    return sections[0] ? `section-row-${sections[0].id}` : "";
+  }
+
+  /** A section changed: its rows' errors no longer apply (positions may have moved). */
+  function changeSection(index: number, next: SectionDraft) {
+    setSections((prev) => prev.map((draft, i) => (i === index ? next : draft)));
+    if (Object.keys(sectionErrorsRef.current).length > 0) showSectionErrors({});
+    clearErrors("sections");
+  }
+
+  /** "+ Link", "+ Lineup", "+ Playlist", "+ New section": the section is added and its panel opened. */
+  function addSection(type: EventSectionType) {
+    if (!canAddSection(sections, type)) return;
+    const added = emptySection(type);
+    setSections((prev) => [...prev, added]);
+    setPanel(sectionPanelName(added));
+  }
+
+  /**
+   * Remove this section: off the page (on the next save); the panel closes and focus goes to the next section's row,
+   * else the "+ …" button that's back for its kind, else Show more.
+   */
+  function removeSection(index: number) {
+    const removed = sections[index];
+    const next = sections[index + 1];
+    focusFirstOf.current = [
+      ...(next ? [`section-row-${next.id}`] : []),
+      ...(removed ? [addSectionId(removed.type)] : []),
+      MANAGE_SHOW_MORE_ID,
+    ];
+    setSections((prev) => prev.filter((_, i) => i !== index));
+    showSectionErrors({});
+    clearErrors("sections");
+    setPanel(null);
   }
 
   /** Where a "Before you go" error is focused: the first input showing one, else the first row's label (or Add a row). */
@@ -1038,6 +1213,14 @@ export default function EventEditor(props: Props) {
       refundDays: refundDaysNumber(),
       ticketNote,
     });
+    // The sections, checked as the API checks them: each input shows its own error, the summary has one entry.
+    // Only the Manage page has them (the steps and the admin's editor don't, so no entry could point anywhere).
+    if (manage) {
+      const sectionCheck = validateEventSections(sectionInputs(sections), { ticketingMode });
+      showSectionErrors(sectionCheck.errors);
+      const sectionProblem = Object.values(sectionCheck.errors)[0];
+      if (sectionProblem) nextErrors.sections = sectionProblem;
+    }
     setErrors(nextErrors);
     // Each "Before you go" input shows its own error (the summary has the one entry, nextErrors.beforeYouGo).
     setBeforeYouGoErrors(validateBeforeYouGo(beforeYouGo)?.rows ?? []);
@@ -1072,6 +1255,12 @@ export default function EventEditor(props: Props) {
       // time always resolves here: its date as typed (24 hours or more), else from the start.
       lastEntry: lastEntryTime ? resolveLastEntry(start, end, lastEntryTyped) : null,
     };
+    // The Manage page's age restriction and sections, always sent from there (null clears them). The steps don't have
+    // them, so they're left as stored (absent).
+    if (manage) {
+      input.ageRestriction = ageRestriction;
+      input.sections = sections.length > 0 ? sectionInputs(sections) : null;
+    }
     // The venue's location: only when it differs from what's saved (absent keeps it; null removes it).
     const location = locationChange(venueLocation.input, current?.location);
     if (location !== undefined) input.location = location;
@@ -1573,6 +1762,8 @@ export default function EventEditor(props: Props) {
     externalProvider: initial?.externalProvider,
     refundPolicy,
     refundDays: refundDaysNumber(),
+    ageRestriction,
+    sections: sectionInputs(sections),
   });
   // An external event has a price line only when the organiser gave a price.
   const price =
@@ -1644,6 +1835,22 @@ export default function EventEditor(props: Props) {
         ? `Up to ${typedRefundDays} ${typedRefundDays === 1 ? "day" : "days"}`
         : "Up to … days";
   const eventPath = current ? encodeURIComponent(current.eventId) : "";
+  // A live event's Manage page (Latte's frame 807:11475 is one): while it's on sale its description, category, Before you
+  // go, the line on the ticket, the age restriction and the sections can change, saved at once with Save changes (PATCH
+  // /events/{id}/live, no new review). Not once it's ended, nor for an organiser whose events Sheltüh checks first.
+  const liveEdit = manage && published && !eventReviewRequired && !(endIso && Date.parse(endIso) <= openedAt);
+  // The age restriction can only be relaxed once tickets have sold (the API refuses a stricter one, 409).
+  const savedAge = current?.ageRestriction ?? null;
+  const ageWord = ageRestriction ? AGE_RESTRICTION_LABELS[ageRestriction] : "Not set";
+  const ageOptions = [
+    // Clearing it loosens it (no restriction), so it's always allowed.
+    { value: "", label: "Not set", disabled: places.sold > 0 && ageRestrictionTightens(savedAge, null) },
+    ...AGE_RESTRICTIONS.map((code) => ({
+      value: code,
+      label: AGE_RESTRICTION_LABELS[code],
+      disabled: places.sold > 0 && ageRestrictionTightens(savedAge, code),
+    })),
+  ];
   const publicPath = published && current?.slug ? `/events/${encodeURIComponent(current.slug)}` : null;
   // Who bought and who's coming: any event Sheltüh has seen, ticketed here (the Orders page lists none until it sells).
   const buyersOpen = !neverSent && !external;
@@ -1906,6 +2113,10 @@ export default function EventEditor(props: Props) {
           <dt className={BODY_S_STRONG}>Who can find this event?</dt>
           <dd className="text-sm">Public: once it&rsquo;s live it shows on Discover and Nearby. There&rsquo;s no other choice yet.</dd>
         </div>
+        <div className="flex flex-col gap-2">
+          <dt className={BODY_S_STRONG}>Age</dt>
+          <dd className="text-sm">{ageWord}</dd>
+        </div>
         {!external && (
           <>
             <div className="flex flex-col gap-2">
@@ -1932,7 +2143,11 @@ export default function EventEditor(props: Props) {
     </EditorPanel>
   );
 
-  function manageOptions(editable: boolean) {
+  /**
+   * The settings beside the rows. `editable`: a draft's (every setting opens its editor); `live`: a live event's, whose age
+   * restriction can still change (the rest open what can be done instead).
+   */
+  function manageOptions(editable: boolean, live = false) {
     // The photo as the photo field shows it; a live event's (public) photo once it can't be edited (no field then).
     const coverUrl = photoUrl ?? (!editable && published ? current?.imageUrl : undefined);
     return (
@@ -2010,6 +2225,46 @@ export default function EventEditor(props: Props) {
             )}
           </OptionRow>
         )}
+        {/* "Option · Age" (frame 807:11475): who can come, chosen here; relaxed only once tickets have sold. */}
+        <div className="flex flex-col gap-2">
+          <OptionRow icon={<AgeIcon />} label="Age" labelId="option-age">
+            {editable || live ? (
+              <DashSelect
+                id={AGE_SELECT_ID}
+                aria-labelledby="option-age"
+                aria-invalid={errors.ageRestriction ? true : undefined}
+                aria-describedby={errors.ageRestriction ? errorId("ageRestriction") : places.sold > 0 ? "option-age-hint" : undefined}
+                value={ageRestriction ?? ""}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setAgeRestriction(isAgeRestriction(value) ? value : null);
+                  clearErrors("ageRestriction");
+                }}
+                options={ageOptions}
+              />
+            ) : (
+              settingButton("age", ageWord, "settings")
+            )}
+          </OptionRow>
+          {(editable || live) && places.sold > 0 && !errors.ageRestriction && (
+            <p id="option-age-hint" className="body-s text-muted">
+              Tickets have sold, so it can only be relaxed.
+            </p>
+          )}
+          {fieldError("ageRestriction")}
+        </div>
+        {/* "Option · Who's going": saved at once. Only for events ticketed on Sheltüh (the people going are its buyers). */}
+        {!external && current && (
+          <WhosGoingOption
+            eventId={current.eventId}
+            shown={current.whosGoingShown ?? true}
+            locked={current.whosGoingLocked ?? false}
+            getToken={saveToken}
+            // Not while the form is saving: both move the version, and the save would be refused as changed meanwhile.
+            disabled={saving || submitting}
+            onSaved={(setting) => setVersion(setting.updatedAt)}
+          />
+        )}
         <InsightsBox
           insightsHref={`/dashboard/events/${eventPath}/analytics`}
           sold={places.sold}
@@ -2022,7 +2277,179 @@ export default function EventEditor(props: Props) {
     );
   }
 
-  if (locked) {
+  // A live event's panels: its tickets (more released, the order they open in), why its date and venue can't change
+  // here, and messaging its ticket holders. On its Manage page whether or not it can still be edited.
+  // `ticketNote`: the line on the ticket, while it can still change (a live event that can be edited).
+  /**
+   * A release or a release-order change moves the event's version on the server (not through this form): the event is
+   * read again so the next Save changes is made against it. If the read fails, that save is refused as changed
+   * meanwhile and says to reload, so nothing is lost.
+   */
+  async function catchUpAfterTicketChange() {
+    if (!current || props.mode === "admin") return;
+    try {
+      setSavedRecord(await getMyEvent(current.eventId, getToken));
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err;
+    }
+  }
+
+  function liveManagePanels(ticketNote: ReactNode = null) {
+    if (!published || !current) return null;
+    return (
+      <>
+        {/* A live event's tickets: more released, and the order they open in (the rows open it). */}
+        <EditorPanel
+          name="live-tickets"
+          open={panel === "live-tickets"}
+          onClose={closePanel("live-tickets")}
+          title="Tickets"
+          subtitle="Release more, or change the order they go on sale."
+          note={null}
+        >
+          <ReleaseTicketsPanel event={current} getToken={getToken} onChanged={() => void catchUpAfterTicketChange()} />
+          <TicketLockPanel event={current} getToken={getToken} onChanged={() => void catchUpAfterTicketChange()} />
+          {ticketNote}
+        </EditorPanel>
+        <EditorPanel
+          name="live-details"
+          open={panel === "live-details"}
+          onClose={closePanel("live-details")}
+          title="Date and venue"
+          note={null}
+        >
+          <dl className="flex flex-col gap-4 text-foreground">
+            <div className="flex flex-col gap-2">
+              <dt className={BODY_S_STRONG}>Date and time</dt>
+              <dd className="font-mono text-sm">{rowWhen || "Not set"}</dd>
+            </div>
+            <div className="flex flex-col gap-2">
+              <dt className={BODY_S_STRONG}>Venue</dt>
+              <dd className="font-mono text-sm">{rowVenue || "Not set"}</dd>
+            </div>
+          </dl>
+          <p className="body-s text-muted">
+            A live event&rsquo;s date, time and venue can&rsquo;t be changed here, as buyers have tickets for them. To change
+            them, email{" "}
+            <a href={`mailto:${SUPPORT_EMAIL}`} className="text-foreground underline underline-offset-4">
+              {SUPPORT_EMAIL}
+            </a>
+            .
+          </p>
+        </EditorPanel>
+        <EditorPanel
+          name="message"
+          open={panel === "message"}
+          onClose={closePanel("message")}
+          title="Message ticket holders"
+          note={null}
+        >
+          <MessageHoldersPanel event={current} getToken={getToken} />
+        </EditorPanel>
+      </>
+    );
+  }
+
+  /** "+ Link", "+ Lineup", "+ Playlist" (frame 807:11475, "Add more": the 48px outlined buttons), then Show more. */
+  function addMoreRow(showMoreButton: ReactNode) {
+    const kinds = [
+      { type: "links", label: "+ Link" },
+      { type: "lineup", label: "+ Lineup" },
+      { type: "playlist", label: "+ Playlist" },
+    ] as const;
+    return (
+      <div data-add-more="" className="flex flex-wrap items-center gap-2">
+        {kinds
+          .filter((kind) => canAddSection(sections, kind.type))
+          .map((kind) => (
+            <button
+              key={kind.type}
+              id={addSectionId(kind.type)}
+              type="button"
+              data-add-section={kind.type}
+              aria-haspopup="dialog"
+              onClick={() => addSection(kind.type)}
+              className={manageButtonClass("outline")}
+            >
+              {kind.label}
+            </button>
+          ))}
+        {showMoreButton}
+      </div>
+    );
+  }
+
+  /** The sections added (each a row that opens its panel), then "More to say? + New section" (frame: "New section"). */
+  function sectionRows() {
+    const icons = { links: <LinkIcon />, lineup: <UsersIcon />, playlist: <MusicIcon />, custom: <TextIcon /> };
+    return (
+      <>
+        {sections.map((draft, index) => {
+          const summary = sectionSummary(draft);
+          const name = sectionPanelName(draft);
+          const flagged = Object.keys(sectionErrors).some((key) => key === `sections[${index}]` || key.startsWith(`sections[${index}].`));
+          return (
+            <FieldRow
+              key={draft.id}
+              id={`section-row-${draft.id}`}
+              icon={icons[draft.type]}
+              name={summary.name}
+              placeholder={summary.empty}
+              flagged={flagged}
+              onOpen={() => setPanel(name)}
+              controls={`panel-${name}`}
+            >
+              {summary.text}
+            </FieldRow>
+          );
+        })}
+        {canAddSection(sections, "custom") && (
+          <div data-new-section="" className="flex flex-wrap items-center justify-center gap-4">
+            <p className="text-base leading-[1.3] tracking-[-0.0075em] text-muted">More to say?</p>
+            <button
+              id={addSectionId("custom")}
+              type="button"
+              data-add-section="custom"
+              aria-haspopup="dialog"
+              onClick={() => addSection("custom")}
+              className={manageButtonClass("outline")}
+            >
+              + New section
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  /** Each section's panel: its fields, and Remove this section. Kept mounted (EditorPanel), as the other panels are. */
+  const sectionPanels = sections.map((draft, index) => {
+    const name = sectionPanelName(draft);
+    const title = { links: "Links", lineup: "Lineup", playlist: "Playlist", custom: "Your section" }[draft.type];
+    return (
+      <EditorPanel
+        key={draft.id}
+        name={name}
+        open={panel === name}
+        onClose={() => {
+          closePanel(name)();
+          // Back to its row (the "+ …" that opened it is gone now). Removed, there's no row: removeSection chose.
+          document.getElementById(`section-row-${draft.id}`)?.focus();
+        }}
+        title={title}
+      >
+        <SectionFields
+          draft={draft}
+          index={index}
+          errors={sectionErrors}
+          onChange={(next) => changeSection(index, next)}
+          onRemove={() => removeSection(index)}
+        />
+      </EditorPanel>
+    );
+  });
+
+  if (locked && !liveEdit) {
     const lockedNotice = outcome ? (
       <PublishOutcomeView outcome={outcome} ref={outcomeRef} />
     ) : manage ? (
@@ -2119,57 +2546,7 @@ export default function EventEditor(props: Props) {
             options={manageOptions(false)}
             panels={
               <>
-                {published && (
-                <>
-                  {/* A live event's tickets: more released, and the order they open in (the rows open it). */}
-                  <EditorPanel
-                    name="live-tickets"
-                    open={panel === "live-tickets"}
-                    onClose={closePanel("live-tickets")}
-                    title="Tickets"
-                    subtitle="Release more, or change the order they go on sale."
-                    note={null}
-                  >
-                    <ReleaseTicketsPanel event={current} getToken={getToken} />
-                    <TicketLockPanel event={current} getToken={getToken} />
-                  </EditorPanel>
-                  <EditorPanel
-                    name="live-details"
-                    open={panel === "live-details"}
-                    onClose={closePanel("live-details")}
-                    title="Date and venue"
-                    note={null}
-                  >
-                    <dl className="flex flex-col gap-4 text-foreground">
-                      <div className="flex flex-col gap-2">
-                        <dt className={BODY_S_STRONG}>Date and time</dt>
-                        <dd className="font-mono text-sm">{rowWhen || "Not set"}</dd>
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        <dt className={BODY_S_STRONG}>Venue</dt>
-                        <dd className="font-mono text-sm">{rowVenue || "Not set"}</dd>
-                      </div>
-                    </dl>
-                    <p className="body-s text-muted">
-                      A live event&rsquo;s date, time and venue can&rsquo;t be changed here, as buyers have tickets for them. To change
-                      them, email{" "}
-                      <a href={`mailto:${SUPPORT_EMAIL}`} className="text-foreground underline underline-offset-4">
-                        {SUPPORT_EMAIL}
-                      </a>
-                      .
-                    </p>
-                  </EditorPanel>
-                  <EditorPanel
-                    name="message"
-                    open={panel === "message"}
-                    onClose={closePanel("message")}
-                    title="Message ticket holders"
-                    note={null}
-                  >
-                    <MessageHoldersPanel event={current} getToken={getToken} />
-                  </EditorPanel>
-                </>
-              )}
+                {liveManagePanels()}
                 {settingsPanel}
               </>
             }
@@ -2335,6 +2712,10 @@ export default function EventEditor(props: Props) {
         return null;
       case "beforeYouGo":
         return beforeYouGoTarget(beforeYouGoErrors);
+      case "ageRestriction":
+        return AGE_SELECT_ID;
+      case "sections":
+        return sectionsTarget() || null;
       default:
         return key;
     }
@@ -2534,10 +2915,16 @@ export default function EventEditor(props: Props) {
             Your changes haven&rsquo;t been saved. Reload to see the latest version, then make your changes again (reloading discards what
             you&rsquo;ve typed here).
           </p>
-          {onReload && (
+          {onReload ? (
             <button type="button" onClick={onReload} className="btn btn-outline btn-sm mt-3 w-fit">
               Reload latest version
             </button>
+          ) : (
+            !isAdmin && (
+              <button type="button" onClick={() => window.location.reload()} className="btn btn-outline btn-sm mt-3 w-fit">
+                Reload latest version
+              </button>
+            )
           )}
         </div>
       )}
@@ -2552,7 +2939,8 @@ export default function EventEditor(props: Props) {
                 showSessionExpired(false);
                 setSubmitError(null);
                 setStatus(signedInAgainMessage("save"));
-                (manage ? document.getElementById("title") : saveRef.current)?.focus();
+                // A live event has no title field here: its Save changes, then.
+                (manage ? (document.getElementById("title") ?? document.getElementById(LIVE_SAVE_ID)) : saveRef.current)?.focus();
               }}
             />
           ) : (
@@ -3310,6 +3698,58 @@ export default function EventEditor(props: Props) {
     </>
   );
 
+  /**
+   * A live event's Save changes (PATCH /events/{id}/live): what can change while it's on sale, against the version on
+   * screen (a stale one is the "someone changed this" note). Saved at once, with no new review.
+   */
+  async function handleLiveSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!current || saving) return;
+    setSubmitError(null);
+    showSessionExpired(false);
+    setStatus(null);
+    setConflict(false);
+    // Only what can change live is checked (the rest can't be changed here, and isn't sent).
+    const nextErrors: Record<string, string> = {};
+    for (const key of ["description", "beforeYouGo", ...(external ? [] : ["ticketNote"])]) {
+      if (problems[key]) nextErrors[key] = problems[key];
+    }
+    const sectionCheck = validateEventSections(sectionInputs(sections), { ticketingMode });
+    showSectionErrors(sectionCheck.errors);
+    const sectionProblem = Object.values(sectionCheck.errors)[0];
+    if (sectionProblem) nextErrors.sections = sectionProblem;
+    setErrors(nextErrors);
+    setBeforeYouGoErrors(validateBeforeYouGo(beforeYouGo)?.rows ?? []);
+    if (Object.keys(nextErrors).length > 0) {
+      focusFirstInvalid(nextErrors);
+      const count = Object.keys(nextErrors).length;
+      setStatus(`Not saved: ${count === 1 ? "1 field needs" : `${count} fields need`} fixing. The first one is focused.`);
+      return;
+    }
+    if (refuseOtherAccount()) return;
+    const input: LiveEventUpdateInput = {
+      expectedUpdatedAt: version ?? current.updatedAt,
+      description: description.trim(),
+      category,
+      beforeYouGo: normaliseBeforeYouGo(beforeYouGo) ? beforeYouGo : null,
+      ageRestriction,
+      sections: sections.length > 0 ? sectionInputs(sections) : null,
+    };
+    if (!external) input.ticketNote = normaliseTicketNote(ticketNote);
+    setSaving(true);
+    try {
+      const record = await updateLiveEvent(current.eventId, input, saveToken);
+      setVersion(record.updatedAt);
+      setSavedRecord(record);
+      if (props.mode !== "admin") props.onSaved(record);
+      setStatus("Saved. Your event page shows the changes now.");
+    } catch (err) {
+      handleError(err, "Couldn\u2019t save your changes.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (manage && initial) {
     /** The top bar's Publish… (or Resubmit for review): its panel, with the checklist and the question (Cancel focused). */
     function startPublish() {
@@ -3332,8 +3772,22 @@ export default function EventEditor(props: Props) {
         />
       ) : null;
 
+    const showMoreButton = (
+      <button
+        id={MANAGE_SHOW_MORE_ID}
+        type="button"
+        aria-expanded={showMore}
+        aria-controls="event-essentials"
+        onClick={() => setShowMore(!showMore)}
+        className={`${BODY_S_STRONG} inline-flex min-h-12 items-center px-2 text-foreground underline-offset-4 hover:underline`}
+      >
+        {showMore ? "Show less" : "Show more"}
+      </button>
+    );
+
     return (
-      <form ref={formRef} onSubmit={handleSave} className="flex flex-col gap-6" noValidate>
+      <>
+      <form ref={formRef} onSubmit={liveEdit ? handleLiveSave : handleSave} className="flex flex-col gap-6" noValidate>
         {/* The form's default button: Enter in a field saves, as it always has (Save changes is in More ⋯). */}
         <button ref={saveRef} type="submit" hidden tabIndex={-1}>
           Save changes
@@ -3347,7 +3801,17 @@ export default function EventEditor(props: Props) {
                   {viewButton}
                   {moreMenu}
                   {/* busy, not disabled: the button keeps focus while it works (a disabled one drops it to the page).
-                      It saves what's on screen, then sends it (the panel's checklist first). */}
+                      It saves what's on screen, then sends it (the panel's checklist first). Live: Save changes, at once. */}
+                  {liveEdit ? (
+                    <button
+                      id={LIVE_SAVE_ID}
+                      type="submit"
+                      aria-busy={saving || undefined}
+                      className={manageButtonClass("signal")}
+                    >
+                      {saving ? "Saving…" : "Save changes"}
+                    </button>
+                  ) : (
                   <button
                     type="button"
                     aria-busy={submitting || undefined}
@@ -3362,13 +3826,16 @@ export default function EventEditor(props: Props) {
                   >
                     {removed ? "Resubmit for review" : "Submit for review"}
                   </button>
+                  )}
                 </>
               }
             />
           }
           notices={
-            moderationNote || alerts ? (
+            // Just published here: the outcome (focused) stays on the page, now the live event's editor.
+            outcome || moderationNote || alerts ? (
               <>
+                {outcome && <PublishOutcomeView outcome={outcome} ref={outcomeRef} />}
                 {moderationNote}
                 {alerts}
               </>
@@ -3379,6 +3846,10 @@ export default function EventEditor(props: Props) {
             <>
               <TitleBlock
                 title={
+                  liveEdit ? (
+                    // A live event's name can't change here (buyers have tickets for it).
+                    <h2 className={MANAGE_TITLE_CLASS}>{title.trim() || "Untitled event"}</h2>
+                  ) : (
                   <div className="flex flex-col gap-2">
                     <label htmlFor="title" className="sr-only">
                       Title
@@ -3403,21 +3874,12 @@ export default function EventEditor(props: Props) {
                     />
                     {fieldError("title")}
                   </div>
+                  )
                 }
                 category={<CategoryChips value={category} onChange={setCategory} />}
               />
-              {manageFieldRows(true)}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  aria-expanded={showMore}
-                  aria-controls="event-essentials"
-                  onClick={() => setShowMore(!showMore)}
-                  className={`${BODY_S_STRONG} inline-flex min-h-12 items-center text-foreground underline-offset-4 hover:underline`}
-                >
-                  {showMore ? "Show less" : "Show more"}
-                </button>
-              </div>
+              {manageFieldRows(!liveEdit)}
+              {addMoreRow(showMoreButton)}
               {/* The essentials (Before you go), opened by Show more; hidden, never unmounted, so its rows stay as typed. */}
               <div
                 id="event-essentials"
@@ -3453,12 +3915,20 @@ export default function EventEditor(props: Props) {
                 </p>
                 {fieldError("description")}
               </div>
+              {sectionRows()}
             </>
           }
-          options={manageOptions(true)}
+          options={manageOptions(!liveEdit, liveEdit)}
           panels={
+            liveEdit ? (
+              <>
+                {settingsPanel}
+                {sectionPanels}
+              </>
+            ) : (
             <>
               {settingsPanel}
+              {sectionPanels}
               <EditorPanel
                 name="cover"
                 open={panel === "cover"}
@@ -3517,10 +3987,23 @@ export default function EventEditor(props: Props) {
                 <div className="flex flex-col gap-4">{publishControls}</div>
               </EditorPanel>
             </>
+            )
           }
         />
         {previewSheet}
       </form>
+      {/* A live event's ticket panels hold forms of their own (release, lock, message), so they sit outside this one
+          (a form can't hold a form). The line on the ticket is state, saved by this form's Save changes. */}
+      {liveEdit &&
+        liveManagePanels(
+          !external && (
+            <div className="flex flex-col gap-2 border-t border-surface-border pt-6">
+              {ticketNoteCard}
+              <p className="body-s text-muted">The line on the ticket is saved when you press Save changes.</p>
+            </div>
+          ),
+        )}
+      </>
     );
   }
 
@@ -3614,8 +4097,8 @@ export default function EventEditor(props: Props) {
             key: "payouts",
             state: payoutsNeeded ? ("todo" as const) : ("done" as const),
             name: "Payouts",
-            // The frame names the bank account ("CommBank ···· 2210"); until the API sends it, the Stripe account.
-            value: payoutsNeeded ? "Set up payouts before you submit" : "Stripe account · Connected",
+            // The frame names the bank account ("CommBank •••• 2210"); the Stripe account while that isn't known.
+            value: payoutsNeeded ? "Set up payouts before you submit" : (payoutBank ?? PAYOUT_ACCOUNT_FALLBACK),
             action: payoutsNeeded ? (
               <Link href={PAYOUTS_SETUP_HREF} className={CHECK_ACTION}>
                 Set up payouts <span aria-hidden="true">→</span>
