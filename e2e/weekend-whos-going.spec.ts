@@ -201,6 +201,10 @@ test.describe("This weekend at 390×844", () => {
     await expect(first.getByRole("heading", { level: 3 })).toHaveText("Here & Now");
     await expect(first.locator("[data-card-going]")).toHaveText("42 going");
     await expect(cards.nth(1).locator("[data-card-going]")).toHaveText("118 going");
+    // The app's Avatar stack: three 24px rounded squares (radius 6), never circles.
+    const squares = first.locator("[data-card-faces] > *");
+    await expect(squares).toHaveCount(3);
+    expect(await squares.first().evaluate((el) => [el.getBoundingClientRect().width, getComputedStyle(el).borderTopLeftRadius])).toEqual([24, "6px"]);
     // The all-inclusive price labels.
     await expect(first.locator("[data-price-tag]")).toHaveText("A$25.94");
     await expect(cards.nth(1).locator("[data-price-tag]")).toHaveText("From A$67");
@@ -308,7 +312,7 @@ test.describe("Who's going? on the event page at 390×844", () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
 
-  test("signed out: the count alone, no faces or +N; hidden when fewer than three are going", async ({ page }) => {
+  test("signed out: the count alone, no faces or +N; under three, the filler squares and 'Who’s going?', never a number", async ({ page }) => {
     await mockApi(page);
     await page.goto("/events/here-and-now");
     const card = page.getByRole("region", { name: "Who’s going?" });
@@ -321,6 +325,11 @@ test.describe("Who's going? on the event page at 390×844", () => {
     await mockApi(page, { going: 2 });
     await page.reload();
     await expect(page.getByRole("region", { name: "Who's going" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("region", { name: "Who’s going?" })).toHaveCount(0);
+    const empty = page.getByRole("region", { name: "Who’s going?" });
+    await expect(empty.locator("[data-going-empty]")).toHaveText("Who’s going?");
+    await expect(empty).not.toContainText(/\d+ going/);
+    await expect(empty.locator("[data-going-filler]")).toHaveCount(3);
+    // Square, never round.
+    expect(await empty.locator("[data-going-filler]").first().evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("8px");
   });
 });

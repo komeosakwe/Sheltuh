@@ -3,6 +3,7 @@ import EventArt from "@/components/EventArt";
 import SaveButton from "@/components/favourites/SaveButton";
 import CardPrice from "@/components/ui/CardPrice";
 import GoingRow from "@/components/ui/GoingRow";
+import { goingFillerSource } from "@/lib/going-display";
 import { isApiConfigured } from "@/lib/api/client";
 import { cardGoing, cardGoingFaces, cardState, categoryLabel, placeParts } from "@/lib/event-card";
 import type { SheltuhEvent } from "@/lib/types";
@@ -79,7 +80,8 @@ export default function SavedEventCard({
       </h3>
       {place && <p className="truncate font-mono text-xs leading-4 text-muted">{place}</p>}
       <div className="mt-auto flex min-h-10 items-center gap-2">
-        {going && <GoingRow going={going} faces={faces} />}
+        {/* Who's going, always (never empty: the filler squares and "Who’s going?"), but no question once it's over. */}
+        {(going || state !== "ended") && <GoingRow going={going} faces={faces} source={goingFillerSource(event)} />}
         <CardPrice event={event} now={now} variant="tag" className="ml-auto shrink-0" />
       </div>
       <SaveButton

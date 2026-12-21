@@ -83,9 +83,11 @@ describe("This weekend, live", () => {
       const sat = cards.find((card) => card.querySelector("h3")?.textContent === "Event sat") as HTMLElement;
       const sun = cards.find((card) => card.querySelector("h3")?.textContent === "Event sun") as HTMLElement;
       expect(sat.querySelector("[data-card-going]")).toHaveTextContent(/^42 going$/);
-      // Live list payloads carry no names: no faces.
-      expect(sat.querySelector("[data-card-faces]")).toBeNull();
+      // Live list payloads carry no names: no faces (the filler squares instead).
+      expect(sat.querySelector("[data-card-face]")).toBeNull();
       expect(sun.querySelector("[data-card-going]")).toBeNull();
+      // No count: "Who’s going?", never "0 going".
+      expect(sun.querySelector("[data-card-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
       // The card's one link is its title.
       expect(within(sat).getByRole("link", { name: "Event sat" })).toHaveAttribute("href", "/events/sat");
     }
