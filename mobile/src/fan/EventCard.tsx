@@ -27,7 +27,10 @@ export const ON_PHOTO = { name: "#ffffff", line: figma.cream } as const;
  * keep at least 4.5:1 even on a white photo (white over 0.6 black on white is #666: 5.7:1); the 64 above them fades
  * it in from clear.
  */
-export const SHADE = { fadeIn: 64, under: 0.6, foot: 0.9, top: 0.3 } as const;
+export const SHADE = { fadeIn: 48, under: 0.6, foot: 0.9, top: 0.3 } as const;
+
+/** The photo's frame: App v8's `Feed post` photo, 342 × 184 at 390 (radius 8), across the column. */
+export const PHOTO_ASPECT = 342 / 184;
 
 /** The event's when, as the card's mono line in capitals: "TUE 22 DEC · 8 PM", "NOW ON · UNTIL 9 PM". */
 export function cardWhenCaps(event: SheltuhEvent, now: Date): string {
@@ -40,7 +43,8 @@ export function cardWhere(event: Pick<SheltuhEvent, "venueName" | "suburb">): st
 }
 
 /**
- * The feed's event card, the owner's pick of the editorial look (21 Dec 2026): a square photo (radius 8) with the
+ * The feed's event card, the owner's pick of the editorial look (21 Dec 2026) in App v8's photo frame (342 × 184,
+ * radius 8: "the one we made, the size of Latte's"), with the
  * words on its shaded foot: the mono "when" in capitals, the event's name in Bootzy (fDisplayS, two lines at most)
  * and the mono "venue, suburb"; the all-inclusive price (or Free, Sold out, Ended) in a black tag at the top right,
  * in orange mono. One link, one label. The host row above and the actions below are its siblings (FeedItem). At
@@ -76,7 +80,7 @@ export function EventCard({ event, imageUri, now, onPress }: Props) {
       style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}
     >
       <View style={styles.photo}>
-        <EventImage event={event} uri={imageUri} aspect={1} radius={radius.control} dimmed={state === "sold-out" || state === "ended"} />
+        <EventImage event={event} uri={imageUri} aspect={PHOTO_ASPECT} radius={radius.control} dimmed={state === "sold-out" || state === "ended"} />
         <Shade id={`card-top-${event.id}`} stops={[[0, SHADE.top], [1, 0]]} style={styles.topShade} />
         {price ? (
           <View testID="card-price" style={styles.priceTag}>
@@ -129,7 +133,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space(1),
     paddingVertical: space(0.5),
   },
-  // The words on the photo's foot, 16 in; the shade reaches 64 above them.
+  // The words on the photo's foot, 16 in; the shade reaches 48 above them.
   words: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: space(2), paddingBottom: space(2), rowGap: space(0.5) },
   fadeIn: { position: "absolute", left: 0, right: 0, top: -SHADE.fadeIn, height: SHADE.fadeIn },
   wordsUnder: { rowGap: space(0.5) },

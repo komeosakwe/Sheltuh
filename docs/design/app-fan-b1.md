@@ -84,8 +84,8 @@ the shape change (outline to filled) plus the announced state carry it, and the 
 ### 2.2 Type
 
 > **Owner decision, 19 Dec 2026: Bootzy is licensed for the app.** App v8's Bootzy styles are Bootzy in the app too:
-> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (44/46, -2.5%: an event's name on its feed card's photo, the owner's
-> pick of the editorial card on 21 Dec 2026; it replaces App/Display 20 and the 24/29 of 19 Dec). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
+> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (34/36, -2.5%: an event's name on its feed card's photo, the owner's
+> pick of the editorial card on 21 Dec 2026 in App v8's 342 × 184 photo; it replaces App/Display 20 and the 24/29 of 19 Dec). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
 > macrons) are set in Instrument Sans Bold (`mobile/src/ui/display-runs.ts`). This supersedes "no Bootzy" below.
 
 Existing styles stay. RN `letterSpacing` is in pt.
@@ -296,8 +296,8 @@ At large text the row wraps (`flexWrap: "wrap"`): the host link takes the full w
 `marginLeft` 32 so the word (not its target) lines up with the name.
 
 **`EventCard`** (`mobile/src/fan/EventCard.tsx`). **Owner decision, 21 Dec 2026: the editorial card.** One
-Pressable: a square photo (radius 8) with a light shade at its top and, at its foot, the words over a black shade (0
-to 0.6 over the 64 above them, then 0.6 to 0.9 under them, so white and cream text keep 4.5:1 even on a white
+Pressable: App v8's photo frame (342 × 184 at 390, radius 8; the owner: "the size of Latte's") with a light shade at
+its top and, at its foot, the words over a black shade (0 to 0.6 over the 48 above them, then 0.6 to 0.9 under them, so white and cream text keep 4.5:1 even on a white
 photo): when in mono capitals ("TUE 22 DEC · 8 PM", cream), the name (`fDisplayS`, white, 2 lines), then "venue,
 suburb" in mono (cream). The price (or Free, Sold out, Ended) sits in a black tag 12 in from the top right, orange
 mono. At large text the words move under the photo in the page's colours. The rest of the feed item (host row,

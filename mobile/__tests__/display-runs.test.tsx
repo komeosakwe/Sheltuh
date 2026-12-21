@@ -26,7 +26,7 @@ describe("Bootzy's missing characters", () => {
   it("sets those characters in Instrument Sans Bold inside a Bootzy line, and reads as one string", async () => {
     await render(<AppText variant="fDisplayS">Here · Now</AppText>);
     const line = screen.getByText("Here · Now");
-    expect(StyleSheet.flatten(line.props.style)).toMatchObject({ fontFamily: displayFont, fontSize: 44 });
+    expect(StyleSheet.flatten(line.props.style)).toMatchObject({ fontFamily: displayFont, fontSize: 34 });
     expect(StyleSheet.flatten(screen.getByText("·").props.style)).toMatchObject({ fontFamily: fonts.bold });
   });
 

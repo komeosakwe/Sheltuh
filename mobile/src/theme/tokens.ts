@@ -293,10 +293,11 @@ export const type = {
   /** Mobile/H2: a screen's title ("Saved", "Your tickets"). */
   fH2: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 34, letterSpacing: -0.21 },
   /**
-   * Bootzy: an event's name on a feed card, set on its photo (the owner's pick of the editorial card, 21 Dec 2026, a
-   * little bigger than its 40): 44 on a 46 line, -2.5% tracking. It replaces App v8's App/Display 20 and the 24 of 19 Dec.
+   * Bootzy: an event's name on a feed card, set on its photo (the owner's pick of the editorial card, 21 Dec 2026, in
+   * App v8's 342 × 184 photo): 34 on a 36 line, -2.5% tracking, so two lines still clear the price tag. It replaces
+   * App v8's App/Display 20 and the 24 of 19 Dec.
    */
-  fDisplayS: { fontFamily: displayFont, fontSize: 44, lineHeight: 46, letterSpacing: -1.1 },
+  fDisplayS: { fontFamily: displayFont, fontSize: 34, lineHeight: 36, letterSpacing: -0.85 },
   /** App/Display 32 · Bootzy (36pt in App v8): the event page's title. 120% line height, -6% tracking. */
   fDisplay: { fontFamily: displayFont, fontSize: 36, lineHeight: 43, letterSpacing: -2.16 },
   /** Mono/S Medium · app: dates, places, prices and counts. */

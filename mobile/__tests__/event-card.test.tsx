@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { cardWhere, EventCard, ON_PHOTO, SHADE } from "~/fan/EventCard";
+import { cardWhere, EventCard, ON_PHOTO, PHOTO_ASPECT, SHADE } from "~/fan/EventCard";
 import { EventRow } from "~/fan/EventRow";
 import { adaptPublicEvent, type PublicEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
@@ -44,7 +44,7 @@ describe("the feed's event card", () => {
     mockLargeText = false;
   });
 
-  it("is App v8's square photo with the words on its shaded foot: when in mono capitals, the name, venue and suburb", async () => {
+  it("is a photo with the words on its shaded foot: when in mono capitals, the name, venue and suburb", async () => {
     await renderCard();
     const words = screen.getByTestId("card-words");
     expect(within(words).getByText("SAT 14 NOV · 5–9 PM")).toBeTruthy();
@@ -135,19 +135,23 @@ describe("the feed's event card", () => {
     expect(screen.queryByText("Reserved seating", { includeHiddenElements: true })).toBeNull();
   });
 
-  it("sets the name in Bootzy 44 on two lines at most (the editorial card's 40, a little bigger: the owner's call)", async () => {
+  it("frames the photo as App v8's feed post does: 342 × 184", () => {
+    expect(PHOTO_ASPECT).toBeCloseTo(342 / 184, 6);
+  });
+
+  it("sets the name in Bootzy 34 on two lines at most, sized to Latte's photo (the owner's call)", async () => {
     await renderCard({ title: "Moonlight Market After Dark" });
     const name = screen.getByText("Moonlight Market After Dark", { includeHiddenElements: true });
     expect(StyleSheet.flatten(name.props.style)).toMatchObject({
       fontFamily: "Bootzy-Regular",
-      fontSize: 44,
-      lineHeight: 46,
-      letterSpacing: -1.1,
+      fontSize: 34,
+      lineHeight: 36,
+      letterSpacing: -0.85,
     });
     expect(name.props.numberOfLines).toBe(2);
     // The editorial card's -2.5% tracking, kept at the larger size; far above the host row's name (14).
     expect(type.fDisplayS.letterSpacing / type.fDisplayS.fontSize).toBeCloseTo(-0.025, 4);
-    expect(type.fDisplayS.fontSize).toBeGreaterThanOrEqual(type.fBodySStrong.fontSize * 3);
+    expect(type.fDisplayS.fontSize).toBeGreaterThanOrEqual(type.fBodySStrong.fontSize * 2);
   });
 
   it("is one link that opens the event", async () => {
