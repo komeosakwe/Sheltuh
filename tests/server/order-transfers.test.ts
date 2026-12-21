@@ -600,8 +600,11 @@ describe("an app checkout (the native app's payment intent, paymentUi payment_sh
   /** An app checkout paid through payment_intent.succeeded, as Stripe would send it for the fake's own intent. */
   async function paidAppOrder(options: { delayed: boolean; support?: number }) {
     api.delayedPayouts = options.delayed;
+    // The app's checkout is a verified member's own (requireAppBuyer).
+    const buyer = await api.signUp({ email: "buyer@example.com" });
     const res = await api.call(createCheckout, {
       params: { eventId: event.eventId },
+      token: buyer.token,
       body: {
         lineItems: [{ ticketTypeId: "ga", quantity: 2 }],
         ...(options.support ? { supportCents: options.support } : {}),

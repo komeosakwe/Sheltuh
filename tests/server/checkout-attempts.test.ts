@@ -127,12 +127,13 @@ const BASKET = { lineItems: [{ ticketTypeId: "ga", quantity: 2 }], buyerEmail: "
 
 function checkout(
   body: Record<string, unknown> = BASKET,
-  options: { key?: string | null; ip?: string; on?: EventRecord } = {},
+  options: { key?: string | null; ip?: string; on?: EventRecord; token?: string } = {},
 ) {
   const key = options.key === undefined ? KEY : options.key;
   return api.call(createCheckout, {
     params: { eventId: (options.on ?? event).eventId },
     body,
+    token: options.token,
     headers: {
       ...(key !== null ? { "idempotency-key": key } : {}),
       ...(options.ip ? { "x-forwarded-for": options.ip } : {}),
@@ -395,7 +396,9 @@ describe("the fingerprint and the buyer's name", () => {
     const app = { ...BASKET, buyerName: "Zoë Smith", paymentUi: "payment_sheet" };
     const first = await checkout({ ...BASKET, buyerName: "Zoë Smith" });
     expect(first.status).toBe(201);
-    const crossed = await checkout(app);
+    // The app's checkout is a verified member's own (requireAppBuyer), the email compared case-insensitively.
+    const fan = await api.signUp({ email: "fan@example.com" });
+    const crossed = await checkout(app, { token: fan.token });
     expect([crossed.status, crossed.body.code]).toEqual([422, "idempotency_key_reused"]);
     expect(api.stripe.paymentIntents.create).not.toHaveBeenCalled();
     expect(createCalls()).toHaveLength(1);

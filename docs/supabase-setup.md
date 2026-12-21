@@ -1440,20 +1440,21 @@ behaviours aren't covered by the automated tests):
      `checkout.session.async_payment_succeeded`,
      `checkout.session.async_payment_failed`, `checkout.session.expired`,
      `payment_intent.succeeded`, `payment_intent.canceled`,
-     `refund.updated`, `refund.failed`, `charge.refunded`,
+     `payment_intent.payment_failed`, `refund.updated`, `refund.failed`, `charge.refunded`,
      `charge.refund.updated`
-   - The two `payment_intent.*` events are how the native app's checkouts
-     (Stripe's PaymentSheet; `architecture.md`, "App checkout") are
-     fulfilled: without them an app payment is taken but no tickets are
-     issued (the checkout sweeper logs `stale_complete`). Add them in test
-     **and** live mode, after the server that handles them is deployed and
-     before `APP_PAYMENT_SHEET=1` is set (paying in the app is off until
-     then; `DEPLOYMENT.md`) and any app build that sends `paymentUi` is
-     released. Don't add
-     `payment_intent.payment_failed` (ignored: the buyer retries in the
-     sheet, and a payment intent still payable at the pay deadline is
-     cancelled). Web checkouts' own payment intents also send these
-     events; the webhook ignores them.
+   - The three `payment_intent.*` events are for the native app's
+     checkouts (Stripe's PaymentSheet; `architecture.md`, "App checkout"):
+     `succeeded` and `canceled` are how they're fulfilled or released
+     (without them an app payment is taken but no tickets are issued: the
+     checkout sweeper logs `stale_complete`), and `payment_failed` (a
+     declined card) is their card-testing protection's decline count: the
+     5th decline on an order within an hour, or the 10th on an account
+     within a day, closes the checkout. Add all three in test **and** live
+     mode, after the server that handles them is deployed and before
+     `APP_PAYMENT_SHEET=1` is set (paying in the app is off until then;
+     `DEPLOYMENT.md`) and any app build that sends `paymentUi` is
+     released. Web checkouts' own payment intents also send these events;
+     the webhook ignores them.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`

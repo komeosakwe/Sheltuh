@@ -4,8 +4,9 @@ import { isIP } from "node:net";
 /**
  * Keys for anonymous rate limits (docs/architecture.md, "Reserved seating":
  * the per-client seat-hold limit; "Payment flow": the paid checkout and
- * payment page limits). The raw IP address (or order id) never leaves this
- * module: callers get a keyed SHA-256 of it, and only that is stored.
+ * payment page limits; "App checkout": the decline limits). The raw IP
+ * address (order id, or email) never leaves this module: callers get a keyed
+ * SHA-256 of it, and only that is stored.
  */
 
 /**
@@ -66,6 +67,8 @@ export function normaliseIp(value: string): string | undefined {
 const SALT_CONTEXT = "sheltuh/client-key/v1";
 /** The same, for order keys: a different salt, so an order key never equals a client key. */
 const ORDER_SALT_CONTEXT = "sheltuh/order-key/v1";
+/** The same, for account keys (a buyer's email): never equal to a client or order key. */
+const ACCOUNT_SALT_CONTEXT = "sheltuh/account-key/v1";
 
 /**
  * HMAC-SHA256 of `value` under a salt derived from `secret` and labelled
@@ -96,4 +99,17 @@ export function clientKey(ip: string, secret: string): string {
  */
 export function orderKey(orderId: string, secret: string): string {
   return keyedHash(ORDER_SALT_CONTEXT, orderId, secret);
+}
+
+/**
+ * The stored key for a per-account counter (the app checkout's per-account
+ * decline limit, docs/architecture.md, "App checkout"): HMAC-SHA256 of the
+ * buyer's email, trimmed and lower-cased (an app checkout's email is its
+ * caller's own verified one, compared case-insensitively), salted as
+ * clientKey but under its own label, 64 hex characters. The email itself is
+ * never stored in a counter, and the key can't be turned back into it short
+ * of guessing the address and knowing the secret.
+ */
+export function accountKey(email: string, secret: string): string {
+  return keyedHash(ACCOUNT_SALT_CONTEXT, email.trim().toLowerCase(), secret);
 }

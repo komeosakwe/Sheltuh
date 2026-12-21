@@ -950,7 +950,10 @@ export { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/checkout-window";
  * orders, general admission or seated): `"payment_sheet"` is the native app,
  * paying with Stripe's PaymentSheet on a payment intent the server makes from
  * the stored order. It then needs `buyerEmail` and `buyerName` (400
- * `fieldErrors.buyerEmail` / `buyerName` without them). Left out, the order is
+ * `fieldErrors.buyerEmail` / `buyerName` without them) and, for a paid
+ * order, the signed-in member's bearer token with a verified email equal to
+ * `buyerEmail` (401 / 403; 400 `fieldErrors.buyerEmail` for another email:
+ * card-testing protection, docs/architecture.md "App checkout"). Left out, the order is
  * paid on the web's payment page (an embedded Checkout Session), as before.
  * Any other value is a 400 `fieldErrors.paymentUi`; a free order ignores it.
  * It's part of the basket for Idempotency-Key purposes: a replay in the other

@@ -1,11 +1,15 @@
 /**
- * KEEP THIS OFF until both (1) the Stripe webhook endpoints (live and test)
- * subscribe to payment_intent.succeeded and payment_intent.canceled (without
- * them a payment sheet payment is never fulfilled), and (2) card-testing
- * protection is in place for it (a signed-in requirement, a decline limit or
- * Stripe Radar rules): the payment sheet hands its caller a payment intent's
+ * KEEP THIS OFF until the Stripe webhook endpoints (live and test) subscribe
+ * to payment_intent.succeeded, payment_intent.canceled and
+ * payment_intent.payment_failed. Without the first two a payment sheet
+ * payment is never fulfilled; without the third its card-testing protection
+ * is only half there. The payment sheet hands its caller a payment intent's
  * client secret, which can be confirmed again and again until the order's pay
- * deadline.
+ * deadline, so (docs/architecture.md, "App checkout") such a checkout needs a
+ * signed-in member with a verified email buying for that same email
+ * (requireAppBuyer, ./handlers/orders.ts), and its declines are limited per
+ * order and per account (APP_DECLINE_LIMITS, counted from
+ * payment_intent.payment_failed: over either limit, the checkout is closed).
  *
  * The native app's payment sheet (checkout `paymentUi: "payment_sheet"`,
  * docs/architecture.md, "App checkout") is dark-launched behind
