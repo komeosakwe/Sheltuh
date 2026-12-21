@@ -116,6 +116,9 @@ iframe served by Stripe), with the publishable key
 | `private.cron_runs` | `name` | One row per cron route (only `email_outbox` so far): when its last run finished and that run's counts (claimed, sent, retrying, failed), written by the route. Read by `GET /api/admin/emails/health`. Nothing personal. |
 | `private.event_waitlist` | `id` | One entry per `(event_id, email_key)` (see "Waitlist"): the address as typed and `private.email_key` of it, `user_id` (only when a member joined with their own verified email; deleted with the account), `confirmed_at` (on the list from then: join order), `unsubscribed_at` (left), `notified_at` and `notify_count`. Deleted with the event, and by `purge_social_data` 30 days after the event ends. Never shown to organisers except as a count. |
 | `private.event_waitlist_tokens` | `token_hash` | SHA-256 hashes of emailed waitlist tokens, never the tokens: `confirm` (a guest's join link, 24 hours, used once) and `leave` (one per notification email, valid while the entry exists). Deleted with the entry; expired confirmation links a week after expiry. |
+| `private.newsletter_subscribers` | `id` | The weekly email's subscribers (`20261221000000_newsletter.sql`; see "Weekly email (beehiiv)"): one row per address (unique `lower(email)`), `status` (`subscribed` / `unsubscribed`: what the person last asked for), `source` of the latest action (`web_signup`, `footer`, `app_signup`, `settings`, `support`), `status_changed_at`, the desired-state `version` and the newest one beehiiv confirmed (`synced_version`, 0 to `version`), `provider_contacted` (a subscribe was claimed for beehiiv: from then on an unsubscribe must be sent), `sync_attempts`, `next_sync_at` (null: stopped), the lease (`lease_token`, `lease_expires_at`), `last_sync_error` (a short code), `synced_at`. Indexes: the unique `lower(email)`, `newsletter_subscribers_due_idx` (`next_sync_at`, rows out of sync and not stopped) and `newsletter_subscribers_unsubscribed_idx` (`status_changed_at`, unsubscribed). Unsubscribed, in-sync rows deleted 2 years after unsubscribing (`purge_newsletter_data`). RLS on, no grants. |
+| `private.newsletter_consents` | `id` (identity) | Append-only, one row per opt-in or opt-out: subscriber (cascade), `user_id` (the signed-in account; set null with it), `action`, `source`, `consent_version` and `consent_text` (required for a subscribe; the version names its own source: checks), `consented_at` (when asked; the footer's: when the link was requested), `confirmed_at` (subscribes only: when the address was confirmed as the person's), `created_at` (`clock_timestamp()`). No IP address or user agent. A trigger refuses updates except the `user_id` foreign key's own set-null. Deleted with the subscriber. RLS on, no grants. |
+| `private.newsletter_confirmations` | `token_hash` | The footer's double opt-in links: SHA-256 of the emailed token (never the token), the address and `private.email_key` of it, the footer consent version and wording shown, `expires_at` (72 hours), `used_at`. Indexes `(email_key, created_at)` (the per-address cap) and `(expires_at)` (the purge). Deleted 7 days after they expire. RLS on, no grants. |
 | `profiles` | `user_id` | A member's social identity: `display_name` (1–40 characters), `adult_confirmed_at` (required: no profile without an 18+ confirmation). Deleted with the Supabase account. `social_suspended_at` is deprecated and ignored (see `private.social_suspensions`). Member profile fields (see "Member profiles"): `public_id` (random uuid, unique: the opaque `profileId`, never the user id; a recreated profile gets a new one), `profile_visible` (opt-in, default false), `bio` (1–200 characters) and `instagram_handle` (Instagram's username pattern, check constraint), both optional. |
 | `private.profile_avatars` | `user_id` | The member's photo as the server re-encoded it: `image` (512 × 512 WebP, ≤ 512 KB) and `thumb` (96 × 96 WebP, ≤ 64 KB), no metadata. Deleted with the profile. |
 | `private.profile_photos` | `id` | A member's photos beside the profile photo, at most 6 (`20261125000000_profile_photos.sql`; see "Member photos"): `image` (WebP fitted inside 1080 px, ≤ 512 KB, as the server re-encoded it, no metadata), `thumb` (320 × 320 WebP, ≤ 64 KB), `width`/`height` (1–1080), optional `description` (1–100 characters, one line, trimmed), `image_sha256` (checked `= sha256(image)`, unique per member: the same image again is the same photo). At most 6 per member is enforced by the trigger `profile_photos_cap` (it locks the profile row, then counts) as well as by `add_profile_photo`. Index `(user_id, created_at, id)`: a member's photos oldest first. Deleted with the profile. |
@@ -223,6 +226,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `order_email_change_block` | Stable: the one definition of why the paying browser can't change an order's email now, or null when it can (see "Buyer email checks"): `not_found`, `not_card_order` (`total_cents` 0), `not_paid` (any status but `paid`), `changed_by_support` (any `admin` row in `order_email_changes`: only support changes it from then on), `ended` (`ends_at <= now()`, or no event), `scanned` (any `admitted` row in `ticket_check_ins` for one of its tickets, even if undone since, except a ticket the buyer sent to someone who accepted it: the recipient's scan isn't the buyer's; `20261203000000_ticket_transfers.sql`), `already_changed` (a `buyer` row in `order_email_changes`). Read by `GET /orders/by-session/{id}` for the paying browser and again under the locks by the change. |
 | `change_order_email`, `buyer_change_order_email`, `admin_change_order_email` | A paid order's email change in one step (`20261130000000_order_email_changes.sql`; see "Buyer email checks"). Locks the order's `ticket_email` outbox job, then the order (both `for update`: `finish_email_job`'s order, so a change and the email worker can't deadlock; a job queued after the first look is taken only if free, else `busy`); then `not_found`, `not_card_order`, `not_paid`; for the buyer, `order_email_change_block` and an address with a confirmed, undeleted account other than `p_caller_id` (`account_email`); the same address ignoring case is `unchanged` (nothing written). Otherwise sets `buyer_email`, clears `tickets_emailed_at`, logs both addresses masked, and makes the ticket email pending again (due now, attempts 0, lease, error and `sent_at` cleared; a missing job, purged after 90 days, is inserted): a worker mid-send loses its lease, so its finish is `lease_lost`. A lost race on the one-change index is `already_changed`, undone. A malformed address raises 22023. `admin_change_order_email` finds the order by its ticket email job (`not_found`), skips the buyer's checks, needs a reason, and takes a hit on the admin's `order_email_changes` allowance (`take_rate_limit`, 20 an hour) only for a change made, last, in a subtransaction (`rate_limited` undoes the change). Returns `changed`, `unchanged` or the refusal (and the admin form, the order id). Not security definer; search_path pinned. |
 | `email_outbox_health(p_overdue_after)` | Per outbox kind: due, overdue (due, or leased by a worker that died, for longer than `p_overdue_after`), the oldest overdue job's age in seconds, waiting, sending, expired leases, failed and failed in the last 7 days. Sent jobs aren't read. Counts only; `GET /api/admin/emails/health` and the SQL editor (`20261109000300_email_outbox_health.sql`). |
+| `set_newsletter_subscription`, `request_newsletter_confirmation`, `confirm_newsletter_subscription`, `claim_newsletter_syncs`, `finish_newsletter_sync`, `purge_newsletter_data` | The weekly email (`20261221000000_newsletter.sql`; see "Weekly email (beehiiv)"). `set_newsletter_subscription` is the one writer of a subscriber's state: upsert on `lower(email)` (or, unsubscribing, an update: `noop` with no row), version bumped and due now, one consent row, in one call; returns `(result, subscriber_id)`. `request_newsletter_confirmation`: the platform caps read-only, then an advisory lock on `'newsletter_links:'` and the address's `email_key`, its cap (3 per 24 hours: `capped`), then `take_platform_rate_limit` `newsletter_links_hour` (50) and `newsletter_links_day` (300) (`busy`, `busy_daily`), then the link (`created`). `confirm_newsletter_subscription` locks the token, then subscribes (`footer`, consented when the link was requested): `confirmed`, `unknown`, `expired`, `used`. `claim_newsletter_syncs` leases due rows for 2 minutes with `skip locked`; `finish_newsletter_sync` records `synced`, `retry` (back-off 5 min, 30 min, 2 h, 6 h, then 24 h, or Retry-After if longer) or `rejected`, lease-checked (`lost`), and a version bumped in flight leaves the row due (`superseded`). Lock order: advisory, token, subscriber. Not security definer; search_path pinned. |
 | `waitlist_join_state` | Whether an event's waitlist takes joins: `open` (published, Sheltüh-ticketed, not ended, has ticket types and every one is sold out), else `not_found` (missing or not published), `external`, `ended` or `not_sold_out`. |
 | `join_waitlist` | A member's join with their own verified email (the API checks it's theirs): on the list at once, idempotently (`already_joined`); someone who left, or never confirmed, joins again at the back. An entry already on the list is linked to the member's account only if its address is exactly theirs (ignoring case), never by a normalised match (`+tag`, Gmail dots). Returns `joined`, `already_joined` or a `waitlist_join_state` refusal. |
 | `request_waitlist_join` | Anyone else's join: the event's state; the platform's hourly and daily caps (read-only, before anything about the address); then under an advisory lock on the address: already on the list (`already_joined`, nothing recorded), the address's hourly cap (`address_limited`), taking both platform caps, and a pending entry with the confirmation token's hash. Returns `requested`, `already_joined`, `address_limited`, `platform_limited`, `platform_daily_limited` or a state refusal. |
@@ -6451,6 +6455,116 @@ unchanged.
   complete is never closed by the pay deadline: Stripe already has that
   payment.)
 
+## Weekly email (beehiiv)
+
+A weekly "what's on" email people opt in to, sent from beehiiv
+(`supabase/migrations/20261221000000_newsletter.sql`, `lib/newsletter.ts`,
+`lib/server/beehiiv.ts`, `lib/server/newsletter.ts`,
+`lib/server/newsletter-email.ts`, `lib/server/handlers/newsletter.ts`,
+`lib/api/newsletter.ts`; the UI is built separately).
+
+- **Our database holds the consent; beehiiv gets a copy.** Every opt-in or
+  opt-out is one call of `private.set_newsletter_subscription`: it appends a
+  consent row (who, when, from where, and the exact wording shown) and bumps
+  the subscriber's desired-state version. Nothing reaches beehiiv except
+  through the sync worker. The browser never calls beehiiv, and no
+  beehiiv script or form is on our pages.
+- **The wording is a registry in code** (`lib/newsletter.ts`): versions
+  `web_signup-2026-12`, `app_signup-2026-12`, `footer-2026-12` and
+  `settings-2026-12`, each with its source, `label` ("Send me what's on each
+  week"), `hint` ("One email a week. Unsubscribe any time.") and `text` (the
+  two as stored). Append-only: a new wording is a new version, and old ones
+  keep being accepted. The database checks a version names its own source
+  and that a subscribe carries a version and its text.
+- **Two ways in.**
+  - *The footer* (anyone): our own double opt-in, the waitlist's pattern. `POST
+    /api/newsletter/subscribe` emails a link (`/newsletter/confirm#token=…`,
+    72 hours; only the token's SHA-256 is stored, with the footer wording
+    shown) after the response; the page POSTs the token on a button press
+    (`POST /api/newsletter/confirm`), so a mail scanner subscribes nobody.
+    The consent is dated when the link was requested and confirmed when it's
+    pressed. The same 202 whether the address is new, already subscribed
+    (it gets the email too) or over its cap.
+  - *Signed in with a verified email*: sign-up (web and app, once the email
+    is verified) and Settings use `PUT /api/me/newsletter`, for the caller's
+    own verified address only, with their version. Never from
+    `user_metadata` or URL parameters; never the footer's version. OAuth
+    sign-ups have no tick box in v1.
+- **Guards on the footer:** per client 10 an hour (`newsletter_signups`, on
+  the keyed IP); a honeypot field (`nl_hp`: filled, the same 202 and
+  nothing stored); the address's format, then the buyer email checks (typo
+  list and DNS: "Buyer email checks"); 3 links per normalised address
+  (`private.email_key`) per 24 hours; platform-wide 50 an hour and 300 a day
+  (503 `newsletter_busy` for everyone, with Retry-After). A link that can't
+  be emailed is deleted. Signed in: 20 changes an hour per account.
+- **The sync** (`lib/server/newsletter.ts`): the first attempt runs straight
+  after the response (`Deps.defer`, that row only); retries drain from `GET
+  /api/cron/newsletter` hourly at :15 (at most 50 rows, 4 at once, no new row
+  after 25 seconds; each call 8 seconds at most). A subscribe is a POST
+  with `reactivate_existing` only on an action's first attempt (a retry
+  doesn't re-subscribe someone who unsubscribed at beehiiv meanwhile),
+  `send_welcome_email` only while beehiiv has never confirmed a subscribe of
+  that row (`synced_version` 0: beehiiv's welcome goes on the first
+  subscribe only; a resubscribe gets none), `utm_source` `sheltuh`,
+  `utm_medium` the action's source, and `double_opt_override` `off` (we
+  confirmed the address). An unsubscribe is a PUT to the address's
+  `by_email` URL; 404 counts as done; an unsubscribe of a row no subscribe
+  was ever claimed for is recorded with no call. Network, timeout, 5xx and
+  429 retry (back-off 5 min, 30 min, 2 h, 6 h, then daily, or Retry-After if
+  longer); 401/403 too, logged as a configuration error; 400/422 stops a
+  subscribe. Unsubscribes are retried for ever, and the cron logs an error
+  for any still not at beehiiv 48 hours after it was asked for. An action
+  during an in-flight call leaves the row due, so the newest state always
+  goes last; one row is with one worker at a time (a 2-minute lease).
+- **Without beehiiv configured** (`BEEHIIV_API_KEY`,
+  `BEEHIIV_PUBLICATION_ID` unset or malformed), consent is still recorded
+  and rows wait in the queue; the worker claims nothing and says so once.
+  **Before the migration**, every route answers 503 `newsletter_unavailable`
+  and the cron returns zeros (`newsletterSchemaMissing`, warned once).
+- **The confirmation email** ("Confirm your weekly what's on email"): one
+  "Confirm" button, how long the link works, "Didn't ask for this? Ignore
+  this email and we won't send you anything." Transactional, no promotional
+  content.
+- **Retention:** confirmation links 7 days after they expire; unsubscribed
+  people (with their consent rows) 2 years after they unsubscribed, once
+  beehiiv has it (`private.purge_newsletter_data`, run by the cron).
+  Support's unsubscribe and erasure: `docs/supabase-setup.md`, "Weekly
+  email: unsubscribe and erasure (support)".
+- **Privacy.** Logs carry counts and fixed codes only: never an address,
+  the key, a URL (an unsubscribe's URL holds the address) or a body.
+  Responses are `private, no-store`. beehiiv is a processor overseas.
+
+**Privacy Policy wording needed before go-live** (owner to approve):
+
+- That if someone asks for the weekly email, Sheltüh keeps their email
+  address, when and where they asked, the wording they agreed to and, if
+  signed in, their account, as the record of their consent; that footer
+  sign-ups confirm by email first.
+- That the list is held with beehiiv (in the US), which sends the emails;
+  every email has an unsubscribe link, and they can also unsubscribe in
+  Settings or by asking support.
+- That after someone unsubscribes, the record is kept for 2 years and then
+  deleted, and that they can ask for it to be deleted sooner.
+
+### Accepted risks (weekly email)
+
+- **beehiiv's API shape is unverified** (its developer docs couldn't be read
+  when this was built): the assumptions are listed at the top of
+  `lib/server/beehiiv.ts`, the only file that depends on them, and the
+  go-live smoke test checks them (`docs/DEPLOYMENT.md`).
+- **Unsubscribes made at beehiiv aren't copied back** (no webhook in v1): a
+  person who used beehiiv's own unsubscribe link still reads as subscribed
+  in Settings until they turn it off there (beehiiv doesn't email them
+  either way). A later action of theirs is sent to beehiiv as asked.
+- **A timed-out subscribe's welcome.** `send_welcome_email` follows
+  `synced_version`, so a first subscribe whose answer was lost is retried
+  with the welcome asked for again; beehiiv is assumed not to send a second
+  one to an address it already has.
+- **Concurrency** is enforced in the database (the address's advisory lock
+  for links, the unique `lower(email)` for subscribers, `skip locked` and
+  the lease for the worker); the race tests run only on a real Postgres
+  (`TEST_DATABASE_URL`).
+
 ## API
 
 All routes are JSON under `/api`. "Organiser" means a signed-in user whose
@@ -6516,6 +6630,9 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /events/{eventId}/waitlist` `{email?}` · `DELETE /events/{eventId}/waitlist` | POST: public (a member's token is read, optionally). 201/200 `{status: "joined", maskedEmail, alreadyJoined}` for a member's own verified email; 202 `{status: "confirmation_sent", expiresInHours}` for anyone else, whatever the address's history; 400 email; 404 not published; 409 external, ended or not sold out; 503 busy (the platform caps; the link is emailed after the response, so a failed send isn't reported). DELETE: signed in, leaves (204, idempotent) |
 | `GET /events/{eventId}/waitlist/status` | signed in: `{joined, maskedEmail?}`; 404 not published |
 | `POST /waitlist/confirm` `{token}` · `POST /waitlist/leave` `{token}` | public (the emailed token is the credential). Confirm: 200 `{status: "joined", eventTitle, eventSlug, ticketsAvailable}` (also when already on the list); 400; 404; 410 expired or used; 409 closed. Leave: 200 `{status: "left", eventTitle?}` (the title only while the event is published; idempotent); 400; 404 |
+| `POST /newsletter/subscribe` `{email, consentVersion, nl_hp?}` · `POST /newsletter/confirm` `{token}` | public, no token read (see "Weekly email (beehiiv)"). Subscribe: 202 `{status: "confirmation_sent", expiresInHours: 72}` whatever the address's history (the link is emailed after the response; none past 3 a day per address); a filled honeypot `nl_hp` gets the same 202 with nothing stored; 400 `fieldErrors.email` / `.consentVersion` (a footer version only), or `code` `email_typo` / `email_no_mail` with `suggestion`; 429 `rate_limited` (10 an hour per client); 503 `newsletter_busy` with Retry-After (the platform's 50 an hour, 300 a day). Confirm: 200 `{status: "subscribed"}`; 400 malformed; 404 unknown; 409 `newsletter_link_used`; 410 `newsletter_link_expired`. Both 503 `newsletter_unavailable` before the migration. `private, no-store` |
+| `GET /me/newsletter` · `PUT /me/newsletter` `{subscribed, consentVersion?}` | verified email (401 / 403), the caller's own verified address only (ignoring case). 200 `{subscribed}` (`MyNewsletter`), `private, no-store`. PUT: subscribing needs a `web_signup`, `app_signup` or `settings` version (the footer's is 400); 400 `fieldErrors.subscribed` / `.consentVersion`; 429 `rate_limited` over 20 an hour; the sync runs after the response. 503 `newsletter_unavailable` before the migration |
+| `GET /cron/newsletter` | Vercel Cron, hourly at :15 (same secret, 401 otherwise): `purge_newsletter_data`, then the sync (at most 50 rows); returns `{claimed, synced, retrying, rejected, overdueUnsubscribes, configured}`; logs an error (a count) for unsubscribes not at beehiiv after 48 hours. Zeros before the migration (warned once) |
 | `POST /events/{eventId}/checkout` | public (a member's token is read, optionally, for free orders). Optional `buyerName` (here and for seated checkouts; see "Organiser orders"): 400 `fieldErrors.buyerName` if invalid; part of the basket for the key (a replay with another name is 422). Optional `Idempotency-Key` header (a random v4 UUID; see "Checkout idempotency"). 409 for an external event, before anything else is read; 409 for a paid order from a platform-managed organiser. 201 `{url}` (a paid order: `{url, orderId, orderAccess?}`, `private, no-store`, `url` being the payment page `/checkout/pay?order={orderId}`, `orderAccess` the order access token, left out without a signing secret or in a replay bound to no client; see "Payment flow", "Buyer email checks" and "Reserved seating", "Back from the payment page"); a paid order's key again: 200 the same `{url, orderId, orderAccess?}` while its session is open, 409 `checkout_in_progress` (Retry-After) / `checkout_expired` / `checkout_completed` (worded for a paid, refunded or being-refunded order) / `checkout_other_client` (the key is another client's: no URL or order id), 422 `idempotency_key_reused`; 400 `invalid_idempotency_key`; 503 `payment_provider_unavailable` (Stripe didn't answer: retry with the same key); 202 free order waiting on its emailed link; 400 (incl. over 4 free tickets in any order, paid or free; `buyerEmail` refused by the typo list or DNS: `code: "email_typo"` / `"email_no_mail"`, `suggestion`, see "Buyer email checks"); 404; 409 sold out or the person's free allowance for the event; 429 member's daily free allowance, or this client's paid checkouts used up (10 a minute, and 20 per event and 60 in all per 10 minutes; `code: "client_rate_limited"`, nothing written; past 600 per event per 10 minutes only an ops alert is queued, nobody is refused); 503 free bookings busy (the guest's link is emailed after the response), or card payments not configured (a paid order, before anything is written: the publishable key is missing or isn't the secret key's mode). Optional `supportCents` (see "Support Sheltüh"): 400 `fieldErrors.supportCents` while it's paused (the default) for anything but none. 409 for too many of a ticket type names the number left only when it's 10 or fewer. Optional `paymentUi: "payment_sheet"` (the native app; see "App checkout"): 400 `fieldErrors.paymentUi` if invalid, 503 "Paying in the app isn't available yet." while `APP_PAYMENT_SHEET` isn't `1` (before anything is written) |
 | `POST /events/{eventId}/checkout` with `seats: {mapVersion, seatIds}` | public: a seated checkout (see "Reserved seating"). Paid: 201 `{url, holdExpiresAt, orderId, orderAccess?}` (private, no-store; `url` and `orderAccess` as above), or 503 when card payments aren't configured (before any hold or hold attempt). Free: as above (201 member, 202 guest). 400 (bad seats, over 10, a seated tier in `lineItems`, no map); 404; 409 `seats` taken (body `code`, `seatIds`) or `seatMapVersion` changed; 429 too many seats held or hold attempts for the event, or this client's hold attempts used up (`code: "client_rate_limited"`; body `seatIds`); the `Idempotency-Key` answers as above (200 replay with `holdExpiresAt`) |
 | `GET /events/{eventId}/seat-map?v=` | public once published (`public, max-age=31536000, s-maxage=3600, immutable`, only at the current `v`; any other `v` or none is a `307` to `?v={current}`, `no-store`, no body); before that the owning organiser or an admin (bearer), private. `SeatMapRecord`. 404 no map or not visible |
@@ -6760,6 +6877,18 @@ What that means:
 - `lib/server/deps.ts`: the production wiring (postgres.js, Supabase Auth,
   Stripe, SMTP), read from env.
 - `lib/api/*`: the browser-side client for the same routes.
+- Weekly email: consent registry `lib/newsletter.ts` (browser-safe), the
+  beehiiv adapter `lib/server/beehiiv.ts` (`Deps.newsletter()`), the worker
+  and schema check `lib/server/newsletter.ts`, the confirmation email
+  `lib/server/newsletter-email.ts`, handlers
+  `lib/server/handlers/newsletter.ts` (routes `app/api/newsletter/subscribe`,
+  `…/confirm`, `app/api/me/newsletter`, `app/api/cron/newsletter`), client
+  `lib/api/newsletter.ts`, types `NewsletterSubscribeInput`,
+  `NewsletterSubscribeResult`, `NewsletterConfirmResult`, `MyNewsletter`,
+  `MyNewsletterInput`, `NewsletterErrorCode` in `lib/api/types.ts`, schema
+  `supabase/migrations/20261221000000_newsletter.sql`; tests
+  `tests/server/newsletter.test.ts`, `tests/server/newsletter-schema-compat.test.ts`,
+  `tests/server/beehiiv.test.ts`, `tests/newsletter.test.ts`.
 - Usernames: rules `lib/username.ts` (browser-safe) and
   `lib/server/username-input.ts`, handlers `lib/server/handlers/usernames.ts`
   (routes `app/api/me/username/route.ts`, `…/check/route.ts`), client
@@ -8711,6 +8840,10 @@ ad pixels: it is PostHog (above) with campaign tags on links.
 
 ## Not built yet
 
+- Weekly email, later: copying unsubscribes made at beehiiv back to our
+  database (a beehiiv webhook), a tick box on Google and Apple sign-ups,
+  and the UI (footer form, sign-up tick box, Settings card, confirm page),
+  which is being built separately.
 - Buyer email checks, later: requiring a paid checkout's `buyerEmail` on the
   API (optional for one release, for cached pages); re-issuing an order's
   QR codes on an email change (decision 8: they stay valid); updating

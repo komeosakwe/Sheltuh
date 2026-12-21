@@ -1407,6 +1407,88 @@ behaviours aren't covered by the automated tests):
    (account invites)"). Delete any unconfirmed accounts an abandoned test
    left in Authentication → Users.
 
+### Weekly email: unsubscribe and erasure (support)
+
+`20261221000000_newsletter.sql` (docs/architecture.md, "Weekly email
+(beehiiv)") keeps the weekly email's subscribers in
+`private.newsletter_subscribers`, every opt-in and opt-out with its wording
+in `private.newsletter_consents`, and the footer's pending links in
+`private.newsletter_confirmations`. beehiiv holds a copy, kept in line by the
+hourly cron (`GET /api/cron/newsletter`). Change people's state with the
+function below, never with an `update` (that would leave no consent row and
+nothing would tell beehiiv). Replace `<address>` with the address exactly as
+they wrote to you from (case doesn't matter).
+
+Someone's state and history:
+
+```sql
+select id, status, source, status_changed_at, version, synced_version, last_sync_error, next_sync_at
+from private.newsletter_subscribers where lower(email) = lower('<address>');
+
+select c.created_at, c.action, c.source, c.consent_version, c.consented_at, c.confirmed_at, c.user_id
+from private.newsletter_consents c
+join private.newsletter_subscribers s on s.id = c.subscriber_id
+where lower(s.email) = lower('<address>') order by c.created_at, c.id;
+```
+
+**Unsubscribe on request** (an email to support, a complaint). Every weekly
+email has beehiiv's own unsubscribe link, which takes effect at beehiiv at
+once but isn't copied back to our database yet; so run this too, whichever
+way they asked:
+
+```sql
+select * from private.set_newsletter_subscription('<address>', null, false, 'support', null, null);
+```
+
+`result` is `unsubscribed` (recorded, sent to beehiiv by the next hourly
+run), or `noop` (we have no row: they signed up at beehiiv some other way;
+unsubscribe them in beehiiv's dashboard, Audience → Subscribers). It's sent
+once `synced_version = version` in the first query. Within the hour, if
+it's urgent: unsubscribe them in beehiiv's dashboard as well.
+
+**Erasure** (they ask for their details to be deleted, APP 13 / a deletion
+request). Destructive: it deletes the record that they agreed and then
+opted out, so do it only on their request, in this order:
+
+1. Unsubscribe them as above, and wait until the first query shows
+   `synced_version = version` (beehiiv has the unsubscribe).
+2. Delete them in beehiiv's dashboard (Audience → Subscribers → the
+   subscriber → Delete), so beehiiv's copy goes too.
+3. Delete ours, in one transaction (their consent rows go with the
+   subscriber):
+
+```sql
+begin;
+delete from private.newsletter_confirmations where email_key = private.email_key('<address>');
+delete from private.newsletter_subscribers where lower(email) = lower('<address>');
+commit;
+```
+
+Without a request, retention does this on its own: footer links 7 days
+after they expire, and unsubscribed people 2 years after they unsubscribed
+(`private.purge_newsletter_data`, run by the cron).
+
+**Unsubscribes not reaching beehiiv.** The cron logs `Weekly email: N
+unsubscribe(s) not at beehiiv 48 hours after they were asked for` (counts
+only, no addresses). What's waiting, and why (`last_sync_error` is a code:
+`provider_auth`: check `BEEHIIV_API_KEY` and `BEEHIIV_PUBLICATION_ID` in
+Vercel; `timeout`, `network`, `server_error`, `rate_limited`: beehiiv's
+side, retried with back-off up to once a day):
+
+```sql
+select id, status, sync_attempts, last_sync_error, next_sync_at
+from private.newsletter_subscribers where synced_version < version order by next_sync_at nulls last;
+```
+
+Once the cause is fixed, the next runs send them. To send them at the next
+run instead of after their back-off (unsubscribes and retries only;
+`next_sync_at` null means beehiiv refused a subscribe, left alone):
+
+```sql
+update private.newsletter_subscribers set next_sync_at = now()
+where synced_version < version and next_sync_at is not null;
+```
+
 ## 2. Stripe (Connect)
 
 1. In the Stripe dashboard, stay in **test mode** and enable **Connect**. Use

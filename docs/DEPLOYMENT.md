@@ -1157,6 +1157,52 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         can publish, and we review events that are reported." (the publish
         UI change, B4: `79bd472` on `feat/pp-frontend`). The Google Maps
         lines above are still to add.
+- [ ] **Weekly email (beehiiv)** (`architecture.md`, "Weekly email
+      (beehiiv)"; `.env.example`). Consent is recorded in our database;
+      beehiiv gets a copy from our server only. In order:
+      1. **Publish the Privacy Policy wording first** (owner to approve;
+         drafts in `architecture.md`, "Weekly email (beehiiv)"), before any
+         sign-up control is switched on.
+      2. **Apply `20261221000000_newsletter.sql` before deploying** the code
+         that uses it (check with `scripts/check-applied-migrations.sql`: its
+         row reads true). Deployed without it, the routes answer 503
+         `newsletter_unavailable` and the cron returns zeros: safe, but
+         nobody can sign up.
+      3. **beehiiv:** in the publication, set the welcome email (Settings →
+         Welcome email: it goes on the first subscribe only; a resubscribe
+         gets none) and the sender details. We send `double_opt_override:
+         "off"`: we confirm addresses ourselves (the footer's link, or a
+         verified account). Settings → Integrations → API: create an API key
+         (keep it in your password manager) and note the publication id
+         (`pub_` and a UUID).
+      4. **Vercel → Settings → Environment Variables:** `BEEHIIV_API_KEY`
+         and `BEEHIIV_PUBLICATION_ID` for **Production only** (never
+         `NEXT_PUBLIC_`). **Never on Preview while Preview uses the live
+         database**: a preview's cron would sync real subscribers. Then
+         **redeploy**.
+      5. **Check the cron:** Settings → Cron Jobs lists
+         `/api/cron/newsletter` hourly at :15 (needs Pro). After the next
+         run, its function log has no `BEEHIIV_API_KEY and
+         BEEHIIV_PUBLICATION_ID` warning and no `401/403` error.
+      6. **Smoke test with the owner's own addresses only** (two of them):
+         - Footer form with address A: the email "Confirm your weekly what's
+           on email" arrives; press Confirm on the page it opens. Within a
+           minute beehiiv (Audience → Subscribers) shows A, active, with
+           UTM medium `footer`; beehiiv's welcome email arrives once.
+         - Sign in as an account whose verified email is B, turn the weekly
+           email on in Settings: B shows in beehiiv (medium `settings`).
+           Turn it off: B shows as unsubscribed. On again: active again, and
+           no second welcome email.
+         - The footer form again with A (already subscribed): the same
+           "check your inbox" answer and email; a fourth try in a day sends
+           nothing.
+         - SQL editor: both addresses have `synced_version = version` and
+           consent rows with the wording and version
+           (`docs/supabase-setup.md`, "Weekly email: unsubscribe and
+           erasure"). Vercel's logs show neither address nor the key.
+         - Note anything beehiiv does differently from the assumptions at
+           the top of `lib/server/beehiiv.ts` (welcome on reactivation, the
+           404 on an unknown unsubscribe, field names), and fix them there.
 - [ ] **Bootzy font files.** The licensed display face isn't in the repo;
       headlines fall back to Instrument Sans. Add
       `app/fonts/bootzy/Bootzy-Regular.woff2` and its licence file, then
