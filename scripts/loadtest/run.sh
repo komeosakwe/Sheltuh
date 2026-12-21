@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# One checkout-rush run, end to end (docs/load-testing.md): a fresh event, the stand-in's counters reset, k6,
-# then the stand-in's counters and the database's integrity checks. Exits 1 if any invariant broke.
+# One checkout-rush run, end to end (docs/load-testing.md): a fresh event, the stand-in's counters reset, a
+# warm-up checkout that must show up in the stand-in's counters (proof the app is talking to the stand-in, not
+# Stripe), k6, then the stand-in's counters and the database's integrity checks. Exits 1 if any invariant broke.
 #
 #   PROFILE=rush500 scripts/loadtest/run.sh
 #
-# Needs: DATABASE_URL (the copy's database: scratch, or a TEST Supabase project with LOADTEST_REMOTE_DB_OK),
+# Needs: DATABASE_URL (the copy's database, marked as a load-test one: db.mjs migrate, or a TEST Supabase project
+# marked by hand),
 # BASE_URL (the app: http://127.0.0.1:3000), STANDIN_URL (http://127.0.0.1:12111), and k6 on PATH (or K6=path).
 # Optional: PROFILE (rush100) or BUYERS, LOADTEST_CAPACITY (300), LOADTEST_PRICE_CENTS (2500), STANDIN_TOKEN,
-# RESULTS_DIR (loadtest-results), and anything checkout-rush.js reads (ARRIVAL_SECONDS, ABANDON_RATE, …).
+# RESULTS_DIR (loadtest-results), VERCEL_BYPASS, PAYMENT_UI with APP_ACCESS_TOKEN and APP_BUYER_EMAIL, and anything
+# checkout-rush.js reads (ARRIVAL_SECONDS, ABANDON_RATE, …).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,6 +34,44 @@ EVENT_ID="$(node -e 'console.log(JSON.parse(process.argv[1]).eventId)' "$seed")"
 CAPACITY="$(node -e 'console.log(JSON.parse(process.argv[1]).capacity)' "$seed")"
 export EVENT_ID CAPACITY
 curl -fsS -X POST ${auth[@]+"${auth[@]}"} "${STANDIN_URL}/_standin/reset" >/dev/null
+
+# The positive check: one checkout through the app must make a session (or payment intent) on THIS stand-in.
+# If the app's Stripe client points anywhere else (real Stripe above all), the counter doesn't move and nothing
+# else is sent. The warm-up order is then cancelled (Back), so it holds nothing.
+standin_made() {
+  curl -fsS ${auth[@]+"${auth[@]}"} "${STANDIN_URL}/_standin/stats" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const s=JSON.parse(d);console.log((s.sessionsCreated||0)+(s.intentsCreated||0))})'
+}
+app=(-H "content-type: application/json" -H "x-forwarded-for: 198.19.255.254")
+[ -n "${VERCEL_BYPASS:-}" ] && app+=(-H "x-vercel-protection-bypass: ${VERCEL_BYPASS}")
+if [ "${PAYMENT_UI:-web}" = "payment_sheet" ]; then
+  : "${APP_ACCESS_TOKEN:?PAYMENT_UI=payment_sheet needs APP_ACCESS_TOKEN and APP_BUYER_EMAIL (a signed-in, verified test account).}"
+  : "${APP_BUYER_EMAIL:?PAYMENT_UI=payment_sheet needs APP_BUYER_EMAIL (the email of that account).}"
+  app+=(-H "authorization: Bearer ${APP_ACCESS_TOKEN}")
+fi
+warm_body="$(node -e '
+  const e = process.env, sheet = (e.PAYMENT_UI || "web") === "payment_sheet";
+  console.log(JSON.stringify({
+    lineItems: [{ ticketTypeId: e.TICKET_TYPE_ID || "ga", quantity: 1 }],
+    buyerEmail: sheet ? e.APP_BUYER_EMAIL : "warmup@example.com",
+    buyerName: "Warm Up",
+    ...(sheet ? { paymentUi: "payment_sheet" } : {}),
+  }));')"
+warm_file="$(mktemp)"
+before="$(standin_made)"
+warm_status="$(curl -sS -o "$warm_file" -w '%{http_code}' -X POST "${app[@]}" \
+  -H "idempotency-key: $(node -e 'console.log(crypto.randomUUID())')" \
+  --data "$warm_body" "${BASE_URL}/api/events/${EVENT_ID}/checkout" || true)"
+after="$(standin_made)"
+if [ "$warm_status" != "201" ] || [ "$after" -le "$before" ]; then
+  rm -f "$warm_file"
+  echo "Warm-up checkout: HTTP ${warm_status}, stand-in sessions ${before} -> ${after}." >&2
+  echo "REFUSED: the app didn't make its Stripe session on the stand-in at ${STANDIN_URL}. Its STRIPE_API_HOST may point elsewhere (real Stripe?). Nothing more was sent." >&2
+  exit 1
+fi
+warm_order="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).orderId)' "$warm_file")"
+rm -f "$warm_file"
+curl -fsS -X POST "${app[@]}" "${BASE_URL}/api/orders/by-session/${warm_order}/cancel" >/dev/null || true
+echo "Warm-up checkout reached the stand-in (sessions ${before} -> ${after}); its order was cancelled."
 echo "Event ${EVENT_ID}: ${CAPACITY} tickets. Profile ${BUYERS:-$PROFILE}."
 
 set +e

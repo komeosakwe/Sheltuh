@@ -7,8 +7,10 @@ Stripe forbids load-testing its API, and test mode allows only about 25
 requests a second. So the rush runs against a **stand-in**, a small local
 program that answers the Stripe calls our server makes, the way Stripe would,
 and sends the signed webhooks back. Production can never use it: the server
-refuses to start with the stand-in configured on the production deployment or
-with a live key (below).
+refuses to start with the stand-in configured on the production deployment,
+on any Vercel deployment that isn't a preview or development one, with the
+production site's URL, or with a live key (below). And no run starts until a
+warm-up checkout has shown up in the stand-in's own counters.
 
 ## What this proves, and what it doesn't
 
@@ -38,11 +40,30 @@ outside it. Two things close that gap:
 
 | File | What it is |
 | --- | --- |
-| `lib/server/stripe-client.ts`, `lib/server/stripe-api-override.ts` | The server's Stripe client, and the override check. `STRIPE_API_HOST` (with `STRIPE_API_PORT` and `STRIPE_API_PROTOCOL`) points it at a stand-in. **Refused** on `VERCEL_ENV=production`, unless `STRIPE_SECRET_KEY` is `sk_test_`/`rk_test_`, and with a `pk_live_` publishable key. `instrumentation.ts` runs the check when the server starts, so such a server answers 500 to everything and takes no payment. Tests: `tests/server/stripe-client.test.ts`. |
+| `lib/server/stripe-client.ts`, `lib/server/stripe-api-override.ts` | The server's Stripe client, and the override check. `STRIPE_API_HOST` (with `STRIPE_API_PORT` and `STRIPE_API_PROTOCOL`) points it at a stand-in. **Refused** on `VERCEL_ENV=production`; on Vercel (`VERCEL` set) unless `VERCEL_ENV` is `preview` or `development`; when `NEXT_PUBLIC_SITE_URL` is `sheltuh.com.au` or `www.sheltuh.com.au`; unless `STRIPE_SECRET_KEY` is `sk_test_`/`rk_test_`; and with a `pk_live_` publishable key. `instrumentation.ts` runs the check when the server starts, so such a server answers 500 to everything and takes no payment. Tests: `tests/server/stripe-client.test.ts`. |
 | `scripts/loadtest/stripe-standin.mjs` | The stand-in, in plain Node. It needs no dependencies beyond the app's own `stripe` package, which it uses only to sign webhooks. |
-| `scripts/loadtest/checkout-rush.js` | The k6 script: N guest buyers on one event. |
-| `scripts/loadtest/db.mjs` | Database steps. `migrate` sets up a scratch database, `seed` creates a fresh event for each run, and `verify` runs the integrity checks after a run. |
-| `scripts/loadtest/run.sh` | One run end to end: seed, reset the stand-in, run k6, wait for the webhooks, then report the stand-in's counters and verify the database. |
+| `scripts/loadtest/checkout-rush.js` | The k6 script: N guest buyers on one event. Its `setup()` makes the warm-up checkout first (below). |
+| `scripts/loadtest/db.mjs` | Database steps. `migrate` sets up a scratch database and marks it as a load-test one, `seed` creates a fresh event for each run, and `verify` runs the integrity checks after a run. `seed` and `verify` refuse a database without the marker (below). |
+| `scripts/loadtest/run.sh` | One run end to end: seed, reset the stand-in, the warm-up checkout, run k6, wait for the webhooks, then report the stand-in's counters and verify the database. |
+
+### Three safety checks before anything is sent
+
+- **The server refuses the stand-in where it could be live** (the override
+  check above, at server start).
+- **A warm-up checkout must reach the stand-in.** `run.sh`, and k6's own
+  `setup()`, read the stand-in's `GET /_standin/stats`, make one checkout
+  through the app, and read it again. Unless the checkout answered 201 **and**
+  the stand-in's count of sessions (or payment intents) went up, the run stops
+  with "REFUSED" and nothing more is sent: an app whose Stripe client points
+  anywhere else (real Stripe, above all) never gets the rush. The warm-up
+  order is then cancelled (Back), so it holds nothing; it shows in the
+  counters and the database's `failed` orders as one extra.
+- **The database must be marked as a load-test one.** `db.mjs seed` and
+  `verify` touch nothing until they find the table `loadtest.marker` with its
+  one row. Only `db.mjs migrate` creates it, as its own last step, on a
+  database it has just created on this machine; for a separate test Supabase
+  project you add it by hand (below). The live database never has it, so no
+  setting can point these steps at it.
 
 ### Why not `stripe/stripe-mock`?
 
@@ -93,10 +114,16 @@ webhooks**, so no payment could ever be confirmed. Our flow needs both.
 - **Safety.**
   - Only `sk_test_`/`rk_test_` keys are accepted. A live key gets a 401 and a
     log line that never quotes it.
+  - With `STANDIN_API_KEY` set, `/v1/*` accept **exactly** that key and no
+    other (401 otherwise). It must be a random test-mode key:
+    `sk_test_` (or `rk_test_`) and 24+ letters, digits or underscores, e.g.
+    `sk_test_standin_$(openssl rand -hex 24)`. The app under test uses the
+    same value as its `STRIPE_SECRET_KEY`. Never use a real Stripe key for it.
   - It refuses to start with a webhook URL on `sheltuh.com.au`.
   - It binds to 127.0.0.1 by default. Bound to any other address, it requires
-    `STANDIN_CONTROL_TOKEN` (16+ characters), sent as `Authorization: Bearer`
-    on `/_standin/*`.
+    both `STANDIN_CONTROL_TOKEN` (16+ characters, sent as
+    `Authorization: Bearer` on `/_standin/*`) and `STANDIN_API_KEY`. Both are
+    compared in constant time.
 
 ### The k6 script
 
@@ -159,18 +186,21 @@ Run everything from the repo root. Nothing here reads `.env.local`: the
 variables are set on the command line, so no real key is ever picked up.
 
 ```bash
-# 1. A scratch Postgres 16 (any local server you can create databases on), then the schema.
+# 1. A scratch Postgres 16 (any local server you can create databases on), then the schema and the
+#    load-test marker (a new database only: an existing one is never touched).
 DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres LOADTEST_DB=sheltuh_loadtest \
   node scripts/loadtest/db.mjs migrate
 
-# 2. Shared settings for the next steps. None of these is a real key: the stand-in accepts any sk_test_ value.
+# 2. Shared settings for the next steps. None of these is a real key: the app's Stripe key is a random
+#    test-mode value made here, which the stand-in is told to accept and nothing else.
+export STANDIN_API_KEY="sk_test_standin_$(openssl rand -hex 24)"
+export STRIPE_SECRET_KEY="$STANDIN_API_KEY"
+export STRIPE_WEBHOOK_SECRET="whsec_$(openssl rand -hex 24)"
 export DATABASE_URL=postgres://postgres@127.0.0.1:5432/sheltuh_loadtest
 export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54399            # nothing listens here; guest checkout never asks
 export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_loadtest
-export NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_standin
+export NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_loadtest_placeholder  # only its pk_test_ prefix is checked
 export NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000
-export STRIPE_SECRET_KEY=sk_test_standin_loadtest
-export STRIPE_WEBHOOK_SECRET=whsec_loadtest_local_only
 export STRIPE_API_HOST=127.0.0.1 STRIPE_API_PORT=12111 STRIPE_API_PROTOCOL=http
 export EMAIL_DOMAIN_CHECKS=off                                    # no DNS lookups for the fake buyers' addresses
 export STANDIN_WEBHOOK_URL=http://127.0.0.1:3000/api/stripe/webhook
@@ -179,7 +209,7 @@ export STANDIN_WEBHOOK_URL=http://127.0.0.1:3000/api/stripe/webhook
 npx next build && npx next start -p 3000 -H 127.0.0.1 &
 #    Its log says "Stripe API override: talking to http://127.0.0.1:12111, not Stripe".
 
-# 4. The stand-in (test-mode-like limits: 25/s per endpoint, 300 ms).
+# 4. The stand-in (test-mode-like limits: 25/s per endpoint, 300 ms), accepting STANDIN_API_KEY only.
 node scripts/loadtest/stripe-standin.mjs &
 
 # 5. A run: 100, 500, 1000 or 2000 buyers on a fresh 300-ticket event.
@@ -207,10 +237,19 @@ delete it or keep it outside the repo). It exits 1 if an invariant broke.
 - `ARRIVAL=uniform`: a gentler on-sale.
 - `SHARED_IPS=20`: venue wifi.
 - `APP_PAYMENT_SHEET=1` on the app with `PAYMENT_UI=payment_sheet` on k6: the
-  native app's payment intents.
+  native app's payment intents. Once the app checkout's card-testing
+  protection is merged (branch `claude/app-payment-sheet-gate`), such a
+  checkout needs a signed-in member with a verified email buying for that
+  email. Pass one with `APP_ACCESS_TOKEN` (their Supabase access token, sent
+  as `Authorization: Bearer`) and `APP_BUYER_EMAIL` (that email); `run.sh` and
+  k6 both require them in this mode. One account then has one open app
+  checkout at a time and starts at most 5 an hour, so a run with one token
+  gets a handful of checkouts through and the rest are 429s (counted as
+  `gaveUpBusy`): that's the limit working. A real payment-sheet rush needs
+  many test accounts, which the script doesn't set up.
 
 Seed and verify by hand with `node scripts/loadtest/db.mjs seed` and
-`node scripts/loadtest/db.mjs verify <eventId>`.
+`node scripts/loadtest/db.mjs verify <eventId>` (both need the marker).
 
 On Windows, run `run.sh` from Git Bash, or run its steps by hand.
 
@@ -228,11 +267,20 @@ database.**
 1. **Set up a test Supabase project of its own**, for example
    `sheltuh-loadtest` on the free tier. Apply the migrations to it
    (`supabase link` to that project, then `supabase db push`). Don't reuse the
-   live project, and don't put it on the live project's branch.
+   live project, and don't put it on the live project's branch. Then mark it
+   as a load-test database: print the SQL with
+   `node scripts/loadtest/db.mjs marker-sql` (it touches no database) and run
+   it in **that project's** SQL editor. Check the project name in the
+   dashboard first: this is the one step that tells the scripts a database is
+   safe to write to, so it never goes anywhere near the live project.
 2. **Put the stand-in on a reachable host with TLS**, for example a small VM
    behind Caddy, or `cloudflared tunnel --url http://127.0.0.1:12111`. Start it
    with:
    - `STANDIN_BIND=0.0.0.0` and a random `STANDIN_CONTROL_TOKEN`;
+   - `STANDIN_API_KEY`, a random test-mode key made for this run:
+     `sk_test_standin_$(openssl rand -hex 24)`. It's also the preview's
+     `STRIPE_SECRET_KEY` (below), and the stand-in refuses every other key, so
+     nobody who finds the stand-in's URL can use it;
    - `STANDIN_WEBHOOK_URL=https://<preview-url>/api/stripe/webhook`;
    - the preview's `STRIPE_WEBHOOK_SECRET`.
 
@@ -246,22 +294,21 @@ database.**
    | --- | --- |
    | `DATABASE_URL` | The test project's pooler URL |
    | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The test project's |
-   | `STRIPE_SECRET_KEY` | `sk_test_standin_dummy`: not even a real test key, so nothing can reach Stripe |
-   | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `pk_test_standin_dummy` |
+   | `STRIPE_SECRET_KEY` | The stand-in's `STANDIN_API_KEY` (step 2): random, not a real Stripe key, so nothing can reach Stripe, and the only key the stand-in accepts |
+   | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Any `pk_test_…` placeholder (only its mode is checked) |
    | `STRIPE_WEBHOOK_SECRET` | A random `whsec_…`, shared with the stand-in |
    | `STRIPE_API_HOST`, `STRIPE_API_PROTOCOL` | The stand-in's host name, and `https` |
    | `EMAIL_DOMAIN_CHECKS` | `off` |
 
-   Leave SMTP unset. `VERCEL_ENV` is `preview` there. Were these variables
-   ever set on Production, the server would refuse to start.
+   Leave SMTP unset, and leave `NEXT_PUBLIC_SITE_URL` as the preview's own URL
+   (never `sheltuh.com.au`). `VERCEL_ENV` is `preview` there. Were these
+   variables ever set on Production (or any non-preview environment, or with
+   the live site's URL), the server would refuse to start.
 4. **Seed and run**:
 
    ```bash
-   DATABASE_URL=<test project URL> LOADTEST_REMOTE_DB_OK=this-is-a-test-project \
-     node scripts/loadtest/db.mjs seed
    BASE_URL=https://<preview-url> STANDIN_URL=https://<stand-in-host> STANDIN_TOKEN=… \
-     VERCEL_BYPASS=… LOADTEST_REMOTE_DB_OK=this-is-a-test-project DATABASE_URL=… \
-     PROFILE=rush500 scripts/loadtest/run.sh
+     VERCEL_BYPASS=… DATABASE_URL=<test project URL> PROFILE=rush500 scripts/loadtest/run.sh
    ```
 
 5. **Watch Supabase's connection count and Vercel's function metrics** during
@@ -285,8 +332,12 @@ is about 2 calls (create, retrieve), so stay at or below 10 buyers a second.
 
 ```bash
 BASE_URL=https://<preview-url> EVENT_ID=… BUYERS=300 ARRIVAL=uniform ARRIVAL_SECONDS=60 \
-  PAY_MODE=none k6 run scripts/loadtest/checkout-rush.js
+  PAY_MODE=none REAL_STRIPE_TEST_MODE=small k6 run scripts/loadtest/checkout-rush.js
 ```
+
+With no stand-in there's no warm-up check, so this mode needs
+`REAL_STRIPE_TEST_MODE=small` and refuses to start unless arrivals are
+uniform at no more than 10 buyers a second.
 
 `PAY_MODE=none` stops at the payment page, because nothing can pay Stripe's
 real form from k6. It proves session creation and retrieval at about 10

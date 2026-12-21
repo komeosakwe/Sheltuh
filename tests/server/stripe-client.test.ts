@@ -52,6 +52,37 @@ describe("stripeApiOverride", () => {
     expect(() => stripeApiOverride({ ...local, STRIPE_SECRET_KEY: SK_TEST, VERCEL_ENV: " production\n" })).toThrow(/refused/);
   });
 
+  it("refuses any Vercel deployment that isn't a preview or development one", () => {
+    const base = { ...local, STRIPE_SECRET_KEY: SK_TEST, VERCEL: "1" };
+    for (const vercelEnv of [undefined, "", "staging", "Production", "production"]) {
+      expect(() => stripeApiOverride({ ...base, VERCEL_ENV: vercelEnv })).toThrow(/refused/);
+    }
+    expect(() => stripeApiOverride({ ...base, VERCEL_ENV: "staging" })).toThrow(/isn't a preview or development one/);
+    expect(stripeApiOverride({ ...base, VERCEL_ENV: "preview" })).toMatchObject({ host: "127.0.0.1" });
+    expect(stripeApiOverride({ ...base, VERCEL_ENV: " development " })).toMatchObject({ host: "127.0.0.1" });
+    // Off Vercel (VERCEL unset or blank): a local run, as before.
+    expect(stripeApiOverride({ ...local, STRIPE_SECRET_KEY: SK_TEST, VERCEL: " " })).toMatchObject({ host: "127.0.0.1" });
+  });
+
+  it("refuses NEXT_PUBLIC_SITE_URL on the production site, however it's written", () => {
+    const base = { ...local, STRIPE_SECRET_KEY: SK_TEST, VERCEL: "1", VERCEL_ENV: "preview" };
+    for (const site of [
+      "https://sheltuh.com.au",
+      "https://www.sheltuh.com.au/",
+      "https://SHELTUH.com.au/events",
+      "http://sheltuh.com.au.",
+      "https://www.sheltuh.com.au:443",
+      " https://sheltuh.com.au \n",
+      "sheltuh.com.au",
+      "www.sheltuh.com.au/path",
+    ]) {
+      expect(() => stripeApiOverride({ ...base, NEXT_PUBLIC_SITE_URL: site })).toThrow(/production site: refused/);
+    }
+    for (const site of ["https://preview.sheltuh.com.au", "https://sheltuh-git-load.vercel.app", "http://localhost:3000", "https://sheltuh.com.au.example.test"]) {
+      expect(stripeApiOverride({ ...base, NEXT_PUBLIC_SITE_URL: site })).toMatchObject({ host: "127.0.0.1" });
+    }
+  });
+
   it("refuses a live secret key (and anything that isn't a test key), never quoting it", () => {
     for (const key of [SK_LIVE, RK_LIVE, ` ${SK_LIVE}`, "", "whsec_123", "pk_test_123"]) {
       let message = "";
@@ -107,6 +138,20 @@ describe("createStripeClient", () => {
 });
 
 describe("instrumentation register (server start)", () => {
+  it("stops a Node server from starting on a non-preview Vercel deployment or the production site URL", async () => {
+    vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    vi.stubEnv("STRIPE_API_HOST", "127.0.0.1");
+    vi.stubEnv("STRIPE_SECRET_KEY", SK_TEST);
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "staging");
+    await expect(register()).rejects.toThrow(/isn't a preview or development one/);
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://www.sheltuh.com.au");
+    await expect(register()).rejects.toThrow(/production site: refused/);
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://preview.sheltuh.com.au");
+    await expect(register()).resolves.toBeUndefined();
+  });
+
   it("stops a Node server from starting with the override on production or with a live key", async () => {
     vi.stubEnv("NEXT_RUNTIME", "nodejs");
     vi.stubEnv("STRIPE_API_HOST", "127.0.0.1");

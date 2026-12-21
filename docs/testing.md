@@ -95,9 +95,10 @@ vacuously.
 `lib/server/deps.ts` had no Stripe API host override, so a server started
 with `next start` couldn't be pointed at a fake Stripe. It now has one, for
 load tests: `STRIPE_API_HOST` (with `STRIPE_API_PORT` and
-`STRIPE_API_PROTOCOL`), honoured only with a test-mode key and never on the
-production deployment (`lib/server/stripe-api-override.ts`; the server refuses to
-start otherwise). `docs/load-testing.md` runs `next start` against a stand-in
+`STRIPE_API_PROTOCOL`), honoured only with a test-mode key, never on the
+production deployment or any other non-preview Vercel environment, and never
+with the production site's URL (`lib/server/stripe-api-override.ts`; the
+server refuses to start otherwise). `docs/load-testing.md` runs `next start` against a stand-in
 with it. The journeys still run at the HTTP level against the real route
 modules; moving them onto `next start` (port 3190–3199, a Playwright journey
 config with no `/api` interception) is now possible but not done. Until

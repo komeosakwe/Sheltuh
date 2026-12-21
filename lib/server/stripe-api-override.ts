@@ -11,6 +11,11 @@
  * deploy never serves a request; no imports, so that check costs a cold start
  * nothing):
  * - on Vercel's production environment (VERCEL_ENV=production), whatever the keys;
+ * - on any Vercel deployment (VERCEL set) whose VERCEL_ENV isn't `preview` or
+ *   `development`: production, a custom environment, or none at all;
+ * - when NEXT_PUBLIC_SITE_URL is the production site (sheltuh.com.au or
+ *   www.sheltuh.com.au, PRODUCTION_SITE_HOSTS), wherever it runs: a server
+ *   that calls itself the live site never talks to a stand-in;
  * - unless STRIPE_SECRET_KEY is a test-mode key (sk_test_ or rk_test_): a
  *   live key is never sent anywhere but Stripe;
  * - with a live publishable key (pk_live_), which would mean a live deploy.
@@ -25,6 +30,30 @@ export interface StripeApiOverride {
 }
 
 type Env = Record<string, string | undefined>;
+
+/** The production site's hosts: a NEXT_PUBLIC_SITE_URL on either refuses the override. */
+export const PRODUCTION_SITE_HOSTS: readonly string[] = ["sheltuh.com.au", "www.sheltuh.com.au"];
+
+/** The Vercel environments the override may run on (VERCEL set): never production or a custom one. */
+const VERCEL_TEST_ENVS: readonly string[] = ["preview", "development"];
+
+/**
+ * The host of a site URL, lower-cased without a trailing dot (one given without a scheme is read as https), or
+ * undefined when it isn't a URL.
+ */
+function siteHost(url: string | undefined): string | undefined {
+  const value = url?.trim();
+  if (!value) return undefined;
+  for (const candidate of [value, `https://${value}`]) {
+    try {
+      const host = new URL(candidate).hostname.toLowerCase().replace(/\.$/, "");
+      if (host) return host;
+    } catch {
+      // Not a URL as given: try it with a scheme, then give up.
+    }
+  }
+  return undefined;
+}
 
 /** A bare host name or IP address: no scheme, path, port, credentials or whitespace. */
 const HOST_PATTERN = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
@@ -45,8 +74,18 @@ export function stripeApiOverride(env: Env = process.env): StripeApiOverride | u
     }
     return undefined;
   }
-  if (env.VERCEL_ENV?.trim() === "production") {
+  const vercelEnv = env.VERCEL_ENV?.trim();
+  if (vercelEnv === "production") {
     throw new Error("STRIPE_API_HOST is set on the production deployment: refused. It's for load tests on test copies only.");
+  }
+  if (env.VERCEL?.trim() && !VERCEL_TEST_ENVS.includes(vercelEnv ?? "")) {
+    throw new Error(
+      "STRIPE_API_HOST is set on a Vercel deployment that isn't a preview or development one (VERCEL_ENV): refused.",
+    );
+  }
+  const site = siteHost(env.NEXT_PUBLIC_SITE_URL);
+  if (site && PRODUCTION_SITE_HOSTS.includes(site)) {
+    throw new Error("STRIPE_API_HOST is set with NEXT_PUBLIC_SITE_URL on the production site: refused.");
   }
   const secretKey = env.STRIPE_SECRET_KEY?.trim() ?? "";
   if (!secretKey.startsWith("sk_test_") && !secretKey.startsWith("rk_test_")) {

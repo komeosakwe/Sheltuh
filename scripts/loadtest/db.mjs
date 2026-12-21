@@ -2,19 +2,25 @@
 // The load test's database steps (docs/load-testing.md). Plain Node with the app's own `postgres` package.
 //
 //   node scripts/loadtest/db.mjs migrate   — create LOADTEST_DB on a LOCAL server and apply Supabase's auth stubs
-//                                            and every migration, in order (as the API tests do). Local only.
+//                                            and every migration, in order (as the API tests do), then mark it
+//                                            as a load-test database (the marker below). Local only.
 //   node scripts/loadtest/db.mjs seed      — a new published paid event (one general admission ticket type),
 //                                            its organiser with payouts on the stand-in's account; prints its id.
 //                                            A fresh event per run: nothing is ever deleted.
 //   node scripts/loadtest/db.mjs verify EVENT_ID — the integrity checks after a run (oversell, duplicate tickets,
 //                                            orders by status, stuck orders), as JSON. Exit 1 if an invariant broke.
+//   node scripts/loadtest/db.mjs marker-sql — prints the marker's SQL (touches no database), for a separate TEST
+//                                            Supabase project's SQL editor (docs/load-testing.md).
 //
 // Settings: DATABASE_URL (required: a scratch database, or a separate TEST Supabase project's), LOADTEST_DB
 // (migrate: the database to create, default sheltuh_loadtest), LOADTEST_CAPACITY (seed: 300),
 // LOADTEST_PRICE_CENTS (seed: 2500), LOADTEST_STRIPE_ACCOUNT (seed: acct_standin_loadtest).
 //
-// Safety: refuses any host but this machine unless LOADTEST_REMOTE_DB_OK=this-is-a-test-project (for a
-// preview's own test Supabase project; never the live one), and `migrate` never runs off this machine.
+// Safety: `seed` and `verify` touch nothing until they've found the marker table `loadtest.marker` with its one
+// row (MARKER_NOTE): it exists only on a database made for load tests, because only `migrate` creates it (on a
+// database it has just created, on this machine), or someone ran the one-off SQL in docs/load-testing.md on a
+// separate TEST Supabase project by hand. The live database never has it, so no setting or string can point
+// these steps at it. `migrate` never runs off this machine and never touches an existing database.
 
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -30,17 +36,47 @@ function fail(message) {
   process.exit(1);
 }
 
+/** The marker's one row: what a load-test database says about itself. */
+const MARKER_NOTE = "sheltuh load-test database: never production";
+/** Creates the marker (migrate's last step, on the database it has just made). */
+const MARKER_SQL = `
+  create schema loadtest;
+  create table loadtest.marker (
+    id integer primary key check (id = 1),
+    note text not null check (note = '${MARKER_NOTE}'),
+    created_at timestamptz not null default now()
+  );
+  alter table loadtest.marker enable row level security;
+  revoke all on schema loadtest from public;
+  insert into loadtest.marker (id, note) values (1, '${MARKER_NOTE}');`;
+
+// Prints the SQL only: no database needed or touched.
+if (command === "marker-sql") {
+  console.log(MARKER_SQL.trim());
+  process.exit(0);
+}
+
 const databaseUrl = env.DATABASE_URL?.trim();
 if (!databaseUrl) fail("Set DATABASE_URL to a scratch database (see docs/load-testing.md).");
 const url = new URL(databaseUrl);
 const local = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname);
-if (!local && env.LOADTEST_REMOTE_DB_OK !== "this-is-a-test-project") {
+const connect = (u) => postgres(u, { max: 1, onnotice: () => {}, ...(local ? {} : { ssl: "require", prepare: false }) });
+
+/**
+ * Refuses (exit 1, nothing done) unless this database has the load-test marker. Read-only: a to_regclass lookup,
+ * then the marker's row. Run before anything else touches the database.
+ */
+async function requireMarker(sql) {
+  const [found] = await sql`select to_regclass('loadtest.marker') is not null as present`;
+  const [row] = found.present ? await sql`select note from loadtest.marker where id = 1` : [];
+  if (row?.note === MARKER_NOTE) return;
+  await sql.end();
   fail(
-    `Refusing ${url.hostname}: not this machine. For a preview's own TEST Supabase project (never the live one), ` +
-      "set LOADTEST_REMOTE_DB_OK=this-is-a-test-project.",
+    `Refusing ${url.hostname}: this database has no load-test marker (loadtest.marker), so it isn't one made for load ` +
+      "tests. Locally, create one with `node scripts/loadtest/db.mjs migrate`; for a separate TEST Supabase project, " +
+      "see docs/load-testing.md. Never the live database.",
   );
 }
-const connect = (u) => postgres(u, { max: 1, onnotice: () => {}, ...(local ? {} : { ssl: "require", prepare: false }) });
 
 async function migrate() {
   if (!local) fail("migrate only runs on this machine; a test Supabase project gets its migrations with `supabase db push`.");
@@ -60,6 +96,8 @@ async function migrate() {
   const dir = path.join(root, "supabase/migrations");
   const files = [path.join(root, "supabase/test/supabase-stubs.sql"), ...readdirSync(dir).filter((f) => f.endsWith(".sql")).sort().map((f) => path.join(dir, f))];
   for (const file of files) await sql.unsafe(readFileSync(file, "utf8"));
+  // Its own step, last: only a database made here (or marked by hand as a test project) ever has it.
+  await sql.unsafe(MARKER_SQL);
   await sql.end();
   console.log(`Created ${name} with ${files.length - 1} migrations. DATABASE_URL=${target.toString()}`);
 }
@@ -71,6 +109,7 @@ async function seed() {
   if (!Number.isInteger(capacity) || capacity < 1) fail("LOADTEST_CAPACITY must be a positive whole number.");
   if (!Number.isInteger(priceCents) || priceCents < 100) fail("LOADTEST_PRICE_CENTS must be at least 100.");
   const sql = connect(databaseUrl);
+  await requireMarker(sql);
   const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const eventId = await sql.begin(async (tx) => {
     // One organiser for every run (its Stripe account id is unique), with payouts on: what checkout requires.
@@ -105,6 +144,7 @@ async function seed() {
 async function verify(eventId) {
   if (!/^[0-9a-f-]{36}$/.test(eventId ?? "")) fail("verify needs the event id.");
   const sql = connect(databaseUrl);
+  await requireMarker(sql);
   const types = await sql`
     select id, quantity_available, quantity_sold from public.ticket_types where event_id = ${eventId} order by position`;
   const orders = await sql`
@@ -174,4 +214,4 @@ async function verify(eventId) {
 if (command === "migrate") await migrate();
 else if (command === "seed") await seed();
 else if (command === "verify") await verify(args[0]);
-else fail("Usage: node scripts/loadtest/db.mjs migrate | seed | verify EVENT_ID");
+else fail("Usage: node scripts/loadtest/db.mjs migrate | seed | verify EVENT_ID | marker-sql");

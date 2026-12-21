@@ -32,12 +32,14 @@
 //   (lib/server/stripe-client.ts).
 // - Webhooks are never sent to sheltuh.com.au (production): refused at start.
 // - Bound to 127.0.0.1 unless STANDIN_BIND says otherwise; bound anywhere else, STANDIN_CONTROL_TOKEN is
-//   required and /_standin/* need `Authorization: Bearer <token>`.
+//   required and /_standin/* need `Authorization: Bearer <token>`, and STANDIN_API_KEY is required (a random
+//   `sk_test_…` of 32+ characters, the preview's STRIPE_SECRET_KEY) and /v1/* accept exactly that key and no
+//   other. Set on loopback too, it's enforced there as well. Both are compared in constant time.
 //
 // Usage: STRIPE_WEBHOOK_SECRET=whsec_test_… node scripts/loadtest/stripe-standin.mjs
 // (every setting is an environment variable; see CONFIG below).
 
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import Stripe from "stripe";
 
@@ -68,6 +70,8 @@ const CONFIG = {
   webhookTimeoutMs: num("STANDIN_WEBHOOK_TIMEOUT_MS", 30_000),
   autoPayMs: num("STANDIN_AUTO_PAY_MS", 0),
   controlToken: env.STANDIN_CONTROL_TOKEN?.trim() || "",
+  // The one API key /v1/* accept when set (required beyond loopback): the app under test's STRIPE_SECRET_KEY.
+  apiKey: env.STANDIN_API_KEY?.trim() || "",
   // A Vercel preview behind Deployment Protection: its bypass secret, sent with each webhook.
   webhookBypass: env.STANDIN_WEBHOOK_BYPASS?.trim() || "",
 };
@@ -87,6 +91,22 @@ if (/(^|\.)sheltuh\.com\.au$/.test(webhookHost)) refuse("STANDIN_WEBHOOK_URL poi
 const loopback = CONFIG.bind === "127.0.0.1" || CONFIG.bind === "::1" || CONFIG.bind === "localhost";
 if (!loopback && CONFIG.controlToken.length < 16) {
   refuse("bound beyond loopback, STANDIN_CONTROL_TOKEN (16+ characters) is required for /_standin/*.");
+}
+if (CONFIG.apiKey && !/^(sk|rk)_test_[A-Za-z0-9_]{24,}$/.test(CONFIG.apiKey)) {
+  refuse("STANDIN_API_KEY must be a random test-mode key: sk_test_ (or rk_test_) and 24+ letters, digits or underscores.");
+}
+if (!loopback && !CONFIG.apiKey) {
+  refuse(
+    "bound beyond loopback, STANDIN_API_KEY is required: a random sk_test_… key (e.g. sk_test_standin_$(openssl rand -hex 24)), " +
+      "the same value as the app's STRIPE_SECRET_KEY. /v1/* then accept that key only.",
+  );
+}
+
+/** Whether `given` is exactly `expected`, compared in constant time (as far as the lengths allow). */
+function sameSecret(given, expected) {
+  const a = Buffer.from(given, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 if (CONFIG.webhookDuplicateRate > 1) refuse("STANDIN_WEBHOOK_DUPLICATE_RATE is a share, 0 to 1.");
 
@@ -111,13 +131,20 @@ let stats;
 function resetStats() {
   stats = {
     startedAt: new Date().toISOString(),
-    config: { ...CONFIG, webhookSecret: "(set)", controlToken: CONFIG.controlToken ? "(set)" : "", webhookBypass: CONFIG.webhookBypass ? "(set)" : "" },
+    config: {
+      ...CONFIG,
+      webhookSecret: "(set)",
+      controlToken: CONFIG.controlToken ? "(set)" : "",
+      apiKey: CONFIG.apiKey ? "(set)" : "",
+      webhookBypass: CONFIG.webhookBypass ? "(set)" : "",
+    },
     requests: {}, // endpoint → {total, ok, clientError, rateLimited, serverError}
     rateLimited: 0,
     idempotentReplays: 0,
     idempotencyConflicts: 0,
     idempotencyMismatches: 0,
     liveKeyRefused: 0,
+    wrongKeyRefused: 0,
     sessionsCreated: 0,
     intentsCreated: 0,
     paid: 0,
@@ -581,7 +608,7 @@ function percentile(values, p) {
 }
 
 function control(req, res, path, body) {
-  if (CONFIG.controlToken && req.headers.authorization !== `Bearer ${CONFIG.controlToken}`) {
+  if (CONFIG.controlToken && !sameSecret(req.headers.authorization ?? "", `Bearer ${CONFIG.controlToken}`)) {
     return send(res, 401, { error: "control token required" });
   }
   if (req.method === "GET" && path === "/_standin/stats") {
@@ -649,6 +676,12 @@ async function handle(req, res, body) {
     }
     return send(res, 401, { error: { type: "invalid_request_error", message: "The stand-in only accepts test-mode keys (sk_test_…, rk_test_…)." } });
   }
+  // STANDIN_API_KEY set (always, beyond loopback): that exact key and no other.
+  if (CONFIG.apiKey && !sameSecret(key, CONFIG.apiKey)) {
+    stats.wrongKeyRefused += 1;
+    count(endpoint, 401);
+    return send(res, 401, { error: { type: "invalid_request_error", message: "Invalid API key for this stand-in (STANDIN_API_KEY)." } });
+  }
 
   // Stripe's rate limiting answers at once, before any work.
   if (!takeToken(`endpoint:${endpoint}`, CONFIG.rateLimit) || !takeToken("global", CONFIG.globalRateLimit)) {
@@ -712,6 +745,7 @@ server.listen(CONFIG.port, CONFIG.bind, () => {
     `Stripe stand-in on http://${CONFIG.bind}:${CONFIG.port} · latency ${CONFIG.latencyMs}ms (+${CONFIG.jitterMs}) · ` +
       `rate limit ${CONFIG.rateLimit || "off"}/s per endpoint, ${CONFIG.globalRateLimit || "off"}/s overall · ` +
       `webhooks → ${CONFIG.webhookUrl} after ${CONFIG.webhookDelayMs}ms` +
+      ` · API key ${CONFIG.apiKey ? "STANDIN_API_KEY only" : "any sk_test_ (loopback only)"}` +
       (CONFIG.webhookDuplicateRate ? ` (${Math.round(CONFIG.webhookDuplicateRate * 100)}% sent twice)` : "") +
       (CONFIG.autoPayMs ? ` · auto-pay after ${CONFIG.autoPayMs}ms` : ""),
   );

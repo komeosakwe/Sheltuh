@@ -10,7 +10,11 @@
 //   4. polls GET /api/orders/by-session/{orderId} every 2 s as the confirmation page does, until it's settled.
 //
 // It never talks to Stripe: run it only against a copy whose STRIPE_API_HOST points at the stand-in
-// (scripts/loadtest/stripe-standin.mjs). Never production.
+// (scripts/loadtest/stripe-standin.mjs). Never production. Before any buyer starts, setup() proves it: one
+// warm-up checkout must raise the stand-in's own count of sessions (GET /_standin/stats), or the run stops with
+// nothing more sent (an app talking to real Stripe would make its session there instead). PAY_MODE=none (a small
+// run against real Stripe test mode, no stand-in) skips that check but needs REAL_STRIPE_TEST_MODE=small and stays
+// at or under 10 buyers a second (uniform arrival).
 //
 // Profiles: PROFILE=rush100 | rush500 | rush1000 | rush2000 (or BUYERS=n).
 // Required: EVENT_ID. Optional: BASE_URL (http://127.0.0.1:3000), STANDIN_URL (http://127.0.0.1:12111),
@@ -20,6 +24,10 @@
 // addresses, as on venue wifi), PAYMENT_UI (web | payment_sheet), PAY_MODE (standin | none: stop at the
 // payment page, for a small run against real Stripe test mode), VERCEL_BYPASS (a preview's protection bypass
 // secret, sent as x-vercel-protection-bypass), SUMMARY_JSON (a path for the summary).
+// PAYMENT_UI=payment_sheet: the app's checkout needs a signed-in member with a verified email buying for that
+// email, so APP_ACCESS_TOKEN (their Supabase access token, sent as Authorization: Bearer) and APP_BUYER_EMAIL
+// (their email) are required. One account has one open app checkout at a time and starts at most 5 an hour, so
+// with one token only a handful of buyers get through: the rest are 429s (counted as busy) by design.
 
 import { check, sleep } from "k6";
 import exec from "k6/execution";
@@ -46,6 +54,9 @@ const SHARED_IPS = Number(env("SHARED_IPS", 0));
 const PAYMENT_UI = env("PAYMENT_UI", "web");
 const PAY_MODE = env("PAY_MODE", "standin");
 const VERCEL_BYPASS = env("VERCEL_BYPASS", "");
+const APP_ACCESS_TOKEN = env("APP_ACCESS_TOKEN", "");
+const APP_BUYER_EMAIL = env("APP_BUYER_EMAIL", "");
+const REAL_STRIPE_TEST_MODE = env("REAL_STRIPE_TEST_MODE", "");
 const appHeaders = (headers) => (VERCEL_BYPASS ? { ...headers, "x-vercel-protection-bypass": VERCEL_BYPASS } : headers);
 // The confirmation page: every 2 s, a payment check after the 2nd pending answer, "still processing" after 12.
 const POLL_INTERVAL_S = 2;
@@ -55,6 +66,17 @@ const MEASURE_POLLS = 60; // keeps polling (2 minutes) after the page would give
 if (!EVENT_ID) throw new Error("Set EVENT_ID (node scripts/loadtest/db.mjs seed prints one).");
 if (PAY_MODE !== "standin" && PAY_MODE !== "none") throw new Error("PAY_MODE is standin or none.");
 if (/sheltuh\.com\.au/i.test(BASE_URL)) throw new Error("Refusing to load-test production. Use a local or preview copy.");
+if (PAYMENT_UI !== "web" && PAYMENT_UI !== "payment_sheet") throw new Error("PAYMENT_UI is web or payment_sheet.");
+if (PAYMENT_UI === "payment_sheet" && (!APP_ACCESS_TOKEN || !APP_BUYER_EMAIL)) {
+  throw new Error("PAYMENT_UI=payment_sheet needs APP_ACCESS_TOKEN and APP_BUYER_EMAIL (a signed-in test account with a verified email).");
+}
+if (PAY_MODE === "none") {
+  // Real Stripe test mode: no stand-in to prove anything against, so an explicit, small run only.
+  if (REAL_STRIPE_TEST_MODE !== "small") throw new Error("PAY_MODE=none talks to real Stripe test mode: set REAL_STRIPE_TEST_MODE=small to confirm.");
+  if (ARRIVAL !== "uniform" || BUYERS / ARRIVAL_SECONDS > 10) {
+    throw new Error("PAY_MODE=none: ARRIVAL=uniform and at most 10 buyers a second (BUYERS / ARRIVAL_SECONDS), under Stripe's test-mode limit.");
+  }
+}
 
 export const options = {
   scenarios: {
@@ -115,6 +137,60 @@ function uuidv4() {
 function buyerIp(n) {
   const i = SHARED_IPS > 0 ? n % SHARED_IPS : n;
   return `198.${18 + ((i >> 16) & 1)}.${(i >> 8) & 255}.${i & 255}`;
+}
+
+/** The buyer's identity in the checkout: their own guest email, or (PAYMENT_UI=payment_sheet) the signed-in account's. */
+function buyerEmail(n) {
+  return PAYMENT_UI === "payment_sheet" ? APP_BUYER_EMAIL : `buyer-${n}@example.com`;
+}
+
+/** The app's checkout request headers (with the account's token for the payment sheet). */
+function checkoutHeaders(ip, key) {
+  return appHeaders({
+    "content-type": "application/json",
+    "idempotency-key": key,
+    "x-forwarded-for": ip,
+    ...(PAYMENT_UI === "payment_sheet" ? { authorization: `Bearer ${APP_ACCESS_TOKEN}` } : {}),
+  });
+}
+
+function standinHeaders() {
+  return { "content-type": "application/json", ...(STANDIN_TOKEN ? { authorization: `Bearer ${STANDIN_TOKEN}` } : {}) };
+}
+
+/** Sessions plus payment intents the stand-in has made since its last reset. */
+function standinMade() {
+  const res = http.get(`${STANDIN_URL}/_standin/stats`, { headers: standinHeaders(), tags: { name: "standin_stats" } });
+  if (res.status !== 200) throw new Error(`The stand-in's stats didn't answer (HTTP ${res.status}) at ${STANDIN_URL}: refused.`);
+  const stats = json(res);
+  return (Number(stats.sessionsCreated) || 0) + (Number(stats.intentsCreated) || 0);
+}
+
+/**
+ * The positive check, once before any buyer: a warm-up checkout must make its session (or payment intent) on
+ * this stand-in. Otherwise the app's Stripe client points elsewhere (real Stripe, above all) and the run stops
+ * here, nothing more sent. The warm-up order is cancelled (Back), so it holds nothing.
+ */
+export function setup() {
+  if (PAY_MODE === "none") return;
+  const before = standinMade();
+  const body = JSON.stringify({
+    lineItems: [{ ticketTypeId: TICKET_TYPE_ID, quantity: 1 }],
+    buyerEmail: PAYMENT_UI === "payment_sheet" ? APP_BUYER_EMAIL : "warmup@example.com",
+    buyerName: "Warm Up",
+    ...(PAYMENT_UI === "payment_sheet" ? { paymentUi: "payment_sheet" } : {}),
+  });
+  const headers = checkoutHeaders("198.19.255.253", uuidv4());
+  const res = http.post(`${BASE_URL}/api/events/${EVENT_ID}/checkout`, body, { headers, tags: { name: "warmup" } });
+  const after = standinMade();
+  if (res.status !== 201 || after <= before) {
+    throw new Error(
+      `Warm-up checkout: HTTP ${res.status}, stand-in sessions ${before} -> ${after}. REFUSED: the app didn't make its ` +
+        `Stripe session on the stand-in at ${STANDIN_URL} (its STRIPE_API_HOST may point elsewhere). No buyer was started.`,
+    );
+  }
+  const orderId = json(res).orderId;
+  if (orderId) http.post(`${BASE_URL}/api/orders/by-session/${orderId}/cancel`, null, { headers, tags: { name: "warmup" } });
 }
 
 /** 1 ticket 40%, 2 40%, 3 10%, 4 10%: about 1.9 a buyer. */
@@ -222,10 +298,10 @@ export default function buyer() {
   sleep(arrivalDelay());
 
   const started = Date.now();
-  const headers = appHeaders({ "content-type": "application/json", "idempotency-key": uuidv4(), "x-forwarded-for": ip });
+  const headers = checkoutHeaders(ip, uuidv4());
   const body = JSON.stringify({
     lineItems: [{ ticketTypeId: TICKET_TYPE_ID, quantity: qty }],
-    buyerEmail: `buyer-${n}@example.com`,
+    buyerEmail: buyerEmail(n),
     buyerName: `Load Buyer ${n}`,
     ...(PAYMENT_UI === "payment_sheet" ? { paymentUi: "payment_sheet" } : {}),
   });
@@ -255,9 +331,8 @@ export default function buyer() {
   const think = PAY_THINK_MIN + Math.random() * Math.max(0, PAY_THINK_MAX - PAY_THINK_MIN);
   sleep(think);
   if (Math.random() < ABANDON_RATE) return outcome.abandoned.add(1);
-  const standinHeaders = { "content-type": "application/json", ...(STANDIN_TOKEN ? { authorization: `Bearer ${STANDIN_TOKEN}` } : {}) };
-  const paid = http.post(`${STANDIN_URL}/_standin/pay`, JSON.stringify({ clientSecret: page.clientSecret, email: `buyer-${n}@example.com` }), {
-    headers: standinHeaders,
+  const paid = http.post(`${STANDIN_URL}/_standin/pay`, JSON.stringify({ clientSecret: page.clientSecret, email: buyerEmail(n) }), {
+    headers: standinHeaders(),
     tags: { name: "standin_pay" },
   });
   if (paid.status !== 200) {
