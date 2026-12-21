@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useId, useRef, useState, type FormEvent } from "react";
 import DotsMark from "@/components/brand/DotsMark";
 import DemoNotice from "@/components/DemoNotice";
@@ -13,8 +14,11 @@ import { emailError } from "@/lib/auth/password-rules";
 import { emailSuggestionOf } from "@/lib/buyer-email";
 import { currentNewsletterConsent } from "@/lib/newsletter";
 
-/** The footer's wording, from the consent registry: what's shown is what's recorded with the sign-up. */
+/** The footer's wording, from the consent registry (heading, small print and button): what's shown is what's recorded with the sign-up. */
 const CONSENT = currentNewsletterConsent("footer");
+
+/** Pages whose own form has an Email field and a Sign up (or is about the account's email): no second one in the footer. */
+const HIDDEN_ON = ["/signup", "/login", "/verify"];
 
 export const NEWSLETTER_SENT = "Check your inbox to confirm.";
 
@@ -68,8 +72,11 @@ function problemFor(err: unknown): Problem {
  * aren't: the footer is on every page, and stays out of each page's own heading outline.
  *
  * In the demo (no live API) the field and button are disabled and say so: nothing is ever sent.
+ *
+ * Not shown on /signup, /login and /verify, whose own forms have an Email field and a Sign up.
  */
 export default function NewsletterSignup() {
+  const pathname = usePathname();
   const id = useId();
   const headingId = `${id}-heading`;
   const inputId = `${id}-email`;
@@ -123,6 +130,8 @@ export default function NewsletterSignup() {
     }
   }
 
+  if (pathname && HIDDEN_ON.some((path) => pathname === path || pathname.startsWith(`${path}/`))) return null;
+
   return (
     <section
       aria-labelledby={headingId}
@@ -132,7 +141,7 @@ export default function NewsletterSignup() {
       <div className="flex flex-col items-start gap-3">
         <DotsMark size="sm" className="text-signal" />
         <p id={headingId} className="font-heading text-3xl leading-9 text-balance lg:text-4xl lg:leading-10">
-          What&rsquo;s on each week
+          {CONSENT.label}
         </p>
       </div>
 
@@ -172,7 +181,7 @@ export default function NewsletterSignup() {
             aria-describedby={demo ? demoId : undefined}
             className="w-full shrink-0 sm:w-auto"
           >
-            {busy ? "Signing up…" : "Sign up"}
+            {busy ? "Signing up…" : CONSENT.action}
           </Button>
         </div>
 

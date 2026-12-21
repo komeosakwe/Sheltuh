@@ -22,11 +22,23 @@ describe("the consent registry", () => {
       // The database's checks: "<source>-YYYY-MM", and the version starts with its own source.
       expect(version).toMatch(/^[a-z_]{1,20}-[0-9]{4}-[0-9]{2}$/);
       expect(version.startsWith(`${consent.source}-`)).toBe(true);
-      expect(consent.label).toBe("Send me what's on each week");
       expect(consent.hint).toBe("One email a week. Unsubscribe any time.");
-      // What's stored is what was shown.
-      expect(consent.text).toBe("Send me what's on each week. One email a week. Unsubscribe any time.");
       expect(consent.text.length).toBeLessThanOrEqual(1000);
+      if (consent.source === "footer") continue;
+      // A tick box or switch: its label and the line under it, stored as shown.
+      expect(consent.label).toBe("Send me what's on each week");
+      expect(consent.action).toBeUndefined();
+      expect(consent.text).toBe("Send me what's on each week. One email a week. Unsubscribe any time.");
+    }
+  });
+
+  it("the footer's wording is what the footer shows: its heading, the small print and the Sign up button", () => {
+    const footer = NEWSLETTER_CONSENTS["footer-2026-12"];
+    expect(footer).toMatchObject({ label: "What’s on each week", hint: "One email a week. Unsubscribe any time.", action: "Sign up" });
+    expect(footer.text).toBe("What’s on each week. One email a week. Unsubscribe any time. [Sign up]");
+    // Every footer version has a button to render (NewsletterSignup shows `action`).
+    for (const consent of Object.values(NEWSLETTER_CONSENTS)) {
+      if (consent.source === "footer") expect(consent.action).toMatch(/\S/);
     }
   });
 

@@ -84,7 +84,7 @@ describe("/newsletter/confirm", () => {
       "Each link works once. To sign up again, use the form at the bottom of any page.",
       false,
     ],
-    [new ApiError(404, "This link isn't valid."), "This link isn’t valid", "Open it straight from your email", false],
+    [new ApiError(404, "This link isn't valid."), "This link isn’t valid", "Links work for 72 hours: for an older one, sign up again", false],
     [new ApiError(400, "This link is incomplete.", { token: "x" }), "This link isn’t valid", "Open it straight from your email", false],
     [
       new ApiError(503, "unavailable", undefined, { code: "newsletter_unavailable" }),

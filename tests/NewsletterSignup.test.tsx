@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NewsletterSignup from "@/components/footer/NewsletterSignup";
 import { ApiError } from "@/lib/api/client";
+import { currentNewsletterConsent } from "@/lib/newsletter";
 
 /*
  * The footer's weekly email sign-up (docs/architecture.md, "Weekly email
@@ -16,7 +17,8 @@ vi.mock("@/lib/api/newsletter", () => ({
   subscribeToNewsletter: (...args: unknown[]) => subscribeToNewsletter(...args),
 }));
 
-const { api } = vi.hoisted(() => ({ api: { configured: true } }));
+const { api, nav } = vi.hoisted(() => ({ api: { configured: true }, nav: { pathname: "/" as string | null } }));
+vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/client")>()),
   get isApiConfigured() {
@@ -28,6 +30,7 @@ const fetchSpy = vi.fn();
 
 beforeEach(() => {
   api.configured = true;
+  nav.pathname = "/";
   subscribeToNewsletter.mockReset();
   fetchSpy.mockReset();
   vi.stubGlobal("fetch", fetchSpy);
@@ -69,6 +72,27 @@ describe("NewsletterSignup", () => {
     expect(privacy).toHaveAttribute("href", "/privacy");
     expect(small.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(description()).toEqual(["One email a week. Unsubscribe any time."]);
+  });
+
+  it("shows the footer's registry wording: what's recorded with the sign-up is what's on screen", () => {
+    const consent = currentNewsletterConsent("footer");
+    render(<NewsletterSignup />);
+    const section = screen.getByRole("region", { name: consent.label });
+    expect(within(section).getByRole("button", { name: consent.action })).toHaveAttribute("type", "submit");
+    expect(within(section).getByText(consent.hint)).toBeInTheDocument();
+    expect(consent.text).toBe(`${consent.label}. ${consent.hint} [${consent.action}]`);
+  });
+
+  it.each(["/signup", "/login", "/verify"])("isn't shown on %s, whose own form has an Email field and a Sign up", (path) => {
+    nav.pathname = path;
+    const { container } = render(<NewsletterSignup />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it.each(["/", "/events", "/signups", "/forgot-password"])("is shown on %s", (path) => {
+    nav.pathname = path;
+    render(<NewsletterSignup />);
+    expect(screen.getByRole("region", { name: "What’s on each week" })).toBeInTheDocument();
   });
 
   it("fetches nothing on mount", () => {

@@ -9,7 +9,8 @@ import { confirmNewsletter } from "@/lib/api/newsletter";
  * pressing Confirm (never on opening it, so a mail scanner subscribes nobody).
  * The token leaves the address bar as soon as it's read (EmailLinkAction).
  * Expired (410) and used (409) links say what to do; an unknown or malformed
- * one is "This link isn't valid".
+ * one is "This link isn't valid". An unconfirmed link is deleted soon after it
+ * expires, so an unknown one (404) also says how long links last.
  */
 export default function NewsletterConfirm() {
   return (
@@ -43,6 +44,14 @@ export default function NewsletterConfirm() {
             return {
               title: "This link has already been used",
               message: "Each link works once. To sign up again, use the form at the bottom of any page.",
+              retry: false,
+            };
+          }
+          if (apiError.status === 404) {
+            return {
+              title: "This link isn’t valid",
+              message:
+                "Open it straight from your email, making sure the whole link is used. Links work for 72 hours: for an older one, sign up again at the bottom of any page.",
               retry: false,
             };
           }
