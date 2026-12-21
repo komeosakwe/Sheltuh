@@ -119,3 +119,16 @@ export async function joinWhosGoing(api: ApiClient, eventId: string): Promise<My
   if (!isUuid(eventId)) throw new NotFoundError();
   return api.request<MyGoingStatus>(whosPath(eventId), { method: "PUT" });
 }
+
+/**
+ * Withdraws the account's ticketless "I'm going" for the event (idempotent on the server). Used once the buyer is on
+ * Who's Going, so they aren't counted in both numbers the app adds together. Best effort: any failure is ignored.
+ */
+export async function withdrawInterest(api: ApiClient, eventId: string): Promise<void> {
+  if (!isUuid(eventId)) return;
+  try {
+    await api.request<unknown>(interestPath(eventId), { method: "DELETE" });
+  } catch {
+    // An older server without the route, or a network failure: the tap simply stays.
+  }
+}

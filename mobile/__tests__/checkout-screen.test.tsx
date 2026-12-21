@@ -453,6 +453,8 @@ describe("the checkout screen", () => {
     expect(mockCache.writeView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, expect.objectContaining({ kind: "order", reference: "#7C1F2E0A" }), 3);
     // "Show me as going" turned on: the buyer joins Who's Going (PUT …/going/me).
     expect(mockApi.request).toHaveBeenCalledWith(`/events/${EVENT.id}/going/me`, { method: "PUT" });
+    // Once on Who's Going, any ticketless "I'm going" is withdrawn, so the app's added-up count holds them once.
+    await waitFor(() => expect(mockApi.request).toHaveBeenCalledWith(`/events/${EVENT.id}/interested/me`, { method: "DELETE" }));
 
     await press("View tickets");
     expect(mockRouter.back).toHaveBeenCalledTimes(1);

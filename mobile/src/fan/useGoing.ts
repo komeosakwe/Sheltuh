@@ -14,7 +14,9 @@ function wholeCount(value: unknown): number | null {
 /**
  * The number to show as "{n} going", or null for nothing. Who's Going's count when it's shown (not closed: ended or
  * switched off by the host; not withheld below 3), plus the ticketless "I'm going" count (`interestedCount`, null
- * below 3): nobody is in both. Either one shown is enough for a number; neither, and there's none.
+ * below 3). The server counts every tap, ticket holders included, so the app withdraws a buyer's tap once they join
+ * Who's Going at checkout; someone who tapped, bought on the web and joined there may still be in both (a small
+ * overcount, never a name). Either one shown is enough for a number; neither, and there's none.
  */
 export function shownGoingCount(summary: GoingSummaryWithInterest): number | null {
   const whos = summary.closed || summary.countHidden ? null : wholeCount(summary.count);

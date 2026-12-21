@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { Alert, AppState, BackHandler, Platform, StyleSheet, type TextInputInstance, type TextInstance } from "react-native";
 import { cancelCheckout, checkoutErrorCode, checkoutOrderId, getCheckoutPayment, getOrder, startCheckout, type CheckoutInput } from "~/api/checkout";
 import { ApiError, type ApiClient } from "~/api/client";
-import { joinWhosGoing } from "~/api/going";
+import { joinWhosGoing, withdrawInterest } from "~/api/going";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { applePayEnv, applePayMerchantId, stripeEnv, stripePublishableKey } from "~/config/env";
@@ -666,7 +666,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     if (showGoingRef.current && api && !goingSent.current) {
       goingSent.current = true;
       joinWhosGoing(api, eventId).then(
-        () => undefined,
+        () => withdrawInterest(api, eventId),
         (err: unknown) => {
           if (mounted.current) setGoingRefused(goingNoteFor(err));
         },
