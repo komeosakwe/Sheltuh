@@ -357,7 +357,7 @@ select version, file, coalesce(applied, false) as applied
     ('20261219000400', 'live_edit_log_digest',
       exists (select 1 from fn where proname = 'live_edit_log_value')
       and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%')),
-    ('20261221000000', 'ga_ticket_holds',
+    ('20261221000100', 'ga_ticket_holds',
       to_regclass('private.ticket_holds') is not null
       and exists (select 1 from fn where proname = 'create_ga_order')
       and exists (select 1 from fn where proname = 'hold_seats' and prosrc like '%hold_order_tickets%')

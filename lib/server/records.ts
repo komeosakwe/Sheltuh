@@ -392,7 +392,7 @@ const EVENT_COLUMNS = `
          (select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold, 0))
             from public.ticket_types t where t.event_id = e.id) as ticket_remaining,
          -- What a buyer can have right now: the above less other checkouts' live holds
-         -- (private.ticket_type_held; general admission holds, 20261221000000_ga_ticket_holds.sql).
+         -- (private.ticket_type_held; general admission holds, 20261221000100_ga_ticket_holds.sql).
          -- The public shape's low-stock remaining (the public sees at most "10 or fewer").
          (select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold
                                                 - private.ticket_type_held(t.event_id, t.id), 0))

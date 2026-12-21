@@ -360,7 +360,7 @@ describe("Data API lock-out", () => {
         where n.nspname = 'private' and p.proname = 'hold_seats'`,
     );
     // p_support_cents and p_buyer_name (20261122000000_order_buyer_details.sql), then p_hold_tickets,
-    // p_client_key and p_client_cap (20261221000000_ga_ticket_holds.sql): the previous app's 20-argument call still works.
+    // p_client_key and p_client_cap (20261221000100_ga_ticket_holds.sql): the previous app's 20-argument call still works.
     expect(hold.defaults).toBe(5);
     expect(hold.names).toContain("p_support_cents");
     expect(hold.names).toContain("p_buyer_name");

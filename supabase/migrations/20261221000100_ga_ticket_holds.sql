@@ -535,7 +535,7 @@ begin
           raise exception 'order % issues the wrong number of tickets for a group ticket', p_order_id using errcode = '22023';
         end if;
 
-        -- ga_ticket_holds (20261221000000): the ticket type is locked first, so the count of other orders'
+        -- ga_ticket_holds (20261221000100): the ticket type is locked first, so the count of other orders'
         -- live holds below (a statement of its own) sees every hold committed before the lock.
         perform 1 from public.ticket_types t
          where t.event_id = v_order.event_id and t.id = v_line ->> 'ticketTypeId'
