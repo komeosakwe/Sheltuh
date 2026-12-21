@@ -234,11 +234,39 @@ describe("Before you publish (Check it)", () => {
     expect(screen.getByText("What happens next")).toBeInTheDocument();
   });
 
-  it("has no Logo row, as frame 807:12226 draws it (its organiser has no logo either); the Manage page keeps that suggestion", () => {
+  it("an organiser without a profile picture: a Profile picture row to fix, linking to where it's added; Submit waits for it", () => {
     renderEditor(EVENT, false);
     showStep(3);
-    expect(document.querySelector("[data-check='logo']")).toBeNull();
-    expect([...document.querySelectorAll("[data-check]")].map((el) => el.getAttribute("data-check"))).not.toContain("logo");
+    const keys = [...document.querySelectorAll("[data-check]")].map((el) => el.getAttribute("data-check"));
+    expect(keys).toEqual(["details", "when", "venue", "tickets", "picture"]);
+    expect(row("picture")).toHaveAttribute("data-state", "todo");
+    expect(row("picture")).toHaveTextContent("Add a profile picture before you submit");
+    const link = within(row("picture")).getByRole("link", { name: "Add picture: Profile picture" });
+    expect(link).toHaveAttribute("href", "/dashboard/profile#logo");
+    // A saved draft publishes from its Publish card, which refuses without one (tests/EventEditorPublish.test.tsx).
+  });
+
+  it("a new event whose organiser has no profile picture: Submit for review waits for it too, and goes to its link last", () => {
+    renderEditor(null, false);
+    showStep(3);
+    expect(row("picture")).toHaveAttribute("data-state", "todo");
+    const submit = screen.getByRole("button", { name: "Submit for review" });
+    expect(submit).toHaveAttribute("aria-disabled", "true");
+    // The form's own fixes come first; the picture is one of the things counted.
+    const todo = document.querySelectorAll("[data-check][data-state='todo']").length;
+    expect(document.getElementById("edit-bar-note")).toHaveTextContent(`${todo} things to fix before you can submit`);
+    fireEvent.click(submit);
+    expect(screen.getByLabelText("Event name")).toHaveFocus();
+  });
+
+  it("with a profile picture, or while that isn't known, there's no Profile picture row", () => {
+    renderEditor(EVENT, true);
+    showStep(3);
+    expect(document.querySelector("[data-check='picture']")).toBeNull();
+    cleanup();
+    renderEditor(EVENT);
+    showStep(3);
+    expect(document.querySelector("[data-check='picture']")).toBeNull();
   });
 
   it("a new, empty event: what's missing is said in words, with a way to it, and Submit for review waits", () => {

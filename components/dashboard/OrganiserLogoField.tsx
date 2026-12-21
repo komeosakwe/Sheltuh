@@ -16,9 +16,15 @@ const RETURN_TO = "/dashboard/profile";
 
 type Busy = { kind: "upload"; preview: string } | { kind: "remove" } | null;
 
+/** The field's title: a profile picture (their logo, or a photo) is required to publish events (lib/server/logo-refusal.ts). */
+export const LOGO_FIELD_TITLE = "Profile picture or logo (required)";
+/** What it's needed for, said under the field while there's none. */
+export const LOGO_REQUIRED_HINT = "You need one before you can publish an event or send one for review.";
+
 /**
- * An approved organiser's logo, saved as soon as it's chosen (no review,
- * like the bio): a preview (the stored logo, or a placeholder), a file picker
+ * An approved organiser's profile picture (their logo), required to publish
+ * events (the API refuses a publish or submit without one: `logo_required`),
+ * saved as soon as it's chosen (no review, like the bio): a preview (the stored logo, or a placeholder), a file picker
  * styled as a button (the native input, visually hidden but focusable) and
  * Remove. A chosen image is checked, shrunk in the browser (lib/image.ts: at
  * most 1600 px and 2 MB), shown at once as a preview while it uploads, then
@@ -30,7 +36,20 @@ type Busy = { kind: "upload"; preview: string } | { kind: "remove" } | null;
  * else has signed in since (another tab), the upload or removal is refused,
  * never sent as them.
  */
-export default function OrganiserLogoField({ organiser }: { organiser: OrganiserRecord }) {
+export default function OrganiserLogoField({
+  organiser,
+  error: requiredError,
+  onSaved,
+}: {
+  organiser: OrganiserRecord;
+  /**
+   * A form's own "it's required" error (the organiser link's picture step pressed Continue without one): shown under
+   * the field, the picker marked invalid and described by it, while there's still no picture.
+   */
+  error?: string | null;
+  /** The record after an upload or a removal. */
+  onSaved?: (record: OrganiserRecord) => void;
+}) {
   const { otherAccount, getOwnerToken } = useAccountOwner();
   const inputRef = useRef<HTMLInputElement>(null);
   const [logoUrl, setLogoUrl] = useState(organiser.logoUrl);
@@ -68,6 +87,7 @@ export default function OrganiserLogoField({ organiser }: { organiser: Organiser
       const updated = await uploadOrganiserLogo(image, getOwnerToken);
       setLogoUrl(updated.logoUrl);
       announceOrganiserChange(updated);
+      onSaved?.(updated);
       setStatus("Logo saved. It’s on your public profile now.");
     } catch (err) {
       setError(logoErrorMessage(err, "Couldn’t upload that logo. Try again."));
@@ -92,7 +112,8 @@ export default function OrganiserLogoField({ organiser }: { organiser: Organiser
       const updated = await deleteOrganiserLogo(getOwnerToken);
       setLogoUrl(updated.logoUrl);
       announceOrganiserChange(updated);
-      setStatus("Logo removed.");
+      onSaved?.(updated);
+      setStatus(`Logo removed. ${LOGO_REQUIRED_HINT}`);
       // The Remove button has gone: focus goes back to the picker.
       inputRef.current?.focus();
     } catch (err) {
@@ -105,11 +126,20 @@ export default function OrganiserLogoField({ organiser }: { organiser: Organiser
 
   const hasLogo = Boolean(logoUrl);
   const loadFailed = Boolean(logoUrl) && failedUrl === logoUrl;
+  // The form's "required" error only while there's still none (an upload under way counts as one coming).
+  const missingError = !hasLogo && busy?.kind !== "upload" && requiredError ? requiredError : null;
+  const describedBy = [
+    missingError && "organiser-logo-error",
+    !hasLogo && "organiser-logo-required",
+    "organiser-logo-hint",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div id="logo" data-organiser-logo-field="" className="flex flex-col gap-3" aria-busy={busy ? true : undefined}>
       <p id="organiser-logo-title" className="eyebrow text-muted">
-        Logo (optional)
+        {LOGO_FIELD_TITLE}
       </p>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
         <div className="relative flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-dot border border-foreground bg-paper sm:size-32">
@@ -144,7 +174,10 @@ export default function OrganiserLogoField({ organiser }: { organiser: Organiser
             aria-disabled={busy ? true : undefined}
             onChange={(e) => pick(e.target.files?.[0])}
             aria-labelledby="organiser-logo-title organiser-logo-pick"
-            aria-describedby="organiser-logo-hint"
+            aria-describedby={describedBy}
+            // Required while there's none (a logo already saved isn't the input's value, so it's never "empty" then).
+            required={!hasLogo}
+            aria-invalid={missingError ? true : undefined}
             className="peer sr-only"
           />
           <label
@@ -160,6 +193,16 @@ export default function OrganiserLogoField({ organiser }: { organiser: Organiser
           >
             {hasLogo ? "Change logo" : "Choose a logo"}
           </label>
+          {missingError && (
+            <p id="organiser-logo-error" data-logo-error="" className="max-w-sm text-sm text-danger">
+              {missingError}
+            </p>
+          )}
+          {!hasLogo && (
+            <p id="organiser-logo-required" className="max-w-sm text-sm text-foreground">
+              {LOGO_REQUIRED_HINT}
+            </p>
+          )}
           <p id="organiser-logo-hint" className="max-w-sm text-xs text-muted">
             JPEG, PNG or WebP, saved when you choose it. It&rsquo;s public, on your profile and event pages. Camera and
             location data is removed. Only upload a logo you have the rights to use.

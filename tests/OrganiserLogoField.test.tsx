@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import OrganiserLogoField from "@/components/dashboard/OrganiserLogoField";
+import OrganiserLogoField, { LOGO_FIELD_TITLE, LOGO_REQUIRED_HINT } from "@/components/dashboard/OrganiserLogoField";
 import { logoErrorMessage, logoFileError } from "@/components/dashboard/organiser-image-upload";
 import { SESSION_EXPIRED_MESSAGE } from "@/components/whos-going/shared";
 import { ApiError } from "@/lib/api/client";
@@ -78,7 +78,7 @@ function sentToken(mock: ReturnType<typeof vi.fn>): Promise<string> {
 }
 
 function picker(): HTMLElement {
-  return screen.getByLabelText(/Logo \(optional\)/);
+  return screen.getByLabelText(/Profile picture or logo \(required\)/);
 }
 
 function pick(file: File) {
@@ -108,14 +108,44 @@ describe("OrganiserLogoField", () => {
     expect(input).toHaveAttribute("type", "file");
     expect(input).toHaveAttribute("accept", "image/jpeg,image/png,image/webp");
     expect(input).toHaveClass("sr-only");
-    expect(input).toHaveAccessibleName("Logo (optional) Choose a logo");
+    expect(input).toHaveAccessibleName(`${LOGO_FIELD_TITLE} Choose a logo`);
     expect(screen.getByText("Choose a logo")).toHaveClass("min-h-11");
-    const hint = input.getAttribute("aria-describedby");
-    expect(hint).toBe("organiser-logo-hint");
+    // Required while there's none, and what for, said with the rules.
+    expect(input).toBeRequired();
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(input.getAttribute("aria-describedby")).toBe("organiser-logo-required organiser-logo-hint");
+    expect(input).toHaveAccessibleDescription(new RegExp(`^${LOGO_REQUIRED_HINT}`));
     expect(input).toHaveAccessibleDescription(/It’s public/);
     expect(input).toHaveAccessibleDescription(/Camera and location data is removed/);
     expect(input).toHaveAccessibleDescription(/Only upload a logo you have the rights to use\./);
     expect(screen.queryByRole("button", { name: "Remove logo" })).toBeNull();
+  });
+
+  it("a form's required error: shown under the field, the picker invalid and described by it, gone once there's a logo", async () => {
+    uploadOrganiserLogo.mockResolvedValue({ ...RECORD, logoUrl: LOGO_URL });
+    const onSaved = vi.fn();
+    const session = switchableSession(OWNER);
+    const tree = (error: string | null) => (
+      <FakeAuthProvider value={fakeAuthValue({ status: "signed-in", ...OWNER, ...session.auth })}>
+        <OrganiserLogoField organiser={RECORD} error={error} onSaved={onSaved} />
+      </FakeAuthProvider>
+    );
+    const view = render(tree("Add a profile picture to continue."));
+    const input = picker();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input.getAttribute("aria-describedby")).toBe("organiser-logo-error organiser-logo-required organiser-logo-hint");
+    expect(input).toHaveAccessibleDescription(/^Add a profile picture to continue\./);
+    expect(screen.getByText("Add a profile picture to continue.")).toHaveClass("text-danger");
+
+    pick(png());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ ...RECORD, logoUrl: LOGO_URL }));
+    view.rerender(tree("Add a profile picture to continue."));
+    // A logo now: no error, not required (the saved one isn't the input's value), no "you need one" line.
+    expect(screen.queryByText("Add a profile picture to continue.")).toBeNull();
+    expect(picker()).not.toHaveAttribute("aria-invalid");
+    expect(picker()).not.toBeRequired();
+    expect(screen.queryByText(LOGO_REQUIRED_HINT)).toBeNull();
+    expect(picker().getAttribute("aria-describedby")).toBe("organiser-logo-hint");
   });
 
   it("checks the type before shrinking or sending anything", () => {
@@ -154,7 +184,7 @@ describe("OrganiserLogoField", () => {
     // The dashboard's sidebar and rail (their own useOrganiser) take the saved record.
     expect(announceOrganiserChange).toHaveBeenCalledWith({ ...RECORD, logoUrl: LOGO_URL });
     expect(statusText()).toContain("Logo saved. It’s on your public profile now.");
-    expect(picker()).toHaveAccessibleName("Logo (optional) Change logo");
+    expect(picker()).toHaveAccessibleName(`${LOGO_FIELD_TITLE} Change logo`);
     expect(screen.getByRole("button", { name: "Remove logo" })).toBeInTheDocument();
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:1"));
   });
@@ -207,13 +237,13 @@ describe("OrganiserLogoField", () => {
     deleteOrganiserLogo.mockResolvedValue({ ...RECORD });
     renderField({ ...RECORD, logoUrl: LOGO_URL });
     expect(screen.getByRole("img", { name: "Your logo" })).toHaveAttribute("src", LOGO_URL);
-    expect(picker()).toHaveAccessibleName("Logo (optional) Change logo");
+    expect(picker()).toHaveAccessibleName(`${LOGO_FIELD_TITLE} Change logo`);
 
     fireEvent.click(screen.getByRole("button", { name: "Remove logo" }));
     await waitFor(() => expect(deleteOrganiserLogo).toHaveBeenCalledWith(expect.any(Function)));
     await expect(sentToken(deleteOrganiserLogo)).resolves.toBe("user-1-token");
     await waitFor(() => expect(screen.getByText("No logo yet")).toBeInTheDocument());
-    expect(statusText()).toContain("Logo removed.");
+    expect(statusText()).toContain(`Logo removed. ${LOGO_REQUIRED_HINT}`);
     expect(announceOrganiserChange).toHaveBeenCalledWith({ ...RECORD });
     expect(picker()).toHaveFocus();
     expect(screen.queryByRole("button", { name: "Remove logo" })).toBeNull();

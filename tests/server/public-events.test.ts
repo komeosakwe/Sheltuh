@@ -11,7 +11,7 @@ import {
 } from "@/lib/server/handlers/public-events";
 import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organisers";
 import { TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmin, withoutHostCard } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, setUpPayouts, signUpAdmin, withoutHostCard } from "./helpers/fixtures";
 import { goingMember, member, suspend } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
@@ -55,6 +55,8 @@ describe("public event visibility", () => {
 
   it("exposes only public fields — no status, moderation log or rejection details", async () => {
     const live = await publishedEvent(api, organiser, admin);
+    // Its organiser has no logo (one from before they were required): the fields are as they were.
+    await removeOrganiserLogo(api, live.organiserId);
     const res = await api.call(getPublicEventBySlug, { params: { slug: live.slug } });
     expect(Object.keys(res.body).sort()).toEqual(
       [

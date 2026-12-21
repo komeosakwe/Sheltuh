@@ -14,7 +14,7 @@ export interface ChecklistRow {
   goTo?: { label: string; id: string };
   /** The payouts row: a link to set them up instead. */
   payoutsLink?: boolean;
-  /** The advisory Logo row: a link to add one on the Profile page. */
+  /** The Profile picture row (required to publish): a link to add one on the Profile page. */
   logoLink?: boolean;
 }
 
@@ -78,7 +78,7 @@ export default function PublishChecklist({ rows, onGo }: { rows: readonly Checkl
                 href={ADD_LOGO_HREF}
                 className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline underline-offset-4 sm:-my-3"
               >
-                Add logo
+                Add profile picture
               </Link>
             )}
           </li>

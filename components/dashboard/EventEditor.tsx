@@ -193,6 +193,7 @@ import {
   type EventInput,
   type LiveEventUpdateInput,
 } from "@/lib/api/events";
+import { isLogoRequiredError } from "@/lib/api/logo-required";
 import { isPlacesUnavailableError } from "@/lib/api/places";
 import { EVENT_EDIT_CONFLICT_CODE } from "@/lib/api/types";
 import type {
@@ -201,6 +202,7 @@ import type {
   EventRecord,
   ImageDisplayInput,
   ImageFocus,
+  LogoRequiredCode,
   PublishEventConflictCode,
   TicketTypeInput,
 } from "@/lib/api/types";
@@ -233,6 +235,7 @@ import { groupTicketsEnabled } from "@/lib/group-tickets-flag";
 import { formatFeedPriceParts } from "@/lib/pricing";
 import { DEFAULT_REFUND_POLICY, isValidRefundDays, type RefundPolicy } from "@/lib/refund-policy";
 import { EVENTS_HREF, eventQrHref } from "@/lib/organiser-nav";
+import { ADD_LOGO_HREF } from "@/lib/organiser-profile";
 import { sellsPaidTicketsOnSheltuh, type TicketingMode } from "@/lib/ticketing";
 import { placeName, placeQuery, sameStreetLine } from "@/lib/place";
 import { localToUtcIso, PLATFORM_TIME_ZONE, zoneShortLabel } from "@/lib/time-zones";
@@ -325,8 +328,16 @@ type Props = OrganiserProps | AdminProps;
 /** The publish response: the event, and (from the API, when it says) why it was sent to review (apiReviewReason). */
 type PublishedEvent = EventRecord & { reviewReason?: string };
 
-/** A publish refused with a 409 other than payouts (those have their own message and link). */
-type PublishRefusalCode = Exclude<PublishEventConflictCode, "payouts_required">;
+/**
+ * A publish refused with a 409 other than payouts (those have their own message and link), or with the 400 for an
+ * organiser without a profile picture (`logo_required`).
+ */
+type PublishRefusalCode = Exclude<PublishEventConflictCode, "payouts_required"> | LogoRequiredCode;
+
+/** Step 3's Profile picture row's link (focused when it's the first thing to fix). */
+const CHECK_PICTURE_LINK_ID = "check-picture-link";
+/** Said by the buttons when the organiser has no profile picture: the API's words (lib/server/logo-refusal.ts), and why. */
+const LOGO_REQUIRED_TEXT = "Add a profile picture before publishing. It\u2019s shown on your profile and event pages.";
 
 /** What each refusal says by the buttons; `reload`: it offers to reload the page. */
 const PUBLISH_REFUSALS: Record<PublishRefusalCode, { text: string; reload: boolean }> = {
@@ -343,6 +354,8 @@ const PUBLISH_REFUSALS: Record<PublishRefusalCode, { text: string; reload: boole
     reload: true,
   },
   location_required: { text: LOCATION_REQUIRED_TEXT, reload: false },
+  // The API's own words (lib/server/logo-refusal.ts), with the way to add one (a link under it, publishControls).
+  logo_required: { text: LOGO_REQUIRED_TEXT, reload: false },
 };
 
 /** The Manage event page's editors, each opened from its row (EditorPanel); the panel's element id is `panel-{name}`. */
@@ -811,6 +824,8 @@ export default function EventEditor(props: Props) {
   // so they're known to be off whatever the page loaded. Focus goes to the message once it's shown.
   const [payoutsError, setPayoutsError] = useState<string | null>(null);
   const [payoutsRefused, setPayoutsRefused] = useState(false);
+  // Organisers: the publish was refused for want of a profile picture (logo), so they're known to have none.
+  const [logoRefused, setLogoRefused] = useState(false);
   const payoutsErrorRef = useRef<HTMLDivElement>(null);
   const focusPayoutsError = useRef(false);
   // A save refused for making the refund policy less generous: focus goes to the days (from one number
@@ -882,6 +897,9 @@ export default function EventEditor(props: Props) {
     (props.payoutsEnabled === false || payoutsRefused) &&
     sellsPaidTicketsOnSheltuh({ ticketingMode, ticketTypes });
   const submitDescription = payoutsError ? "publish-payouts-error" : payoutsNeeded ? "publish-payouts-hint" : undefined;
+  // The organiser has no profile picture (logo), as the page loaded it or as a refused publish said: publishing
+  // and sending for review are refused (400 `logo_required`) until they add one.
+  const logoNeeded = props.mode !== "admin" && (props.organiserHasLogo === false || logoRefused);
 
   const reauthForm = props.mode === "admin" ? (props.reauthForm ?? true) : true;
 
@@ -1510,6 +1528,10 @@ export default function EventEditor(props: Props) {
               const sent = await publishEvent(record.eventId, saveToken);
               if (sent.status === "published") track("organiser_event_published", { event_slug: sent.slug });
             } catch (err) {
+              if (isLogoRequiredError(err)) {
+                refuseWithoutLogo(true);
+                return;
+              }
               const code = publishConflictCode(err);
               if (code && code !== "payouts_required") {
                 setPublishRefusal(code);
@@ -1625,12 +1647,26 @@ export default function EventEditor(props: Props) {
     return true;
   }
 
+  /**
+   * Organisers: publishing needs a profile picture (the API refuses it with `logo_required` otherwise). Without one,
+   * it's said by the buttons, focused, with the link to add one; true then. `refused`: the API just said so.
+   */
+  function refuseWithoutLogo(refused = false): boolean {
+    if (!refused && !logoNeeded) return false;
+    if (refused) setLogoRefused(true);
+    setPublishConfirm(false);
+    setPublishRefusal("logo_required");
+    focusPublish.current = "refusal";
+    showSection(3, "publish");
+    return true;
+  }
+
   /** Opens the question before publishing, Cancel focused (the safe choice). */
   function openPublishConfirm() {
     setSubmitError(null);
     setPublishRefusal(null);
     setStatus(null);
-    if (refuseWithoutPin()) return;
+    if (refuseWithoutPin() || refuseWithoutLogo()) return;
     focusPublish.current = "cancel";
     setPublishConfirm(true);
   }
@@ -1654,7 +1690,7 @@ export default function EventEditor(props: Props) {
     setPublishRefusal(null);
     showSessionExpired(false);
     setStatus(null);
-    if (refuseWithoutPin()) return;
+    if (refuseWithoutPin() || refuseWithoutLogo()) return;
     // Publish what's on screen, not the last save: unsaved edits are saved
     // first, and nothing is published if they don't validate.
     setSubmitting(true);
@@ -1694,6 +1730,10 @@ export default function EventEditor(props: Props) {
       setSavedRecord(record);
       props.onSaved(record);
     } catch (err) {
+      if (isLogoRequiredError(err)) {
+        refuseWithoutLogo(true);
+        return;
+      }
       const code = publishConflictCode(err);
       if (code && code !== "payouts_required") {
         // It can't be published as it is: say why, focused, with the way on.
@@ -2853,13 +2893,13 @@ export default function EventEditor(props: Props) {
           } satisfies ChecklistRow,
         ]
       : []),
-    ...(!isAdmin && props.organiserHasLogo === false
+    ...(logoNeeded
       ? [
           {
             key: "logo",
-            name: "Logo",
-            state: "optional",
-            word: "Optional",
+            name: "Profile picture",
+            state: "todo",
+            word: "Add one before publishing",
             logoLink: true,
           } satisfies ChecklistRow,
         ]
@@ -3621,6 +3661,11 @@ export default function EventEditor(props: Props) {
           className="flex flex-col items-start gap-2 border-l-2 border-danger py-1 pl-4 text-sm text-foreground"
         >
           <p id={`${PUBLISH_REFUSAL_ID}-message`}>{PUBLISH_REFUSALS[publishRefusal].text}</p>
+          {publishRefusal === "logo_required" && (
+            <Link href={ADD_LOGO_HREF} data-add-logo="" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+              Add a profile picture
+            </Link>
+          )}
           {PUBLISH_REFUSALS[publishRefusal].reload && (
             <Button variant="outline" size="sm" className="min-h-11" onClick={() => window.location.reload()}>
               Reload page
@@ -4107,6 +4152,22 @@ export default function EventEditor(props: Props) {
           },
         ]
       : []),
+    // An organiser without a profile picture (logo): the API refuses the submit until they add one, on their profile.
+    ...(logoNeeded
+      ? [
+          {
+            key: "picture",
+            state: "todo" as const,
+            name: "Profile picture",
+            value: "Add a profile picture before you submit",
+            action: (
+              <Link id={CHECK_PICTURE_LINK_ID} href={ADD_LOGO_HREF} aria-label="Add picture: Profile picture" className={CHECK_ACTION}>
+                Add picture <span aria-hidden="true">→</span>
+              </Link>
+            ),
+          },
+        ]
+      : []),
   ];
   const todoCount = checkRows.filter((row) => row.state === "todo").length;
   const submitBlocked = todoCount > 0 || reservedSeating;
@@ -4129,6 +4190,8 @@ export default function EventEditor(props: Props) {
         );
       else if (first?.key === "tickets") jumpTo(controlForKey(ticketProblem ?? "") ?? "add-ticket-type");
       else if (first?.key === "refunds") jumpTo("refundDays");
+      // Added on the profile page: the row's own link, which says so.
+      else if (first?.key === "picture") document.getElementById(CHECK_PICTURE_LINK_ID)?.focus();
       return;
     }
     if (reservedSeating || saving || submitting) return;

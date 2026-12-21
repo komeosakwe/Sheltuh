@@ -325,6 +325,13 @@ export default function ApplicationForm({ mode, initial, onSuccess }: Props) {
         inputClassName="border border-foreground bg-transparent px-3 py-2 text-foreground"
       />
 
+      {/* The picture can't be uploaded until the application is approved (the logo API is for approved organisers):
+          said here, so it's expected; the dashboard then asks for it, and publishing waits for it. */}
+      <p data-picture-note="" className="text-sm text-muted">
+        Once you&rsquo;re approved, you&rsquo;ll add a profile picture (your logo, or a photo of you). You need one
+        before you can publish an event.
+      </p>
+
       {submitError && sessionExpired && (
         <div role="alert" className="border-l-2 border-danger px-4 py-3 text-sm text-foreground">
           <p>{submitError}</p>

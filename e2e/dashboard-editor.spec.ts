@@ -62,6 +62,8 @@ async function signedInAsOrganiser(page: Page, extra: ExtraRoute = () => null, o
           createdAt: new Date(now - 200 * DAY).toISOString(),
           updatedAt: new Date(now - 2 * DAY).toISOString(),
           payoutsEnabled: true,
+          // A profile picture: publishing needs one (a test without one says `logoUrl: undefined`).
+          logoUrl: "/api/organisers/org-demo/logo?v=1",
           ...organiser,
         },
       });
@@ -602,6 +604,7 @@ async function openDraftToPublish(
   page: Page,
   draft: ReturnType<typeof freeDraft>,
   publish: (draft: ReturnType<typeof freeDraft>) => { status?: number; json: unknown },
+  organiser: Record<string, unknown> = {},
 ) {
   const calls: string[] = [];
   await signedInAsOrganiser(page, (request, path) => {
@@ -616,7 +619,7 @@ async function openDraftToPublish(
       return publish(draft);
     }
     return null;
-  });
+  }, organiser);
   await page.goto(`/dashboard/${draft.eventId}`);
   const form = page.locator("form").filter({ has: page.getByLabel("Title", { exact: true }) });
   await expect(form.getByLabel("Title", { exact: true })).toHaveValue("Neon Static", { timeout: 30_000 });
@@ -679,6 +682,25 @@ for (const vp of [
       await expect(outcome).toBeFocused();
       await expect(outcome).toContainText("Events with a seat map are checked by a person before they go live.");
       await expect(page.getByRole("heading", { level: 1, name: "Your submission" })).toBeVisible();
+    });
+
+    test("no profile picture: says so, focused, with the link to add one, and the checklist's row; nothing is sent", async ({ page }) => {
+      const { form, calls } = await openDraftToPublish(
+        page,
+        freeDraft("evt-e2e-no-picture"),
+        (draft) => ({ json: { ...draft, status: "published" } }),
+        { logoUrl: undefined },
+      );
+      await page.getByRole("button", { name: "Submit for review" }).click();
+      const refusal = form.getByRole("group", { name: /^Add a profile picture before publishing\./ });
+      await expect(refusal).toBeFocused();
+      await expect(refusal.getByRole("link", { name: "Add a profile picture" })).toHaveAttribute("href", "/dashboard/profile#logo");
+      await expect(form.getByRole("group", { name: "Publish this event now?" })).toHaveCount(0);
+      const row = form.locator("[data-check='logo']");
+      await expect(row).toHaveAttribute("data-state", "todo");
+      await expect(row).toContainText("Profile picture");
+      expect(calls).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     });
 
     test("refused because it changed meanwhile: says so, focused, with Reload page", async ({ page }) => {

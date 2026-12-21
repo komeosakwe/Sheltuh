@@ -89,7 +89,7 @@ const REJECTED: EventRecord = {
   moderationLog: log("submitted", "rejected"),
 };
 
-function renderEditor(initial: EventRecord = EVENT, extra: { eventReviewRequired?: boolean } = {}) {
+function renderEditor(initial: EventRecord = EVENT, extra: { eventReviewRequired?: boolean; organiserHasLogo?: boolean } = {}) {
   const onSaved = vi.fn();
   render(
     <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
@@ -98,6 +98,7 @@ function renderEditor(initial: EventRecord = EVENT, extra: { eventReviewRequired
         initial={initial}
         onSaved={onSaved}
         eventReviewRequired={extra.eventReviewRequired}
+        organiserHasLogo={extra.organiserHasLogo}
       />
     </FakeAuthProvider>,
   );
@@ -355,5 +356,54 @@ describe("EventEditor — a publish refused (409)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach Sheltüh.");
     expect(screen.getByRole("button", { name: "Publish now" })).not.toHaveAttribute("aria-disabled");
+  });
+});
+
+describe("EventEditor — publishing needs a profile picture", () => {
+  const LOGO_TEXT = /^Add a profile picture before publishing\./;
+
+  function expectLogoRefusal(refusal: HTMLElement) {
+    expect(within(refusal).getByRole("link", { name: "Add a profile picture" })).toHaveAttribute("href", "/dashboard/profile#logo");
+    expect(screen.queryByRole("button", { name: "Publish now" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Publish…" })).toBeInTheDocument();
+    // The Check it row says it too, with the same way to add one.
+    const row = document.querySelector<HTMLElement>("[data-check='picture']")!;
+    expect(row).toHaveAttribute("data-state", "todo");
+    expect(within(row).getByRole("link", { name: "Add picture: Profile picture" })).toHaveAttribute("href", "/dashboard/profile#logo");
+  }
+
+  it("known to have none: Publish… says so, focused, with the link to add one; nothing is saved or sent", async () => {
+    renderEditor(EVENT, { organiserHasLogo: false });
+    fireEvent.click(publishButton());
+    const refusal = await screen.findByRole("group", { name: LOGO_TEXT });
+    await waitFor(() => expect(refusal).toHaveFocus());
+    expectLogoRefusal(refusal);
+    expect(updateEventDraft).not.toHaveBeenCalled();
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+
+  it("refused by the API (400 logo_required: the page didn't know): the same refusal, and the row to fix", async () => {
+    publishEvent.mockRejectedValue(
+      new ApiError(400, "Add a profile picture before publishing.", { logo: "Add a profile picture before publishing." }, {
+        error: "Add a profile picture before publishing.",
+        code: "logo_required",
+      }),
+    );
+    const { onSaved } = renderEditor();
+    expect(document.querySelector("[data-check='picture']")).toBeNull();
+    fireEvent.click(publishButton());
+    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    const refusal = await screen.findByRole("group", { name: LOGO_TEXT });
+    await waitFor(() => expect(refusal).toHaveFocus());
+    expectLogoRefusal(refusal);
+    // Said once (the focus move reads it), never as an alert too; the form is kept.
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Event name")).toHaveValue("Night Market");
+    expect(onSaved).not.toHaveBeenCalledWith(expect.objectContaining({ status: "published" }));
+    // Pressed again, it's refused here without asking the API.
+    publishEvent.mockClear();
+    fireEvent.click(publishButton());
+    expect(screen.queryByRole("button", { name: "Publish now" })).toBeNull();
+    expect(publishEvent).not.toHaveBeenCalled();
   });
 });

@@ -474,7 +474,7 @@ describe("PublicProfilePanel", () => {
   it("follows the public profile's order: cover, logo, categories, then the links; says event categories are ours to change", () => {
     renderPanel();
     const cover = screen.getByLabelText(/Cover photo \(optional\)/);
-    const logo = screen.getByLabelText(/Logo \(optional\)/);
+    const logo = screen.getByLabelText(/Profile picture or logo \(required\)/);
     const categories = screen.getByRole("group", { name: "Categories" });
     const website = screen.getByLabelText("Website (optional)");
     expect(logo).toHaveAttribute("type", "file");
@@ -492,7 +492,7 @@ describe("PublicProfilePanel", () => {
   it("has no logo field before approval, or where accounts aren't configured (the demo)", () => {
     organiserState = { loading: false, organiser: { ...RECORD, status: "pending" }, error: null };
     renderPanel();
-    expect(screen.queryByLabelText(/Logo \(optional\)/)).toBeNull();
+    expect(screen.queryByLabelText(/Profile picture or logo \(required\)/)).toBeNull();
     cleanup();
     organiserState = { loading: false, organiser: RECORD, error: null };
     render(
@@ -501,7 +501,7 @@ describe("PublicProfilePanel", () => {
       </FakeAuthProvider>,
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Accounts aren’t configured in this environment yet.");
-    expect(screen.queryByLabelText(/Logo \(optional\)/)).toBeNull();
+    expect(screen.queryByLabelText(/Profile picture or logo \(required\)/)).toBeNull();
   });
 
   it("has no form until the organiser is approved", () => {
