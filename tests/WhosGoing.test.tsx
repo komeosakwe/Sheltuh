@@ -135,8 +135,9 @@ function liveRegion(region: HTMLElement) {
  * The Who's going? card under Save and Share (owner's mockup, 8 Nov 2026; it replaced the "14 going"
  * link there): "14 people are going", or in the demo "20 people are going (sample)".
  */
+/** The Who's going row (a region named by its visible first line: the count, "Who’s going?" or "You’re going"). */
 function summaryCard() {
-  return screen.queryByRole("region", { name: "Who’s going?" });
+  return document.querySelector<HTMLElement>("[data-whos-going-card]");
 }
 
 /**

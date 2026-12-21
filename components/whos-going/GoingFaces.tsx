@@ -99,6 +99,7 @@ export function facesShown(attendees: GoingAttendee[], youName: string | undefin
  * What the faces show, for screen readers, where no count is shown (fewer
  * than three going, so the faces are all a sighted viewer gets): the same
  * names, in the same order, that this viewer was already sent. Never a number.
+ * (The event page's Who's going row says "You’re going" first, then othersGoingSummary.)
  */
 export function facesSummary(attendees: GoingAttendee[], youName?: string): string {
   const names = [
@@ -109,4 +110,15 @@ export function facesSummary(attendees: GoingAttendee[], youName?: string): stri
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   // Names like "Mia T." already end the sentence.
   return `Going: ${list}${list.endsWith(".") ? "" : "."}`;
+}
+
+/**
+ * The other faces beside the viewer's own, for screen readers, after "You’re going" (the event page's Who's
+ * going row, where no count is shown): "Also going: Mia T. and Sam." Empty with nobody else to name.
+ */
+export function othersGoingSummary(attendees: GoingAttendee[]): string {
+  const names = attendees.slice(0, FACES_MAX - 1).map((a) => a.displayName);
+  if (names.length === 0) return "";
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `Also going: ${list}${list.endsWith(".") ? "" : "."}`;
 }

@@ -38,6 +38,8 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     ...(event.organiserLogoThumbUrl ? { organiserLogoThumbUrl: event.organiserLogoThumbUrl } : {}),
     // Only on feed events with at least 3 going: absent means no count to show.
     ...(typeof event.goingCount === "number" ? { goingCount: event.goingCount } : {}),
+    // Only when the host switched Who's Going off (absent means shown): its cards have no going row.
+    ...(event.whosGoingShown === false ? { whosGoingShown: false } : {}),
     // Host card extras, only on the single-event route and only when set.
     ...(event.organiserWebsiteUrl ? { organiserWebsiteUrl: event.organiserWebsiteUrl } : {}),
     ...(event.organiserSocialLinks && Object.keys(event.organiserSocialLinks).length > 0

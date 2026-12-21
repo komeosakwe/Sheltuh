@@ -182,6 +182,17 @@ describe("/saved — live", () => {
     expect(cardOf("Here").querySelector(goingRow)).not.toBeNull();
   });
 
+  it("no going row on a saved event whose host switched Who's Going off (the payload's whosGoingShown: false)", async () => {
+    live([{ ...fav("o", "Off", "future"), whosGoingShown: false }, { ...fav("n", "On", "future"), whosGoingShown: true }]);
+    renderSaved();
+    const upcoming = await screen.findByRole("region", { name: "Coming up" });
+    const cardOf = (title: string) => within(upcoming).getByRole("heading", { level: 3, name: title }).parentElement as HTMLElement;
+    const goingRow = "[data-card-going], [data-card-going-empty]";
+    expect(cardOf("Off").querySelector(goingRow)).toBeNull();
+    expect(cardOf("Off").querySelector("[data-going-filler]")).toBeNull();
+    expect(cardOf("On").querySelector(goingRow)).not.toBeNull();
+  });
+
   it("shows a failed page with Try again beside Show 6 more; Try again keeps focus on a control and says when it's done", async () => {
     const first = Array.from({ length: 10 }, (_, i) => fav(`e${i}`, `Event ${i}`, "future"));
     api.listFavouriteIds.mockResolvedValue({ eventIds: [...first.map((e) => e.eventId), "late"] });

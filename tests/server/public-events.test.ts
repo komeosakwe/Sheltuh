@@ -87,9 +87,17 @@ describe("public event visibility", () => {
         // The Organiser card (this route only, approved organiser only): the fixture's organiser has a website and a bio, no socials.
         "organiserWebsiteUrl",
         "organiserBio",
+        // Who's Going's switch: always sent (cards leave their going row out when it's off); never the lock.
+        "whosGoingShown",
       ].sort(),
     );
-    expect(res.body).toMatchObject({ ticketingMode: "sheltuh", externalFree: false, externalProvider: null, refundPolicy: "no_change_of_mind" });
+    expect(res.body).toMatchObject({
+      ticketingMode: "sheltuh",
+      externalFree: false,
+      externalProvider: null,
+      refundPolicy: "no_change_of_mind",
+      whosGoingShown: true,
+    });
     const list = await api.call(listPublicEvents);
     expect(list.body.items[0]).toEqual(withoutHostCard(res.body));
   });
@@ -516,8 +524,9 @@ describe("goingCount on the feed (docs/architecture.md, \"Who's Going\" and \"Go
     await goingMember(api, live);
     let item = (await feed()).get("Live")!;
     expect(item).not.toHaveProperty("goingCount");
-    // Never 0 or a hidden count on the wire.
-    expect(Object.keys(item).filter((key) => /going|count/i.test(key))).toEqual([]);
+    // Never 0 or a hidden count on the wire (only Who's Going's on/off switch, which is no count).
+    expect(Object.keys(item).filter((key) => /going|count/i.test(key))).toEqual(["whosGoingShown"]);
+    expect(item.whosGoingShown).toBe(true);
 
     await goingMember(api, live);
     item = (await feed()).get("Live")!;

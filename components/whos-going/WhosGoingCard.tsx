@@ -1,10 +1,10 @@
 "use client";
 
-import type { MouseEvent } from "react";
+import { useId, type MouseEvent } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import GoingFillerTiles from "@/components/ui/GoingTiles";
 import { GOING_EMPTY_LABEL, GOING_FILLER, GOING_YOU_LABEL, type GoingFiller, type GoingFillerSource } from "@/lib/going-display";
-import GoingFaces, { FACES_MAX, facesShown, facesSummary } from "./GoingFaces";
+import GoingFaces, { FACES_MAX, facesShown, facesSummary, othersGoingSummary } from "./GoingFaces";
 import { COUNT_THRESHOLD, useWhosGoing, type GoingData } from "./WhosGoingProvider";
 
 /** The viewer's own name when they're shown as going (a suspended member never is), as the panel works it out. */
@@ -35,7 +35,8 @@ function canOptIn(data: GoingData): boolean {
  * the count alone. Never empty (owner, 21 Dec 2026): the faces are filled out to three squares with the
  * filler (GOING_FILLER: the event's own brand squares, photo or host, never invented people), and with no
  * count to show (fewer than three going) the words are "Who’s going?" ("You’re going" when the viewer
- * is), never "0 going". Hidden while loading, on a load error (the panel says so, with Try again), and when the list is closed (ended,
+ * is), never "0 going". The region is named by its visible first line (aria-labelledby: the count, "Who’s
+ * going?" or "You’re going"), so it isn't said twice. Hidden while loading, on a load error (the panel says so, with Try again), and when the list is closed (ended,
  * switched off, external). A demo count is labelled as a sample.
  */
 export default function WhosGoingCard({
@@ -49,6 +50,7 @@ export default function WhosGoingCard({
   className?: string;
 }) {
   const { mode, event, state, getToken } = useWhosGoing();
+  const labelId = useId();
   if (state.status !== "ready") return null;
   const data = state.data;
   if (data.closed) return null;
@@ -56,8 +58,12 @@ export default function WhosGoingCard({
   const optIn = canOptIn(data);
 
   const youName = youNameOf(data);
+  const you = youName !== undefined;
   const attendees = data.attendees ?? [];
   const faces = facesShown(attendees, youName, FACES_MAX);
+  // The faces are hidden from screen readers; with no count beside them, say who they are: after "You’re going",
+  // the others ("Also going: …"); otherwise everyone ("Going: …"). Nothing with only the viewer's own square.
+  const facesLine = you ? othersGoingSummary(attendees) : facesSummary(attendees);
   // The rules' Secondary button M (48px at every width, Round 2). Content-wide beside the words; the whole width
   // once it wraps under them (the words take the row's free space first).
   const action = buttonClass("outline", "md", "grow");
@@ -66,7 +72,7 @@ export default function WhosGoingCard({
 
   return (
     <section
-      aria-label="Who’s going?"
+      aria-labelledby={labelId}
       data-whos-going-card=""
       className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card bg-hover p-4 ${className}`.trim()}
     >
@@ -78,19 +84,30 @@ export default function WhosGoingCard({
           max={FACES_MAX}
           look="row"
         />
-        <GoingFillerTiles filler={filler} source={source} from={faces} size="row" ring="ring-2 ring-hover" />
+        <GoingFillerTiles
+          filler={filler}
+          source={source}
+          from={faces}
+          size="row"
+          ring="ring-2 ring-hover"
+          // The viewer's orange square is the last face (they're first, with nobody after them): the filler starts
+          // on another colour.
+          afterYou={you && faces === 1}
+        />
       </span>
       <div className="min-w-0 grow-999 basis-40">
         {countShown ? (
           <p data-going-count="" className="body-m font-semibold tabular-nums">
-            {data.count} going{mode === "demo" ? " (sample)" : ""}
+            <span id={labelId}>
+              {data.count} going{mode === "demo" ? " (sample)" : ""}
+            </span>
+            {/* Their own square is hidden from screen readers with the rest: the count says they're among them. */}
+            {you && <span className="sr-only">, including you</span>}
           </p>
         ) : (
           <p data-going-empty="" className="body-m font-semibold">
-            {youName !== undefined ? GOING_YOU_LABEL : GOING_EMPTY_LABEL}
-            {/* The faces are hidden from screen readers; with no count beside them, say who they are (with only
-                the viewer's own square, "You’re going" says it all). */}
-            {faces > (youName !== undefined ? 1 : 0) && <span className="sr-only"> {facesSummary(attendees, youName)}</span>}
+            <span id={labelId}>{you ? GOING_YOU_LABEL : GOING_EMPTY_LABEL}</span>
+            {facesLine && <span className="sr-only"> {facesLine}</span>}
           </p>
         )}
         <p className="body-s text-muted">Ticket holders opt in</p>

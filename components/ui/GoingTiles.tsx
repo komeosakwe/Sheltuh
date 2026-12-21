@@ -17,6 +17,7 @@ export default function GoingFillerTiles({
   from,
   size,
   ring,
+  afterYou = false,
 }: {
   filler: GoingFiller;
   source: GoingFillerSource;
@@ -25,11 +26,13 @@ export default function GoingFillerTiles({
   size: GoingTileSize;
   /** The edge between squares: a ring in the surface's own colour. */
   ring: string;
+  /** The face before the filler is the viewer's own orange "you" square (the brand squares start on another colour). */
+  afterYou?: boolean;
 }) {
   const count = Math.max(0, GOING_TILES - from);
   if (count === 0) return null;
   if (filler === "brand" || (filler === "photo" && !source.imageUrl)) {
-    return <GoingBrandTiles from={from} count={count} size={size} ring={ring} />;
+    return <GoingBrandTiles from={from} count={count} size={size} ring={ring} afterYou={afterYou} />;
   }
-  return <GoingImageTiles filler={filler} source={source} from={from} count={count} size={size} ring={ring} />;
+  return <GoingImageTiles filler={filler} source={source} from={from} count={count} size={size} ring={ring} afterYou={afterYou} />;
 }

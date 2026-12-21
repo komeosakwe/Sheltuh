@@ -622,6 +622,21 @@ describe("EventCard attendance and qualifiers", () => {
     }
   });
 
+  it("Who's Going switched off by the host (whosGoingShown: false): no going row at all, demo or live, count or not", () => {
+    const off: SheltuhEvent = { ...event, whosGoingShown: false };
+    for (const props of [{ mode: "live" as const }, { mode: "demo" as const }, { mode: "live" as const, signal: { kind: "going" as const, count: 14 } }]) {
+      const { container } = render(<EventCard event={off} {...props} />);
+      expect(container.querySelector("[data-card-going-empty]")).toBeNull();
+      expect(container.querySelector("[data-card-going]")).toBeNull();
+      expect(container.querySelector("[data-going-filler]")).toBeNull();
+      expect(screen.queryByText(/going/)).toBeNull();
+      cleanup();
+    }
+    // Shown (or not said, as in older payloads and the demo): the row as usual.
+    const { container } = render(<EventCard event={{ ...event, whosGoingShown: true }} mode="live" />);
+    expect(container.querySelector("[data-card-going-empty]")).not.toBeNull();
+  });
+
   it("live, trending by going: the server's count, with no faces (list payloads carry no names)", () => {
     const { container } = render(<EventCard event={event} mode="live" signal={{ kind: "going", count: 14 }} />);
     expect(container.querySelector("[data-card-going]")).toHaveTextContent(/^14 going$/);

@@ -350,7 +350,8 @@ test.describe("Save and Share on the first screen with a going count, at 390×84
     await mockApi(page);
     await page.route(/\/api\/events\/[^/]+\/going$/, (route) => route.fulfill({ json: { count: 42, countHidden: false, closed: false } }));
     await page.goto("/events/laneway-projections-after-dark");
-    const row = page.getByRole("region", { name: "Who’s going?" });
+    // Named by its visible first line (the count).
+    const row = page.getByRole("region", { name: "42 going" });
     await expect(row).toBeVisible({ timeout: 30_000 });
     await expect(row).toContainText("42 going");
     const bar = await page.locator("[data-buy-bar]").boundingBox();
