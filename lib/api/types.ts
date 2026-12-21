@@ -2463,21 +2463,44 @@ export interface GoingSummary {
   closed: boolean;
   /** Fewer than 3 are going, so `count` is withheld (sent as 0). Always false when `closed`. */
   countHidden: boolean;
+  /**
+   * How many more said "I'm going" without a ticket (PUT
+   * /api/events/{eventId}/interested/me): count only, never who. Nobody is
+   * in both numbers: a member counted in `count` is left out of this one.
+   * null below 3 (the same threshold as `count`), and for an event that is
+   * external or has ended. Independent of `closed` (Who's Going switched off
+   * doesn't hide it). Always sent by GET /going; optional so older fixtures
+   * stay valid, and never sent by GET /external-going.
+   */
+  interestedCount?: number | null;
 }
 
 /**
  * Public: GET /api/events/{eventId}/external-going. A count-only "going" for
  * an external-ticket event (no names, no ticket check): same fields and
- * threshold rule as GoingSummary. `closed` for an event that sells tickets on
- * Sheltüh (use Who's Going) or has ended.
+ * threshold rule as GoingSummary, without `interestedCount`. `closed` for an
+ * event that sells tickets on Sheltüh (use Who's Going) or has ended.
  */
-export type ExternalGoingSummary = GoingSummary;
+export type ExternalGoingSummary = Omit<GoingSummary, "interestedCount">;
 
 /** GET/PUT/DELETE /api/events/{eventId}/external-going/me. */
 export interface MyExternalGoing {
   /** The caller tapped "I'm going". Always false once the event is closed. */
   going: boolean;
   /** The event is external and hasn't ended: the button works (PUT needs a verified email). */
+  open: boolean;
+}
+
+/**
+ * GET/PUT/DELETE /api/events/{eventId}/interested/me: a ticketless "I'm
+ * going" on a Sheltüh-ticketed event (docs/architecture.md, "Interested
+ * (going without a ticket)"). Counted in GoingSummary.interestedCount only;
+ * never on the Who's Going list.
+ */
+export interface MyEventInterest {
+  /** The caller tapped "I'm going". Always false once the event is closed. */
+  interested: boolean;
+  /** The event sells tickets on Sheltüh and hasn't ended: the button works (PUT needs a verified email). */
   open: boolean;
 }
 

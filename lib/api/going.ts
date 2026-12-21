@@ -1,9 +1,17 @@
 import { apiFetch, type GetToken } from "./client";
-import type { ExternalGoingSummary, GoingAttendee, GoingSummary, MyExternalGoing, MyGoingStatus, Paginated } from "./types";
+import type {
+  ExternalGoingSummary,
+  GoingAttendee,
+  GoingSummary,
+  MyEventInterest,
+  MyExternalGoing,
+  MyGoingStatus,
+  Paginated,
+} from "./types";
 
 const base = (eventId: string) => `/events/${encodeURIComponent(eventId)}/going`;
 
-/** Public count of members going. */
+/** Public count of members going, and `interestedCount` (ticketless "I'm going", null below three). */
 export function getGoingSummary(eventId: string) {
   return apiFetch<GoingSummary>(base(eventId));
 }
@@ -59,4 +67,25 @@ export async function setExternalGoing(eventId: string, getToken: GetToken) {
 export async function unsetExternalGoing(eventId: string, getToken: GetToken) {
   const token = await getToken();
   return apiFetch<MyExternalGoing>(`${externalBase(eventId)}/me`, { method: "DELETE", token });
+}
+
+// Ticketless "I'm going" on Sheltüh-ticketed events (docs/architecture.md, "Interested (going without a ticket)").
+// Count only: the total is getGoingSummary's `interestedCount`.
+const interestBase = (eventId: string) => `/events/${encodeURIComponent(eventId)}/interested/me`;
+
+export async function getMyInterest(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyEventInterest>(interestBase(eventId), { token });
+}
+
+/** "I'm going" without a ticket. ApiError 403 (unverified email), 404 (not published), 409 (external or ended), 429 (rate limit). Idempotent. */
+export async function setInterested(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyEventInterest>(interestBase(eventId), { method: "PUT", token });
+}
+
+/** Undo. Idempotent, in any event state. */
+export async function unsetInterested(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<MyEventInterest>(interestBase(eventId), { method: "DELETE", token });
 }

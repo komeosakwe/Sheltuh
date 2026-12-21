@@ -356,6 +356,12 @@ select version, file, coalesce(applied, false) as applied
       and to_regclass('public.event_moderation_log_edited_idx') is not null),
     ('20261219000400', 'live_edit_log_digest',
       exists (select 1 from fn where proname = 'live_edit_log_value')
-      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%'))
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%')),
+    ('20261221000000', 'event_interest',
+      to_regclass('private.event_interest') is not null
+      and exists (select 1 from fn where proname = 'set_event_interest')
+      and exists (select 1 from fn where proname = 'unset_event_interest')
+      and exists (select 1 from fn where proname = 'event_interest_state')
+      and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%private.event_interest%'))
   ) as m(version, file, applied)
  order by version;

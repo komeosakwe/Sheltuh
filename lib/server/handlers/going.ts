@@ -38,19 +38,54 @@ const BLOCKED_WITH_VIEWER = `exists (select 1 from public.user_blocks b
 export const GOING_COUNT_THRESHOLD = 3;
 
 /**
+ * SQL for "a ticketless "I'm going" (private.event_interest) is open" on an
+ * events row aliased `e`: Sheltüh-ticketed and not ended (published is the
+ * caller's filter). Independent of the organiser's Who's Going switch: it's a
+ * count with no names. private.set_event_interest and event_interest_state
+ * decide the same.
+ */
+export const INTEREST_OPEN = `(e.ticketing_mode = 'sheltuh' and e.ends_at > now())`;
+
+/**
+ * SQL (over `e`): how many tapped "I'm going" without being counted on Who's
+ * Going, or null when interest isn't open. Each person is counted once: a
+ * member whose opt-in is in the Who's Going count (open, not suspended) is
+ * left out here; one whose opt-in isn't counted (Who's Going switched off,
+ * suspended, or no opt-in) is counted here. The primary keys of
+ * event_interest and event_attendees' unique (event_id, user_id) serve it.
+ */
+export const INTERESTED_COUNT = `case when ${INTEREST_OPEN} then (
+             select count(*)::int from private.event_interest i
+              where i.event_id = e.id
+                and not (${OPEN} and exists (
+                  select 1 from public.event_attendees a
+                   where a.event_id = i.event_id and a.user_id = i.user_id and not ${SUSPENDED_ATTENDEE})))
+           end`;
+
+/** A count withheld below GOING_COUNT_THRESHOLD, as null (absent counts never say how few). */
+export const shownCount = (count: number | null | undefined): number | null =>
+  typeof count === "number" && count >= GOING_COUNT_THRESHOLD ? count : null;
+
+/**
  * Attendee-list requests allowed per member per window. Loading an event page
  * is one request, "Show more" one more per 50 names; this is well above any
  * browsing pace and well below a scrape.
  */
 export const ATTENDEE_LIST_RATE_LIMIT = { hits: 30, window: "10 minutes" } as const;
 
-/** GET /api/events/[eventId]/going — public; only a count, never who, and not even that below the threshold. */
+/**
+ * GET /api/events/[eventId]/going — public; only counts, never who, and not
+ * even those below the threshold. `interestedCount`: the ticketless "I'm
+ * going" taps (handlers/interest.ts, INTERESTED_COUNT), null below the
+ * threshold or when interest isn't open (external or ended).
+ */
 export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { eventId }, { db }) => {
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);
-  const [row] = await db.query<{ open: boolean; count: number }>(
+  const [row] = await db.query<{ open: boolean; count: number; interested_count: number | null }>(
     `select ${OPEN} as open,
             (select count(*)::int from public.event_attendees a
-              where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as count
+              where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as count,
+            ${INTERESTED_COUNT} as interested_count
        from public.events e
       where e.id = $1 and e.status = 'published'`,
     [eventId],
@@ -61,6 +96,7 @@ export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { even
     count: row.open && !countHidden ? row.count : 0,
     closed: !row.open,
     countHidden,
+    interestedCount: shownCount(row.interested_count),
   };
   return ok(summary);
 };

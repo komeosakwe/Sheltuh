@@ -135,7 +135,7 @@ describe("opting in: who is eligible", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ going: true, eligible: true, hasProfile: true });
     expect(await attendeeRows()).toEqual([{ user_id: m.userId }]);
-    expect((await summary()).body).toEqual({ count: 0, closed: false, countHidden: true });
+    expect((await summary()).body).toEqual({ count: 0, closed: false, countHidden: true, interestedCount: null });
   });
 
   it("a free ticket holder can opt in (free tickets are A$0 paid orders)", async () => {
@@ -319,23 +319,23 @@ describe("public count", () => {
     // A ticket holder who hasn't opted in isn't counted.
     const quiet = await member();
     await insertOrder(api, event, quiet.email);
-    expect((await summary()).body).toEqual({ count: 4, closed: false, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 4, closed: false, countHidden: false, interestedCount: null });
 
     await suspend(going[0]);
     const res = await summary();
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ count: 3, closed: false, countHidden: false });
+    expect(res.body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: null });
   });
 
   it("withholds the number below 3, so nobody can tell 0, 1 or 2 apart", async () => {
-    const hidden = { count: 0, closed: false, countHidden: true };
+    const hidden = { count: 0, closed: false, countHidden: true, interestedCount: null };
     expect((await summary()).body).toEqual(hidden);
     await goingMember();
     expect((await summary()).body).toEqual(hidden);
     const second = await goingMember();
     expect((await summary()).body).toEqual(hidden);
     const third = await goingMember();
-    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: null });
 
     // Suspended members don't count towards the threshold either.
     await suspend(third);
@@ -347,12 +347,12 @@ describe("public count", () => {
   it("shows nothing once the event has ended or Who's Going is switched off", async () => {
     for (let i = 0; i < 3; i++) await goingMember();
     await disableWhosGoing();
-    expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false, interestedCount: null });
 
     await api.db.query(`update public.events set whos_going_enabled = true where id = $1`, [event.eventId]);
-    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: null });
     await endEvent();
-    expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false, interestedCount: null });
   });
 
   it("is a 404 unless the event is published", async () => {
