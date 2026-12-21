@@ -1,11 +1,15 @@
+import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { act, renderHook } from "@testing-library/react-native";
 import { APP_ID, DEV_APP_ID } from "../app.config";
 import { redirectSystemPath } from "~/app/+native-intent";
+import { isStripeRedirect, stripeReturnUrl } from "~/fan/checkout/stripe-redirect";
 import { APP_SCHEMES, resolveDeepLink, SITE_ORIGIN } from "~/fan/deep-link";
 import { useSiteLinks } from "~/fan/site-link";
 
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
+// Jest has no app manifest for expo-linking to read the scheme from: as a store build's would answer.
+jest.mock("expo-linking", () => ({ ...jest.requireActual("expo-linking"), createURL: jest.fn((path: string) => `au.com.sheltuh.app://${path}`) }));
 const openBrowser = jest.mocked(WebBrowser.openBrowserAsync);
 
 const SLUG = "rooftop-jazz-2026";
@@ -230,6 +234,39 @@ describe("resolveDeepLink and redirectSystemPath", () => {
     for (const url of ["com.googleusercontent.app.123-abc:/oauth2redirect", "https://com.googleusercontent.apps.123-abc/", "/com.googleusercontent.apps.123-abc"]) {
       expect(redirectSystemPath({ path: url, initial: false })).toBe("/");
     }
+  });
+
+  it.each([
+    `${APP_ID}://stripe-redirect`,
+    `${APP_ID}:///stripe-redirect`,
+    `${APP_ID}://stripe-redirect?payment_intent=pi_123&redirect_status=succeeded`,
+    `${DEV_APP_ID}://stripe-redirect/`,
+    "exp://192.168.1.20:8081/--/stripe-redirect",
+    "exp://u.expo.dev/abc/--/stripe-redirect?x=1",
+  ])("leaves Stripe's return from a bank's page to the open checkout while the app runs (%s), and lands on Scene at launch", (url) => {
+    expect(isStripeRedirect(url)).toBe(true);
+    expect(redirectSystemPath({ path: url, initial: false })).toBeNull();
+    expect(redirectSystemPath({ path: url, initial: true })).toBe("/");
+    expect(openBrowser).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    `${SITE}/stripe-redirect`,
+    "/stripe-redirect",
+    `${APP_ID}://stripe-redirect-x`,
+    `${APP_ID}://events/stripe-redirect`,
+    `${APP_ID}://stripe-redirect/../events/x`,
+    "evil.app://stripe-redirect",
+    "exp://host/stripe-redirect",
+  ])("is never fooled by something that only looks like Stripe's return (%s)", (url) => {
+    expect(isStripeRedirect(url)).toBe(false);
+    expect(redirectSystemPath({ path: url, initial: false })).not.toBeNull();
+  });
+
+  it("gives Stripe this build's own return URL (expo-linking's, from the app's scheme)", () => {
+    expect(stripeReturnUrl()).toBe(`${APP_ID}://stripe-redirect`);
+    expect(jest.mocked(Linking.createURL)).toHaveBeenCalledWith("stripe-redirect");
+    expect(isStripeRedirect(stripeReturnUrl())).toBe(true);
   });
 
   describe("a sheltuh.com.au page the app doesn't show", () => {

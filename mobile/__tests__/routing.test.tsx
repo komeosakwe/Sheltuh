@@ -20,12 +20,15 @@ import * as FanSignUp from "~/app/(fan)/account/sign-up";
 import * as FanVerifyEmail from "~/app/(fan)/account/verify-email";
 import * as Welcome from "~/app/(fan)/welcome";
 import * as EventPage from "~/app/(fan)/events/[slug]";
+import * as Checkout from "~/app/(fan)/checkout";
 import * as HostPage from "~/app/(fan)/organisers/[organiserId]";
 import * as HostLayout from "~/app/(host)/_layout";
 import * as DoorPicker from "~/app/(host)/door/index";
 import * as ResetPassword from "~/app/(host)/reset-password";
 import * as SignIn from "~/app/(host)/sign-in";
+import { checkoutDraft } from "~/fan/checkout/checkout-draft";
 import { eventCache } from "~/fan/event-cache";
+import { adaptPublicEvent } from "~/shared";
 import { redirectSystemPath } from "~/app/+native-intent";
 import { fakeApi, HOST_ID, publicEvent } from "./fan-fixtures";
 import { Profiler, type ComponentType } from "react";
@@ -86,6 +89,7 @@ const APP = {
   "(fan)/(tabs)/saved": Saved,
   "(fan)/(tabs)/me": Me,
   "(fan)/events/[slug]": EventPage,
+  "(fan)/checkout": Checkout,
   "(fan)/organisers/[organiserId]": HostPage,
   "(fan)/welcome": Welcome,
   "(fan)/account/sign-in": FanSignIn,
@@ -159,6 +163,26 @@ describe("the app's routes", () => {
     expect(app.getPathname()).toBe("/welcome");
     await act(async () => router.push("/me"));
     expect(app.getPathname()).toBe("/welcome");
+  });
+
+  it("keeps the checkout behind the sign-in too, even with tickets chosen", async () => {
+    checkoutDraft.set({ event: adaptPublicEvent(publicEvent(1)), quantities: { [publicEvent(1).ticketTypes[0]!.id]: 1 }, webCheckoutUrl: "https://sheltuh.com.au/events/event-1#tickets" });
+    try {
+      const app = await openApp({ status: "signed-out" }, "/checkout");
+      expect(await screen.findByRole("button", { name: "Sign up" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/welcome");
+      expect(screen.queryByRole("header", { name: "Checkout" })).toBeNull();
+    } finally {
+      checkoutDraft.clear();
+    }
+  });
+
+  it("closes the checkout at once when there's nothing to pay for (a restored or typed address)", async () => {
+    const app = await openApp(SIGNED_IN);
+    expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+    await act(async () => router.push("/checkout"));
+    expect(app.getPathname()).toBe("/");
+    expect(screen.queryByRole("header", { name: "Checkout" })).toBeNull();
   });
 
   it("goes to Welcome when the session ends mid-use", async () => {

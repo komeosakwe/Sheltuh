@@ -34,6 +34,31 @@ export const socialSignInEnv: SocialSignInEnv = {
 };
 
 /**
+ * Apple Pay's merchant ID (Apple Developer → Identifiers → Merchant IDs), for the app checkout's PaymentSheet
+ * (src/fan/checkout/payment-sheet.ts). Public: it's in the app's entitlements for anyone to read. Unset (the
+ * default, until the owner has made one and given Stripe its certificate) means no Apple Pay: cards still work.
+ */
+export const applePayEnv = {
+  merchantId: process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID?.trim(),
+};
+
+/** An Apple merchant ID: `merchant.` then lower-case letters, digits, dots and hyphens (`merchant.au.com.sheltuh`). */
+export const APPLE_PAY_MERCHANT_ID_PATTERN = /^merchant\.[a-z0-9.-]+$/;
+
+/** The merchant ID when it's set and well formed; null otherwise (no Apple Pay). */
+export function applePayMerchantId(raw: string | undefined): string | null {
+  const id = raw?.trim() ?? "";
+  return APPLE_PAY_MERCHANT_ID_PATTERN.test(id) ? id : null;
+}
+
+/** What's wrong with EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID, in words, or null (unset is fine: no Apple Pay). */
+export function applePayMerchantIdProblem(raw: string | undefined): string | null {
+  const id = raw?.trim() ?? "";
+  if (id === "" || APPLE_PAY_MERCHANT_ID_PATTERN.test(id)) return null;
+  return "EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID must be an Apple merchant ID: merchant. then lower-case letters, digits, dots or hyphens (merchant.au.com.sheltuh).";
+}
+
+/**
  * The provider names EXPO_PUBLIC_AUTH_PROVIDERS may list: the web's OAUTH_PROVIDERS (lib/auth/oauth-providers.ts),
  * repeated here because app.config.ts loads this file without the app's `~/shared` path (__tests__/env.test.ts
  * keeps the two lists the same).

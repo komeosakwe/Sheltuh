@@ -52,6 +52,8 @@ export default function FanLayout() {
             <Stack.Screen name="organisers/[organiserId]" />
             <Stack.Screen name="tickets/index" />
             <Stack.Screen name="tickets/view" />
+            {/* The app's own checkout: a full-screen modal over the event (its options are the route's own). */}
+            <Stack.Screen name="checkout" />
           </Stack.Protected>
           <Stack.Protected guard={!open}>
             {/* Nothing under it to swipe back to. */}

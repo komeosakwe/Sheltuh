@@ -86,17 +86,18 @@ describe("the buy panel's checkout", () => {
     const panel = await showPanel(raw, { onCheckout });
     await fireEvent.press(panel.getByRole("button", { name: "Add one Door" }));
     await fireEvent.press(panel.getByRole("button", { name: "Add one Door" }));
-    await fireEvent.press(panel.getByRole("button", { name: "Checkout" }));
+    // The total is the button (the app's own checkout keeps the selection): "Checkout · A$49.76".
+    await fireEvent.press(panel.getByRole("button", { name: "Checkout · A$49.76" }));
     expect(onCheckout).toHaveBeenCalledWith({ eventId: raw.eventId, quantities: { b: 2 } });
   });
 
   it("shows and says a failure to open, each time", async () => {
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     const panel = await showPanel(publicEvent(1), { onCheckout: async () => Promise.reject(new Error("no browser")) });
-    await fireEvent.press(panel.getByRole("button", { name: "Checkout" }));
+    await fireEvent.press(panel.getByRole("button", { name: /^Checkout · / }));
     await act(async () => undefined);
     expect(panel.getByText(OPEN_FAILED_MESSAGE)).toBeTruthy();
-    await fireEvent.press(panel.getByRole("button", { name: "Checkout" }));
+    await fireEvent.press(panel.getByRole("button", { name: /^Checkout · / }));
     await act(async () => undefined);
     expect(announce.mock.calls.filter(([message]) => message === OPEN_FAILED_MESSAGE)).toHaveLength(2);
   });

@@ -7,10 +7,10 @@ import appConfig, {
   DEV_APP_ID,
   INTENT_FILTERS,
   PRIVACY_MANIFEST,
-  privacyManifest,
   PRODUCTION_API_ORIGIN,
   SECRET_PATTERNS,
   signInPlugins,
+  stripePlugin,
 } from "../app.config";
 import SECRET_PATTERN_LIST from "../scripts/secret-patterns.json";
 
@@ -237,7 +237,8 @@ describe("app.config.ts", () => {
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults", NSPrivacyAccessedAPITypeReasons: ["CA92.1"] },
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
       ],
-      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent", "OtherUsageData"].map((type) => ({
+      // Name and PurchaseHistory: the app checkout's buyer name and the orders it makes (Me → Tickets).
+      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent", "OtherUsageData", "Name", "PurchaseHistory"].map((type) => ({
         NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
         NSPrivacyCollectedDataTypeLinked: true,
         NSPrivacyCollectedDataTypeTracking: false,
@@ -441,13 +442,8 @@ describe("app.config.ts", () => {
         NSPrivacyCollectedDataTypeTracking: false,
         NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
       };
-      const withGoogle = privacyManifest(SOCIAL);
-      expect(withGoogle.NSPrivacyCollectedDataTypes).toEqual([...PRIVACY_MANIFEST.NSPrivacyCollectedDataTypes, name]);
-      expect(withGoogle.NSPrivacyTracking).toBe(false);
-      expect(privacyManifest({ ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: " Google " }).NSPrivacyCollectedDataTypes).toContainEqual(name);
-      // Apple alone asks for the email only; no flag, nothing new.
-      expect(privacyManifest({ ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: "apple" })).toBe(PRIVACY_MANIFEST);
-      expect(privacyManifest({})).toBe(PRIVACY_MANIFEST);
+      // Every build declares it now (the checkout's buyer name), once only.
+      expect(PRIVACY_MANIFEST.NSPrivacyCollectedDataTypes.filter((type) => type.NSPrivacyCollectedDataType === name.NSPrivacyCollectedDataType)).toEqual([name]);
 
       // The config itself, built with the three social values set.
       const saved = Object.entries(SOCIAL).map(([key]) => [key, process.env[key]] as const);
@@ -500,6 +496,55 @@ describe("app.config.ts", () => {
       expect(() => assertReleaseEnv({ ...PUBLIC, ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: join("GOC", "SPX-", "Abc123def") })).toThrow(
         /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID holds a Google OAuth client secret, a server-only secret/,
       );
+    });
+  });
+
+  describe("Stripe's PaymentSheet (the app checkout)", () => {
+    const MERCHANT = "merchant.au.com.sheltuh";
+
+    it("always has Stripe's plugin with Google Pay, CocoaPods for its iOS SDK, and no Apple Pay without a merchant ID", () => {
+      expect(stripePlugin({})).toEqual(["@stripe/stripe-react-native", { enableGooglePay: true, disableSPM: true }]);
+      expect(stripePlugin({ EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: "" })).toEqual(["@stripe/stripe-react-native", { enableGooglePay: true, disableSPM: true }]);
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+        expect(configFor(profile).plugins).toContainEqual(["@stripe/stripe-react-native", { enableGooglePay: true, disableSPM: true }]);
+      }
+    });
+
+    it("passes the merchant ID (trimmed) when it's set, which adds the Apple Pay entitlement", () => {
+      expect(stripePlugin({ EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: ` ${MERCHANT} ` })).toEqual([
+        "@stripe/stripe-react-native",
+        { merchantIdentifier: MERCHANT, enableGooglePay: true, disableSPM: true },
+      ]);
+      const saved = process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID;
+      process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID = MERCHANT;
+      try {
+        expect(configFor({ APP_PROFILE: "production" }).plugins).toContainEqual([
+          "@stripe/stripe-react-native",
+          { merchantIdentifier: MERCHANT, enableGooglePay: true, disableSPM: true },
+        ]);
+      } finally {
+        if (saved === undefined) delete process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID;
+        else process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID = saved;
+      }
+    });
+
+    it.each(["au.com.sheltuh", "merchant.", "Merchant.au.com.sheltuh", "merchant.AU.com", "merchant.au com", "merchant.au/com", "merchant_au"])(
+      "refuses a merchant ID that isn't one (%s) in every profile, and never passes it on",
+      (bad) => {
+        for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "production" }]) {
+          expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: bad })).toThrow(
+            /EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID must be an Apple merchant ID/,
+          );
+        }
+        expect(stripePlugin({ EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: bad })[1]).not.toHaveProperty("merchantIdentifier");
+      },
+    );
+
+    it("builds with a well-formed merchant ID, and with none", () => {
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: MERCHANT })).not.toThrow();
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile })).not.toThrow();
+      }
     });
   });
 });

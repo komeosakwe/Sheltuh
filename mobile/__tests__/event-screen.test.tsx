@@ -9,6 +9,7 @@ import type { AuthContextValue } from "~/auth/AuthProvider";
 import { viewBeacons } from "~/fan/beacons";
 import { DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
+import { checkoutDraft } from "~/fan/checkout/checkout-draft";
 import { checkoutLook } from "~/fan/checkout/options";
 import { CHOOSE_AGAIN_ON_WEB } from "~/fan/checkout/selection";
 import { eventCache } from "~/fan/event-cache";
@@ -28,11 +29,20 @@ import { FanProviders, SIGNED_IN, SIGNED_OUT } from "./member-harness";
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
 let mockParams: Record<string, string> = {};
-jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: mockReplace, canGoBack: () => true }),
-  useLocalSearchParams: () => mockParams,
-  useNavigation: () => ({ getState: () => undefined }),
-}));
+/** The page's focus callback (useFocusEffect): run as the page mounts, and again by a test, as a return to it. */
+const mockFocus: { current: (() => void) | null } = { current: null };
+jest.mock("expo-router", () => {
+  const { useEffect } = jest.requireActual<typeof import("react")>("react");
+  return {
+    useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: mockReplace, canGoBack: () => true }),
+    useLocalSearchParams: () => mockParams,
+    useNavigation: () => ({ getState: () => undefined }),
+    useFocusEffect: (effect: () => void) => {
+      mockFocus.current = effect;
+      useEffect(() => effect(), [effect]);
+    },
+  };
+});
 jest.mock("expo-web-browser", () => ({
   openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })),
   WebBrowserResultType: { DISMISS: "dismiss" },
@@ -599,12 +609,14 @@ describe("the event page", () => {
   });
 
   describe("the buy panel", () => {
-    // The total in the button, as the app's own checkout shows it; "while Checkout opens the web" below covers today's.
-    beforeEach(() => {
+    // The total in the button, as the app's own checkout shows it (the default); "while Checkout opens the web" below
+    // covers the earlier stage, and puts the default back after.
+    afterEach(() => {
       checkoutLook.opensWeb = false;
     });
-    afterEach(() => {
-      checkoutLook.opensWeb = true;
+
+    it("ships with the app's own checkout: the total in the button", () => {
+      expect(checkoutLook.opensWeb).toBe(false);
     });
 
     it("while Checkout opens the web, says plain Checkout and that the tickets are chosen again there", async () => {
@@ -895,11 +907,22 @@ describe("the event page", () => {
   });
 
   describe("Get tickets", () => {
-    it("opens the web's ticket section in the in-app browser, then reads the event again", async () => {
-      await openEvent(publicEvent(1, { slug: "here-and-now" }));
-      await pressInSheet("Checkout");
-      expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now#tickets"));
+    beforeEach(() => checkoutDraft.clear());
+
+    it("opens the app's own checkout with the chosen tickets (no browser), then reads the event again on the way back", async () => {
+      await openEvent(publicEvent(1, { slug: "here-and-now", ticketTypes: [ticket({ id: "t1", name: "Early", priceCents: 2300 })] }));
+      await pressInSheet(/^Checkout/);
+      expect(mockPush).toHaveBeenLastCalledWith("/checkout");
+      expect(openBrowser).not.toHaveBeenCalled();
+      // The lone type starts at 1 (PRESELECT_SINGLE): that count, and never a price, is what the checkout is handed.
+      expect(checkoutDraft.get()).toMatchObject({ event: { slug: "here-and-now" }, quantities: { t1: 1 }, webCheckoutUrl: siteUrl("/events/here-and-now#tickets") });
+      expect(checkoutDraft.get()).not.toHaveProperty("trackingCode");
+      expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now"]);
+
+      // The checkout modal closes: the page is focused again and reads the event quietly (what's left, the going row).
+      await act(async () => mockFocus.current?.());
       expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now", "/events/slug/here-and-now"]);
+      expect(screen.queryByLabelText("Loading event")).toBeNull();
     });
 
     it("on Android (the browser's promise settles as it opens) reads again only when the app is back in front", async () => {
@@ -909,8 +932,9 @@ describe("the event page", () => {
         if (type === "change") listeners.push(listener);
         return { remove: () => undefined };
       });
-      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
-      await pressInSheet();
+      // The seat page still opens in the browser (until the app has seats).
+      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now", seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] }));
+      await pressInSheet(/^Choose seats/);
       expect(openBrowser).toHaveBeenCalledTimes(1);
       expect(paths().filter((path) => path.startsWith("/events/slug/"))).toEqual(["/events/slug/here-and-now"]);
 
@@ -924,11 +948,13 @@ describe("the event page", () => {
     it("passes on a well-formed tracking code, and drops one that isn't", async () => {
       await openEvent(publicEvent(1, { slug: "here-and-now" }), { ref: "ABC234" });
       await pressInSheet();
-      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/here-and-now?ref=abc234#tickets"));
+      // The checkout sends it with the order (checkout-screen.test.tsx), and the web fallback carries it too.
+      expect(checkoutDraft.get()).toMatchObject({ trackingCode: "abc234", webCheckoutUrl: siteUrl("/events/here-and-now?ref=abc234#tickets") });
 
       await openEvent(publicEvent(2, { slug: "over-there" }), { ref: "../door" });
       await pressInSheet();
-      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/over-there#tickets"));
+      expect(checkoutDraft.get()?.webCheckoutUrl).toBe(siteUrl("/events/over-there#tickets"));
+      expect(checkoutDraft.get()).not.toHaveProperty("trackingCode");
     });
 
     it("keeps a tracking code for the event through its host's page and back", async () => {
@@ -942,7 +968,7 @@ describe("the event page", () => {
 
       await openEvent(event, { slug: "here-and-now" });
       await pressInSheet();
-      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/here-and-now?ref=abc234#tickets"));
+      expect(checkoutDraft.get()).toMatchObject({ trackingCode: "abc234", webCheckoutUrl: siteUrl("/events/here-and-now?ref=abc234#tickets") });
     });
 
     it("never sends one event's tracking code with another's checkout", async () => {
@@ -950,7 +976,8 @@ describe("the event page", () => {
       await screen.findByRole("header", { name: "Event 1" });
       await openEvent(publicEvent(2, { slug: "over-there" }));
       await pressInSheet();
-      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/over-there#tickets"));
+      expect(checkoutDraft.get()?.webCheckoutUrl).toBe(siteUrl("/events/over-there#tickets"));
+      expect(checkoutDraft.get()).not.toHaveProperty("trackingCode");
     });
 
     it("uses the newest valid code for an event, and keeps it over a malformed one", async () => {
@@ -960,7 +987,7 @@ describe("the event page", () => {
         await screen.findByRole("header", { name: "Here & Now" });
       }
       await pressInSheet();
-      expect(openBrowser).toHaveBeenLastCalledWith(siteUrl("/events/here-and-now?ref=xyz789#tickets"));
+      expect(checkoutDraft.get()).toMatchObject({ trackingCode: "xyz789", webCheckoutUrl: siteUrl("/events/here-and-now?ref=xyz789#tickets") });
     });
 
     it("opens the seat page for a seated event on sale", async () => {
@@ -975,9 +1002,14 @@ describe("the event page", () => {
       expect(openBrowser).toHaveBeenCalledWith(siteUrl("/events/here-and-now/seats?ref=abc234"));
     });
 
-    it("says plain Checkout for a free event while it opens the web", async () => {
-      await openEvent(publicEvent(1, { ticketTypes: [ticket({ priceCents: 0 })] }));
-      expect((await buyPanel()).getByRole("button", { name: "Checkout" })).toHaveProp("accessibilityHint", "No booking fee. Opens checkout in a browser");
+    it("says plain Checkout for a free event while it opens the web (the earlier stage)", async () => {
+      checkoutLook.opensWeb = true;
+      try {
+        await openEvent(publicEvent(1, { ticketTypes: [ticket({ priceCents: 0 })] }));
+        expect((await buyPanel()).getByRole("button", { name: "Checkout" })).toHaveProp("accessibilityHint", "No booking fee. Opens checkout in a browser");
+      } finally {
+        checkoutLook.opensWeb = false;
+      }
     });
 
     it("has no Get tickets and no price once the event has ended", async () => {
@@ -1020,15 +1052,15 @@ describe("the event page", () => {
       expect(screen.queryByRole("button", { name: /tickets/i })).toBeNull();
     });
 
-    it("says so at once when checkout can't open, every time", async () => {
+    it("says so at once when the seat page can't open, every time", async () => {
       openBrowser.mockRejectedValueOnce(new Error("no browser")).mockRejectedValueOnce(new Error("no browser"));
-      await openEvent(publicEvent(1));
+      await openEvent(publicEvent(1, { seating: { version: 1 }, ticketTypes: [ticket({ seated: true })] }));
       const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
-      await pressInSheet();
+      await pressInSheet(/^Choose seats/);
       expect(await screen.findByText(OPEN_FAILED_MESSAGE)).toBeTruthy();
       // iOS has no live regions: the alert role alone isn't said.
       expect(announce).toHaveBeenCalledWith(OPEN_FAILED_MESSAGE);
-      await pressInSheet();
+      await pressInSheet(/^Choose seats/);
       await act(async () => undefined);
       expect(announce.mock.calls.filter(([message]) => message === OPEN_FAILED_MESSAGE)).toHaveLength(2);
     });

@@ -107,7 +107,7 @@ export function totalWords(totals: OrderSummary): string {
 }
 
 /** The line above Checkout, once something is chosen: the fee stated once, as an inclusion, never added on. */
-export function feeInclusionLine(totals: OrderSummary): string {
+export function feeInclusionLine(totals: Pick<OrderSummary, "buyerFeeCents">): string {
   return totals.buyerFeeCents > 0 ? `Includes ${formatAudExact(totals.buyerFeeCents)} in booking fees.` : "No booking fee.";
 }
 

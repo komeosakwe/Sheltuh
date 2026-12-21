@@ -1,6 +1,6 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AppState, Platform, RefreshControl, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { recordOutbound } from "~/api/events";
@@ -10,6 +10,7 @@ import { viewBeacons } from "~/fan/beacons";
 import { useBackTo } from "~/fan/back-to";
 import { EndedBar, EventActionBar, type EventActionBarHandle } from "~/fan/EventActionBar";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
+import { openNativeCheckout } from "~/fan/checkout/checkout-draft";
 import { useWaitlist } from "~/fan/checkout/useWaitlist";
 import { EventDetails } from "~/fan/EventDetails";
 import { FanHeader } from "~/fan/FanHeader";
@@ -76,6 +77,16 @@ export default function EventScreen() {
     });
     return () => subscription.remove();
   }, [reload]);
+
+  // Back on this page from the checkout (a modal over it, so no AppState change): read the event again, quietly, for
+  // what's left and the going row. Not on the first focus, which the load itself covers.
+  const focusedBefore = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedBefore.current) reload({ silent: true });
+      focusedBefore.current = true;
+    }, [reload]),
+  );
 
   // The view, once per event per run of the app (beacons.ts), credited to the link it was opened from.
   const eventId = event?.id ?? null;
@@ -167,9 +178,9 @@ export default function EventScreen() {
               target={target}
               panel={panel}
               onOpen={open}
-              // The chosen tickets' checkout. Until the app's own checkout screen plugs in here, it opens the web's,
-              // where the buyer chooses again (the web's checkout can't be opened with a selection).
-              onCheckout={api ? () => open(target) : undefined}
+              // The chosen tickets' checkout: the app's own (src/app/(fan)/checkout.tsx, Stripe's PaymentSheet), with
+              // the tracking code. Switched off on the server, it opens the web's checkout itself.
+              onCheckout={api ? (selection) => openNativeCheckout(router, event, selection, ref) : undefined}
               waitlist={waitlist.view}
               onJoinWaitlist={waitlist.join}
               onLeaveWaitlist={waitlist.leave}
