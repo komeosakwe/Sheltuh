@@ -1049,9 +1049,15 @@ after the fact, and a few kinds go to the review queue first.
   still the idempotent 200 and one waiting for review still gets its 409.
   Organisers from before the rule keep their dashboard and their live
   events (live edits, check-in, orders and messages need no picture); the
-  Overview asks them for one (`ProfilePictureBanner`), the editor's Check it
-  has a Profile picture row to fix with a link to `/dashboard/profile#logo`,
-  and Publish… says so before asking the API. A new organiser joining with
+  Overview asks them for one (`ProfilePictureBanner`; its get-started
+  profile step doesn't say it again), and in the editor the picture is
+  added in place, never on another page (the editor has no autosave, so
+  leaving would lose an unsaved event): Check it has a Profile picture row
+  to fix and the picture field (`OrganiserLogoField`) under the list, and
+  Publish… says so before asking the API, with the field moved under its
+  refusal. A picture added there clears the refusal, marks the row done and
+  updates the page's organiser (`announceOrganiserChange`, so
+  `organiserHasLogo` follows). A new organiser joining with
   a link adds one before the dashboard opens; an applicant is told on the
   form and adds it once approved (the logo upload is for approved
   organisers only). **Admins are exempt**: admin authoring (a

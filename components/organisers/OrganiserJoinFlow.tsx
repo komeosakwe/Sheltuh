@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode } from "react";
 import DemoNotice from "@/components/DemoNotice";
-import OrganiserLogoField from "@/components/dashboard/OrganiserLogoField";
+import OrganiserLogoField, { LOGO_PICKER_ID } from "@/components/dashboard/OrganiserLogoField";
 import { supportMailto, SUPPORT_LINK_LABEL } from "@/components/invites/invite-problems";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
@@ -619,7 +619,7 @@ function PictureStep({ organiser, onContinue }: { organiser: OrganiserRecord; on
   const [error, setError] = useState<string | null>(null);
   const [focusPicker, setFocusPicker] = useState(0);
   useEffect(() => {
-    if (focusPicker > 0) document.getElementById("organiser-logo")?.focus();
+    if (focusPicker > 0) document.getElementById(LOGO_PICKER_ID)?.focus();
   }, [focusPicker]);
 
   function next() {

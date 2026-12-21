@@ -20,6 +20,8 @@ type Busy = { kind: "upload"; preview: string } | { kind: "remove" } | null;
 export const LOGO_FIELD_TITLE = "Profile picture or logo (required)";
 /** What it's needed for, said under the field while there's none. */
 export const LOGO_REQUIRED_HINT = "You need one before you can publish an event or send one for review.";
+/** The field's file picker (focused by a form that asks for the picture: the join flow's picture step, the event editor). */
+export const LOGO_PICKER_ID = "organiser-logo";
 
 /**
  * An approved organiser's profile picture (their logo), required to publish
@@ -34,20 +36,23 @@ export const LOGO_REQUIRED_HINT = "You need one before you can publish an event 
  * "Uploading…" is said, not a percentage. Requests are made only as the
  * account that was signed in when it mounted (useAccountOwner): if someone
  * else has signed in since (another tab), the upload or removal is refused,
- * never sent as them.
+ * never sent as them. Used on the Profile page, the organiser link's picture
+ * step, and in the event editor (so a picture is added without leaving an
+ * unsaved event): only one at a time on a page (its ids are fixed).
  */
 export default function OrganiserLogoField({
   organiser,
   error: requiredError,
   onSaved,
 }: {
-  organiser: OrganiserRecord;
+  /** The picture they have now, if any (only read when the field mounts; then the field keeps its own). */
+  organiser: Pick<OrganiserRecord, "logoUrl">;
   /**
    * A form's own "it's required" error (the organiser link's picture step pressed Continue without one): shown under
    * the field, the picker marked invalid and described by it, while there's still no picture.
    */
   error?: string | null;
-  /** The record after an upload or a removal. */
+  /** The record after an upload or a removal (every useOrganiser on the page is told too: announceOrganiserChange). */
   onSaved?: (record: OrganiserRecord) => void;
 }) {
   const { otherAccount, getOwnerToken } = useAccountOwner();
@@ -167,7 +172,7 @@ export default function OrganiserLogoField({
         <div className="flex flex-col items-start gap-3">
           <input
             ref={inputRef}
-            id="organiser-logo"
+            id={LOGO_PICKER_ID}
             type="file"
             accept={LOGO_TYPES.join(",")}
             // Not disabled while busy (that would drop focus from it): a pick then is ignored.
@@ -182,7 +187,7 @@ export default function OrganiserLogoField({
           />
           <label
             id="organiser-logo-pick"
-            htmlFor="organiser-logo"
+            htmlFor={LOGO_PICKER_ID}
             className={buttonClass(
               "outline",
               "md",

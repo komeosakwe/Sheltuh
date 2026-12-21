@@ -15,6 +15,16 @@ import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
 vi.mock("@/components/dashboard/VenuePinMapLeaflet", async () => (await import("./test-utils/pinMapStub")).leafletStub());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+// The editor's own picture field (OrganiserLogoField): its upload, stood in for.
+const uploadOrganiserLogo = vi.fn();
+vi.mock("@/lib/api/organisers", () => ({
+  uploadOrganiserLogo: (...args: unknown[]) => uploadOrganiserLogo(...args),
+  deleteOrganiserLogo: vi.fn(),
+}));
+vi.mock("@/lib/image", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/image")>()),
+  prepareEventImage: vi.fn(async () => new Blob(["shrunk"], { type: "image/jpeg" })),
+}));
 
 const updateEventDraft = vi.fn();
 vi.mock("@/lib/api/events", async (importOriginal) => {
@@ -234,19 +244,24 @@ describe("Before you publish (Check it)", () => {
     expect(screen.getByText("What happens next")).toBeInTheDocument();
   });
 
-  it("an organiser without a profile picture: a Profile picture row to fix, linking to where it's added; Submit waits for it", () => {
+  it("an organiser without a profile picture: a Profile picture row to fix, and the picture field in Check it to add one in place", () => {
     renderEditor(EVENT, false);
     showStep(3);
     const keys = [...document.querySelectorAll("[data-check]")].map((el) => el.getAttribute("data-check"));
     expect(keys).toEqual(["details", "when", "venue", "tickets", "picture"]);
     expect(row("picture")).toHaveAttribute("data-state", "todo");
     expect(row("picture")).toHaveTextContent("Add a profile picture before you submit");
-    const link = within(row("picture")).getByRole("link", { name: "Add picture: Profile picture" });
-    expect(link).toHaveAttribute("href", "/dashboard/profile#logo");
+    // Never a link away (the editor has no autosave): the field is here, under the list, and the row's button goes to it.
+    expect(document.querySelector("a[href='/dashboard/profile#logo']")).toBeNull();
+    const field = document.querySelector<HTMLElement>("[data-editor-picture]")!;
+    const list = row("picture").closest("ul")!;
+    expect(list.nextElementSibling).toBe(field);
+    fireEvent.click(within(row("picture")).getByRole("button", { name: "Add picture: Profile picture" }));
+    expect(screen.getByLabelText(/^Profile picture or logo \(required\)/, { selector: "input" })).toHaveFocus();
     // A saved draft publishes from its Publish card, which refuses without one (tests/EventEditorPublish.test.tsx).
   });
 
-  it("a new event whose organiser has no profile picture: Submit for review waits for it too, and goes to its link last", () => {
+  it("a new event whose organiser has no profile picture: Submit for review waits for it too, and goes to its picker last", () => {
     renderEditor(null, false);
     showStep(3);
     expect(row("picture")).toHaveAttribute("data-state", "todo");
@@ -257,6 +272,29 @@ describe("Before you publish (Check it)", () => {
     expect(document.getElementById("edit-bar-note")).toHaveTextContent(`${todo} things to fix before you can submit`);
     fireEvent.click(submit);
     expect(screen.getByLabelText("Event name")).toHaveFocus();
+  });
+
+  it("a new event, never saved: the picture added in Check it keeps everything typed, and the row is done", async () => {
+    uploadOrganiserLogo.mockResolvedValue({ organiserId: "org-1", status: "approved", displayName: "Static Collective", logoUrl: "/l?v=1" });
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: vi.fn() });
+    renderEditor(null, false);
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Unsaved Night" } });
+    showStep(3);
+    expect(row("picture")).toHaveAttribute("data-state", "todo");
+    const todoBefore = document.querySelectorAll("[data-check][data-state='todo']").length;
+
+    const picker = screen.getByLabelText(/^Profile picture or logo \(required\)/, { selector: "input" });
+    fireEvent.change(picker, { target: { files: [new File(["png"], "logo.png", { type: "image/png" })] } });
+    expect(await screen.findByRole("img", { name: "Your logo" })).toHaveAttribute("src", "/l?v=1");
+    // Same editor, same step, the title still there; nothing was saved.
+    expect(currentStep()).toBe(3);
+    expect(screen.getByLabelText("Event name")).toHaveValue("Unsaved Night");
+    expect(updateEventDraft).not.toHaveBeenCalled();
+    expect(row("picture")).toHaveAttribute("data-state", "done");
+    expect(row("picture")).toHaveTextContent("Added");
+    expect(document.querySelectorAll("[data-check][data-state='todo']")).toHaveLength(todoBefore - 1);
+    // The field stays, with the picture (its "saved" status is read; the picker keeps focus).
+    expect(screen.getByRole("button", { name: "Remove logo" })).toBeInTheDocument();
   });
 
   it("with a profile picture, or while that isn't known, there's no Profile picture row", () => {

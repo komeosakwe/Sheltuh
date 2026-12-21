@@ -683,14 +683,18 @@ describe("Overview — the profile picture prompt", () => {
     expect(document.querySelector("[data-profile-picture-banner]")).toBeNull();
   });
 
-  it("a new organiser without one: the prompt, and the profile step says it's required to publish", async () => {
+  it("a new organiser without one: the prompt says it's required to publish, once (the profile step doesn't repeat it)", async () => {
     organiser = { organiserId: "org-1", status: "approved", displayName: "Print Club", description: "", payoutsEnabled: true };
     getOrganiserOverview.mockResolvedValue(
       overview({ thisWeek: { ...overview().thisWeek, ticketsSold: 0, views: 0, newFollowers: 0 }, highlight: null, upcoming: [], draftsCount: 0, performance: [] }),
     );
     renderOverview();
-    expect(await screen.findByRole("region", { name: "Add a profile picture" })).toBeInTheDocument();
+    const banner = await screen.findByRole("region", { name: "Add a profile picture" });
+    expect(banner).toHaveTextContent("You need one before you can publish an event");
     const profile = document.querySelector<HTMLElement>('[data-get-started-step="profile"]');
-    expect(profile).toHaveTextContent("Add a profile picture (required to publish), a short bio and a link");
+    expect(profile).toHaveTextContent("Add your logo, a short bio and a link, so buyers know who you are.");
+    expect(profile).not.toHaveTextContent(/required|publish/i);
+    // The one prompt that says it's required: the banner.
+    expect(screen.getAllByText(/before you can publish|required to publish/)).toHaveLength(1);
   });
 });

@@ -126,6 +126,7 @@ import {
 } from "@/components/dashboard/ui/icons";
 import FormattedText from "@/components/ui/FormattedText";
 import PublishChecklist, { type ChecklistRow } from "@/components/dashboard/editor/PublishChecklist";
+import OrganiserLogoField, { LOGO_PICKER_ID } from "@/components/dashboard/OrganiserLogoField";
 import {
   PUBLISH_REFUSAL_ID,
   PublishConfirm,
@@ -203,6 +204,7 @@ import type {
   ImageDisplayInput,
   ImageFocus,
   LogoRequiredCode,
+  OrganiserRecord,
   PublishEventConflictCode,
   TicketTypeInput,
 } from "@/lib/api/types";
@@ -235,7 +237,6 @@ import { groupTicketsEnabled } from "@/lib/group-tickets-flag";
 import { formatFeedPriceParts } from "@/lib/pricing";
 import { DEFAULT_REFUND_POLICY, isValidRefundDays, type RefundPolicy } from "@/lib/refund-policy";
 import { EVENTS_HREF, eventQrHref } from "@/lib/organiser-nav";
-import { ADD_LOGO_HREF } from "@/lib/organiser-profile";
 import { sellsPaidTicketsOnSheltuh, type TicketingMode } from "@/lib/ticketing";
 import { placeName, placeQuery, sameStreetLine } from "@/lib/place";
 import { localToUtcIso, PLATFORM_TIME_ZONE, zoneShortLabel } from "@/lib/time-zones";
@@ -334,8 +335,6 @@ type PublishedEvent = EventRecord & { reviewReason?: string };
  */
 type PublishRefusalCode = Exclude<PublishEventConflictCode, "payouts_required"> | LogoRequiredCode;
 
-/** Step 3's Profile picture row's link (focused when it's the first thing to fix). */
-const CHECK_PICTURE_LINK_ID = "check-picture-link";
 /** Said by the buttons when the organiser has no profile picture: the API's words (lib/server/logo-refusal.ts), and why. */
 const LOGO_REQUIRED_TEXT = "Add a profile picture before publishing. It\u2019s shown on your profile and event pages.";
 
@@ -354,7 +353,7 @@ const PUBLISH_REFUSALS: Record<PublishRefusalCode, { text: string; reload: boole
     reload: true,
   },
   location_required: { text: LOCATION_REQUIRED_TEXT, reload: false },
-  // The API's own words (lib/server/logo-refusal.ts), with the way to add one (a link under it, publishControls).
+  // The API's own words (lib/server/logo-refusal.ts), with the picture field under it to add one (publishControls).
   logo_required: { text: LOGO_REQUIRED_TEXT, reload: false },
 };
 
@@ -824,8 +823,14 @@ export default function EventEditor(props: Props) {
   // so they're known to be off whatever the page loaded. Focus goes to the message once it's shown.
   const [payoutsError, setPayoutsError] = useState<string | null>(null);
   const [payoutsRefused, setPayoutsRefused] = useState(false);
-  // Organisers: the publish was refused for want of a profile picture (logo), so they're known to have none.
+  // Organisers: known to have no profile picture (logo) whatever the page loaded: a publish was refused for want of one.
   const [logoRefused, setLogoRefused] = useState(false);
+  // Organisers: the picture as it was last added or removed in the editor's own picture field (null: not touched
+  // here). The field stays on screen once used, so its "saved" status is read and focus isn't dropped.
+  const [pictureHere, setPictureHere] = useState<{ logoUrl?: string } | null>(null);
+  // The picture field sits under the publish refusal once that has asked for one (and stays there); until then, in
+  // the Check it card. Never in both: its ids are fixed.
+  const [pictureAtPublish, setPictureAtPublish] = useState(false);
   const payoutsErrorRef = useRef<HTMLDivElement>(null);
   const focusPayoutsError = useRef(false);
   // A save refused for making the refund policy less generous: focus goes to the days (from one number
@@ -897,9 +902,14 @@ export default function EventEditor(props: Props) {
     (props.payoutsEnabled === false || payoutsRefused) &&
     sellsPaidTicketsOnSheltuh({ ticketingMode, ticketTypes });
   const submitDescription = payoutsError ? "publish-payouts-error" : payoutsNeeded ? "publish-payouts-hint" : undefined;
-  // The organiser has no profile picture (logo), as the page loaded it or as a refused publish said: publishing
-  // and sending for review are refused (400 `logo_required`) until they add one.
-  const logoNeeded = props.mode !== "admin" && (props.organiserHasLogo === false || logoRefused);
+  // The organiser has no profile picture (logo), as the editor's own picture field last left it, else as the page
+  // loaded it or a refused publish said: publishing and sending for review are refused (400 `logo_required`) until
+  // they add one.
+  const logoNeeded =
+    props.mode !== "admin" && (pictureHere ? !pictureHere.logoUrl : props.organiserHasLogo === false || logoRefused);
+  // The picture field, in place (no trip to the Profile page, which would lose an unsaved event): while one's needed,
+  // and once it's been used here.
+  const showPicture = props.mode !== "admin" && (logoNeeded || pictureHere !== null);
 
   const reauthForm = props.mode === "admin" ? (props.reauthForm ?? true) : true;
 
@@ -1649,11 +1659,17 @@ export default function EventEditor(props: Props) {
 
   /**
    * Organisers: publishing needs a profile picture (the API refuses it with `logo_required` otherwise). Without one,
-   * it's said by the buttons, focused, with the link to add one; true then. `refused`: the API just said so.
+   * it's said by the buttons, focused, with the picture field under it to add one in place; true then. `refused`:
+   * the API just said so.
    */
   function refuseWithoutLogo(refused = false): boolean {
     if (!refused && !logoNeeded) return false;
-    if (refused) setLogoRefused(true);
+    if (refused) {
+      setLogoRefused(true);
+      // The API knows better than a picture added here (removed since, in another tab): none, then.
+      setPictureHere((picture) => (picture ? {} : picture));
+    }
+    setPictureAtPublish(true);
     setPublishConfirm(false);
     setPublishRefusal("logo_required");
     focusPublish.current = "refusal";
@@ -2893,15 +2909,18 @@ export default function EventEditor(props: Props) {
           } satisfies ChecklistRow,
         ]
       : []),
-    ...(logoNeeded
+    ...(showPicture
       ? [
-          {
-            key: "logo",
-            name: "Profile picture",
-            state: "todo",
-            word: "Add one before publishing",
-            logoLink: true,
-          } satisfies ChecklistRow,
+          logoNeeded
+            ? ({
+                key: "logo",
+                name: "Profile picture",
+                state: "todo",
+                word: "Add one before publishing",
+                // The picture field is in this panel (under the list, or under the refusal): Go to focuses its picker.
+                goTo: { label: "profile picture", id: LOGO_PICKER_ID },
+              } satisfies ChecklistRow)
+            : ({ key: "logo", name: "Profile picture", state: "done", word: "Added" } satisfies ChecklistRow),
         ]
       : []),
   ];
@@ -3633,10 +3652,26 @@ export default function EventEditor(props: Props) {
       )}
     </>
   );
+  /**
+   * The organiser's picture was added or removed in the editor's field. Every useOrganiser on the page has been told
+   * (announceOrganiserChange), so `organiserHasLogo` follows; the editor goes by its own field from now on either way
+   * (a page that didn't know, or a refusal that said there was none). A picture added clears the refusal that asked
+   * for it (the field, a sibling, stays put).
+   */
+  function pictureSaved(record: OrganiserRecord) {
+    setPictureHere({ logoUrl: record.logoUrl });
+    if (record.logoUrl) setPublishRefusal((refusal) => (refusal === "logo_required" ? null : refusal));
+  }
+  const pictureField = showPicture && (
+    <div data-editor-picture="" className="rounded-control border border-surface-border p-4">
+      <OrganiserLogoField organiser={pictureHere ?? {}} onSaved={pictureSaved} />
+    </div>
+  );
   const checklistCard = (
     <>
       <EditorCard title="Check it">
         <PublishChecklist rows={checklist} onGo={jumpTo} />
+        {!pictureAtPublish && pictureField}
         <p className="text-sm text-muted">Some events are checked by Sheltüh before going live.</p>
       </EditorCard>
     </>
@@ -3661,11 +3696,6 @@ export default function EventEditor(props: Props) {
           className="flex flex-col items-start gap-2 border-l-2 border-danger py-1 pl-4 text-sm text-foreground"
         >
           <p id={`${PUBLISH_REFUSAL_ID}-message`}>{PUBLISH_REFUSALS[publishRefusal].text}</p>
-          {publishRefusal === "logo_required" && (
-            <Link href={ADD_LOGO_HREF} data-add-logo="" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
-              Add a profile picture
-            </Link>
-          )}
           {PUBLISH_REFUSALS[publishRefusal].reload && (
             <Button variant="outline" size="sm" className="min-h-11" onClick={() => window.location.reload()}>
               Reload page
@@ -3673,6 +3703,9 @@ export default function EventEditor(props: Props) {
           )}
         </div>
       )}
+
+      {/* After the refusal, not in it: it stays (with the saved picture) once the refusal has gone. */}
+      {pictureAtPublish && pictureField}
 
       {!publishConfirm && (
         <Button
@@ -4152,20 +4185,19 @@ export default function EventEditor(props: Props) {
           },
         ]
       : []),
-    // An organiser without a profile picture (logo): the API refuses the submit until they add one, on their profile.
-    ...(logoNeeded
+    // An organiser without a profile picture (logo): the API refuses the submit until they add one, here (the field under
+    // the list, or under the refusal). Once added here, the row says so.
+    ...(showPicture
       ? [
-          {
-            key: "picture",
-            state: "todo" as const,
-            name: "Profile picture",
-            value: "Add a profile picture before you submit",
-            action: (
-              <Link id={CHECK_PICTURE_LINK_ID} href={ADD_LOGO_HREF} aria-label="Add picture: Profile picture" className={CHECK_ACTION}>
-                Add picture <span aria-hidden="true">→</span>
-              </Link>
-            ),
-          },
+          logoNeeded
+            ? {
+                key: "picture",
+                state: "todo" as const,
+                name: "Profile picture",
+                value: "Add a profile picture before you submit",
+                action: <CheckAction label="Add picture" row="Profile picture" onClick={() => document.getElementById(LOGO_PICKER_ID)?.focus()} />,
+              }
+            : { key: "picture", state: "done" as const, name: "Profile picture", value: "Added" },
         ]
       : []),
   ];
@@ -4190,8 +4222,8 @@ export default function EventEditor(props: Props) {
         );
       else if (first?.key === "tickets") jumpTo(controlForKey(ticketProblem ?? "") ?? "add-ticket-type");
       else if (first?.key === "refunds") jumpTo("refundDays");
-      // Added on the profile page: the row's own link, which says so.
-      else if (first?.key === "picture") document.getElementById(CHECK_PICTURE_LINK_ID)?.focus();
+      // Added here: the picture field's picker.
+      else if (first?.key === "picture") document.getElementById(LOGO_PICKER_ID)?.focus();
       return;
     }
     if (reservedSeating || saving || submitting) return;
@@ -4375,6 +4407,7 @@ export default function EventEditor(props: Props) {
           <CheckRow key={row.key} check={row.key} state={row.state} name={row.name} value={row.value} mono={row.mono} action={row.action} />
         ))}
       </ul>
+      {!pictureAtPublish && pictureField}
     </EditorCard>
   );
   const findableCard = (
@@ -4502,7 +4535,9 @@ export default function EventEditor(props: Props) {
                 {!isAdmin && findableCard}
                 {/* A draft already saved (the admin's steps never; an organiser's only in an editor opened on one): its own
                   publishing, the question first. A new one sends itself from the bar (Submit for review). */}
-              {!isAdmin && (initial || publishRefusal || payoutsError) && <div className="flex flex-col gap-4">{publishControls}</div>}
+              {!isAdmin && (initial || publishRefusal || payoutsError || (pictureAtPublish && showPicture)) && (
+                <div className="flex flex-col gap-4">{publishControls}</div>
+              )}
                 {!isAdmin && (
                   <WhatHappensNext
                     lines={[
