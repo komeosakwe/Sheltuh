@@ -6462,7 +6462,15 @@ A weekly "what's on" email people opt in to, sent from beehiiv
 (`supabase/migrations/20261221000000_newsletter.sql`, `lib/newsletter.ts`,
 `lib/server/beehiiv.ts`, `lib/server/newsletter.ts`,
 `lib/server/newsletter-email.ts`, `lib/server/handlers/newsletter.ts`,
-`lib/api/newsletter.ts`; the UI is built separately).
+`lib/api/newsletter.ts`). The UI: the footer's sign-up
+(`components/footer/NewsletterSignup.tsx`), the confirm page
+(`app/newsletter/confirm/page.tsx`, `components/newsletter/NewsletterConfirm.tsx`),
+the sign-up form's tick box (`components/auth/SignupForm.tsx`, carried to
+`components/auth/VerifyForm.tsx` by `lib/auth/newsletter-intent.ts`; a
+failed opt-in there is said by `components/auth/NewsletterOptInNotice.tsx`)
+and Settings' switch (`components/account/NewsletterCard.tsx`). All of it
+shows only while `NEXT_PUBLIC_NEWSLETTER=1` (`lib/newsletter-flag.ts`); the
+API routes and the cron don't depend on it.
 
 - **Our database holds the consent; beehiiv gets a copy.** Every opt-in or
   opt-out is one call of `private.set_newsletter_subscription`: it appends a
