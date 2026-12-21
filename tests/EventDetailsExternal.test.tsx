@@ -302,6 +302,6 @@ describe("external event: Who's Going is closed (only the count-only signal rema
     // (A region named by its visible first line: here the sample's count.)
     const row = document.querySelector("[data-whos-going-card]");
     expect(row).not.toBeNull();
-    expect(screen.getByRole("region", { name: /^\d+ going \(sample\)$/ })).toBe(row);
+    expect(screen.getByRole("region", { name: /^Who’s going: \d+ going \(sample\)$/ })).toBe(row);
   });
 });

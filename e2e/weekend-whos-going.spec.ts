@@ -282,9 +282,9 @@ test.describe("Who's going? on the event page at 390×844", () => {
     await signedIn(page);
     await mockApi(page);
     await page.goto("/events/here-and-now");
-    // Named for screen readers by its visible first line, the count (aria-labelledby: not said twice; no extra
+    // Named for screen readers "Who’s going:" and its visible first line, the count (aria-labelledby; no extra
     // heading); the row leads with the count (the redesign's event mock).
-    const card = page.getByRole("region", { name: "42 going" });
+    const card = page.getByRole("region", { name: "Who’s going: 42 going" });
     await expect(card).toBeVisible({ timeout: 30_000 });
     await expect(card).not.toHaveAttribute("aria-label");
     await expect(card.getByRole("heading")).toHaveCount(0);
@@ -337,7 +337,7 @@ test.describe("Who's going? on the event page at 390×844", () => {
   test("signed out: the count alone, no faces or +N; under three, the filler squares and 'Who’s going?', never a number", async ({ page }) => {
     await mockApi(page);
     await page.goto("/events/here-and-now");
-    const card = page.getByRole("region", { name: "42 going" });
+    const card = page.getByRole("region", { name: "Who’s going: 42 going" });
     await expect(card).toBeVisible({ timeout: 30_000 });
     await expect(card).toContainText("42 going");
     await expect(card.locator("[data-going-faces]")).toHaveCount(0);
