@@ -1577,6 +1577,13 @@ export interface OrderPaymentSummary {
   /** A reserved-seating order (it holds seats until the hold ends). */
   seated: boolean;
   /**
+   * Only when true: the order's general admission tickets aren't held for it
+   * (it went over a hold cap: docs/architecture.md, "General admission
+   * holds"), so they go to whoever pays first. Absent: they're held until
+   * `expiresAt`'s hold, as seats are (or there are none).
+   */
+  ticketsNotHeld?: boolean;
+  /**
    * The event's current refund policy, to show before paying with
    * REFUND_ACL_STATEMENT (lib/refund-policy.ts: refundPolicySummary). It can
    * only have become more generous since the order was made (an event with

@@ -371,14 +371,14 @@ describe("checkout", () => {
     expect(more.body.error).toBe('Only 1 of "Group of 4" left.');
     const last = await checkout([{ ticketTypeId: "grp", quantity: 1 }]);
     expect(last.status).toBe(201);
-    // Its checkout holds the last group (4 people): nobody else can start one for it meanwhile.
-    const held = await checkout([{ ticketTypeId: "grp", quantity: 1 }]);
-    expect([held.status, held.body.code]).toEqual([409, "tickets_held"]);
-    expect(held.body.error).toBe(
-      `The rest of the "Group of 4" tickets are in other people's baskets right now. Try again in a few minutes: any they don't buy come back.`,
-    );
+    // The last group (4 of 4 people unsold) is more than holds may take (half of what's unsold: general
+    // admission holds), so it isn't held: another checkout for it can start, and whoever pays first gets it.
+    const rival = await checkout([{ ticketTypeId: "grp", quantity: 1 }]);
+    expect(rival.status).toBe(201);
     expect((await pay(last.body.orderId as string, "pi_three")).status).toBe(200);
     expect((await orderRow(last.body.orderId as string)).status).toBe("paid");
+    expect((await pay(rival.body.orderId as string, "pi_four")).status).toBe(200);
+    expect(["refunded", "oversold_refund_required"]).toContain((await orderRow(rival.body.orderId as string)).status);
     const gone = await checkout([{ ticketTypeId: "grp", quantity: 1 }]);
     expect(gone.status).toBe(409);
     expect(gone.body.error).toBe('"Group of 4" is sold out.');
@@ -422,8 +422,9 @@ describe("fulfilment: capacity in people, a ticket per person", () => {
   });
 
   it("the last group goes to whoever pays first; the other is refunded in full, as any oversold order", async () => {
-    // 3 groups: 12 people. Two orders for 2 groups each can't both be fulfilled. Holds refuse the second checkout
-    // while the first's is live; here each hold lapses (a late payment), leaving the race to the refund backstop.
+    // 3 groups: 12 people. Two orders for 2 groups each can't both be fulfilled. Neither is held (8 people is more
+    // than holds may take, half of what's unsold), and any hold would have lapsed here (a late payment): the race
+    // is left to the refund backstop.
     const first = await pendingOrder([{ ticketTypeId: "grp", quantity: 2 }]);
     await lapseTicketHolds(api, { orderId: first });
     const second = await pendingOrder([{ ticketTypeId: "grp", quantity: 2 }]);
@@ -441,7 +442,8 @@ describe("fulfilment: capacity in people, a ticket per person", () => {
   it("concurrent payments for the last group: exactly one wins, sold never passes capacity", async () => {
     await api.db.query(`update public.ticket_types set quantity_available = 4 where event_id = $1 and id = 'grp'`, [event.eventId]);
     const orders: string[] = [];
-    // Each checkout's hold lapses before the next (holds refuse them otherwise): late payments racing.
+    // The last group is never held (more than half of what's unsold); any hold lapses before the next checkout
+    // anyway: late payments racing.
     for (let i = 0; i < 3; i += 1) {
       orders.push(await pendingOrder([{ ticketTypeId: "grp", quantity: 1 }]));
       await lapseTicketHolds(api, { eventId: event.eventId });

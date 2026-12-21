@@ -26,22 +26,29 @@
 --     people of a ticket type, other than the given order's. The one
 --     definition of "held", for the checks below and the API's reads.
 --   * private.hold_order_tickets: the general admission lines of a pending
---     order held, all or nothing: per client (when the API passes a key and a
---     cap) at most p_client_cap people held at once for the event, unless the
---     client has none held (one order is never refused by it alone); then the
---     ticket types locked in id order and, for each, enough left
+--     order held, all or nothing, under three caps (anti-hoarding: holding
+--     costs nothing, so nobody may hold an event's tickets without paying):
+--     per client (when the API passes a key and a cap), at most p_client_cap
+--     people held at once for the event, the first order included
+--     ('client_cap' past it); per order, one of more than p_client_cap people
+--     is never held; per ticket type, all live holds at most half of what's
+--     unsold (floor: the last ticket is never held). The ticket types are
+--     locked in id order and, for each, there must be enough left
 --     ('sold_out' when even with every hold released there isn't) and enough
---     not held by other orders ('held_by_others'). Expired holds of those
---     ticket types are deleted on the way. Writes nothing on a refusal.
+--     not held by other orders ('held_by_others'). Over the per-order or
+--     per-type cap the order is still made, holding nothing ('unheld'): it
+--     competes first to pay, as every order did before this file. Expired
+--     holds of those ticket types are deleted on the way. Writes nothing on a
+--     refusal.
 --   * private.create_ga_order: a paid general admission checkout's pending
 --     order and its holds in one step (the order as the API inserted it until
---     now, then hold_order_tickets); a refusal writes nothing.
+--     now, then hold_order_tickets: held or unheld); a refusal writes nothing.
 --   * private.hold_seats, redefined (as 20261122000000_order_buyer_details.sql)
 --     with three trailing parameters: p_hold_tickets (default false), and the
 --     client key and cap. With p_hold_tickets the general admission lines of a
---     mixed seated order are held too (results 'tickets_sold_out',
---     'tickets_held', 'client_cap', with the ticket type), before its seats
---     are locked. Without it (the previous app version's call) it behaves
+--     mixed seated order are held too, or left unheld past a cap (results
+--     'tickets_sold_out', 'tickets_held', 'client_cap', with the ticket type),
+--     before its seats are locked. Without it (the previous app version's call) it behaves
 --     exactly as before. The out column ticket_type_id is new, so the old
 --     signature is dropped.
 --   * private.fulfil_order_detailed, redefined (as 20261120000000_group_tickets.sql):
@@ -57,10 +64,17 @@
 --     quantity_available (the table's check) still makes overselling
 --     impossible whatever any code does.
 --
+--   * private.purge_operational_data, redefined (as 20261203000000_ticket_transfers.sql)
+--     with one more out column, ticket_holds_deleted: holds that lapsed more
+--     than a day ago are deleted.
+--
 -- Not changed: guests' pending free bookings hold nothing until their link
 -- is confirmed (as seated ones); sold-out (soldOut, sold_out_at, the
--- sequential release's "sold out", the waitlist) still means sold, not held.
--- The organiser's ticketsSold counts sales only.
+-- sequential release's "sold out", the waitlist) still means sold, not held:
+-- held tickets may come back, and the per-type cap means holds can never
+-- keep a ticket type from selling out (at least half of what's left, and
+-- always its last ticket, is sold first to pay). The organiser's ticketsSold
+-- counts sales only.
 --
 -- Lock order (as "Reserved seating"): the event's seat advisory lock (seated
 -- only), the order, the event (share), the client's hold lock (an advisory
@@ -74,7 +88,10 @@
 -- ticket_holds_tier_idx (event_id, ticket_type_id, expires_at) serves every
 -- held count (checkout, fulfilment, the public reads' remaining) and the
 -- ticket_types foreign key's cascade; ticket_holds_client_idx (event_id,
--- client_key, expires_at) where a key is set serves the per-client cap.
+-- client_key, expires_at) where a key is set serves the per-client cap;
+-- the per-type cap reads the same held count as the checks. The purge's
+-- delete of long-lapsed holds is a daily scan of a table that stays small
+-- (holds go as their orders leave pending): no index of its own.
 --
 -- Access model as everywhere else: RLS on with no policies, nothing granted
 -- to anon or authenticated; every function pins its search_path, none is
@@ -91,8 +108,10 @@
 -- and private.ticket_holds (live holds are lost: their orders can still pay,
 -- and are fulfilled if the tickets are still there, else refunded, as before
 -- this file); restore private.fulfil_order_detailed from
--- 20261120000000_group_tickets.sql and private.hold_seats from
--- 20261122000000_order_buyer_details.sql (drop the new signature first).
+-- 20261120000000_group_tickets.sql, private.hold_seats from
+-- 20261122000000_order_buyer_details.sql (drop the new signature first) and
+-- private.purge_operational_data from 20261203000000_ticket_transfers.sql
+-- (drop it first: its out columns differ).
 
 -- ---------------------------------------------------------------------------
 -- The holds
@@ -154,15 +173,41 @@ create trigger orders_release_ticket_holds
   execute function private.orders_release_ticket_holds();
 
 -- Holds the general admission lines of pending order p_order_id (p_line_items
--- is its line snapshot: quantity, and admits above 1) until now() + p_hold.
--- Lines of seated ticket types (sold by seat) and of ticket types that no
--- longer exist (fulfilment refuses those) hold nothing. Returns:
---   result 'held'            done (or nothing to hold): hold_expires_at is set
---          'client_cap'      p_client_key already holds people for this event
---                            and this would take it past p_client_cap
+-- is its line snapshot: quantity, and admits above 1) until now() + p_hold,
+-- or, past a hold cap, leaves the order unheld (it then competes first to
+-- pay, as every order did before this file). Lines of seated ticket types
+-- (sold by seat) and of ticket types that no longer exist (fulfilment refuses
+-- those) hold nothing. An order is held all or nothing: a partial hold would
+-- only keep tickets from others, since fulfilment takes all lines or none.
+--
+-- The caps (anti-hoarding: one buyer, or many addresses, must not be able to
+-- hold an event's tickets without paying):
+--   * per ticket type: other orders' live holds plus this order's people at
+--     most HALF of what's unsold (floor(unsold / 2)). Never all of it (the
+--     last ticket of a type is never held), so at least half of what's left
+--     can always be bought first-to-pay, and the type can always sell out
+--     (and its waitlist and the types that open after it be reached), however
+--     many addresses hold. Holds made before later sales can exceed half of
+--     what's then unsold until they end (at most p_hold); renewing them is
+--     capped again.
+--   * per order (p_client_cap, whether or not there's a key): an order of
+--     more people than the per-client cap is never held.
+--   * per client (p_client_key and p_client_cap): the client's live holds for
+--     the event plus this order at most p_client_cap ('client_cap' past it),
+--     decided under a lock per (event, client), so its concurrent checkouts
+--     can't both pass. The first order counts like any other.
+-- Returns:
+--   result 'held'            held (or nothing to hold): hold_expires_at is set
+--          'unheld'          the order is fine but over a ticket type's share
+--                            or the per-order cap: nothing held (and none of
+--                            its own earlier hold rows kept); hold_expires_at
+--                            null
+--          'client_cap'      p_client_key's live holds for this event and this
+--                            order would pass p_client_cap
 --          'sold_out'        ticket_type_id hasn't that many left, held or not
---          'held_by_others'  ticket_type_id has, but other orders hold them
--- Writes nothing unless 'held'.
+--          'held_by_others'  ticket_type_id has, but not beside other orders'
+--                            live holds
+-- Writes nothing unless 'held' or 'unheld'.
 create function private.hold_order_tickets(
   p_order_id text, p_event_id uuid, p_line_items jsonb, p_hold interval,
   p_client_key text default null, p_client_cap integer default null,
@@ -176,6 +221,7 @@ declare
   v_people integer[];
   v_total integer;
   v_client_held integer;
+  v_hold boolean := true;
   v_row record;
 begin
   if p_order_id is null or p_event_id is null or p_hold is null or p_hold <= interval '0' then
@@ -197,15 +243,18 @@ begin
     return;
   end if;
 
-  -- Per client: one client's live holds for the event, decided under a lock
-  -- per (event, client), so its concurrent checkouts can't both pass.
-  if p_client_key is not null and p_client_cap is not null then
+  if p_client_cap is not null and v_total > p_client_cap then
+    -- More than any one client may hold: never held, whoever asks (so no client check either).
+    v_hold := false;
+  elsif p_client_key is not null and p_client_cap is not null then
+    -- Per client: one client's live holds for the event, decided under a lock
+    -- per (event, client), so its concurrent checkouts can't both pass.
     perform pg_advisory_xact_lock(hashtextextended('ticket_holds:' || p_event_id::text || ':' || p_client_key, 0));
     select coalesce(sum(h.people), 0)::integer into v_client_held
       from private.ticket_holds h
      where h.event_id = p_event_id and h.client_key = p_client_key and h.expires_at > now()
        and h.order_id <> p_order_id;
-    if v_client_held > 0 and v_client_held + v_total > p_client_cap then
+    if v_client_held + v_total > p_client_cap then
       result := 'client_cap';
       return;
     end if;
@@ -235,7 +284,17 @@ begin
       ticket_type_id := v_row.tier;
       return;
     end if;
+    -- The share: live holds of this type, this order's included, at most half of what's unsold.
+    if v_row.held + v_row.people > v_row.unsold / 2 then
+      v_hold := false;
+    end if;
   end loop;
+
+  if not v_hold then
+    delete from private.ticket_holds h where h.order_id = p_order_id;
+    result := 'unheld';
+    return;
+  end if;
 
   -- Lapsed holds of these ticket types are just free: tidied here, under their
   -- lock. Rows another transaction is deleting (their order leaving pending:
@@ -261,7 +320,8 @@ $$;
 -- A paid general admission checkout's pending order (as the API inserted it
 -- before this file: the tracking code kept only if it's one of the event's)
 -- and its holds (hold_order_tickets), all or nothing. Returns
--- hold_order_tickets' result; a refusal writes nothing. The orders triggers'
+-- hold_order_tickets' result: 'held', or 'unheld' (the order is made but
+-- holds nothing, being over a hold cap); a refusal writes nothing. The orders triggers'
 -- refusals (orders_sheltuh_only, orders_not_ended, orders_tiers_open) raise
 -- check_violation as before.
 create function private.create_ga_order(
@@ -290,7 +350,7 @@ begin
     result := v_hold.result;
     ticket_type_id := v_hold.ticket_type_id;
     hold_expires_at := v_hold.hold_expires_at;
-    if v_hold.result <> 'held' then
+    if v_hold.result not in ('held', 'unheld') then
       raise exception 'tickets not held' using errcode = 'SH409';
     end if;
   exception
@@ -313,8 +373,10 @@ drop function private.hold_seats(text, uuid, uuid, text, jsonb, integer, integer
 -- with p_client_key and p_client_cap), after the map version and before the
 -- seats are locked (the lock order: ticket types before seats). Refusals
 -- 'tickets_sold_out', 'tickets_held' and 'client_cap' name the ticket type in
--- ticket_type_id and, like every other refusal, write nothing. False (the
--- default, the previous app version's call): exactly as before.
+-- ticket_type_id and, like every other refusal, write nothing. Over a hold
+-- cap (hold_order_tickets' 'unheld') the seats are held and the general
+-- admission lines aren't: result 'held' all the same. False (the default, the
+-- previous app version's call): exactly as before.
 create function private.hold_seats(
   p_order_id text, p_event_id uuid, p_organiser_id uuid, p_event_title text, p_line_items jsonb,
   p_subtotal_cents integer, p_buyer_fee_cents integer, p_total_cents integer, p_application_fee_cents integer,
@@ -373,7 +435,8 @@ begin
     if p_hold_tickets then
       select * into v_tickets
         from private.hold_order_tickets(p_order_id, p_event_id, p_line_items, p_hold, p_client_key, p_client_cap);
-      if v_tickets.result <> 'held' then
+      -- 'unheld' (over a hold cap): the seats are still held, the general admission lines aren't.
+      if v_tickets.result not in ('held', 'unheld') then
         ticket_type_id := v_tickets.ticket_type_id;
         if v_tickets.result = 'client_cap' then
           raise exception 'client hold cap' using errcode = 'SH431';
@@ -652,6 +715,134 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Retention: lapsed holds
+-- ---------------------------------------------------------------------------
+
+-- As in 20261203000000_ticket_transfers.sql, plus ticket_holds_deleted: holds
+-- that lapsed more than a day ago. A new out column, so dropped and recreated
+-- (the daily job, select private.purge_operational_data(), is unaffected).
+drop function private.purge_operational_data();
+
+create function private.purge_operational_data(
+  out unconfirmed_orders_deleted integer, out platform_rate_limits_deleted integer,
+  out free_order_refusals_deleted integer, out email_jobs_deleted integer,
+  out client_rate_limits_deleted integer, out account_invites_deleted integer,
+  out early_charge_refunds_deleted integer, out payment_exceptions_deleted integer,
+  out refund_status_marks_deleted integer, out checkout_attempts_deleted integer,
+  out organiser_invite_links_deleted integer, out holder_messages_deleted integer,
+  out event_reminders_deleted integer, out ticket_transfer_tokens_deleted integer,
+  out ticket_transfers_deleted integer, out ticket_holds_deleted integer)
+language plpgsql
+set search_path = ''
+as $$
+begin
+  delete from public.orders o
+   where o.confirmation_token_hash is not null and o.status in ('pending', 'failed')
+     and o.created_at < now() - interval '7 days'
+     and o.confirmation_expires_at < now() - interval '7 days';
+  get diagnostics unconfirmed_orders_deleted = row_count;
+
+  delete from private.platform_rate_limits where window_started_at < now() - interval '1 day';
+  get diagnostics platform_rate_limits_deleted = row_count;
+
+  delete from private.free_order_refusals
+   where day < ((now() at time zone 'Australia/Melbourne')::date - interval '13 months')::date;
+  get diagnostics free_order_refusals_deleted = row_count;
+
+  delete from private.email_outbox j
+   where (j.status = 'sent' and j.sent_at < now() - interval '90 days')
+      or (j.status = 'failed' and j.updated_at < now() - interval '1 year');
+  get diagnostics email_jobs_deleted = row_count;
+
+  delete from private.client_rate_limits where window_started_at < now() - interval '1 day';
+  get diagnostics client_rate_limits_deleted = row_count;
+
+  delete from private.account_invites i
+   where (i.status = 'accepted' and i.accepted_at < now() - interval '90 days')
+      or (i.status = 'revoked' and i.revoked_at < now() - interval '90 days')
+      or (i.status in ('pending', 'expired') and i.expires_at < now() - interval '90 days');
+  get diagnostics account_invites_deleted = row_count;
+
+  delete from private.early_charge_refunds r where r.updated_at < now() - interval '35 days';
+  get diagnostics early_charge_refunds_deleted = row_count;
+
+  delete from private.payment_exceptions e
+   where e.status = 'resolved' and e.resolved_at < now() - interval '2 years';
+  get diagnostics payment_exceptions_deleted = row_count;
+
+  delete from private.refund_status_marks m where m.updated_at < now() - interval '35 days';
+  get diagnostics refund_status_marks_deleted = row_count;
+
+  update public.orders o set status = 'failed'
+    from private.checkout_attempts a
+   where a.created_at < now() - interval '2 days' and a.status in ('in_progress', 'failed')
+     and o.id = a.order_id and o.status = 'pending' and o.stripe_checkout_session_id is null;
+  delete from private.checkout_attempts a where a.created_at < now() - interval '2 days';
+  get diagnostics checkout_attempts_deleted = row_count;
+
+  delete from private.organiser_invite_links l
+   where (l.status = 'used' and l.used_at < now() - interval '90 days')
+      or (l.status = 'cancelled' and l.cancelled_at < now() - interval '90 days')
+      or (l.status = 'active' and l.expires_at < now() - interval '90 days');
+  get diagnostics organiser_invite_links_deleted = row_count;
+
+  delete from private.holder_messages m where m.created_at < now() - interval '12 months';
+  get diagnostics holder_messages_deleted = row_count;
+
+  delete from private.event_reminders r
+   using public.events e
+   where e.id = r.event_id and e.ends_at < now() - interval '12 months';
+  get diagnostics event_reminders_deleted = row_count;
+
+  delete from private.ticket_transfer_tokens k
+   using private.ticket_transfers x
+   where x.id = k.transfer_id and x.status <> 'pending' and x.decided_at < now() - interval '30 days';
+  get diagnostics ticket_transfer_tokens_deleted = row_count;
+
+  -- Their tokens and jobs go with them (on delete cascade).
+  delete from private.ticket_transfers x
+   using public.events e
+   where e.id = x.event_id and x.status in ('declined', 'cancelled', 'expired')
+     and e.ends_at < now() - interval '30 days';
+  get diagnostics ticket_transfers_deleted = row_count;
+
+  -- ga_ticket_holds (20261221000100): general admission holds that lapsed over a day ago. A hold goes
+  -- when its order leaves pending (orders_release_ticket_holds), and a lapsed one is tidied by the next
+  -- hold on its ticket type; this catches the rest (an order still pending, a ticket type nobody holds
+  -- again). A lapsed hold already counts for nothing (every reader checks expires_at), so this only
+  -- keeps the table small. A daily sequential scan of a small table: no index on expires_at alone.
+  delete from private.ticket_holds h where h.expires_at < now() - interval '1 day';
+  get diagnostics ticket_holds_deleted = row_count;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Grants
+-- ---------------------------------------------------------------------------
+
+revoke all on function private.person_name_ok(text) from public, anon, authenticated;
+revoke all on function private.ticket_transfers_guard() from public, anon, authenticated;
+revoke all on function private.tickets_code_not_reissued() from public, anon, authenticated;
+revoke all on function private.member_held_tickets(uuid, text) from public, anon, authenticated;
+revoke all on function private.expire_overdue_ticket_offer(text, timestamptz, interval) from public, anon, authenticated;
+revoke all on function private.ticket_offer_refusal(text, public.orders, public.events, text, uuid, text, text, boolean,
+  boolean, interval, integer, integer, integer) from public, anon, authenticated;
+revoke all on function private.insert_ticket_offer(text, text, uuid, text, uuid, uuid, text, text, text, timestamptz,
+  integer, interval, integer, interval, integer, interval) from public, anon, authenticated;
+revoke all on function private.create_ticket_transfer(text, integer, uuid, text, text, text, text, boolean, boolean, interval,
+  interval, integer, integer, integer, integer, interval, integer, interval, integer, interval) from public, anon, authenticated;
+revoke all on function private.create_holder_ticket_transfer(uuid, uuid, text, text, text, boolean, boolean, interval,
+  interval, integer, integer, integer, integer, interval, integer, interval, integer, interval) from public, anon, authenticated;
+revoke all on function private.cancel_ticket_transfer(uuid, text, text, uuid, text, uuid, text) from public, anon, authenticated;
+revoke all on function private.accept_ticket_transfer(text, uuid, text, text, text, interval, integer, integer, interval)
+  from public, anon, authenticated;
+revoke all on function private.decline_ticket_transfer(text) from public, anon, authenticated;
+revoke all on function private.expire_ticket_transfers(integer, interval) from public, anon, authenticated;
+revoke all on function private.check_in_ticket(uuid, uuid, uuid, text, uuid, integer, interval) from public, anon, authenticated;
+revoke all on function private.undo_check_in(uuid, uuid, uuid, uuid, text, integer, interval) from public, anon, authenticated;
+revoke all on function private.set_going(uuid, uuid, text) from public, anon, authenticated;
+revoke all on function private.order_email_change_block(text) from public, anon, authenticated;
+-- ---------------------------------------------------------------------------
 -- Grants
 -- ---------------------------------------------------------------------------
 
@@ -665,3 +856,4 @@ revoke all on function private.hold_seats(text, uuid, uuid, text, jsonb, integer
   integer, text[], interval, integer, interval, integer, numeric, integer, text, boolean, text, integer)
   from public, anon, authenticated;
 revoke all on function private.fulfil_order_detailed(text, text, text, jsonb) from public, anon, authenticated;
+revoke all on function private.purge_operational_data() from public, anon, authenticated;

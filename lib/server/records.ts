@@ -949,12 +949,15 @@ export function toAdminEvent(row: Row): AdminEventRecord {
 /**
  * A public ticket type: whether it's sold out (`remaining`: sales only), and
  * how many a buyer can have right now (`left`: less other checkouts' live
- * holds; `remaining` when not read) only when that's REMAINING_SHOWN_AT_MOST
- * or fewer (never an exact large stock). So a ticket type whose last tickets
- * are all in other people's baskets is `remaining: 0` without `soldOut`:
- * they may come back when those checkouts end. A group ticket shows it up to
- * MAX_PEOPLE_PER_TYPE people (the most one order can take), so the selector
- * never offers more groups than are left.
+ * holds; `remaining` when not read), exactly only when the UNSOLD stock is
+ * REMAINING_SHOWN_AT_MOST or fewer, as before holds: what's free beside the
+ * holds of a large stock would give the stock (and, through it, sales) away
+ * to anyone who knows how many they hold. Above it, `remaining` is sent only
+ * as 0, when every unsold ticket (or all but less than one group) is in
+ * other people's baskets; otherwise not at all. So a ticket type whose last tickets are all held is `remaining: 0`
+ * without `soldOut`: they may come back when those checkouts end. A group
+ * ticket shows it up to MAX_PEOPLE_PER_TYPE people (the most one order can
+ * take), so the selector never offers more groups than are left.
  * A ticket type missing from `remaining` (none read) counts as on sale.
  */
 function toPublicTicketType(
@@ -964,8 +967,11 @@ function toPublicTicketType(
 ): PublicTicketType {
   const unsold = remaining?.[ticket.id];
   if (unsold === undefined) return { ...ticket, soldOut: false };
-  const now = Math.min(left?.[ticket.id] ?? unsold, unsold);
-  return { ...ticket, soldOut: unsold <= 0, ...(now <= remainingShownAtMost(admitsOf(ticket)) ? { remaining: Math.max(now, 0) } : {}) };
+  const now = Math.max(Math.min(left?.[ticket.id] ?? unsold, unsold), 0);
+  const admits = admitsOf(ticket);
+  // Above the threshold: 0 when not one ticket (group) can be had beside the holds, else nothing.
+  const shown = unsold <= remainingShownAtMost(admits) ? now : now < admits ? 0 : undefined;
+  return { ...ticket, soldOut: unsold <= 0, ...(shown !== undefined ? { remaining: shown } : {}) };
 }
 
 /**

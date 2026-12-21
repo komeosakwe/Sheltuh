@@ -381,10 +381,18 @@ function PaymentFlow({ orderId }: { orderId: string }) {
             header={<PayHeader back={back} headingRef={headingRef} onBack={releaseOnBack} />}
             summary={<OrderPaymentSummary summary={payment} />}
             hold={
-              // Seats, or general admission tickets (held as seats are: docs/architecture.md, "General admission holds").
+              // Seats, or general admission tickets (held as seats are: docs/architecture.md, "General admission holds"),
+              // unless the order went over a hold cap (ticketsNotHeld): then only its seats, if any, are held.
               <p className="text-xs text-muted">
-                Your {payment.seated ? "seats are" : "tickets are"} held until{" "}
-                {formatHoldDeadline(payment.expiresAt, payment.eventTimeZone, payment.eventState)}. Going back releases them.
+                {payment.ticketsNotHeld && !payment.seated ? (
+                  "These tickets aren’t held for you: they go to whoever pays first."
+                ) : (
+                  <>
+                    Your {payment.seated ? "seats are" : "tickets are"} held until{" "}
+                    {formatHoldDeadline(payment.expiresAt, payment.eventTimeZone, payment.eventState)}. Going back releases{" "}
+                    {payment.ticketsNotHeld ? "them. Your other tickets aren’t held: they go to whoever pays first." : "them."}
+                  </>
+                )}
               </p>
             }
             form={

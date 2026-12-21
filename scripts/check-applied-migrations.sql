@@ -362,6 +362,8 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'create_ga_order')
       and exists (select 1 from fn where proname = 'hold_seats' and prosrc like '%hold_order_tickets%')
       and exists (select 1 from fn where proname = 'fulfil_order_detailed' and prosrc like '%ticket_type_held%')
-      and exists (select 1 from pg_trigger where tgname = 'orders_release_ticket_holds'))
+      and exists (select 1 from pg_trigger where tgname = 'orders_release_ticket_holds')
+      and exists (select 1 from fn where proname = 'hold_order_tickets' and prosrc like '%unheld%')
+      and exists (select 1 from fn where proname = 'purge_operational_data' and prosrc like '%private.ticket_holds%'))
   ) as m(version, file, applied)
  order by version;
