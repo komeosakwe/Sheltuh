@@ -3,6 +3,7 @@ import { useId } from "react";
 import { ButtonLink } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
 import type { EventSeating } from "@/lib/api/types";
+import { FORM_INPUT } from "@/components/dashboard/editor/form-styles";
 
 /**
  * How an event's tickets are sold: general admission (quantities), or
@@ -32,7 +33,7 @@ export function seatMapLinkLabel(seating: EventSeating | undefined): string {
 const OPTIONS: { value: SeatingChoice; title: string }[] = [
   {
     value: "general",
-    title: "General admission (no assigned seats)",
+    title: "General admission",
   },
   {
     value: "reserved",
@@ -49,14 +50,13 @@ interface Props {
   admin: boolean;
   /** The organiser can no longer change the seating (the event has been approved before). */
   locked: boolean;
-  /** The legend's style: the editor's section title. */
+  /** The label's style (the editor's field label). */
   legendClassName: string;
 }
 
 /**
  * The "Seating" section of the event editor (Sheltüh-ticketed events only):
- * a radio group with a one-line explanation per choice, then what the choice
- * means for this event, with a link to its seat map once the event exists.
+ * a select (807:12112 "Field · Seating"), then what the choice means for this event, with a link to its seat map once the event exists.
  * Choosing general admission never removes a map: it says where to remove it.
  */
 export default function SeatingChoiceField({ value, onChange, event, admin, locked, legendClassName }: Props) {
@@ -65,34 +65,27 @@ export default function SeatingChoiceField({ value, onChange, event, admin, lock
   const href = event ? seatMapHref(event.eventId, admin) : null;
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-3">
-      <legend className="mb-3">
-        <h3 className={legendClassName}>Seating</h3>
-      </legend>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+    <div className="flex min-w-0 flex-col gap-2" role="group" aria-labelledby={`${id}-seating-label`}>
+      {/* A select, as the New event frame draws it (807:12112 "Field · Seating"). */}
+      <label id={`${id}-seating-label`} htmlFor={`${id}-seating`} className={legendClassName}>
+        Seating
+      </label>
+      <select
+        id={`${id}-seating`}
+        value={value}
+        disabled={locked}
+        onChange={(e) => {
+          const next = OPTIONS.find((option) => option.value === e.target.value);
+          if (next) onChange(next.value);
+        }}
+        className={`${FORM_INPUT} appearance-none`}
+      >
         {OPTIONS.map((option) => (
-          <label
-            key={option.value}
-            className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-control border border-foreground bg-card p-3 text-sm text-foreground has-[:checked]:bg-surface has-[:disabled]:cursor-not-allowed"
-          >
-            <input
-              type="radio"
-              name={`${id}-seating`}
-              value={option.value}
-              checked={value === option.value}
-              disabled={locked}
-              onChange={() => onChange(option.value)}
-              aria-labelledby={`${id}-${option.value}-title`}
-              className="mt-0.5 size-5 shrink-0"
-            />
-            <span className="flex min-w-0 flex-col gap-1">
-              <span id={`${id}-${option.value}-title`} className="font-semibold">
-                {option.title}
-              </span>
-            </span>
-          </label>
+          <option key={option.value} value={option.value}>
+            {option.title}
+          </option>
         ))}
-      </div>
+      </select>
 
       {locked && (
         <Notice>
@@ -145,6 +138,6 @@ export default function SeatingChoiceField({ value, onChange, event, admin, lock
           </Link>
         </div>
       )}
-    </fieldset>
+    </div>
   );
 }

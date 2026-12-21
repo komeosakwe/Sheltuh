@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { fieldClass } from "@/components/ui/Field";
 import { isApiConfigured, type GetToken } from "@/lib/api/client";
 import {
   autocompletePlaces,
@@ -11,6 +10,8 @@ import {
   type PlaceDetails,
   type PlaceSuggestion,
 } from "@/lib/api/places";
+import { FORM_LABEL, FORM_INPUT, TEXT_LINK } from "@/components/dashboard/editor/form-styles";
+import { PinIcon } from "@/components/dashboard/ui/icons";
 
 /** Typing pauses this long before a search is sent. */
 export const PLACE_SEARCH_DEBOUNCE_MS = 300;
@@ -254,7 +255,7 @@ export default function VenuePlaceSearch({ getToken, suburbBinding = { text: "" 
 
   return (
     <div className="flex flex-col gap-2" data-venue-place-search="">
-      <label htmlFor={VENUE_PLACE_SEARCH_ID} className="eyebrow text-muted">
+      <label htmlFor={VENUE_PLACE_SEARCH_ID} className={FORM_LABEL}>
         Find the venue on Google Maps
       </label>
       <div className="relative">
@@ -285,8 +286,10 @@ export default function VenuePlaceSearch({ getToken, suburbBinding = { text: "" 
             setActive(-1);
           }}
           onKeyDown={handleKey}
-          className={fieldClass}
+          className={`${FORM_INPUT} pl-11`}
         />
+        {/* The frame's pin, 20px, 16 in from the left. */}
+        <PinIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-foreground" />
         {/* Always there, for aria-controls; hidden while collapsed. */}
         <div
           hidden={!expanded}
@@ -329,9 +332,10 @@ export default function VenuePlaceSearch({ getToken, suburbBinding = { text: "" 
       <button
         type="button"
         onClick={() => onManual("chosen")}
-        className="inline-flex min-h-11 items-center self-start text-sm font-semibold underline underline-offset-4"
+        // 16 under the field, as drawn (807:11955); its 44px target takes no room (TEXT_LINK).
+        className={`${TEXT_LINK} mt-2`}
       >
-        Can&rsquo;t find it on Google Maps?
+        Can&rsquo;t find it? Enter it yourself
       </button>
     </div>
   );

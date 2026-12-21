@@ -123,13 +123,25 @@ const WITH_DETAILS: CustomerOrder = {
 /** The page's tickets (the region), not the other lists on the page. */
 const yourTickets = () => within(screen.getByRole("region", { name: /^Your tickets/ }));
 
+/** The receipt: Manage order, then View receipt (the frames' page has Ticket details' total, not the lines). */
+async function openReceipt(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name: "Manage order" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Manage order" })).getByRole("button", { name: /^View receipt/ }));
+  return screen.getByRole("dialog", { name: "Receipt" });
+}
+
+/** A Ticket details row's value, by its label. */
+const detailsValue = (label: string) => {
+  const card = screen.getByRole("heading", { level: 2, name: "Ticket details" }).closest("section") as HTMLElement;
+  return within(card).getByText(label, { selector: "dt" }).nextElementSibling as HTMLElement;
+};
+
 describe("CheckoutConfirmation", () => {
-  it("links back to the event from the Event info row", async () => {
+  it("links back to the event from Ticket details", async () => {
     getOrderBySession.mockResolvedValue(ORDER);
     render(<CheckoutConfirmation />);
-    await screen.findByRole("heading", { level: 2, name: "Order summary" });
-    const info = document.querySelector('[data-ticket-info="event"]') as HTMLElement;
-    expect(within(info).getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/neon-static");
+    const card = (await screen.findByRole("heading", { level: 2, name: "Ticket details" })).closest("section") as HTMLElement;
+    expect(within(card).getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/neon-static");
     // This browser has no order access token for it: none is sent.
     expect(getOrderBySession).toHaveBeenCalledWith("cs_test_1", undefined);
   });
@@ -138,18 +150,20 @@ describe("CheckoutConfirmation", () => {
     getOrderBySession.mockResolvedValue(ORDER);
     render(<CheckoutConfirmation />);
     expect(await screen.findByText("Tickets sent to m***@example.com.")).toBeInTheDocument();
-    // A machine code: the reference stays in mono (owner decision, 13 Nov 2026) in the order line, with the order's
-    // status in words; it's also the order summary's first row.
-    expect(screen.getByText("Order #7C1F2E0A · Confirmed")).toHaveClass("font-mono");
-    expect(screen.getByText("Order reference", { selector: "dt" }).nextElementSibling).toHaveTextContent(/^#7C1F2E0A$/);
+    // The order line in mono, as the frame writes it ("Order #A90133C9 Confirmed"); the reference is Ticket details' Order row.
+    expect(screen.getByText("Order #7C1F2E0A Confirmed")).toHaveClass("font-mono");
+    expect(detailsValue("Order")).toHaveTextContent(/^#7C1F2E0A$/);
     expect(screen.getByText("ABC123")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/mia@/);
   });
 
-  it("shows the order's lines and the total paid in the order summary (label left, value right), to the cent", async () => {
+  it("Ticket details totals it with fees; the receipt (Manage order) has the lines, label left, value right, to the cent", async () => {
     getOrderBySession.mockResolvedValue(ORDER);
     render(<CheckoutConfirmation />);
-    const totalTerm = await screen.findByText("Total paid");
+    await screen.findByRole("heading", { level: 2, name: "Ticket details" });
+    expect(detailsValue("Total paid")).toHaveTextContent(/^A\$32\.30 incl\. fees$/);
+    const receiptDialog = await openReceipt();
+    const totalTerm = within(receiptDialog).getByText("Total paid");
     const totalValue = totalTerm.nextElementSibling;
     expect(totalValue).toHaveTextContent(/^A\$32\.30$/);
     expect(totalValue).toHaveClass("font-bold", "tabular-nums");
@@ -160,25 +174,29 @@ describe("CheckoutConfirmation", () => {
     expect(within(summary).getByText("1 × General admission").nextElementSibling).toHaveTextContent("A$30.00");
     expect(within(summary).getByText("Booking fee").nextElementSibling).toHaveClass("tabular-nums");
     expect(within(summary).getByText("Booking fee").nextElementSibling).toHaveTextContent("A$2.30");
-    // The summary is the receipt now: nothing to open.
-    expect(screen.queryByRole("button", { name: "View receipt" })).toBeNull();
   });
 
   it("a free order says Free, and has no booking fee or refund row to open", async () => {
     getOrderBySession.mockResolvedValue({ ...ORDER, subtotalCents: 0, buyerFeeCents: 0, totalCents: 0 });
     render(<CheckoutConfirmation />);
-    // As the email says it: "Total", and no tax invoice, since no payment was taken.
-    expect((await screen.findByText("Total")).nextElementSibling).toHaveTextContent(/^Free$/);
-    expect(screen.queryByText("Total paid")).toBeNull();
-    expect(screen.getByText("No payment was taken, so there’s no tax invoice for this order.")).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 2, name: "Ticket details" });
+    expect(detailsValue("Total paid")).toHaveTextContent(/^Free$/);
+    // The receipt says it as the email does: "Total", and no tax invoice, since no payment was taken.
+    const receiptDialog = await openReceipt();
+    expect(within(receiptDialog).getByText("Total").nextElementSibling).toHaveTextContent(/^Free$/);
+    expect(within(receiptDialog).queryByText("Total paid")).toBeNull();
+    expect(within(receiptDialog).getByText("No payment was taken, so there’s no tax invoice for this order.")).toBeInTheDocument();
     expect(screen.queryByText("Booking fee")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Manage order" })).toBeNull();
+    // Nothing to refund: Manage order holds the receipt alone.
+    fireEvent.click(within(receiptDialog).getAllByRole("button", { name: /Close/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Manage order" }));
+    expect(within(screen.getByRole("dialog", { name: "Manage order" })).queryByRole("link", { name: /Request a refund/ })).toBeNull();
   });
 
   it("without an event slug (an older API), no link to the event", async () => {
     getOrderBySession.mockResolvedValue({ ...ORDER, eventSlug: undefined });
     render(<CheckoutConfirmation />);
-    expect(await screen.findByRole("heading", { level: 2, name: "Order summary" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "Ticket details" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View event page" })).toBeNull();
   });
 
@@ -248,10 +266,9 @@ describe("CheckoutConfirmation", () => {
     expect(tickets[0].textContent).toMatch(/Checked in(Sat 6 Mar( 2027)?, )?8:42 pm · Enjoy the night/);
     expect(tickets[1].textContent).toContain("VIP · 2 of 2");
     expect(tickets[1].textContent).not.toContain("Checked in");
-    // The page's When and Where rows, as the ticket email writes them.
-    expect(screen.getByText("Saturday 6 March 2027")).toBeInTheDocument();
-    expect(screen.getByText("8:00 – 11:30 pm AEDT")).toBeInTheDocument();
-    expect(document.querySelector('[data-ticket-info="where"]')).toHaveTextContent("The ToteCollingwood, VIC");
+    // The when and where lines under the title.
+    expect(document.querySelector("[data-ticket-when-line]")).toHaveTextContent(/^Sat 6 Mar · 8:00 – 11:30 pm AEDT$/);
+    expect(document.querySelector("[data-ticket-where-line]")).toHaveTextContent("The Tote · Collingwood");
     // Both keep their QR.
     expect(screen.getByRole("img", { name: "QR code for ticket A2B3-C4D5" })).toBeInTheDocument();
   });
@@ -272,9 +289,9 @@ describe("CheckoutConfirmation", () => {
     const tickets = yourTickets().getAllByRole("listitem");
     // 8:00 pm – 11:30 pm AEDT is 5:00 pm – 8:30 pm AWST; checked in 8:42 pm AEDT is 5:42 pm AWST.
     for (const ticket of tickets) expect(ticket.textContent).toContain("Sat 6 Mar · 5–8:30 pm");
-    expect(screen.getByText("5:00 – 8:30 pm Perth time (AWST)")).toBeInTheDocument();
+    expect(document.querySelector("[data-ticket-when-line]")).toHaveTextContent(/^Sat 6 Mar · 5:00 – 8:30 pm Perth time \(AWST\)$/);
     expect(tickets[0].textContent).toMatch(/Checked in(Sat 6 Mar( 2027)?, )?5:42 pm/);
-    expect(screen.getByText("Refunds available until Sat 27 Feb, 5:00 pm (7 days before the event).")).toBeInTheDocument();
+    expect(screen.getByText(/^Need a hand\?/)).toHaveTextContent("Refunds available until Sat 27 Feb, 5:00 pm (7 days before the event) — you’re still covered");
   });
 
   it("from an older API (no event details or check-in status), shows the tickets without them", async () => {
@@ -287,8 +304,8 @@ describe("CheckoutConfirmation", () => {
     expect(screen.getByRole("article")).toHaveTextContent("General admission");
     expect(screen.queryByText(/Checked in/)).toBeNull();
     expect(yourTickets().getByRole("listitem").textContent).not.toMatch(/Collingwood|8:00 pm|Sat /);
-    expect(document.querySelector('[data-ticket-info="where"]')).toBeNull();
-    expect(document.querySelector('[data-ticket-info="when"]')).toBeNull();
+    expect(document.querySelector("[data-ticket-where-line]")).toBeNull();
+    expect(document.querySelector("[data-ticket-when-line]")).toBeNull();
   });
 
   it("shows a refunded order's refund copy, with no QR, date or venue, whatever the response carried", async () => {
@@ -327,21 +344,26 @@ describe("CheckoutConfirmation", () => {
   it("a listed event (eventListed true) shows its details and no support line", async () => {
     getOrderBySession.mockResolvedValue({ ...WITH_DETAILS, eventListed: true });
     render(<CheckoutConfirmation />);
-    // In the page's Where row, and written out on each ticket.
-    expect(await screen.findAllByText("The Tote")).toHaveLength(1);
+    // In the where line, and written out on each ticket.
+    await screen.findByRole("heading", { level: 2, name: "Ticket details" });
+    expect(document.querySelector("[data-ticket-where-line]")).toHaveTextContent("The Tote · Collingwood");
     expect(screen.getAllByText(/^The Tote, Collingwood/)).toHaveLength(2);
     expect(screen.queryByText(/no longer listed/)).toBeNull();
     expect(screen.getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/neon-static");
   });
 
-  it("shows the event's refund policy by the totals, dated from its start, with the ACL line and how to ask for a refund", async () => {
+  it("shows the event's refund policy in the help line, and by the receipt's totals with the ACL line and how to ask for a refund", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-01T00:00:00.000Z"));
     try {
       getOrderBySession.mockResolvedValue({ ...WITH_DETAILS, eventListed: true, refundPolicy: "days_before", refundDays: 14 });
       render(<CheckoutConfirmation />);
-      await screen.findByText("Total paid");
-      const refunds = document.querySelector<HTMLElement>("[data-refund-policy]");
+      await screen.findByRole("heading", { level: 2, name: "Ticket details" });
+      expect(screen.getByText(/^Need a hand\?/)).toHaveTextContent(
+        "Refunds available until Sat 20 Feb 2027, 8:00 pm (14 days before the event) — you’re still covered by Australian Consumer Law.",
+      );
+      const receiptDialog = await openReceipt();
+      const refunds = receiptDialog.querySelector<HTMLElement>("[data-refund-policy]");
       if (!refunds) throw new Error("no refund policy");
       // The event starts Sat 6 Mar 2027, 8:00 pm AEDT.
       expect(refunds).toHaveTextContent(
@@ -349,9 +371,9 @@ describe("CheckoutConfirmation", () => {
       );
       expect(within(refunds).getByText(REFUND_ACL_STATEMENT)).toBeInTheDocument();
       expect(refunds.parentElement).toHaveClass("body-s", "text-muted");
-      expect(screen.getByRole("link", { name: "Request a refund" })).toHaveAttribute("href", "/refunds");
+      expect(within(refunds).getByRole("link", { name: "Request a refund" })).toHaveAttribute("href", "/refunds");
       // After the total.
-      expect(screen.getByText("Total paid").compareDocumentPosition(refunds) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(receiptDialog).getByText("Total paid").compareDocumentPosition(refunds) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
@@ -360,8 +382,8 @@ describe("CheckoutConfirmation", () => {
   it("says no_change_of_mind too", async () => {
     getOrderBySession.mockResolvedValue({ ...WITH_DETAILS, refundPolicy: "no_change_of_mind" });
     render(<CheckoutConfirmation />);
-    await screen.findByText("Total paid");
-    expect(document.querySelector("[data-refund-policy]")).toHaveTextContent("Refund policy: No refunds for change of mind.");
+    const receiptDialog = await openReceipt();
+    expect(receiptDialog.querySelector("[data-refund-policy]")).toHaveTextContent("Refund policy: No refunds for change of mind.");
   });
 
   it("no refund line without a policy (an older API, an unlisted event), for a free order, or with invalid days", async () => {
@@ -373,8 +395,7 @@ describe("CheckoutConfirmation", () => {
     ]) {
       getOrderBySession.mockResolvedValue(order);
       render(<CheckoutConfirmation />);
-      // A free order totals as "Total".
-      await screen.findByText(/^Total( paid)?$/);
+      await openReceipt();
       expect(document.querySelector("[data-refund-policy]")).toBeNull();
       expect(screen.queryByText(REFUND_ACL_STATEMENT)).toBeNull();
       cleanup();
@@ -812,9 +833,10 @@ describe("CheckoutConfirmation: Support Sheltüh", () => {
   it("is its own line in the totals, in the total paid, with a thank-you", async () => {
     getOrderBySession.mockResolvedValue({ ...ORDER, supportCents: 500, totalCents: 3730 });
     render(<CheckoutConfirmation />);
-    // The total includes it; its own line is in the order summary.
-    expect((await screen.findByText("Total paid")).nextElementSibling).toHaveTextContent("A$37.30");
-    const receipt = within(screen.getByRole("heading", { level: 2, name: "Order summary" }).closest("section") as HTMLElement);
+    // The total includes it; its own line is in the receipt.
+    await screen.findByRole("heading", { level: 2, name: "Ticket details" });
+    expect(detailsValue("Total paid")).toHaveTextContent("A$37.30 incl. fees");
+    const receipt = within(await openReceipt());
     const term = receipt.getByText("Support Sheltüh", { selector: "dt" });
     expect(term.nextElementSibling).toHaveTextContent("A$5");
     expect(term.nextElementSibling).toHaveClass("tabular-nums");
@@ -830,8 +852,7 @@ describe("CheckoutConfirmation: Support Sheltüh", () => {
   it("isn't there without it (unset, or from an older API)", async () => {
     getOrderBySession.mockResolvedValue(ORDER);
     render(<CheckoutConfirmation />);
-    await screen.findByText("Total paid");
-    expect(screen.getByRole("heading", { level: 2, name: "Order summary" }).closest("section")).toHaveTextContent("Booking fee");
+    expect(await openReceipt()).toHaveTextContent("Booking fee");
     expect(screen.queryByText("Support Sheltüh")).toBeNull();
     expect(screen.queryByText("Thanks for supporting Sheltüh.")).toBeNull();
   });
@@ -840,13 +861,13 @@ describe("CheckoutConfirmation: Support Sheltüh", () => {
     const note = "Support Sheltüh is refunded only if your whole order is refunded.";
     getOrderBySession.mockResolvedValue({ ...WITH_DETAILS, refundPolicy: "no_change_of_mind", supportCents: 500 });
     const { unmount } = render(<CheckoutConfirmation />);
-    const policy = (await screen.findByText(/No refunds for change of mind/)).closest("[data-refund-policy]") as HTMLElement;
+    const policy = (await openReceipt()).querySelector("[data-refund-policy]") as HTMLElement;
     expect(within(policy).getByText(note)).toBeInTheDocument();
     unmount();
 
     getOrderBySession.mockResolvedValue({ ...WITH_DETAILS, refundPolicy: "no_change_of_mind" });
     render(<CheckoutConfirmation />);
-    await screen.findByText(/No refunds for change of mind/);
+    expect(await openReceipt()).toHaveTextContent(/No refunds for change of mind/);
     expect(screen.queryByText(note)).toBeNull();
   });
 });
@@ -874,7 +895,7 @@ describe("CheckoutConfirmation: group tickets", () => {
     expect(items[0]).toHaveTextContent("Group of 4 (1 of 4) · 1 of 4");
     expect(items[3]).toHaveTextContent("Group of 4 (4 of 4) · 4 of 4");
     // Group tickets aren't "4 × Group of 4": the summary says how many tickets the order holds.
-    const summary = screen.getByRole("heading", { level: 2, name: "Order summary" }).closest("section") as HTMLElement;
+    const summary = await openReceipt();
     expect(within(summary).getByText("4 tickets", { selector: "dt" }).nextElementSibling).toHaveTextContent(/^A\$120\.00$/);
   });
 
@@ -1209,13 +1230,13 @@ describe("CheckoutConfirmation: the buyer's email (the paying browser's one chan
 
     sessionParam = "cs_test_2";
     rerender(<CheckoutConfirmation />);
-    expect(await screen.findByText("Order #B0B0B0B0 · Confirmed")).toBeInTheDocument();
+    expect(await screen.findByText("Order #B0B0B0B0 Confirmed")).toBeInTheDocument();
     // The first order's form (and what was typed in it) didn't come along.
     expect(screen.queryByLabelText("New email for your tickets")).toBeNull();
     await act(async () =>
       answer({ result: "changed", order: { ...PAYING, email: "mia@gmail.com", emailChange: { allowed: false, reason: "email_already_changed" } } }),
     );
-    expect(screen.getByText("Order #B0B0B0B0 · Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Order #B0B0B0B0 Confirmed")).toBeInTheDocument();
     expect(screen.getByText((_c, el) => el?.tagName === "P" && el.textContent === "Tickets sent to second@example.com.")).toBeInTheDocument();
     expect(screen.queryByText(/mia@gmail\.com/)).toBeNull();
   });
@@ -1235,7 +1256,7 @@ describe("CheckoutConfirmation: the buyer's email (the paying browser's one chan
     // The second order isn't settled yet: its stored hold is kept.
     expect(sessionStorage.getItem("sheltuh:pending-checkout")).toContain("cs_test_2");
     await act(async () => second({ ...ORDER, reference: "#B0B0B0B0", eventTitle: "Second Show", tickets: [{ ticketCode: "XYZ789", ticketTypeName: "General admission", checkedInAt: null }] }));
-    expect(screen.getByText("Order #B0B0B0B0 · Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Order #B0B0B0B0 Confirmed")).toBeInTheDocument();
     expect(sessionStorage.getItem("sheltuh:pending-checkout")).toBeNull();
   });
 
@@ -1253,7 +1274,7 @@ describe("CheckoutConfirmation: the buyer's email (the paying browser's one chan
 
     sessionParam = "cs_test_2";
     rerender(<CheckoutConfirmation />);
-    expect(await screen.findByText("Order #B0B0B0B0 · Confirmed")).toBeInTheDocument();
+    expect(await screen.findByText("Order #B0B0B0B0 Confirmed")).toBeInTheDocument();
     // Back to the first order, which has been refunded meanwhile.
     getOrderBySession.mockImplementation(async (id: string) =>
       id === "cs_test_2" ? SECOND : { ...ORDER, status: "refunded", refundReason: "refunded", tickets: [] },
@@ -1386,7 +1407,8 @@ describe("CheckoutConfirmation: sending a ticket to a friend (ticket transfers)"
     getOrderBySession.mockResolvedValue(OFFERED(true, "Sam Lee"));
     const { container } = render(<CheckoutConfirmation />);
     const banner = (await screen.findByText("Waiting for Sam to accept")).closest("[data-ticket-banner]") as HTMLElement;
-    expect(banner).toHaveTextContent(/Back to you \d{1,2} [A-Z][a-z]{2}, \d{1,2}:\d{2} [ap]m if it isn’t accepted/);
+    // The frame's words: "Back to you 14 Nov, 9:41 am".
+    expect(banner).toHaveTextContent(/Back to you \d{1,2} [A-Z][a-z]{2}, \d{1,2}:\d{2} [ap]m$/);
     expect(screen.getByText("QR paused")).toBeInTheDocument();
     // The door still takes it until it's accepted (nothing changes there), but the page doesn't show it while it's on offer.
     expect(screen.queryByRole("img", { name: /7KQM-2HXD/ })).toBeNull();
@@ -1395,8 +1417,8 @@ describe("CheckoutConfirmation: sending a ticket to a friend (ticket transfers)"
     expect(within(controls).getByRole("button", { name: "Cancel send" })).toBeInTheDocument();
     expect(controls).toHaveTextContent(/Sam has until \d{1,2} [A-Z][a-z]{2}, \d{1,2}:\d{2} [ap]m to accept\. We’ll email you either way\./);
     expect(screen.getByText("Order #7C1F2E0A · Waiting for Sam")).toBeInTheDocument();
-    // No Show ticket for it, and no wallet badges.
-    expect(screen.queryByRole("button", { name: /^Show ticket/ })).toBeNull();
+    // No Show ticket for it (its QR is paused), and no wallet badges.
+    expect(screen.queryByRole("button", { name: "Show ticket 1 of 2" })).toBeNull();
     // Cancelling is on the strip, not Manage order's Send (it's on offer already).
     fireEvent.click(screen.getByRole("button", { name: "Manage order" }));
     expect(within(screen.getByRole("dialog", { name: "Manage order" })).queryByRole("button", { name: /Send ticket to a friend/ })).toBeNull();
@@ -1444,12 +1466,12 @@ describe("CheckoutConfirmation: sending a ticket to a friend (ticket transfers)"
     expect(card).toHaveTextContent("Now Sam’s ticket");
     expect(within(card).queryByRole("img")).toBeNull();
     expect(screen.getByText(/^Accepted 1 Mar, \d{1,2}:\d{2} [ap]m\. You can still view your order and receipt\.$/)).toBeInTheDocument();
-    expect(screen.getByText("Order #7C1F2E0A · Sent to Sam Lee")).toBeInTheDocument();
+    expect(screen.getByText("Order #7C1F2E0A · Sent to Sam")).toBeInTheDocument();
     expect(screen.getByText("Accepted with j***@outlook.com, not the address you sent it to.")).toBeInTheDocument();
     // The sent ticket's code (A2B3-C4D5) is nowhere on the page; its wallet passes aren't offered.
     expect(container.innerHTML).not.toContain("A2B3-C4D5");
     expect(screen.queryByRole("link", { name: /Wallet/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Show ticket/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show ticket 2 of 2" })).toBeNull();
   });
 
   it("Send from Manage order: the dialog, then the order as the server has it, the pending strip and the toast", async () => {

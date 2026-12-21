@@ -108,6 +108,11 @@ function renderQueue() {
   return auth;
 }
 
+/** One row of an organiser's details ("Contact", "Links"…): its label and value. */
+function detailRow(article: HTMLElement, label: string): HTMLElement {
+  return within(article).getByText(label, { selector: "dt" }).parentElement!;
+}
+
 function articleOf(name: string): HTMLElement {
   const article = screen.getByRole("heading", { name }).closest("article");
   if (!article) throw new Error(`no article for ${name}`);
@@ -160,8 +165,8 @@ describe("Admin organisers: statuses", () => {
     expect(await screen.findByText("Nothing to review")).toBeInTheDocument();
     expect(adminListOrganisers).toHaveBeenCalledWith({ status: "pending" }, expect.any(Function));
     expect(screen.getByRole("button", { name: "Pending" })).toHaveAttribute("aria-pressed", "true");
-    // Pressed shows the two dots too, not colour alone.
-    expect(screen.getByRole("button", { name: "Pending" }).querySelector("[data-selected-dots]")).not.toBeNull();
+    // Pressed is filled (the Figma chip), as well as announced.
+    expect(screen.getByRole("button", { name: "Pending" })).toHaveClass("bg-foreground", "text-background");
 
     fireEvent.click(screen.getByRole("button", { name: "Approved" }));
     expect(await screen.findByRole("heading", { name: "Org a1" })).toBeInTheDocument();
@@ -208,20 +213,28 @@ describe("Admin organisers: website and social handles", () => {
       else await showStatus(status);
       await screen.findByRole("heading", { name: "Org o1" });
       const article = articleOf("Org o1");
-      // The raw URL, exactly as stored, as plain text.
-      expect(within(article).getByText("https://www.northside.example/a-very/long/path?q=1#frag").tagName).toBe("SPAN");
-      const link = within(article).getByRole("link", { name: "Open northside.example (opens in a new tab)" });
+      // Handle: their first @ username, as the Figma's row shows it.
+      expect(detailRow(article, "Handle")).toHaveTextContent(/^Handle@northside\.noise$/);
+      // Links: each social profile, then the website by its hostname, linked to exactly what was stored.
+      const links = within(detailRow(article, "Links")).getAllByRole("link");
+      expect(links.map((l) => l.textContent)).toEqual([
+        "instagram.com/northside.noise (opens in a new tab)",
+        "tiktok.com/@northside_noise (opens in a new tab)",
+        "open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb (opens in a new tab)",
+        "soundcloud.com/northside-noise (opens in a new tab)",
+        "youtube.com/@northsidenoise (opens in a new tab)",
+        "facebook.com/northsidenoise (opens in a new tab)",
+        "x.com/nsnoise (opens in a new tab)",
+        "linkedin.com/company/northside-noise (opens in a new tab)",
+        "northside.example (opens in a new tab)",
+      ]);
+      const link = within(article).getByRole("link", { name: "northside.example (opens in a new tab)" });
       expect(link).toHaveAttribute("href", "https://www.northside.example/a-very/long/path?q=1#frag");
-      expect(link).toHaveAttribute("rel", "noopener noreferrer nofollow ugc");
-      expect(link).toHaveAttribute("target", "_blank");
-      expect(article).toHaveTextContent("Instagram@northside.noise");
-      expect(article).toHaveTextContent("TikTok@northside_noise");
-      expect(article).toHaveTextContent("Facebookfacebook.com/northsidenoise");
-      expect(article).toHaveTextContent("X@nsnoise");
-      expect(article).toHaveTextContent("Spotifyopen.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb");
-      expect(article).toHaveTextContent("SoundCloudsoundcloud.com/northside-noise");
-      expect(article).toHaveTextContent("YouTubeyoutube.com/@northsidenoise");
-      expect(article).toHaveTextContent("LinkedInlinkedin.com/company/northside-noise");
+      for (const each of links) {
+        expect(each).toHaveAttribute("rel", "noopener noreferrer nofollow ugc");
+        expect(each).toHaveAttribute("target", "_blank");
+      }
+      expect(links[0]).toHaveAttribute("href", "https://instagram.com/northside.noise");
     },
   );
 
@@ -235,11 +248,16 @@ describe("Admin organisers: website and social handles", () => {
     renderQueue();
     await screen.findByRole("heading", { name: "Org o1" });
     const first = articleOf("Org o1");
-    expect(within(first).getByText("javascript:alert(1)")).toBeInTheDocument();
-    expect(within(first).queryByRole("link", { name: /^Open/ })).toBeNull();
+    // Shown as text, so the admin sees it, but never as a link.
+    expect(within(first).getByText("javascript:alert(1)").tagName).toBe("SPAN");
+    expect(within(detailRow(first, "Links")).queryByRole("link")).toBeNull();
+    expect(first.querySelector('a[href^="javascript"]')).toBeNull();
     // The contact email is a mailto link.
     expect(within(first).getByRole("link", { name: "o1@example.com" })).toHaveAttribute("href", "mailto:o1@example.com");
-    expect(within(articleOf("Org o2")).getAllByText("Not given")).toHaveLength(9);
+    const second = articleOf("Org o2");
+    expect(detailRow(second, "Links")).toHaveTextContent(/^LinksNone given$/);
+    // No handle given: no Handle row.
+    expect(within(second).queryByText("Handle", { selector: "dt" })).toBeNull();
   });
 });
 
@@ -334,10 +352,10 @@ describe("Admin organisers: suspending", () => {
     expect(actionStatus()).toHaveTextContent(
       "Suspended Org a1. 1 event unpublished. 2 submissions rejected.",
     );
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Approved organisers (0)" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Approved organisers 0" })).toHaveFocus());
     // Said once, by the status line: the heading that takes focus isn't described by it too.
     expect(actionStatus()).toHaveAttribute("role", "status");
-    expect(screen.getByRole("heading", { name: "Approved organisers (0)" })).not.toHaveAttribute("aria-describedby");
+    expect(screen.getByRole("heading", { name: "Approved organisers 0" })).not.toHaveAttribute("aria-describedby");
   });
 
   it("Cancel closes the dialog and returns focus to Suspend…", async () => {
@@ -545,7 +563,7 @@ describe("Admin organisers: reviewing applications", () => {
       .mockResolvedValueOnce(organiser("p1", { status: "rejected" }));
     renderQueue();
     await screen.findByRole("heading", { name: "Org p1" });
-    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject with a reason" }));
     const reason = screen.getByLabelText("Reason (shown to the applicant)");
     await waitFor(() => expect(reason).toHaveFocus());
 
@@ -572,9 +590,9 @@ describe("Admin organisers: reviewing applications", () => {
     listing("pending", [organiser("p1", { status: "pending" })]);
     renderQueue();
     await screen.findByRole("heading", { name: "Org p1" });
-    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject with a reason" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Reject" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reject with a reason" })).toHaveFocus());
   });
 });
 
@@ -758,7 +776,7 @@ describe("Admin organisers: already reviewed", () => {
     if (action === "approve") {
       fireEvent.click(within(article).getByRole("button", { name: "Approve" }));
     } else {
-      fireEvent.click(within(article).getByRole("button", { name: "Reject" }));
+      fireEvent.click(within(article).getByRole("button", { name: "Reject with a reason" }));
       fireEvent.change(within(article).getByLabelText("Reason (shown to the applicant)"), {
         target: { value: "Nope" },
       });
@@ -780,7 +798,7 @@ describe("Admin organisers: an expired session while reviewing", () => {
       .mockResolvedValueOnce(organiser("p1", { status: "rejected" }));
     const auth = renderQueue();
     await screen.findByRole("heading", { name: "Org p1" });
-    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject with a reason" }));
     const reason = screen.getByLabelText("Reason (shown to the applicant)");
     fireEvent.change(reason, { target: { value: "Not events" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm rejection" }));
@@ -824,12 +842,12 @@ describe("Admin organisers: loading", () => {
           : [],
     }));
     renderQueue();
-    expect(await screen.findByRole("heading", { name: "Pending applications (3)" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Pending applications 3" })).toBeInTheDocument();
     // The first page load isn't announced; a chosen filter is.
     expect(loadStatus()).toBeEmptyDOMElement();
 
     fireEvent.click(screen.getByRole("button", { name: "Approved" }));
-    expect(await screen.findByRole("heading", { name: "Approved organisers (0)" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Approved organisers 0" })).toBeInTheDocument();
     await waitFor(() => expect(loadStatus()).toHaveTextContent("No approved organisers"));
 
     fireEvent.click(screen.getByRole("button", { name: "Pending" }));
@@ -841,7 +859,7 @@ describe("Admin organisers: loading", () => {
       status === "approved" ? { items: [organiser("a1")], nextCursor: "c1" } : { items: [] },
     );
     await showStatus("approved");
-    expect(await screen.findByRole("heading", { name: "Approved organisers (1+)" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Approved organisers 1+" })).toBeInTheDocument();
     await waitFor(() => expect(loadStatus()).toHaveTextContent("1 approved organiser shown, more to load."));
   });
 
@@ -863,7 +881,7 @@ describe("Admin organisers: loading", () => {
 describe("Admin organisers: logo", () => {
   const LOGO_URL = "/api/organisers/a1/logo?v=1730000000000";
 
-  it("shows the logo (fetched with the admin's token, whatever their status), or None", async () => {
+  it("shows the logo (fetched with the admin's token, whatever their status), or no row", async () => {
     listing("pending", [organiser("p1", { status: "pending", logoUrl: "/api/organisers/p1/logo?v=1" }), organiser("p2", { status: "pending" })]);
     renderQueue();
     await screen.findByRole("heading", { name: "Org p1" });
@@ -874,8 +892,8 @@ describe("Admin organisers: logo", () => {
     const term = within(articleOf("Org p1")).getByText("Logo", { selector: "dt" });
     expect(term.nextElementSibling).toContainElement(logo);
 
-    const none = within(articleOf("Org p2")).getByText("Logo", { selector: "dt" }).nextElementSibling;
-    expect(none).toHaveTextContent("None");
+    // No logo: no Logo row.
+    expect(within(articleOf("Org p2")).queryByText("Logo", { selector: "dt" })).toBeNull();
     expect(within(articleOf("Org p2")).queryByRole("button", { name: "Remove logo…" })).toBeNull();
   });
 
@@ -942,8 +960,9 @@ describe("Admin organisers: logo", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Org a1" })).toHaveFocus());
     const updated = articleOf("Org a1");
     expect(within(updated).queryByRole("button", { name: "Remove logo…" })).toBeNull();
-    // The profile's Logo row (the log below names the field too).
-    expect(within(updated).getAllByText("Logo", { selector: "dt" })[0].nextElementSibling).toHaveTextContent("None");
+    // The profile's Logo row is gone (the log below still names the field).
+    expect(within(updated).queryByRole("img", { name: "Org a1’s logo" })).toBeNull();
+    expect(within(updated.querySelector("dl")!).queryByText("Logo", { selector: "dt" })).toBeNull();
     expect(within(updated).getByText("Edit by the Sheltüh team")).toBeInTheDocument();
   });
 
@@ -974,6 +993,11 @@ describe("Admin organisers: cover and profile categories", () => {
     if (!(dd instanceof HTMLElement)) throw new Error(`no ${label} row`);
     return dd;
   }
+  /** Something they haven't given (or that was removed) has no row on the card, as the Figma's card has none. */
+  function noRow(article: HTMLElement, label: string) {
+    // The card's own details (the first list; the edit log below names fields too).
+    expect(within(article.querySelector("dl")!).queryByText(label, { selector: "dt" })).toBeNull();
+  }
 
   it("names the reviewed event categories apart from the profile's, and shows own words in quotes", async () => {
     listing("approved", [
@@ -983,14 +1007,12 @@ describe("Admin organisers: cover and profile categories", () => {
     ]);
     await showApproved();
     const a1 = articleOf("Org a1");
-    expect(row(a1, "Event categories")).toHaveTextContent("Live music");
-    expect(row(a1, "Profile categories")).toHaveTextContent("Live music, Poetry & spoken word");
+    expect(row(a1, "Categories")).toHaveTextContent("Live music");
+    expect(row(a1, "Profile categories")).toHaveTextContent("Live music · Poetry & spoken word");
     expect(row(a1, "Own words").textContent).toBe("“Late night ”, “Queer joy”");
-    expect(row(articleOf("Org a2"), "Profile categories")).toHaveTextContent(
-      "Not chosen yet (their profile shows their event categories)",
-    );
-    expect(row(articleOf("Org a2"), "Own words")).toHaveTextContent("None");
-    expect(row(articleOf("Org a3"), "Profile categories")).toHaveTextContent("None chosen");
+    noRow(articleOf("Org a2"), "Profile categories");
+    noRow(articleOf("Org a2"), "Own words");
+    noRow(articleOf("Org a3"), "Profile categories");
     expect(within(articleOf("Org a2")).queryByRole("button", { name: "Remove own words…" })).toBeNull();
   });
 
@@ -1001,7 +1023,7 @@ describe("Admin organisers: cover and profile categories", () => {
     expect(cover).toHaveAttribute("src", "blob:logo");
     expect(fetchOrganiserCover).toHaveBeenCalledWith(COVER_SMALL_URL, expect.any(Function), expect.any(AbortSignal));
     expect(row(articleOf("Org a1"), "Cover photo")).toContainElement(cover);
-    expect(row(articleOf("Org a2"), "Cover photo")).toHaveTextContent("None");
+    noRow(articleOf("Org a2"), "Cover photo");
     expect(within(articleOf("Org a2")).queryByRole("button", { name: "Remove cover…" })).toBeNull();
   });
 
@@ -1012,7 +1034,7 @@ describe("Admin organisers: cover and profile categories", () => {
     expect(await within(articleOf("Org a1")).findByText("Couldn’t load the cover photo.")).toBeInTheDocument();
   });
 
-  it("Remove cover… removes it with a reason, says so and shows None", async () => {
+  it("Remove cover… removes it with a reason, says so and drops its row", async () => {
     adminRemoveOrganiserCover.mockResolvedValue(organiser("a1"));
     listing("approved", [organiser("a1", { coverUrl: COVER_URL, coverSmallUrl: COVER_SMALL_URL })]);
     await showApproved();
@@ -1023,7 +1045,7 @@ describe("Admin organisers: cover and profile categories", () => {
     fireEvent.click(within(group).getByRole("button", { name: "Remove cover" }));
     await waitFor(() => expect(adminRemoveOrganiserCover).toHaveBeenCalledWith("a1", "Not theirs.", expect.any(Function)));
     await waitFor(() => expect(actionStatus()).toHaveTextContent("Removed Org a1’s cover photo."));
-    expect(row(articleOf("Org a1"), "Cover photo")).toHaveTextContent("None");
+    noRow(articleOf("Org a1"), "Cover photo");
   });
 
   it("Remove own words… clears them with a reason; a failure is shown in place", async () => {
@@ -1041,7 +1063,7 @@ describe("Admin organisers: cover and profile categories", () => {
     fireEvent.click(within(group).getByRole("button", { name: "Remove own words" }));
     await waitFor(() => expect(actionStatus()).toHaveTextContent("Removed Org a1’s own words."));
     expect(adminRemoveOrganiserTags).toHaveBeenLastCalledWith("a1", "A claim.", expect.any(Function));
-    expect(row(articleOf("Org a1"), "Own words")).toHaveTextContent("None");
+    noRow(articleOf("Org a1"), "Own words");
     expect(row(articleOf("Org a1"), "Profile categories")).toHaveTextContent("Art");
   });
 
@@ -1074,7 +1096,7 @@ describe("Admin organisers: cover and profile categories", () => {
 
     // The cover's record still has the own words (they weren't removed when it was read).
     await act(async () => cover.resolve(organiser("a1", { customTags: ["Late night"] })));
-    expect(row(articleOf("Org a1"), "Cover photo")).toHaveTextContent("None");
+    noRow(articleOf("Org a1"), "Cover photo");
     const ready = within(articleOf("Org a1")).getByRole("button", { name: "Remove own words" });
     expect(ready).not.toHaveAttribute("aria-disabled");
     fireEvent.click(ready);
@@ -1083,8 +1105,8 @@ describe("Admin organisers: cover and profile categories", () => {
 
     // The newest record stays: neither the cover nor the own words come back.
     await waitFor(() => expect(actionStatus()).toHaveTextContent("Removed Org a1’s own words."));
-    expect(row(articleOf("Org a1"), "Cover photo")).toHaveTextContent("None");
-    expect(row(articleOf("Org a1"), "Own words")).toHaveTextContent("None");
+    noRow(articleOf("Org a1"), "Cover photo");
+    noRow(articleOf("Org a1"), "Own words");
     expect(within(articleOf("Org a1")).queryByRole("button", { name: /^Remove (cover|own words)/ })).toBeNull();
   });
 
@@ -1229,7 +1251,7 @@ describe("Admin organisers: the URL and search", () => {
       expect(screen.queryByRole("alert")).toBeNull();
       expect(approved).toHaveFocus();
       expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
-      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Approved organisers (1+)");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Approved organisers 1+");
     },
   );
 });

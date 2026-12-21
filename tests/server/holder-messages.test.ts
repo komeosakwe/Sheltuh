@@ -295,13 +295,15 @@ describe("POST /api/events/{eventId}/holder-messages", () => {
     expect((mail.inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
   });
 
-  it("leaves the event's artwork out of the announcement even when it has some (the 1120 message box carries none)", async () => {
+  it("shows the event's artwork only as the event chip's small hosted thumbnail (decorative), never inline", async () => {
     await holders(["a@example.com"]);
     await api.db.query(`insert into public.event_images (event_id, content_type, data) values ($1, 'image/png', '\\x89504e47'::bytea)`, [event.eventId]);
     expect((await post(validBody({ expectedRecipients: 1 }))).status).toBe(201);
     await api.runDeferred();
     const [mail] = holderMails();
-    expect(mail.html).not.toContain(`/api/events/${event.eventId}/image`);
+    const thumbs = mail.html.match(new RegExp(`<img src="[^"]*/api/events/${event.eventId}/image[^"]*" width="72" height="72" alt=""`, "g")) ?? [];
+    expect(thumbs).toHaveLength(1);
+    expect(mail.html).not.toContain("Event image for");
     expect((mail.inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
   });
 

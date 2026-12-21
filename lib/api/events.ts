@@ -6,13 +6,15 @@ import type {
   EventRecord,
   EventUpdateInput,
   ImageDisplayInput,
+  LiveEventUpdateInput,
   PublishEventConflictCode,
   PublishEventResponse,
   ReleaseTicketsResult,
   TicketLockResult,
+  WhosGoingSetting,
 } from "./types";
 
-export type { EventInput, EventUpdateInput } from "./types";
+export type { EventInput, EventUpdateInput, LiveEventUpdateInput } from "./types";
 
 export async function createEventDraft(input: EventInput, getToken: GetToken) {
   const token = await getToken();
@@ -179,4 +181,39 @@ export async function setTicketLock(eventId: string, ticketTypeId: string, opens
     `/events/${encodeURIComponent(eventId)}/ticket-types/${encodeURIComponent(ticketTypeId)}/lock`,
     { method: "PUT", body: { opensAfterPrevious }, token },
   );
+}
+
+/**
+ * The organiser's "Show Who's Going" for their event (PUT
+ * /events/{id}/whos-going): saved at once, on any status. The result carries
+ * the event's new `updatedAt`: use it as the editor's `expectedUpdatedAt`.
+ * ApiError 400 (fieldErrors.shown), 403 not an approved organiser, 404 not
+ * theirs, 409 `code: "external"` (tickets sold on another site: hide the
+ * toggle) or `code: "whos_going_locked"` (Sheltüh switched it off: turning it
+ * on is refused, show the toggle disabled), 429 too many changes.
+ */
+export async function setWhosGoing(eventId: string, shown: boolean, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<WhosGoingSetting>(`/events/${encodeURIComponent(eventId)}/whos-going`, {
+    method: "PUT",
+    body: { shown },
+    token,
+  });
+}
+
+/**
+ * Saves the organiser's change to their live (published, not ended) event at
+ * once, with no re-review: description, category, Before you go, the line on
+ * the ticket, age restriction and sections only (LiveEventUpdateInput).
+ * Returns the EventRecord (its new `updatedAt` is the next edit's
+ * `expectedUpdatedAt`). ApiError 400 fieldErrors (a field that can't change
+ * live is named), 403 not an approved organiser, 404 not theirs, 409 `code`
+ * (LiveEditConflictCode): `event_changed` (changed since it was read: reload),
+ * `event_not_published` (use updateEventDraft), `event_ended`,
+ * `review_required` (Sheltüh must review changes: contact support), or
+ * `age_restriction_tightened`; 429 `rate_limited` / `event_rate_limited`.
+ */
+export async function updateLiveEvent(eventId: string, input: LiveEventUpdateInput, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<EventRecord>(`/events/${encodeURIComponent(eventId)}/live`, { method: "PATCH", body: input, token });
 }

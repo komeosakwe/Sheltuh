@@ -146,7 +146,7 @@ describe("EventEditor (organiser) — payouts before publishing paid tickets", (
     const publishLinks = screen.getAllByRole("link", { name: "Set up payouts" });
     expect(publishLinks).toHaveLength(2);
     for (const link of [...ticketLinks, ...publishLinks]) expect(link).toHaveAttribute("href", "/dashboard/payouts");
-    expect(document.querySelector("[data-check='payouts']")).toHaveTextContent("Set up payouts before publishing");
+    expect(document.querySelector("[data-check='payouts']")).toHaveTextContent("Set up payouts before you submit");
     expect(screen.getByRole("button", { name: "Save draft" })).not.toHaveAttribute("aria-disabled", "true");
     expect(submitButton()).not.toHaveAttribute("aria-disabled", "true");
     expect(submitButton()).toHaveAccessibleDescription(new RegExp(PAYOUTS_PUBLISH_HINT.slice(0, 40)));
@@ -199,10 +199,12 @@ describe("EventEditor (organiser) — payouts before publishing paid tickets", (
     expect(notice()).toBeInTheDocument();
     showStep(2);
     expect(screen.getAllByRole("link", { name: "Set up payouts" })).toHaveLength(1);
-    // Publishing opens once it's saved: the Publish step says so, with no Publish… button.
+    // A new event sends itself from the bar (Submit for review saves it first), no Publish… of its own;
+    // Check it says payouts are to set up, and Submit for review waits for it.
     showStep(3);
     expect(screen.queryByRole("button", { name: "Publish…" })).toBeNull();
-    expect(screen.getByText("Save the draft first.")).toBeInTheDocument();
+    expect(document.querySelector("[data-check='payouts']")).toHaveAttribute("data-state", "todo");
+    expect(screen.getByRole("button", { name: "Submit for review" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("a draft with paid tickets still saves", async () => {
@@ -309,7 +311,7 @@ describe("EventEditor (admin) — publishing paid tickets for an organiser witho
   it("a refused publish shows the reason on the tickets and by the button, and keeps the form", async () => {
     adminUpdateEvent.mockRejectedValue(adminRefused());
     renderAdmin(ADMIN_EVENT);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Neon Static II" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static II" } });
     fireEvent.click(screen.getByLabelText("Publish when saved"));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -320,7 +322,7 @@ describe("EventEditor (admin) — publishing paid tickets for an organiser witho
     expect(screen.getByRole("heading", { name: "Ticket types" }).closest("section")).toContainElement(ticketsError);
     // Not the organiser's link: an admin can't set up someone else's payouts.
     expect(screen.queryByRole("link", { name: "Set up payouts" })).toBeNull();
-    expect(screen.getByLabelText("Title")).toHaveValue("Neon Static II");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Neon Static II");
     expect(screen.getByLabelText("Publish when saved")).toBeChecked();
   });
 
@@ -331,14 +333,14 @@ describe("EventEditor (admin) — publishing paid tickets for an organiser witho
     const select = screen.getByLabelText("Organiser");
     await waitFor(() => expect(select).not.toBeDisabled());
     fireEvent.change(select, { target: { value: OWNED_ORGANISER.organiserId } });
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Neon Static" } });
-    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
+    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Four bands." } });
     fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote" } });
-    fireEvent.change(screen.getByLabelText("Venue address"), { target: { value: "71 Johnston St" } });
-    fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Collingwood" } });
-    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "71 Johnston St" } });
+    fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });
+    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General admission" } });
     fireEvent.change(screen.getByLabelText("Price (A$)"), { target: { value: "30" } });

@@ -170,6 +170,34 @@ async function lifetimeGross(db: Db, organiserId: string, eventIds: string[]): P
   return new Map(rows.map((r) => [r.event_id, { grossCents: n(r.gross), netCents: n(r.gross) - n(r.fees) }]));
 }
 
+/**
+ * Attendance per event, for the given events of the organiser's: tickets of
+ * `paid` orders (ticket codes, as the check-in counts: a group ticket is
+ * one), those checked in (checked_in_at set, the check-in screen's rule) and
+ * the transfers accepted on them. Counts only, never who. One read
+ * (tickets_event_type_idx, ticket_transfers_event_idx), never one per event.
+ */
+export const ATTENDANCE_SQL = `select e.id as event_id,
+            (select count(*) from public.tickets t join public.orders o on o.id = t.order_id and o.status = 'paid'
+              where t.event_id = e.id)::int as tickets,
+            (select count(*) from public.tickets t join public.orders o on o.id = t.order_id and o.status = 'paid'
+              where t.event_id = e.id and t.checked_in_at is not null)::int as checked_in,
+            (select count(*) from private.ticket_transfers x join public.orders o on o.id = x.order_id and o.status = 'paid'
+              where x.event_id = e.id and x.status = 'accepted')::int as transfers
+       from public.events e
+      where e.id = any($1::uuid[]) and e.organiser_id = $2`;
+
+type Attendance = Map<string, NonNullable<OrganiserEventSummary["attendance"]>>;
+
+async function attendanceOf(db: Db, organiserId: string, eventIds: string[]): Promise<Attendance> {
+  if (eventIds.length === 0) return new Map();
+  const rows = await db.query<{ event_id: string; tickets: number; checked_in: number; transfers: number }>(ATTENDANCE_SQL, [
+    eventIds,
+    organiserId,
+  ]);
+  return new Map(rows.map((r) => [r.event_id, { tickets: n(r.tickets), checkedIn: n(r.checked_in), transfers: n(r.transfers) }]));
+}
+
 function toSummary(row: EventRow, gross: LifetimeMoney): OrganiserEventSummary {
   const external = row.ticketing_mode === "external";
   const reasonShown = row.stage === "changes_needed" || row.stage === "unpublished";
@@ -269,13 +297,16 @@ export const getMyEventsSummary: Handler = async (req, _params, deps) => {
     eventCounts(deps.db, organiser.organiserId),
   ]);
   const page = toPage(rows, offset, limit);
-  const gross = await lifetimeGross(
-    deps.db,
-    organiser.organiserId,
-    page.items.filter((r) => r.ticketing_mode !== "external").map((r) => r.id),
-  );
+  const ticketed = page.items.filter((r) => r.ticketing_mode !== "external").map((r) => r.id);
+  const [gross, attendance] = await Promise.all([
+    lifetimeGross(deps.db, organiser.organiserId, ticketed),
+    attendanceOf(deps.db, organiser.organiserId, ticketed),
+  ]);
   const body: OrganiserEventSummaryPage = {
-    items: page.items.map((r) => toSummary(r, gross)),
+    items: page.items.map((r) => {
+      const counts = attendance.get(r.id);
+      return { ...toSummary(r, gross), ...(counts ? { attendance: counts } : {}) };
+    }),
     ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
     counts,
   };

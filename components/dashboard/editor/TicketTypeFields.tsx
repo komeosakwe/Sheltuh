@@ -1,9 +1,9 @@
-import { fieldClass } from "@/components/ui/Field";
 import type { TicketTypeInput } from "@/lib/api/types";
 import { calculateBookingFeeCents, calculateOrderSummary, describeBookingFee } from "@/lib/fees";
 import { formatAud } from "@/lib/format";
 import { admitsOf, groupsIn, groupOfLabel } from "@/lib/ticket-groups";
 import { admitsPatch, groupDisabledReason, groupSizeOptions, MAX_TICKET_DESCRIPTION_LENGTH } from "./draft";
+import { FORM_LABEL, FORM_INPUT } from "@/components/dashboard/editor/form-styles";
 
 /** What decides whether a ticket's "People per ticket" shows and can change (group tickets, behind NEXT_PUBLIC_GROUP_TICKETS). */
 export interface GroupContext {
@@ -68,7 +68,7 @@ export default function TicketTypeFields({
   return (
     <div className={`flex flex-col gap-3 ${index > 0 ? "border-t border-surface-border pt-5" : ""}`.trim()}>
       <div className="flex items-center justify-between gap-3">
-        <p className="eyebrow text-muted">Ticket {index + 1}</p>
+        <p className={FORM_LABEL}>Ticket {index + 1}</p>
         {count > 1 && (
           <button
             type="button"
@@ -81,7 +81,7 @@ export default function TicketTypeFields({
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
-          <label htmlFor={field("name")} className="eyebrow text-muted">
+          <label htmlFor={field("name")} className={FORM_LABEL}>
             Name
           </label>
           <input
@@ -89,12 +89,12 @@ export default function TicketTypeFields({
             value={ticket.name}
             onChange={(e) => onChange({ name: e.target.value })}
             {...invalid(field("name"))}
-            className={fieldClass}
+            className={FORM_INPUT}
           />
           {error(field("name"))}
         </div>
         <div className="flex flex-col gap-1">
-          <label htmlFor={field("price")} className="eyebrow text-muted">
+          <label htmlFor={field("price")} className={FORM_LABEL}>
             {isGroup ? "Price per group (A$)" : "Price (A$)"}
           </label>
           <input
@@ -105,13 +105,13 @@ export default function TicketTypeFields({
             value={ticket.priceCents / 100}
             onChange={(e) => onChange({ priceCents: Math.round(Number(e.target.value) * 100) || 0 })}
             {...invalid(field("price"))}
-            className={fieldClass}
+            className={FORM_INPUT}
           />
           {error(field("price"))}
         </div>
         {showPeople && (
           <div className="flex flex-col gap-1">
-            <label htmlFor={field("admits")} className="eyebrow text-muted">
+            <label htmlFor={field("admits")} className={FORM_LABEL}>
               People per ticket
             </label>
             <select
@@ -125,7 +125,7 @@ export default function TicketTypeFields({
                   .join(" ") || undefined
               }
               aria-invalid={errors[field("admits")] ? true : undefined}
-              className={fieldClass}
+              className={FORM_INPUT}
             >
               {groupSizeOptions(ticket, groups.enabled).map((n) => (
                 <option key={n} value={n}>
@@ -142,7 +142,7 @@ export default function TicketTypeFields({
           </div>
         )}
         <div className="flex flex-col gap-1">
-          <label htmlFor={field("qty")} className="eyebrow text-muted">
+          <label htmlFor={field("qty")} className={FORM_LABEL}>
             {isGroup ? "Groups available" : "Quantity available"}
           </label>
           <input
@@ -161,7 +161,7 @@ export default function TicketTypeFields({
                 .filter(Boolean)
                 .join(" ") || undefined
             }
-            className={fieldClass}
+            className={FORM_INPUT}
           />
           {isGroup && (
             <p id={`${field("qty")}-hint`} className="meta text-muted tabular-nums">
@@ -171,7 +171,7 @@ export default function TicketTypeFields({
           {error(field("qty"))}
         </div>
         <div className="flex flex-col gap-1">
-          <label htmlFor={`ticket-${index}-fee-policy`} className="eyebrow text-muted">
+          <label htmlFor={`ticket-${index}-fee-policy`} className={FORM_LABEL}>
             Who pays the booking fee?
           </label>
           <select
@@ -179,7 +179,7 @@ export default function TicketTypeFields({
             value={ticket.feePolicy}
             onChange={(e) => onChange({ feePolicy: e.target.value as TicketTypeInput["feePolicy"] })}
             aria-describedby={`ticket-${index}-fee-help`}
-            className={fieldClass}
+            className={FORM_INPUT}
           >
             <option value="organiser-absorbs">Organiser pays</option>
             <option value="buyer-pays">Buyer pays</option>
@@ -189,7 +189,7 @@ export default function TicketTypeFields({
           <FeePolicyHelp id={`ticket-${index}-fee-help`} priceCents={ticket.priceCents} isAdmin={isAdmin} />
         </div>
         <div className="flex flex-col gap-1 sm:col-span-2">
-          <label htmlFor={`ticket-${index}-description`} className="eyebrow text-muted">
+          <label htmlFor={`ticket-${index}-description`} className={FORM_LABEL}>
             Description (optional)
           </label>
           <textarea
@@ -199,7 +199,7 @@ export default function TicketTypeFields({
             value={description}
             onChange={(e) => onChange({ description: e.target.value })}
             aria-describedby={`ticket-${index}-description-hint`}
-            className={fieldClass}
+            className={FORM_INPUT}
           />
           <div className="flex items-start justify-between gap-3">
             <p id={`ticket-${index}-description-hint`} className="text-xs leading-4 text-muted">

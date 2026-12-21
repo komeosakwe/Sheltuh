@@ -1,10 +1,11 @@
+import { EMAIL_DISPLAY } from "./email-display";
 import { organiserPageLink, publicEventUrl } from "@/lib/event-url";
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import { kitButtons, kitFooter, kitFooterText, kitHeader, kitHelp, kitHelpText, kitIntro, kitLink, kitPage, kitStack, kitText } from "./email-kit";
+import { kitButtons, kitChips, kitFooter, kitBand, kitFooterText,  kitHelpText, kitIntro, kitIntroText, kitLinkLine, kitPage, kitStack, kitText } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
 import type { EventRecord } from "./types";
-import { emailEventDetails, when, where } from "./waitlist-email";
+import { emailSummaryCard } from "./ticket-email";
 
 /**
  * "New from {organiser}": the email a member chose (when following) to get
@@ -24,10 +25,14 @@ export function followerUnsubscribeLink(siteUrl: string, token: string): string 
   return `${siteUrl}/following/unsubscribe#token=${token}`;
 }
 
+/** Most organisers "More from people you follow" lists. */
+export const FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING = 3;
+
 /**
- * `events`: the new events still published and upcoming, soonest first (at
- * least one). `total`: how many there are in all (more than `events` when
- * the list was cut at FOLLOWER_EMAIL_MAX_EVENTS).
+ * Figma "Follower new events" (578:12559 / 578:12611, 1125). `events`: the new events still published and
+ * upcoming, soonest first (at least one). `total`: how many there are in all (more than `events` when the list was
+ * cut at FOLLOWER_EMAIL_MAX_EVENTS). `alsoFollowing`: other organisers the member follows, for "More from people you
+ * follow" (none: no such block).
  */
 export function buildFollowerNewEventsEmail(input: {
   to: string;
@@ -37,33 +42,45 @@ export function buildFollowerNewEventsEmail(input: {
   total: number;
   siteUrl: string;
   unsubscribeLink: string;
+  alsoFollowing?: ReadonlyArray<{ id: string; name: string }>;
 }): EmailMessage {
   const { to, events, total, siteUrl, unsubscribeLink } = input;
   // Organiser-supplied: kept to one line, so it can't bend the subject header.
   const organiserName = subjectLine(input.organiserName);
   const organiserLink = organiserPageLink(siteUrl, input.organiserId);
-  const heading =
-    total === 1 ? `New from ${organiserName}` : `${total} new events from ${organiserName}`;
+  const heading = total === 1 ? "A new event from people you follow." : `${total} new events from people you follow.`;
+  const lead = `${organiserName} just announced ${total === 1 ? "this" : "these"}. Tickets are on sale now.`;
   const more = total - events.length;
-  const firstLink = publicEventUrl(events[0].slug, siteUrl);
+  const also = (input.alsoFollowing ?? [])
+    .slice(0, FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING)
+    .map((o) => ({ label: subjectLine(o.name), href: organiserPageLink(siteUrl, o.id) }))
+    .filter((o) => o.label !== "");
+  // The token turns these emails off (the follow stays): "Unfollow" is the organiser's page, where the follow
+  // button is; "Stop these emails" in the footer is the one-click way out.
+  const unfollowLabel = `Unfollow ${organiserName}`;
   const footer = {
     siteUrl,
     tone: "customer" as const,
     reason: `You’re getting this because you follow ${organiserName} on Sheltüh and asked to hear about their new events.`,
     reasonLink: { label: "Stop these emails", href: unsubscribeLink, after: " (you’ll still follow them)." },
   };
+  const cards = events.map((event) => {
+    const href = publicEventUrl(event.slug, siteUrl);
+    return emailSummaryCard(event, siteUrl, { viewLink: { label: "View event", href } });
+  });
 
   const text = [
-    heading,
+    ...kitIntroText(`From ${organiserName}`, heading, { display: { siteUrl, image: EMAIL_DISPLAY.newEvents } }),
     "",
-    ...events.flatMap((event) => [
-      event.title,
-      when(event),
-      where(event),
-      publicEventUrl(event.slug, siteUrl),
-      "",
-    ]),
-    ...(more > 0 ? [`And ${more} more: ${organiserLink}`, ""] : []),
+    lead,
+    "",
+    ...cards.flatMap((c) => [...c.text, ""]),
+    ...(more > 0 ? [`And ${more} more on ${organiserName}’s page.`] : []),
+    `See all events: ${organiserLink}`,
+    "",
+    ...(also.length ? ["More from people you follow:", ...also.map((o) => `${o.label}: ${o.href}`), ""] : []),
+    `${unfollowLabel}: ${organiserLink}`,
+    "",
     kitHelpText("customer"),
     "",
     kitFooterText(footer),
@@ -71,26 +88,26 @@ export function buildFollowerNewEventsEmail(input: {
 
   const html = kitPage({
     title: heading,
-    preheader: events.map((event) => event.title).join(" · "),
+    preheader: events.map((event) => subjectLine(event.title)).join(" · "),
     siteUrl,
     tone: "customer",
+    // Pass it on's band (an announcement): the repeated "Tell a friend" on orange, full bleed.
+    hero: kitBand(siteUrl, EMAIL_DISPLAY.bandTellAFriend),
     body: kitStack([
-      kitHeader(),
-      kitIntro("", heading),
-      kitStack(
-        events.map((event) => emailEventDetails(event, siteUrl, publicEventUrl(event.slug, siteUrl))),
-        24,
-      ),
-      kitButtons(siteUrl, [{ label: total === 1 ? "See the event" : "See the first event", href: firstLink, kind: "primary" }]),
-      more > 0 ? kitText(`And ${more} more on ${kitLink(organiserLink, `${escapeHtml(organiserName)}&rsquo;s page`)}.`) : "",
-      kitHelp("customer"),
+      kitIntro(`From ${organiserName}`, heading, { display: { siteUrl, image: EMAIL_DISPLAY.newEvents } }),
+      kitText(escapeHtml(lead)),
+      ...cards.map((c) => c.html),
+      more > 0 ? kitText(escapeHtml(`And ${more} more on ${organiserName}’s page.`), { muted: true }) : "",
+      kitButtons(siteUrl, [{ label: "See all events", href: organiserLink, kind: "primary", large: true }]),
+      also.length ? kitChips("More from people you follow", also) : "",
+      kitLinkLine(unfollowLabel, organiserLink),
       kitFooter(footer),
     ]),
   });
 
   return {
     to,
-    subject: subjectLine(total === 1 ? `New from ${organiserName}: ${events[0].title}` : heading),
+    subject: subjectLine(total === 1 ? `New from ${organiserName}: ${events[0].title}` : `${total} new events from ${organiserName}`),
     text,
     html,
     headers: { "List-Unsubscribe": `<${unsubscribeLink}>` },

@@ -871,7 +871,7 @@ const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wa
  */
 export const createCheckout: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const { db } = deps;
-  const event = await findEventById(db, eventId);
+  const event = await findEventById(db, eventId, { log: false });
   if (!event || event.status !== "published") throw new HttpError(404, "This event isn't available for booking.");
   // External ticketing: no Sheltüh checkout, free or paid (the database refuses the order too).
   if (event.ticketingMode === "external") throw new HttpError(409, EXTERNAL_CHECKOUT_REFUSED);

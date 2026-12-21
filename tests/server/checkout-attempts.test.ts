@@ -766,7 +766,7 @@ describe("general admission paid checkout limits", () => {
     const [message] = api.sendEmail.mock.calls[0];
     expect(message.to).toBe(OPS_ALERT_EMAIL);
     expect(message.subject).toBe(`Sheltüh ops alert: Checkout surge for ${event.title}`);
-    expect(message.text).toContain(`Event: ${event.title} (${event.eventId})`);
+    expect(message.text).toContain(`Event: ${event.title}\nEvent id: ${event.eventId}`);
     expect(message.text).toContain("More than 600 new paid checkouts");
     expect(message.text).toContain("Nobody was refused");
     for (const ip of [IP, OTHER_IP, clientKey(IP, WEBHOOK_SECRET)]) expect(message.text).not.toContain(ip);

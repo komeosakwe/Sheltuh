@@ -332,6 +332,30 @@ select version, file, coalesce(applied, false) as applied
                    and pg_get_constraintdef(oid) like '%last_entry_at%')
       and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%lastEntryAt%')
       and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%lastEntryAt%')
-      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%'))
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%')),
+    ('20261219000000', 'event_category_fashion',
+      exists (select 1 from pg_enum where enumtypid = to_regtype('public.event_category') and enumlabel = 'fashion')),
+    ('20261219000100', 'event_age_sections',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'age_restriction'
+                 and not attisdropped and atttypid = 'text'::regtype)
+      and exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'sections'
+                     and not attisdropped and atttypid = 'jsonb'::regtype)
+      and exists (select 1 from pg_constraint where conname = 'events_sections_check'
+                   and pg_get_constraintdef(oid) like '%event_sections_ok%')
+      and exists (select 1 from pg_constraint where conname = 'events_age_restriction_check')
+      and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%event_sections_of%')
+      and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%age_restriction_tightened%')
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%age_restriction_tightened%')),
+    ('20261219000200', 'event_whos_going_setting',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'whos_going_locked'
+                 and not attisdropped and atttypid = 'boolean'::regtype)
+      and exists (select 1 from pg_constraint where conname = 'events_whos_going_locked_off')
+      and exists (select 1 from fn where proname = 'set_event_whos_going')),
+    ('20261219000300', 'event_live_edit',
+      exists (select 1 from fn where proname = 'organiser_edit_live_event')
+      and to_regclass('public.event_moderation_log_edited_idx') is not null),
+    ('20261219000400', 'live_edit_log_digest',
+      exists (select 1 from fn where proname = 'live_edit_log_value')
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%'))
   ) as m(version, file, applied)
  order by version;

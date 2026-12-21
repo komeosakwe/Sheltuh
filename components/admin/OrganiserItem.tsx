@@ -19,12 +19,13 @@ import { featuredVideoPageUrl } from "@/lib/api/featured-video";
 import { organiserTagLabel } from "@/lib/api/organiser-tags";
 import type { AdminOrganiserRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/session-token";
-import { formatDayTime } from "@/lib/format";
+import { formatDayTime, formatTimeAgo } from "@/lib/format";
 import { validateMessage } from "@/lib/message-text";
 import { SOCIAL_HANDLE_FIELDS, websiteHostname } from "@/lib/organiser-profile";
 import { EVENT_CATEGORIES } from "@/lib/types";
 import AdminOrganiserCover from "./AdminOrganiserCover";
 import AdminOrganiserLogo from "./AdminOrganiserLogo";
+import { adminCardClass } from "./admin-ui";
 import AdminSessionExpired from "./AdminSessionExpired";
 import OrganiserEditLog from "./OrganiserEditLog";
 import { SUSPEND_REASON_MAX } from "./SuspendOrganiserDialog";
@@ -135,9 +136,21 @@ export default function OrganiserItem({
     },
   };
 
+  const handle = primaryHandle(item);
+  const links = profileLinks(item);
+  // A website that isn't an http(s) address is never linked, but the admin still sees what was given.
+  const unlinkedWebsite = item.websiteUrl && !websiteHostname(item.websiteUrl) ? item.websiteUrl : null;
+
   return (
-    <li className="border-t border-foreground pt-4">
-      <article aria-labelledby={headingId} className="flex flex-col gap-4">
+    <li className={`${adminCardClass} p-4 sm:p-6`}>
+      <article aria-labelledby={headingId} className="flex flex-col gap-6 md:flex-row md:items-start md:gap-8">
+        <span
+          aria-hidden="true"
+          className="hidden size-18 shrink-0 place-items-center rounded-full bg-signal text-2xl leading-8 font-bold text-ink md:grid"
+        >
+          {initialsOf(item.displayName)}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
         <header className="flex flex-col gap-1">
           {standing && (
             <p className={`eyebrow ${standing.kind === "suspended" ? "text-danger" : "text-muted"}`}>
@@ -147,76 +160,96 @@ export default function OrganiserItem({
           <h3
             id={headingId}
             tabIndex={-1}
-            className="font-sans text-base font-semibold normal-case tracking-normal break-words outline-offset-2"
+            className="text-xl leading-7 font-bold break-words outline-offset-2"
           >
             {item.displayName}
           </h3>
-          <a
-            href={`mailto:${item.contactEmail}`}
-            className="inline-flex min-h-6 w-fit items-center text-sm break-all text-muted underline underline-offset-4 hover:text-foreground hover:decoration-2"
-          >
-            {item.contactEmail}
-          </a>
-          <p className="text-xs text-muted">
+          <p className="font-mono text-xs leading-4 text-muted">
             Applied {formatDayTime(item.createdAt)}
+            {item.status === "pending" && <> · {formatTimeAgo(item.createdAt)}</>}
             {item.reviewedAt && <> · Reviewed {formatDayTime(item.reviewedAt)}</>}
           </p>
         </header>
 
-        {/* As the public profile shows it (bold, italic, underline): components/ui/FormattedText.tsx. */}
-        <p className="text-sm break-words whitespace-pre-wrap">
-          <FormattedText text={item.description} />
-        </p>
-
-        {/* Label above value on phones; from sm, labels in a column with their values aligned beside them. */}
-        <dl className="flex flex-col gap-2 text-sm sm:grid sm:grid-cols-[8rem_1fr] sm:gap-x-3 sm:gap-y-1">
+        {/* Label above value on phones; from sm, labels (Mono/S) in a column with their values aligned beside them.
+            Contact, Handle, Links, Categories and About as the Figma shows them; anything else they've put on
+            their profile only when it's there (it can be removed below). */}
+        <dl className="flex flex-col gap-2 text-sm leading-[1.3] tracking-[-0.0075em] sm:grid sm:grid-cols-[7.5rem_1fr] sm:gap-x-4 sm:gap-y-2">
           <div className={ROW_CLASS}>
-            <dt className="text-muted">Event categories</dt>
-            <dd className="min-w-0 break-words">{item.categories.map(categoryLabel).join(", ")}</dd>
+            <dt className={DT_CLASS}>Contact</dt>
+            <dd className="min-w-0">
+              <a
+                href={`mailto:${item.contactEmail}`}
+                className="break-all hover:underline hover:underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+              >
+                {item.contactEmail}
+              </a>
+            </dd>
           </div>
+          {handle && (
+            <div className={ROW_CLASS}>
+              <dt className={DT_CLASS}>Handle</dt>
+              <dd className="min-w-0 break-all">{handle}</dd>
+            </div>
+          )}
           <div className={ROW_CLASS}>
-            <dt className="text-muted">{ORGANISER_FIELD_LABELS.profileTags}</dt>
-            <dd className="min-w-0 break-words">
-              {item.profileTags == null ? (
-                <span className="text-muted italic">Not chosen yet (their profile shows their event categories)</span>
-              ) : item.profileTags.length === 0 ? (
-                <span className="text-muted italic">None chosen</span>
+            <dt className={DT_CLASS}>Links</dt>
+            <dd className="min-w-0 break-all">
+              {links.length > 0 || unlinkedWebsite ? (
+                links.map((link, i) => (
+                  <span key={link.href}>
+                    {i > 0 && <span aria-hidden="true"> · </span>}
+                    <a
+                      href={link.href}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow ugc"
+                      className="hover:underline hover:underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+                    >
+                      {link.text}{" "}
+                      <span className="sr-only">(opens in a new tab)</span>
+                    </a>
+                  </span>
+                ))
               ) : (
-                item.profileTags.map(organiserTagLabel).join(", ")
+                <span className="text-muted">None given</span>
+              )}
+              {unlinkedWebsite && (
+                <span>
+                  {links.length > 0 && <span aria-hidden="true"> · </span>}
+                  <span data-unlinked-website="">{unlinkedWebsite}</span>
+                  <span className="text-muted"> (not a web address, so not linked)</span>
+                </span>
               )}
             </dd>
           </div>
           <div className={ROW_CLASS}>
-            <dt className="text-muted">{ORGANISER_FIELD_LABELS.customTags}</dt>
-            <dd className="min-w-0 break-words">
-              {item.customTags && item.customTags.length > 0 ? (
-                // In curly quotes, so stray spaces show.
-                item.customTags.map((word) => `“${word}”`).join(", ")
-              ) : (
-                <span className="text-muted italic">None</span>
-              )}
+            <dt className={DT_CLASS}>Categories</dt>
+            <dd className="min-w-0 break-words">{item.categories.map(categoryLabel).join(" · ")}</dd>
+          </div>
+          {item.profileTags != null && item.profileTags.length > 0 && (
+            <div className={ROW_CLASS}>
+              <dt className={DT_CLASS}>{ORGANISER_FIELD_LABELS.profileTags}</dt>
+              <dd className="min-w-0 break-words">{item.profileTags.map(organiserTagLabel).join(" · ")}</dd>
+            </div>
+          )}
+          {item.customTags && item.customTags.length > 0 && (
+            <div className={ROW_CLASS}>
+              <dt className={DT_CLASS}>{ORGANISER_FIELD_LABELS.customTags}</dt>
+              {/* In curly quotes, so stray spaces show. */}
+              <dd className="min-w-0 break-words">{item.customTags.map((word) => `“${word}”`).join(", ")}</dd>
+            </div>
+          )}
+          <div className={ROW_CLASS}>
+            <dt className={DT_CLASS}>About</dt>
+            {/* As the public profile shows it (bold, italic, underline): components/ui/FormattedText.tsx. */}
+            <dd className="min-w-0 break-words whitespace-pre-wrap">
+              <FormattedText text={item.description} />
             </dd>
           </div>
-          <WebsiteRow url={item.websiteUrl} />
-          {SOCIAL_HANDLE_FIELDS.map(({ field }) => {
-            const value = item[field];
-            return (
-              <div key={field} className={ROW_CLASS}>
-                <dt className="text-muted">{ORGANISER_FIELD_LABELS[field]}</dt>
-                <dd className="min-w-0 break-all">
-                  {value ? (
-                    formatOrganiserFieldValue(field, value)
-                  ) : (
-                    <span className="text-muted italic">Not given</span>
-                  )}
-                </dd>
-              </div>
-            );
-          })}
-          <div className={ROW_CLASS}>
-            <dt className="text-muted">{ORGANISER_FIELD_LABELS.featuredVideo}</dt>
-            <dd className="flex min-w-0 flex-col items-start">
-              {item.featuredVideo ? (
+          {item.featuredVideo && (
+            <div className={ROW_CLASS}>
+              <dt className={DT_CLASS}>{ORGANISER_FIELD_LABELS.featuredVideo}</dt>
+              <dd className="flex min-w-0 flex-col items-start">
                 <a
                   href={featuredVideoPageUrl(item.featuredVideo)}
                   target="_blank"
@@ -228,35 +261,29 @@ export default function OrganiserItem({
                     <span className="sr-only">(opens in a new tab)</span>
                   </span>
                 </a>
-              ) : (
-                <span className="text-muted italic">None</span>
-              )}
-            </dd>
-          </div>
-          <div className={ROW_CLASS}>
-            <dt className="text-muted">{ORGANISER_FIELD_LABELS.logo}</dt>
-            <dd className="flex min-w-0 flex-col items-start">
-              {item.logoUrl ? (
+              </dd>
+            </div>
+          )}
+          {item.logoUrl && (
+            <div className={ROW_CLASS}>
+              <dt className={DT_CLASS}>{ORGANISER_FIELD_LABELS.logo}</dt>
+              <dd className="flex min-w-0 flex-col items-start">
                 <AdminOrganiserLogo logoUrl={item.logoUrl} organiserName={item.displayName} getToken={getToken} />
-              ) : (
-                <span className="text-muted italic">None</span>
-              )}
-            </dd>
-          </div>
-          <div className={ROW_CLASS}>
-            <dt className="text-muted">{ORGANISER_FIELD_LABELS.cover}</dt>
-            <dd className="flex min-w-0 flex-col items-start">
-              {item.coverUrl ? (
+              </dd>
+            </div>
+          )}
+          {item.coverUrl && (
+            <div className={ROW_CLASS}>
+              <dt className={DT_CLASS}>{ORGANISER_FIELD_LABELS.cover}</dt>
+              <dd className="flex min-w-0 flex-col items-start">
                 <AdminOrganiserCover
                   coverUrl={item.coverSmallUrl ?? item.coverUrl}
                   organiserName={item.displayName}
                   getToken={getToken}
                 />
-              ) : (
-                <span className="text-muted italic">None</span>
-              )}
-            </dd>
-          </div>
+              </dd>
+            </div>
+          )}
         </dl>
 
         {onUpdated && (item.featuredVideo || item.logoUrl || item.coverUrl || (item.customTags?.length ?? 0) > 0) && (
@@ -285,8 +312,16 @@ export default function OrganiserItem({
           </p>
         )}
 
-        <OrganiserEditLog edits={item.recentEdits} />
+        {/* A new application has no changes yet; the Figma shows none. */}
+        {(item.status !== "pending" || item.recentEdits.length > 0) && <OrganiserEditLog edits={item.recentEdits} />}
 
+        {item.status === "approved" && (
+          <EventReviewSwitch item={item} getToken={getToken} onUpdated={onUpdated} lock={lock} />
+        )}
+
+        </div>
+        {(item.status === "pending" || item.status === "approved") && (
+          <div className="flex w-full shrink-0 flex-col gap-3 md:w-50">
         {item.status === "pending" && (
           <ReviewActions
             item={item}
@@ -298,11 +333,7 @@ export default function OrganiserItem({
         )}
 
         {item.status === "approved" && (
-          <EventReviewSwitch item={item} getToken={getToken} onUpdated={onUpdated} lock={lock} />
-        )}
-
-        {item.status === "approved" && (
-          <div className="border-t border-surface-border pt-4">
+          <div>
             <Button
               id={suspendButtonId(id)}
               variant="danger"
@@ -312,6 +343,8 @@ export default function OrganiserItem({
             >
               Suspend…
             </Button>
+          </div>
+        )}
           </div>
         )}
       </article>
@@ -343,40 +376,53 @@ function StandingLine({ standing }: { standing: OrganiserStanding }) {
 
 /** A label/value row: stacked on phones, cells of the list's grid from sm. */
 const ROW_CLASS = "flex flex-col sm:contents";
+/** A detail's label, as the organiser cards draw it (807:11081): Mono/S in text/secondary. */
+const DT_CLASS = "font-mono text-xs leading-5 text-muted";
+
+/** "Rooftop Riso Club" → "RR": the card's orange initials circle. */
+export function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+  const letters = words.slice(0, 2).map((w) => Array.from(w.replace(/^[^\p{L}\p{N}]+/u, ""))[0] ?? "");
+  return letters.join("").toUpperCase();
+}
+
+/** Where each handle lives, for the Links row ("instagram.com/printclub.melb"). */
+const HANDLE_LINK_BASES: Record<(typeof SOCIAL_HANDLE_FIELDS)[number]["field"], string> = {
+  instagramHandle: "instagram.com/",
+  tiktokHandle: "tiktok.com/@",
+  spotifyPath: "open.spotify.com/",
+  soundcloudHandle: "soundcloud.com/",
+  youtubeChannel: "youtube.com/",
+  facebookPage: "facebook.com/",
+  xHandle: "x.com/",
+  linkedinPath: "linkedin.com/",
+};
+
+/** Their first @ username (Instagram, then TikTok, then X), as "@name". */
+export function primaryHandle(item: AdminOrganiserRecord): string | null {
+  for (const field of ["instagramHandle", "tiktokHandle", "xHandle"] as const) {
+    const value = item[field];
+    if (value) return formatOrganiserFieldValue(field, value);
+  }
+  return null;
+}
 
 /**
- * The organiser's website for an admin: the full URL exactly as stored (so
- * a misleading address can be spotted), plus a link to open it when it's an
- * http(s) URL. Organiser-supplied, so the link is nofollow ugc and opens
- * without a referrer or opener.
+ * Every link they've given, social profiles first and then their website,
+ * shown without "https://". Organiser-supplied, so the links are nofollow ugc
+ * and open without a referrer or opener; a website that isn't http(s) is left out.
  */
-function WebsiteRow({ url }: { url?: string }) {
-  const hostname = url ? websiteHostname(url) : null;
-  return (
-    <div className={ROW_CLASS}>
-      <dt className="text-muted">Website</dt>
-      <dd className="flex min-w-0 flex-col items-start">
-        {url ? (
-          <>
-            <span className="break-all">{url}</span>
-            {hostname && (
-              <a
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer nofollow ugc"
-                className="inline-flex min-h-11 items-center break-all underline underline-offset-4 hover:decoration-2"
-              >
-                Open {hostname} <span className="sr-only">(opens in a new tab)</span>
-                <span aria-hidden="true">&nbsp;↗</span>
-              </a>
-            )}
-          </>
-        ) : (
-          <span className="text-muted italic">Not given</span>
-        )}
-      </dd>
-    </div>
-  );
+export function profileLinks(item: AdminOrganiserRecord): { href: string; text: string }[] {
+  const links: { href: string; text: string }[] = [];
+  for (const { field } of SOCIAL_HANDLE_FIELDS) {
+    const value = item[field];
+    if (!value) continue;
+    const text = `${HANDLE_LINK_BASES[field]}${value}`;
+    links.push({ href: `https://${text}`, text });
+  }
+  const hostname = item.websiteUrl ? websiteHostname(item.websiteUrl) : null;
+  if (item.websiteUrl && hostname) links.push({ href: item.websiteUrl, text: hostname });
+  return links;
 }
 
 function ReviewActions({
@@ -476,7 +522,7 @@ function ReviewActions({
   }
 
   return (
-    <div className="flex flex-col gap-3 border-t border-surface-border pt-4">
+    <div className="flex flex-col gap-3">
       {rejecting && (
         <MessageField
           id={reasonId}
@@ -506,14 +552,13 @@ function ReviewActions({
           }}
         />
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2">
         {rejecting ? (
           <>
             <Button
               id={rejectConfirmId}
               variant="danger"
-              size="sm"
-              className="min-h-11"
+              className="min-h-12 w-full px-4 leading-[1.3] font-medium whitespace-nowrap"
               busy={busy !== null}
               onClick={reject}
             >
@@ -521,8 +566,7 @@ function ReviewActions({
             </Button>
             <Button
               variant="outline"
-              size="sm"
-              className="min-h-11"
+              className="min-h-12 w-full border px-4 leading-[1.3] font-medium whitespace-nowrap"
               busy={busy !== null}
               onClick={() => {
                 pendingFocus.current = rejectOpenId;
@@ -537,9 +581,8 @@ function ReviewActions({
           <>
             <Button
               id={approveId}
-              variant="solid"
-              size="sm"
-              className="min-h-11"
+              variant="signal"
+              className="min-h-12 w-full px-4 leading-[1.3] font-medium whitespace-nowrap"
               busy={busy !== null}
               onClick={approve}
             >
@@ -547,9 +590,8 @@ function ReviewActions({
             </Button>
             <Button
               id={rejectOpenId}
-              variant="danger"
-              size="sm"
-              className="min-h-11"
+              variant="outline"
+              className="min-h-12 w-full border px-4 leading-[1.3] font-medium whitespace-nowrap"
               busy={busy !== null}
               onClick={() => {
                 clearErrors();
@@ -557,11 +599,16 @@ function ReviewActions({
                 setRejecting(true);
               }}
             >
-              Reject
+              Reject with a reason
             </Button>
           </>
         )}
       </div>
+      {!rejecting && (
+        <p className="text-sm leading-[1.3] tracking-[-0.0075em] text-muted">
+          Approving emails them “You’re approved” (organiser email A2).
+        </p>
+      )}
     </div>
   );
 }
