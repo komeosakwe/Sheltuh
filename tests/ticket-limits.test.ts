@@ -6,6 +6,7 @@ import {
   MAX_QUANTITY_PER_TYPE,
   ownLimit,
   ownLimitHint,
+  TICKETS_IN_BASKETS_TEXT,
   remainingUnits,
   stepperLimit,
 } from "../lib/ticket-limits";
@@ -24,6 +25,17 @@ describe("a single ticket's limits are unchanged", () => {
     expect(ownLimitHint(single)).toBe("Up to 8 per booking.");
     expect(isLow({ ...single, remaining: 3 })).toBe(true);
     expect(isLow(single)).toBe(false);
+  });
+});
+
+describe("a ticket type whose last tickets are all in other people's checkouts", () => {
+  it("says so (none can be booked now, but it isn't sold out), and a sold-out one is unchanged", () => {
+    const held = { ...single, remaining: 0, soldOut: false };
+    expect(ownLimit(held)).toBe(0);
+    expect(isLow(held)).toBe(false);
+    expect(ownLimitHint(held)).toBe(TICKETS_IN_BASKETS_TEXT);
+    expect(ownLimitHint({ ...group, remaining: 0 })).toBe(TICKETS_IN_BASKETS_TEXT);
+    expect(ownLimitHint({ ...single, remaining: 0, soldOut: true })).toBe("Up to 0 per booking.");
   });
 });
 

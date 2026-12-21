@@ -39,8 +39,9 @@ const KEY = "6f0d7a52-3b1c-4e8f-9a2d-1c5b7e9f0a11";
 const OTHER_KEY = "0b9e4c3a-8d7f-4a6b-b5c4-d3e2f1a0b9c8";
 
 const TICKETS = [
-  { id: "ga", name: "GA", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 3 },
-  { id: "vip", name: "VIP", priceCents: 8000, feePolicy: "organiser-absorbs", quantityAvailable: 5 },
+  // Room for the several pending orders a test makes: each paid checkout holds its tickets (general admission holds).
+  { id: "ga", name: "GA", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 12 },
+  { id: "vip", name: "VIP", priceCents: 8000, feePolicy: "organiser-absorbs", quantityAvailable: 8 },
   { id: "free", name: "Free list", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 10 },
 ];
 
@@ -146,6 +147,10 @@ async function age(orderId: string, minutes: number) {
   ]);
   await api.db.query(
     `update public.event_seats set hold_expires_at = hold_expires_at - make_interval(secs => $2::float8) where hold_order_id = $1`,
+    [orderId, minutes * 60],
+  );
+  await api.db.query(
+    `update private.ticket_holds set expires_at = expires_at - make_interval(secs => $2::float8) where order_id = $1`,
     [orderId, minutes * 60],
   );
 }
@@ -619,7 +624,7 @@ describe("GET …/payment for an app checkout", () => {
     await api.db.query(`update public.events set status = 'draft' where id = $1`, [event.eventId]);
     expect((await payment(orderId)).body).toMatchObject({ status: "closed", reason: "unavailable" });
     await api.db.query(`update public.events set status = 'published' where id = $1`, [event.eventId]);
-    await api.db.query(`update public.ticket_types set quantity_sold = 2 where event_id = $1 and id = 'ga'`, [event.eventId]);
+    await api.db.query(`update public.ticket_types set quantity_sold = quantity_available - 1 where event_id = $1 and id = 'ga'`, [event.eventId]);
     expect((await payment(orderId)).body).toMatchObject({ status: "sold_out" });
   });
 });
@@ -708,13 +713,15 @@ describe("Back (POST …/cancel)", () => {
     expect((await orderRow(orderId)).status).toBe("pending");
   });
 
-  it("Stripe can't be asked: an error, nothing released", async () => {
+  it("Stripe can't be asked: 503 with Retry-After (ask again in a moment), nothing released", async () => {
     const orderId = await appOrder();
     api.stripe.paymentIntents.cancel.mockRejectedValueOnce(stripeDown());
     api.stripe.paymentIntents.retrieve.mockRejectedValueOnce(stripeDown());
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    expect((await cancel(orderId)).status).toBe(500);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await cancel(orderId);
+    expect([res.status, res.body.code, res.headers.get("retry-after")]).toEqual([503, "payment_provider_unavailable", "2"]);
     expect((await orderRow(orderId)).status).toBe("pending");
+    expect(warn.mock.calls.flat().map(String).join("\n")).not.toContain(orderId);
   });
 });
 
@@ -898,7 +905,7 @@ describe("payment_intent.succeeded / payment_intent.canceled", () => {
 
   it("oversold (the last tickets went first): refunded in full, and a redelivery retries a failed refund", async () => {
     const orderId = await appOrder();
-    await api.db.query(`update public.ticket_types set quantity_sold = 2 where event_id = $1 and id = 'ga'`, [event.eventId]);
+    await api.db.query(`update public.ticket_types set quantity_sold = quantity_available - 1 where event_id = $1 and id = 'ga'`, [event.eventId]);
     api.stripe.refunds.create.mockRejectedValueOnce(stripeDown());
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await webhook(intentEvent("payment_intent.succeeded", orderId))).status).toBe(500);

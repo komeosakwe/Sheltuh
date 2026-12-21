@@ -888,8 +888,10 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
     made = await createStripePayment(deps, orderId, stripeParams);
   } catch (err) {
     if (stripeOutcomeUnknown(err)) {
-      // General admission: keep the order (it holds nothing) for a retry with the same key: the same Stripe
-      // idempotency key then returns the session if this call made one. Seated: release the order and its
+      // General admission: keep the order (and its ticket holds, private.ticket_holds) for a retry with the same
+      // key, which reuses it within gaReuseWithin, well inside the hold: the same Stripe idempotency key then
+      // returns the session if this call made one. Not retried, it's released by the next attempt with the key,
+      // the sweeper or its pay deadline, and its holds with it. Seated: release the order and its
       // holds now. The client never got the order id, so nothing else could release them before they lapse
       // (SEAT_HOLD.holdMinutes), and a retry with the same key holds the seats again under a new order. A session
       // or payment intent Stripe may have made for the released order is never shown to anyone (the payment page

@@ -201,3 +201,16 @@ export const HOST_CARD_KEYS = ["organiserWebsiteUrl", "organiserSocialLinks", "o
 export function withoutHostCard(event: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(event).filter(([key]) => !(HOST_CARD_KEYS as readonly string[]).includes(key)));
 }
+
+/**
+ * Lapses general admission holds (private.ticket_holds, 20261221000000_ga_ticket_holds.sql), as if their 20 minutes
+ * had passed: one order's, or every order's of an event. For tests of what the holds leave to the refund backstop:
+ * a payment that arrives after its checkout's hold lapsed, racing another checkout for the last tickets.
+ */
+export async function lapseTicketHolds(api: TestApi, of: { orderId: string } | { eventId: string }) {
+  await api.db.query(
+    `update private.ticket_holds set expires_at = now() - interval '1 second'
+      where ${"orderId" in of ? "order_id" : "event_id::text"} = $1 and expires_at > now() - interval '1 second'`,
+    ["orderId" in of ? of.orderId : of.eventId],
+  );
+}

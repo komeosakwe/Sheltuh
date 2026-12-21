@@ -3634,10 +3634,15 @@ export interface CheckoutSeatsInput {
  *   is returned. Start a new checkout (a new key).
  * - `idempotency_key_reused` (422): the key was used for a different basket, buyer or event.
  * - `invalid_idempotency_key` (400): the Idempotency-Key header isn't a random (version 4) UUID.
- * - `client_rate_limited` (429): this client started too many checkouts; `rate_limited` (429, seated only): too
+ * - `client_rate_limited` (429): this client started too many checkouts, or already holds a lot of tickets in
+ *   checkouts for this event (general admission holds); `rate_limited` (429, seated only): too
  *   many seat holds for the event (a seated checkout also has `hold_cap`). General admission has no event-wide
  *   refusal: past its threshold the server only alerts.
- * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key.
+ * - `tickets_held` (409, general admission lines): enough tickets are unsold, but not beside other people's
+ *   checkouts (each holds its tickets for up to 20 minutes, SEAT_HOLD.holdMinutes). The message says whether to
+ *   choose fewer or try again in a few minutes; a plain 409 without a code is sold out.
+ * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key. Also GET
+ *   /orders/by-session/{id}/payment and POST …/cancel when Stripe is busy (Retry-After): ask again in a moment.
  */
 export type CheckoutErrorCode =
   | "checkout_in_progress"
@@ -3648,6 +3653,7 @@ export type CheckoutErrorCode =
   | "invalid_idempotency_key"
   | "client_rate_limited"
   | "rate_limited"
+  | "tickets_held"
   | "payment_provider_unavailable";
 
 export interface SeatErrorDetails {

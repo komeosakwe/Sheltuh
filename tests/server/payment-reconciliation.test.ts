@@ -6,7 +6,7 @@ import { adminListPaymentExceptions, adminResolvePaymentException } from "@/lib/
 import { orderReference } from "@/lib/server/order-reference";
 import type { EventRecord } from "@/lib/server/types";
 import { embeddedSession, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
-import { approvedOrganiser, enablePayouts, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, enablePayouts, insertOrder, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent, seatStates, tierCounts } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
@@ -709,10 +709,15 @@ describe("early refunds meeting other outcomes at fulfilment", () => {
   });
 });
 
-/** Two buyers for the one VIP: the second payment can't be fulfilled and is refunded automatically. */
+/**
+ * Two buyers for the one VIP: the second payment can't be fulfilled and is refunded automatically. Each checkout's
+ * hold lapses first (holds refuse the second checkout otherwise): the refund is the backstop for late payments.
+ */
 async function oversold(paymentIntent: string | null = "pi_second") {
   const first = await checkout([{ ticketTypeId: "vip", quantity: 1 }]);
+  await lapseTicketHolds(api, { orderId: first });
   const second = await checkout([{ ticketTypeId: "vip", quantity: 1 }]);
+  await lapseTicketHolds(api, { orderId: second });
   await pay(first, "pi_first");
   return { first, second, pay: () => pay(second, paymentIntent) };
 }
