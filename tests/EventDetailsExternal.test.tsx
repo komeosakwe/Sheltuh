@@ -299,6 +299,9 @@ describe("external event: Who's Going is closed (only the count-only signal rema
     render(<EventDetailsView event={sample("neon-static")} demo />);
     // The panel, and the Who's going row beside the title (the owner's event mock).
     expect(screen.getByRole("heading", { name: /^who.s going$/i })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Who’s going?" })).toBeInTheDocument();
+    // (A region named by its visible first line: here the sample's count.)
+    const row = document.querySelector("[data-whos-going-card]");
+    expect(row).not.toBeNull();
+    expect(screen.getByRole("region", { name: /^\d+ going \(sample\)$/ })).toBe(row);
   });
 });

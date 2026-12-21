@@ -912,7 +912,8 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
     ...lastEntryOf(row),
     ...ageRestrictionOf(row),
     ...sectionsOf(row),
-    // Organiser and admin only: toPublicEvent never copies them. A row from before the columns reads as shown.
+    // A row from before the columns reads as shown. toPublicEvent copies whosGoingShown (cards leave their going row
+    // out when it's off), never whosGoingLocked (organiser and admin only).
     whosGoingShown: row.whos_going_enabled !== false,
     whosGoingLocked: row.whos_going_locked === true,
     ...(row.seating ? { seating: row.seating as EventSeating } : {}),
@@ -1059,6 +1060,9 @@ export function toPublicEvent(event: EventRecord, remaining?: Record<string, num
     ...(event.sections ? { sections: event.sections.map(copySection) } : {}),
     // Seated events only: a general admission event's payload is unchanged.
     ...(event.seating ? { seating: { version: event.seating.version } } : {}),
+    // The organiser's Who's Going switch (events.whos_going_enabled; Sheltüh's lock only ever holds it off): a card
+    // leaves its going row out when it's off. Not why (the lock stays organiser and admin only).
+    whosGoingShown: event.whosGoingShown !== false,
   };
 }
 

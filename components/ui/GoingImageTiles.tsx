@@ -23,6 +23,7 @@ export default function GoingImageTiles({
   count,
   size,
   ring,
+  afterYou = false,
 }: {
   filler: "photo" | "host";
   source: GoingFillerSource;
@@ -30,6 +31,8 @@ export default function GoingImageTiles({
   count: number;
   size: GoingTileSize;
   ring: string;
+  /** After the viewer's orange "you" square: passed to the brand squares (the photo's fallback). */
+  afterYou?: boolean;
 }) {
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
   const [failedLogo, setFailedLogo] = useState<string | null>(null);
@@ -37,7 +40,7 @@ export default function GoingImageTiles({
   if (filler === "photo") {
     const photoUrl = source.imageUrl && failedPhoto !== source.imageUrl ? source.imageUrl : null;
     // No photo to crop (poster art, or it failed): the brand squares.
-    if (!photoUrl) return <GoingBrandTiles from={from} count={count} size={size} ring={ring} />;
+    if (!photoUrl) return <GoingBrandTiles from={from} count={count} size={size} ring={ring} afterYou={afterYou} />;
     const photo = responsivePhoto(photoUrl, PHOTO_SIZES[size]);
     const y = source.imageFocus ? `${source.imageFocus.y}%` : "50%";
     return (

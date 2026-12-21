@@ -50,6 +50,8 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
           },
         }
       : {}),
+    // Only when the host switched Who's Going off (absent means shown): its cards have no going row.
+    ...(event.whosGoingShown === false ? { whosGoingShown: false } : {}),
     // Host card extras, only on the single-event route and only when set.
     ...(event.organiserWebsiteUrl ? { organiserWebsiteUrl: event.organiserWebsiteUrl } : {}),
     ...(event.organiserSocialLinks && Object.keys(event.organiserSocialLinks).length > 0
