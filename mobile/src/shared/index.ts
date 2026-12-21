@@ -310,3 +310,29 @@ export {
   type Locality,
 } from "@/lib/location";
 export { isOAuthProvider, OAUTH_PROVIDERS, parseAuthProviders, type OAuthProvider } from "@/lib/auth/oauth-providers";
+// Reserved seating (the app's seat picker, src/fan/seats): the map's shape and seat order, the availability bitmap, and
+// the seat page's tier patterns, totals and seat sorting, exactly as the web's seat page and the API use them.
+export type { SeatAvailability, SeatErrorDetails, SeatMapRecord } from "@/lib/api/types";
+export {
+  flattenSeats,
+  MAX_SEATS_PER_ORDER,
+  SEAT_PITCH,
+  SEAT_SIZE,
+  type FlatSeat,
+  type SeatKind,
+  type SeatMapStage,
+  type SeatMapTemplate,
+} from "@/lib/seating/template";
+export { unavailablePositions } from "@/lib/seating/availability";
+export {
+  findBestSeats,
+  generalAdmissionTiers,
+  seatBounds,
+  seatedTiers,
+  seatOrderSummary,
+  sortSeats,
+  tierTreatments,
+  type Bounds,
+  type GeneralAdmissionLine,
+  type SeatTreatment,
+} from "@/lib/seating/selection";
