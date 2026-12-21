@@ -78,6 +78,25 @@ export function bookingFeeChoice(ticketTypes: readonly Pick<TicketTypeInput, "pr
   return [...policies][0];
 }
 
+/** Who pays the booking fee on a new event's tickets until the organiser says otherwise (the frames' "Buyer pays"). */
+export const DEFAULT_FEE_POLICY: FeePolicy = "buyer-pays";
+
+/**
+ * The New event steps' Booking fee choice: the paid tickets' policy; with no paid ticket, the one the free tickets
+ * share (the policy a ticket keeps when it's given a price), else `fallback`; null only when paid tickets differ
+ * ("mixed": choosing one applies it to all).
+ */
+export function bookingFeeControlValue(
+  ticketTypes: readonly Pick<TicketTypeInput, "priceCents" | "feePolicy">[],
+  fallback: FeePolicy,
+): FeePolicy | null {
+  const choice = bookingFeeChoice(ticketTypes);
+  if (choice === "mixed") return null;
+  if (choice !== "none") return choice;
+  const shared = new Set(ticketTypes.map((ticket) => ticket.feePolicy));
+  return shared.size === 1 ? [...shared][0] : fallback;
+}
+
 /** One instant's parts in the event's zone: "Sat", "14", "Nov", "2026", "5:00", "pm". */
 function zonedParts(iso: string, timeZone: string) {
   const date = new Date(iso);

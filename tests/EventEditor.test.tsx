@@ -104,7 +104,9 @@ describe("EventEditor — ticket id collisions after reopening a draft", () => {
     expect(ids.find((id) => id !== "new-1")).not.toBe("new-1");
   });
 
-  it("defaults a new ticket type to the organiser paying the booking fee, and keeps an existing ticket's choice", async () => {
+  // A new ticket type takes the event's Booking fee choice (the card applies to every ticket), not a fixed
+  // "organiser pays"; its own select still changes it alone.
+  it("gives a new ticket type the event's booking fee choice, and keeps each ticket's own choice", async () => {
     updateEventDraft.mockResolvedValue({ ...BASE_EVENT });
     renderEditor();
 
@@ -112,14 +114,14 @@ describe("EventEditor — ticket id collisions after reopening a draft", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add ticket type" }));
 
     const selects = screen.getAllByLabelText("Who pays the booking fee?") as HTMLSelectElement[];
-    expect(selects.map((s) => s.value)).toEqual(["buyer-pays", "organiser-absorbs"]);
+    expect(selects.map((s) => s.value)).toEqual(["buyer-pays", "buyer-pays"]);
     fireEvent.change(screen.getAllByLabelText("Name")[1], { target: { value: "VIP" } });
-    fireEvent.change(selects[1], { target: { value: "buyer-pays" } });
+    fireEvent.change(selects[1], { target: { value: "organiser-absorbs" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
     const [, input] = updateEventDraft.mock.calls[0];
-    expect(input.ticketTypes.map((t: { feePolicy: string }) => t.feePolicy)).toEqual(["buyer-pays", "buyer-pays"]);
+    expect(input.ticketTypes.map((t: { feePolicy: string }) => t.feePolicy)).toEqual(["buyer-pays", "organiser-absorbs"]);
   });
 });
 
