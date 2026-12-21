@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps } from "react";
+import { useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from "react";
 import { AccessibilityInfo, StyleSheet, View, type PressableInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatFeedPriceParts } from "~/shared";
@@ -12,7 +12,12 @@ import { externalTicketsText } from "./checkout-link";
 import { FollowButton } from "./FollowButton";
 import { whenLine } from "./figma-labels";
 
-type Props = Omit<ComponentProps<typeof BuyBar>, "inSheet"> & { now: Date };
+/** What the page can ask of the bar: open the tickets (the going prompt's Get tickets), as its button does. */
+export interface EventActionBarHandle {
+  openTickets(): void;
+}
+
+type Props = Omit<ComponentProps<typeof BuyBar>, "inSheet"> & { now: Date; ref?: Ref<EventActionBarHandle> };
 
 /** App v8's border/subtle. */
 const DIVIDER = "#333333";
@@ -23,7 +28,7 @@ const DIVIDER = "#333333";
  * at the right; a #333 line above it, 16 in, the home indicator's room below. The button opens the Tickets sheet
  * (E3: the ticket types and Checkout, or the waitlist, or Choose seats), or, for an external event, its host's site.
  */
-export function EventActionBar(props: Props) {
+export function EventActionBar({ ref, ...props }: Props) {
   const { event, target, panel, onOpen, now } = props;
   const palette = usePalette();
   const insets = useSafeAreaInsets();
@@ -52,6 +57,8 @@ export function EventActionBar(props: Props) {
       },
     );
   };
+
+  useImperativeHandle(ref, () => ({ openTickets: press }));
 
   return (
     <View style={[styles.bar, { backgroundColor: palette.background, borderTopColor: DIVIDER, paddingBottom: Math.max(insets.bottom, space(2)) }]}>

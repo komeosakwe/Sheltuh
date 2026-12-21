@@ -1,18 +1,20 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useMemo, useState } from "react";
-import { AppState, Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { AppState, Platform, RefreshControl, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { recordOutbound } from "~/api/events";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
 import { viewBeacons } from "~/fan/beacons";
 import { useBackTo } from "~/fan/back-to";
-import { EndedBar, EventActionBar } from "~/fan/EventActionBar";
+import { EndedBar, EventActionBar, type EventActionBarHandle } from "~/fan/EventActionBar";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
 import { useWaitlist } from "~/fan/checkout/useWaitlist";
 import { EventDetails } from "~/fan/EventDetails";
 import { FanHeader } from "~/fan/FanHeader";
+import { GoingPrompt } from "~/fan/GoingPrompt";
+import { useMember } from "~/fan/member/MemberProvider";
 import { RefreshNotice } from "~/fan/FeedParts";
 import { SaveButton } from "~/fan/SaveButton";
 import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
@@ -56,6 +58,16 @@ export default function EventScreen() {
   const imGoing = useImGoing(api, event, now);
   const going = useGoing(api, event, imGoing.changes);
   const backTo = useBackTo();
+  const member = useMember();
+  // The going row's "Are you going too?", and the bar whose tickets it can lead to.
+  const [asking, setAsking] = useState(false);
+  const goingRow = useRef<HostInstance | null>(null);
+  const bar = useRef<EventActionBarHandle>(null);
+  const askGoing = (opener: RefObject<HostInstance | null>) => {
+    // Signed out (a session that ended here): sign in first, then the question, on this event.
+    if (!member.requireMember("going", opener, () => setAsking(true))) return;
+    setAsking(true);
+  };
 
   // Back from checkout on Android (Custom Tabs put the app in the background): read the event again, quietly.
   useEffect(() => {
@@ -137,6 +149,9 @@ export default function EventScreen() {
                 now={now}
                 going={going}
                 imGoing={imGoing}
+                // Signed in, only once there's something to offer (what this account can do is read).
+                onGoingRow={!member.signedIn || imGoing.ask ? askGoing : undefined}
+                goingRowRef={goingRow}
                 // Opened from this host's page: back to it, rather than another copy on top.
                 onHost={(organiserId) => {
                   if (!backTo("organisers/[organiserId]", { organiserId })) router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } });
@@ -146,6 +161,7 @@ export default function EventScreen() {
           </ScrollView>
           {target ? (
             <EventActionBar
+              ref={bar}
               event={event}
               now={now}
               target={target}
@@ -160,6 +176,19 @@ export default function EventScreen() {
             />
           ) : hasEnded(event, now) ? (
             <EndedBar event={event} />
+          ) : null}
+          {imGoing.ask ? (
+            <GoingPrompt
+              visible={asking}
+              ask={imGoing.ask}
+              external={event.ticketingMode === "external"}
+              ticketsOnSale={Boolean(target)}
+              title={event.title}
+              onClose={() => setAsking(false)}
+              onGoing={() => imGoing.press(goingRow)}
+              onTickets={() => bar.current?.openTickets()}
+              returnFocusTo={goingRow}
+            />
           ) : null}
         </>
       ) : (

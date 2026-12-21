@@ -16,6 +16,12 @@ export interface MyGoing {
   going: boolean;
   /** The button can be pressed now: open (external), or going or able to join (Who's Going). */
   canSet: boolean;
+  /**
+   * Why it can't, for Who's Going: `ticket` (no ticket bought with this account's email, or the email isn't confirmed
+   * yet: not `eligible`), `profile` (eligible, but with no Who's Going profile yet). Null when it can, or for an
+   * event sold elsewhere.
+   */
+  blocked: "ticket" | "profile" | null;
 }
 
 type GoingEvent = Pick<SheltuhEvent, "id" | "ticketingMode">;
@@ -28,10 +34,12 @@ function path(event: GoingEvent): string {
 function mine(event: GoingEvent, answer: MyExternalGoing | MyGoingStatus): MyGoing {
   if (event.ticketingMode === "external") {
     const external = answer as MyExternalGoing;
-    return { going: external.going === true, canSet: external.open === true };
+    return { going: external.going === true, canSet: external.open === true, blocked: null };
   }
   const status = answer as MyGoingStatus;
-  return { going: status.going === true, canSet: status.going === true || (status.eligible === true && status.hasProfile === true) };
+  const canSet = status.going === true || (status.eligible === true && status.hasProfile === true);
+  const blocked = canSet ? null : status.eligible === true ? "profile" : "ticket";
+  return { going: status.going === true, canSet, blocked };
 }
 
 export async function getMyGoing(api: ApiClient, event: GoingEvent, signal?: AbortSignal): Promise<MyGoing> {

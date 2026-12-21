@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
 import { AccessibilityInfo, AppState, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
@@ -229,8 +229,8 @@ describe("the event page", () => {
       const empty = screen.getByTestId("going-empty", { includeHiddenElements: true });
       expect(within(empty).getByText("Who’s going?", { includeHiddenElements: true })).toBeTruthy();
       expect(within(empty).getByTestId("avatar-stack-empty", { includeHiddenElements: true }).children).toHaveLength(3);
-      // Nothing for a screen reader to say.
-      expect(screen.queryByText("Who’s going?")).toBeNull();
+      // A button: a tap asks "Are you going too?" (signed out, sign-in first), and that's what a screen reader says.
+      expect(screen.getByRole("button", { name: /Are you going too\?$/ })).toBe(empty);
     });
 
     it("shows nothing when the count can't be read", async () => {
@@ -368,6 +368,66 @@ describe("the event page", () => {
       await openEvent(publicEvent(1, { title: "Nowhere", venueName: "", venueAddress: "", suburb: "" }));
       await screen.findByRole("header", { name: "Nowhere" });
       expect(screen.queryByRole("header", { name: "Location" })).toBeNull();
+    });
+  });
+
+  describe("Who’s going → “Are you going too?”", () => {
+    const EXTERNAL = { ticketingMode: "external" as const, ticketTypes: [], externalTicketUrl: "https://tickets.example/x" };
+    const prompt = async () => within(await screen.findByTestId("going-prompt"));
+
+    it("signed in on an event sold elsewhere: the row asks, and I’m going says it", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      let going = false;
+      const mine = (method: string) => {
+        if (method === "PUT") going = true;
+        return { going, open: true };
+      };
+      await openEvent(publicEvent(1, { title: "Here & Now", ...EXTERNAL }), {}, { mine });
+      await screen.findByRole("button", { name: "I’m going to Here & Now" });
+      await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
+      expect(await screen.findByRole("header", { name: "Are you going too?" })).toBeTruthy();
+      const sheet = await prompt();
+      expect(sheet.getByText("Say you’re going and you’ll add to the count.")).toBeTruthy();
+      await fireEvent.press(sheet.getByRole("button", { name: "I’m going to Here & Now" }));
+      expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
+      expect(mockApi.calls.filter((call) => call.path === `/events/${eventId(1)}/external-going/me` && call.options.method === "PUT")).toHaveLength(1);
+      expect(screen.queryByTestId("going-prompt")).toBeNull();
+      // Going already: the row says so.
+      await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
+      expect(await screen.findByRole("header", { name: "You’re going" })).toBeTruthy();
+    });
+
+    it("on a Sheltüh-ticketed event without a ticket: leads to the tickets, never a ticketless going", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine: () => ({ going: false, eligible: false, hasProfile: false }) });
+      await screen.findByRole("header", { name: "Here & Now" });
+      await act(async () => undefined);
+      await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
+      const sheet = await prompt();
+      expect(sheet.getByText("Who’s going is for ticket holders. Get a ticket to join them.")).toBeTruthy();
+      expect(sheet.queryByRole("button", { name: /I’m going/ })).toBeNull();
+      await fireEvent.press(sheet.getByRole("button", { name: "Get tickets" }));
+      expect(await screen.findByTestId("buy-panel")).toBeTruthy();
+      expect(mockApi.calls.some((call) => call.path.endsWith("/going/me") && call.options.method === "PUT")).toBe(false);
+    });
+
+    it("a ticket holder with no Who’s going profile is told where to make one", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine: () => ({ going: false, eligible: true, hasProfile: false }) });
+      await screen.findByRole("header", { name: "Here & Now" });
+      await act(async () => undefined);
+      await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
+      const sheet = await prompt();
+      expect(sheet.getByText("You’ve got a ticket. Make your Who’s going profile on sheltuh.com.au to join the list.")).toBeTruthy();
+      await fireEvent.press(sheet.getByRole("button", { name: "Done" }));
+      await waitFor(() => expect(screen.queryByTestId("going-prompt")).toBeNull());
+    });
+
+    it("signed out (a session that ended here): the row asks to sign in first", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await screen.findByRole("header", { name: "Here & Now" });
+      await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
+      expect(await screen.findByRole("header", { name: "Sign in to say you’re going" })).toBeTruthy();
     });
   });
 

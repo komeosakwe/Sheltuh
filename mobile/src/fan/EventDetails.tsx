@@ -1,4 +1,5 @@
-import { StyleSheet, View } from "react-native";
+import type { RefObject } from "react";
+import { Pressable, StyleSheet, View, type HostInstance } from "react-native";
 import { isUuid } from "~/api/ids";
 import { categoryLabel, eventZone, formatEventPageLastEntry, hasEnded, type SheltuhEvent } from "~/shared";
 import { brand, radius, space } from "~/theme/tokens";
@@ -26,6 +27,10 @@ interface Props {
   /** The account's own "I'm going" (App v8's Going button), when the page has one. */
   imGoing?: ImGoing;
   onHost: (organiserId: string) => void;
+  /** A tap on who's going (its left side): "Are you going too?" (GoingPrompt), or sign in first. None once ended. */
+  onGoingRow?: (opener: RefObject<HostInstance | null>) => void;
+  /** The going row's left side, for focus to come back to. */
+  goingRowRef?: RefObject<HostInstance | null>;
 }
 
 /**
@@ -34,7 +39,7 @@ interface Props {
  * Good to know. The tickets are in the action bar's sheet (E3), not on the page. The going row is always there: the
  * count (or, with none to show, the empty stack and "Who’s going?") on the left, the Going button on the right.
  */
-export function EventDetails({ event, assetUrl, now, going, imGoing, onHost }: Props) {
+export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onGoingRow, goingRowRef }: Props) {
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
   const location = venueLocation(event);
@@ -86,21 +91,27 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost }: P
           />
         ) : null}
         {/* Always the row: with no count to show (fewer than 3, Who's going off, or not read yet) the feed card's empty
-            stack and "Who’s going?", hidden from screen readers as there's nothing to say. */}
+            stack and "Who’s going?". A tap on it (while the event's on) asks "Are you going too?". */}
         <View style={styles.goingRow}>
-          {going !== null ? (
+          {onGoingRow && !ended ? (
+            <Pressable
+              ref={goingRowRef}
+              testID={going === null ? "going-empty" : "going-count"}
+              style={({ pressed }) => [styles.going, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={going === null ? `${GOING_EMPTY_LABEL} Are you going too?` : `${goingLabel(going)}. Are you going too?`}
+              hitSlop={{ top: 6, bottom: 6 }}
+              onPress={() => goingRowRef && onGoingRow(goingRowRef)}
+            >
+              <GoingLine going={going} />
+            </Pressable>
+          ) : going !== null ? (
             <View style={styles.going} accessible accessibilityLabel={goingLabel(going)}>
-              <AvatarStack />
-              <AppText variant="fBodyM" tone="muted">
-                {goingLabel(going)}
-              </AppText>
+              <GoingLine going={going} />
             </View>
           ) : (
             <View testID="going-empty" style={styles.going} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <AvatarStack empty />
-              <AppText variant="fBodyM" tone="muted" numberOfLines={1}>
-                {GOING_EMPTY_LABEL}
-              </AppText>
+              <GoingLine going={null} />
             </View>
           )}
           {imGoing?.shown ? <GoingButton going={imGoing.going} busy={imGoing.busy} title={event.title} onPress={imGoing.press} /> : null}
@@ -125,6 +136,18 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost }: P
   );
 }
 
+/** The going row's left side: the stack and "{n} going", or the empty stack and "Who’s going?". */
+function GoingLine({ going }: { going: number | null }) {
+  return (
+    <>
+      <AvatarStack empty={going === null} />
+      <AppText variant="fBodyM" tone="muted" numberOfLines={1}>
+        {going === null ? GOING_EMPTY_LABEL : goingLabel(going)}
+      </AppText>
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
   content: { paddingTop: space(3), rowGap: space(3) },
   titleBlock: { rowGap: space(1) },
@@ -134,4 +157,5 @@ const styles = StyleSheet.create({
   goingRow: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
   going: { flex: 1, minHeight: 32, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   about: { rowGap: space(1) },
+  pressed: { opacity: 0.6 },
 });
