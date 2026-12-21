@@ -326,7 +326,9 @@ actions) is as below. The older anatomy that follows is kept for its states and 
   /events`, and only at 3 or more): `metaM` 14/20 `foreground`, "{n} going" with `toLocaleString("en-AU")` ("1,204
   going"). Never names, faces or the going check (B6). Hidden from screen readers here
   (`accessibilityElementsHidden`, `importantForAccessibility="no-hide-descendants"`), because the card's label says
-  it. With no count the left is empty and the buttons stay right-aligned.
+  it. With no count (none sent: fewer than 3 going, or Who's going off) the row keeps its shape: the avatar stack's
+  three squares empty (white-16, `figma.selected`) and "Who’s going?" in `muted`, never "0 going". Save and Share are
+  always on this same row, to its right, never on a row of their own.
 - Right: `SaveButton` (5.12), then the Share button, each 48 × 48 with no gap (the 24 icons sit 24 apart), the last
   overhanging by 12 (`marginRight: -12`) so the icon's edge lines up with the image's.
 - **Share**: `share` 24 `foreground`; pressed `hover`, radius 8; role "button", label "Share {title}" ("Share Neon

@@ -2,7 +2,7 @@ import { router, Stack } from "expo-router";
 import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
 import { AccessibilityInfo, StyleSheet } from "react-native";
 import { figma } from "~/theme/tokens";
-import { TAB_SPRING } from "~/ui/TabBar";
+import { TAB_SPRING, tintAt } from "~/ui/TabBar";
 import { ApiError, type ApiClient } from "~/api/client";
 import type { AuthState } from "~/auth/AuthProvider";
 import * as RootLayout from "~/app/_layout";
@@ -194,6 +194,43 @@ describe("the app's routes", () => {
       tick.mockRestore();
     }
     expect(screen.getByRole("tab", { name: "Saved" }).props.accessibilityState).toMatchObject({ selected: true });
+  });
+
+  it("chooses a tab as the finger lands: the square and the orange move at once, the screen a frame later", async () => {
+    await openApp({ status: "signed-out" });
+    await screen.findByRole("header", { name: "For you" });
+    const list = screen.getByTestId("tab-list");
+    await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
+    const spring = jest.spyOn(Reanimated, "withSpring");
+    const tick = jest.spyOn(Haptics, "selectionAsync").mockResolvedValue(undefined);
+    try {
+      await act(async () => fireEvent(screen.getByRole("tab", { name: "Saved" }), "pressIn"));
+      // On the touch-down: the square's spring and the tick, before the navigation.
+      expect(spring).toHaveBeenCalledWith(135, TAB_SPRING);
+      expect(tick).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.getByRole("tab", { name: "Saved" }).props.accessibilityState).toMatchObject({ selected: true }));
+      // The release that follows isn't a second press.
+      await fireEvent.press(screen.getByRole("tab", { name: "Saved" }));
+      expect(tick).toHaveBeenCalledTimes(1);
+      expect(spring).toHaveBeenCalledTimes(1);
+    } finally {
+      spring.mockRestore();
+      tick.mockRestore();
+    }
+  });
+
+  it("turns a tab orange as the square comes under it, and grey as it leaves", async () => {
+    // Under the tab: all orange; half a cell away: half; a cell or more: none.
+    expect(tintAt(135, 67.5, 2)).toBe(1);
+    expect(tintAt(101.25, 67.5, 2)).toBe(0.5);
+    expect(tintAt(67.5, 67.5, 2)).toBe(0);
+    expect(tintAt(0, 67.5, 3)).toBe(0);
+    await openApp({ status: "signed-out" });
+    await screen.findByRole("header", { name: "For you" });
+    const list = screen.getByTestId("tab-list");
+    await act(async () => fireEvent(list, "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 288, height: 58 } } }));
+    expect(StyleSheet.flatten(screen.getByTestId("tab-tint-0").props.style).opacity).toBe(1);
+    expect(StyleSheet.flatten(screen.getByTestId("tab-tint-1").props.style).opacity).toBe(0);
   });
 
   it("builds every tab at the start, and a switch renders only the tab coming in (the others stay frozen)", async () => {

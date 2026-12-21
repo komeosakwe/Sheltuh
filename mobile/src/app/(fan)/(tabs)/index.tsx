@@ -1,5 +1,5 @@
 import { useRouter, useScrollToTop } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -28,6 +28,12 @@ import { StateMessage } from "~/ui/StateMessage";
 import { topBarTop } from "~/ui/Screen";
 import { useTabBarSpace } from "~/ui/TabBar";
 import { useReducedMotion } from "~/ui/useReducedMotion";
+
+/**
+ * The map, drawn again only when its own props change: the screen renders again as it comes back into view (a
+ * tab switch), and the map and its pins are the dearest part of it.
+ */
+const StillMap = memo(EventMap);
 
 /** The list's side padding (App v8: 16). */
 const LIST_PADDING = space(2);
@@ -201,10 +207,25 @@ export default function SceneScreen() {
   const window = useWindowDimensions();
   const sheetHeight = Math.max(0, (screenHeight || window.height) - topBarBottom);
   const assetUrl = useCallback((path: string | undefined) => api?.assetUrl(path), [api]);
+  // One renderItem for the list, so its cards don't all render again when the screen does.
+  const renderItem = useCallback(
+    ({ item }: { item: SheltuhEvent }) => (
+      <FeedItem
+        event={item}
+        imageUri={api?.assetUrl(item.imageUrl)}
+        logoUri={api?.assetUrl(item.organiserLogoThumbUrl)}
+        now={now}
+        origin={siteUrl("")}
+        onOpen={() => router.push({ pathname: "/events/[slug]", params: { slug: item.slug } })}
+        onHost={(organiserId) => router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } })}
+      />
+    ),
+    [api, now, router],
+  );
 
   return (
     <View style={[styles.fill, { backgroundColor: palette.background }]} onLayout={(layout) => setScreenHeight(layout.nativeEvent.layout.height)}>
-      <EventMap
+      <StillMap
         clusters={clusters}
         selectedId={first?.id ?? null}
         focus={focus}
@@ -247,17 +268,7 @@ export default function SceneScreen() {
               ]}
               data={events}
               keyExtractor={(event) => event.id}
-              renderItem={({ item }) => (
-                <FeedItem
-                  event={item}
-                  imageUri={api?.assetUrl(item.imageUrl)}
-                  logoUri={api?.assetUrl(item.organiserLogoThumbUrl)}
-                  now={now}
-                  origin={siteUrl("")}
-                  onOpen={() => router.push({ pathname: "/events/[slug]", params: { slug: item.slug } })}
-                  onHost={(organiserId) => router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } })}
-                />
-              )}
+              renderItem={renderItem}
               ItemSeparatorComponent={Separator}
               ListEmptyComponent={
                 <Body state={state} filtered={hasFilters(filters)} onRetry={reload} onClear={() => setFilters(NO_FILTERS)} onLoadMore={loadMore} />

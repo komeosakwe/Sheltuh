@@ -4,7 +4,7 @@ import { StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { U_MARK_PATH } from "~/brand/u-mark-path";
 import { dark, displayFont } from "~/theme/tokens";
-import { Opening, OPENING, OPENING_HEADLINE, OPENING_LINE, OPENING_STILL_MS } from "~/ui/Opening";
+import { Opening, OPENING, OPENING_HEADLINE, OPENING_LINE, OPENING_STILL_MS, OPENING_WAIT_MS } from "~/ui/Opening";
 import { DOTS_WINK_DELAY, markParts, valueAt, WINK, WinkingDots } from "~/ui/Wink";
 
 jest.mock("expo-splash-screen", () => ({ hideAsync: jest.fn(async () => undefined), preventAutoHideAsync: jest.fn(async () => undefined) }));
@@ -14,12 +14,19 @@ const Reanimated = jest.requireMock<typeof import("react-native-reanimated")>("r
 
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 44, left: 0, right: 0, bottom: 34 } };
 
-async function open(onDone: () => void, fontsReady = true) {
-  await render(
+function page(onDone: () => void, fontsReady: boolean, appReady: boolean) {
+  return (
     <SafeAreaProvider initialMetrics={METRICS}>
-      <Opening fontsReady={fontsReady} onDone={onDone} />
-    </SafeAreaProvider>,
+      <Opening fontsReady={fontsReady} appReady={appReady} onDone={onDone} />
+    </SafeAreaProvider>
   );
+}
+
+/** Opens it as on a phone: on screen (so the splash goes), over an app that's up, a frame on. */
+async function open(onDone: () => void, fontsReady = true) {
+  await render(page(onDone, fontsReady, true));
+  await act(async () => screen.getByTestId("opening").props.onLayout());
+  await act(async () => void jest.advanceTimersByTime(16));
 }
 
 describe("the wink", () => {
@@ -58,7 +65,6 @@ describe("the opening page", () => {
       await open(onDone);
       const cover = screen.getByTestId("opening");
       expect(StyleSheet.flatten(cover.props.style)).toMatchObject({ backgroundColor: "#000000" });
-      await act(async () => cover.props.onLayout());
       expect(SplashScreen.hideAsync).toHaveBeenCalled();
       expect(timing).toHaveBeenCalledWith(1, expect.objectContaining({ duration: OPENING.duration }));
       // White on black: it's outside the fan side's screens, so it brings its own dark palette.
@@ -73,6 +79,49 @@ describe("the opening page", () => {
     } finally {
       timing.mockRestore();
     }
+  });
+
+  it("holds the splash's Ü, its clock stopped, until the splash has gone and the app underneath is up", async () => {
+    // The bug on phones: its 2s started at mount and ran out under the splash while the map was built, so the
+    // splash gave straight onto the map.
+    const onDone = jest.fn();
+    const timing = jest.spyOn(Reanimated, "withTiming");
+    let hidden: () => void = () => undefined;
+    jest.mocked(SplashScreen.hideAsync).mockImplementationOnce(() => new Promise<void>((resolve) => (hidden = resolve)));
+    try {
+      await render(page(onDone, true, false));
+      await act(async () => screen.getByTestId("opening").props.onLayout());
+      await act(async () => void jest.advanceTimersByTime(OPENING.duration));
+      expect(timing).not.toHaveBeenCalled();
+      expect(onDone).not.toHaveBeenCalled();
+      expect(screen.getByTestId("wink-eye")).toBeTruthy();
+
+      // The app is up, but the splash is still hiding: still waiting.
+      await screen.rerender(page(onDone, true, true));
+      await act(async () => void jest.advanceTimersByTime(100));
+      expect(timing).not.toHaveBeenCalled();
+
+      // The splash has gone: a frame on, the 2s starts, and only then.
+      await act(async () => hidden());
+      await act(async () => void jest.advanceTimersByTime(16));
+      expect(timing).toHaveBeenCalledWith(1, expect.objectContaining({ duration: OPENING.duration }));
+      await act(async () => void jest.advanceTimersByTime(OPENING.duration - 1));
+      expect(onDone).not.toHaveBeenCalled();
+      await act(async () => void jest.advanceTimersByTime(1));
+      expect(onDone).toHaveBeenCalledTimes(1);
+    } finally {
+      timing.mockRestore();
+    }
+  });
+
+  it("starts anyway if the signals never come, so it can't stay up", async () => {
+    const onDone = jest.fn();
+    await render(page(onDone, true, false));
+    await act(async () => void jest.advanceTimersByTime(OPENING_WAIT_MS));
+    expect(onDone).not.toHaveBeenCalled();
+    await act(async () => void jest.advanceTimersByTime(16));
+    await act(async () => void jest.advanceTimersByTime(OPENING.duration));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it("goes to the map at a tap (a screen reader's Skip too), once", async () => {
@@ -93,7 +142,13 @@ describe("the opening page", () => {
     const timing = jest.spyOn(Reanimated, "withTiming");
     try {
       const onDone = jest.fn();
-      await open(onDone);
+      await render(page(onDone, true, false));
+      // Not before the splash has gone and the app is up, Reduce Motion or not.
+      await act(async () => void jest.advanceTimersByTime(OPENING_STILL_MS));
+      expect(onDone).not.toHaveBeenCalled();
+      await screen.rerender(page(onDone, true, true));
+      await act(async () => screen.getByTestId("opening").props.onLayout());
+      await act(async () => void jest.advanceTimersByTime(16));
       expect(screen.queryByTestId("wink-eye")).toBeNull();
       expect(screen.getByText(OPENING_HEADLINE)).toBeTruthy();
       await act(async () => void jest.advanceTimersByTime(OPENING_STILL_MS));

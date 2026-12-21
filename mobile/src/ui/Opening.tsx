@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import * as SplashScreen from "expo-splash-screen";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated, {
   useReducedMotion,
@@ -48,6 +48,11 @@ export const OPENING = {
 export const OPENING_STILL_MS = 1200;
 /** A tap's quick fade to the map. */
 const SKIP_MS = 180;
+/**
+ * The longest it waits for the splash to go and the app underneath to be up before it runs anyway, so a lost
+ * signal can never keep it on screen.
+ */
+export const OPENING_WAIT_MS = 6000;
 
 /**
  * The app's opening page, on each cold start: the static splash hands over to the same Ü in the same place, which
@@ -55,8 +60,21 @@ const SKIP_MS = 180;
  * fades to show the map, already loaded underneath: about 2s in all, and a tap skips it. With Reduce Motion on, no
  * wink or movement: A1's page, still, then the map. It runs on the UI thread (Reanimated), so the map's loading
  * doesn't stutter it. Reduce Motion is read as it starts (Reanimated's own reading), so it never starts a wink.
+ *
+ * Its clock starts only once the static splash has gone (hideAsync has settled) and the app underneath has
+ * rendered (`appReady`), then a frame later: until then it holds its first frame, the splash's own Ü on black.
+ * Started at mount, the whole 2s ran out under the splash while the phone built the map, so it never showed.
  */
-export function Opening({ fontsReady, onDone }: { fontsReady: boolean; onDone: () => void }) {
+export function Opening({
+  fontsReady,
+  appReady,
+  onDone,
+}: {
+  fontsReady: boolean;
+  /** The app underneath has rendered its first screen (its heavy first render is over). */
+  appReady: boolean;
+  onDone: () => void;
+}) {
   const reducedMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
   const t = useSharedValue(reducedMotion ? 0.6 : 0);
@@ -67,7 +85,24 @@ export function Opening({ fontsReady, onDone }: { fontsReady: boolean; onDone: (
     onDone();
   }, [onDone]);
 
+  // The splash has gone (or there was none to hide): set from onLayout's hideAsync.
+  const [splashGone, setSplashGone] = useState(false);
+  const [waitedOut, setWaitedOut] = useState(false);
   useEffect(() => {
+    const timer = setTimeout(() => setWaitedOut(true), OPENING_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const [started, setStarted] = useState(false);
+  const ready = waitedOut || (splashGone && appReady);
+  useEffect(() => {
+    if (!ready || started) return;
+    // A frame on, so its first moving frame is drawn after the app's.
+    const frame = requestAnimationFrame(() => setStarted(true));
+    return () => cancelAnimationFrame(frame);
+  }, [ready, started]);
+
+  useEffect(() => {
+    if (!started) return;
     if (reducedMotion) {
       t.set(0.6);
       const timer = setTimeout(finish, OPENING_STILL_MS);
@@ -76,7 +111,7 @@ export function Opening({ fontsReady, onDone }: { fontsReady: boolean; onDone: (
     t.set(withTiming(1, { duration: OPENING.duration, easing: Easing.linear }));
     const timer = setTimeout(finish, OPENING.duration);
     return () => clearTimeout(timer);
-  }, [t, reducedMotion, finish]);
+  }, [started, t, reducedMotion, finish]);
 
   const skip = useCallback(() => {
     if (reducedMotion) return finish();
@@ -96,8 +131,10 @@ export function Opening({ fontsReady, onDone }: { fontsReady: boolean; onDone: (
       style={[styles.cover, cover]}
       // The splash goes once this is on screen, so there's no gap between them.
       onLayout={() => {
-        // It rejects only when there's no native splash to hide (Expo Go's own, the web): nothing to do then.
-        SplashScreen.hideAsync().catch(() => undefined);
+        // It rejects only when there's no native splash to hide (Expo Go's own, the web): it's gone either way.
+        SplashScreen.hideAsync()
+          .catch(() => undefined)
+          .then(() => setSplashGone(true));
       }}
     >
       {/* Outside the fan side's screens: its own dark palette (white words on black). */}

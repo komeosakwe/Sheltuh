@@ -387,12 +387,26 @@ describe("the feed item: host row, card, actions", () => {
   });
 
   describe("the going count", () => {
-    it("shows nothing when the API sends no count: no text, nothing in the card's name", async () => {
+    it("keeps the row's shape with no count: three empty squares and “Who’s going?”, never a number, Save and Share beside them", async () => {
       mockApi = feedOf([publicEvent(1, { title: "Here & Now" })]);
       await show(<SceneScreen />);
       const card = await screen.findByRole("link", { name: /^Here & Now, / });
       expect(card.props.accessibilityLabel).not.toMatch(/going/);
       expect(screen.queryByText(/going$/, { includeHiddenElements: true })).toBeNull();
+      const words = screen.getByText("Who’s going?", { includeHiddenElements: true });
+      expect(words).toHaveStyle({ color: dark.muted });
+      const stack = screen.getByTestId("avatar-stack-empty", { includeHiddenElements: true });
+      expect(stack.children).toHaveLength(3);
+      for (const square of stack.children) {
+        expect(StyleSheet.flatten((square as typeof stack).props.style)).toMatchObject({ width: 24, height: 24, borderRadius: 6, backgroundColor: figma.selected });
+      }
+      // One row: the going side and the heart and Share in it, side by side.
+      const save = screen.getByRole("button", { name: "Save Here & Now" });
+      const row = screen.getByTestId("going-row");
+      expect(within(row).getByRole("button", { name: "Save Here & Now" })).toBe(save);
+      expect(within(row).getByRole("button", { name: "Share Here & Now" })).toBeTruthy();
+      expect(within(row).getByTestId("avatar-stack-empty", { includeHiddenElements: true })).toBe(stack);
+      expect(StyleSheet.flatten(row.props.style)).toMatchObject({ flexDirection: "row", alignItems: "center" });
     });
 
     it("shows “{n} going” when sent, said once through the card's name (the row's text is hidden)", async () => {
@@ -401,6 +415,8 @@ describe("the feed item: host row, card, actions", () => {
       await screen.findByRole("link", { name: /, 1,204 going$/ });
       expect(screen.queryByText("1,204 going")).toBeNull();
       expect(screen.getByText("1,204 going", { includeHiddenElements: true })).toBeTruthy();
+      expect(screen.queryByText("Who’s going?", { includeHiddenElements: true })).toBeNull();
+      expect(screen.getByTestId("avatar-stack", { includeHiddenElements: true })).toBeTruthy();
     });
 
     it("never shows a count under 3, even if one is sent", async () => {
@@ -409,6 +425,7 @@ describe("the feed item: host row, card, actions", () => {
       const card = await screen.findByRole("link", { name: /^Here & Now, / });
       expect(card.props.accessibilityLabel).not.toMatch(/going/);
       expect(screen.queryByText("2 going", { includeHiddenElements: true })).toBeNull();
+      expect(screen.getByText("Who’s going?", { includeHiddenElements: true })).toBeTruthy();
     });
   });
 

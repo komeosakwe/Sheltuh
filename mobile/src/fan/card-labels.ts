@@ -35,6 +35,12 @@ export function feedGoingCount(event: Pick<SheltuhEvent, "goingCount">): number 
   return typeof count === "number" && Number.isInteger(count) && count >= GOING_COUNT_MIN ? count : null;
 }
 
+/**
+ * What the going row says with no count to show (none sent: fewer than 3 going, or the host turned Who's going off):
+ * true for each of those, never "0 going".
+ */
+export const GOING_EMPTY_LABEL = "Who’s going?";
+
 /** "113 going", "1,204 going". */
 export function goingLabel(count: number): string {
   return `${count.toLocaleString("en-AU")} going`;

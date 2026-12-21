@@ -78,6 +78,35 @@ function SlidingSquare({ x, cell }: { x: SharedValue<number>; cell: number }) {
   return <Animated.View testID="tab-indicator" pointerEvents="none" style={[styles.indicator, { width: cell }, slide]} />;
 }
 
+/** How much of tab `at`'s orange shows with the square at `x`: all of it under the square, none a cell away. */
+export function tintAt(x: number, cell: number, at: number): number {
+  "worklet";
+  if (cell <= 0) return 0;
+  return Math.max(0, Math.min(1, 1 - Math.abs(x - cell * at) / cell));
+}
+
+/**
+ * A floating tab's icon and name: grey, with an orange copy over it that shows as the square comes under the tab
+ * (on the UI thread, with the square), so the colour changes on the touch, not when the next screen has rendered.
+ */
+function TabFace({ icon, title, at, x, cell }: { icon: IconName; title: string; at: number; x: SharedValue<number>; cell: number }) {
+  const orange = useAnimatedStyle(() => ({ opacity: tintAt(x.value, cell, at) }));
+  return (
+    <>
+      <Icon name={icon} color={dark.muted} />
+      <Text style={[type.fLabel, { color: dark.muted }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+        {title}
+      </Text>
+      <Animated.View testID={`tab-tint-${at}`} style={[styles.tint, orange]} pointerEvents="none">
+        <Icon name={icon} color={brand.signal} />
+        <Text style={[type.fLabel, { color: brand.signal }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+          {title}
+        </Text>
+      </Animated.View>
+    </>
+  );
+}
+
 /**
  * A light tick on a tab change, where the phone has haptics on. Best effort: no Taptic Engine, or haptics off,
  * simply means no tick, and that must never stop the tab changing, so a failure is dropped here on purpose.
@@ -109,6 +138,8 @@ function useKeyboardShown(): boolean {
  * Re-tapping the selected tab scrolls its list to the top (the screen listens for `tabPress`).
  */
 export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
+  // The tab a touch-down already selected, so its release isn't taken as a re-tap.
+  const pressedIn = useRef<string | null>(null);
   const keyboardShown = useKeyboardShown();
   const floating = useFanLook().tabBar === "floating";
   const reducedMotion = useReducedMotion();
@@ -120,11 +151,16 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
   // turned phone: a new width puts it in place rather than sliding it there).
   const x = useSharedValue(cell * Math.max(selectedAt, 0));
   const placedCell = useRef(cell);
+  // Where the square was last sent: a press already sent it, so the navigation that follows doesn't restart it.
+  const aimed = useRef<number | null>(null);
   useEffect(() => {
     if (selectedAt < 0) return;
     const resized = placedCell.current !== cell;
     placedCell.current = cell;
-    moveSquare(x, cell * selectedAt, reducedMotion || resized);
+    const to = cell * selectedAt;
+    if (!resized && aimed.current === to) return;
+    aimed.current = to;
+    moveSquare(x, to, reducedMotion || resized);
   }, [x, cell, selectedAt, reducedMotion]);
   if (keyboardShown) return null;
   // The sliding square, once the bar is measured; till then the selected tab draws its own.
@@ -158,12 +194,32 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
           const options = descriptors[route.key]?.options;
           const title = options?.title ?? route.name;
           const label = options?.tabBarAccessibilityLabel ?? title;
-          const onPress = () => {
+          // A tab is chosen as the finger lands (as UIKit's tab bar does): the square and the colour move on the UI
+          // thread at once, with the tick, and the navigation follows once a frame is drawn, so the screen coming in
+          // never holds them up. A screen reader's activation (no touch-down) comes through onPress.
+          const select = () => {
             const event = emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-            if (selected || event.defaultPrevented) return;
-            if (sliding) moveSquare(x, cell * at, reducedMotion);
+            if (event.defaultPrevented) return;
+            if (sliding) {
+              aimed.current = cell * at;
+              moveSquare(x, cell * at, reducedMotion);
+            }
             tick();
-            navigateToTab(route.key);
+            // After the next frame is drawn (the square's first step in it), not in it.
+            requestAnimationFrame(() => setTimeout(() => navigateToTab(route.key), 0));
+          };
+          const onPressIn = () => {
+            pressedIn.current = selected ? null : route.key;
+            if (!selected) select();
+          };
+          const onPress = () => {
+            if (pressedIn.current === route.key) {
+              pressedIn.current = null;
+              return;
+            }
+            // Re-tapping the tab showing: its screen scrolls to the top (it listens for tabPress).
+            if (selected) emitter.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+            else select();
           };
           const tint = selected ? (floating ? brand.signal : dark.foreground) : dark.muted;
           return (
@@ -174,6 +230,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
               accessibilityState={{ selected }}
               accessibilityShowsLargeContentViewer
               accessibilityLargeContentTitle={title}
+              onPressIn={onPressIn}
               onPress={onPress}
               onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
               // The bar's 8 of padding is the floating tab's too: 56 tall to touch.
@@ -182,11 +239,17 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
             >
               {({ pressed }) =>
                 floating ? (
-                  <View testID={`tab-mark-${route.name}`} style={[styles.square, ((selected && !sliding) || (pressed && !selected)) && { backgroundColor: figma.selected }]}>
-                    <Icon name={ICONS[route.name] ?? "scene"} color={tint} />
-                    <Text style={[type.fLabel, { color: tint }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                      {title}
-                    </Text>
+                  <View testID={`tab-mark-${route.name}`} style={[styles.square, ((selected && !sliding) || (pressed && !selected && !sliding)) && { backgroundColor: figma.selected }]}>
+                    {sliding ? (
+                      <TabFace icon={ICONS[route.name] ?? "scene"} title={title} at={at} x={x} cell={cell} />
+                    ) : (
+                      <>
+                        <Icon name={ICONS[route.name] ?? "scene"} color={tint} />
+                        <Text style={[type.fLabel, { color: tint }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                          {title}
+                        </Text>
+                      </>
+                    )}
                   </View>
                 ) : (
                   <View
@@ -242,6 +305,7 @@ const styles = StyleSheet.create({
   tab: { flex: 1, minHeight: TARGET_MIN, alignItems: "center", justifyContent: "center" },
   // Each tab fills its quarter; the 40 square plus the bar's 8 padding makes a 48+ target.
   floatingTab: { flex: 1, minHeight: 40 },
+  tint: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   square: { flex: 1, minHeight: 40, alignItems: "center", justifyContent: "center", borderRadius: radius.control, overflow: "hidden" },
   mark: { width: 48, minHeight: 40, alignItems: "center", justifyContent: "center", borderRadius: radius.control, paddingTop: space(0.5) },
   dotSlot: { width: 12, height: 4, marginTop: 6, alignItems: "center" },
