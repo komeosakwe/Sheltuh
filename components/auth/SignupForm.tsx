@@ -9,11 +9,16 @@ import { AgreeNote } from "@/components/auth/LegalNote";
 import PasswordField from "@/components/auth/PasswordField";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { forgetNewsletterIntent, rememberNewsletterIntent } from "@/lib/auth/newsletter-intent";
 import { emailError, passwordError } from "@/lib/auth/password-rules";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
+import { currentNewsletterConsent } from "@/lib/newsletter";
 import { withNext } from "@/lib/safe-next-path";
 
 const FORM_ERROR_ID = "signup-error";
+const NEWSLETTER_HINT_ID = "signup-newsletter-hint";
+/** The weekly email's tick box wording, from the consent registry: what's shown is what's recorded. */
+const NEWSLETTER = currentNewsletterConsent("web_signup");
 
 type Field = "email" | "password";
 
@@ -24,6 +29,12 @@ type Field = "email" | "password";
  * marked and described by its error. The password rules tick live (PasswordField),
  * shown once the password is focused or filled. The page's one privacy line
  * (AgreeNote, for Apple and Google above too) sits right under Sign up.
+ *
+ * "Send me what's on each week" (the weekly email, lib/newsletter.ts) is never
+ * ticked for them. The account can only opt in once its email is verified, so
+ * a ticked sign-up is noted for /verify (lib/auth/newsletter-intent.ts), and an
+ * unticked one clears any earlier note. Apple and Google sign-ups have no tick
+ * box (docs/architecture.md, "Weekly email (beehiiv)").
  */
 export default function SignupForm({ next }: { next?: string } = {}) {
   const auth = useAuth();
@@ -34,6 +45,7 @@ export default function SignupForm({ next }: { next?: string } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<AuthErrorField[]>([]);
   const [loading, setLoading] = useState(false);
+  const [newsletter, setNewsletter] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const focusAfterRender = useFocusAfterRender();
@@ -85,6 +97,8 @@ export default function SignupForm({ next }: { next?: string } = {}) {
       // The form went while it waited: send nothing.
       if (token === HUMAN_CHECK_CANCELLED) return;
       await auth.signUp(email.trim(), password, token);
+      if (newsletter) rememberNewsletterIntent(email.trim(), NEWSLETTER.version);
+      else forgetNewsletterIntent();
       router.push(withNext("/verify", next, { email: email.trim() }));
     } catch (err) {
       const message = err instanceof Error ? err.message : "Couldn't sign up.";
@@ -139,6 +153,24 @@ export default function SignupForm({ next }: { next?: string } = {}) {
         invalidBy={invalidBy("password")}
         rules
       />
+
+      <div className="flex flex-col gap-1">
+        <label className="flex min-h-11 items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            name="newsletter"
+            className="size-5 shrink-0"
+            checked={newsletter}
+            onChange={(e) => setNewsletter(e.target.checked)}
+            aria-describedby={NEWSLETTER_HINT_ID}
+          />
+          {NEWSLETTER.label}
+        </label>
+        {/* Under the label's words: the box (20) and the gap (12) in. */}
+        <p id={NEWSLETTER_HINT_ID} className="pl-8 text-xs text-muted">
+          {NEWSLETTER.hint}
+        </p>
+      </div>
 
       {error && (
         <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger">

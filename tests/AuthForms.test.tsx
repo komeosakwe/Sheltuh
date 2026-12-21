@@ -8,7 +8,9 @@ import InlineReauth from "@/components/auth/InlineReauth";
 import LoginForm from "@/components/auth/LoginForm";
 import SignupForm from "@/components/auth/SignupForm";
 import VerifyForm from "@/components/auth/VerifyForm";
+import { ApiError } from "@/lib/api/client";
 import { SessionAlreadyEndedError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
+import { NEWSLETTER_INTENT_MAX_AGE_MS, rememberNewsletterIntent } from "@/lib/auth/newsletter-intent";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 /*
@@ -22,6 +24,9 @@ import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 const track = vi.fn();
 vi.mock("@/lib/analytics", () => ({ track: (...args: unknown[]) => track(...args) }));
 
+const setMyNewsletter = vi.fn();
+vi.mock("@/lib/api/newsletter", () => ({ setMyNewsletter: (...args: unknown[]) => setMyNewsletter(...args) }));
+
 const push = vi.fn();
 let searchParams = new URLSearchParams();
 vi.mock("next/navigation", () => ({
@@ -33,7 +38,10 @@ afterEach(() => {
   cleanup();
   push.mockReset();
   track.mockReset();
+  setMyNewsletter.mockReset();
   searchParams = new URLSearchParams();
+  sessionStorage.clear();
+  vi.restoreAllMocks();
 });
 
 function renderWith(ui: ReactElement, overrides: Partial<AuthContextValue> = {}) {
@@ -551,5 +559,121 @@ describe("fieldsForAuthError", () => {
 
   it("falls back to the form's guess for anything else", () => {
     expect(fieldsForAuthError("Something odd", ["code"])).toEqual(["code"]);
+  });
+});
+
+describe("the weekly email at sign-up (web)", () => {
+  const INTENT_KEY = "sheltuh:newsletter-intent";
+  const stored = () => {
+    const raw = sessionStorage.getItem(INTENT_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+  };
+
+  async function signUp(tick: boolean, email = "Mia@Example.com") {
+    const auth = renderWith(<SignupForm />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: email } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Hunter222" } });
+    if (tick) fireEvent.click(screen.getByRole("checkbox", { name: "Send me what's on each week" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    return auth;
+  }
+
+  async function verify(overrides: Partial<AuthContextValue> = {}, email = "mia@example.com") {
+    searchParams = new URLSearchParams({ email });
+    const auth = renderWith(<VerifyForm />, overrides);
+    fireEvent.change(screen.getByLabelText(/code/i), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify email" }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    return auth;
+  }
+
+  it("is an unticked box before Sign up, labelled and described from the registry, a 44px row with a 20px box", () => {
+    renderWith(<SignupForm />);
+    const box = screen.getByRole("checkbox", { name: "Send me what's on each week" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription("One email a week. Unsubscribe any time.");
+    expect(box).toHaveClass("size-5");
+    expect(box.closest("label")).toHaveClass("min-h-11");
+    const button = screen.getByRole("button", { name: "Sign up" });
+    expect(box.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a ticked sign-up keeps {email, version, at} for /verify; nothing is sent before the email is verified", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    await signUp(true);
+    expect(stored()).toEqual({ email: "Mia@Example.com", version: "web_signup-2026-12", at: 1_800_000_000_000 });
+    expect(setMyNewsletter).not.toHaveBeenCalled();
+  });
+
+  it("an unticked sign-up clears an earlier tick", async () => {
+    rememberNewsletterIntent("mia@example.com", "web_signup-2026-12");
+    await signUp(false);
+    expect(stored()).toBeNull();
+  });
+
+  it("a refused sign-up keeps nothing", async () => {
+    renderWith(<SignupForm />, { signUp: vi.fn().mockRejectedValue(new Error("User already registered")) });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "mia@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Hunter222" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Send me what's on each week" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+    await screen.findByRole("alert");
+    expect(stored()).toBeNull();
+  });
+
+  it("once verified, the same address (any case) is opted in with the version shown, for the verified account's own token, and the tick is cleared", async () => {
+    setMyNewsletter.mockResolvedValue({ subscribed: true });
+    rememberNewsletterIntent("Mia@Example.com", "web_signup-2026-12");
+    const getAccessTokenFor = vi.fn().mockResolvedValue("new-account-token");
+    await verify({ getAccessTokenFor });
+    expect(setMyNewsletter).toHaveBeenCalledTimes(1);
+    const [input, getToken] = setMyNewsletter.mock.calls[0] as [unknown, () => Promise<string>];
+    expect(input).toEqual({ subscribed: true, consentVersion: "web_signup-2026-12" });
+    await expect(getToken()).resolves.toBe("new-account-token");
+    expect(getAccessTokenFor).toHaveBeenCalledWith({ email: "mia@example.com" });
+    expect(stored()).toBeNull();
+  });
+
+  it("another address's tick opts nobody in, and is cleared", async () => {
+    rememberNewsletterIntent("someone@example.com", "web_signup-2026-12");
+    await verify();
+    expect(setMyNewsletter).not.toHaveBeenCalled();
+    expect(stored()).toBeNull();
+  });
+
+  it("a tick 24 hours old or more, or with a version that isn't a sign-up's, opts nobody in", async () => {
+    rememberNewsletterIntent("mia@example.com", "web_signup-2026-12", Date.now() - NEWSLETTER_INTENT_MAX_AGE_MS);
+    await verify();
+    expect(setMyNewsletter).not.toHaveBeenCalled();
+    cleanup();
+    push.mockReset();
+    rememberNewsletterIntent("mia@example.com", "footer-2026-12");
+    await verify();
+    expect(setMyNewsletter).not.toHaveBeenCalled();
+  });
+
+  it("no tick: nothing is sent", async () => {
+    await verify();
+    expect(setMyNewsletter).not.toHaveBeenCalled();
+  });
+
+  it("a failed opt-in never holds them up: they go on at once, and the warning has no address in it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    setMyNewsletter.mockRejectedValue(new ApiError(503, "unavailable", undefined, { code: "newsletter_unavailable" }));
+    rememberNewsletterIntent("mia@example.com", "web_signup-2026-12");
+    await verify();
+    expect(push).toHaveBeenCalledWith("/events");
+    await waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/mia|example\.com/i);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("an opt-in still in flight doesn't hold up the navigation either", async () => {
+    setMyNewsletter.mockReturnValue(pending());
+    rememberNewsletterIntent("mia@example.com", "web_signup-2026-12");
+    await verify();
+    expect(setMyNewsletter).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(1);
   });
 });

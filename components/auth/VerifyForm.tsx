@@ -7,7 +7,10 @@ import AuthField, { fieldsForAuthError, useFocusAfterRender, type AuthErrorField
 import HumanCheckField from "@/components/auth/HumanCheckField";
 import { Button } from "@/components/ui/Button";
 import { track } from "@/lib/analytics";
+import { ApiError } from "@/lib/api/client";
+import { setMyNewsletter } from "@/lib/api/newsletter";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { takeNewsletterIntent } from "@/lib/auth/newsletter-intent";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { DEFAULT_AFTER_SIGN_IN, safeNextPath, withNext } from "@/lib/safe-next-path";
 
@@ -26,6 +29,13 @@ const FORM_ERROR_ID = "verify-error";
  *
  * Cloudflare Turnstile (lib/auth/useHumanCheck.ts) guards only "Resend code",
  * so its widget (and Cloudflare's script) is added only once that's pressed.
+ *
+ * Once the code is confirmed (the email is now verified and signed in), a
+ * "Send me what's on each week" ticked at sign-up in this tab, for this
+ * address, under 24 hours ago (lib/auth/newsletter-intent.ts) turns the weekly
+ * email on for the account's own address, with the wording's version it was
+ * shown. That's never waited on: they go on at once, and a failure is only
+ * logged (no address): they can turn it on in Settings.
  */
 export default function VerifyForm() {
   const auth = useAuth();
@@ -92,8 +102,21 @@ export default function VerifyForm() {
     setLoading(true);
     try {
       // Confirming also signs the new account in.
-      await auth.confirmSignUp(email.trim(), code.trim());
+      const address = email.trim();
+      await auth.confirmSignUp(address, code.trim());
       track("sign_up_completed", { signup_method: "email" });
+      const newsletterVersion = takeNewsletterIntent(address);
+      if (newsletterVersion) {
+        // Only ever for the account just verified: the token is refused if this browser's session is anyone else's.
+        setMyNewsletter({ subscribed: true, consentVersion: newsletterVersion }, () =>
+          auth.getAccessTokenFor({ email: address }),
+        ).catch((err: unknown) => {
+          console.warn(
+            "Weekly email: the opt-in ticked at sign-up didn't go through",
+            err instanceof ApiError ? `(${err.status}).` : "(no response).",
+          );
+        });
+      }
       router.push(safeNextPath(next) ?? DEFAULT_AFTER_SIGN_IN);
     } catch (err) {
       showServerError(err instanceof Error ? err.message : "Couldn't verify that code.", ["code"]);
