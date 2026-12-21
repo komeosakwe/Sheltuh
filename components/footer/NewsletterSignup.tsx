@@ -64,6 +64,9 @@ function problemFor(err: unknown): Problem {
  * `nl_hp` is a honeypot: an off-screen field in an aria-hidden wrapper, out of the tab order and autofill, sent as
  * the browser left it (a person leaves it empty; a bot that fills it gets the same answer and nothing is stored).
  *
+ * "What's on each week" names the section (a region landmark) but isn't a heading, as the footer's other labels
+ * aren't: the footer is on every page, and stays out of each page's own heading outline.
+ *
  * In the demo (no live API) the field and button are disabled and say so: nothing is ever sent.
  */
 export default function NewsletterSignup() {
@@ -128,9 +131,9 @@ export default function NewsletterSignup() {
     >
       <div className="flex flex-col items-start gap-3">
         <DotsMark size="sm" className="text-signal" />
-        <h2 id={headingId} className="font-heading text-3xl leading-9 text-balance lg:text-4xl lg:leading-10">
+        <p id={headingId} className="font-heading text-3xl leading-9 text-balance lg:text-4xl lg:leading-10">
           What&rsquo;s on each week
-        </h2>
+        </p>
       </div>
 
       <form onSubmit={handleSubmit} noValidate aria-labelledby={headingId} className="relative flex w-full flex-col gap-2 lg:max-w-lg lg:justify-self-end">

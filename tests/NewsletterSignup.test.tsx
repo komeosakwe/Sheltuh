@@ -57,7 +57,9 @@ describe("NewsletterSignup", () => {
   it("is a section headed What's on each week, with a labelled Email field, Sign up, the registry's small print and the Privacy Policy under it", () => {
     render(<NewsletterSignup />);
     const section = screen.getByRole("region", { name: "What’s on each week" });
-    expect(within(section).getByRole("heading", { level: 2, name: "What’s on each week" })).toBeInTheDocument();
+    // A label, not a heading: the footer stays out of every page's heading outline.
+    expect(within(section).queryByRole("heading")).toBeNull();
+    expect(within(section).getByText("What’s on each week")).toHaveClass("font-heading");
     expect(field()).toHaveAttribute("type", "email");
     expect(field()).toHaveAttribute("autocomplete", "email");
     expect(signUp()).toHaveAttribute("type", "submit");
