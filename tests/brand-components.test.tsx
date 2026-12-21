@@ -122,7 +122,8 @@ describe("Footer", () => {
     expect(wordmark).not.toHaveClass("w-full");
     // Latte's 1201 "Site footer" (769:12532) has no bottom row: the legal links are Our company's.
     expect(screen.queryByRole("navigation", { name: "Legal" })).toBeNull();
-    expect(footer?.querySelector(".border-t")).toBeNull();
+    // The only rule inside is the one over the weekly email's sign-up (not a legal row: no links but its Privacy Policy).
+    expect([...(footer?.querySelectorAll(".border-t") ?? [])]).toEqual([footer?.querySelector("[data-newsletter-signup]")]);
   });
 
   it("ends with the © line on its own, this year's, quietly in Mono/S grey, 48 below everything, not in a nav (the owner's call)", () => {
@@ -192,6 +193,16 @@ describe("Footer", () => {
     expect(wordmark.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("has the weekly email's sign-up after Contact Sheltüh and before the © line, over a 1px rule", () => {
+    render(<Footer />);
+    const signup = screen.getByRole("region", { name: "What’s on each week" });
+    expect(signup).toHaveClass("border-t", "border-footer-line", "mt-12");
+    const contact = screen.getByRole("navigation", { name: "Contact Sheltüh" });
+    const copyright = screen.getByText(`© ${new Date().getFullYear()} Sheltüh`);
+    expect(contact.compareDocumentPosition(signup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(signup.compareDocumentPosition(copyright) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("holds the Theme switch under the campaign line, before the columns", () => {
     render(<Footer />);
     const theme = screen.getByRole("group", { name: "Theme" });
@@ -203,8 +214,13 @@ describe("Footer", () => {
 
   it("shows every link without expanding anything: no disclosures, Mono/S labels, Body/S (14/1.3) rows 8 apart with 24px targets, three groups in a row with Contact below, then one row", () => {
     const { container } = render(<Footer />);
-    // The only buttons are the theme switch's two.
-    expect(within(container).queryAllByRole("button").filter((b) => !b.closest("[data-theme-switch]"))).toEqual([]);
+    // The only buttons are the theme switch's two and the weekly email's Sign up.
+    expect(
+      within(container)
+        .queryAllByRole("button")
+        .filter((b) => !b.closest("[data-theme-switch]"))
+        .map((b) => [b.textContent, b.closest("[data-newsletter-signup]") !== null]),
+    ).toEqual([["Sign up", true]]);
     for (const name of ["Fan support", "Explore", "Our company"]) {
       const nav = screen.getByRole("navigation", { name });
       expect(within(nav).getByRole("list").className).not.toMatch(/(?:^|\s)hidden(?:\s|$)/);

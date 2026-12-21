@@ -4,6 +4,7 @@ import Wordmark from "@/components/brand/Wordmark";
 import InstallPrompt from "@/components/pwa/InstallPrompt";
 import ThemeSwitch from "@/components/theme/ThemeSwitch";
 import FooterContactIcon from "@/components/footer/FooterContactIcon";
+import NewsletterSignup from "@/components/footer/NewsletterSignup";
 import { FOOTER_LABEL_CLASS } from "@/components/footer/footer-styles";
 import OrganisersLink from "@/components/nav/OrganisersLink";
 import { ORGANISERS_HREF } from "@/lib/organiser-nav";
@@ -80,7 +81,9 @@ const contactClass =
  * block takes the free width and the four columns sit at the right, each as wide as its words, 64 apart. Column
  * labels are Mono/S #a3a3a3; links Body/S (14/1.3) 8 apart. Contact Sheltüh: LinkedIn, Instagram (lib/contact.ts,
  * opening in a new tab) and email, each a line icon (26px in the 28px frame) named for screen readers. The frames have
- * no legal row; the legal links (Privacy Act, ACL) are Our company's last links. Then, 48 below at every width, the
+ * no legal row; the legal links (Privacy Act, ACL) are Our company's last links. Then, 48 below, the weekly email's
+ * sign-up (NewsletterSignup, a client component: "What's on each week" over a 1px rule, the form beside it from 1024px).
+ * Then, 48 below at every width, the
  * "© {year} Sheltüh" line on its own, quietly in the column labels' Mono/S grey (the owner's call: not in the 1201
  * frames, and no legal row with it, no rule above it). The year is the render's: a statically built page shows its
  * build year until the next build. `data-page-end`: the page's last block, which gains bottom room while the map's
@@ -145,6 +148,7 @@ export default function Footer() {
             </ul>
           </nav>
         </div>
+        <NewsletterSignup />
         <p data-copyright="" className={`mt-12 flex min-h-6 items-center ${FOOTER_LABEL_CLASS}`}>
           © {new Date().getFullYear()} Sheltüh
         </p>
