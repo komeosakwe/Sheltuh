@@ -11,7 +11,11 @@ import type {
 
 const base = (eventId: string) => `/events/${encodeURIComponent(eventId)}/going`;
 
-/** Public count of members going, and `interestedCount` (ticketless "I'm going", null below three). */
+/**
+ * Public count of members going, and `interestedCount` (every ticketless "I'm
+ * going" tap, null below three): two separate numbers, never added together.
+ * Shared at the CDN for up to about a minute, so it can lag the viewer's own change.
+ */
 export function getGoingSummary(eventId: string) {
   return apiFetch<GoingSummary>(base(eventId));
 }

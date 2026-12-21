@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { putMyExternalGoing } from "@/lib/server/handlers/external-going";
-import { getGoingSummary, listGoingAttendees } from "@/lib/server/handlers/going";
+import { deleteMyGoing, getGoingSummary, listGoingAttendees } from "@/lib/server/handlers/going";
 import { deleteMyInterest, getMyInterest, INTEREST_RATE_LIMIT, putMyInterest } from "@/lib/server/handlers/interest";
 import type { EventRecord } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
@@ -211,24 +211,49 @@ describe("interestedCount on GET /events/{id}/going", () => {
     expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false, interestedCount: 3 });
   });
 
-  it("counts each person once: a member counted on Who's Going is left out of interestedCount", async () => {
-    // Three ticket holders opted in to Who's Going who also tapped "I'm going".
-    const holders = [await goingMember(api, event), await goingMember(api, event), await goingMember(api, event)];
+  it("counts every tap, separately from Who's Going's count: leaving Who's Going never moves it", async () => {
+    // Four ticket holders opted in to Who's Going who also tapped "I'm going": in both numbers.
+    const holders = [
+      await goingMember(api, event),
+      await goingMember(api, event),
+      await goingMember(api, event),
+      await goingMember(api, event),
+    ];
     for (const h of holders) expect((await put(h)).status).toBe(200);
-    // A ticket holder who never opted in to Who's Going isn't in `count`, so they're counted here.
+    expect((await summary()).body).toEqual({ count: 4, closed: false, countHidden: false, interestedCount: 4 });
+    // A ticket holder who never opted in, and two fans without tickets.
     const quiet = await member(api);
     await insertOrder(api, event, quiet.email);
     expect((await put(quiet)).status).toBe(200);
     await tap(2);
-    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: 3 });
+    expect((await summary()).body).toEqual({ count: 4, closed: false, countHidden: false, interestedCount: 7 });
 
-    // Suspended: out of `count`, so counted here instead.
-    await suspend(api, holders[0]);
-    expect((await summary()).body).toEqual({ count: 0, closed: false, countHidden: true, interestedCount: 4 });
+    // Leaving Who's Going moves `count` alone: the two numbers never move
+    // together, so a watcher can't tell that the one who left had tapped.
+    const left = await api.call(deleteMyGoing, { token: holders[0].token, params: params(), method: "DELETE" });
+    expect(left.status).toBe(200);
+    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: 7 });
 
-    // Who's Going switched off: `count` is closed, so every tap counts here.
+    // Suspension and the organiser's switch change `count` only too.
+    await suspend(api, holders[1]);
+    expect((await summary()).body).toEqual({ count: 0, closed: false, countHidden: true, interestedCount: 7 });
     await api.db.query(`update public.events set whos_going_enabled = false where id = $1`, [event.eventId]);
-    expect((await summary()).body).toMatchObject({ closed: true, interestedCount: 6 });
+    expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false, interestedCount: 7 });
+
+    // Only an undo lowers it.
+    expect((await del(holders[2])).status).toBe(200);
+    expect(await interestedCount()).toBe(6);
+  });
+
+  it("reaches the threshold with taps by members who are also on Who's Going", async () => {
+    const holders = [await goingMember(api, event), await goingMember(api, event)];
+    for (const h of holders) expect((await put(h)).status).toBe(200);
+    expect(await interestedCount()).toBeNull();
+    const third = await goingMember(api, event);
+    expect((await put(third)).status).toBe(200);
+    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: 3 });
+    expect((await del(third)).status).toBe(200);
+    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: null });
   });
 
   it("never puts a tapper on the Who's Going list", async () => {

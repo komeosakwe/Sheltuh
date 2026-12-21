@@ -2464,9 +2464,10 @@ export interface GoingSummary {
   /** Fewer than 3 are going, so `count` is withheld (sent as 0). Always false when `closed`. */
   countHidden: boolean;
   /**
-   * How many more said "I'm going" without a ticket (PUT
-   * /api/events/{eventId}/interested/me): count only, never who. Nobody is
-   * in both numbers: a member counted in `count` is left out of this one.
+   * How many said "I'm going" without a ticket (PUT
+   * /api/events/{eventId}/interested/me): every live tap, count only, never
+   * who. Separate from `count`: a ticket holder on Who's Going who also
+   * tapped is in both, so show the two apart and never add them together.
    * null below 3 (the same threshold as `count`), and for an event that is
    * external or has ended. Independent of `closed` (Who's Going switched off
    * doesn't hide it). Always sent by GET /going; optional so older fixtures

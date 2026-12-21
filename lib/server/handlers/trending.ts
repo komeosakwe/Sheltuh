@@ -24,6 +24,9 @@ import {
  * Trending (docs/architecture.md, "Trending"). The score is computed in the
  * database (private.refresh_trending, supabase/migrations/20261023000000_trending.sql)
  * into a snapshot; these routes refresh it, serve it and let admins curate it.
+ * The ticketless "I'm going" taps (private.event_interest, going.ts
+ * INTERESTED_COUNT) must never be a signal here or in refresh_trending: a tap
+ * needs no ticket, so a few accounts could move an event up.
  */
 
 /** Below this many events still eligible at read time, the list is empty (the home hides the section). */

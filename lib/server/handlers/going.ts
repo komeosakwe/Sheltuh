@@ -1,6 +1,6 @@
 import { requireCaller, requireVerifiedCaller, type Caller } from "../auth";
 import type { Db } from "../db";
-import { HttpError, ok, okPrivate, tooManyRequests, windowSeconds } from "../http";
+import { HttpError, okPrivate, okPublic, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { avatarVersionOf, toGoingAttendee } from "../records";
 import type { Handler } from "../route";
@@ -47,20 +47,29 @@ export const GOING_COUNT_THRESHOLD = 3;
 export const INTEREST_OPEN = `(e.ticketing_mode = 'sheltuh' and e.ends_at > now())`;
 
 /**
- * SQL (over `e`): how many tapped "I'm going" without being counted on Who's
- * Going, or null when interest isn't open. Each person is counted once: a
- * member whose opt-in is in the Who's Going count (open, not suspended) is
- * left out here; one whose opt-in isn't counted (Who's Going switched off,
- * suspended, or no opt-in) is counted here. The primary keys of
- * event_interest and event_attendees' unique (event_id, user_id) serve it.
+ * SQL (over `e`): how many tapped "I'm going" without a ticket
+ * (private.event_interest), or null when interest isn't open. Every live tap,
+ * with no exclusion: a ticket holder on Who's Going who also tapped is in
+ * both numbers. Leaving them out here would make the two numbers move
+ * together (one down, one up) when that member leaves Who's Going, which
+ * names them to anyone watching the list. The primary key serves it.
+ *
+ * Shown on the event page only. It must never feed trending, the feed's
+ * `goingCount`, ranking or any other ordering: a tap needs no ticket, so two
+ * accounts' worth of taps would move an event up (docs/architecture.md,
+ * "Interested (going without a ticket)", "Accepted risks").
  */
 export const INTERESTED_COUNT = `case when ${INTEREST_OPEN} then (
-             select count(*)::int from private.event_interest i
-              where i.event_id = e.id
-                and not (${OPEN} and exists (
-                  select 1 from public.event_attendees a
-                   where a.event_id = i.event_id and a.user_id = i.user_id and not ${SUSPENDED_ATTENDEE})))
+             select count(*)::int from private.event_interest i where i.event_id = e.id)
            end`;
+
+/**
+ * GET /going's shared cache: the event page's window (public-events.ts
+ * PUBLIC_EVENT_CACHE_CONTROL, and external-going's), at most about a minute
+ * stale. Spelled out, not imported: public-events.ts imports this module at
+ * load time. going.test.ts pins that the two match.
+ */
+export const GOING_SUMMARY_CACHE_CONTROL = "public, max-age=0, s-maxage=15, stale-while-revalidate=45";
 
 /** A count withheld below GOING_COUNT_THRESHOLD, as null (absent counts never say how few). */
 export const shownCount = (count: number | null | undefined): number | null =>
@@ -75,9 +84,14 @@ export const ATTENDEE_LIST_RATE_LIMIT = { hits: 30, window: "10 minutes" } as co
 
 /**
  * GET /api/events/[eventId]/going — public; only counts, never who, and not
- * even those below the threshold. `interestedCount`: the ticketless "I'm
- * going" taps (handlers/interest.ts, INTERESTED_COUNT), null below the
- * threshold or when interest isn't open (external or ended).
+ * even those below the threshold. `interestedCount`: every ticketless "I'm
+ * going" tap (handlers/interest.ts, INTERESTED_COUNT), separate from `count`
+ * (a person can be in both), null below the threshold or when interest isn't
+ * open (external or ended). Nothing in it depends on the caller (no token is
+ * read), so a CDN shares it briefly (GOING_SUMMARY_CACHE_CONTROL), as
+ * external-going's. That coarsens casual polling and spares the database;
+ * it isn't a privacy control (an edge miss or a changed query string reads
+ * fresh).
  */
 export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { eventId }, { db }) => {
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);
@@ -98,7 +112,7 @@ export const getGoingSummary: Handler<{ eventId: string }> = async (_req, { even
     countHidden,
     interestedCount: shownCount(row.interested_count),
   };
-  return ok(summary);
+  return okPublic(summary, GOING_SUMMARY_CACHE_CONTROL);
 };
 
 /**

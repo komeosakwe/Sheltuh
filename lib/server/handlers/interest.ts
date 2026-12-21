@@ -57,8 +57,8 @@ export const getMyInterest: Handler<{ eventId: string }> = async (req, { eventId
  * PUT /api/events/[eventId]/interested/me — "I'm going" without a ticket.
  * Verified email (403), rate-limited (429); the event must be published
  * (404), Sheltüh-ticketed and not ended (409), all re-checked under a lock by
- * private.set_event_interest. Idempotent. A ticket holder may tap too; the
- * count leaves out anyone already counted on Who's Going.
+ * private.set_event_interest. Idempotent. A ticket holder may tap too, and is
+ * then in both GET /going numbers (going.ts INTERESTED_COUNT: no exclusion).
  */
 export const putMyInterest: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);

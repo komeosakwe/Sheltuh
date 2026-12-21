@@ -14,7 +14,7 @@ import { GOING_COUNT_THRESHOLD, OPEN as WHOS_GOING_OPEN, SUSPENDED_ATTENDEE } fr
  * event) can take up to about 3 minutes to show: docs/architecture.md, "CDN
  * windows". Checkout and fulfilment always read the database. The items'
  * `goingCount` lags by the same window (the event page's own counts are
- * fresher: going.ts sets no cache header, external-going 15 seconds).
+ * fresher: going.ts and external-going share 15 seconds).
  */
 export const PUBLIC_EVENTS_CACHE_CONTROL = "public, max-age=0, s-maxage=60, stale-while-revalidate=120";
 
@@ -40,7 +40,8 @@ export const PUBLIC_EVENT_CACHE_CONTROL = "public, max-age=0, s-maxage=15, stale
  * A correlated subquery in the page's one statement, like EVENT_SELECT's own
  * per-event columns: no extra round trip per event or per page. Below
  * GOING_COUNT_THRESHOLD it's dropped in feedItemOf, so the feed never says
- * how few.
+ * how few. Never the ticketless "I'm going" taps (private.event_interest,
+ * going.ts INTERESTED_COUNT): they must not feed the feed or its order.
  */
 const FEED_GOING_COUNT = `case
            when ${WHOS_GOING_OPEN} then (
