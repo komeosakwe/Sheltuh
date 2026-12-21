@@ -12,6 +12,7 @@ import { signInMethodsLabel } from "@/lib/auth/oauth";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { useProfile } from "@/lib/auth/useProfile";
+import { newsletterEnabled } from "@/lib/newsletter-flag";
 import { withNext } from "@/lib/safe-next-path";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { SUPPORT_EMAIL } from "@/lib/contact";
@@ -28,7 +29,7 @@ const RETURN_TO = "/account";
  * visibility switch: one Save) and Privacy (Blocked members, how we handle your information,
  * Delete your profile behind a disclosure). Right: Sign-in (the email and how it signs in, Sign
  * out: the only log-out on tablet and mobile), Notifications (the weekly "what's on" email's switch:
- * NewsletterCard), Events (Your events for organisers, else Organise events; Organisers you
+ * NewsletterCard, while NEXT_PUBLIC_NEWSLETTER is on), Events (Your events for organisers, else Organise events; Organisers you
  * follow), and how to delete the whole account. The frames' Personalised picks has nothing behind
  * it yet, so it isn't shown.
  */
@@ -131,8 +132,9 @@ export default function AccountContent() {
           )}
         </section>
 
-        {/* Keyed on the account, so another account's choice is never shown or changed. */}
-        <NewsletterCard key={accountKey(auth) ?? ""} getToken={auth.getAccessToken} returnTo={RETURN_TO} />
+        {/* Keyed on the account, so another account's choice is never shown or changed; only once the weekly email is
+            switched on (NEXT_PUBLIC_NEWSLETTER). */}
+        {newsletterEnabled() && <NewsletterCard key={accountKey(auth) ?? ""} returnTo={RETURN_TO} />}
 
         {eventsRow && (
           <section className={settingsCardClass} aria-labelledby="events-title">
@@ -165,7 +167,7 @@ function DemoAccount() {
         <DemoNotice>Accounts aren&rsquo;t available in this demo.</DemoNotice>
       </div>
       <DemoProfileCard />
-      <DemoNewsletterCard />
+      {newsletterEnabled() && <DemoNewsletterCard />}
     </div>
   );
 }

@@ -823,8 +823,46 @@ describe("AccountContent: the weekly email (Notifications)", () => {
   const card = () => screen.getByRole("region", { name: "Notifications" });
   const toggle = () => within(card()).getByRole("switch", { name: "Send me what's on each week" });
 
+  // Switched on (NEXT_PUBLIC_NEWSLETTER), as it will be once launched; the "switched off" tests turn it off.
   beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_NEWSLETTER", "1");
     getMyProfile.mockResolvedValue(PROFILE);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("switched off (NEXT_PUBLIC_NEWSLETTER not 1): no card, and nothing is fetched", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEWSLETTER", "");
+    renderAccount();
+    await screen.findByRole("region", { name: "Sign-in" });
+    await waitFor(() => expect(getMyProfile).toHaveBeenCalled());
+    expect(screen.queryByRole("region", { name: "Notifications" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /what's on/i })).toBeNull();
+    expect(getMyNewsletter).not.toHaveBeenCalled();
+    cleanup();
+    renderAccount(fakeAuthValue({ configured: false, status: "signed-out" }));
+    expect(screen.queryByRole("region", { name: "Notifications" })).toBeNull();
+  });
+
+  it("asks with the token of the account it was shown for: another account's session here is refused before anything is sent", async () => {
+    const getAccessTokenFor = vi.fn().mockResolvedValue("mia-token");
+    renderAccount(fakeAuthValue({ email: "mia@example.com", getAccessTokenFor }));
+    await waitFor(() => expect(getMyNewsletter).toHaveBeenCalled());
+    const getToken = getMyNewsletter.mock.calls[0][0] as () => Promise<string>;
+    await expect(getToken()).resolves.toBe("mia-token");
+    expect(getAccessTokenFor).toHaveBeenCalledWith({ email: "mia@example.com" });
+    cleanup();
+    // The real check (fakeAuthValue's, as AuthContext's): someone else signed in here meanwhile.
+    getMyNewsletter.mockReset();
+    getMyNewsletter.mockResolvedValue({ subscribed: false });
+    const mia = fakeAuthValue({ email: "mia@example.com" });
+    renderAccount(mia);
+    await waitFor(() => expect(getMyNewsletter).toHaveBeenCalled());
+    mia.email = "someone@example.com";
+    const stale = getMyNewsletter.mock.calls[0][0] as () => Promise<string>;
+    // The getter was bound to Mia's address when the card rendered.
+    await expect(stale()).rejects.toThrow();
   });
 
   it("loads once with the token getter, then shows the switch off, described by the registry's line", async () => {

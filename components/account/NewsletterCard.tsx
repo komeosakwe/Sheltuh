@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import SettingRow from "@/components/dashboard/ui/SettingRow";
 import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { Notice } from "@/components/ui/Section";
 import ActionErrorNotice from "@/components/whos-going/ActionErrorNotice";
 import { SESSION_EXPIRED_MESSAGE } from "@/components/whos-going/shared";
-import { ApiError, type GetToken } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client";
 import { getMyNewsletter, setMyNewsletter } from "@/lib/api/newsletter";
-import { SessionExpiredError } from "@/lib/auth/AuthContext";
+import { SessionExpiredError, useAuth } from "@/lib/auth/AuthContext";
 import { currentNewsletterConsent } from "@/lib/newsletter";
+import { firstFieldError } from "@/lib/newsletter-errors";
 import { cardHeadingClass, settingsCardClass } from "./ProfileCard";
 
 /** The switch's words, from the consent registry: what's shown is what's recorded when it's turned on. */
@@ -33,6 +34,8 @@ function isUnavailable(err: unknown): boolean {
 
 function messageFor(err: unknown, fallback: string): string {
   if (err instanceof SessionExpiredError) return SESSION_EXPIRED_MESSAGE;
+  // A 400's field error (an out-of-date page's consent version), not the generic line about highlighted fields.
+  if (err instanceof ApiError && err.status === 400) return firstFieldError(err) ?? err.message;
   // The API's own words for what it refused (403 email not verified, 429 too many changes) and for no connection.
   if (err instanceof ApiError && (err.status === 0 || (err.status >= 400 && err.status < 500))) return err.message;
   return fallback;
@@ -54,8 +57,15 @@ function CardHeading() {
  * moves at once and keeps focus while it saves (busy), goes back if the save fails (said in an alert), and the
  * result is announced. Before the feature is switched on for this deploy (503 `newsletter_unavailable`), the
  * switch is disabled, with a short line saying so. `returnTo`: where a Sign in after an expired session comes back.
+ *
+ * Every request carries the token of the account the card was shown for (getAccessTokenFor, by its email): if this
+ * browser's session has become another account's meanwhile (signed in elsewhere in another tab), the request is
+ * refused before it's sent, so one account's switch never reads or changes another's. Rendered only while the
+ * weekly email is switched on (NEXT_PUBLIC_NEWSLETTER: components/account/AccountContent.tsx).
  */
-export default function NewsletterCard({ getToken, returnTo }: { getToken: GetToken; returnTo: string }) {
+export default function NewsletterCard({ returnTo }: { returnTo: string }) {
+  const { getAccessTokenFor, email } = useAuth();
+  const getToken = useCallback(() => getAccessTokenFor({ email }), [getAccessTokenFor, email]);
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);

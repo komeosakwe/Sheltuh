@@ -83,6 +83,40 @@ describe("NewsletterSignup", () => {
     expect(consent.text).toBe(`${consent.label}. ${consent.hint} [${consent.action}]`);
   });
 
+  it.each(["/newsletter/confirm", "/newsletter"])("isn't shown on %s (the confirm page is about this sign-up)", (path) => {
+    nav.pathname = path;
+    render(<NewsletterSignup />);
+    expect(screen.queryByRole("textbox", { name: "Email" })).toBeNull();
+  });
+
+  it("a new page starts a fresh form: no earlier result, error or half-typed address", async () => {
+    subscribeToNewsletter.mockResolvedValue({ status: "confirmation_sent", expiresInHours: 72 });
+    const { rerender } = render(<NewsletterSignup />);
+    fillAndSend("mia@example.com");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Check your inbox to confirm."));
+    nav.pathname = "/events";
+    rerender(<NewsletterSignup />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    // An error and a typed address go too.
+    fillAndSend("mia@");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    nav.pathname = "/about";
+    rerender(<NewsletterSignup />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(field()).toHaveValue("");
+    expect(field()).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("an out-of-date page (the consent version refused) says the field error's words, not the generic line", async () => {
+    subscribeToNewsletter.mockRejectedValue(
+      new ApiError(400, "Check the highlighted fields.", { consentVersion: "This form is out of date. Reload the page and try again." }),
+    );
+    render(<NewsletterSignup />);
+    fillAndSend("mia@example.com");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This form is out of date. Reload the page and try again.");
+    expect(field()).not.toHaveAttribute("aria-invalid");
+  });
+
   it.each(["/signup", "/login", "/verify"])("isn't shown on %s, whose own form has an Email field and a Sign up", (path) => {
     nav.pathname = path;
     const { container } = render(<NewsletterSignup />);

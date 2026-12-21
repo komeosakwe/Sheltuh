@@ -12,13 +12,14 @@ import { subscribeToNewsletter } from "@/lib/api/newsletter";
 import type { NewsletterErrorCode } from "@/lib/api/types";
 import { emailError } from "@/lib/auth/password-rules";
 import { emailSuggestionOf } from "@/lib/buyer-email";
+import { firstFieldError } from "@/lib/newsletter-errors";
 import { currentNewsletterConsent } from "@/lib/newsletter";
 
 /** The footer's wording, from the consent registry (heading, small print and button): what's shown is what's recorded with the sign-up. */
 const CONSENT = currentNewsletterConsent("footer");
 
 /** Pages whose own form has an Email field and a Sign up (or is about the account's email): no second one in the footer. */
-const HIDDEN_ON = ["/signup", "/login", "/verify"];
+const HIDDEN_ON = ["/signup", "/login", "/verify", "/newsletter"];
 
 export const NEWSLETTER_SENT = "Check your inbox to confirm.";
 
@@ -49,8 +50,10 @@ function problemFor(err: unknown): Problem {
     }
     if (known) return { message: known, field: false, suggestion: null };
     if (err.status === 400 && err.fieldErrors?.email) return { message: INVALID_EMAIL, field: true, suggestion: null };
-    // An out-of-date page (its consent version refused), or no connection: the API's own words say what to do.
-    if (err.status === 400 || err.status === 0) return { message: err.message, field: false, suggestion: null };
+    // An out-of-date page (its consent version refused): the field error's own words say what to do. No connection:
+    // the client's message does.
+    if (err.status === 400) return { message: firstFieldError(err) ?? err.message, field: false, suggestion: null };
+    if (err.status === 0) return { message: err.message, field: false, suggestion: null };
   }
   return { message: "Couldn't sign you up just now. Try again in a moment.", field: false, suggestion: null };
 }
@@ -73,10 +76,19 @@ function problemFor(err: unknown): Problem {
  *
  * In the demo (no live API) the field and button are disabled and say so: nothing is ever sent.
  *
- * Not shown on /signup, /login and /verify, whose own forms have an Email field and a Sign up.
+ * Not shown on /signup, /login and /verify, whose own forms have an Email field and a Sign up, or on /newsletter/*
+ * (the confirm page is about this very sign-up). A new page starts a fresh form (keyed on the path): an earlier
+ * page's "Check your inbox", error or half-typed address doesn't follow the person around the site.
+ *
+ * Rendered only while the weekly email is switched on (lib/newsletter-flag.ts, components/Footer.tsx).
  */
 export default function NewsletterSignup() {
   const pathname = usePathname();
+  if (pathname && HIDDEN_ON.some((path) => pathname === path || pathname.startsWith(`${path}/`))) return null;
+  return <NewsletterSignupForm key={pathname ?? ""} />;
+}
+
+function NewsletterSignupForm() {
   const id = useId();
   const headingId = `${id}-heading`;
   const inputId = `${id}-email`;
@@ -129,8 +141,6 @@ export default function NewsletterSignup() {
       setBusy(false);
     }
   }
-
-  if (pathname && HIDDEN_ON.some((path) => pathname === path || pathname.startsWith(`${path}/`))) return null;
 
   return (
     <section
