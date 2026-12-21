@@ -4,6 +4,7 @@ import Stripe from "stripe";
 import { parseAdminNotifyEmails } from "./admin-review-email";
 import type { VerifyAccessToken } from "./auth";
 import { createAuthAdmin, type AuthAdmin } from "./auth-admin";
+import { createBeehiiv, type NewsletterProvider } from "./beehiiv";
 import { createClipStorage, type ClipStorage } from "./clip-storage";
 import { createPostgresDb, type Db } from "./db";
 import { createSmtpSender, type SendEmail } from "./email";
@@ -111,6 +112,14 @@ export interface Deps {
    */
   places(): Places | undefined;
   /**
+   * The weekly email's provider, beehiiv (lib/server/beehiiv.ts), created on
+   * first use from BEEHIIV_API_KEY and BEEHIIV_PUBLICATION_ID (server-only);
+   * undefined when either is unset or the publication id is malformed
+   * (logged once, naming the variables only). Without it, opt-ins and
+   * opt-outs are still recorded and wait in the queue (lib/server/newsletter.ts).
+   */
+  newsletter(): NewsletterProvider | undefined;
+  /**
    * The buyer email checks beyond the format (lib/server/email-domain.ts):
    * the typo list and the DNS lookup. On unless EMAIL_DOMAIN_CHECKS is "off"
    * (server-only; the switch for a typo-list false positive or a DNS
@@ -154,6 +163,7 @@ export function getDeps(): Deps {
   let adminNotifyEmails: string[] | undefined;
   let googleWallet: GoogleWalletConfig | null | undefined;
   let places: Places | null | undefined;
+  let newsletter: NewsletterProvider | null | undefined;
   const smtp = createSmtpSender();
   const appleWallet = appleWalletGetter(async () =>
     hasAppleWalletVariables() ? (await import("./wallet/apple")).loadAppleWallet() : undefined,
@@ -235,6 +245,20 @@ export function getDeps(): Deps {
     places() {
       if (places === undefined) places = createPlaces(process.env.GOOGLE_MAPS_API_KEY) ?? null;
       return places ?? undefined;
+    },
+    newsletter() {
+      if (newsletter === undefined) {
+        const key = process.env.BEEHIIV_API_KEY?.trim();
+        const publication = process.env.BEEHIIV_PUBLICATION_ID?.trim();
+        newsletter = createBeehiiv(key, publication);
+        // Names only, never a value. Both unset is the normal "not set up yet", logged by the worker.
+        if (!newsletter && (key || publication)) {
+          console.error(
+            "BEEHIIV_API_KEY and BEEHIIV_PUBLICATION_ID must both be set, the publication id as pub_ and a UUID: the weekly email isn't syncing.",
+          );
+        }
+      }
+      return newsletter ?? undefined;
     },
     emailDomainChecks: () => process.env.EMAIL_DOMAIN_CHECKS?.trim().toLowerCase() !== "off",
     mailDomain: createMailDomainLookup(),

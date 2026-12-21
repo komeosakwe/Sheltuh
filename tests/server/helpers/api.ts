@@ -2,6 +2,7 @@ import Stripe from "stripe";
 import { expect, vi } from "vitest";
 import type { Caller } from "@/lib/server/auth";
 import { AuthAdminError, type AuthAdmin } from "@/lib/server/auth-admin";
+import type { NewsletterProvider, NewsletterProviderResult, NewsletterSubscribeOptions } from "@/lib/server/beehiiv";
 import { ClipStorageError, type ClipStorage } from "@/lib/server/clip-storage";
 import type { Db } from "@/lib/server/db";
 import type { Deps } from "@/lib/server/deps";
@@ -569,6 +570,32 @@ export class FakePlaces implements Places {
   }
 }
 
+/**
+ * A stand-in for the weekly email's provider (lib/server/beehiiv.ts): it
+ * records every call (`calls`, with the subscribe options) and answers
+ * `{ok: true}` unless `next` holds answers (taken one per call, in order) or
+ * `answer` is set (every call). Never reaches the network.
+ */
+export class FakeNewsletterProvider implements NewsletterProvider {
+  readonly calls: ({ op: "subscribe"; email: string; options: NewsletterSubscribeOptions } | { op: "unsubscribe"; email: string })[] = [];
+  readonly next: NewsletterProviderResult[] = [];
+  answer: NewsletterProviderResult = { ok: true };
+
+  private reply(): NewsletterProviderResult {
+    return this.next.shift() ?? this.answer;
+  }
+
+  async subscribe(email: string, options: NewsletterSubscribeOptions) {
+    this.calls.push({ op: "subscribe", email, options: { ...options } });
+    return this.reply();
+  }
+
+  async unsubscribe(email: string) {
+    this.calls.push({ op: "unsubscribe", email });
+    return this.reply();
+  }
+}
+
 export class TestApi {
   readonly stripe = createFakeStripe();
   /** Every email the API "sent". Make it throw to simulate an SMTP outage. */
@@ -595,6 +622,8 @@ export class TestApi {
   appleWallet: AppleWalletConfig | undefined;
   /** Google Places; undefined to simulate GOOGLE_MAPS_API_KEY being unset. */
   places: FakePlaces | undefined = new FakePlaces();
+  /** The weekly email's provider; undefined to simulate BEEHIIV_API_KEY / BEEHIIV_PUBLICATION_ID unset. */
+  newsletter: FakeNewsletterProvider | undefined = new FakeNewsletterProvider();
   /** EMAIL_DOMAIN_CHECKS as Deps reports it: on unless a test turns it off. */
   emailDomainChecks = true;
   /**
@@ -631,6 +660,7 @@ export class TestApi {
       googleWallet: () => this.googleWallet,
       appleWallet: async () => this.appleWallet,
       places: () => this.places,
+      newsletter: () => this.newsletter,
       emailDomainChecks: () => this.emailDomainChecks,
       mailDomain: async (domain) => {
         this.mailDomainLookups.push(domain);
