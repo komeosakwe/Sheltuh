@@ -35,8 +35,8 @@ function canOptIn(data: GoingData): boolean {
  * the count alone. Never empty (owner, 21 Dec 2026): the faces are filled out to three squares with the
  * filler (GOING_FILLER: the event's own brand squares, photo or host, never invented people), and with no
  * count to show (fewer than three going) the words are "Who’s going?" ("You’re going" when the viewer
- * is), never "0 going". The region is named by its visible first line (aria-labelledby: the count, "Who’s
- * going?" or "You’re going"), so it isn't said twice. Hidden while loading, on a load error (the panel says so, with Try again), and when the list is closed (ended,
+ * is), never "0 going". The region is named "Who’s going:" (sr-only) and its visible first line
+ * (aria-labelledby: "Who’s going: 42 going", "Who’s going: You’re going"), or "Who’s going?" alone, never twice. Hidden while loading, on a load error (the panel says so, with Try again), and when the list is closed (ended,
  * switched off, external). A demo count is labelled as a sample.
  */
 export default function WhosGoingCard({
@@ -51,6 +51,7 @@ export default function WhosGoingCard({
 }) {
   const { mode, event, state, getToken } = useWhosGoing();
   const labelId = useId();
+  const kindId = useId();
   if (state.status !== "ready") return null;
   const data = state.data;
   if (data.closed) return null;
@@ -72,10 +73,14 @@ export default function WhosGoingCard({
 
   return (
     <section
-      aria-labelledby={labelId}
+      // What it is, then its visible first line ("Who’s going: 42 going"); "Who’s going?" alone says both.
+      aria-labelledby={countShown || youName !== undefined ? `${kindId} ${labelId}` : labelId}
       data-whos-going-card=""
       className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card bg-hover p-4 ${className}`.trim()}
     >
+      <span id={kindId} className="sr-only">
+        Who&rsquo;s going:
+      </span>
       <span data-going-stack="" className="flex shrink-0">
         <GoingFaces
           attendees={attendees}

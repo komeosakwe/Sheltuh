@@ -112,9 +112,10 @@ describe("Who's going? card", () => {
     member({ count: 42, attendees: people(5) });
     renderEvent(LIVE_EVENT);
     const region = await card();
-    // A region named by its visible first line (aria-labelledby, so it isn't said twice; no extra heading); the row
+    // A region named "Who’s going:" (sr-only) and its visible first line (aria-labelledby: what it is, never said
+    // twice; no extra heading); the row
     // itself leads with the count (the owner's event mock).
-    expect(screen.getByRole("region", { name: "42 going" })).toBe(region);
+    expect(screen.getByRole("region", { name: "Who’s going: 42 going" })).toBe(region);
     expect(region).not.toHaveAttribute("aria-label");
     expect(within(region).queryByRole("heading")).toBeNull();
     expect(region).toHaveTextContent("42 going");
@@ -262,7 +263,7 @@ describe("Who's going? card", () => {
       if (i > 0) expect(tile).toHaveClass("-ml-1");
     }
     expect(within(region).getByRole("link", { name: `See who’s going for ${LIVE_EVENT.title}` })).toHaveAttribute("href", "#whos-going");
-    // Named by that line, once.
+    // Named by that line alone (it says what it is), once.
     expect(screen.getByRole("region", { name: "Who’s going?" })).toBe(region);
   });
 
@@ -290,7 +291,7 @@ describe("Who's going? card", () => {
     expect(stack.querySelector("[data-going-faces]")).toHaveTextContent("MT");
     expect(stack.querySelectorAll("[data-going-filler]")).toHaveLength(2);
     expect(region).not.toHaveTextContent(/\d+ going/);
-    expect(screen.getByRole("region", { name: "You’re going" })).toBe(region);
+    expect(screen.getByRole("region", { name: "Who’s going: You’re going" })).toBe(region);
     // Only their own square, so nothing more to say for screen readers.
     expect(region.querySelector("[data-going-empty] .sr-only")).toBeNull();
     // Their orange square is followed by the black, then the cream square: no second orange beside it.
@@ -321,8 +322,8 @@ describe("Who's going? card", () => {
     const region = await card();
     await waitFor(() => expect(region.querySelector("[data-going-count]")).toHaveTextContent("5 going, including you"));
     expect(region.querySelector("[data-going-count] .sr-only")).toHaveTextContent(", including you");
-    // The region's name is the visible count alone.
-    expect(screen.getByRole("region", { name: "5 going" })).toBe(region);
+    // The region's name: what it is, then the visible count (not "including you", which is said after it).
+    expect(screen.getByRole("region", { name: "Who’s going: 5 going" })).toBe(region);
   });
 
   it("is hidden while loading, on a load error and once closed (as the panel keeps its own states)", async () => {
