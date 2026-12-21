@@ -169,6 +169,19 @@ describe("/saved — live", () => {
     expect(within(upcoming).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Free Outside"]);
   });
 
+  it("no going row on a saved event sold on another site; one on an event ticketed here", async () => {
+    const outside: FavouriteEvent = { ...fav("x", "Outside", "future"), ticketingMode: "external", externalFree: true, ticketTypes: [] };
+    live([outside, fav("h", "Here", "future")]);
+    renderSaved();
+    const upcoming = await screen.findByRole("region", { name: "Coming up" });
+    const cardOf = (title: string) => within(upcoming).getByRole("heading", { level: 3, name: title }).parentElement as HTMLElement;
+    const goingRow = "[data-card-going], [data-card-going-empty]";
+    expect(cardOf("Outside").querySelector(goingRow)).toBeNull();
+    expect(cardOf("Outside").querySelector("[data-going-filler]")).toBeNull();
+    // Ticketed here: the row (a count, or the filler and "Who’s going?").
+    expect(cardOf("Here").querySelector(goingRow)).not.toBeNull();
+  });
+
   it("shows a failed page with Try again beside Show 6 more; Try again keeps focus on a control and says when it's done", async () => {
     const first = Array.from({ length: 10 }, (_, i) => fav(`e${i}`, `Event ${i}`, "future"));
     api.listFavouriteIds.mockResolvedValue({ eventIds: [...first.map((e) => e.eventId), "late"] });

@@ -214,7 +214,7 @@ describe("GoingRow", () => {
     }
   });
 
-  it("photo filler: the event's photo cropped across the squares in an orange duotone, and 'Be the first'; the brand squares without one", () => {
+  it("photo filler: the event's photo cropped across the squares in an orange duotone, and 'Who’s going?' (never 'Be the first': the count is hidden under three); the brand squares without one", () => {
     const { container } = render(
       <GoingRow going={null} faces={[]} source={{ ...SOURCE, imageUrl: "https://cdn.example.com/p.jpg" }} filler="photo" />,
     );
@@ -227,7 +227,7 @@ describe("GoingRow", () => {
       expect(tile.querySelector("img")).toHaveClass("grayscale");
       expect(tile.querySelector(".bg-signal.mix-blend-multiply")).not.toBeNull();
     }
-    expect(container.firstElementChild).toHaveTextContent(/^Be the first$/);
+    expect(container.firstElementChild).toHaveTextContent(/^Who’s going\?$/);
     cleanup();
 
     const { container: noPhoto } = render(<GoingRow going={null} faces={[]} source={SOURCE} filler="photo" />);

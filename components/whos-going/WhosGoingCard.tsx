@@ -3,7 +3,7 @@
 import type { MouseEvent } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import GoingFillerTiles from "@/components/ui/GoingTiles";
-import { GOING_FILLER, GOING_YOU_LABEL, goingEmptyLabel, type GoingFiller, type GoingFillerSource } from "@/lib/going-display";
+import { GOING_EMPTY_LABEL, GOING_FILLER, GOING_YOU_LABEL, type GoingFiller, type GoingFillerSource } from "@/lib/going-display";
 import GoingFaces, { FACES_MAX, facesShown, facesSummary } from "./GoingFaces";
 import { COUNT_THRESHOLD, useWhosGoing, type GoingData } from "./WhosGoingProvider";
 
@@ -35,8 +35,7 @@ function canOptIn(data: GoingData): boolean {
  * the count alone. Never empty (owner, 21 Dec 2026): the faces are filled out to three squares with the
  * filler (GOING_FILLER: the event's own brand squares, photo or host, never invented people), and with no
  * count to show (fewer than three going) the words are "Who’s going?" ("You’re going" when the viewer
- * is, or `photo`'s "Be the first" when this viewer is shown nobody), never "0 going". Hidden while
- * loading, on a load error (the panel says so, with Try again), and when the list is closed (ended,
+ * is), never "0 going". Hidden while loading, on a load error (the panel says so, with Try again), and when the list is closed (ended,
  * switched off, external). A demo count is labelled as a sample.
  */
 export default function WhosGoingCard({
@@ -88,7 +87,7 @@ export default function WhosGoingCard({
           </p>
         ) : (
           <p data-going-empty="" className="body-m font-semibold">
-            {youName !== undefined ? GOING_YOU_LABEL : goingEmptyLabel(filler, faces > 0)}
+            {youName !== undefined ? GOING_YOU_LABEL : GOING_EMPTY_LABEL}
             {/* The faces are hidden from screen readers; with no count beside them, say who they are (with only
                 the viewer's own square, "You’re going" says it all). */}
             {faces > (youName !== undefined ? 1 : 0) && <span className="sr-only"> {facesSummary(attendees, youName)}</span>}

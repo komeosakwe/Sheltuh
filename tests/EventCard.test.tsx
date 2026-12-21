@@ -605,6 +605,16 @@ describe("EventCard attendance and qualifiers", () => {
     expect(container.querySelector("[data-card-going]")).toBeNull();
   });
 
+  it("external: no going row at all, not even 'Who’s going?' (an event ticketed elsewhere has no Who's Going)", () => {
+    for (const mode of ["live", "demo"] as const) {
+      const { container } = render(<EventCard event={external} mode={mode} />);
+      expect(container.querySelector("[data-card-going-empty]")).toBeNull();
+      expect(container.querySelector("[data-card-going]")).toBeNull();
+      expect(container.querySelector("[data-going-filler]")).toBeNull();
+      cleanup();
+    }
+  });
+
   it("live, trending by going: the server's count, with no faces (list payloads carry no names)", () => {
     const { container } = render(<EventCard event={event} mode="live" signal={{ kind: "going", count: 14 }} />);
     expect(container.querySelector("[data-card-going]")).toHaveTextContent(/^14 going$/);

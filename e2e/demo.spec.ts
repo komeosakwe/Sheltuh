@@ -62,6 +62,45 @@ for (const vp of [
       checkNoApiCalls();
     });
 
+    test("a sample organiser's event cards draw who's going on the server: sized squares, never a client module's undefined", async ({
+      page,
+    }) => {
+      // The page is a server component (OrganiserProfileView → EventCard → GoingRow): GoingRow's square
+      // classes once came from a "use client" module, which a server component can't dot into (the
+      // squares rendered with "undefined" classes, or the page threw). The server's own HTML is checked.
+      for (const organiser of ["small-hours-theatre", "static-collective"]) {
+        const response = await page.request.get(`/organisers/${organiser}`);
+        expect(response.status()).toBe(200);
+        const html = await response.text();
+        expect(html).toContain("data-card-state=");
+        expect(html).not.toMatch(/class="[^"]*\bundefined\b[^"]*"/);
+      }
+
+      const checkNoApiCalls = noApiCalls(page);
+      await page.goto("/organisers/static-collective");
+      await expect(page.getByRole("heading", { level: 1, name: "Static Collective" })).toBeVisible({ timeout: 60_000 });
+      const cards = page.locator("[data-card-state]");
+      expect(await cards.count()).toBeGreaterThan(0);
+      for (const card of await cards.all()) {
+        const state = await card.getAttribute("data-card-state");
+        const row = card.locator("[data-card-going], [data-card-going-empty]");
+        // Ended, or ticketed elsewhere: no going row. Otherwise one row of three 24px squares.
+        if (state === "ended" || state === "external") {
+          await expect(row).toHaveCount(0);
+          continue;
+        }
+        await expect(row).toHaveCount(1);
+        const squares = row.locator("[data-card-faces] > *");
+        await expect(squares).toHaveCount(3);
+        for (const square of await squares.all()) {
+          const box = await square.boundingBox();
+          expect(box?.width).toBe(24);
+          expect(box?.height).toBe(24);
+        }
+      }
+      checkNoApiCalls();
+    });
+
     test("a sample organiser with a cover: the photo, their chips, Share and Report, with no API calls", async ({ page }) => {
       const checkNoApiCalls = noApiCalls(page);
       await page.goto("/organisers/static-collective");

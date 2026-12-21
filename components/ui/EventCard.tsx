@@ -230,8 +230,9 @@ export default function EventCard({
         data-card-foot=""
         className={`mt-auto flex min-h-14 flex-col justify-end gap-2 pt-4 @3xs:flex-row @3xs:items-center @3xs:justify-between ${look.foot}`.trim()}
       >
-        {/* Who's going, always (never empty: the filler squares and "Who’s going?"), but no question once it's over. */}
-        {(going || state !== "ended") && <GoingRow going={going} faces={faces} source={goingFillerSource(event)} />}
+        {/* Who's going, always (never empty: the filler squares and "Who’s going?"), but no question once it's
+            over, nor for an event ticketed elsewhere (it has no Who's Going). */}
+        {(going || (state !== "ended" && state !== "external")) && <GoingRow going={going} faces={faces} source={goingFillerSource(event)} />}
         <CardPrice event={event} now={now} variant="tag" className="shrink-0 self-end @3xs:ml-auto @3xs:self-auto" />
       </div>
     </div>
