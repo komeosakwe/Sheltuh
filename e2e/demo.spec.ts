@@ -57,7 +57,8 @@ for (const vp of [
         "aria-disabled",
         "true",
       );
-      await expect(page.getByText("Not available in this demo.")).toBeVisible();
+      // In the page (the footer's weekly email sign-up says the same, for itself).
+      await expect(page.getByRole("main").getByText("Not available in this demo.")).toBeVisible();
       await noSidewaysScroll(page);
       checkNoApiCalls();
     });
@@ -166,6 +167,22 @@ for (const vp of [
       // The booking points still say nothing is booked here.
       await expect(page.locator("#tickets")).toContainText(/Checkout unavailable in this demo/i);
       await expect(page.getByRole("region", { name: "Who's going" }).getByRole("note")).toContainText("Sample names.");
+      await noSidewaysScroll(page);
+      checkNoApiCalls();
+    });
+
+    test("the footer's weekly email sign-up is disabled and says so, and Enter in it sends nothing", async ({ page }) => {
+      const checkNoApiCalls = noApiCalls(page);
+      await page.goto("/about");
+      const signup = page.getByRole("contentinfo").getByRole("region", { name: "What’s on each week" });
+      const email = signup.getByRole("textbox", { name: "Email" });
+      await expect(email).toBeDisabled({ timeout: 60_000 });
+      const signUp = signup.getByRole("button", { name: "Sign up" });
+      await expect(signUp).toHaveAttribute("aria-disabled", "true");
+      await expect(signup.getByRole("note")).toHaveText(/Not available in this demo\./);
+      await signUp.focus();
+      await page.keyboard.press("Enter");
+      await expect(signup.getByRole("alert")).toHaveCount(0);
       await noSidewaysScroll(page);
       checkNoApiCalls();
     });

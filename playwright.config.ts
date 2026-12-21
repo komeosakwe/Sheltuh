@@ -35,7 +35,7 @@ export default defineConfig({
       // A 375px touch phone in Chromium, for the specs written for it. It is
       // not Safari or a real device: see docs/pwa.md.
       name: "phone-375",
-      testMatch: /pwa\.spec\.ts/,
+      testMatch: /(pwa|newsletter)\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 375, height: 667 },
