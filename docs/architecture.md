@@ -173,7 +173,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `event_location_json` | Immutable helper: the `{source, placeId, pin}` object (null for `legacy`) that `admin_edit_event` logs as `changes.location`. |
 | `admin_create_event` | An admin's new event (see "Admin authoring"): share-locks the organiser, which must exist and be approved; refuses a paid Sheltüh ticket type for a platform-managed organiser (`platform_paid`); then `create_event_draft`, a `created` log entry and, if asked, `transition_event` to published (`approved`), in one step. Nothing is written on a refusal. |
 | `admin_edit_event` | An admin's edit of any event, any status: share-locks the organiser, then locks the event; refuses (`stale`) unless its `updated_at` still equals the version the admin edited (to the millisecond); computes each changed field (the venue location included, logged as `changes.location`: old and new `{source, placeId, pin}`, null for none); decides every refusal (`platform_paid`, `has_orders`, `reason_required`, `organiser_not_approved`) before writing; then ticketing through `admin_set_event_ticketing`, the other fields, `replace_ticket_types`, one `edited` entry with old and new values, and the optional publish. Nothing changing is `unchanged` (nothing written). |
-| `admin_put_event_image`, `admin_delete_event_image` | An admin's photo change on any event, any status, with an `edited` entry (`{"image": {old, new}}`, `"set"` or null). Locks the event row (for no key update) first; the write bumps the event's `updated_at`. Deleting when there's no photo is `unchanged`, not logged. |
+| `admin_put_event_image`, `admin_delete_event_image` | An admin's photo change on any event, any status, with an `edited` entry (`{"image": {old, new}}`, `"set"` or null). Locks the event row (for no key update) first; the write bumps the event's `updated_at`. A replacement moves the photo's own `updated_at` (its `?v=` version) on by at least a whole second (`20261221000400_admin_event_image_version.sql`; see "Event photo sizes"). Deleting when there's no photo is `unchanged`, not logged. |
 | `admin_set_event_image_display` | An admin's change to how an event's saved photo is shown, any status (`PATCH /admin/events/{id}/image`; `20261129000000_event_banner_fit.sql`; see "Photo focus"): the focus point (only when `p_set_focus`) and/or the banner fit (only when not null), in one step. Locks the event row (for no key update), then the image row (for update). One `edited` entry with `imageFocus` and/or `bannerFit` (`{old, new}`) for what changed; nothing written or logged when nothing does. Returns `updated`, `unchanged`, `no_image` or `not_found`. `admin_set_event_image_focus` (`20261115000000_event_image_focus.sql`, focus only) stays for the app version before it and is no longer called. |
 | `admin_set_event_ticketing` | An admin's change to an event's ticketing, any status: locks the event row; nothing changing is `unchanged` (nothing logged); switching to external an event with any order is `has_orders` (409), otherwise its ticket types are deleted; then the update and a `ticketing_changed` moderation log entry with the reason and the old and new values, in one step. |
 | `external_ticket_url_ok` | Immutable check behind the `events_external_ticket_url_valid` trigger (run when a link is inserted or changed): the stored ticket link's rules (see "External ticketing"). Its shortener and non-public-name lists mirror `lib/ticketing.ts`; `tests/server/ticketing-url.test.ts` checks they agree. |
@@ -4498,13 +4498,15 @@ uploaded, and every surface asks for the copy its box needs
 `tests/event-photo-sizes.test.ts`, `e2e/event-photo-sizes.spec.ts`).
 
 - **The copies.** 320, 640, 1280 and 1920 px wide (`EVENT_PHOTO_WIDTHS`),
-  WebP at quality 80, scaled down keeping the photo's shape (never
-  enlarged: a photo narrower than a width is that copy at its own size),
-  sRGB, transparency kept, first frame only, no metadata (sharp writes
-  none). Made from the stored photo (`encodeEventImageUpload`: the
-  upload's re-encode, then its copies, in the same decode slot; the stored
-  photo is decoded once, at most 1920 px wide, and each copy is scaled from
-  that). The stored photo itself is unchanged (its own format, size and
+  WebP at quality 80, scaled down to fit inside the width by twice the
+  width (`EVENT_IMAGE_SIZE_MAX_ASPECT`, so a very tall image can't make a
+  copy of many megapixels), keeping the photo's shape (never enlarged: a
+  photo smaller than the box is that copy at its own size), sRGB,
+  transparency kept, first frame only, no metadata (sharp writes none).
+  Made from the stored photo (`encodeEventImageUpload`: the upload's
+  re-encode, then its copies, in the same decode slot; the stored photo is
+  decoded once, into the widest copy's box, and each copy is scaled from
+  that, one after another). The stored photo itself is unchanged (its own format, size and
   `?v=`), and so is the EXIF strip: copies are made from the stripped
   photo, with the EXIF orientation applied again for rows stored before
   re-encoding.
@@ -4514,8 +4516,16 @@ uploaded, and every surface asks for the copy its box needs
   write the photo as before, then its copies in a statement of their own
   (`storeEventImageSizes`): only while the stored bytes are still the ones
   the copies were made from (SHA-256 of `event_images.data`), with the image
-  row taken for key share, so copies of a photo replaced or removed
-  meanwhile are dropped. **Best effort**: if the copies can't be made or
+  row held `for share`. That conflicts with a replacement's
+  `for no key update` and a deletion's `for update` (key share, the foreign
+  key's own lock, wouldn't conflict with a replacement): a replacement or
+  removal under way makes the copy writer wait, re-check the row at its
+  newest version and write nothing (the hash no longer matches), and one
+  arriving while copies are being written waits for them, so old copies
+  never land after the new photo's. No deadlock: photo writers take the
+  event row, then the image row, then (a deletion's cascade) the copies;
+  the copy writer takes no event row, and the image row before any copy,
+  upserting copies smallest width first. **Best effort**: if the copies can't be made or
   saved, the upload still succeeds (a warning is logged with no ids or
   image data) and the photo is served at every size until the backfill
   makes them. A separate table rather than columns, so writing copies fires
@@ -4531,15 +4541,23 @@ uploaded, and every surface asks for the copy its box needs
   and after a photo was replaced by something that makes no copies (the
   previous app, `scripts/backfill-event-image-metadata.ts`), and the copy
   takes over within the hour once it exists. A copy at the current `v`:
-  `public, max-age=31536000, s-maxage=3600, immutable`
-  (`EVENT_IMAGE_SIZED_CACHE`), ETag `"<version>-w<width>"`, 304 on a match.
-  The URL without `w` is unchanged.
-- **Why a year in the browser but an hour at the CDN.** A copy at a URL
-  never changes (a new photo is a new `v`), so browsers keep it a year and
-  never revalidate. The CDN keeps it an hour, as the photo itself, so an
-  unpublish or takedown still stops it being served to new visitors within
-  about an hour without a purge ("CDN windows"). A browser that already
-  has a copy keeps it; it was public, as with a seat map.
+  `public, max-age=86400, s-maxage=3600` (`EVENT_IMAGE_SIZED_CACHE`), ETag
+  `"<version>-w<width>"`, 304 on a match (an owner's or admin's 304 on an
+  unpublished event's copy stays `private, no-store`). The URL without `w`
+  is unchanged.
+- **Why a day in the browser and an hour at the CDN (owner's manager
+  decision, not a year or `immutable`).** A copy at a URL never changes (a
+  new photo is a new `v`), so a day spares repeat views the download, and
+  after it a browser revalidates for a 304 without the bytes. The CDN keeps
+  it an hour, as the photo itself, so an unpublish or takedown stops it
+  being served to new visitors within about an hour without a purge, and a
+  browser that already has it stops showing it within a day: the takedown
+  ends everywhere within a day ("CDN windows").
+- **Versions are whole seconds.** An admin's replacement (the only way a
+  published photo changes) moves `updated_at` on by at least a second
+  (`20261221000400_admin_event_image_version.sql`), as the metadata
+  backfill does, so two replacements never share a `v` and a browser can't
+  keep a copy of the first under the second's URL.
 - **The web.** `responsivePhoto` (`lib/responsive-image.ts`) turns an
   organiser photo's `imageUrl` into `src` (the 1280 copy) plus a `srcset`
   of the four copies, with the box's `sizes`, wherever `EventArt` or the
@@ -4609,11 +4627,19 @@ For the native app (`mobile/`), which today loads `imageUrl` as it is:
   the content, not the URL. Same access rule as the photo: a published
   event's is public; a draft's needs the owner's or an admin's bearer token
   and is never cached.
-- **Caching.** A sized URL at the current `v` is cacheable for a year and
-  never changes (`immutable`); a new photo arrives as a new `imageUrl`
-  (a new `v`). `cachePolicy="disk"` keyed by URL is right. The URL without
-  `w` (what older app versions use) is unchanged: the photo as stored,
-  cached an hour.
+- **Caching.** A sized URL at the current `v` is cacheable for a day
+  (`public, max-age=86400`, ETag for a 304 after that) and its bytes never
+  change; a new photo arrives as a new `imageUrl` (a new `v`). The day is
+  the takedown bound: an unpublished or taken-down event's photo must stop
+  showing within a day. expo-image's `cachePolicy="disk"` keeps a file by
+  URL whatever the HTTP headers say, which is fine only because the app
+  shows a photo just for an `imageUrl` the API has given it in a current
+  response (a taken-down event isn't in any): don't keep event lists or
+  their `imageUrl`s offline, or prefetch photos, for longer than a day, and
+  if they ever are, drop those files from the disk cache
+  (`Image.clearDiskCache()` or per key) when the event is no longer
+  returned. The URL without `w` (what older app versions use) is
+  unchanged: the photo as stored, cached an hour.
 
 ## Story card
 
@@ -6844,7 +6870,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /places/autocomplete` `{input, sessionToken}` · `POST /places/details` `{placeId, sessionToken}` | approved organiser or admin (401, 403); `private, no-store` (see "Venue location"). Autocomplete: `input` 2–120 characters after control characters are removed; `sessionToken` `^[A-Za-z0-9_-]{8,36}$`, one per search. 200 `{suggestions: [{placeId, primaryText, secondaryText}]}` (at most 5, in Australia and its external territories). Details (ends the search's session): 200 `{placeId, formattedAddress, streetAddress, locality, state, postcode, googleMapsUrl}`, never a position. 400 fieldErrors (`input`, `sessionToken`, `placeId`: malformed, unknown to Google, or not in Australia); 429 per account (autocomplete 100 an hour and 400 a day; details, shared with event saves' place checks, 30 an hour and 120 a day); 503 `code: "places_unavailable"` (no key, Google unreachable, over quota, a bad key or disabled API, over 5 s, or the platform's cap for Google's day used: autocomplete 1,800, details 450). Bodies at most 4 KB. Nothing about the search is logged |
 | `GET /organisers/me/events` · `GET /organisers/me/events/{id}` | organiser (own events), `private, no-store` |
 | `PUT /events/{id}/image[?fx=&fy=]` · `PATCH /events/{id}/image` (`{focus?, bannerFit?}`, at least one) · `DELETE /events/{id}/image` | organiser (own events, while draft or rejected). The photo is re-encoded with no metadata before it's stored (see `event_images`): 400 if it doesn't decode (or takes over 10 seconds), 413 over 2 MB, 429 (PUT) over 50 uploads a day per account (`Retry-After`), 503 when the decode queue is full. Admins: `…/admin/events/{id}/image`. See "Photo focus". PATCH: 200 with the event; 400 `fieldErrors.imageFocus` / `bannerFit`; 404; 409 locked or no photo |
-| `GET /events/{id}/image?v=[&w=]` | public once published: at the current `v` (as `imageUrl` gives it) `public, max-age=3600, s-maxage=3600`, with any other `v` or none the same image but `private, max-age=3600` (never shared: a guessed future version can't be cached ahead of a replacement); before that, the owning organiser or an admin, `private, no-store`. ETag `"<version>"` and Last-Modified; a matching `If-None-Match` (RFC 9110 §13.1.2: any tag of a list, weak or strong, or `*`; parsed by `lib/server/if-none-match.ts`, which ignores headers over 1 KB or 32 tags) is a 304 with the same headers (after the same access check, and without reading the bytes). `w` (additive; `320`, `640`, `1280` or `1920`, else 400 `fieldErrors.w`): the photo's WebP copy that wide, under the same access rule; at the current `v` `public, max-age=31536000, s-maxage=3600, immutable` with ETag `"<version>-w<width>"`; a copy that doesn't exist for the photo's current version is answered with the photo as stored (its type, ETag `"<version>"`, the hour above). See "Event photo sizes" |
+| `GET /events/{id}/image?v=[&w=]` | public once published: at the current `v` (as `imageUrl` gives it) `public, max-age=3600, s-maxage=3600`, with any other `v` or none the same image but `private, max-age=3600` (never shared: a guessed future version can't be cached ahead of a replacement); before that, the owning organiser or an admin, `private, no-store`. ETag `"<version>"` and Last-Modified; a matching `If-None-Match` (RFC 9110 §13.1.2: any tag of a list, weak or strong, or `*`; parsed by `lib/server/if-none-match.ts`, which ignores headers over 1 KB or 32 tags) is a 304 with the same headers (after the same access check, and without reading the bytes). `w` (additive; `320`, `640`, `1280` or `1920`, else 400 `fieldErrors.w`): the photo's WebP copy that wide, under the same access rule; at the current `v` `public, max-age=86400, s-maxage=3600` with ETag `"<version>-w<width>"`; a copy that doesn't exist for the photo's current version is answered with the photo as stored (its type, ETag `"<version>"`, the hour above). See "Event photo sizes" |
 | `GET /events/{id}/going` | public (published only): `{count, closed, countHidden}`. No cache header (not CDN-cached, so the count keeps up with the names list) |
 | `GET /events/{id}/going/attendees?cursor` | verified email with a profile that isn't suspended (403 otherwise); published only; 429 when rate-limited |
 | `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in) |
@@ -7003,7 +7029,7 @@ the same URL that someone ran that search moments ago.
 | Trending | `public, max-age=0, s-maxage=300, stale-while-revalidate=600` | 15 minutes (plus the snapshot's own age; see "Trending") |
 | Seat availability | `public, max-age=0, s-maxage=5` | 5 seconds |
 | Event image, organiser logo and cover (current `v` only) | `public, max-age=3600, s-maxage=3600`, ETag (304) | about an hour (two at most, if the CDN dropped `Age`) |
-| Event photo's sized copy (`&w=`, current `v` only, once the copy exists) | `public, max-age=31536000, s-maxage=3600, immutable`, ETag (304) | about an hour at the CDN; a year in a browser that already has it (a new photo is a new `v`, so a new URL) |
+| Event photo's sized copy (`&w=`, current `v` only, once the copy exists) | `public, max-age=86400, s-maxage=3600`, ETag (304) | about an hour at the CDN; a day in a browser that already has it |
 | Seat map (current `v` only) | `public, max-age=31536000, s-maxage=3600, immutable` | about an hour at the CDN; a year in a browser that already has it (a new map is a new URL) |
 | Calendar `.ics` | `public, max-age=300, s-maxage=300` | 5 minutes (plus a browser's 5) |
 | Story card `GET /events/{slug}/story-card` | `public, max-age=0, s-maxage={N}`, ETag (304); N is at most 3600 and ends at the next tag change (midnight in the event's zone, the start, the end) | about an hour at most (never past a tag change); a browser revalidates every time |
@@ -7025,8 +7051,9 @@ What that means:
   logos on purpose: a browser counts the CDN copy's `Age` against `max-age`
   (RFC 9111), so a copy is never stale on arrival and the whole chain still
   ends an hour after the function answered. A browser that already loaded
-  a seat map, or an event photo's sized copy, keeps it for a year (it was
-  public, and the URL never changes).
+  a seat map keeps it for a year (it was public, and the URL never
+  changes); one that loaded an event photo's sized copy keeps it for a day
+  at most, so a photo's takedown ends everywhere within a day.
   For a takedown that can't wait, purge the CDN cache from Vercel's
   dashboard (not wired into the app).
 - **Organisers' own edits** show on their public profile and event pages

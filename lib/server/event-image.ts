@@ -35,13 +35,17 @@ export const EVENT_IMAGE_WEBP_QUALITY = 82;
  * stops it (a 400, like any file that doesn't decode): one pathological file
  * can't hold a shared decode slot for long. A legitimate photo of up to 24
  * megapixels takes a few seconds at most. An upload may run two (its own
- * format, then WebP), each with its own limit.
+ * format, then WebP), each with its own limit, then its sized copies (one
+ * decode of the stored photo at most 1920 px wide, then four small encodes
+ * one after another), each with the same limit (encodeSizes).
  */
 export const EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS = 10;
 
 /**
  * Event photo uploads per organiser account per window (each one is up to two
- * full-resolution encodes in the shared decode slots). Bucket
+ * full-resolution encodes, then one decode of the stored photo and four
+ * small encodes for its sized copies, all in one of the shared decode
+ * slots). Bucket
  * `event_image_uploads`. The organiser's PUT only; an admin's isn't limited.
  */
 export const EVENT_IMAGE_UPLOAD_RATE_LIMIT = { hits: 50, window: "24 hours" } as const;
@@ -111,6 +115,14 @@ export const EVENT_IMAGE_SIZE_WEBP_QUALITY = 80;
 /** Mirrors private.event_image_sizes' check constraint: a copy is never bigger than a stored photo may be. */
 export const MAX_EVENT_IMAGE_SIZE_BYTES = MAX_EVENT_IMAGE_BYTES;
 
+/**
+ * A copy is at most this many times as tall as its width (fit inside the
+ * box, keeping the photo's shape): a very tall image (a long poster, a
+ * screenshot) is scaled down further rather than making a copy of many
+ * megapixels. 2 already covers a 9:16 phone poster at the full width.
+ */
+export const EVENT_IMAGE_SIZE_MAX_ASPECT = 2;
+
 /** One sized copy of an event photo: a WebP at most `width` pixels wide (narrower only when the photo is). */
 export interface EventImageSize {
   width: EventPhotoWidth;
@@ -126,21 +138,24 @@ export interface EncodedEventImageUpload extends EncodedEventImage {
 /**
  * The sized copies of a stored event photo (already re-encoded, or one stored
  * before re-encoding: the EXIF orientation is applied either way), one per
- * EVENT_PHOTO_WIDTHS: WebP, scaled down to that width keeping its shape (never
- * enlarged: a photo narrower than a width is that copy at its own size), sRGB,
- * transparency kept, no metadata. Decoded once (first frame, the upload's
- * pixel limit and timeout), at most the widest copy's size; each copy is
- * scaled from that. Rejects (an HttpError 400, as for an upload that doesn't
+ * EVENT_PHOTO_WIDTHS: WebP, scaled down to fit inside `width` × `width` ×
+ * EVENT_IMAGE_SIZE_MAX_ASPECT keeping its shape (never enlarged: a photo
+ * smaller than the box is that copy at its own size), sRGB, transparency
+ * kept, no metadata. Decoded once (first frame, the upload's pixel limit and
+ * timeout), at most the widest copy's box; each copy is scaled from that, one
+ * at a time (four at once would hold four libvips pipelines in one decode
+ * slot). Rejects (an HttpError 400, as for an upload that doesn't
  * decode) when the photo doesn't decode or a copy comes out over
  * MAX_EVENT_IMAGE_SIZE_BYTES. Not in a decode slot: callers hold one.
  */
 async function encodeSizes(stored: Uint8Array): Promise<EventImageSize[]> {
   if (!(await loaderFormat(stored))) throw notAnImage();
   const widest = EVENT_PHOTO_WIDTHS[EVENT_PHOTO_WIDTHS.length - 1];
+  const box = (width: number) => ({ width, height: width * EVENT_IMAGE_SIZE_MAX_ASPECT, fit: "inside" as const, withoutEnlargement: true });
   const base = await sharp(stored, { limitInputPixels: MAX_EVENT_IMAGE_INPUT_PIXELS, failOn: "error", pages: 1 })
     .rotate()
     .toColourspace("srgb")
-    .resize({ width: widest, withoutEnlargement: true })
+    .resize(box(widest))
     .timeout({ seconds: EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS })
     .raw()
     .toBuffer({ resolveWithObject: true })
@@ -149,22 +164,23 @@ async function encodeSizes(stored: Uint8Array): Promise<EventImageSize[]> {
     });
   const { width, height, channels } = base.info;
   const raw = { width, height, channels: channels as 1 | 2 | 3 | 4 };
-  // Every copy is made before any is returned (allSettled), so the caller's decode slot isn't handed on while
-  // libvips is still busy with one.
-  const settled = await Promise.allSettled(
-    EVENT_PHOTO_WIDTHS.map((target) =>
-      sharp(base.data, { raw })
-        .resize({ width: target, withoutEnlargement: true })
-        .timeout({ seconds: EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS })
-        // No keepMetadata/withMetadata: nothing is written but pixels.
-        .webp({ quality: EVENT_IMAGE_SIZE_WEBP_QUALITY, effort: 4 })
-        .toBuffer(),
-    ),
-  );
-  return settled.map((result, i) => {
-    if (result.status === "rejected" || result.value.length > MAX_EVENT_IMAGE_SIZE_BYTES) throw notAnImage();
-    return { width: EVENT_PHOTO_WIDTHS[i], bytes: result.value };
-  });
+  // One copy at a time, each awaited before the next starts, so a failure never leaves one still running
+  // when the caller's decode slot is handed on.
+  const sizes: EventImageSize[] = [];
+  for (const target of EVENT_PHOTO_WIDTHS) {
+    const bytes = await sharp(base.data, { raw })
+      .resize(box(target))
+      .timeout({ seconds: EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS })
+      // No keepMetadata/withMetadata: nothing is written but pixels.
+      .webp({ quality: EVENT_IMAGE_SIZE_WEBP_QUALITY, effort: 4 })
+      .toBuffer()
+      .catch(() => {
+        throw notAnImage();
+      });
+    if (bytes.length > MAX_EVENT_IMAGE_SIZE_BYTES) throw notAnImage();
+    sizes.push({ width: target, bytes });
+  }
+  return sizes;
 }
 
 /**

@@ -1267,7 +1267,7 @@ before then need the one-off backfill below; until a photo has its copies,
 the photo as stored is served in their place, so nothing breaks in the
 meantime and the order of the backfill and the deploy doesn't matter.
 
-1. **Apply the migration before deploying the app**:
+1. **Apply the migrations before deploying the app**:
    `supabase/migrations/20261221000300_event_image_sizes.sql` (SQL editor,
    run as one query, or `npx supabase db push`). It only adds the table
    `private.event_image_sizes` (RLS on, no grants); nothing existing
@@ -1278,9 +1278,21 @@ meantime and the order of the backfill and the deploy doesn't matter.
     where n.nspname = 'private' and c.relname = 'event_image_sizes' and c.relrowsecurity;
    ```
 
-   (`scripts/check-applied-migrations.sql` has a row for it too.) The app
-   before this never reads the table, so applying it early is safe; the new
-   app needs it (every photo read joins it).
+   Then apply `supabase/migrations/20261221000400_admin_event_image_version.sql`
+   (it recreates `private.admin_put_event_image` so that an admin replacing
+   a photo always moves its version on by at least a second; nothing else
+   changes). Check it, which should return `1`:
+
+   ```sql
+   select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'private' and p.proname = 'admin_put_event_image'
+      and p.prosrc like '%i.updated_at + interval ''1 second''%';
+   ```
+
+   (`scripts/check-applied-migrations.sql` has a row for each too.) The app
+   before this never reads the table and calls the function the same way, so
+   applying both early is safe; the new app needs the table (every photo
+   read joins it).
 2. **Deploy the app.**
 3. **Backfill the copies.** Same connection setup as the metadata backfill
    above (steps 1 to 3 of "Event photos stored before re-encoding": the

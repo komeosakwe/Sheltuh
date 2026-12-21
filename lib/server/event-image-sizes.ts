@@ -15,19 +15,28 @@ import type { EventImageSize } from "./event-image";
  *   GET /api/events/{id}/image only serves a copy whose version is the
  *   photo's, so a photo replaced by anything that doesn't write copies (the
  *   app before this, the metadata backfill) falls back to the photo itself.
- * - Locks: the image row for key share (the copies' foreign key), then the
- *   copies, the order a photo's deletion takes them in (image row, then its
- *   copies by cascade); no writer locks a copy before the image row, so this
- *   can't deadlock with them. A photo deleted or replaced while this waits
- *   is re-checked at its newest version (Read Committed) and nothing is
- *   written.
+ * - Locks: the image row `for share`, then the copies. `for share` (not
+ *   just the foreign key's key share) conflicts with a replacement's
+ *   `for no key update` as well as a deletion's `for update`: a photo being
+ *   replaced or removed makes this wait for that write to commit, and the
+ *   row is then re-checked at its newest version (Read Committed), where the
+ *   SHA-256 no longer matches, so nothing is written; and a replacement
+ *   arriving while this holds the lock waits for these copies to commit, so
+ *   copies of the old photo can't land after (and over) the new photo's own.
+ *   Deadlock-free: every photo writer takes the event row, then the image
+ *   row, then (a deletion's cascade) the copies, and never waits for a copy
+ *   while holding the image row; this takes no event row, and the image row
+ *   before any copy. Two copy writers share the image row and upsert the
+ *   copies in the same order (smallest width first), so one simply waits
+ *   for the other.
  *
  * Returns the number of copies written (0: the photo changed, or none given).
  */
 export async function storeEventImageSizes(db: Db, eventId: string, source: Uint8Array, sizes: readonly EventImageSize[]): Promise<number> {
   if (sizes.length === 0) return 0;
   const params: unknown[] = [eventId, createHash("sha256").update(source).digest()];
-  const values = sizes.map((size) => {
+  // Smallest width first, always (the lock order above).
+  const values = [...sizes].sort((a, b) => a.width - b.width).map((size) => {
     params.push(size.width, size.bytes);
     return `($${params.length - 1}::smallint, $${params.length}::bytea)`;
   });
@@ -37,7 +46,7 @@ export async function storeEventImageSizes(db: Db, eventId: string, source: Uint
        from public.event_images i
       cross join (values ${values.join(", ")}) as s(width, data)
       where i.event_id = $1::uuid and sha256(i.data) = $2::bytea
-        for key share of i
+        for share of i
      on conflict (event_id, width) do update
         set source_updated_at = excluded.source_updated_at, data = excluded.data
      returning width`,

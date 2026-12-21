@@ -50,7 +50,8 @@ export async function readEventImage(req: Request): Promise<EncodedEventImageUpl
  * neither; 400 otherwise) set the photo's focus point; none means no focus, so
  * replacing a photo resets it. EVENT_IMAGE_UPLOAD_RATE_LIMIT uploads a day per
  * organiser account (429 with Retry-After, before the body is read: each
- * upload is up to two full-resolution encodes in the shared decode slots).
+ * upload is up to two full-resolution encodes, then the decode and four small
+ * encodes of its sized copies, in the shared decode slots).
  */
 export const putEventImage: Handler<{ eventId: string }> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
@@ -192,14 +193,17 @@ export const EVENT_IMAGE_UNVERSIONED_CACHE = "private, max-age=3600";
 
 /**
  * A published event's sized copy (`&w=`) at the photo's current version: a
- * year and `immutable` in the browser (a new photo is a new version, so a new
- * URL; the copy at a URL never changes), but an hour at the CDN, as the photo
- * itself, so a takedown (unpublish, an admin's replacement) still stops being
- * served to new visitors within about an hour without a purge. A browser that
- * already has the copy keeps it: it was public, as with a seat map
- * (SEAT_MAP_CACHE, the same header). `Age` can't make it arrive stale.
+ * day in the browser and an hour at the CDN. The copy at a URL never changes
+ * (a new photo is a new version, so a new URL), so a day saves repeat views
+ * the download; it isn't longer, nor `immutable`, so that a takedown
+ * (unpublish, an admin's replacement) ends everywhere within a day: new
+ * visitors stop getting it from the CDN within about an hour, as the photo
+ * itself, and a browser that already has it within a day. After the day the
+ * browser revalidates with the ETag and gets a 304 (no bytes) while the copy
+ * is still public. `Age` can't make it arrive stale (an hour at most of a
+ * day).
  */
-export const EVENT_IMAGE_SIZED_CACHE = "public, max-age=31536000, s-maxage=3600, immutable";
+export const EVENT_IMAGE_SIZED_CACHE = "public, max-age=86400, s-maxage=3600";
 
 function imageEtag(version: string, width?: number): string {
   return width === undefined ? `"${version}"` : `"${version}-w${width}"`;

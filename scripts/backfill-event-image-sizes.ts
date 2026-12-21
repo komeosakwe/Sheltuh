@@ -7,11 +7,15 @@
  * before or after the deploy that serves the copies (until a copy exists the
  * photo itself is served in its place).
  *
- * Usage (the connection string from Supabase → Project Settings → Database,
- * and that page's CA certificate, PEM, under SSL Configuration; never pass
- * either as an argument):
- *   DATABASE_URL=… DATABASE_CA_CERT=… npx tsx scripts/backfill-event-image-sizes.ts           # dry run
- *   DATABASE_URL=… DATABASE_CA_CERT=… npx tsx scripts/backfill-event-image-sizes.ts --apply   # add copies
+ * Usage: set DATABASE_URL (the connection string from Supabase → Project
+ * Settings → Database) and DATABASE_CA_CERT (that page's CA certificate,
+ * PEM, under SSL Configuration) in the terminal first, exactly as the
+ * runbook shows: the connection string typed at a hidden prompt
+ * (`read -rs DATABASE_URL && export DATABASE_URL`), never on the command
+ * line, and both cleared afterwards (`unset DATABASE_URL DATABASE_CA_CERT`).
+ * Never pass either as an argument. Then:
+ *   npx tsx scripts/backfill-event-image-sizes.ts           # dry run
+ *   npx tsx scripts/backfill-event-image-sizes.ts --apply   # add copies
  *
  * Runbook: docs/supabase-setup.md, "Event photo sizes". The logic, and its
  * tests, live in scripts/event-image-sizes-backfill.ts and

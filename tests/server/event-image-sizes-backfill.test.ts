@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { EVENT_PHOTO_WIDTHS } from "@/lib/event-photo-sizes";
 import type { Db } from "@/lib/server/db";
 import { encodeEventImageSizes } from "@/lib/server/event-image";
+import { crc32 } from "@/lib/server/png";
 import { EVENT_IMAGE_SIZED_CACHE, getEventImage } from "@/lib/server/handlers/event-images";
 import { runHandler } from "@/lib/server/route";
 import { backfillEventImageSizes, sizesMain, type SizesMainDeps } from "@/scripts/event-image-sizes-backfill";
@@ -60,6 +61,19 @@ async function copies(eventId: string) {
       where s.event_id = $1 order by s.width`,
     [eventId],
   );
+}
+
+/** A PNG with an APNG animation control chunk (acTL) before its IDAT: sharp reports no pages for it (as in event-image-backfill.test.ts). */
+async function pngWithAcTL(): Promise<Buffer> {
+  const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#00ff00" } }).png().toBuffer();
+  const data = Buffer.alloc(8);
+  data.writeUInt32BE(2, 0); // frames
+  const chunk = Buffer.alloc(20);
+  chunk.writeUInt32BE(8, 0);
+  chunk.write("acTL", 4, "latin1");
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, 16)), 16);
+  return Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]);
 }
 
 async function animatedWebp(): Promise<Buffer> {
@@ -163,15 +177,20 @@ describe("backfillEventImageSizes", () => {
     expect(await copies(event.eventId)).toEqual([]);
   });
 
-  it("leaves animated and undecodable photos without copies, and carries on with the rest", async () => {
-    const [animated, corrupt, good] = await Promise.all([0, 1, 2].map(() => publishedEvent(api, organiser, admin, FREE)));
+  it("leaves animated (WebP and APNG) and undecodable photos without copies, and carries on with the rest", async () => {
+    const [animated, apng, corrupt, good] = await Promise.all([0, 1, 2, 3].map(() => publishedEvent(api, organiser, admin, FREE)));
     await storeRaw(animated.eventId, await animatedWebp(), "image/webp");
+    const apngBytes = await pngWithAcTL();
+    // sharp alone wouldn't know: it reports one page for an APNG.
+    expect((await sharp(apngBytes).metadata()).pages ?? 1).toBe(1);
+    await storeRaw(apng.eventId, apngBytes, "image/png");
     const jpeg = await jpegWithGps();
     await storeRaw(corrupt.eventId, jpeg.subarray(0, 400), "image/jpeg");
     await storeRaw(good.eventId, jpeg, "image/jpeg");
     const summary = await backfillEventImageSizes(api.db, { apply: true });
-    expect(summary).toMatchObject({ photos: 3, sized: 1, animated: 1, failed: 1 });
+    expect(summary).toMatchObject({ photos: 4, sized: 1, animated: 2, failed: 1 });
     expect(await copies(animated.eventId)).toEqual([]);
+    expect(await copies(apng.eventId)).toEqual([]);
     expect(await copies(corrupt.eventId)).toEqual([]);
     expect((await copies(good.eventId)).length).toBe(EVENT_PHOTO_WIDTHS.length);
   });

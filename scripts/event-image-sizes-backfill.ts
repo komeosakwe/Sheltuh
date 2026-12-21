@@ -10,9 +10,12 @@
  *   up now) and prints what --apply would write. Writes nothing.
  * - --apply: the same, and writes each photo's copies with
  *   storeEventImageSizes (lib/server/event-image-sizes.ts), the statement the
- *   uploads use: one statement per photo (its own transaction), written only
- *   if the photo's bytes are still the ones read (SHA-256), so a photo
- *   replaced or removed meanwhile is skipped, never given another's copies.
+ *   uploads use: one statement per photo (its own transaction), with the
+ *   photo's row held `for share` (so a replacement or removal racing it
+ *   either waits for the copies to commit or makes it re-check and skip),
+ *   written only if the photo's bytes are still the ones read (SHA-256): a
+ *   photo replaced or removed meanwhile is skipped, never given another's
+ *   copies.
  *   The photo itself, its version (updated_at), focus and fit are never
  *   touched, and the event's updated_at isn't bumped (the copies are their
  *   own table: no trigger fires), so no URL changes and no admin's open
@@ -23,8 +26,10 @@
  * and before or after the deploy that serves the copies (until a copy
  * exists, the photo itself is served in its place).
  *
- * Animated photos (only rows stored before uploads were re-encoded can be)
- * are left without copies: a copy is the first frame only, and the photo
+ * Animated photos (an animated WebP or an APNG, found as the metadata
+ * backfill finds them, scanImageMetadata, or a file sharp reports more than
+ * one page for; only rows stored before uploads were re-encoded can be) are
+ * left without copies: a copy is the first frame only, and the photo
  * itself keeps being served at every size.
  *
  * Printed: counts, and per photo the first 8 characters of its event id, its
@@ -44,7 +49,7 @@ import type { Db } from "../lib/server/db";
 import { encodeEventImageSizes, type EventImageSize } from "../lib/server/event-image";
 import { storeEventImageSizes } from "../lib/server/event-image-sizes";
 import { HttpError } from "../lib/server/http";
-import { DATABASE_URL_ENV, databaseSettingsProblem, parseArgs, redactConnection } from "./event-image-backfill";
+import { DATABASE_URL_ENV, databaseSettingsProblem, parseArgs, redactConnection, scanImageMetadata } from "./event-image-backfill";
 
 export type SizesRowResult =
   /** Dry run: its copies were made in memory; --apply would write them. */
@@ -163,10 +168,14 @@ export async function backfillEventImageSizes(db: Db, options: SizesBackfillOpti
     const outcome: SizesRowOutcome = { event: eventId.slice(0, 8), status: row.status, result: "failed", bytes: data.length };
     summary.rows.push(outcome);
 
+    // The metadata backfill's own check (a WebP's ANIM/ANMF chunks, a PNG's acTL: sharp reports no pages for an
+    // APNG), plus anything sharp itself reports several pages for. A file the scan can't read goes on to the
+    // encode, which reports it FAILED if it doesn't decode.
+    const scan = await scanImageMetadata(data);
     const pages = await sharp(data)
       .metadata()
       .then((m) => m.pages ?? 1, () => 1);
-    if (pages > 1) {
+    if ((scan.ok && scan.animated) || pages > 1) {
       outcome.result = "animated";
       summary.animated += 1;
       print(describeSizesRow(outcome));
@@ -239,9 +248,12 @@ export function describeSizesSummary(summary: SizesBackfillSummary): string[] {
 
 export const SIZES_USAGE = [
   "Usage:",
-  `  ${DATABASE_URL_ENV}=… DATABASE_CA_CERT=… npx tsx scripts/backfill-event-image-sizes.ts            dry run: report, change nothing`,
-  `  ${DATABASE_URL_ENV}=… DATABASE_CA_CERT=… npx tsx scripts/backfill-event-image-sizes.ts --apply    add the missing copies`,
+  "  npx tsx scripts/backfill-event-image-sizes.ts            dry run: report, change nothing",
+  "  npx tsx scripts/backfill-event-image-sizes.ts --apply    add the missing copies",
   "",
+  `Set ${DATABASE_URL_ENV} and DATABASE_CA_CERT in this terminal first, as docs/supabase-setup.md shows: the connection`,
+  "string typed at a hidden prompt (read -rs), never on the command line where your shell history keeps it, and both",
+  "cleared afterwards (unset).",
   `The database's connection string comes from ${DATABASE_URL_ENV} only (never an argument), and for a database that`,
   "isn't on this computer, the Supabase CA certificate (PEM) from DATABASE_CA_CERT, so the server is verified.",
   "Exits non-zero if any photo couldn't be copied. See docs/supabase-setup.md, \"Event photo sizes\".",

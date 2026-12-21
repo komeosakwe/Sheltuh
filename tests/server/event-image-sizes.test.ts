@@ -1,3 +1,4 @@
+import postgres from "postgres";
 import sharp from "sharp";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_PHOTO_WIDTHS } from "@/lib/event-photo-sizes";
@@ -31,6 +32,7 @@ const SITE = "https://sheltuh.test/api/test";
 
 let api: TestApi;
 let reset: () => Promise<void>;
+let serverUrl: string | undefined;
 let admin: { token: string; userId: string };
 let organiser: { token: string; userId: string; organiserId: string };
 let photo: Buffer;
@@ -38,6 +40,7 @@ let photo: Buffer;
 beforeAll(async () => {
   const testDb = await createTestDb();
   reset = testDb.reset;
+  serverUrl = testDb.url;
   api = new TestApi(testDb.db);
   // A 2400 × 1600 JPEG with some detail (a gradient), wider than every copy.
   const width = 2400;
@@ -144,6 +147,20 @@ describe("making the sizes", () => {
     expect(after.map((r) => r.bytes)).not.toEqual(before.map((r) => r.bytes));
   });
 
+  it("an admin's replacements never share a version, however quickly they follow each other", async () => {
+    const { eventId, version } = await publishedWithPhoto();
+    const versions = [version];
+    for (const body of [await orientedJpegWithGps(), photo, await orientedJpegWithGps()]) {
+      const res = await upload(adminPutEventImage, eventId, body, admin.token);
+      expect(res.status).toBe(200);
+      versions.push(new URL(res.body.imageUrl as string, SITE).searchParams.get("v")!);
+    }
+    // Each at least a whole second on from the one before (20261221000400_admin_event_image_version.sql).
+    for (let i = 1; i < versions.length; i++) expect(Number(versions[i])).toBeGreaterThanOrEqual(Number(versions[i - 1]) + 1);
+    // And the copies follow the current photo.
+    expect((await sizeRows(eventId)).map((r) => r.current)).toEqual(EVENT_PHOTO_WIDTHS.map(() => true));
+  });
+
   it("an upload whose copies can't be saved still succeeds, and the photo stands in for them", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const failing: Db = {
@@ -184,6 +201,22 @@ describe("making the sizes", () => {
     expect(n).toBe(0);
   });
 
+  it("caps a very tall image's copies at twice their width, keeping its shape", async () => {
+    const tall = await sharp({ create: { width: 400, height: 4000, channels: 3, background: "#336699" } }).jpeg().toBuffer();
+    const sizes = await encodeEventImageSizes(tall);
+    const dims = await Promise.all(sizes.map(async (size) => {
+      const meta = await sharp(size.bytes).metadata();
+      return [size.width, meta.width, meta.height];
+    }));
+    // 320: inside 320 × 640, so 64 × 640; the wider boxes: inside w × 2w, so the photo's own 400 × 4000 never fits.
+    expect(dims).toEqual([
+      [320, 64, 640],
+      [640, 128, 1280],
+      [1280, 256, 2560],
+      [1920, 384, 3840],
+    ]);
+  });
+
   it("encodeEventImageUpload gives every copy at most its width, and the stored photo as encodeEventImage does", async () => {
     const encoded = await encodeEventImageUpload(photo);
     expect(encoded.contentType).toBe("image/jpeg");
@@ -196,9 +229,10 @@ describe("making the sizes", () => {
 });
 
 describe("serving the sizes", () => {
-  it("a published event's copy: public, a year in the browser and an hour at the CDN, its own ETag and a 304", async () => {
+  it("a published event's copy: public, a day in the browser and an hour at the CDN, its own ETag and a 304", async () => {
     const { eventId, version } = await publishedWithPhoto();
-    expect(EVENT_IMAGE_SIZED_CACHE).toBe("public, max-age=31536000, s-maxage=3600, immutable");
+    // A day at most in a browser, an hour at the CDN, never `immutable`: a takedown ends everywhere within a day.
+    expect(EVENT_IMAGE_SIZED_CACHE).toBe("public, max-age=86400, s-maxage=3600");
     const res = await get(eventId, `?v=${version}&w=1280`);
     expect([res.status, res.headers.get("content-type"), res.headers.get("cache-control"), res.headers.get("etag")]).toEqual([
       200,
@@ -253,6 +287,16 @@ describe("serving the sizes", () => {
     for (const token of [organiser.token, admin.token]) {
       const res = await get(eventId, `?v=${version}&w=640`, { token });
       expect([res.status, res.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+      // Their 304 (the copy's ETag, or `*`) is never cacheable either.
+      for (const header of [`"${version}-w640"`, "*"]) {
+        const notModified = await get(eventId, `?v=${version}&w=640`, { token, headers: { "if-none-match": header } });
+        expect([header, notModified.status, notModified.headers.get("cache-control"), notModified.headers.get("etag")]).toEqual([
+          header,
+          304,
+          "private, no-store",
+          `"${version}-w640"`,
+        ]);
+      }
     }
   });
 
@@ -283,6 +327,27 @@ describe("serving the sizes", () => {
     expect((await get(eventId, `?v=${version}&w=320`)).headers.get("content-type")).toBe("image/webp");
   });
 
+  it("a copy whose source version isn't the photo's is never served, even with the photo's own bytes", async () => {
+    const { eventId, version } = await publishedWithPhoto();
+    // Same bytes, same photo version: only the copy's recorded source differs (the read's
+    // `s.source_updated_at = i.updated_at`), by less than the whole-second `v`.
+    await api.db.query(
+      `update private.event_image_sizes set source_updated_at = source_updated_at - interval '1 millisecond' where event_id = $1 and width = 640`,
+      [eventId],
+    );
+    const res = await get(eventId, `?v=${version}&w=640`);
+    expect([res.headers.get("content-type"), res.headers.get("cache-control"), res.headers.get("etag")]).toEqual([
+      "image/jpeg",
+      EVENT_IMAGE_CACHE,
+      `"${version}"`,
+    ]);
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(await stored(eventId));
+    // Its own ETag is no longer a 304 either.
+    expect((await get(eventId, `?v=${version}&w=640`, { headers: { "if-none-match": `"${version}-w640"` } })).status).toBe(200);
+    // The copy whose source still matches is served.
+    expect((await get(eventId, `?v=${version}&w=1280`)).headers.get("content-type")).toBe("image/webp");
+  });
+
   it("a copy made from an earlier photo is never served for the current one", async () => {
     const { eventId } = await publishedWithPhoto();
     // A writer that doesn't make copies (the app before sizes, the metadata backfill): new bytes, new version.
@@ -299,6 +364,115 @@ describe("serving the sizes", () => {
       const res = await get(eventId, `?v=${version}&w=${width}`);
       expect([width, res.headers.get("content-type"), res.headers.get("cache-control")]).toEqual([width, "image/png", EVENT_IMAGE_CACHE]);
       expect(Buffer.from(await res.arrayBuffer())).toEqual(replacement);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The copy writer's lock (storeEventImageSizes: the image row `for share`)
+// against a replacement and a removal: two sessions need a real server
+// (PGlite is one connection). Run with TEST_DATABASE_URL.
+// ---------------------------------------------------------------------------
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("copies racing a replacement or removal (real Postgres only)", () => {
+  async function waitUntilBlocked(conn: postgres.Sql) {
+    const [{ pid }] = await conn.unsafe("select pg_backend_pid() as pid");
+    return async () => {
+      for (let i = 0; ; i++) {
+        const [row] = await api.db.query<{ wait_event_type: string | null }>(`select wait_event_type from pg_stat_activity where pid = $1`, [pid]);
+        if (row?.wait_event_type === "Lock") return;
+        if (i > 200) throw new Error("never blocked");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    };
+  }
+
+  const asDb = (conn: postgres.Sql): Db => ({
+    query: async <T>(text: string, params: unknown[] = []) =>
+      (await conn.unsafe(text, params as postgres.ParameterOrJSON<never>[])) as unknown as T[],
+  });
+
+  /** The organiser's replacement (event-images.ts putEventImage's statement), on a connection of its own. */
+  const replace = (conn: postgres.Sql, eventId: string, bytes: Buffer) =>
+    conn.unsafe(
+      `insert into public.event_images (event_id, content_type, data)
+       select e.id, 'image/jpeg', $2::bytea from public.events e
+        where e.id = $1 and e.status in ('draft', 'rejected')
+          for no key update of e
+       on conflict (event_id) do update set content_type = excluded.content_type, data = excluded.data, updated_at = now()
+       returning event_id`,
+      [eventId, bytes],
+    );
+
+  it("a replacement under way: the old photo's copies wait for it, then write nothing", async () => {
+    const draft = await draftEvent(api, organiser);
+    await upload(putEventImage, draft.eventId, photo, organiser.token);
+    const oldBytes = await stored(draft.eventId);
+    const oldSizes = await encodeEventImageSizes(oldBytes);
+    const current = await sizeRows(draft.eventId);
+    const [one, two] = [postgres(serverUrl!, { max: 1, onnotice: () => {} }), postgres(serverUrl!, { max: 1, onnotice: () => {} })];
+    try {
+      await one.unsafe("begin");
+      await replace(one, draft.eventId, await orientedJpegWithGps());
+      const blocked = await waitUntilBlocked(two);
+      const pending = storeEventImageSizes(asDb(two), draft.eventId, oldBytes, oldSizes);
+      await blocked();
+      await one.unsafe("commit");
+      expect(await pending).toBe(0);
+      // Untouched: still the old photo's copies (now stale, so never served), not overwritten with anything.
+      expect((await sizeRows(draft.eventId)).map((r) => [r.width, r.bytes])).toEqual(current.map((r) => [r.width, r.bytes]));
+    } finally {
+      await one.end();
+      await two.end();
+    }
+  });
+
+  it("copies being written: a replacement waits for them, so they can't land after the new photo's", async () => {
+    const draft = await draftEvent(api, organiser);
+    await upload(putEventImage, draft.eventId, photo, organiser.token);
+    const oldBytes = await stored(draft.eventId);
+    const oldSizes = await encodeEventImageSizes(oldBytes);
+    const [one, two] = [postgres(serverUrl!, { max: 1, onnotice: () => {} }), postgres(serverUrl!, { max: 1, onnotice: () => {} })];
+    try {
+      await one.unsafe("begin");
+      expect(await storeEventImageSizes(asDb(one), draft.eventId, oldBytes, oldSizes)).toBe(EVENT_PHOTO_WIDTHS.length);
+      const blocked = await waitUntilBlocked(two);
+      const pending = replace(two, draft.eventId, await orientedJpegWithGps()).execute();
+      await blocked();
+      await one.unsafe("commit");
+      expect(await pending).toHaveLength(1);
+      // The replacement committed after the old copies, so they are stale: never served for the new photo.
+      expect((await sizeRows(draft.eventId)).map((r) => r.current)).toEqual(EVENT_PHOTO_WIDTHS.map(() => false));
+    } finally {
+      await one.end();
+      await two.end();
+    }
+  });
+
+  it("a removal waits for copies being written, then takes them with the photo (no deadlock)", async () => {
+    const draft = await draftEvent(api, organiser);
+    await upload(putEventImage, draft.eventId, photo, organiser.token);
+    const oldBytes = await stored(draft.eventId);
+    const oldSizes = await encodeEventImageSizes(oldBytes);
+    const [one, two] = [postgres(serverUrl!, { max: 1, onnotice: () => {} }), postgres(serverUrl!, { max: 1, onnotice: () => {} })];
+    try {
+      await one.unsafe("begin");
+      await storeEventImageSizes(asDb(one), draft.eventId, oldBytes, oldSizes);
+      const blocked = await waitUntilBlocked(two);
+      const pending = two
+        .unsafe(
+          `with e as (select e.id from public.events e where e.id = $1 for no key update)
+           delete from public.event_images i using e where i.event_id = e.id returning i.event_id`,
+          [draft.eventId],
+        )
+        .execute();
+      await blocked();
+      await one.unsafe("commit");
+      expect(await pending).toHaveLength(1);
+      expect(await sizeRows(draft.eventId)).toEqual([]);
+    } finally {
+      await one.end();
+      await two.end();
     }
   });
 });
