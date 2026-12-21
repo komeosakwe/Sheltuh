@@ -169,7 +169,7 @@ for (const vp of [
   test.describe(`delayed payouts at ${vp.width}x${vp.height}`, () => {
     test.use({ viewport: vp });
 
-    test("organiser Payouts: copy, totals, per-event amounts, Load more, 44px, no sideways scroll", async ({ page }) => {
+    test("organiser Payouts: Next payout, the total, History, Load more, 44px, no sideways scroll", async ({ page }) => {
       await signIn(page, false);
       const { queries } = await organiserApi(page);
       await page.goto("/dashboard/payouts");
@@ -177,9 +177,13 @@ for (const vp of [
 
       await expect(main.getByText("We send your share about 2 days after your event ends.")).toBeVisible({ timeout: 30_000 });
       await expect(main.getByRole("heading", { name: "Stripe account" })).toBeVisible();
-      await expect(main.getByText("A$121.00", { exact: false }).or(main.getByText("A$120"))).toBeVisible();
+      // FINAL 807:11867: Next payout (what's pending), the total paid out, then History with each event's state.
+      await expect(main.getByRole("region", { name: "Next payout" })).toContainText("A$91");
+      await expect(main.getByText("Paid out so far")).toBeVisible();
+      await expect(main.getByText("A$210", { exact: true })).toBeVisible();
       const first = main.getByRole("heading", { name: "Neon Static 0" }).locator("xpath=ancestor::li");
-      await expect(first).toContainText("A$45.50, due");
+      await expect(first).toContainText("Scheduled");
+      await expect(first).toContainText("A$45.50");
       await expect(main.getByRole("heading", { name: "Neon Static 3" })).toHaveCount(0);
 
       const loadMore = main.getByRole("button", { name: "Load more" });
@@ -201,13 +205,15 @@ for (const vp of [
       await page.goto("/admin/payouts");
       const main = page.getByRole("main");
 
-      await expect(main.getByText("Owed to organisers: A$91")).toBeVisible({ timeout: 30_000 });
-      await expect(main.getByText(/Last run .*: 2 sent, 0 retrying, 1 failed \(4 picked up\)\./)).toBeVisible();
+      // The first of the three stat cards (label, value, helper).
+      const owed = main.getByText("Owed to organisers", { exact: true }).locator("..");
+      await expect(owed).toContainText("A$91", { timeout: 30_000 });
+      await expect(owed).toContainText(/Last run .*: 2 sent, 0 retrying, 1 failed \(4 picked up\)$/);
       await expect(page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Payouts" })).toHaveAttribute(
         "aria-current",
         "page",
       );
-      await expect(main.getByRole("button", { name: "Open (2)" })).toHaveAttribute("aria-pressed", "true");
+      await expect(main.getByRole("button", { name: "Open · 2" })).toHaveAttribute("aria-pressed", "true");
       expect(queries[0]).toBe("?status=open");
       // The sub-nav carries the count of what needs an admin; there is no explanatory text under the heading.
       await expect(page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: /^Payouts\s*, 2 to check$/ })).toBeVisible();
@@ -236,8 +242,8 @@ for (const vp of [
       await dialog.getByRole("button", { name: "Cancel transfer" }).click();
       await expect(main.getByRole("heading", { name: "Order #7C1F2E01: Neon Static 1" })).toHaveCount(0);
       expect(actions).toEqual([{ path: "/api/admin/transfers/1/action", body: { action: "cancel" } }]);
-      await expect(main.getByText("Owed to organisers: A$45.50")).toBeVisible();
-      await expect(main.getByRole("button", { name: "Cancelled (1)" })).toBeVisible();
+      await expect(owed).toContainText("A$45.50");
+      await expect(main.getByRole("button", { name: "Cancelled · 1" })).toBeVisible();
       await noSidewaysScroll(page);
     });
   });

@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { CleanupFailedError, SignOutFailedError, useAuth } from "./AuthProvider";
 
@@ -26,34 +26,62 @@ export interface SignOutPromptOptions {
    * only once the session is really gone, and waited on by the next sign-in (AuthProvider's SignOutOptions).
    */
   alsoWipe?: () => Promise<void>;
+  /** Signed out, and this phone cleared (not called when the sign-out failed, or its cleanup did: those alert). */
+  onSignedOut?: () => void;
+}
+
+export interface SignOutPrompt {
+  /** Asks to sign out. Ignored while the question is being read or is up, or a sign-out is under way. */
+  ask: () => void;
+  /** Signing out (for the button's busy "Signing out…"). */
+  signingOut: boolean;
 }
 
 /**
  * Asks to sign out, and says so when it didn't happen (the screen then still shows the session that's there), or
- * when it did but this phone couldn't clear its saved data.
+ * when it did but this phone couldn't clear its saved data. One question at a time: a second tap while one is being
+ * read or is up, or while signing out, does nothing.
  */
-export function useSignOutPrompt({ warning, alsoWipe }: SignOutPromptOptions = {}): () => void {
+export function useSignOutPrompt({ warning, alsoWipe, onSignedOut }: SignOutPromptOptions = {}): SignOutPrompt {
   const auth = useAuth();
-  return useCallback(() => {
-    const ask = (words: SignOutWarning) =>
+  const busy = useRef(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const ask = useCallback(() => {
+    if (busy.current) return;
+    busy.current = true;
+    const done = () => {
+      busy.current = false;
+    };
+    const question = (words: SignOutWarning) =>
       Alert.alert(words.title, words.message, [
-        { text: "Cancel", style: "cancel" },
+        { text: "Cancel", style: "cancel", onPress: done },
         {
           text: words.confirm,
           style: "destructive",
           onPress: () => {
-            auth.signOut(alsoWipe ? { alsoWipe } : undefined).catch((error: unknown) => {
-              // Signed out (the app is on sign-in already), but the phone kept some of its saved data.
-              if (error instanceof CleanupFailedError) {
-                Alert.alert("Signed out", CLEANUP_FAILED_DETAIL);
-                return;
-              }
-              Alert.alert("Still signed in", error instanceof SignOutFailedError ? error.message : "Couldn’t sign out. Try again.");
-            });
+            setSigningOut(true);
+            auth
+              .signOut(alsoWipe ? { alsoWipe } : undefined)
+              .then(
+                () => onSignedOut?.(),
+                (error: unknown) => {
+                  // Signed out (the app is on sign-in already), but the phone kept some of its saved data.
+                  if (error instanceof CleanupFailedError) {
+                    Alert.alert("Signed out", CLEANUP_FAILED_DETAIL);
+                    return;
+                  }
+                  Alert.alert("Still signed in", error instanceof SignOutFailedError ? error.message : "Couldn’t sign out. Try again.");
+                },
+              )
+              .finally(() => {
+                done();
+                setSigningOut(false);
+              });
           },
         },
       ]);
-    if (warning) void warning().then(ask, () => ask(PLAIN_SIGN_OUT));
-    else ask(PLAIN_SIGN_OUT);
-  }, [auth, warning, alsoWipe]);
+    if (warning) void warning().then(question, () => question(PLAIN_SIGN_OUT));
+    else question(PLAIN_SIGN_OUT);
+  }, [auth, warning, alsoWipe, onSignedOut]);
+  return { ask, signingOut };
 }

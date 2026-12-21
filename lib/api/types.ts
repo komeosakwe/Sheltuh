@@ -1,4 +1,7 @@
+import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventSection, EventSectionInput } from "@/lib/event-sections";
+import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
 import type { BannerFit, EventCategory, EventClip, FeePolicy, ImageFocus } from "@/lib/types";
@@ -308,6 +311,38 @@ export interface TicketingFieldChange<T> {
   new: T | null;
 }
 
+/**
+ * A value an organiser's live edit logged without its text (PATCH
+ * /events/{id}/live; supabase/migrations/20261219000400_live_edit_log_digest.sql):
+ * a value whose JSON text is over LIVE_EDIT_LOG_VALUE_MAX_BYTES bytes (UTF-8)
+ * is logged as its size and hash, as the old side, the new side or both.
+ * The event itself holds the newest value. Only in `description`,
+ * `beforeYouGo`, `ticketNote` and `sections` of an `edited` entry; tell it
+ * apart with isLoggedValueDigest (none of those values is ever an object).
+ */
+export interface LoggedValueDigest {
+  omitted: true;
+  /** The value's JSON text (Postgres jsonb's own form: `value::text`) in UTF-8 bytes. */
+  bytes: number;
+  /** The SHA-256 of those bytes, lowercase hex: equal hashes, equal values. */
+  sha256: string;
+}
+
+/** Above this many bytes, a live edit logs a value as a LoggedValueDigest (the migration's own limit). */
+export const LIVE_EDIT_LOG_VALUE_MAX_BYTES = 1024;
+
+/** Whether a logged value is a LoggedValueDigest rather than the value itself. */
+export function isLoggedValueDigest(value: unknown): value is LoggedValueDigest {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).omitted === true &&
+    typeof (value as Record<string, unknown>).bytes === "number" &&
+    typeof (value as Record<string, unknown>).sha256 === "string"
+  );
+}
+
 /** What an admin's ticketing change changed: only the fields that did. */
 export interface TicketingChanges {
   ticketingMode?: TicketingFieldChange<TicketingMode>;
@@ -326,7 +361,8 @@ export interface TicketingChanges {
  */
 export interface EventEditChanges {
   title?: TicketingFieldChange<string>;
-  description?: TicketingFieldChange<string>;
+  /** A LoggedValueDigest on a side an organiser's live edit logged without its text (long). */
+  description?: TicketingFieldChange<string | LoggedValueDigest>;
   category?: TicketingFieldChange<EventCategory>;
   venueName?: TicketingFieldChange<string>;
   venueAddress?: TicketingFieldChange<string>;
@@ -356,14 +392,20 @@ export interface EventEditChanges {
   /** An admin changed the venue location (null: none, an event from before venue locations). */
   location?: TicketingFieldChange<VenueLocation>;
   /** An admin changed the "Before you go" rows: the old and new lists (null: none). */
-  beforeYouGo?: TicketingFieldChange<BeforeYouGoItem[]>;
+  beforeYouGo?: TicketingFieldChange<BeforeYouGoItem[] | LoggedValueDigest>;
   /** An admin changed the line on the ticket (null: none). */
-  ticketNote?: TicketingFieldChange<string>;
+  ticketNote?: TicketingFieldChange<string | LoggedValueDigest>;
   /**
    * An admin changed last entry, an ISO instant with an offset (null: none),
    * or moved the times so the stored one no longer fit (cleared: new null).
    */
   lastEntryAt?: TicketingFieldChange<string>;
+  /** An admin changed the age restriction (null: none). */
+  ageRestriction?: TicketingFieldChange<AgeRestriction>;
+  /** An admin changed the sections: the old and new lists (null: none). */
+  sections?: TicketingFieldChange<EventSection[] | LoggedValueDigest>;
+  /** The organiser turned Who's Going off (old true, new false) or on again (PUT /events/{id}/whos-going). */
+  whosGoing?: TicketingFieldChange<boolean>;
 }
 
 /**
@@ -446,6 +488,20 @@ export interface TicketLockResult {
   opensAfter?: TicketOpensAfter;
 }
 
+/**
+ * PUT /events/{eventId}/whos-going `{ shown }`: the event's Who's Going
+ * setting now (EventRecord.whosGoingShown / whosGoingLocked), and the event's
+ * `updatedAt` after it (a change moves it: send it as the next edit's
+ * `expectedUpdatedAt`).
+ */
+export interface WhosGoingSetting {
+  eventId: string;
+  shown: boolean;
+  /** Sheltüh switched it off: `shown` is false and turning it on is ApiError 409 `code: "whos_going_locked"`. */
+  locked: boolean;
+  updatedAt: string;
+}
+
 export interface ModerationLogEntry {
   /**
    * `ticketing_changed`: an admin changed the event's ticketing (PATCH
@@ -474,7 +530,11 @@ export interface ModerationLogEntry {
   by: string;
   at: string;
   reason?: string;
-  /** For `ticketing_changed` and `edited` only: the old and new value of each field that changed. */
+  /**
+   * For `ticketing_changed` and `edited` only: the old and new value of each
+   * field that changed. An organiser's live edit logs a long value as a
+   * LoggedValueDigest (isLoggedValueDigest), not the text.
+   */
   changes?: TicketingChanges & EventEditChanges;
 }
 
@@ -619,6 +679,35 @@ export interface EventRecord {
    */
   lastEntryAt?: string;
   /**
+   * The age restriction (lib/age-restriction.ts: a code; ageRestrictionLabel
+   * shows it). Absent when there is none. Once the event has orders that are
+   * paid or can still be paid, it can only be relaxed: ApiError 409 `code:
+   * "age_restriction_tightened"` (fieldErrors.ageRestriction) otherwise.
+   */
+  ageRestriction?: AgeRestriction;
+  /**
+   * The event page's optional sections, in order (lib/event-sections.ts).
+   * Only on single-event reads (the organiser's GET /organisers/me/events/{id},
+   * the create and edit responses, the admin's reads), never in lists; absent
+   * when there are none. Plain text: show it escaped.
+   */
+  sections?: EventSection[];
+  /**
+   * Whether the event shows Who's Going (organiser and admin records only,
+   * never public). Always sent by the API; optional so older fixtures stay
+   * valid (absent means shown). Always false for an external event's purposes
+   * (its Who's Going is always closed), whatever this says. Changed with PUT
+   * /events/{id}/whos-going (lib/api/events.ts setWhosGoing).
+   */
+  whosGoingShown?: boolean;
+  /**
+   * Sheltüh switched Who's Going off for this event: `whosGoingShown` is
+   * false and the organiser can't turn it on (show the toggle disabled, with
+   * "Sheltüh turned this off for this event. Contact support."). Always sent;
+   * optional for older fixtures (absent means false).
+   */
+  whosGoingLocked?: boolean;
+  /**
    * The event's seat map, when it has one. The organiser can change the map
    * only while `ticketingLocked` is false (never approved) and the event is a
    * draft or rejected; after that only an admin, while it has no orders.
@@ -631,6 +720,14 @@ export interface EventRecord {
    * or submitted again.
    */
   rejectionReason?: string;
+  /**
+   * Oldest first. In a read of one event (GET /organisers/me/events/{id},
+   * GET /admin/events/{id}, and what the organiser's and admin's writes
+   * return): its newest 50 entries (lib/server/records.ts EVENT_LOG_LIMIT;
+   * older ones aren't sent). In the admin's lists (GET /admin/events): only
+   * its `submitted` entries, without `reason` or `changes`. Everywhere else
+   * (the organiser's list): empty. `ticketingLocked` never depends on it.
+   */
   moderationLog: ModerationLogEntry[];
   createdAt: string;
   updatedAt: string;
@@ -726,6 +823,12 @@ export interface AdminEventRecord extends EventRecord {
    */
   publishedAt?: string;
   publishedBy?: "organiser" | "sheltuh";
+  /**
+   * GET /admin/events?status=published&edited=1 only ("Recently edited"):
+   * when the organiser last changed it themselves (a live edit or a Who's
+   * Going change; the event's log says what).
+   */
+  organiserEditedAt?: string;
 }
 
 /** An event's trending curation as AdminEventRecord carries it. */
@@ -839,8 +942,23 @@ export interface OrderRecord {
 /** The request header that carries an order access token (CheckoutResult.orderAccess). */
 export const ORDER_ACCESS_HEADER = "x-order-access";
 
-/** Most tickets one free order can have (POST …/checkout is a 400 beyond it). */
-export const MAX_FREE_TICKETS_PER_ORDER = 4;
+/** Most tickets one free order can have (POST …/checkout is a 400 beyond it): lib/checkout-window.ts. */
+export { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/checkout-window";
+
+/**
+ * The optional `paymentUi` of POST /api/events/{eventId}/checkout (paid
+ * orders, general admission or seated): `"payment_sheet"` is the native app,
+ * paying with Stripe's PaymentSheet on a payment intent the server makes from
+ * the stored order. It then needs `buyerEmail` and `buyerName` (400
+ * `fieldErrors.buyerEmail` / `buyerName` without them). Left out, the order is
+ * paid on the web's payment page (an embedded Checkout Session), as before.
+ * Any other value is a 400 `fieldErrors.paymentUi`; a free order ignores it.
+ * It's part of the basket for Idempotency-Key purposes: a replay in the other
+ * mode is a 422 `idempotency_key_reused`. The response is the same either way
+ * (CheckoutResult); the app reads the payment sheet's client secret and
+ * publishable key from GET …/payment (OrderPaymentLookup `paymentSheet`).
+ */
+export type CheckoutPaymentUi = "payment_sheet";
 
 /**
  * POST /api/events/{eventId}/checkout.
@@ -1483,6 +1601,12 @@ export interface OrderPaymentSummary {
   totalCents: number;
 }
 
+/** OrderPaymentLookup `open`.paymentSheet: what the native app's PaymentSheet is initialised with besides the client secret. */
+export interface OrderPaymentSheet {
+  /** `pk_test_…` or `pk_live_…`: public by design, and always the mode of the payment intent's key. */
+  publishableKey: string;
+}
+
 /**
  * Why a checkout is `closed` (OrderPaymentLookup):
  * - `time_up`: its pay window (CHECKOUT_PAY_MINUTES from when the checkout
@@ -1521,9 +1645,13 @@ export type CheckoutClosedReason = "time_up" | "unavailable" | "ended" | "unconf
  *   `serverTime` (ISO) is the server's clock when it answered, so a
  *   countdown can allow for a client clock that's off (always sent by this
  *   API; optional for older responses). The secret is for Stripe.js only:
- *   never log or store it.
+ *   never log or store it. A checkout started in the native app
+ *   (CheckoutPaymentUi) also carries `paymentSheet`: its secret is a payment
+ *   intent's, for Stripe's PaymentSheet, and its `expiresAt` is always the
+ *   pay deadline (a payment intent has no expiry of its own).
  * - `processing`: Stripe has the payment; go to /checkout/success. `delayed`:
- *   a payment method that takes time to clear (the tickets follow by email).
+ *   a payment method that takes time to clear (the tickets follow by email;
+ *   for the app, a payment intent Stripe is still processing).
  * - `done`: settled (paid, or refunded); go to /checkout/success.
  * - `closed`: the checkout's time ran out, it was cancelled or failed, or the
  *   event can no longer be booked (unpublished, or ended); nothing was
@@ -1536,9 +1664,25 @@ export type CheckoutClosedReason = "time_up" | "unavailable" | "ended" | "unconf
  * set up (try again in a moment; never once the deadline has passed: that's
  * `closed`); 429 asked too often in the last minute (by this connection, or
  * for this order: try again in a minute).
+ * 503 for an app checkout's `open` answer when the server has no usable
+ * publishable key (card payments are off on this deploy; nothing changed).
  */
 export type OrderPaymentLookup =
-  | ({ status: "open"; clientSecret: string; expiresAt: string; serverTime?: string } & OrderPaymentSummary)
+  | ({
+      status: "open";
+      clientSecret: string;
+      expiresAt: string;
+      serverTime?: string;
+      /**
+       * Only for a checkout started in the native app (`paymentUi:
+       * "payment_sheet"`): `clientSecret` is then a payment intent's, for
+       * Stripe's PaymentSheet (never the web's embedded form), and
+       * `publishableKey` the server's own Stripe publishable key, of the same
+       * mode as the key that made the payment intent, to initialise Stripe
+       * with. The web's payment page can't take this payment and says so.
+       */
+      paymentSheet?: OrderPaymentSheet;
+    } & OrderPaymentSummary)
   | { status: "processing"; delayed: boolean }
   | { status: "done" }
   | { status: "closed"; reason?: CheckoutClosedReason; eventTitle: string; eventSlug?: string; seated: boolean }
@@ -1843,7 +1987,10 @@ export interface EmailOutboxHealth {
  *   dashboard.
  * - `partial_refund`: a paid order was partly refunded; its tickets stand.
  * - `manual_refund_required`: an automatic refund couldn't be requested (no
- *   payment on record): refund it in the Stripe dashboard.
+ *   payment on record, `details.reason` `no_payment_intent`), or the app's
+ *   payment intent succeeded for one of our orders without being the one
+ *   recorded on it (`unrecorded_payment_intent`, its id on the exception):
+ *   refund it in the Stripe dashboard.
  * - `amount_mismatch`: Stripe reported a paid Checkout Session whose amount
  *   or currency isn't the order's stored total in AUD. No tickets were
  *   issued, the order was marked `failed` and the payment refunded in full
@@ -2031,10 +2178,23 @@ export interface OrganiserPayoutEvent {
   sentCents: number;
   /** When the pending amount becomes due (the event's end plus 48 hours). Unset when nothing is pending. */
   dueAt?: string;
+  /**
+   * The share of every order ever paid by card for the event, refunds
+   * included ("Gross"). beforeRefundsCents - refundedCents = paidOutCents +
+   * pendingCents + sentCents, except for a transfer Sheltüh cancelled to pay
+   * you by hand. Always sent; optional so older fixtures stay valid.
+   */
+  beforeRefundsCents?: number;
+  /** The share of the orders refunded in full. A partial refund isn't subtracted. Always sent (0 for none). */
+  refundedCents?: number;
+  /** The booking fee you absorbed on paid orders (organiser-absorbs tickets). Always sent (0 for none). */
+  absorbedFeesCents?: number;
+  /** When the last transfer for the event was sent. Absent when none was. */
+  paidAt?: string;
 }
 
 /**
- * GET /api/organisers/me/payouts. Per event with paid orders, newest end first.
+ * GET /api/organisers/me/payouts. Per event with orders ever paid by card, newest end first.
  * Amounts are the organiser's share (not what buyers paid). Stripe then pays
  * the organiser's bank on its own schedule, usually 1 to 3 business days
  * after a transfer.
@@ -2046,8 +2206,32 @@ export interface OrganiserPayouts {
   payoutDelayHours: number;
   /** Over every event, not just this page. */
   totals: { paidOutCents: number; pendingCents: number; sentCents: number };
+  /**
+   * This calendar year (Melbourne), over the events that end in it (each by
+   * its end date in its own time zone): paid out (with the payment, or
+   * transferred), booking fees absorbed and refunded, in cents. Always sent;
+   * optional so older fixtures stay valid.
+   */
+  year?: { year: number; paidOutCents: number; absorbedFeesCents: number; refundedCents: number };
+  /**
+   * The years with a statement (an event with an order ever paid by card,
+   * by its end date in its own zone), newest first: GET
+   * /organisers/me/payouts/statement.csv?year=. Always sent; optional for older fixtures.
+   */
+  statementYears?: number[];
   items: OrganiserPayoutEvent[];
   nextCursor?: string;
+}
+
+/**
+ * GET /api/organisers/me/payout-account: the bank Stripe pays the organiser
+ * into (Australian dollars), read from Stripe each time and never stored.
+ * `null` when there's nothing to show: no Stripe account, payouts not
+ * enabled, no AUD bank account, or Stripe couldn't be asked. `bankName` is
+ * null when Stripe doesn't know the bank's name.
+ */
+export interface PayoutAccount {
+  account: { bankName: string | null; last4: string } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -2978,6 +3162,14 @@ export interface OrganiserEventSummary {
   netCents: number;
   /** `changes_needed` and `unpublished` only, when Sheltüh gave a reason. */
   rejectionReason?: string;
+  /**
+   * The Events tab only (GET …/events/summary), Sheltüh-ticketed events only:
+   * tickets of paid orders (ticket codes: a group ticket is one, unlike
+   * `ticketsSold`), how many are checked in, and how many were passed on
+   * (transfers accepted). Counts only. Optional: absent on external events,
+   * on the Overview, and from older servers.
+   */
+  attendance?: { tickets: number; checkedIn: number; transfers: number };
 }
 
 /** GET /api/organisers/me/events/summary?filter&cursor&limit. */
@@ -3347,6 +3539,14 @@ export interface FollowedOrganiser {
   followedAt: string;
 }
 
+/**
+ * GET /api/me/following/ids: ids of the approved organisers the caller
+ * follows, most recently followed first (as GET /me/following), at most 500.
+ */
+export interface FollowingIds {
+  organiserIds: string[];
+}
+
 /** POST /api/follows/unsubscribe {token}: the emailed link's token is the credential. */
 export interface UnsubscribeFollowResult {
   status: "unsubscribed";
@@ -3359,16 +3559,11 @@ export interface UnsubscribeFollowResult {
 // ---------------------------------------------------------------------------
 
 /**
- * How long a card checkout (general admission or seated) can be paid for,
- * from when it starts (its order is made): 15 minutes (owner decision). Then
- * it closes for good: the payment page's `expiresAt` is this deadline
- * (OrderPaymentLookup), the server expires Stripe's session and fails the
- * order (seats released) on the first read after it, and the sweeper (GET
- * /api/cron/checkout-expiry, every 2 minutes) closes any nobody read.
- * Stripe's own session lasts a little over 30 minutes (its minimum) as an
- * outer bound only. docs/architecture.md, "Checkout pay deadline".
+ * How long a card checkout can be paid for, from when it starts: 15 minutes
+ * (lib/checkout-window.ts, where it's documented). docs/architecture.md,
+ * "Checkout pay deadline".
  */
-export const CHECKOUT_PAY_MINUTES = 15;
+export { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 
 /**
  * Seat holds. The buyer is told `stripeMinutes`: the
@@ -3696,4 +3891,231 @@ export interface AdminEmailSendResult {
   sent: true;
   to: string;
   subject: string;
+}
+
+/** The event editor's draft, as created or updated (lib/api/events.ts createEventDraft / updateEventDraft). */
+export interface EventInput {
+  title: string;
+  description: string;
+  category: EventCategory;
+  venueName: string;
+  venueAddress: string;
+  /**
+   * With `state` and `timeZone`: a suburb or locality in that state, as
+   * lib/location.ts findLocality finds it with the state after it (the name
+   * alone, or the `Locality.name` the API returned, such as "Richmond NSW").
+   * It's saved as the locality's display name. Not one in the state:
+   * ApiError 400 fieldErrors.suburb ("We couldn't find that suburb in WA.",
+   * with "Did you mean …?" when there's a near spelling). Without them, saved
+   * as typed (older clients).
+   */
+  suburb: string;
+  /**
+   * The event's state or territory (lib/time-zones.ts STATE_CODES), sent
+   * together with `timeZone` or not at all; one without the other is
+   * ApiError 400 (fieldErrors on the missing one). Neither: Melbourne when
+   * creating (VIC, Australia/Melbourne); when editing, the stored state and
+   * zone are kept, and `start` / `end` are read in the stored zone. Not one
+   * of the codes: 400 fieldErrors.state.
+   */
+  state?: StateCode;
+  /**
+   * The zone `start` and `end` are local to: one of ZONES_BY_STATE[state]
+   * (defaultTimeZone(state, suburb) is the likely one), else ApiError 400
+   * fieldErrors.timeZone. Sent with `state` (see there).
+   */
+  timeZone?: AustralianTimeZone;
+  /**
+   * Local to the event's zone (`timeZone`, else the stored or default one).
+   * A time the zone skips (the clocks go forward: 2:30 am on the first Sunday
+   * of October in Sydney) is ApiError 400 fieldErrors.start / .end; a time it
+   * has twice (the clocks go back) is the earlier one.
+   */
+  start: { date: string; time: string };
+  end: { date: string; time: string };
+  /** At least one for a Sheltüh-ticketed event; must be empty for an external one. */
+  ticketTypes: TicketTypeInput[];
+  /**
+   * Where tickets are sold. Absent: `sheltuh` when creating; when editing,
+   * the stored ticketing is kept (and its link and free flag, unless sent).
+   * Once the event has been
+   * approved (`EventRecord.ticketingLocked`), changing it or the link is
+   * ApiError 409 with fieldErrors on the changed field; only an admin can.
+   */
+  ticketingMode?: TicketingMode;
+  /**
+   * `external`: required, the ticket page's https address (no IP address,
+   * port, username/password, localhost or link shortener; checked with
+   * lib/ticketing.ts checkExternalTicketUrl, whose messages the API returns
+   * as fieldErrors.externalTicketUrl). `sheltuh`: absent, null or "".
+   */
+  externalTicketUrl?: string | null;
+  /** `external` only: entry is free. Absent or false for `sheltuh`. */
+  externalFree?: boolean;
+  /**
+   * `external`, not free: the optional "price from" in whole AUD cents
+   * (1 to 1,000,000), the organiser's own price. Absent or null: none
+   * (an edit that sends `ticketingMode` clears it; one without keeps the
+   * stored price). Sent with `sheltuh` or `externalFree`, or out of range:
+   * ApiError 400, fieldErrors.externalPriceFromCents.
+   */
+  externalPriceFromCents?: number | null;
+  /**
+   * The refund policy (lib/refund-policy.ts). Absent (or null):
+   * `no_change_of_mind` when creating; when editing, the stored policy and
+   * days are kept. Any other value: ApiError 400, fieldErrors.refundPolicy.
+   * Making the policy of an event with pending or paid orders less generous
+   * is ApiError 409 (isRefundPolicyTightenedError).
+   */
+  refundPolicy?: RefundPolicy;
+  /**
+   * `days_before`: required, a whole number from 1 to 30 (MIN_REFUND_DAYS,
+   * MAX_REFUND_DAYS), else ApiError 400 fieldErrors.refundDays.
+   * `no_change_of_mind`: absent or null (the stored days are cleared); a
+   * number is a 400 fieldErrors.refundDays. Sent without `refundPolicy`: 400
+   * fieldErrors.refundPolicy.
+   */
+  refundDays?: number | null;
+  /**
+   * The venue's location (VenueLocationInput: a Google place from
+   * lib/api/places.ts, with the organiser's pin once they've checked it, or
+   * a manual pin). Absent: kept as stored when editing, none when creating.
+   * null: cleared. Publishing or submitting needs a pin (`location_required`).
+   */
+  location?: VenueLocationInput | null;
+  /**
+   * The "Before you go" rows (lib/before-you-go.ts: validateBeforeYouGo checks
+   * them as the API does; normaliseBeforeYouGo cleans them). Absent: none when
+   * creating; when editing, the stored rows are kept. null, [] or all-blank
+   * rows: cleared. Each label and value is cleaned (NFC, whitespace runs to
+   * one space, trimmed); rows with both blank are dropped; then at most 5
+   * rows, labels 1–20 and values 1–80 characters, a row with only one of the
+   * two refused, no links, web or email addresses and no control, invisible
+   * or text-direction characters: ApiError 400 fieldErrors.beforeYouGo
+   * otherwise ("Row 2 needs a label and a value."; rows numbered from 1 as
+   * sent). Stored as plain text (HTML is kept as typed, never rendered).
+   */
+  beforeYouGo?: BeforeYouGoItem[] | null;
+  /**
+   * The line on every ticket (lib/ticket-note.ts: validateTicketNote checks it
+   * as the API does). Absent: none when creating; when editing, the stored
+   * line is kept. null, "" or blank text: cleared. Cleaned (NFC, whitespace
+   * runs to one space, trimmed), then 1–60 characters, no links, web or email
+   * addresses and no control, invisible or text-direction characters:
+   * ApiError 400 fieldErrors.ticketNote otherwise. Plain text, shown only to
+   * ticket holders, never on the public event.
+   */
+  ticketNote?: string | null;
+  /**
+   * Last entry, local to the event's zone like `start` and `end`
+   * (lib/last-entry.ts lastEntryInput works out the date from a time). Absent:
+   * none when creating; when editing, the stored one is kept while the new
+   * start and end still hold it (cleared otherwise). null: cleared. A time the
+   * zone skips is ApiError 400 fieldErrors.lastEntry, as is one before the
+   * start or at or after the end ("Last entry must be between the start and
+   * the end.").
+   */
+  lastEntry?: { date: string; time: string } | null;
+  /**
+   * The age restriction (lib/age-restriction.ts AGE_RESTRICTIONS). Absent:
+   * none when creating; when editing, the stored one is kept. null: cleared.
+   * Anything else: ApiError 400 fieldErrors.ageRestriction. Making it stricter
+   * on an event with orders that are paid or can still be paid: ApiError 409
+   * `code: "age_restriction_tightened"`, fieldErrors.ageRestriction.
+   */
+  ageRestriction?: AgeRestriction | null;
+  /**
+   * The sections (lib/event-sections.ts: validateEventSections checks them as
+   * the API does). Absent: none when creating; when editing, the stored ones
+   * are kept. null, [] or sections left empty: cleared. Blank rows are
+   * dropped and an empty section is removed. At most one links (1–5 links),
+   * lineup (1–30 names) and playlist section, and three of the organiser's
+   * own, six in all; texts one line (a custom section's body several), no
+   * email addresses, no web addresses in the short texts; every URL a public
+   * https link (no shorteners); the playlist on Spotify, Apple Music,
+   * SoundCloud or YouTube; on a Sheltüh-ticketed event, no link to another
+   * ticketing site. ApiError 400 otherwise, with fieldErrors under `sections`
+   * (the list) or the part's path (`sections[0].items[1].url`,
+   * `sections[2].body`; positions as sent, from 0).
+   */
+  sections?: EventSectionInput[] | null;
+}
+
+/**
+ * The body of the organiser's edit (lib/api/events.ts updateEventDraft): the
+ * event as EventInput, plus an optional version check.
+ */
+export interface EventUpdateInput extends EventInput {
+  /**
+   * The `updatedAt` of the version being edited (EventRecord.updatedAt, as
+   * read). Sent: the edit is saved only if the event hasn't changed since
+   * (anyone's edit, a photo change, a review), else ApiError 409 with
+   * `code: "event_edit_conflict"` (EVENT_EDIT_CONFLICT_CODE) and
+   * fieldErrors.expectedUpdatedAt, and nothing is saved: reload, then edit
+   * again. Not an ISO 8601 instant with a zone: ApiError 400
+   * fieldErrors.expectedUpdatedAt. Absent or null: saved whatever changed
+   * since (last write wins), as before.
+   */
+  expectedUpdatedAt?: string | null;
+}
+
+/** The 409's `code` when an organiser's edit sent a stale `expectedUpdatedAt` (EventUpdateInput). */
+export const EVENT_EDIT_CONFLICT_CODE = "event_edit_conflict";
+
+/**
+ * PATCH /api/events/{id}/live (updateLiveEvent): the organiser's change to
+ * their published event while it's on sale, saved at once with no re-review.
+ * `expectedUpdatedAt` is required (EventRecord.updatedAt as read; a Who's
+ * Going change returns the new one). Send at least one of the other fields;
+ * each absent is kept, and null clears `beforeYouGo`, `ticketNote`,
+ * `ageRestriction` and `sections`. They're checked as on the editor's save
+ * (EventInput). Nothing else can change live: any other field is ApiError 400
+ * with fieldErrors on it.
+ */
+export interface LiveEventUpdateInput {
+  expectedUpdatedAt: string;
+  description?: string;
+  category?: EventCategory;
+  beforeYouGo?: BeforeYouGoItem[] | null;
+  ticketNote?: string | null;
+  /** Only relaxed (or kept) once the event has orders: stricter is ApiError 409 `code: "age_restriction_tightened"`. */
+  ageRestriction?: AgeRestriction | null;
+  sections?: EventSectionInput[] | null;
+}
+
+/** The 409 codes of a live edit (besides `age_restriction_tightened`). */
+export type LiveEditConflictCode = "event_changed" | "event_not_published" | "event_ended" | "review_required";
+
+/** Google Places through our own routes (lib/api/places.ts, which says how a search session works). */
+/** One suggestion: the place's name (or street address), and the rest of its address. */
+export interface PlaceSuggestion {
+  /** Send as `location.placeId` with the event, and to getPlaceDetails. */
+  placeId: string;
+  primaryText: string;
+  /** May be empty. */
+  secondaryText: string;
+}
+
+export interface PlacesAutocompleteResponse {
+  /** At most 5, in Australia, Christmas Island, the Cocos (Keeling) Islands or Norfolk Island. May be empty. */
+  suggestions: PlaceSuggestion[];
+}
+
+/**
+ * The picked place's address, to prefill the editor's fields (the organiser
+ * can edit each; what they confirm is saved, never these as such).
+ */
+export interface PlaceDetails {
+  placeId: string;
+  /** Google's one-line address ("71 Johnston St, Collingwood VIC 3066"). */
+  formattedAddress: string;
+  /** The street number and street ("71 Johnston St"), or null without a street. */
+  streetAddress: string | null;
+  /** The suburb or town, or null. Check it with lib/location.ts like any typed suburb. */
+  locality: string | null;
+  /** The state or territory (OT for the external territories and Jervis Bay), or null when Google gave none. */
+  state: StateCode | null;
+  postcode: string | null;
+  /** Google Maps' page for the place ("Check on Google Maps"). */
+  googleMapsUrl: string;
 }

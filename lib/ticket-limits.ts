@@ -3,6 +3,7 @@
  * ticket selector and the seat page's general admission steppers (a mixed
  * event). The checkout API enforces the same numbers.
  */
+import { MAX_FREE_TICKETS_PER_ORDER } from "./checkout-window";
 import { admitsOf, groupsIn } from "./ticket-groups";
 import type { TicketType } from "./types";
 
@@ -62,4 +63,26 @@ export const isLow = (ticket: TicketType) => (remainingUnits(ticket) ?? 0) > 0;
 /** A tier that can't be bought yet (sequential release: it opens when the tier above sells out): the words that stand in for its stepper. */
 export function opensWhenText(ticket: TicketType): string | null {
   return ticket.opensAfter ? `Opens after ${ticket.opensAfter.name}` : null;
+}
+
+/** Why a free ticket's stepper stops: the per-booking cap on free tickets, across every free type. */
+export const FREE_TICKETS_LIMIT_TEXT = `Up to ${MAX_FREE_TICKETS_PER_ORDER} free tickets per booking.`;
+
+/** How many of a ticket type a selection can hold (`cap`), and the words for why no more (`reason`). */
+export interface StepperLimit {
+  cap: number;
+  reason: string;
+}
+
+/**
+ * A general admission stepper's limit for `ticket` in `selection` (the web's ticket selector and the app's): a paid
+ * type's own limit (ownLimit, worded by ownLimitHint); a free type's is the lower of that and the room left under
+ * MAX_FREE_TICKETS_PER_ORDER across every free type in `ticketTypes` (this one's own count aside), worded
+ * FREE_TICKETS_LIMIT_TEXT when that's what bites. The checkout API enforces the same numbers.
+ */
+export function stepperLimit(ticket: TicketType, ticketTypes: TicketType[], selection: Quantities): StepperLimit {
+  const own = ownLimit(ticket);
+  if (ticket.priceCents > 0) return { cap: own, reason: ownLimitHint(ticket) };
+  const freeRoom = MAX_FREE_TICKETS_PER_ORDER - (freeTicketsIn(ticketTypes, selection) - (selection[ticket.id] ?? 0));
+  return freeRoom < own ? { cap: freeRoom, reason: FREE_TICKETS_LIMIT_TEXT } : { cap: own, reason: ownLimitHint(ticket) };
 }

@@ -11,6 +11,7 @@ import {
   getFollow,
   listFollowingEvents,
   listMyFollowing,
+  listMyFollowingIds,
   unfollowOrganiser,
   unsubscribeFollow,
 } from "@/lib/server/handlers/follows";
@@ -279,6 +280,75 @@ describe("GET /me/following and /me/following/events", () => {
     expect(page.body.items.map((e: EventRecord) => e.title)).toEqual(["Sooner"]);
     const next = await api.call(listFollowingEvents, { token: m.token, query: { limit: "1", cursor: page.body.nextCursor } });
     expect(next.body.items.map((e: EventRecord) => e.title)).toEqual(["Later"]);
+  });
+});
+
+describe("GET /me/following/ids", () => {
+  const ids = (token?: string) => api.call(listMyFollowingIds, { token });
+
+  it("needs a sign-in (401)", async () => {
+    const res = await ids();
+    expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("only the caller's own follows of approved organisers, most recently followed first, private", async () => {
+    const m = await api.signUp();
+    const other = await api.signUp();
+    const second = await approvedOrganiser(api, admin, { displayName: "Second" });
+    const third = await approvedOrganiser(api, admin, { displayName: "Third" });
+    const notFollowed = await approvedOrganiser(api, admin, { displayName: "Not followed" });
+    await follow(m.token);
+    await follow(m.token, {}, third.organiserId);
+    await follow(m.token, {}, second.organiserId);
+    await api.db.query(
+      `update public.organiser_follows f set created_at = now() - (case f.organiser_id when $2 then 3 when $3 then 2 else 1 end) * interval '1 hour'
+        where f.user_id = $1`,
+      [m.userId, organiser.organiserId, second.organiserId],
+    );
+    // Someone else's follows never show.
+    await follow(other.token, {}, notFollowed.organiserId);
+
+    const res = await ids(m.token);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.body).toEqual({ organiserIds: [third.organiserId, second.organiserId, organiser.organiserId] });
+    // The same order as GET /me/following.
+    const list = await api.call(listMyFollowing, { token: m.token });
+    expect(list.body.items.map((o: { organiserId: string }) => o.organiserId)).toEqual(res.body.organiserIds);
+    expect((await ids(other.token)).body).toEqual({ organiserIds: [notFollowed.organiserId] });
+    expect((await ids((await api.signUp()).token)).body).toEqual({ organiserIds: [] });
+
+    // A taken-down organiser drops out (the follow is kept) and comes back with it.
+    await api.call(adminSuspendOrganiser, { token: admin.token, params: { organiserId: second.organiserId }, body: { reason: "x" } });
+    expect((await ids(m.token)).body).toEqual({ organiserIds: [third.organiserId, organiser.organiserId] });
+    expect(
+      await api.db.query(`select 1 from public.organiser_follows where user_id = $1 and organiser_id = $2`, [m.userId, second.organiserId]),
+    ).toHaveLength(1);
+  });
+
+  it(`returns at most ${FOLLOW_LIMITS.maxFollows}, the newest`, async () => {
+    const m = await api.signUp();
+    // One over the cap (inserted directly, as an account can only reach it if organisers come back after a takedown).
+    await api.db.query(
+      `with o as (
+         insert into public.organisers (display_name, contact_email, description, categories, status)
+         select 'Org ' || g, 'org' || g || '@sheltuh.com.au', 'x', array['art']::public.event_category[], 'approved'
+           from generate_series(1, $2) g
+         returning id, display_name)
+       insert into public.organiser_follows (user_id, organiser_id, created_at)
+       select $1, id, now() - (substring(display_name from 5))::int * interval '1 minute' from o`,
+      [m.userId, FOLLOW_LIMITS.maxFollows + 1],
+    );
+    const res = await ids(m.token);
+    expect(res.status).toBe(200);
+    expect(res.body.organiserIds).toHaveLength(FOLLOW_LIMITS.maxFollows);
+    const expected = await api.db.query<{ id: string }>(
+      `select id from public.organisers where display_name like 'Org %' order by substring(display_name from 5)::int limit $1`,
+      [FOLLOW_LIMITS.maxFollows],
+    );
+    // Newest first: Org 1 (a minute ago) to Org 500; Org 501, the oldest, is left out.
+    expect(res.body.organiserIds).toEqual(expected.map((r) => r.id));
   });
 });
 

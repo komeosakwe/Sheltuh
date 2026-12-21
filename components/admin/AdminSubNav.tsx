@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { navLinkClass } from "@/components/AuthNavLinks";
-import { buttonClass } from "@/components/ui/Button";
-import CountBadge from "@/components/ui/CountBadge";
+import { useEffect, useRef } from "react";
 import { AREA_COUNT_WORD, areaCount, type AdminArea } from "@/lib/admin-summary";
+import { shownCount } from "@/lib/counts";
 import { useAdminSummary } from "./AdminSummaryProvider";
 
 interface SubNavLink {
@@ -27,7 +26,8 @@ export const ADMIN_SUB_NAV: SubNavLink[] = [
   { href: "/admin/invites", label: "Invites" },
 ];
 
-const NEW_EVENT_HREF = "/admin/events/new";
+/** Creating an event for an organiser: Events' "New event" button and the Overview's "Create an event" lead here. */
+export const NEW_EVENT_HREF = "/admin/events/new";
 /** Messages to ticket holders: a page of its own, reached from Emails, so Emails is its section. */
 export const EVENT_MESSAGES_HREF = "/admin/event-messages";
 /** Tickets sent on ("Send ticket to a friend"): reached from Emails' "Find an order" and the hub, so Emails is its section. */
@@ -35,64 +35,117 @@ export const TICKET_TRANSFERS_HREF = "/admin/ticket-transfers";
 /** An organiser email sent by hand: under Emails (its path is inside /admin/emails, so Emails is its section). */
 export const SEND_EMAIL_HREF = "/admin/emails/send";
 
-/** The link for this page: the hub only on /admin itself; a section for its own pages too (an event's edit page is Events). */
+/**
+ * The link for this page: the Overview only on /admin itself; a section for its own pages too (an
+ * event's edit page, and New event, are in Events).
+ */
 export function adminSectionFor(pathname: string): string | null {
   if (pathname === "/admin") return "/admin";
-  if (pathname === NEW_EVENT_HREF) return NEW_EVENT_HREF;
   if (pathname === EVENT_MESSAGES_HREF || pathname === TICKET_TRANSFERS_HREF) return "/admin/emails";
   const match = ADMIN_SUB_NAV.find((link) => link.href !== "/admin" && (pathname === link.href || pathname.startsWith(`${link.href}/`)));
   return match?.href ?? null;
 }
 
 /**
- * The admin sub-nav, on every admin page (app/admin/layout.tsx): each area
- * with what's waiting there as a badge, and New event as a button at the
- * end. The badge number is decorative; the link's name carries the count
- * ("Events, 3 waiting"). The current area has aria-current (the umlaut and
- * an underline, as in the main nav): "page" on the area's own page, "true"
- * on a page inside it (an event's edit page is in Events; the breadcrumbs
- * mark that page itself). Wraps on phones: no sideways scrolling, every link
- * is 44px tall, and the links' own padding is the only gap between them
- * until sm, so the rows stay few at 320px.
+ * The admin console's places, on every admin page (AdminFrame), drawn two ways from one list (only one is ever
+ * shown, so there's only ever one "Admin" nav on screen):
+ *
+ * - `variant="sidebar"`, in the side panel from 768px ("Admin / Sidebar · 1201", 807:16237, and its drawer below
+ *   1024px): each place a 48px row, 16px in, radius 8, 8px apart, in Label/Button (Medium 16/1.3), white; the current
+ *   one filled orange with a black label (the component's note). What's waiting sits at the row's right in an orange
+ *   pill, radius 8, 8px in, with a black Mono/S number. Text only, no icons (the frames' note on 807:31403).
+ * - `variant="tabs"`, below 768px, the 390 frame's tab strip (807:10950, "Admin tabs"): a 52px row under the header
+ *   on the page colour over a 1px border/subtle rule, the places 24px apart in Body/S Strong, the current one in the
+ *   text colour over a 2px underline, the rest text/secondary. It scrolls sideways inside itself (the page never
+ *   does), and the current place is scrolled into view.
+ *
+ * The badge number is decorative; the link's name carries the count ("Events, 3 waiting"). The
+ * current place has aria-current: "page" on the area's own page, "true" on a page inside it.
  */
-export default function AdminSubNav() {
+export default function AdminSubNav({
+  variant = "sidebar",
+  onNavigate,
+}: {
+  variant?: "sidebar" | "tabs";
+  /** Called when a place is chosen (the drawer closes). */
+  onNavigate?: () => void;
+}) {
+  const tabs = variant === "tabs";
   const pathname = usePathname();
   const summary = useAdminSummary()?.summary ?? null;
   const section = adminSectionFor(pathname);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // The tab strip: bring the current place into view (only the strip scrolls, never the page). Again when
+  // the strip or a place in it changes size (it can mount hidden, before the admin check, with nothing to
+  // measure yet, and the counts come in later).
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    function reveal() {
+      const current = list?.querySelector<HTMLElement>("[aria-current]");
+      if (!list || !current || list.scrollWidth <= list.clientWidth) return;
+      // Where it sits in the strip's scrolled content (the strip is its offset parent: it's positioned, so its
+      // screen-reader-only text stays clipped inside it rather than widening the page).
+      const left = current.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
+      if (left < list.scrollLeft || left + current.offsetWidth > list.scrollLeft + list.clientWidth) {
+        // Centred in the strip, with its neighbours either side (as the phone mockups show it).
+        list.scrollLeft = Math.max(0, left - (list.clientWidth - current.offsetWidth) / 2);
+      }
+    }
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    // The strip, and each place in it: their counts arrive after the first paint and widen them.
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    for (const item of list.children) observer.observe(item);
+    return () => observer.disconnect();
+  }, [pathname]);
 
   return (
-    <nav aria-label="Admin" className="border-b border-foreground">
-      <ul className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-0 gap-y-0 px-3 py-1 sm:gap-x-2 sm:gap-y-1 sm:px-6 sm:py-2">
-        {ADMIN_SUB_NAV.map((link) => {
-          const count = summary && link.area ? areaCount(summary, link.area) : 0;
+    <nav
+      aria-label="Admin"
+      data-admin-nav={variant}
+      className={tabs ? "border-b border-surface-border bg-background md:hidden" : "w-full"}
+    >
+      <ul
+        ref={tabs ? listRef : undefined}
+        className={tabs ? "relative flex gap-6 overflow-x-auto px-4 [scrollbar-width:none]" : "flex flex-col gap-2"}
+      >
+        {ADMIN_SUB_NAV.map(({ href, label, area }) => {
+          const count = summary && area ? areaCount(summary, area) : 0;
+          const current = section === href ? (pathname === href ? "page" : "true") : undefined;
           return (
-            <li key={link.href}>
+            <li key={href} className="shrink-0">
               <Link
-                href={link.href}
-                aria-current={section === link.href ? (pathname === link.href ? "page" : "true") : undefined}
-                className={`${navLinkClass} inline-flex min-h-11 items-center`}
+                href={href}
+                aria-current={current}
+                onClick={onNavigate}
+                className={`flex items-center whitespace-nowrap motion-safe:transition-colors ${
+                  tabs
+                    ? `h-13 gap-2 border-b-2 ${current ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground"}`
+                    : `h-12 gap-4 rounded-control px-4 focus-visible:outline-paper ${
+                        current ? "bg-signal text-ink" : "text-paper hover:bg-paper/10 focus-visible:bg-paper/10"
+                      }`
+                }`}
               >
-                {link.label}
-                {link.area && (
-                  <CountBadge
-                    count={count}
-                    srText={`, ${count} ${AREA_COUNT_WORD[link.area]}`}
-                    dataAttribute="data-admin-count"
-                  />
+                <span className={`leading-[1.3] font-medium tracking-[-0.0075em] ${tabs ? "text-sm" : "flex-1 text-base"}`}>
+                  {label}
+                  {count > 0 && area && <span className="sr-only">{`, ${count} ${AREA_COUNT_WORD[area]}`}</span>}
+                </span>
+                {count > 0 && (
+                  <span
+                    aria-hidden="true"
+                    data-admin-count=""
+                    className="inline-flex shrink-0 items-center rounded-badge bg-signal px-2 font-mono text-xs leading-[1.3] text-ink tabular-nums"
+                  >
+                    {shownCount(count)}
+                  </span>
                 )}
               </Link>
             </li>
           );
         })}
-        <li className="sm:ml-auto">
-          <Link
-            href={NEW_EVENT_HREF}
-            aria-current={section === NEW_EVENT_HREF ? "page" : undefined}
-            className={buttonClass("outline", "sm", "min-h-11")}
-          >
-            New event
-          </Link>
-        </li>
       </ul>
     </nav>
   );

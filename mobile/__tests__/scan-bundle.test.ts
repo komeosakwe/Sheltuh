@@ -36,6 +36,19 @@ describe("the bundle scan", () => {
     });
   });
 
+  it("passes Google OAuth client IDs, Google's bare secret prefix and other JWT audiences", () => {
+    const ids = `var w="123456789012-webclient0abc.apps.googleusercontent.com",i="com.googleusercontent.apps.123456789012-iosclient0def";`;
+    const prefix = `var p="${join("GOC", "SPX-")}";`;
+    const other = `var t="${jwt({ aud: "authenticated", role: "anon" })}";`;
+    expect(scan(ids + prefix + other)).toMatchObject({ status: 0 });
+  });
+
+  it("passes an EC public key and ordinary base64", () => {
+    // P-256 SPKI (a public key) shares the curve's OID with a .p8 key, at another offset; "LS0t" alone is "---".
+    const publicKey = join("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
+    expect(scan(`var k="${publicKey}",d="LS0tCg==",b="SGVsbG8gd29ybGQ=";`)).toMatchObject({ status: 0 });
+  });
+
   it("passes supabase-js's own bare prefix, however it's quoted", () => {
     const prefix = join("sb_", "secret_");
     expect(scan(`var a=h("${prefix}"),b='${prefix}',c=\`${prefix}\`;`)).toMatchObject({ status: 0 });
@@ -55,6 +68,13 @@ describe("the bundle scan", () => {
     ["Mapbox secret token", join("sk", ".eyJ1IjoiYSJ9", ".Abc123")],
     ["Google API key", join("AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw")],
     ["Supabase service_role JWT", jwt({ iss: "supabase", role: "service_role" })],
+    ["Google OAuth client secret", join("GOC", "SPX-", "Abc123def")],
+    // An Apple .p8 key's body without its PEM lines (both P-256 PKCS#8 forms), and a PEM block in base64.
+    ["EC private key's base64 body", join("MIGTAgEAMBMG", "ByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg")],
+    ["EC private key's base64 body", join("MIGHAgEAMBMG", "ByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg")],
+    ["Base64-encoded PEM block", join("LS0tLS1CRUdJ", "TiBQUklWQVRFIEtFWS0tLS0t")],
+    ["Sign in with Apple client secret JWT", jwt({ iss: "TEAMID1234", sub: "au.com.sheltuh.web", aud: "https://appleid.apple.com" })],
+    ["Sign in with Apple client secret JWT", jwt({ iss: "TEAMID1234", sub: "au.com.sheltuh.app", aud: ["https://appleid.apple.com"] })],
   ])("fails on a %s", (name, value) => {
     const result = scan(`var x="${value}";`);
     expect(result.status).toBe(1);

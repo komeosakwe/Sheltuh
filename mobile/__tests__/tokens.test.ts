@@ -7,12 +7,19 @@ import {
   door,
   DOOR_TONE_CSS_VARS,
   doorTones,
+  GOOGLE_BUTTON_CSS_VARS,
+  googleButton,
   light,
   PALETTE_CSS_VARS,
   radius,
   RADIUS_CSS_VARS,
   strokeControl,
+  tag,
+  TAG_CSS_SELECTORS,
   type Palette,
+  type TagTone,
+  type as typeStyles,
+  type GoogleButtonColours,
 } from "~/theme/tokens";
 
 /**
@@ -39,7 +46,7 @@ const doorScope = declarations("[data-door]");
 const theme = declarations("@theme");
 
 /** A scope's value for `name`, falling back to the scopes it inherits from (the door and Dark re-scope only some). */
-function valueIn(scopes: Map<string, string>[], name: string): string | undefined {
+function valueIn(scopes: readonly Map<string, string>[], name: string): string | undefined {
   for (const scope of scopes) {
     const value = scope.get(name);
     if (value !== undefined) return value;
@@ -51,6 +58,17 @@ function expectPalette(palette: Palette, scopes: Map<string, string>[]) {
   for (const [key, cssVar] of Object.entries(PALETTE_CSS_VARS) as [keyof Palette, string][]) {
     expect({ token: key, value: palette[key] }).toEqual({ token: key, value: valueIn(scopes, cssVar) });
   }
+}
+
+/** A Tailwind `@utility name { … }` block's plain declarations (font-size, line-height, …). */
+function utility(name: string): Map<string, string> {
+  const match = new RegExp(`@utility ${name}\\s*\\{([^{}]*)\\}`).exec(css);
+  if (!match?.[1]) throw new Error(`No @utility ${name} in app/globals.css`);
+  const values = new Map<string, string>();
+  for (const [, prop, value] of match[1].matchAll(/([\w-]+)\s*:\s*([^;]+);/g)) {
+    if (prop && value) values.set(prop, value.trim().toLowerCase());
+  }
+  return values;
 }
 
 const rem = (value: string | undefined) => (value?.endsWith("rem") ? Number.parseFloat(value) * 16 : Number.NaN);
@@ -73,11 +91,47 @@ describe("the app's tokens match app/globals.css", () => {
     }
   });
 
+  // Continue with Google: Light on the light sheet, Dark on the fan screens (§5.10a).
+  it.each([
+    ["light", [root]],
+    ["dark", [darkTheme, root]],
+  ] as const)("Continue with Google's %s colours", (scheme, scopes) => {
+    for (const [key, cssVar] of Object.entries(GOOGLE_BUTTON_CSS_VARS) as [keyof GoogleButtonColours, string][]) {
+      expect({ scheme, token: key, value: googleButton[scheme][key] }).toEqual({ scheme, token: key, value: valueIn(scopes, cssVar) });
+    }
+    // Dark sets its own three (not inherited from Light), so this can't pass by reading :root twice.
+    if (scheme === "dark") expect(darkTheme.get("--google-fill")).toBe("#131314");
+  });
+
   it("the two radii and the control stroke", () => {
     for (const [key, cssVar] of Object.entries(RADIUS_CSS_VARS) as [keyof typeof radius, string][]) {
       expect({ token: key, value: radius[key] }).toEqual({ token: key, value: rem(theme.get(cssVar)) });
     }
     expect(`${strokeControl}px`).toBe(root.get("--stroke-control"));
+  });
+
+  // The app is dark-first: a tag's tint and ink are the Dark pair.
+  it("the category tags' Dark pairs", () => {
+    for (const [tone, selector] of Object.entries(TAG_CSS_SELECTORS) as [TagTone, string][]) {
+      const pair = declarations(selector);
+      expect({ tone, ...tag[tone] }).toEqual({ tone, tint: pair.get("--tag-tint-dark"), ink: pair.get("--tag-ink-dark") });
+    }
+  });
+
+  it("the meta styles are the web's mono-m and mono-s (Instrument Sans, tabular figures)", () => {
+    for (const [style, name] of [
+      ["metaM", "mono-m"],
+      ["metaS", "mono-s"],
+    ] as const) {
+      const block = utility(name);
+      expect({ style, fontSize: typeStyles[style].fontSize, lineHeight: typeStyles[style].lineHeight }).toEqual({
+        style,
+        fontSize: rem(block.get("font-size")),
+        lineHeight: rem(block.get("line-height")),
+      });
+      expect(block.get("font-variant-numeric")).toBe("tabular-nums");
+      expect(typeStyles[style].fontVariant).toEqual(["tabular-nums"]);
+    }
   });
 
   it("finds the scopes it compares (so a renamed selector can't pass by matching nothing)", () => {

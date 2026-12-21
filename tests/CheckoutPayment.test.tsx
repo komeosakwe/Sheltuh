@@ -825,6 +825,22 @@ describe("CheckoutPayment: other answers", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveClass("text-balance", "focus:outline-none!");
   });
 
+  it("open, but started in the app (paymentSheet): says so, never mounts Stripe's form, and goes back to the event", async () => {
+    getOrderPayment.mockResolvedValue({
+      ...openFor(10 * 60_000, { base: OPEN_SEATED }),
+      clientSecret: "pi_test_1_secret_x",
+      paymentSheet: { publishableKey: "pk_test_x" },
+    });
+    render(<CheckoutPayment />);
+    expect(await screen.findByRole("heading", { level: 1, name: "This checkout was started in the Sheltüh app" })).toBeInTheDocument();
+    expect(screen.getByText("Finish paying in the app. You haven’t been charged.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to the event" })).toHaveAttribute("href", "/events/off-kilter");
+    expect(screen.queryByText("Total")).toBeNull();
+    expect(getStripe).not.toHaveBeenCalled();
+    expect(STRIPE.createEmbeddedCheckoutPage).not.toHaveBeenCalled();
+    noWrites();
+  });
+
   it.each([["processing"], ["done"]] as const)("%s: takes the buyer to their order", async (status) => {
     getOrderPayment.mockResolvedValue(status === "processing" ? { status, delayed: false } : { status });
     render(<CheckoutPayment />);

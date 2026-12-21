@@ -1,13 +1,23 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-import { parseApiOrigin, parseSupabaseUrl, publishableKeyProblem } from "./src/config/env.ts";
+import {
+  googleIosUrlScheme,
+  googleProjectNumber,
+  listedAuthProviders,
+  parseApiOrigin,
+  parseSupabaseUrl,
+  publishableKeyProblem,
+  socialSignInProblem,
+} from "./src/config/env.ts";
 import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
 
 /**
- * The app's config (mobile/README.md). Env per EAS profile is only the three public values:
+ * The app's config (mobile/README.md). Env per EAS profile is the three public values:
  * EXPO_PUBLIC_API_ORIGIN, EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY (EAS environment
- * variables), plus APP_PROFILE from eas.json. Every EXPO_PUBLIC_ value is baked into the JavaScript bundle, so
- * none may be a secret.
+ * variables), plus APP_PROFILE from eas.json; and, for native Google and Apple sign-in (off when unset),
+ * EXPO_PUBLIC_AUTH_PROVIDERS, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID (with, in the
+ * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem). Every EXPO_PUBLIC_ value is
+ * baked into the JavaScript bundle, so none may be a secret.
  */
 
 /** The only API origin a production build may talk to. */
@@ -65,8 +75,10 @@ const originRule = (production: boolean) =>
  * Throws when the build's public env could ship a mistake. In every profile: an EXPO_PUBLIC_ value with a
  * character outside printable ASCII, or anything shaped like a server-only key anywhere in one (the patterns
  * above; a best-effort check, not proof a value is safe); an API or Supabase address that isn't a bare origin; a
- * Supabase key that isn't a publishable one. A production build must also use the production API, and https only.
- * (Plain http is for development builds only, checked again at run time: src/config/env.ts.)
+ * Supabase key that isn't a publishable one; social sign-in values that are wrong (src/config/env.ts
+ * socialSignInProblem). A production build must also use the production API, and https only, and may offer Google
+ * only beside Apple. A development build may not use production's Google project (googleProjectProblem). (Plain http
+ * is for development builds only, checked again at run time: src/config/env.ts.)
  */
 export function assertReleaseEnv(env: Env): void {
   const production = isProductionBuild(env);
@@ -90,9 +102,56 @@ export function assertReleaseEnv(env: Env): void {
   }
   const keyProblem = publishableKeyProblem(env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
   if (keyProblem) throw new Error(keyProblem);
+  const socialProblem = socialSignInProblem(socialSignInEnvOf(env), production);
+  if (socialProblem) throw new Error(socialProblem);
+  const projectProblem = googleProjectProblem(env);
+  if (projectProblem) throw new Error(projectProblem);
   if (production && parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
     throw new Error(`A production build must use EXPO_PUBLIC_API_ORIGIN=${PRODUCTION_API_ORIGIN}.`);
   }
+}
+
+/**
+ * A development build signs in to the test Supabase project with the test Google Cloud project's clients, so its
+ * Google ID tokens are never ones production's Supabase accepts (mobile/README.md, "Continue with Apple and Google").
+ * The production web client's ID isn't in the repo, so the development environment names it: with
+ * GOOGLE_PRODUCTION_WEB_CLIENT_ID set (not EXPO_PUBLIC_: only this check reads it, never the bundle), a development
+ * build whose Google client IDs are from that ID's project is refused. Unset, nothing is checked.
+ */
+function googleProjectProblem(env: Env): string | null {
+  const productionId = env.GOOGLE_PRODUCTION_WEB_CLIENT_ID?.trim();
+  if (!productionId) return null;
+  const productionProject = googleProjectNumber(productionId);
+  if (!productionProject) return "GOOGLE_PRODUCTION_WEB_CLIENT_ID must be a Google OAuth client ID (<number>-<id>.apps.googleusercontent.com).";
+  if (!isDevelopmentBuild(env)) return null;
+  for (const name of ["EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID", "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID"] as const) {
+    if (googleProjectNumber(env[name]) === productionProject) {
+      return `${name} is from production's Google project: a development build uses the test Google project's clients.`;
+    }
+  }
+  return null;
+}
+
+function socialSignInEnvOf(env: Env) {
+  return {
+    authProviders: env.EXPO_PUBLIC_AUTH_PROVIDERS,
+    googleWebClientId: env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    googleIosClientId: env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+  };
+}
+
+/**
+ * The sign-in plugins. Apple's always: it adds the Sign in with Apple entitlement (`com.apple.developer.applesignin`)
+ * and has no Android side. Google's only when the iOS client ID is set: its plugin needs the iOS URL scheme (the
+ * client ID reversed) and otherwise expects Firebase's files, so a build without the ID (CI, or Google not set up)
+ * has no Google plugin, and the app then never offers Google (src/auth/social-sign-in.ts).
+ */
+export function signInPlugins(env: Env): NonNullable<ExpoConfig["plugins"]> {
+  const iosUrlScheme = googleIosUrlScheme(env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
+  return [
+    "expo-apple-authentication",
+    ...(iosUrlScheme ? [["@react-native-google-signin/google-signin", { iosUrlScheme }] as [string, { iosUrlScheme: string }]] : []),
+  ];
 }
 
 /** The brand's colours the icon and splash use (docs/design/brand-guidelines.md). */
@@ -132,7 +191,8 @@ const collected = (type: string) => ({
  * Expo modules use: file timestamps of the app's own files (C617.1), the app's own user defaults (CA92.1), time
  * since boot to measure elapsed time (35F9.1). Disk space isn't declared here: the app's own code never reads it, and
  * expo-file-system declares its own use in its bundled PrivacyInfo.xcprivacy. Collected: the account's email and user id (sign-in), what organisers enter at the door
- * (ticket codes, undo reasons), and each check-in's acting account and time (other usage data).
+ * (ticket codes, undo reasons), and each check-in's acting account and time (other usage data). A build that offers
+ * Google adds the name (privacyManifest).
  */
 export const PRIVACY_MANIFEST = {
   NSPrivacyTracking: false,
@@ -149,6 +209,45 @@ export const PRIVACY_MANIFEST = {
     collected("NSPrivacyCollectedDataTypeOtherUsageData"),
   ],
 } satisfies NonNullable<NonNullable<ExpoConfig["ios"]>["privacyManifests"]>;
+
+/**
+ * The manifest for this build: with Google sign-in listed, the name too. Google's ID token carries the account's name
+ * (and photo URL), and Supabase keeps what the token carries; Apple is asked for the email only.
+ */
+export function privacyManifest(env: Env) {
+  if (!listedAuthProviders(env.EXPO_PUBLIC_AUTH_PROVIDERS).includes("google")) return PRIVACY_MANIFEST;
+  return {
+    ...PRIVACY_MANIFEST,
+    NSPrivacyCollectedDataTypes: [...PRIVACY_MANIFEST.NSPrivacyCollectedDataTypes, collected("NSPrivacyCollectedDataTypeName")],
+  } satisfies NonNullable<NonNullable<ExpoConfig["ios"]>["privacyManifests"]>;
+}
+
+/** The site whose links the store app opens itself (the web serves the matching files: docs/architecture.md, "App links"). */
+export const APP_LINK_HOST = "sheltuh.com.au";
+
+/**
+ * iOS universal links. Which paths open the app is the site's apple-app-site-association file
+ * (lib/server/handlers/app-links.ts): event pages without `?ref=` and organisers by id; their subpaths stay on the web.
+ */
+export const ASSOCIATED_DOMAINS = [`applinks:${APP_LINK_HOST}`];
+
+/**
+ * Android App Links. Android can't exclude a subpath or match a query, so these are the whole scope: every
+ * `/events/…` path, and `/organisers/` followed by a UUID-shaped id only. Never `pathPrefix: "/organisers/"`, which
+ * would take invites (`/organisers/join`), `/organisers/apply` and `/organisers/submit` from the web. What a link
+ * then opens is src/fan/deep-link.ts's allowlist.
+ */
+export const INTENT_FILTERS = [
+  {
+    action: "VIEW",
+    autoVerify: true,
+    data: [
+      { scheme: "https", host: APP_LINK_HOST, pathPrefix: "/events/" },
+      { scheme: "https", host: APP_LINK_HOST, pathPattern: "/organisers/........-....-....-....-............" },
+    ],
+    category: ["BROWSABLE", "DEFAULT"],
+  },
+] satisfies NonNullable<NonNullable<ExpoConfig["android"]>["intentFilters"]>;
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   assertReleaseEnv(process.env);
@@ -168,7 +267,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       bundleIdentifier: id,
       supportsTablet: false,
       config: { usesNonExemptEncryption: false },
-      privacyManifests: PRIVACY_MANIFEST,
+      privacyManifests: privacyManifest(process.env),
+      // Store and preview builds only: the site lists only the store id, so a development build never claims links.
+      ...(development ? {} : { associatedDomains: ASSOCIATED_DOMAINS }),
     },
     android: {
       package: id,
@@ -188,6 +289,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.ACCESS_WIFI_STATE",
       ],
+      ...(development ? {} : { intentFilters: INTENT_FILTERS }),
     },
     plugins: [
       // No /_sitemap screen listing every route.
@@ -201,6 +303,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ["expo-dev-client", { addGeneratedScheme: false }],
       // The launch screen, the same in light and dark mode (the store app's is black anyway).
       ["expo-splash-screen", brand.splash],
+      ...signInPlugins(process.env),
     ],
     experiments: { typedRoutes: true },
   };

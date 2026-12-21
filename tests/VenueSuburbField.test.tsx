@@ -75,7 +75,7 @@ function renderEditor(initial?: EventRecord) {
   );
 }
 
-const suburbField = () => screen.getByLabelText("Suburb or town");
+const suburbField = () => screen.getByLabelText("Suburb");
 const hint = () => document.getElementById("suburb-hint");
 
 function typeSuburb(value: string) {
@@ -85,13 +85,13 @@ function typeSuburb(value: string) {
 
 /** A new event's other required fields (its default ticket is free, valid once named). */
 function fillTheRest() {
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Night Market" } });
-  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Stalls and music." } });
+  fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
+  fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Stalls and music." } });
   fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Venue" } });
-  fireEvent.change(screen.getByLabelText("Venue address"), { target: { value: "1 Test St" } });
-  fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
+  fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-  fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General Admission" } });
 }

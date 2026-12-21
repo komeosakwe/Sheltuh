@@ -1,5 +1,5 @@
-import { CHECKOUT_PAY_MINUTES } from "@/lib/api/types";
-import { stripeErrorLabel } from "../checkout-attempts";
+import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
+import { isPaymentIntentId, stripeErrorLabel } from "../checkout-attempts";
 import { requireCronSecret } from "../cron-auth";
 import type { Deps } from "../deps";
 import { okPrivate } from "../http";
@@ -11,10 +11,14 @@ import { closeStripeSession, isStripeNotFound, type StripeSessionClose } from ".
  * deadline"; supabase/migrations/20261123000000_checkout_pay_deadline.sql).
  * A card checkout can be paid for CHECKOUT_PAY_MINUTES from when it started.
  * The payment page closes one the moment it's read past that; this closes
- * the rest (a tab closed or left in the background) within a run or two:
- * each overdue pending order's Stripe session is expired, then the order is
- * failed and a seated order's seats released (private.finish_checkout_expiry,
- * through private.release_checkout_order).
+ * the rest (a tab closed or left in the background, or an app checkout
+ * abandoned) within a run or two: each overdue pending order's Stripe session
+ * is expired (or, for the native app's payment sheet, its payment intent
+ * cancelled: closeStripeSession), then the order is failed and a seated
+ * order's seats released (private.finish_checkout_expiry, through
+ * private.release_checkout_order). A payment intent has no expiry of its own,
+ * so for the app this sweep is what bounds how long an abandoned one can be
+ * paid.
  *
  * - Only `pending` card checkouts (never a guest's free booking) are claimed,
  *   and Stripe is asked first: a session Stripe reports complete (it has the
@@ -24,6 +28,12 @@ import { closeStripeSession, isStripeNotFound, type StripeSessionClose } from ".
  *   says doesn't exist (404 resource_missing: say, the wrong Stripe account
  *   or mode on this deploy) is never released for it either, and is given
  *   up after CHECKOUT_EXPIRY_MAX_MISSING tries, with a warning.
+ * - A payment intent (the app's) Stripe reports `processing` (complete, not
+ *   yet paid) is rechecked instead (recorded as an `error`, so with the same
+ *   back-off): its payment can still fail, and Stripe then makes it payable
+ *   again (`requires_payment_method`) with no event we act on, so a later run
+ *   cancels it and releases the order. A Checkout Session's delayed payment
+ *   is settled by its own checkout.session.async_payment_* events instead.
  * - Each run also warns (counts only) about sessions Stripe reported
  *   complete whose order is still pending an hour after it was made: their
  *   webhook may have been lost (see Stripe's dashboard, Webhooks).
@@ -57,7 +67,7 @@ export interface CheckoutExpirySummary {
   complete: number;
   /** Settled meanwhile (paid, refunded, or failed by something else): nothing changed. */
   settled: number;
-  /** Stripe couldn't be asked, or the session wouldn't expire: retried by a later run. */
+  /** Stripe couldn't be asked, the session wouldn't expire, or the app's payment intent is processing: retried by a later run. */
   failed: number;
   /** Another run had taken the order's lease by the time the outcome was recorded. */
   leaseLost: number;
@@ -94,12 +104,17 @@ async function closeOne(deps: Deps, job: ClaimedCheckout): Promise<Counted> {
     } catch (err) {
       // Not found isn't proof nobody paid: never released for it, and given up after CHECKOUT_EXPIRY_MAX_MISSING tries.
       const missing = isStripeNotFound(err);
-      console.warn(`Checkout expiry: Stripe couldn't expire an overdue session (${stripeErrorLabel(err)}); retried later.`);
+      console.warn(`Checkout expiry: Stripe couldn't close an overdue session or payment intent (${stripeErrorLabel(err)}); retried later.`);
       const result = await finish(deps, job, missing ? "missing" : "error");
       return result === "lost" ? "leaseLost" : result === "gave_up" ? "gaveUp" : "failed";
     }
   }
   if (closed.state === "complete") {
+    // The app's payment intent still processing: not settled either way, so looked at again (backing off as for an
+    // error) until it succeeds (complete, left to the webhook) or fails (cancelled then, and released).
+    if (!closed.paid && job.claimed_session_id && isPaymentIntentId(job.claimed_session_id)) {
+      return (await finish(deps, job, "error")) === "lost" ? "leaseLost" : "failed";
+    }
     return (await finish(deps, job, "complete")) === "lost" ? "leaseLost" : "complete";
   }
   // Stripe has closed the session (or there was none): release it, whoever holds the lease now.

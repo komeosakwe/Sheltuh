@@ -13,41 +13,10 @@
  * pin is the organiser's own (VenuePinMap), sent with the event as
  * `location.pin`.
  */
-import type { StateCode } from "@/lib/time-zones";
 import { ApiError, apiFetch, type GetToken } from "./client";
+import type { PlaceDetails, PlacesAutocompleteResponse } from "./types";
 
-/** One suggestion: the place's name (or street address), and the rest of its address. */
-export interface PlaceSuggestion {
-  /** Send as `location.placeId` with the event, and to getPlaceDetails. */
-  placeId: string;
-  primaryText: string;
-  /** May be empty. */
-  secondaryText: string;
-}
-
-export interface PlacesAutocompleteResponse {
-  /** At most 5, in Australia, Christmas Island, the Cocos (Keeling) Islands or Norfolk Island. May be empty. */
-  suggestions: PlaceSuggestion[];
-}
-
-/**
- * The picked place's address, to prefill the editor's fields (the organiser
- * can edit each; what they confirm is saved, never these as such).
- */
-export interface PlaceDetails {
-  placeId: string;
-  /** Google's one-line address ("71 Johnston St, Collingwood VIC 3066"). */
-  formattedAddress: string;
-  /** The street number and street ("71 Johnston St"), or null without a street. */
-  streetAddress: string | null;
-  /** The suburb or town, or null. Check it with lib/location.ts like any typed suburb. */
-  locality: string | null;
-  /** The state or territory (OT for the external territories and Jervis Bay), or null when Google gave none. */
-  state: StateCode | null;
-  postcode: string | null;
-  /** Google Maps' page for the place ("Check on Google Maps"). */
-  googleMapsUrl: string;
-}
+export type { PlaceDetails, PlacesAutocompleteResponse, PlaceSuggestion } from "./types";
 
 /** The error body's `code` when Google can't be asked: offer the manual pin instead. */
 export const PLACES_UNAVAILABLE_CODE = "places_unavailable";

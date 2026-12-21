@@ -47,13 +47,14 @@ describe("responsivePhoto", () => {
 describe("the image optimizer's paths (next.config.ts images.localPatterns)", () => {
   const patterns = nextConfig.images?.localPatterns;
 
-  it("takes the stock photo files in public/events and public/home", () => {
+  it("takes the photo files in public/events, public/home and public/brand", () => {
     for (const src of [
       "/events/street-market.jpg",
       "/events/jazz-drummer.webp",
       "/events/photo.jpeg",
       "/events/photo.png",
       "/home/people/person-1.webp",
+      "/brand/auth-smileys-street.jpg",
     ]) {
       expect(hasLocalMatch(patterns, src), src).toBe(true);
     }
@@ -72,6 +73,9 @@ describe("the image optimizer's paths (next.config.ts images.localPatterns)", ()
       "/events/photo.svg",
       "/home",
       "/home/people",
+      "/brand/sheltuh-u.svg",
+      "/brand/x/photo.jpg",
+      "/brand/auth-smileys-street.jpg?v=1",
       "/api/organisers/x/cover?size=small",
     ]) {
       expect(hasLocalMatch(patterns, src), src).toBe(false);

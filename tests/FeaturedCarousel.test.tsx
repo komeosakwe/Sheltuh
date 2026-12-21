@@ -151,14 +151,15 @@ describe("FeaturedCarousel", () => {
     expect(within(paid).getAllByRole("link")).toEqual([link, buy]);
   });
 
-  it("underlines the title when the slide is hovered or the link has keyboard focus; the title is banner-title, as entered", () => {
+  it("underlines the title when the slide is hovered or the link has keyboard focus; the title is in Bootzy (banner-title-display), as entered", () => {
     renderCarousel([event("mixed", { title: "Baby Keem at the Forum" }), PAID]);
     const [slide] = slides();
     expect(slide).toHaveClass("group/slide");
     const link = within(slide).getByRole("link", { name: "Baby Keem at the Forum" });
     expect(link).toHaveClass("underline", "decoration-transparent", "group-hover/slide:decoration-current", "focus-visible:decoration-current");
     const h3 = within(slide).getByRole("heading", { level: 3 });
-    expect(h3).toHaveClass("banner-title");
+    // The home's event names are in Bootzy (owner, 19 Dec 2026); the For organisers slide keeps banner-title.
+    expect(h3).toHaveClass("banner-title-display");
     // Clamped on the link, so the h3's overflow never clips the link's focus ring; the link isn't positioned.
     expect(h3.className).not.toMatch(/line-clamp|overflow/);
     expect(link).toHaveClass("line-clamp-2", "break-words");

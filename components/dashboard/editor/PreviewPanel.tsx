@@ -93,31 +93,39 @@ export function PreviewPanel({ event, missing }: PreviewProps) {
 /**
  * Below 1280px: a "Preview" button that opens the same preview in a sheet (a bottom sheet on phones, centred from 640px),
  * a phone-width frame at most 384px wide. Its content is mounted only while it's open, so it always shows the current draft.
+ * `label` and `className` restyle the button (the Manage event page's 48px "Preview").
  */
-export function PreviewButton({ event, missing }: PreviewProps) {
+export function PreviewButton({ event, missing, label = "Preview", className }: PreviewProps & { label?: string; className?: string }) {
   const [open, setOpen] = useState(false);
   const { besideFrom } = usePreviewPlacement();
   return (
     <>
       <Button
         variant="outline"
-        size="sm"
-        className={`min-h-11 ${besideFrom}`.trim()}
+        size={className ? "md" : "sm"}
+        className={className ?? `min-h-11 ${besideFrom}`.trim()}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        Preview
+        {label}
       </Button>
-      <SeatDialog open={open} title="Preview" onClose={() => setOpen(false)}>
-        <p className="meta text-muted">Not clickable. Closing this brings you back to your form.</p>
-        <div aria-hidden="true" className="overflow-hidden rounded-card border border-foreground bg-surface">
-          <PreviewFrame
-            event={event}
-            missing={missing}
-            className="mx-auto h-[calc(90dvh-12rem)] min-h-[20rem] w-full max-w-sm bg-background"
-          />
-        </div>
-      </SeatDialog>
+      <PreviewSheet event={event} missing={missing} open={open} onClose={() => setOpen(false)} />
     </>
+  );
+}
+
+/** The preview's sheet on its own, for a page that opens it from elsewhere (the Manage event page's More ⋯ menu). */
+export function PreviewSheet({ event, missing, open, onClose }: PreviewProps & { open: boolean; onClose: () => void }) {
+  return (
+    <SeatDialog open={open} title="Preview" onClose={onClose}>
+      <p className="meta text-muted">Not clickable. Closing this brings you back to your form.</p>
+      <div aria-hidden="true" className="overflow-hidden rounded-card border border-foreground bg-surface">
+        <PreviewFrame
+          event={event}
+          missing={missing}
+          className="mx-auto h-[calc(90dvh-12rem)] min-h-[20rem] w-full max-w-sm bg-background"
+        />
+      </div>
+    </SeatDialog>
   );
 }

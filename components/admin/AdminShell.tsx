@@ -6,11 +6,11 @@ import { accountKey } from "@/lib/auth/account";
 import { useAuth } from "@/lib/auth/AuthContext";
 import AdminGate from "./AdminGate";
 import { AdminOwnerProvider } from "./AdminSessionExpired";
-import AdminSubNav from "./AdminSubNav";
+import AdminFrame from "./AdminFrame";
 
 /**
  * Every admin page's frame (app/admin/layout.tsx). An admin gets the admin
- * sub-nav, then the page. Anyone else (signed out, a member, the demo, still
+ * console's frame (AdminFrame: the sidebar with the places, the page in its panel). Anyone else (signed out, a member, the demo, still
  * loading) gets an "Admin" heading and AdminGate's message instead, and no
  * admin page is rendered at all.
  */
@@ -37,8 +37,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
   // with the other admin's session. The same admin signing in again keeps it all.
   return (
     <AdminOwnerProvider key={accountKey(auth) ?? ""}>
-      <AdminSubNav />
-      {children}
+      <AdminFrame>{children}</AdminFrame>
     </AdminOwnerProvider>
   );
 }

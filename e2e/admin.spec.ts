@@ -2,8 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import type { AdminEventRecord, AdminInviteRecord, AdminOrganiserRecord, AdminSummary, CheckInSummary } from "@/lib/api/types";
 
 /**
- * The admin area in a real browser: the hub, the sub-nav and the main nav's
- * Admin badge driven by GET /api/admin/summary; the event queue's filters in
+ * The admin area in a real browser: the hub and the sub-nav driven by GET
+ * /api/admin/summary (the main nav's Admin shows no count: 807:10904 draws
+ * none); the event queue's filters in
  * the URL, confirm before Approve, and focus and the status line after it;
  * the organiser list's filter and search in the URL; an admin's way back
  * from door check-in; inviting someone, then resending and revoking the
@@ -195,10 +196,11 @@ for (const vp of [
       await signedInAsAdmin(page);
       await page.goto("/admin");
       const needs = page.getByRole("region", { name: "Needs you" });
-      await expect(needs.getByRole("link", { name: /^Event submissions/ })).toContainText(
-        "2 waiting · 1 starts within 3 days",
-        { timeout: 30_000 },
-      );
+      // The Figma's tiles: the count, the label, and how long the oldest has waited.
+      const submissions = needs.getByRole("link", { name: /^Event submissions/ });
+      await expect(submissions).toBeVisible({ timeout: 30_000 });
+      await expect(submissions).toContainText(/^2Event submissions/);
+      await expect(submissions).toContainText("Oldest waiting");
       await expect(needs.getByRole("link", { name: /^Failed ticket emails/ })).toContainText("All clear");
       await expect(page.getByRole("heading", { level: 2 })).toHaveText([
         "Needs you",
@@ -223,6 +225,8 @@ for (const vp of [
       const { listQueries } = await signedInAsAdmin(page);
       await page.goto("/admin/events");
       await expect(page.getByRole("heading", { level: 3, name: "Event 1" })).toBeVisible({ timeout: 30_000 });
+      // Review opens the rest of the event under its row.
+      await page.getByRole("button", { name: "Review Event 1" }).click();
       await expect(page.getByRole("article", { name: "Event 1" })).toContainText("General: A$32.30 incl. booking fee");
       await noSidewaysScroll(page);
 
@@ -246,7 +250,7 @@ for (const vp of [
       const { listQueries, unpublished } = await signedInAsAdmin(page);
       await page.goto("/admin");
       const card = page.getByRole("region", { name: "Manage" }).getByRole("link", { name: /^Recently published/ });
-      await expect(card).toContainText("2 by organisers in the last 3 days", { timeout: 30_000 });
+      await expect(card).toContainText("2 in the last 3 days", { timeout: 30_000 });
       await card.click();
       await expect(page).toHaveURL(/\/admin\/events\?status=published&view=recent$/);
       await expect(page.getByRole("heading", { level: 2, name: /^Recently published/ })).toBeVisible({ timeout: 30_000 });
@@ -308,6 +312,8 @@ for (const vp of [
     test("Trending page: no sideways scrolling", async ({ page }) => {
       await signedInAsAdmin(page);
       await page.goto("/admin/trending");
+      await expect(page.getByText("Nothing boosted")).toBeVisible({ timeout: 30_000 });
+      await page.getByRole("group", { name: "Show Trending" }).getByRole("button", { name: /^Ranked now/ }).click();
       await expect(page.getByText("Trending is hidden right now")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Admin");
       await noSidewaysScroll(page);
@@ -342,8 +348,13 @@ test.describe("approving by keyboard at 1280×900", () => {
   test("asks first, then announces the result and moves focus to the next event; the counts follow", async ({ page }) => {
     await signedInAsAdmin(page);
     await page.goto("/admin/events");
+    const review = page.getByRole("button", { name: "Review Event 1" });
+    await expect(review).toBeVisible({ timeout: 30_000 });
+    await review.focus();
+    await page.keyboard.press("Enter");
+    await expect(review).toHaveAttribute("aria-expanded", "true");
     const approve = page.getByRole("button", { name: "Approve Event 1…" });
-    await expect(approve).toBeVisible({ timeout: 30_000 });
+    await expect(approve).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: /^Events\s*, 2 waiting$/ })).toBeVisible();
     await approve.focus();
     await page.keyboard.press("Enter");
@@ -426,7 +437,9 @@ for (const vp of [
     await form.getByLabel("Organiser name").fill("Neon Collective");
     await expect(form.getByLabel("Contact email")).toHaveValue("mia@example.com");
     await form.getByLabel("Description").fill("Loud nights in small rooms.");
-    await form.getByLabel("Live music").check();
+    // The category chips are labels over visually hidden checkboxes: pick one by its label.
+    await form.getByText("Live music", { exact: true }).click();
+    await expect(form.getByLabel("Live music")).toBeChecked();
     await form.getByLabel("They asked to be invited (required)").check();
     await noSidewaysScroll(page);
     await form.getByRole("button", { name: "Send invite" }).click();
@@ -486,26 +499,37 @@ test.describe("main nav", () => {
     });
   }
 
-  test("the Admin badge doesn't change the header's height", async ({ page }) => {
+  // The admin's "Header" (807:10904) draws Admin with no count (the owner's call): what's waiting is on the admin's
+  // own pages. Checked once the counts have loaded (the sub-nav shows them), so a count can't be still on its way.
+  test("the header's Admin button and the avatar menu's Admin row carry no count, with things waiting", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signedInAsAdmin(page);
-    const withBadge = await headerHeight(page, "/", /^Admin\s*, 5 waiting$/);
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    await signedInAsAdmin(page, {
-      summary: { ...SUMMARY, reportsOpen: { count: 0, oldestAt: null }, eventsPending: { ...SUMMARY.eventsPending, count: 0 }, organisersPending: { count: 0, oldestAt: null } },
+    await page.goto("/admin");
+    await expect(page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: /^Events\s*, 2 waiting$/ })).toBeVisible({
+      timeout: 30_000,
     });
-    const without = await headerHeight(page, "/", /^Admin$/);
-    expect(withBadge).toBe(without);
+    const primary = page.getByRole("navigation", { name: "Primary" });
+    await expect(primary.getByRole("link", { name: "Admin", exact: true })).toBeVisible();
+    await expect(primary.getByRole("link", { name: "Admin", exact: true })).toHaveText("Admin");
+    await primary.getByRole("button", { name: "Account" }).click();
+    const account = page.getByRole("navigation", { name: "Account" });
+    await expect(account.getByRole("link", { name: "Admin", exact: true })).toBeVisible();
+    await expect(page.locator("[data-admin-badge]")).toHaveCount(0);
+    await expect(page.locator("header").getByRole("link", { name: /waiting/ })).toHaveCount(0);
   });
 
-  test("the phone menu's Admin link carries the count too", async ({ page }) => {
+  test("the phone menu's Admin link carries no count either", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await signedInAsAdmin(page);
     await page.goto("/admin");
+    await expect(page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: /^Events\s*, 2 waiting$/ })).toBeAttached({
+      timeout: 30_000,
+    });
     await page.getByRole("button", { name: "Menu" }).click();
-    await expect(
-      page.getByRole("navigation", { name: "Site menu" }).getByRole("link", { name: /^Admin\s*, 5 waiting$/ }),
-    ).toBeVisible({ timeout: 30_000 });
+    const admin = page.getByRole("navigation", { name: "Site menu" }).getByRole("link", { name: "Admin", exact: true });
+    await expect(admin).toBeVisible();
+    await expect(admin).toHaveText("Admin");
+    await expect(page.locator("[data-admin-badge]")).toHaveCount(0);
     await noSidewaysScroll(page);
   });
 });

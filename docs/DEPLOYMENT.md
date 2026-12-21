@@ -828,7 +828,11 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       1. Pay with the 3DS card **4000 0027 6000 3184** and leave its
          authentication challenge open past the 15-minute deadline (or, to
          save time, expire the session yourself while the challenge is open:
-         `stripe checkout sessions expire cs_test_…`, or the API).
+         `stripe checkout sessions expire cs_test_…`, or the API). An app
+         checkout records a payment intent (`pi_…`) in the same column
+         (`orders.stripe_checkout_session_id`) instead: cancel that one
+         (`stripe payment_intents cancel pi_test_…`) for the same check
+         from the app.
       2. Then complete the challenge.
       3. Confirm one of these, and nothing else: Stripe refused the expire
          (the payment page then says "We couldn't confirm your payment", and
@@ -886,6 +890,35 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 - [ ] **Stripe webhook `charge.refund.updated`** too (with `refund.updated`
       and `refund.failed`): how a dashboard refund that fails after its order
       was voided becomes a payment exception and an ops alert.
+- [ ] **Stripe webhook `payment_intent.succeeded` and
+      `payment_intent.canceled`** on the endpoint, in test **and** live mode,
+      for the native app's checkout (`architecture.md`, "App checkout").
+      Order matters: (1) deploy this server with `APP_PAYMENT_SHEET`
+      unset (below), (2) add the two events, (3) put card-testing
+      protection in place for the app path, (4) set `APP_PAYMENT_SHEET=1`,
+      (5) only then release an app build that pays in the app
+      (`paymentUi`). Without the events, app payments are taken but never
+      fulfilled (the checkout sweeper's `stale_complete` warning). Web
+      checkouts don't depend on them (their own payment intents' events
+      are ignored). Check in test mode, on a Preview deployment with
+      `APP_PAYMENT_SHEET=1`: pay in a dev build with card
+      `4242 4242 4242 4242`; the order turns paid and the ticket email
+      arrives; `4000 0025 0000 3155` (3D Secure) too.
+- [ ] **`APP_PAYMENT_SHEET`: leave it unset** in Vercel (Production) for
+      this deploy (server-only, never `NEXT_PUBLIC_`;
+      `lib/server/payment-sheet-flag.ts`). Unset (or anything but `1`), a
+      checkout asking to pay in the app (`paymentUi: "payment_sheet"`) is
+      refused with a 503 ("Paying in the app isn't available yet.") before
+      any order or Stripe object is made; the web's checkout and the app's
+      web checkout are unaffected. Set it to `1` (then redeploy, as for any
+      environment variable) only once **both**: the `payment_intent.*`
+      webhook events above are subscribed in test **and** live mode, and
+      card-testing protection is in place for the app path (a signed-in
+      requirement, a decline limit, or Stripe Radar rules): the payment
+      sheet hands its caller a payment intent's client secret that can be
+      confirmed again and again until the pay deadline. Unsetting it later
+      stops new app checkouts only; app orders already paying keep working
+      until their pay deadline.
 - [ ] **`OPS_ALERT_EMAIL`** (optional) in Vercel (Production): where ops
       alerts go (e.g. `support@sheltuh.com.au`). Without it, alerts are only
       logged; check `GET /api/admin/payment-exceptions` instead. Before go-live,
@@ -1026,6 +1059,48 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       - A calendar reminder to rotate the Apple client secret **every
         ~5 months** (it stops working after at most 6; Apple sign-in then
         fails for everyone).
+- [ ] **Continue with Apple and Google in the app** (optional; off until
+      the EAS flag is set; `supabase-setup.md` §1, "Sign in with Google and
+      Apple in the app", and `architecture.md`, "In the app (native ID
+      tokens)"). In order:
+      - The owner decisions listed there (still pending).
+      - The website's Google and Apple setup (the item above), then the
+        app's Apple, Google Cloud and Supabase steps. Google's "Skip nonce
+        check" goes **on**; Apple's stays **off**.
+      - EAS environment variables (expo.dev → the project → Environment
+        variables; plain text; never in git or `eas.json`):
+        - `development`: `EXPO_PUBLIC_AUTH_PROVIDERS=google,apple`;
+          `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and
+          `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` = the **test** Google
+          project's web client and its iOS client for
+          `au.com.sheltuh.app.dev`; `GOOGLE_PRODUCTION_WEB_CLIENT_ID` =
+          the production web client's ID (not `EXPO_PUBLIC_`: only the
+          build reads it, to refuse production's clients in a development
+          build).
+        - `preview` and `production`: `EXPO_PUBLIC_AUTH_PROVIDERS=google,apple`;
+          the two client IDs = the production Google project's web client
+          and its iOS client for `au.com.sheltuh.app`. So Google sign-in
+          in a preview build works only against the production Supabase
+          project.
+        - A production build that lists `google` must list `apple` too,
+          and Google needs both client IDs: the build stops otherwise.
+          Never a client **secret** (`GOCSPX-…`): that's only in Supabase.
+      - New builds: development, then preview, then production. The app
+        has no over-the-air updates, so every change here needs a build.
+        Sign-in doesn't work in Expo Go.
+      - The smoke tests at the end of that `supabase-setup.md` section, on
+        an iPhone and an Android phone.
+      - Store privacy answers: Name when Google is on
+        (`app-store-setup.md` §4).
+      - **Don't submit a build that offers them until account deletion in
+        the app is live.** An account made with Apple or Google has no
+        password, so the app's delete screen needs a Google or Apple
+        re-authentication (not built yet), and Apple needs its token
+        revoked on deletion (the server side is built with account
+        deletion; it needs `APPLE_SIGN_IN_APP_CLIENT_ID` and
+        `APPLE_SIGN_IN_APP_CLIENT_SECRET` in Vercel). iOS waits for both.
+        Android waits for the re-authentication, unless the owner accepts
+        that Google-only accounts set a password before deleting.
 - [ ] **Google Places** (the event editor's venue search; `architecture.md`,
       "Venue location"; `.env.example`). The browser never calls Google:
       our server does, with a server-only key. Without the key the search
@@ -1561,8 +1636,10 @@ from an email.
 - [ ] **Optional, later (owner): a Vercel Firewall rule for the story card.**
       Only if draws from odd spellings or many clients show up in usage.
       In the project's Firewall, a custom rule: path matches
-      `/events/*/story-card` **and** the raw query string is neither
-      `format=story` nor `format=square` → Deny. Canonical URLs pass;
+      `/events/*/story-card` **and** the raw query string is none of
+      `format=story`, `format=square` and
+      `format=story&template=photo|statement-photo|statement` (the three
+      template links the share screens use) → Deny. Canonical URLs pass;
       `?format=story&`, `?format=st%6Fry` and every other spelling are
       refused at the edge before a function runs. **Needs confirming before
       relying on it:** that the WAF's query condition matches the raw string

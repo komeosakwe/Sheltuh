@@ -385,7 +385,8 @@ function EventSlide({ event, now, priority }: { event: SheltuhEvent; now: Date; 
           </p>
           {/* The clamp is on the link, not the h3: its overflow would clip the link's focus ring. The link stays
               unpositioned, so its ::after still stretches over the slide; w-fit, so the ring hugs the words. */}
-          <h3 className="banner-title">
+          {/* The event's name in Bootzy, as the home's cards (owner, 19 Dec 2026): app/globals.css banner-title-display. */}
+          <h3 className="banner-title-display">
             <Link
               href={`/events/${event.slug}`}
               data-banner-link=""

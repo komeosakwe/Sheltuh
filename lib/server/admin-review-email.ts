@@ -1,24 +1,24 @@
+import { formatDayMonth } from "@/lib/format";
 import type { StateCode } from "@/lib/time-zones";
 import { subjectLine, type EmailMessage } from "./email";
 import { isPlainEmailAddress } from "./email-address";
 import {
-  KIT,
-  kitArrowImage,
-  kitBody,
-  kitButtons,
-  kitFooter,
-  kitFooterText,
-  kitHeader,
-  kitHelp,
-  kitHelpText,
-  kitHero,
-  kitNotice,
-  kitPage,
-  kitStack,
-} from "./email-kit";
-import { escapeHtml } from "./email-layout";
+  type AdminButton,
+  type AdminDot,
+  ADMIN_FOOTER_LINE,
+  adminBox,
+  adminButtons,
+  adminFooter,
+  adminHeader,
+  adminIntro,
+  adminPage,
+  adminPath,
+  type AdminRow,
+  adminSubmittedRows,
+  adminRowsText,
+} from "./email-admin-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
-import { formatTicketDate, formatTicketTime, type EventZone } from "./ticket-email";
+import { emailDateLine, emailWeekdayTime, formatTicketDate, formatTicketTime, type EventZone } from "./ticket-email";
 
 /**
  * The admins' "waiting for your review" emails (docs/architecture.md, "Admin
@@ -28,22 +28,26 @@ import { formatTicketDate, formatTicketTime, type EventZone } from "./ticket-ema
  * that went live without review, for admins to check after the fact); and
  * the "an organiser joined with a link" email (an organiser link made an
  * approved organiser, or approved a pending application). Internal and
- * transactional: no marketing, no tracking, nothing about buyers. Only what
- * an admin needs to know something is waiting (the event's title, its
- * organiser's name and its start; the applicant's organiser name) and the
- * link to the queue, where everything else is.
+ * transactional: no marketing, no tracking, nothing about buyers, and no
+ * address or link of anyone's (not the organiser's contact email, website or
+ * handle, nor the admin who made a link): only what an admin needs to judge
+ * what's waiting (the event's title, organiser, dates, venue and suburb,
+ * tickets; the applicant's name and categories; counts and times) and the
+ * link to Admin, where everything else is.
  *
- * Built on the 1120 email kit (lib/server/email-kit.ts) in Latte's organiser
- * shell (no admin email was drawn; the closest frames are A3 to A5): the
- * warm grey page, the wordmark, the black hero, the organiser's own text in
- * an outlined box under "As submitted by the organiser:", the orange button,
- * "Need help?" and the shared footer. The only images are inline (cid): the
- * wordmark and the button's arrow. Nothing remote, no tracking.
+ * Built on Figma's admin template ("02 · Admin & ops", 579:12160; the pieces
+ * in lib/server/email-admin-kit.ts): the wordmark and "Admin" pill, a status
+ * line, the heading, label / value rows, the buttons, the "In Admin" path and
+ * the admin footer. The only image is inline (cid): the wordmark. Nothing
+ * remote, no tracking.
  *
  * The subjects and preheaders are fixed: an applicant's or organiser's own
  * text (an event title, an organiser name) never goes in them, so it can't
  * be used to send admins a convincing message from our signed address. It
- * appears only in the body, labelled as what the organiser submitted.
+ * appears only in the body, in the rows under "As submitted by the
+ * organiser:". The headings are fixed wording too (the frames put the
+ * organiser's name or the event's title in the heading, which is also the
+ * title tag: kept out for the same reason).
  */
 
 /** Most addresses read from ADMIN_NOTIFY_EMAILS (the rest are ignored). */
@@ -93,6 +97,11 @@ export function organiserReviewQueueLink(siteUrl: string): string {
   return `${siteUrl}/admin/organisers`;
 }
 
+/** The admin's approved organisers, searched for one organiser's name. */
+export function adminOrganiserLink(siteUrl: string, organiserName: string): string {
+  return `${siteUrl}/admin/organisers?status=approved&q=${encodeURIComponent(organiserName)}`;
+}
+
 /** The approved organisers list (where one who joined with a link is, with its log). */
 export function approvedOrganisersLink(siteUrl: string): string {
   return `${siteUrl}/admin/organisers?status=approved`;
@@ -107,203 +116,286 @@ export function reviewEventStart(startsAt: string, where: EventZone = {}): strin
 }
 
 /** Why an admin got the email (the footer's reason line). */
-const REASON = "You’re getting this because you’re a Sheltüh admin.";
-
-/** The label over the organiser's own text, so it never reads as ours. */
-const SUBMITTED_LABEL = "As submitted by the organiser:";
+export const ADMIN_EMAIL_REASON = "You’re getting this because you’re a Sheltüh admin.";
 const PREHEADER = "Open the review queue to approve or reject it.";
 
-/** One line of the organiser's own text: "Title: " then the value (plain text). */
-interface SubmittedLine {
-  label: string;
-  value: string;
+/** A time as the admin rows write it: "Wed 25 Nov, 2:14 pm" (Melbourne), or null for a bad value. */
+function at(value: string | undefined): string | null {
+  return value && !Number.isNaN(Date.parse(value)) ? emailWeekdayTime(value) : null;
 }
 
-interface AdminEmail {
-  /** The heading as one line (the title tag and the plain text's first line). */
+/** "Sat 12 Dec · 6–10 pm", in the event's zone. */
+function dateLine(startsAt: string, endsAt: string | undefined, where: EventZone): string {
+  return emailDateLine({ startsAt, ...(endsAt ? { endsAt } : {}), ...where });
+}
+
+/** The caption over the rows that hold the organiser's own text, so it never reads as ours. */
+const SUBMITTED_LABEL = "As submitted by the organiser:";
+
+interface AdminEmailParts {
+  /** Fixed wording only: never an organiser's text (it's the title tag too). */
   headline: string;
-  /** The hero: the eyebrow and the headline over two lines (white, then orange). */
-  hero: { eyebrow: string; line1: string; line2: string };
   preheader: string;
-  /** An optional lead paragraph (plain text). */
+  dot: AdminDot;
+  status: string;
   lead?: string;
-  submitted: ReadonlyArray<SubmittedLine>;
-  /** The button's label, and the plain text's "{action}: {link}". */
-  button: { label: string; href: string; action: string };
+  rows: AdminRow[];
+  box?: { title: string; lines: string[] };
+  buttons: AdminButton[];
+  path: string;
   siteUrl: string;
 }
 
-/** The HTML and plain text of one admin email: the same content, in the same order. */
-function renderAdminEmail(e: AdminEmail): { text: string; html: string } {
-  const footer = { siteUrl: e.siteUrl, tone: "organiser" as const, reason: REASON };
+/** The HTML and plain text of one admin email (lib/server/email-admin-kit.ts): the same content, in the same order. */
+function renderAdminEmail(e: AdminEmailParts): { text: string; html: string } {
   const text = [
+    e.status,
     e.headline,
+    ...(e.lead ? [e.lead] : []),
     "",
-    ...(e.lead ? [e.lead, ""] : []),
     SUBMITTED_LABEL,
-    ...e.submitted.map((l) => `${l.label}${l.value}`),
+    ...adminRowsText(e.rows),
+    ...(e.box ? ["", e.box.title.toUpperCase(), ...e.box.lines] : []),
     "",
-    `${e.button.action}: ${e.button.href}`,
+    ...e.buttons.map((b) => `${b.label}: ${b.href}`),
+    `In Admin: ${e.path}`,
     "",
-    kitHelpText("organiser"),
-    "",
-    kitFooterText(footer),
+    ADMIN_EMAIL_REASON,
+    ADMIN_FOOTER_LINE,
   ].join("\n");
-
-  // The label muted, the organiser's own words black.
-  const lines = e.submitted.map((l) => `${escapeHtml(l.label)}<span style="color:${KIT.black}">${escapeHtml(l.value)}</span>`);
-  const html = kitPage({
+  const html = adminPage({
     title: e.headline,
     preheader: e.preheader,
     siteUrl: e.siteUrl,
-    tone: "organiser",
-    body: kitStack([
-      kitHeader(),
-      kitHero(e.hero),
-      e.lead ? kitBody("", [e.lead]) : "",
-      kitNotice(SUBMITTED_LABEL, lines),
-      kitButtons(e.siteUrl, [{ label: e.button.label, href: e.button.href, kind: "primary" }], { hug: true, inlineArrow: true }),
-      kitHelp("organiser"),
-      kitFooter(footer),
-    ]),
+    blocks: [
+      adminHeader(),
+      adminIntro({ dot: e.dot, status: e.status, heading: e.headline, ...(e.lead ? { lead: e.lead } : {}) }),
+      adminSubmittedRows(SUBMITTED_LABEL, e.rows),
+      e.box ? adminBox(e.box.title, e.box.lines) : "",
+      adminButtons(e.buttons),
+      adminPath(e.path),
+      adminFooter(ADMIN_EMAIL_REASON),
+    ],
   });
   return { text, html };
 }
 
-/** The event's lines as the organiser submitted them. */
-function eventLines(title: string, organiserName: string, starts: string): SubmittedLine[] {
-  return [
-    { label: "Title: ", value: title },
-    { label: "Organiser: ", value: organiserName },
-    { label: "Starts ", value: starts },
-  ];
+/** "2nd", "3rd", "4th": a resubmission's try. */
+function ordinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${n % 10 === 1 ? "st" : n % 10 === 2 ? "nd" : n % 10 === 3 ? "rd" : "th"}`;
 }
 
-/** "Event submitted for review" (or "resubmitted"), to one admin. */
+/** The organiser row: "Here & Now Collective · approved 2 Nov" (mono when it has the date). */
+function organiserRow(organiserName: string, approvedAt: string | undefined): AdminRow {
+  return approvedAt && !Number.isNaN(Date.parse(approvedAt))
+    ? { label: "Organiser", value: `${organiserName} · approved ${formatDayMonth(approvedAt)}`, mono: true }
+    : { label: "Organiser", value: organiserName };
+}
+
+/**
+ * "Event submitted" or "Event resubmitted" (Figma 579:12178 / 579:12499 and 579:12226), to one admin. The extra
+ * facts are optional (the sender reads what it has): the venue, the tickets line, when the organiser was
+ * approved, their followers, when it was submitted, which try it is and what the admin asked for last time.
+ */
 export function buildEventReviewEmail(input: {
   to: string;
   title: string;
   organiserName: string;
   startsAt: string;
+  endsAt?: string;
   /** The event's zone and state (absent: Melbourne). */
   timeZone?: string;
   state?: StateCode | null;
   resubmitted: boolean;
   siteUrl: string;
+  /** "Interconnect Studio, Coburg North". */
+  venue?: string;
+  /** "120 · from A$19.50 · buyer pays fee". */
+  tickets?: string;
+  organiserApprovedAt?: string;
+  /** The organiser's followers who get new-event emails. */
+  followers?: number;
+  submittedAt?: string;
+  /** Which submission this is (2 for the second). */
+  resubmission?: number;
+  /** The reason an admin gave when they last rejected or unpublished it. */
+  askedFor?: string;
 }): EmailMessage {
   const { to, siteUrl, resubmitted } = input;
   // Organiser-supplied: kept to one line each.
   const title = subjectLine(input.title);
   const organiserName = subjectLine(input.organiserName);
-  const starts = reviewEventStart(input.startsAt, { timeZone: input.timeZone, state: input.state });
-  const link = eventReviewQueueLink(siteUrl);
-  const headline = resubmitted ? "An event was resubmitted for review" : "An event is waiting for review";
-
+  const where = { timeZone: input.timeZone, state: input.state };
+  const submitted = at(input.submittedAt);
+  const tryLabel = input.resubmission && input.resubmission > 1 ? ` · ${ordinal(input.resubmission)} try` : "";
+  const followers = input.followers !== undefined && input.followers >= 0 ? input.followers : undefined;
+  const lead = resubmitted
+    ? undefined
+    : followers === 0
+      ? "Approving publishes it. The organiser has no followers to email yet."
+      : followers !== undefined
+      ? `Approving publishes it and emails the organiser’s ${followers} ${followers === 1 ? "follower" : "followers"}.`
+      : "Approving publishes it.";
+  const rows: AdminRow[] = [
+    { label: "Event", value: title },
+    organiserRow(organiserName, input.organiserApprovedAt),
+    { label: "Date", value: dateLine(input.startsAt, input.endsAt, where), mono: true },
+    ...(!resubmitted && input.venue ? [{ label: "Venue", value: subjectLine(input.venue) }] : []),
+    ...(!resubmitted && input.tickets ? [{ label: "Tickets", value: input.tickets }] : []),
+    ...(submitted ? [{ label: resubmitted ? "Resubmitted" : "Submitted", value: `${submitted}${resubmitted ? tryLabel : ""}`, mono: true }] : []),
+  ];
+  const asked = input.askedFor ? subjectLine(input.askedFor) : "";
+  const queue = eventReviewQueueLink(siteUrl);
+  const buttons: AdminButton[] = resubmitted
+    ? [{ label: "Review changes", href: queue, kind: "primary" }]
+    : [
+        { label: "Review event", href: queue, kind: "primary" },
+        { label: "Open organiser", href: adminOrganiserLink(siteUrl, organiserName), kind: "secondary" },
+      ];
   const { text, html } = renderAdminEmail({
-    headline,
-    hero: {
-      eyebrow: "Event review",
-      line1: resubmitted ? "An event was resubmitted" : "An event is waiting",
-      line2: "for review",
-    },
+    headline: resubmitted ? "An organiser resubmitted an event." : "An organiser submitted an event.",
     preheader: PREHEADER,
-    submitted: eventLines(title, organiserName, starts),
-    button: { label: "Open the review queue", href: link, action: "Review it" },
+    dot: "orange",
+    status: resubmitted ? "Event resubmitted · Needs review" : "Event submitted · Needs review",
+    ...(lead ? { lead } : {}),
+    rows,
+    ...(resubmitted && asked
+      ? { box: { title: "What changed", lines: [`You asked: “${asked}”`, "Open the event to see what they changed."] } }
+      : {}),
+    buttons,
+    path: "Admin → Events → Waiting for review",
     siteUrl,
   });
-
   const subject = resubmitted ? "Event resubmitted for review" : "Event submitted for review";
-  return { to, subject, text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
+  return { to, subject, text, html, inlineImages: [ticketWordmarkImage()] };
 }
 
 const PUBLISHED_PREHEADER = "It's live now. Open the list to check it, or unpublish it.";
-const PUBLISHED_LEAD = "It went live without review. Check it, and unpublish it if it shouldn't be on Sheltüh.";
 
 /**
- * "Event published by an organiser", to one admin: an approved organiser's
- * event went live without review. The title, the organiser's name, when it
- * starts (in the event's zone) and where its tickets are: "on Sheltüh", or
- * "sold on {host}" for an external ticket link (the link's host as the
- * browser shows it, punycode included, never the organiser's wording). No
- * description, venue or buyer data.
+ * "Event published" (Figma 579:12271), to one admin: an approved organiser's event went live without review. The
+ * tickets row says where they're sold: "On Sheltüh", or "Sold on {host}" for an external ticket link (the link's
+ * host as the browser shows it, never the organiser's wording).
  */
 export function buildEventPublishedEmail(input: {
   to: string;
   title: string;
   organiserName: string;
   startsAt: string;
+  endsAt?: string;
   /** The event's zone and state (absent: Melbourne). */
   timeZone?: string;
   state?: StateCode | null;
   /** The external ticket link's host; absent for Sheltüh ticketing. */
   ticketHost?: string;
   siteUrl: string;
+  /** When it went live. */
+  publishedAt?: string;
+  /** The organiser's followers who get new-event emails. */
+  followers?: number;
+  /** The event's public page. */
+  eventUrl?: string;
 }): EmailMessage {
   const { to, siteUrl } = input;
-  // Organiser-supplied: kept to one line each.
   const title = subjectLine(input.title);
   const organiserName = subjectLine(input.organiserName);
-  const starts = reviewEventStart(input.startsAt, { timeZone: input.timeZone, state: input.state });
-  const tickets = input.ticketHost ? `sold on ${subjectLine(input.ticketHost)}` : "on Sheltüh";
-  const link = recentlyPublishedQueueLink(siteUrl);
-  const headline = "An organiser published an event";
-
+  const where = { timeZone: input.timeZone, state: input.state };
+  const tickets = input.ticketHost ? `Sold on ${subjectLine(input.ticketHost)}` : "On Sheltüh";
+  const published = at(input.publishedAt);
+  const rows: AdminRow[] = [
+    { label: "Event", value: title },
+    { label: "Organiser", value: organiserName },
+    { label: "Date", value: dateLine(input.startsAt, input.endsAt, where), mono: true },
+    ...(published ? [{ label: "Published", value: `${published} · no review`, mono: true }] : []),
+    ...(input.followers !== undefined && input.followers >= 0 ? [{ label: "Followers emailed", value: String(input.followers) }] : []),
+    { label: "Tickets", value: tickets },
+  ];
+  const queue = recentlyPublishedQueueLink(siteUrl);
   const { text, html } = renderAdminEmail({
-    headline,
-    hero: { eyebrow: "Published event", line1: "An organiser published", line2: "an event" },
+    headline: "An organiser’s event is live.",
     preheader: PUBLISHED_PREHEADER,
-    lead: PUBLISHED_LEAD,
-    submitted: [...eventLines(title, organiserName, starts), { label: "Tickets: ", value: tickets }],
-    button: { label: "Open recently published events", href: link, action: "Check it" },
+    dot: "green",
+    status: "Event published",
+    lead: "It went live without review, so it’s on Discover now and the organiser’s followers are being emailed. Check it, and unpublish it if it shouldn’t be on Sheltüh.",
+    rows,
+    buttons: [
+      ...(input.eventUrl ? [{ label: "View event page", href: input.eventUrl, kind: "primary" as const }] : []),
+      { label: "Open in Admin", href: queue, kind: input.eventUrl ? "secondary" : "primary" },
+    ],
+    path: "Admin → Events → Published",
     siteUrl,
   });
-
-  return { to, subject: "Event published by an organiser", text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
+  return { to, subject: "Event published by an organiser", text, html, inlineImages: [ticketWordmarkImage()] };
 }
 
-/** "Organiser application to review", to one admin (a new application or a resubmitted one). */
-export function buildOrganiserReviewEmail(input: { to: string; organiserName: string; siteUrl: string }): EmailMessage {
+/** An organiser's application as the admin email shows it (all optional; plain text). */
+export interface ApplicationFacts {
+  categories?: string;
+  appliedAt?: string;
+}
+
+/** "Organiser application" (Figma 579:12316), to one admin (a new application or a resubmitted one). */
+export function buildOrganiserReviewEmail(input: { to: string; organiserName: string; siteUrl: string; application?: ApplicationFacts }): EmailMessage {
   const { to, siteUrl } = input;
   const organiserName = subjectLine(input.organiserName);
-  const link = organiserReviewQueueLink(siteUrl);
-  const headline = "An organiser application is waiting for review";
-
+  const a = input.application ?? {};
+  const applied = at(a.appliedAt);
+  const rows: AdminRow[] = [
+    { label: "Name", value: organiserName },
+    ...(a.categories ? [{ label: "Categories", value: subjectLine(a.categories) }] : []),
+    ...(applied ? [{ label: "Applied", value: applied, mono: true }] : []),
+  ];
   const { text, html } = renderAdminEmail({
-    headline,
-    hero: { eyebrow: "Organiser review", line1: "An organiser application", line2: "is waiting for review" },
+    headline: "New organiser application.",
     preheader: PREHEADER,
-    submitted: [{ label: "Organiser name: ", value: organiserName }],
-    button: { label: "Open the organiser queue", href: link, action: "Review it" },
+    dot: "orange",
+    status: "Organiser application · Needs review",
+    rows,
+    box: {
+      title: "Before you approve",
+      lines: ["Check their links and past events. A rejected or suspended organiser can only come back by applying again."],
+    },
+    buttons: [{ label: "Review application", href: organiserReviewQueueLink(siteUrl), kind: "primary" }],
+    path: "Admin → Organisers → Pending",
     siteUrl,
   });
-
-  return { to, subject: "Organiser application to review", text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
+  return { to, subject: "Organiser application to review", text, html, inlineImages: [ticketWordmarkImage()] };
 }
 
 const JOINED_PREHEADER = "They're approved now. Open the list to check their profile.";
-const JOINED_LEAD =
-  "They used an organiser link, so they're approved without review. Check their profile, and take it down if it shouldn't be on Sheltüh.";
 
-/**
- * "Organiser joined with a link", to one admin: an organiser link made an
- * approved organiser (or approved a pending application). The organiser's
- * name only (labelled as theirs), and the link to the approved organisers.
- */
-export function buildOrganiserJoinedEmail(input: { to: string; organiserName: string; siteUrl: string }): EmailMessage {
+/** "Organiser joined" (Figma 579:12364), to one admin: an organiser link made an approved organiser (or approved a pending application). */
+export function buildOrganiserJoinedEmail(input: {
+  to: string;
+  organiserName: string;
+  siteUrl: string;
+  linkMadeAt?: string;
+  joinedAt?: string;
+  /** How many events they have. */
+  events?: number;
+}): EmailMessage {
   const { to, siteUrl } = input;
   const organiserName = subjectLine(input.organiserName);
-  const link = approvedOrganisersLink(siteUrl);
-  const headline = "An organiser joined with a link";
-
+  const made = at(input.linkMadeAt);
+  const joined = at(input.joinedAt);
+  const rows: AdminRow[] = [
+    { label: "Organiser", value: organiserName },
+    ...(made ? [{ label: "Link made", value: made, mono: true }] : []),
+    ...(joined ? [{ label: "Joined", value: joined, mono: true }] : []),
+    ...(input.events !== undefined && input.events >= 0 ? [{ label: "Events", value: input.events === 0 ? "None yet" : String(input.events) }] : []),
+  ];
   const { text, html } = renderAdminEmail({
-    headline,
-    hero: { eyebrow: "Organiser link", line1: "An organiser joined", line2: "with a link" },
+    headline: "An organiser joined with a link.",
     preheader: JOINED_PREHEADER,
-    lead: JOINED_LEAD,
-    submitted: [{ label: "Organiser name: ", value: organiserName }],
-    button: { label: "Open approved organisers", href: link, action: "Check it" },
+    dot: "green",
+    status: "Organiser joined",
+    lead: "They used an organiser link, so they were approved straight away.",
+    rows,
+    buttons: [{ label: "View organiser", href: approvedOrganisersLink(siteUrl), kind: "primary" }],
+    path: "Admin → Invites → Links made",
     siteUrl,
   });
-
-  return { to, subject: "Organiser joined with a link", text, html, inlineImages: [ticketWordmarkImage(), kitArrowImage()] };
+  return { to, subject: "Organiser joined with a link", text, html, inlineImages: [ticketWordmarkImage()] };
 }

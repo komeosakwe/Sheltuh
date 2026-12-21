@@ -105,6 +105,13 @@ function renderQueue(summary = adminSummary()) {
 }
 
 const statusGroup = () => screen.getByRole("group", { name: "Show events" });
+/** Review (or Details) opens the rest of each event under its row, as the Events frame draws it. */
+const openAll = async () => {
+  await screen.findAllByRole("heading", { level: 3 });
+  for (const button of screen.getAllByRole("button", { name: /^(Review|Details:) / })) {
+    if (button.getAttribute("aria-expanded") === "false") fireEvent.click(button);
+  }
+};
 
 describe("event queue filters (URL)", () => {
   it("reads the status, published view and search from the URL, falling back to waiting for review", () => {
@@ -174,6 +181,7 @@ describe("EventQueue", () => {
       ],
     });
     renderQueue();
+    await openAll();
     const row = async (title: string) =>
       (await screen.findByRole("heading", { name: title })).closest("li") as HTMLElement;
     const noted = await row("Noted");
@@ -196,6 +204,7 @@ describe("EventQueue", () => {
       ],
     });
     renderQueue();
+    await openAll();
     const row = async (title: string) =>
       (await screen.findByRole("heading", { name: title })).closest("li") as HTMLElement;
 
@@ -227,7 +236,7 @@ describe("EventQueue", () => {
     renderQueue();
     expect(await screen.findByRole("heading", { level: 3, name: "Neon Static" })).toBeInTheDocument();
     expect(adminListEvents).toHaveBeenCalledWith({ status: "pending_review", upcoming: false }, expect.any(Function));
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Waiting for review (1)");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Waiting for review 1");
 
     fireEvent.click(within(statusGroup()).getByRole("button", { name: "Published" }));
     expect(nav.replace).toHaveBeenLastCalledWith("/admin/events?status=published", { scroll: false });
@@ -246,24 +255,24 @@ describe("EventQueue", () => {
     expect(await screen.findByText("1 published event.")).toHaveClass("sr-only");
   });
 
-  it("status filters are toggle buttons with plain labels: pressed is announced and marked with the two dots", async () => {
+  it("status filters are toggle buttons with plain labels: pressed is announced and filled (the Figma chip), waiting for review shows its count", async () => {
     renderQueue();
     await screen.findByRole("heading", { level: 3, name: "Neon Static" });
     const group = statusGroup();
     expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Waiting for review",
+      "Waiting for review · 0",
       "Published",
       "Drafts",
       "Rejected",
     ]);
-    const waiting = within(group).getByRole("button", { name: "Waiting for review" });
+    const waiting = within(group).getByRole("button", { name: /^Waiting for review/ });
     expect(waiting).toHaveAttribute("aria-pressed", "true");
-    expect(waiting.querySelector("[data-selected-dots]")).not.toBeNull();
+    expect(waiting).toHaveClass("bg-foreground", "text-background");
     const drafts = within(group).getByRole("button", { name: "Drafts" });
     expect(drafts).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(drafts);
     expect(drafts).toHaveAttribute("aria-pressed", "true");
-    expect(drafts.querySelector("[data-selected-dots]")).not.toBeNull();
+    expect(drafts).toHaveClass("bg-foreground", "text-background");
     await screen.findByRole("heading", { level: 3, name: "Neon Static" });
   });
 
@@ -279,7 +288,7 @@ describe("EventQueue", () => {
       expect.any(Function),
     );
     expect(screen.getByRole("searchbox", { name: "Search by title or organiser" })).toHaveValue("neon");
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Sheltüh-run events (1)");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Sheltüh-run events 1");
     expect(screen.getByText(/Door check-in is only for events ticketed on Sheltüh/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Door check-in: Neon Static" })).toHaveAttribute(
       "href",
@@ -307,7 +316,8 @@ describe("EventQueue", () => {
 
   it("Approve asks first, saying followers are emailed; Cancel goes back to Approve", async () => {
     renderQueue();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve Neon Static…" }));
+    await openAll();
+    fireEvent.click(screen.getByRole("button", { name: "Approve Neon Static…" }));
     const confirm = screen.getByRole("group", { name: /Publish Neon Static now\?/ });
     expect(confirm).toHaveAccessibleName(/followers are emailed/);
     const cancel = within(confirm).getByRole("button", { name: "Cancel" });
@@ -321,7 +331,8 @@ describe("EventQueue", () => {
     vi.mocked(adminListEvents).mockResolvedValue({ items: [NEON, LANEWAY] });
     vi.mocked(adminApproveEvent).mockResolvedValue({ ...NEON, status: "published" });
     renderQueue();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve Neon Static…" }));
+    await openAll();
+    fireEvent.click(screen.getByRole("button", { name: "Approve Neon Static…" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Publish and email followers" }));
     });
@@ -338,15 +349,16 @@ describe("EventQueue", () => {
   it("the last event leaving moves focus to the list heading, then shows the empty state", async () => {
     vi.mocked(adminApproveEvent).mockResolvedValue({ ...NEON, status: "published" });
     renderQueue();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve Neon Static…" }));
+    await openAll();
+    fireEvent.click(screen.getByRole("button", { name: "Approve Neon Static…" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Publish and email followers" }));
     });
     const heading = screen.getByRole("heading", { level: 2 });
     await vi.waitFor(() => expect(heading).toHaveFocus());
-    expect(heading).toHaveTextContent("Waiting for review (0)");
+    expect(heading).toHaveTextContent("Waiting for review 0");
     expect(screen.getByText("Nothing to review")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Create an event" })).toHaveAttribute("href", "/admin/events/new");
+    expect(screen.getByText("New submissions show up here, oldest first. We’ll also email you.")).toBeInTheDocument();
   });
 
   it("Reject needs a reason the organiser will see, then announces the rejection", async () => {
@@ -394,7 +406,8 @@ describe("EventQueue", () => {
     );
     vi.mocked(adminListEvents).mockResolvedValue({ items: [NEON, LANEWAY] });
     renderQueue();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve Neon Static…" }));
+    await openAll();
+    fireEvent.click(screen.getByRole("button", { name: "Approve Neon Static…" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Publish and email followers" }));
     });
@@ -415,7 +428,8 @@ describe("EventQueue", () => {
   it("a server error is shown in plain words, not the raw message, and the event stays", async () => {
     vi.mocked(adminApproveEvent).mockRejectedValue(new ApiError(500, 'relation "events" does not exist'));
     renderQueue();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve Neon Static…" }));
+    await openAll();
+    fireEvent.click(screen.getByRole("button", { name: "Approve Neon Static…" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Publish and email followers" }));
     });
@@ -445,7 +459,8 @@ describe("EventQueue", () => {
       ],
     });
     renderQueue();
-    const neon = await screen.findByRole("article", { name: "Neon Static" });
+    await openAll();
+    const neon = screen.getByRole("article", { name: "Neon Static" });
     expect(neon).toHaveTextContent("General: A$32.30 incl. booking fee (A$30 ticket + A$2.30 booking fee) · 120 available");
     expect(neon).toHaveTextContent("VIP: A$50 incl. booking fee (A$50 ticket (booking fee included by organiser))");
     expect(neon).toHaveTextContent("Door list: Free · 20 available");
@@ -526,7 +541,8 @@ describe("EventQueue", () => {
 
   it("links each event to the admin editor", async () => {
     renderQueue();
-    expect(await screen.findByRole("link", { name: "Edit Neon Static" })).toHaveAttribute("href", "/admin/events/evt-1/edit");
+    await openAll();
+    expect(screen.getByRole("link", { name: "Edit Neon Static" })).toHaveAttribute("href", "/admin/events/evt-1/edit");
   });
 
   it("Load more puts the cursor in the query object", async () => {
@@ -628,7 +644,7 @@ describe("EventQueue", () => {
       expect(screen.queryByRole("alert")).toBeNull();
       expect(drafts).toHaveFocus();
       expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
-      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Drafts (1+)");
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Drafts 1+");
     },
   );
 

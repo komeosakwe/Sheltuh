@@ -14,19 +14,29 @@ const PATTERNS = JSON.parse(readFileSync(new URL("./secret-patterns.json", impor
   ({ name, pattern }) => ({ name, pattern: new RegExp(pattern) }),
 );
 
-/** JWTs in the text whose payload says `"role": "service_role"` (Supabase's legacy all-powerful key). */
-function serviceRoleJwts(text) {
+/** The payload of each JWT in the text (anything shaped like one whose payload isn't JSON is skipped). */
+function jwtPayloads(text) {
   const found = [];
   for (const match of text.matchAll(/eyJ[A-Za-z0-9_-]+\.(eyJ[A-Za-z0-9_-]+)\.[A-Za-z0-9_-]*/g)) {
     try {
       const payload = JSON.parse(Buffer.from(match[1], "base64url").toString("utf8"));
-      if (payload && payload.role === "service_role") found.push(match[0].slice(0, 12));
+      if (payload && typeof payload === "object") found.push(payload);
     } catch {
       // Not a JWT after all.
     }
   }
   return found;
 }
+
+/** `"role": "service_role"`: Supabase's legacy all-powerful key. */
+const isServiceRole = (payload) => payload.role === "service_role";
+
+/**
+ * `"aud": "https://appleid.apple.com"`: a Sign in with Apple client secret (signed with the team's .p8 key; Supabase
+ * holds the website's, and the server would hold one to revoke tokens). Never in the app.
+ */
+const isAppleClientSecret = (payload) =>
+  payload.aud === "https://appleid.apple.com" || (Array.isArray(payload.aud) && payload.aud.includes("https://appleid.apple.com"));
 
 const dir = process.argv[2];
 if (!dir) {
@@ -51,7 +61,9 @@ const found = [];
 for (const file of scanned) {
   const text = readFileSync(file, "utf8");
   for (const { name, pattern } of PATTERNS) if (pattern.test(text)) found.push(`${path.relative(dir, file)}: ${name}`);
-  if (serviceRoleJwts(text).length > 0) found.push(`${path.relative(dir, file)}: Supabase service_role JWT`);
+  const payloads = jwtPayloads(text);
+  if (payloads.some(isServiceRole)) found.push(`${path.relative(dir, file)}: Supabase service_role JWT`);
+  if (payloads.some(isAppleClientSecret)) found.push(`${path.relative(dir, file)}: Sign in with Apple client secret JWT`);
 }
 if (found.length > 0) {
   console.error(`Server-only keys in the bundle:\n  ${found.join("\n  ")}`);

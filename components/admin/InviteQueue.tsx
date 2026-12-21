@@ -3,15 +3,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useStatusParam } from "@/components/admin/admin-list-url";
 import { Button } from "@/components/ui/Button";
-import { SelectedDots } from "@/components/ui/FilterChip";
 import { LoadingState } from "@/components/ui/ProgressLoader";
-import { EmptyState, Notice } from "@/components/ui/Section";
+import { Notice } from "@/components/ui/Section";
 import { adminListInvites, adminResendInvite, adminRevokeInvite } from "@/lib/api/admin";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import type { AdminInviteRecord, InviteStatus } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/session-token";
 import { formatDayTime } from "@/lib/format";
 import { INVITE_LINK_DAYS } from "@/lib/invites";
+import { AdminChip, AdminChips, AdminEmpty, AdminSectionHead, adminCardClass, T } from "./admin-ui";
 import AdminSessionExpired from "./AdminSessionExpired";
 import { INVITES_UNAVAILABLE } from "./InviteForm";
 
@@ -250,22 +250,26 @@ export default function InviteQueue({
   const current = INVITE_STATUSES.find((s) => s.value === status) ?? INVITE_STATUSES[0];
 
   return (
-    <div className="flex flex-col gap-6">
-      <div role="group" aria-label="Show invites" className="flex flex-wrap gap-2">
+    <section
+      aria-labelledby={INVITES_HEADING_ID}
+      aria-busy={state.status === "loading" ? true : undefined}
+      className="flex flex-col gap-4"
+    >
+      <AdminSectionHead
+        id={INVITES_HEADING_ID}
+        headingRef={headingRef}
+        title={current.heading}
+        count={state.status === "ready" ? state.items.length : null}
+        more={state.status === "ready" && Boolean(state.nextCursor)}
+      />
+
+      <AdminChips label="Show invites">
         {INVITE_STATUSES.map((s) => (
-          <Button
-            key={s.value}
-            variant={status === s.value ? "solid" : "outline"}
-            size="sm"
-            className="min-h-11"
-            aria-pressed={status === s.value}
-            onClick={() => show(s.value)}
-          >
-            {status === s.value && <SelectedDots />}
+          <AdminChip key={s.value} pressed={status === s.value} onClick={() => show(s.value)}>
             {s.label}
-          </Button>
+          </AdminChip>
         ))}
-      </div>
+      </AdminChips>
 
       {/* Always rendered so each result is announced; empty, it takes no space. */}
       <p role="status" className="border-l-2 border-foreground py-1 pl-4 text-sm empty:sr-only">
@@ -274,16 +278,6 @@ export default function InviteQueue({
       <p id="invites-load-status" role="status" className="sr-only">
         {loadAnnouncement}
       </p>
-
-      <section aria-labelledby={INVITES_HEADING_ID} aria-busy={state.status === "loading" ? true : undefined}>
-        <h2
-          id={INVITES_HEADING_ID}
-          ref={headingRef}
-          tabIndex={-1}
-          className="display-md mb-4 scroll-mt-24 !text-2xl outline-offset-2"
-        >
-          {current.heading}
-        </h2>
 
         {state.status === "loading" && <LoadingState text="Loading…" />}
 
@@ -302,7 +296,13 @@ export default function InviteQueue({
           </div>
         )}
 
-        {state.status === "ready" && state.items.length === 0 && <EmptyState title={current.empty} />}
+        {state.status === "ready" && state.items.length === 0 && (
+          <AdminEmpty title={current.empty}>
+            {status === "pending"
+              ? `Invites you send show up here until they’re accepted or expire (${INVITE_LINK_DAYS} days).`
+              : null}
+          </AdminEmpty>
+        )}
 
         {state.status === "ready" && state.items.length > 0 && (
           <ul className="flex flex-col gap-4">
@@ -320,7 +320,7 @@ export default function InviteQueue({
         )}
 
         {state.status === "ready" && state.nextCursor && (
-          <div className="mt-6 flex flex-col items-start gap-3">
+          <div className="mt-2 flex flex-col items-start gap-3">
             {moreError &&
               ("sessionExpired" in moreError ? (
                 <AdminSessionExpired
@@ -341,8 +341,7 @@ export default function InviteQueue({
             </Button>
           </div>
         )}
-      </section>
-    </div>
+    </section>
   );
 }
 
@@ -447,25 +446,25 @@ function InviteItem({
   const canRevoke = invite.status === "pending";
 
   return (
-    <li className="border-t border-foreground pt-4">
-      <article aria-labelledby={id} className="flex flex-col gap-2">
+    <li className={`${adminCardClass} p-4 md:p-6`}>
+      <article aria-labelledby={id} className="flex flex-col gap-4">
         <h3
           id={id}
           tabIndex={-1}
-          className="font-sans text-base font-semibold tracking-normal break-all normal-case outline-offset-2"
+          className={`break-all outline-offset-2 ${T.h4}`}
         >
           {invite.email}
         </h3>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">As</dt>
+        <dl className={`grid grid-cols-[7.5rem_1fr] gap-x-4 gap-y-2 ${T.bodyS}`}>
+          <dt className={`${T.monoS} pt-px text-muted`}>As</dt>
           <dd className="break-words">
             {invite.kind === "organiser" ? `Organiser: ${invite.organiserName ?? "unnamed"}` : "Member"}
           </dd>
-          <dt className="text-muted">Invited</dt>
+          <dt className={`${T.monoS} pt-px text-muted`}>Invited</dt>
           <dd>{formatDayTime(invite.createdAt)}</dd>
           {invite.lastSentAt && (
             <>
-              <dt className="text-muted">Last sent</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>Last sent</dt>
               <dd>
                 {formatDayTime(invite.lastSentAt)} ({invite.sendCount} {invite.sendCount === 1 ? "email" : "emails"})
               </dd>
@@ -473,19 +472,19 @@ function InviteItem({
           )}
           {(invite.status === "pending" || invite.status === "expired") && (
             <>
-              <dt className="text-muted">{invite.status === "expired" ? "Link expired" : "Link works until"}</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>{invite.status === "expired" ? "Link expired" : "Link works until"}</dt>
               <dd>{formatDayTime(invite.expiresAt)}</dd>
             </>
           )}
           {invite.acceptedAt && (
             <>
-              <dt className="text-muted">Accepted</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>Accepted</dt>
               <dd>{formatDayTime(invite.acceptedAt)}</dd>
             </>
           )}
           {invite.revokedAt && (
             <>
-              <dt className="text-muted">Revoked</dt>
+              <dt className={`${T.monoS} pt-px text-muted`}>Revoked</dt>
               <dd>{formatDayTime(invite.revokedAt)}</dd>
             </>
           )}

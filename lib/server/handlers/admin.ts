@@ -7,10 +7,17 @@ import { parseMessageText } from "../message-input";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { ADMIN_PAYOUTS_REQUIRED, payoutsRefused } from "../payouts-refusal";
 import { payoutsSchemaMissing } from "../payout-schema";
-import { ADMIN_EVENT_SELECT, ADMIN_ORGANISER_SELECT, toAdminEvent, toAdminOrganiser } from "../records";
+import { ADMIN_EVENT_SELECT, ADMIN_ORGANISER_SELECT, adminEventSelect, toAdminEvent, toAdminOrganiser } from "../records";
 import type { Handler } from "../route";
 import { MAX_TICKETING_REASON_LENGTH, parseTicketing } from "../ticketing-input";
-import type { AdminOrganiserRecord, AdminSummary, EventStatus, OrganiserStatus, SuspendOrganiserResult } from "../types";
+import type {
+  AdminEventRecord,
+  AdminOrganiserRecord,
+  AdminSummary,
+  EventStatus,
+  OrganiserStatus,
+  SuspendOrganiserResult,
+} from "../types";
 import { upcomingPageQuery } from "../upcoming-page";
 import { fail, requireString } from "../validation";
 import { requireEventForAdmin } from "./event-queries";
@@ -369,6 +376,8 @@ export const adminSetEventReviewRequired: Handler<{ organiserId: string }> = asy
 
 /** GET /admin/events?recent=1: published events that went live within this many days. */
 export const RECENTLY_PUBLISHED_DAYS = 14;
+/** GET /admin/events?edited=1: published events their organiser edited within this many days. */
+export const RECENTLY_EDITED_DAYS = 14;
 
 /**
  * GET /api/admin/events?status=pending_review&q=&upcoming=&platformManaged=&recent=&limit=&cursor=
@@ -393,6 +402,14 @@ export const RECENTLY_PUBLISHED_DAYS = 14;
  *   organiser) in the last RECENTLY_PUBLISHED_DAYS days, newest first,
  *   ended ones included unless `upcoming=1` is sent. Served by
  *   event_moderation_log_approved_idx (approvals by time).
+ * - `edited` (1/true; `status=published` only, not with `recent`, else a
+ *   400): published events their organiser changed themselves (an `edited`
+ *   log entry by the organiser's own account: a live edit, PATCH
+ *   /api/events/{id}/live, or a Who's Going change) in the last
+ *   RECENTLY_EDITED_DAYS days, newest edit first, each with
+ *   `organiserEditedAt`; ended ones included unless `upcoming=1`. Served by
+ *   event_moderation_log_edited_idx (edits by time). What changed is in the
+ *   event's log (GET /admin/events/{id}/log).
  *
  * Anything else for a boolean is a 400 (fieldErrors on the parameter).
  * Served by events_status_starts_idx (status, starts_at, id); with
@@ -413,7 +430,13 @@ export const adminListEvents: Handler = async (req, _params, { db, verifyAccessT
   if (recent && status !== "published") {
     throw new HttpError(400, "recent needs status=published.", { recent: "Only with status=published." });
   }
-  const upcoming = parseBooleanParam(qs, "upcoming") ?? (status === "published" && !recent);
+  const edited = parseBooleanParam(qs, "edited") ?? false;
+  if (edited && (status !== "published" || recent)) {
+    throw new HttpError(400, "edited needs status=published, without recent.", {
+      edited: "Only with status=published, and not with recent.",
+    });
+  }
+  const upcoming = parseBooleanParam(qs, "upcoming") ?? (status === "published" && !recent && !edited);
   const platformManaged = parseBooleanParam(qs, "platformManaged");
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
@@ -445,6 +468,30 @@ export const adminListEvents: Handler = async (req, _params, { db, verifyAccessT
       params,
     );
     return okPrivate(toPage(rows.map(toAdminEvent), offset, limit));
+  }
+  if (edited) {
+    if (upcoming) where.push("e.ends_at > now()");
+    params.push(RECENTLY_EDITED_DAYS, limit + 1, offset);
+    const n = params.length;
+    // Each event's latest edit by its organiser's own account in the window (event_moderation_log_edited_idx).
+    const rows = await db.query(
+      `${adminEventSelect("re.edited_at as organiser_edited_at")}
+         join (select l.event_id, max(l.created_at) as edited_at
+                 from public.event_moderation_log l
+                 join public.events le on le.id = l.event_id
+                 join public.organisers lo on lo.id = le.organiser_id
+                where l.action = 'edited' and l.created_at > now() - make_interval(days => $${n - 2}::int)
+                  and l.actor_id = lo.owner_user_id
+                group by l.event_id) re on re.event_id = e.id
+        where ${where.join(" and ")}
+        order by re.edited_at desc, e.id limit $${n - 1} offset $${n}`,
+      params,
+    );
+    const items: AdminEventRecord[] = rows.map((row) => ({
+      ...toAdminEvent(row),
+      organiserEditedAt: new Date(row.organiser_edited_at as string | Date).toISOString(),
+    }));
+    return okPrivate(toPage(items, offset, limit));
   }
 
   params.push(limit + 1, offset);

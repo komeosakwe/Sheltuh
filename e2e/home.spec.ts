@@ -761,7 +761,7 @@ for (const width of [390, 768, 1280]) {
   test.describe(`home order at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 } });
 
-    test("the header search, the banner (the slogan over the carousel), chips, This weekend, All events, Find your people, Bring your event to life, footer", async ({ page }) => {
+    test("the header, the banner (the slogan over the carousel), chips, This weekend, All events, Find your people, Bring your event to life, footer", async ({ page }) => {
       await openHome(page, { trending: true });
       await expect(page.getByRole("region", { name: "Popular right now" })).toBeVisible();
       const headings = (await page.locator("main h2").allTextContents()).map((h) => h.trim());
@@ -773,7 +773,8 @@ for (const width of [390, 768, 1280]) {
       expect(await h1.evaluate((el) => !!(el.compareDocumentPosition(document.querySelector("[data-featured-carousel]") as Node) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
       const ys = await Promise.all(
         [
-          page.locator("header").getByRole("search", { name: "Search events" }),
+          // The header (with its search icon, which from lg grows into the bar).
+          page.locator("header"),
           banner,
           page.getByRole("group", { name: "Browse by category" }),
           page.getByRole("region", { name: "This weekend" }),

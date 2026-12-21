@@ -38,7 +38,9 @@ import type {
   TransferAction,
 } from "./types";
 import { ORGANISER_BIO_EXCERPT_LENGTH, remainingShownAtMost, type PublicTicketType } from "@/lib/api/public-events";
+import { isAgeRestriction, type AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventSection } from "@/lib/event-sections";
 import { plainText } from "@/lib/formatted-text";
 import {
   SHELTUH_TEAM_ACTOR,
@@ -58,6 +60,7 @@ import { tagsForEventCategories, type OrganiserTag } from "@/lib/api/organiser-t
 import { admitsOf, withGroupPositions } from "@/lib/ticket-groups";
 import { ticketProviderName, type TicketingMode } from "@/lib/ticketing";
 import { DEFAULT_REFUND_POLICY, type RefundPolicy } from "@/lib/refund-policy";
+import { stripDirectionControls } from "@/lib/text-direction";
 import { PLATFORM_TIME_ZONE, type AustralianTimeZone, type StateCode } from "@/lib/time-zones";
 import { maskEmail } from "./email-address";
 import { orderReference } from "./order-reference";
@@ -320,8 +323,8 @@ export function toPublicOrganiserProfile(
 ): PublicOrganiserProfile {
   return {
     organiserId: row.id as string,
-    displayName: row.display_name as string,
-    description: row.description as string,
+    displayName: shownText(row.display_name),
+    description: shownText(row.description),
     categories: row.categories as PublicOrganiserProfile["categories"],
     // Until the organiser chooses, their reviewed event categories, mapped to the list.
     profileTags: (row.profile_tags as OrganiserTag[] | null) ?? tagsForEventCategories(row.categories as string[]),
@@ -350,7 +353,7 @@ const EVENT_COLUMNS = `
          e.status::text as status, e.rejection_reason, e.created_at, e.updated_at,
          e.ticketing_mode, e.external_ticket_url, e.external_free, e.external_price_from_cents, e.refund_policy, e.refund_days,
          e.location_source, e.venue_place_id, e.venue_lat, e.venue_lng, e.before_you_go,
-         e.ticket_note, e.last_entry_at,
+         e.ticket_note, e.last_entry_at, e.age_restriction, e.whos_going_enabled, e.whos_going_locked,
          o.display_name as organiser_name,
          -- Only while the organiser is approved: the logo route is a 404 otherwise.
          case when o.status = 'approved' then ${organiserLogoVersionOf("e.organiser_id")} end as organiser_logo_version,
@@ -388,25 +391,107 @@ const EVENT_COLUMNS = `
          -- (toPublicEventFromRow; the public sees at most "10 or fewer"), and
          -- EventRecord.ticketsSold (organiser and admin only, ticketsSoldOf).
          (select json_object_agg(t.id, greatest(t.quantity_available - t.quantity_sold, 0))
-            from public.ticket_types t where t.event_id = e.id) as ticket_remaining,
-         coalesce((
+            from public.ticket_types t where t.event_id = e.id) as ticket_remaining`;
+
+/**
+ * The most moderation log entries a single-event read returns (the newest:
+ * EVENT_ONE_SELECT, ADMIN_EVENT_ONE_SELECT). The log grows with every edit
+ * (an organiser's live edits up to 30 a day), so it's never read whole; the
+ * older entries stay in public.event_moderation_log.
+ */
+export const EVENT_LOG_LIMIT = 50;
+
+/**
+ * Whether the event was ever approved (EventRecord.ticketingLocked; the
+ * analytics' everPublished): an `approved` entry in its log, read on its own
+ * so it never depends on how much of the log a read returns.
+ * event_moderation_log_event_idx (event_id, id) finds the event's entries;
+ * an approval comes before any live edit (only a published event has those),
+ * so the scan stops early for an event that has them, and an event never
+ * approved has only its few submits, rejections and admin edits.
+ */
+const EVER_APPROVED_COLUMN = `exists (select 1 from public.event_moderation_log l
+                    where l.event_id = e.id and l.action = 'approved') as ever_approved`;
+
+/**
+ * The event's newest EVENT_LOG_LIMIT log entries, oldest first (the order the
+ * clients read: the newest decision is the last), for the organiser's and the
+ * admin's single-event reads only: never a list, the feed or a public read.
+ * The newest first by event_moderation_log_event_idx, backwards.
+ */
+const RECENT_LOG_COLUMN = `coalesce((
            select json_agg(json_strip_nulls(json_build_object(
-                    'action', l.action, 'by', coalesce(l.actor_id::text, 'system'),
+                    'action', r.action, 'by', coalesce(r.actor_id::text, 'system'),
                     -- Someone other than the organiser's owner: Sheltüh staff
                     -- (an admin), whose id the organiser's view doesn't show.
-                    'staff', l.actor_id is not null and l.actor_id is distinct from o.owner_user_id,
-                    'at', l.created_at, 'reason', l.reason, 'changes', l.details)) order by l.id)
-           -- Admin curation of trending ('curated') stays out: editorial, admins
-           -- only (GET /admin/events/{id}/curation).
-           from public.event_moderation_log l where l.event_id = e.id and l.action <> 'curated'
+                    'staff', r.actor_id is not null and r.actor_id is distinct from o.owner_user_id,
+                    'at', r.created_at, 'reason', r.reason, 'changes', r.details)) order by r.id)
+             from (select l.id, l.action, l.actor_id, l.created_at, l.reason, l.details
+                     from public.event_moderation_log l
+                    -- Admin curation of trending ('curated') stays out: editorial, admins
+                    -- only (GET /admin/events/{id}/curation).
+                    where l.event_id = e.id and l.action <> 'curated'
+                    order by l.id desc
+                    limit ${EVENT_LOG_LIMIT}) r
+         ), '[]'::json) as moderation_log`;
+
+/**
+ * For the admin's lists: only the event's `submitted` entries (who and when;
+ * never a reason or `changes`), oldest first, which the review queue reads
+ * ("Resubmitted 1 h ago · 2nd try", the hub's oldest waiting). An event is
+ * submitted again only after an admin sends it back, so there are few.
+ */
+const SUBMITTED_LOG_COLUMN = `coalesce((
+           select json_agg(json_build_object(
+                    'action', l.action, 'by', coalesce(l.actor_id::text, 'system'), 'at', l.created_at) order by l.id)
+             from public.event_moderation_log l
+            where l.event_id = e.id and l.action = 'submitted'
          ), '[]'::json) as moderation_log`;
 
 const EVENT_FROM = `
   from public.events e
   join public.organisers o on o.id = e.organiser_id`;
 
+/**
+ * The public reads' and the server's own lists (feed, search, favourites,
+ * follows, the organiser's public page, emails): never the moderation log,
+ * so an event's edits never make a public read heavier. toEvent maps it
+ * with `moderationLog: []` and `ticketingLocked: false`; toPublicEvent copies
+ * neither.
+ */
 export const EVENT_SELECT = `
   select ${EVENT_COLUMNS}${EVENT_FROM}`;
+
+/** The organiser's own list (GET /organisers/me/events): EVENT_SELECT plus whether each was ever approved, no log. */
+export const ORGANISER_EVENT_LIST_SELECT = `
+  select ${EVENT_COLUMNS},
+         ${EVER_APPROVED_COLUMN}${EVENT_FROM}`;
+
+/**
+ * The columns only single-event reads take (never a list or the feed): the
+ * sections (up to about 10 KB an event). mapEvent reads them when present.
+ */
+const EVENT_SINGLE_COLUMNS = "e.sections";
+
+/**
+ * EVENT_SELECT for one event as its organiser or an admin sees it (the reads
+ * by id): with its sections, whether it was ever approved, and its newest
+ * EVENT_LOG_LIMIT log entries.
+ */
+export const EVENT_ONE_SELECT = `
+  select ${EVENT_COLUMNS},
+         ${EVENT_SINGLE_COLUMNS},
+         ${EVER_APPROVED_COLUMN},
+         ${RECENT_LOG_COLUMN}${EVENT_FROM}`;
+
+/**
+ * EVENT_ONE_SELECT without the log, for the server's own reads of one event
+ * that never return it to the organiser or an admin (checkout, emails).
+ */
+export const EVENT_ONE_SELECT_WITHOUT_LOG = `
+  select ${EVENT_COLUMNS},
+         ${EVENT_SINGLE_COLUMNS},
+         ${EVER_APPROVED_COLUMN}${EVENT_FROM}`;
 
 /**
  * EVENT_SELECT with extra columns (SQL over `e` and `o`), for reads that need
@@ -424,9 +509,25 @@ export const eventSelectWith = (extraColumns: string) => `
  * event_moderation_log_event_idx, newest first). Admin only. Callers append a
  * `where` over `e` / `o`: the curation join is on the table's primary key,
  * at most one row per event, so it never changes the rows or their order.
+ * For the admin's lists: the log is only the `submitted` entries
+ * (SUBMITTED_LOG_COLUMN). One event by id: ADMIN_EVENT_ONE_SELECT.
  */
-export const ADMIN_EVENT_SELECT = `
-  select ${EVENT_COLUMNS},
+export const ADMIN_EVENT_SELECT = adminEventSelect();
+
+/** ADMIN_EVENT_SELECT for one event by id (GET /admin/events/{id} and the admin's writes): its newest EVENT_LOG_LIMIT log entries. */
+export const ADMIN_EVENT_ONE_SELECT = adminEventSelect(undefined, "recent");
+
+/**
+ * ADMIN_EVENT_SELECT with `extra` columns first (e.g. a joined list's own sort
+ * column, read back by the caller); `log`: which of the log it reads
+ * (`submitted` for a list, `recent` for one event).
+ */
+export function adminEventSelect(extra?: string, log: "submitted" | "recent" = "submitted"): string {
+  return `
+  select ${extra ? `${extra},` : ""}${EVENT_COLUMNS},
+         ${EVENT_SINGLE_COLUMNS},
+         ${EVER_APPROVED_COLUMN},
+         ${log === "recent" ? RECENT_LOG_COLUMN : SUBMITTED_LOG_COLUMN},
          o.owner_user_id is null as organiser_platform_managed,
          ec.boost as curation_boost,
          ec.excluded as curation_excluded,
@@ -438,6 +539,7 @@ export const ADMIN_EVENT_SELECT = `
             order by l.id desc
             limit 1) end as last_approval${EVENT_FROM}
   left join private.event_curation ec on ec.event_id = e.id`;
+}
 
 /** The fields a log entry's `changes` can name (ModerationLogEntry.changes). */
 const LOG_CHANGE_FIELDS = [
@@ -468,6 +570,9 @@ const LOG_CHANGE_FIELDS = [
   "beforeYouGo",
   "ticketNote",
   "lastEntryAt",
+  "ageRestriction",
+  "sections",
+  "whosGoing",
 ] as const satisfies readonly (keyof NonNullable<ModerationLogEntry["changes"]>)[];
 
 /** One change as stored: json_strip_nulls has dropped a side that was null. */
@@ -535,8 +640,8 @@ const EVENT_HOST_COLUMNS = ["website_url", "description"]
   )
   .join(",\n         ");
 
-/** EVENT_SELECT plus the Organiser card's columns (toPublicEventDetailFromRow). */
-export const EVENT_DETAIL_SELECT = eventSelectWith(EVENT_HOST_COLUMNS);
+/** EVENT_SELECT plus the Organiser card's columns and the sections (toPublicEventDetailFromRow). */
+export const EVENT_DETAIL_SELECT = eventSelectWith(`${EVENT_HOST_COLUMNS},\n         ${EVENT_SINGLE_COLUMNS}`);
 
 const bioSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -567,7 +672,7 @@ export function bioExcerpt(bio: string, max = ORGANISER_BIO_EXCERPT_LENGTH): str
 export function toPublicEventDetailFromRow(row: Row): PublicEvent {
   const websiteUrl = opt<string>(row.host_website_url);
   const links = socialLinksOf(row);
-  const bio = bioExcerpt(opt<string>(row.host_description) ?? "");
+  const bio = bioExcerpt(shownText(opt<string>(row.host_description) ?? ""));
   return {
     ...toPublicEventFromRow(row),
     ...(websiteUrl ? { organiserWebsiteUrl: websiteUrl } : {}),
@@ -696,35 +801,99 @@ export function ticketNoteOf(row: Row, column = "ticket_note"): { ticketNote?: s
   return typeof note === "string" && note !== "" ? { ticketNote: note } : {};
 }
 
+/** The `ageRestriction` field from `age_restriction`: absent when there is none (or a value that isn't a code). */
+function ageRestrictionOf(row: Row): { ageRestriction?: AgeRestriction } {
+  return isAgeRestriction(row.age_restriction) ? { ageRestriction: row.age_restriction } : {};
+}
+
+/**
+ * The `sections` field from `sections` (jsonb, so already parsed; only in
+ * single-event reads: EVENT_ONE_SELECT, EVENT_DETAIL_SELECT,
+ * ADMIN_EVENT_SELECT): each section's own keys only, in order. Absent with
+ * none, and in a list's row.
+ */
+function sectionsOf(row: Row): { sections?: EventSection[] } {
+  const stored = row.sections;
+  if (!Array.isArray(stored) || stored.length === 0) return {};
+  const sections: EventSection[] = [];
+  for (const raw of stored as Record<string, unknown>[]) {
+    switch (raw.type) {
+      case "links":
+        sections.push({
+          type: "links",
+          items: (raw.items as { label: unknown; url: unknown }[]).map((i) => ({ label: String(i.label), url: String(i.url) })),
+        });
+        break;
+      case "lineup":
+        sections.push({
+          type: "lineup",
+          items: (raw.items as { name: unknown; detail?: unknown }[]).map((i) =>
+            typeof i.detail === "string" ? { name: String(i.name), detail: i.detail } : { name: String(i.name) },
+          ),
+        });
+        break;
+      case "playlist":
+        sections.push({ type: "playlist", url: String(raw.url) });
+        break;
+      case "custom":
+        sections.push({ type: "custom", title: String(raw.title), body: String(raw.body) });
+        break;
+    }
+  }
+  return sections.length > 0 ? { sections } : {};
+}
+
 /** The `lastEntryAt` field from `last_entry_at`, an ISO instant; absent when there is none. */
 function lastEntryOf(row: Row): { lastEntryAt?: string } {
   return row.last_entry_at ? { lastEntryAt: iso(row.last_entry_at) } : {};
 }
 
+/**
+ * Stored organiser text as it's shown: without text-direction control
+ * characters (lib/text-direction.ts). The API removes them as event text is
+ * saved (parseEventInput) and refuses them in an organiser's name and bio, so
+ * this only changes rows saved before that. The moderation log keeps the
+ * text as it was saved.
+ */
+function shownText(value: unknown): string {
+  return stripDirectionControls(value as string);
+}
+
+/** A row's ticket types, their names and descriptions as shown (shownText). */
+function ticketTypesOf(row: Row): TicketTypeInput[] {
+  return (row.ticket_types as TicketTypeInput[]).map((ticket) => {
+    const shown = { ...ticket, name: shownText(ticket.name) };
+    if (typeof ticket.description === "string") shown.description = shownText(ticket.description);
+    if (ticket.opensAfter) shown.opensAfter = { ...ticket.opensAfter, name: shownText(ticket.opensAfter.name) };
+    return shown;
+  });
+}
+
 function mapEvent(row: Row, audience: LogAudience): EventRecord {
-  const log = row.moderation_log as StoredLogEntry[];
+  // Only single-event reads (EVENT_ONE_SELECT, ADMIN_EVENT_ONE_SELECT) and the admin's lists read the log.
+  const log = (row.moderation_log as StoredLogEntry[] | undefined) ?? [];
   const ticketingMode = (row.ticketing_mode ?? "sheltuh") as TicketingMode;
   const externalTicketUrl = ticketingMode === "external" ? opt<string>(row.external_ticket_url) : undefined;
   return {
     organiserId: row.organiser_id as string,
     eventId: row.id as string,
     slug: row.slug as string,
-    title: row.title as string,
-    description: row.description as string,
+    title: shownText(row.title),
+    description: shownText(row.description),
     category: row.category as EventRecord["category"],
-    venueName: row.venue_name as string,
-    venueAddress: row.venue_address as string,
-    suburb: row.suburb as string,
+    venueName: shownText(row.venue_name),
+    venueAddress: shownText(row.venue_address),
+    suburb: shownText(row.suburb),
     ...placeOf(row),
     startsAt: iso(row.starts_at),
     endsAt: iso(row.ends_at),
-    organiserName: row.organiser_name as string,
+    organiserName: shownText(row.organiser_name),
     imageUrl: opt(row.image_url),
     ...imageFocusOf(row),
     ...bannerFitOf(row),
     ...clipOf(row),
     ...organiserLogoThumbOf(row),
-    ticketTypes: row.ticket_types as TicketTypeInput[],
+    ticketTypes: ticketTypesOf(row),
     ticketsSold: ticketsSoldOf(row),
     ticketingMode,
     externalTicketUrl,
@@ -733,13 +902,19 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
       ? { externalPriceFromCents: row.external_price_from_cents }
       : {}),
     externalProvider: externalTicketUrl ? ticketProviderName(externalTicketUrl) : null,
-    // Once approved, the ticketing is frozen for the organiser (private.edit_event_draft).
-    ticketingLocked: log.some((entry) => entry.action === "approved"),
+    // Once approved, the ticketing is frozen for the organiser (private.edit_event_draft). EVER_APPROVED_COLUMN:
+    // false in a public read's row, which never has it (toPublicEvent doesn't copy it).
+    ticketingLocked: row.ever_approved === true,
     ...refundTermsOf(row),
     ...locationOf(row),
     ...beforeYouGoOf(row),
     ...ticketNoteOf(row),
     ...lastEntryOf(row),
+    ...ageRestrictionOf(row),
+    ...sectionsOf(row),
+    // Organiser and admin only: toPublicEvent never copies them. A row from before the columns reads as shown.
+    whosGoingShown: row.whos_going_enabled !== false,
+    whosGoingLocked: row.whos_going_locked === true,
     ...(row.seating ? { seating: row.seating as EventSeating } : {}),
     status: row.status as EventRecord["status"],
     rejectionReason: opt(row.rejection_reason),
@@ -785,6 +960,23 @@ function toPublicTicketType(ticket: TicketTypeInput, remaining: Record<string, n
  */
 export function toPublicEventFromRow(row: Row): PublicEvent {
   return toPublicEvent(toEvent(row), row.ticket_remaining as Record<string, number> | null);
+}
+
+/** A section with its own keys only (the public shape copies, never passes through). */
+function copySection(section: EventSection): EventSection {
+  switch (section.type) {
+    case "links":
+      return { type: "links", items: section.items.map(({ label, url }) => ({ label, url })) };
+    case "lineup":
+      return {
+        type: "lineup",
+        items: section.items.map(({ name, detail }) => (detail !== undefined ? { name, detail } : { name })),
+      };
+    case "playlist":
+      return { type: "playlist", url: section.url };
+    case "custom":
+      return { type: "custom", title: section.title, body: section.body };
+  }
 }
 
 /**
@@ -861,6 +1053,10 @@ export function toPublicEvent(event: EventRecord, remaining?: Record<string, num
     // Only with a last entry: public like the start and end. (Never the event's ticketNote: that's for ticket
     // holders only, on CustomerOrder, TicketOffer and ReceivedTicket.)
     ...(event.lastEntryAt ? { lastEntryAt: event.lastEntryAt } : {}),
+    // Only with one: public like the description.
+    ...(event.ageRestriction ? { ageRestriction: event.ageRestriction } : {}),
+    // Only when the record has them (single-event reads; a list's records never do), public like the description.
+    ...(event.sections ? { sections: event.sections.map(copySection) } : {}),
     // Seated events only: a general admission event's payload is unchanged.
     ...(event.seating ? { seating: { version: event.seating.version } } : {}),
   };

@@ -34,3 +34,13 @@ why these were picked without identifiable faces or legible logos.
 All six (and the derived email crop): licence Unsplash License (<https://unsplash.com/license>), each photo page reads "Free to
 use under the Unsplash License" (not Unsplash+); downloaded 8 Nov 2026; attribution not required.
 If we ever credit them, use `Photo by <photographer> on Unsplash`.
+
+## Brand photos (`public/brand/`)
+
+| File | Used on the site | Source | People (identifiable?) | Logos / artworks visible | sha256 |
+| --- | --- | --- | --- | --- | --- |
+| `../brand/auth-smileys-party.jpg` (1200×1500) | Sign-in, sign-up, verify and reset-password backdrop's second photo, from 1024px (`AUTH_PHOTO_PAIR[1]` in `components/auth/AuthShell.tsx`) | Sheltüh brand photo supplied by the owner on 12 Dec 2026, with the orange Ü smiley drawn over the main subject's face; resized from 1600×2000, no metadata | Main subject covered by the smiley; **a second person in the background is identifiable** (y) | A graphic on a T-shirt; a crest on a polo | `09e18d29f2930316eaae84f0fe543f28d196c9a9357e7a21074a75f407cc6b4d` |
+| `../brand/auth-smileys-street.jpg` (1200×1500) | Sign-in, sign-up, verify and reset-password backdrop, the band below 1024px (`AUTH_PHOTO_PAIR[0]` / `AUTH_PHOTO`) | As above | Main subject covered by the smiley; **a passer-by is identifiable** (y) | "ALLS" on a cap; a shop sign | `5d9014be3cc6097b513e148071cc1629965c185ae81b44d2b3c25171d9e0dcfb` |
+
+**Rights:** owner-supplied. Before deploying, the owner confirms they hold the photographer's
+licence and a model release (or consent) for everyone identifiable, including the background people.

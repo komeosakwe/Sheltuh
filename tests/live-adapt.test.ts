@@ -171,6 +171,16 @@ describe("adaptPublicEvent: organiser logo", () => {
   });
 });
 
+describe("adaptPublicEvent: going count (feed only)", () => {
+  it("carries it when the API sends one", () => {
+    expect(adaptPublicEvent({ ...base, goingCount: 12 }).goingCount).toBe(12);
+  });
+
+  it("has no going field without one", () => {
+    expect(adaptPublicEvent(base)).not.toHaveProperty("goingCount");
+  });
+});
+
 describe("adaptPublicEvent: the Host card's extras", () => {
   it("carries the organiser's website, social links and bio excerpt when the API sends them", () => {
     const adapted = adaptPublicEvent({

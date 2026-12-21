@@ -96,11 +96,20 @@ describe("Organiser links on /admin/invites", () => {
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(headings[0]).toBe("Organiser links");
     const items = await within(section).findAllByRole("article");
-    expect(items.map((item) => within(item).getAllByRole("definition")[0].textContent)).toEqual([
-      "Waiting to be used",
+    // Each card's tag: the short word shown, with the full status for screen readers where it differs.
+    expect(items.map((item) => item.querySelector("[data-status-tag]")?.textContent)).toEqual([
+      "Waiting: Waiting to be used",
       "Used",
       "Cancelled",
-      "Expired, never used",
+      "Expired: Expired, never used",
+    ]);
+    expect(items[1].querySelector("[data-status-tag]")).toHaveAttribute("data-tag", "pop-up");
+    // Who made each link.
+    expect(items.map((item) => within(item).getAllByRole("definition")[0].textContent)).toEqual([
+      "admin@example.com",
+      "admin@example.com",
+      "A former admin",
+      "admin@example.com",
     ]);
     expect(items[1]).toHaveTextContent("Neon Collective");
     expect(items[2]).toHaveTextContent("A former admin");

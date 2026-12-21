@@ -35,8 +35,19 @@ interface Confirmed {
   opensAfter: TicketOpensAfter | undefined;
 }
 
-/** "Opens when the ticket above sells out" per general admission ticket after the first, with whether it's waiting now. */
-export default function TicketLockPanel({ event, getToken }: { event: EventRecord; getToken: GetToken }) {
+/**
+ * "Opens when the ticket above sells out" per general admission ticket after the first, with whether it's waiting now.
+ * `onChanged`: after each save (it moves the event's version, so an editor on the page can catch up).
+ */
+export default function TicketLockPanel({
+  event,
+  getToken,
+  onChanged,
+}: {
+  event: EventRecord;
+  getToken: GetToken;
+  onChanged?: () => void;
+}) {
   const rows = lockableTicketTypes(event);
   // What the server last said, by ticket type id (before any save: the record as loaded).
   const [confirmed, setConfirmed] = useState<Record<string, Confirmed>>({});
@@ -56,7 +67,10 @@ export default function TicketLockPanel({ event, getToken }: { event: EventRecor
             aboveName={above.name}
             confirmed={confirmed[ticket.id] ?? { opensAfterPrevious: ticket.opensAfterPrevious === true, opensAfter: ticket.opensAfter }}
             getToken={getToken}
-            onSaved={(next) => setConfirmed((all) => ({ ...all, [ticket.id]: next }))}
+            onSaved={(next) => {
+              setConfirmed((all) => ({ ...all, [ticket.id]: next }));
+              onChanged?.();
+            }}
           />
         ))}
       </ul>

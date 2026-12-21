@@ -7,7 +7,8 @@ import { sampleEvents } from "@/lib/sample-events";
  * here from the demo samples re-timed to the real clock):
  *
  * - "Suggest events to search up": the hero's empty search field opens a list of the categories
- *   and the first events coming up (a WAI-ARIA combobox), on desktop and in the phone's sheet.
+ *   and the first events coming up (a WAI-ARIA combobox): in the phone's sheet on the home, and the
+ *   categories in /search's bar on desktop, and in the desktop header's bar the search icon grows into.
  * - "Lists across the website should be rounded": an open select's list is the customizable select
  *   (globals.css, "Dropdown lists") where Chromium has it.
  */
@@ -62,23 +63,27 @@ async function mockApi(page: Page): Promise<PublicEvent[]> {
   return events;
 }
 
-test.describe("search suggestions on the home, desktop", () => {
+// On /search the suggestions are its bar's, the categories only (the home's loaded events are suggested in the
+// header's search, below).
+test.describe("search suggestions on /search, desktop", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("the empty field opens categories and events coming up over the page; arrows and Enter open one", async ({ page }) => {
-    const events = await mockApi(page);
-    await page.goto("/");
+  test("the empty field opens the categories over the page; arrows and Enter open one", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/search");
     const search = page.getByRole("search", { name: "Search events" });
     const field = search.getByRole("combobox", { name: "Search events" });
     const list = page.getByRole("listbox", { name: "Search suggestions" });
-    // The home's events have loaded (they're suggested from what's already there).
-    await expect(page.locator("[data-event-card]").first()).toBeVisible({ timeout: 30_000 });
-    // The category row, under the banner (whose carousel may advance on its own).
-    const below = page.getByRole("group", { name: "Browse by category" });
-    const before = await below.boundingBox();
+    await expect(field).toBeVisible({ timeout: 30_000 });
+    const heading = page.getByRole("heading", { level: 1 });
+    const before = await heading.boundingBox();
 
-    await field.click();
-    await expect(field).toHaveAttribute("aria-expanded", "true");
+    // The field is autofocused before hydration: focus it afresh (retrying until the page has hydrated).
+    await expect(async () => {
+      await heading.click();
+      await field.click();
+      await expect(field).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
     await expect(list).toBeVisible();
     await expect(list.getByRole("group", { name: "Categories" }).getByRole("option")).toHaveText([
       "Live music",
@@ -87,11 +92,10 @@ test.describe("search suggestions on the home, desktop", () => {
       "Pop-ups",
       "Theatre",
     ]);
-    const coming = list.getByRole("group", { name: "Coming up" }).getByRole("option");
-    await expect(coming).toHaveCount(3);
-    await expect(coming.first()).toContainText(events[0].title);
-    // It lies over the page: nothing under the bar moved.
-    expect(await below.boundingBox()).toEqual(before);
+    // No events passed on /search: the categories only.
+    await expect(list.getByRole("group", { name: "Coming up" })).toHaveCount(0);
+    // It lies over the page: nothing moved.
+    expect(await heading.boundingBox()).toEqual(before);
     // Rounded (16px) on the soft shadow.
     const look = await list.locator("..").evaluate((el) => ({ radius: getComputedStyle(el).borderTopLeftRadius, shadow: getComputedStyle(el).boxShadow }));
     expect(look.radius).toBe("16px");
@@ -115,20 +119,59 @@ test.describe("search suggestions on the home, desktop", () => {
     await expect(page).toHaveURL(/\/events\?category=live-music$/, { timeout: 30_000 });
   });
 
-  test("a click on an event opens its page; a click outside closes the list", async ({ page }) => {
-    const events = await mockApi(page);
-    await page.goto("/");
+  test("a click on a category opens it; a click outside closes the list", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/search");
     const field = page.getByRole("combobox", { name: "Search events" });
     const list = page.getByRole("listbox", { name: "Search suggestions" });
-    await expect(page.locator("[data-event-card]").first()).toBeVisible({ timeout: 30_000 });
-    await field.click();
-    await expect(list).toBeVisible();
-    // (Not on the slogan: it lets clicks through to the banner's slide, which would open an event.)
-    await page.getByRole("heading", { level: 2, name: "All events" }).click();
+    await expect(field).toBeVisible({ timeout: 30_000 });
+    // The field is autofocused before hydration: focus it afresh (retrying until the page has hydrated).
+    await expect(async () => {
+      await page.getByRole("heading", { level: 1 }).click();
+      await field.click();
+      await expect(list).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+    await page.getByRole("heading", { level: 1 }).click();
     await expect(list).toBeHidden();
     await field.click();
-    await list.getByRole("option", { name: new RegExp(events[0].title) }).click();
-    await expect(page).toHaveURL(new RegExp(`/events/${events[0].slug}$`), { timeout: 30_000 });
+    await list.getByRole("option", { name: "Art" }).click();
+    await expect(page).toHaveURL(/\/events\?category=art$/, { timeout: 30_000 });
+  });
+});
+
+// From lg the header's search icon grows into the bar (the owner's call, Dec 2026); its field opens the suggestions,
+// with the home's events coming up, floating under the bar.
+test.describe("search suggestions in the desktop header's bar", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("the icon opens the bar with focus in the field and the list under it; Escape closes the list, then the bar", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/");
+    const header = page.locator("header");
+    const toggle = header.getByRole("button", { name: "Search events" });
+    const field = header.getByRole("combobox", { name: "Search events" });
+    await expect(async () => {
+      if (!(await field.isVisible())) await toggle.click();
+      await expect(field).toBeFocused({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+    // Hidden under the open bar (out of the accessibility tree), so found by its hook.
+    await expect(header.locator("[data-search-trigger]")).toHaveAttribute("aria-expanded", "true");
+    const list = page.getByRole("listbox", { name: "Search suggestions" });
+    await expect(list).toBeVisible();
+    await expect(list.getByRole("group", { name: "Categories" })).toBeVisible();
+    // Under the bar, over the page, within the screen.
+    const bar = await header.locator("[data-search-bar]").boundingBox();
+    const box = await list.boundingBox();
+    expect(box && bar && box.y).toBeGreaterThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0));
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(1440);
+
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(field).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(field).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toBeFocused();
   });
 });
 

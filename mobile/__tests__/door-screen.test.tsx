@@ -4,9 +4,9 @@ import { AccessibilityInfo, Alert, AppState, ScrollView, type AlertButton } from
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, type ApiClient, type RequestOptions } from "~/api/client";
 import { appEnv, parseApiOrigin } from "~/config/env";
-import EventDoorScreen, { notForgotten } from "~/app/door/[eventId]/index";
-import DoorPickerScreen from "~/app/door/index";
-import ReviewScreen from "~/app/door/[eventId]/review";
+import EventDoorScreen, { notForgotten } from "~/app/(host)/door/[eventId]/index";
+import DoorPickerScreen from "~/app/(host)/door/index";
+import ReviewScreen from "~/app/(host)/door/[eventId]/review";
 import { AuthContext, SignOutFailedError, type AuthContextValue, type SignOutOptions } from "~/auth/AuthProvider";
 import { useCachedDoorEvents } from "~/door/cached-door-events";
 import { OfflineDoor } from "~/door/offline/offline-door";
@@ -114,7 +114,7 @@ function fakeApi(): ApiClient {
 }
 
 function authValue(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
-  return fakeAuth({ status: "signed-in", userId: "acct-1", email: "door@example.com", isAdmin: false }, overrides);
+  return fakeAuth({ status: "signed-in", userId: "acct-1", email: "door@example.com", isAdmin: false, emailConfirmed: true }, overrides);
 }
 
 async function renderDoor(store: DoorStore, screenNode = <EventDoorScreen />, auth = authValue()) {
@@ -929,7 +929,7 @@ describe("CodeRabbit minors on the door", () => {
     }
     const tree = (userId: string) => (
       <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
-        <AuthContext.Provider value={authValue({ state: { status: "signed-in", userId, email: "door@example.com", isAdmin: false } })}>
+        <AuthContext.Provider value={authValue({ state: { status: "signed-in", userId, email: "door@example.com", isAdmin: false, emailConfirmed: true } })}>
           <OfflineDoorProvider store={t.store}>
             <Probe />
           </OfflineDoorProvider>

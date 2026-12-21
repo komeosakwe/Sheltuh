@@ -80,6 +80,7 @@ const FROM_EVENT_CATEGORY: Record<EventCategory, OrganiserTag> = {
   workshop: "workshops",
   "pop-up": "pop-ups-markets",
   theatre: "theatre",
+  fashion: "fashion",
 };
 
 /**

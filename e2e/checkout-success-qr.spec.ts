@@ -8,8 +8,9 @@ import { expect, test, type Page } from "@playwright/test";
  * old-style code, a checked-in ticket and a refunded order). Proves the page
  * renders, on each ticket, the event's name, date and venue, a QR image and
  * the backup code as text, at the page's plate sizes and layout at 390, 768
- * and 1440, without sideways scrolling; and that the phone's full-screen
- * ticket and the page's sheets open, trap focus and close. It does NOT prove the code
+ * and 1440 (Latte's frames: the ticket first, the details under it on phones,
+ * beside it from 768), without sideways scrolling; and that the full-screen
+ * ticket (the QR opens it) and the page's sheets open, trap focus and close. It does NOT prove the code
  * scans on a real phone or under a browser's automatic dark mode (§7: device
  * checks).
  */
@@ -95,17 +96,24 @@ for (const vp of VIEWPORTS) {
       await expect(qr.locator('svg[data-qr="mark"]')).toHaveCount(0);
       expect(await qr.locator("rect").evaluate((el) => getComputedStyle(el).fill)).toBe("rgb(255, 255, 255)");
     }
-    await expect(page.getByText("Sat 6 Mar · 8:00 – 11:30 pm AEDT")).toBeVisible();
+    // The when line under the title.
+    await expect(page.locator("[data-ticket-when-line]")).toHaveText("Sat 6 Mar · 8:00 – 11:30 pm AEDT");
 
-    // The layout: the ticket beside the details from 768, above them on phones. "Show ticket" is for phones.
+    // The layout (Latte's frames): the ticket beside the details from 768; on phones the ticket first, then the
+    // order line, the title and the cards. The ticket's QR opens it full screen, at every width.
     const ticketBox = await page.locator("article:visible").first().boundingBox();
     const titleBox = await page.getByRole("heading", { level: 1 }).boundingBox();
-    if (!ticketBox || !titleBox) throw new Error("the ticket and the title should both be laid out");
-    if (vp.width >= 768) expect(titleBox.x).toBeGreaterThan(ticketBox.x + ticketBox.width);
-    else expect(titleBox.y).toBeGreaterThan(ticketBox.y + ticketBox.height);
-    const show = page.getByRole("button", { name: "Show ticket 2 of 2" });
-    if (vp.width >= 768) await expect(show).toBeHidden();
-    else await expect(show).toBeVisible();
+    const whenBox = await page.locator("[data-ticket-when-line]").boundingBox();
+    if (!ticketBox || !titleBox || !whenBox) throw new Error("the ticket, the title and the when line should all be laid out");
+    expect(whenBox.y).toBeGreaterThan(titleBox.y + titleBox.height - 1);
+    if (vp.width >= 768) {
+      expect(titleBox.x).toBeGreaterThan(ticketBox.x + ticketBox.width);
+      // The details' top is the ticket's.
+      expect(Math.abs(titleBox.y - ticketBox.y)).toBeLessThan(40);
+    } else {
+      expect(titleBox.y).toBeGreaterThan(ticketBox.y + ticketBox.height);
+    }
+    await expect(page.getByRole("button", { name: "Show ticket 2 of 2" })).toBeVisible();
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
@@ -194,7 +202,7 @@ for (const width of [320, 360, 390]) {
   });
 }
 
-test("on a phone, Show ticket opens the ticket full screen for scanning; Next moves on; Escape returns to the button", async ({ page }) => {
+test("on a phone, the ticket's QR opens it full screen for scanning; Next moves on; Escape returns to the QR", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await stubApi(page, ORDER);
   await page.goto("/checkout/success?session_id=ord_e2e");
@@ -222,16 +230,19 @@ for (const vp of [
   { name: "a bottom sheet on a phone", width: 390, height: 844 },
   { name: "a 480 dialog on a tablet", width: 768, height: 1024 },
 ]) {
-  test(`View receipt opens ${vp.name}: focus stays inside, Escape closes it and focus goes back`, async ({ page }) => {
+  test(`Manage order opens ${vp.name}: focus stays inside, Escape closes it and focus goes back`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await stubApi(page, ORDER);
     await page.goto("/checkout/success?session_id=ord_e2e");
-    const open = page.getByRole("button", { name: "View receipt" });
+    // Ticket details' total, to the cent.
+    await expect(page.getByText("A$64.60 incl. fees", { exact: true })).toBeVisible();
+    const open = page.getByRole("button", { name: "Manage order" });
     await open.click();
-    const sheet = page.getByRole("dialog", { name: "Order #7C1F2E0A" });
+    const sheet = page.getByRole("dialog", { name: "Manage order" });
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByText("2 × General admission")).toBeVisible();
-    await expect(sheet.getByText("A$64.60")).toBeVisible();
+    await expect(sheet.getByText("Order #7C1F2E0A · 2 tickets")).toBeVisible();
+    await expect(sheet.getByRole("link", { name: /Request a refund/ })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: /View receipt/ })).toBeVisible();
     // Once it has slid in (a short transition, off with reduced motion).
     await expect.poll(async () => { const b = await sheet.boundingBox(); return b ? Math.round(b.y + b.height) : 0; }).toBeLessThanOrEqual(vp.height);
     await page.waitForTimeout(300);
@@ -255,6 +266,15 @@ for (const vp of [
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect(open).toBeFocused();
+
+    // View receipt: the order's lines, to the cent.
+    await open.click();
+    await sheet.getByRole("button", { name: /View receipt/ }).click();
+    const receipt = page.getByRole("dialog", { name: "Receipt" });
+    await expect(receipt.getByText("2 × General admission")).toBeVisible();
+    await expect(receipt.getByText("A$64.60", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(receipt).toBeHidden();
   });
 }
 
@@ -275,7 +295,7 @@ test("a checked-in ticket says when, and keeps its QR", async ({ page }) => {
   const mono = (el: Element) => getComputedStyle(el).fontFamily;
   expect(await first.getByText("7KQM-2HXD", { exact: true }).evaluate(mono)).toMatch(/^"IBM Plex Mono", /);
   expect(await first.getByText(/Enjoy the night$/).evaluate(mono)).toMatch(/^"Instrument Sans", /);
-  expect(await page.getByText("Order #7C1F2E0A · Confirmed", { exact: true }).evaluate(mono)).toMatch(/^"IBM Plex Mono", /);
+  expect(await page.getByText("Order #7C1F2E0A Confirmed", { exact: true }).evaluate(mono)).toMatch(/^"IBM Plex Mono", /);
 });
 
 test("a code that isn't a real one shows as text only, with no QR", async ({ page }) => {
@@ -325,3 +345,76 @@ for (const vp of [
     expect(overflow).toBeLessThanOrEqual(0);
   });
 }
+
+
+// The details beside (or under) the ticket, in Latte's order: the title, Tell people you're going, Add to calendar,
+// Getting there, Before you go, Ticket details and the help line, readable from 320 without sideways scrolling.
+for (const vp of [
+  { name: "320px phone", width: 320, height: 640 },
+  { name: "1280 desktop", width: 1280, height: 900 },
+]) {
+  test(`at ${vp.name}, the details follow the frame's order: share, calendar, getting there, Before you go, Ticket details`, async ({ page }) => {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await stubApi(page, {
+      ...NAMED_ORDER,
+      refundPolicy: "no_change_of_mind",
+      beforeYouGo: [
+        { label: "Entry", value: "7:30 pm – 10:30 pm" },
+        { label: "Age", value: "18+ · Photo ID required" },
+      ],
+    });
+    await page.goto("/checkout/success?session_id=ord_e2e");
+    await expect(page.getByRole("heading", { level: 1, name: "Neon Static" })).toBeVisible();
+    const share = page.locator("[data-share-box]");
+    await expect(share.getByRole("heading", { level: 2, name: "Tell people you’re going" })).toBeVisible();
+    await expect(share.getByRole("button", { name: "Share to story" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Add to calendar" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Getting there" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Directions to The Tote" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/neon-static");
+    await expect(page.getByRole("heading", { level: 2, name: "Before you go" })).toBeVisible();
+    await expect(page.getByText("A$64.60 incl. fees", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Need a hand\?/)).toContainText("No refunds for change of mind — you’re still covered by Australian Consumer Law.");
+    // In the frame's order, down the details column.
+    const top = async (name: string) => (await page.getByRole("heading", { level: 2, name }).boundingBox())?.y ?? 0;
+    const titleTop = (await page.getByRole("heading", { level: 1 }).boundingBox())?.y ?? 0;
+    expect(titleTop).toBeLessThan(await top("Tell people you’re going"));
+    expect(await top("Tell people you’re going")).toBeLessThan(await top("Add to calendar"));
+    expect(await top("Add to calendar")).toBeLessThan(await top("Getting there"));
+    expect(await top("Getting there")).toBeLessThan(await top("Before you go"));
+    expect(await top("Before you go")).toBeLessThan(await top("Ticket details"));
+    // Every button and link in the details is at least 24px tall (WCAG 2.2 target size); the support address in a
+    // sentence is inline (the criterion's exception).
+    for (const target of await page.locator('[data-ticket-details] a:visible:not([href^="mailto:"]), [data-ticket-details] button:visible').all()) {
+      expect((await target.boundingBox())?.height ?? 0, await target.evaluate((el) => el.outerHTML.slice(0, 120))).toBeGreaterThanOrEqual(24);
+    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+}
+
+// A phone (a touch screen): More ways offers Messages beside WhatsApp and Email; the page reads the ticket, then the
+// details (the order line and title, then the cards), in focus order too.
+test.describe("on a touch phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("More ways offers Messages; the source (and focus) order is the ticket, then the title, then the details", async ({ page }) => {
+    await stubApi(page, NAMED_ORDER);
+    await page.goto("/checkout/success?session_id=ord_e2e");
+    await expect(page.getByRole("heading", { level: 1, name: "Neon Static" })).toBeVisible();
+    await page.locator("[data-share-box]").getByRole("button", { name: "More ways" }).click();
+    const more = page.getByRole("dialog", { name: "More ways to share" });
+    const messages = more.getByRole("link", { name: /Messages/ });
+    await expect(messages).toBeVisible();
+    expect((await messages.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
+    await page.keyboard.press("Escape");
+    const order = await page.evaluate(() => {
+      const all = Array.from(document.querySelectorAll("h1, [data-show-ticket], [data-ticket-details] button"));
+      const at = (selector: string) => all.indexOf(document.querySelector(selector) as Element);
+      return { show: at("[data-show-ticket]"), h1: at("h1"), firstDetail: at("[data-ticket-details] button") };
+    });
+    expect(order.show).toBe(0);
+    expect(order.show).toBeLessThan(order.h1);
+    expect(order.h1).toBeLessThan(order.firstDetail);
+  });
+});

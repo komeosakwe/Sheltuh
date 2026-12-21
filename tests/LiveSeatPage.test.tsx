@@ -7,6 +7,7 @@ import type { PublicEvent } from "@/lib/api/public-events";
 import { SAMPLE_SEAT_MAPS } from "@/lib/sample-seat-maps";
 import { sampleEvents } from "@/lib/sample-events";
 import { encodeAvailability } from "@/lib/seating/availability";
+import { getTrackingRef } from "@/lib/tracking-ref";
 import type { SheltuhEvent } from "@/lib/types";
 import { typeName } from "./test-utils/buyerName";
 
@@ -126,5 +127,38 @@ describe("live seat page: a map replaced while open (docs/design/seating.md §5.
     expect(getPublicEventBySlug).toHaveBeenCalledTimes(2);
     expect(getPublicEventBySlug).toHaveBeenLastCalledWith(event.slug, { seatMapVersion: 2 });
     expect(document.title).toBe("Choose seats — Off-Kilter (new run) — Sheltüh");
+  });
+});
+
+describe("live seat page: a tracking link's ?ref= (the app and quick buy open this page directly)", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  async function checkOutOneSeat() {
+    getPublicEventBySlug.mockResolvedValue(asPublic("Off-Kilter", 1));
+    createSeatedCheckout.mockRejectedValue(new ApiError(500, "Something went wrong."));
+    render(<LiveSeatPage slug={event.slug} />);
+    const rowA = await screen.findByRole("group", { name: "North, Row A" });
+    fireEvent.click(within(rowA).getByRole("checkbox", { name: /^Seat 1, / }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Checkout" })[0]);
+    typeName();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Checkout" })[0]);
+    });
+    await waitFor(() => expect(createSeatedCheckout).toHaveBeenCalledTimes(1));
+    return createSeatedCheckout.mock.calls[0]?.[1] as { trackingCode?: string };
+  }
+
+  it("keeps a well-formed code for this event and sends it with the seated checkout", async () => {
+    window.history.replaceState(null, "", `/events/${event.slug}/seats?ref=AB3DEF7H`);
+    const body = await checkOutOneSeat();
+    expect(getTrackingRef(event.id)).toBe("ab3def7h");
+    expect(body.trackingCode).toBe("ab3def7h");
+  });
+
+  it("ignores a malformed code", async () => {
+    window.history.replaceState(null, "", `/events/${event.slug}/seats?ref=abc0efgh`);
+    const body = await checkOutOneSeat();
+    expect(getTrackingRef(event.id)).toBeUndefined();
+    expect(body.trackingCode).toBeUndefined();
   });
 });

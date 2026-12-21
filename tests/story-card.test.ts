@@ -7,7 +7,14 @@ import {
   STORY_CARD_FALLBACK_TITLE,
   STORY_CARD_TITLE_LINES,
   demoCardNow,
+  DEFAULT_STORY_CARD_TEMPLATE,
   FALLBACK_TONE,
+  isStoryCardTemplate,
+  STORY_CARD_TEMPLATE_LABELS,
+  STORY_CARD_TEMPLATES,
+  storyCardTemplatesFor,
+  storyCardTemplateUsesPhoto,
+  storyTemplateTitleSize,
   isStoryCardFormat,
   rgbCss,
   storyCardAvailable,
@@ -133,7 +140,16 @@ describe("storyCardText", () => {
       date: "Sat 14 Nov",
       time: "5–9 pm",
       place: "Interconnect Studio, Coburg North",
+      kicker: "",
+      venue: "Interconnect Studio",
     });
+  });
+
+  it("the Photo template's kicker is the category in capitals; the venue is its name, else the bare suburb", () => {
+    expect(storyCardText({ ...EVENT, category: "pop-up" }).kicker).toBe("POP-UP");
+    expect(storyCardText({ ...EVENT, category: "live-music" }).kicker).toBe("LIVE MUSIC");
+    expect(storyCardText({ ...EVENT, venueName: "" }).venue).toBe("Coburg North");
+    expect(storyCardText({ ...EVENT, venueName: "", suburb: "" }).venue).toBe("");
   });
 
   it("uses the ticket's time formats: no end, overnight, half hours", () => {
@@ -435,6 +451,10 @@ describe("storyCardVersion", () => {
       { ...base, imageVersion: null },
       { ...base, focus: { x: 50, y: 31 } },
       { ...base, focus: null },
+      { ...base, template: "statement" },
+      { ...base, template: "statement-photo" },
+      { ...base, text: { ...base.text, kicker: "ART" } },
+      { ...base, text: { ...base.text, venue: "Elsewhere" } },
     ];
     const versions = new Set([storyCardVersion(base), ...changed.map(storyCardVersion)]);
     expect(versions.size).toBe(changed.length + 1);
@@ -453,10 +473,45 @@ describe("paths and names", () => {
     expect(storyCardFileName("neon-static", "square")).toBe("sheltuh-neon-static-square.jpg");
   });
 
+  it("a story's template: in the path, and in the file name unless it's the default (Photo)", () => {
+    expect(storyCardPath("neon-static", "story", "statement")).toBe("/events/neon-static/story-card?format=story&template=statement");
+    expect(storyCardPath("neon-static", "story", "photo")).toBe("/events/neon-static/story-card?format=story&template=photo");
+    expect(storyCardFileName("neon-static", "story", "photo")).toBe("sheltuh-neon-static-story.jpg");
+    expect(storyCardFileName("neon-static", "story", "statement-photo")).toBe("sheltuh-neon-static-story-statement-photo.jpg");
+  });
+
   it("isStoryCardFormat", () => {
     expect(isStoryCardFormat("story")).toBe(true);
     expect(isStoryCardFormat("square")).toBe(true);
     expect(isStoryCardFormat("post")).toBe(false);
     expect(isStoryCardFormat(undefined)).toBe(false);
+  });
+});
+
+describe("story templates (Figma 802:8933)", () => {
+  it("Photo, Statement + photo and Statement, Photo first; without a photo, Statement alone", () => {
+    expect(STORY_CARD_TEMPLATES).toEqual(["photo", "statement-photo", "statement"]);
+    expect(STORY_CARD_TEMPLATES.map((t) => STORY_CARD_TEMPLATE_LABELS[t])).toEqual(["Photo", "Statement + photo", "Statement"]);
+    expect(DEFAULT_STORY_CARD_TEMPLATE).toBe("photo");
+    expect(storyCardTemplatesFor(true)).toEqual(STORY_CARD_TEMPLATES);
+    expect(storyCardTemplatesFor(false)).toEqual(["statement"]);
+    expect(STORY_CARD_TEMPLATES.filter(storyCardTemplateUsesPhoto)).toEqual(["photo", "statement-photo"]);
+  });
+
+  it("isStoryCardTemplate", () => {
+    expect(isStoryCardTemplate("statement")).toBe(true);
+    expect(isStoryCardTemplate("poster")).toBe(false);
+    expect(isStoryCardTemplate(undefined)).toBe(false);
+  });
+
+  it("titles step down to fit: Photo from 40 in two lines, Statement's [title] from 48 in three", () => {
+    expect(storyTemplateTitleSize("Here & Now", "photo")).toBe(40);
+    expect(storyTemplateTitleSize("Here & Now", "statement")).toBe(48);
+    const long = "A very long event title that keeps going and going on";
+    expect(storyTemplateTitleSize(long, "photo")).toBeLessThan(40);
+    expect(storyTemplateTitleSize(long, "statement")).toBeLessThan(48);
+    // Never below the smallest step.
+    expect(storyTemplateTitleSize("W".repeat(80), "photo")).toBe(28);
+    expect(storyTemplateTitleSize("W".repeat(80), "statement-photo")).toBe(28);
   });
 });

@@ -23,7 +23,16 @@ import { calculateOrderSummary, describeBookingFee, describeBookingFeeNote, sumO
 import { formatAud, formatAudExact } from "@/lib/format";
 import { formatTicketHeadline, getTicketBuyerTotalCents, isSoldOut, pricedTicketTypes } from "@/lib/pricing";
 import { admitsOf, groupSavingLabel, groupTicketsLabel, isGroupTicket, peopleFor } from "@/lib/ticket-groups";
-import { freeTicketsIn, isLow, opensWhenText, ownLimit, ownLimitHint, type Quantities } from "@/lib/ticket-limits";
+import {
+  FREE_TICKETS_LIMIT_TEXT,
+  freeTicketsIn,
+  isLow,
+  opensWhenText,
+  ownLimit,
+  ownLimitHint,
+  stepperLimit,
+  type Quantities,
+} from "@/lib/ticket-limits";
 import {
   isEmptyOther,
   NO_SUPPORT,
@@ -174,15 +183,10 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   // checkout API refuses anything more with a 400). Sold-out types, and ones not open yet, don't count.
   const freeTypeCount = ticketTypes.filter((t) => t.priceCents === 0 && !t.soldOut && !t.opensAfter).length;
   const freeLimitReached = freeTicketsIn(ticketTypes, quantities) >= MAX_FREE_TICKETS_PER_ORDER;
-  const freeLimitText = `Up to ${MAX_FREE_TICKETS_PER_ORDER} free tickets per booking.`;
 
-  /** How many of `ticket` this selection can hold, and why no more. */
-  function limitFor(ticket: TicketType, selection: Quantities): { cap: number; reason: string } {
-    const own = ownLimit(ticket);
-    if (ticket.priceCents > 0) return { cap: own, reason: ownLimitHint(ticket) };
-    const freeRoom =
-      MAX_FREE_TICKETS_PER_ORDER - (freeTicketsIn(ticketTypes, selection) - (selection[ticket.id] ?? 0));
-    return freeRoom < own ? { cap: freeRoom, reason: freeLimitText } : { cap: own, reason: ownLimitHint(ticket) };
+  /** How many of `ticket` this selection can hold, and why no more (lib/ticket-limits.ts, shared with the app). */
+  function limitFor(ticket: TicketType, selection: Quantities) {
+    return stepperLimit(ticket, ticketTypes, selection);
   }
 
   function announce(text: string) {
@@ -561,7 +565,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         <p id="free-ticket-limit" className={freeLimitReached ? "text-xs text-muted" : "sr-only"}>
           {freeLimitReached
             ? `Up to ${MAX_FREE_TICKETS_PER_ORDER} free tickets per booking.`
-            : freeLimitText}
+            : FREE_TICKETS_LIMIT_TEXT}
         </p>
       )}
 

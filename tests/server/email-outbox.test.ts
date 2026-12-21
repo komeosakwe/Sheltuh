@@ -22,7 +22,7 @@ import { submitEventForReview } from "@/lib/server/handlers/events";
 import { adminChangeOrderEmail, changeOrderEmail } from "@/lib/server/handlers/order-email";
 import { createCheckout, stripeWebhook } from "@/lib/server/handlers/orders";
 import { orderReference } from "@/lib/server/order-reference";
-import { EVENT_UNLISTED_TEXT } from "@/lib/server/ticket-email";
+import { EVENT_UNLISTED_TEXT, TICKET_EMAIL_ACL_STATEMENT } from "@/lib/server/ticket-email";
 import { CRON_SECRET, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
@@ -175,7 +175,7 @@ describe("queueing", () => {
     expect(order.emailed).toBe(true);
   });
 
-  it("an order with several tickets: one full card and QR, the other ticket a row with the buyer's checkout name, its code left out", async () => {
+  it("an order with several tickets: each in full with its own QR and code, the buyer's checkout name on each (and in the first's label)", async () => {
     /** A paid order of two GA tickets, its email sent; the order's ticket codes, in the email's order. */
     const pairOrder = async (body: Record<string, unknown>) => {
       session += 1;
@@ -188,18 +188,37 @@ describe("queueing", () => {
     const codes = await pairOrder({ buyerName: "Alex Chen" });
     expect(codes).toHaveLength(2);
     const { html, text, inlineImages } = api.sendEmail.mock.calls[0][0];
-    expect(html).toContain(">TICKET 2 of 2</p>");
-    expect(html).toContain(">Alex Chen · GA</p>");
-    expect(text).toContain("Ticket 2 of 2 · Alex Chen · GA — View: ");
-    expect((inlineImages ?? []).filter((i: { cid: string }) => i.cid.startsWith("ticket-qr-"))).toHaveLength(1);
-    expect(`${html}${text}`).toContain(codes[0]);
-    expect(`${html}${text}`).not.toContain(codes[1]);
+    expect(html).toContain(">Ticket 1 of 2 · Alex Chen (you)</p>");
+    expect(html).toContain(">Ticket 2 of 2</p>");
+    expect(html.match(/>Alex Chen &middot; GA<\/p>/g)).toHaveLength(2);
+    expect(text).toContain(`Ticket 1 of 2 · Alex Chen · GA — Entry code: ${codes[0]}`);
+    expect(text).toContain(`Ticket 2 of 2 · Alex Chen · GA — Entry code: ${codes[1]}`);
+    expect((inlineImages ?? []).filter((i: { cid: string }) => i.cid.startsWith("ticket-qr-"))).toHaveLength(2);
 
     // No name given at checkout: the ticket type alone.
     await pairOrder({});
     const unnamed = api.sendEmail.mock.calls[1][0];
-    expect(unnamed.html).toContain(">TICKET 2 of 2</p>");
-    expect(unnamed.text).toContain("Ticket 2 of 2 · GA — View: ");
+    expect(unnamed.html).toContain(">Ticket 1 of 2</p>");
+    expect(unnamed.text).toMatch(/Ticket 2 of 2 · GA — Entry code: [A-Z0-9]{4}-[A-Z0-9]{4}/);
+  });
+
+  it("never names the buyer once support has changed the order's email (the ticket page's rule, withBuyerName)", async () => {
+    session += 1;
+    await api.call(createCheckout, { params: { eventId }, body: { lineItems: [{ ticketTypeId: "ga", quantity: 2 }], buyerName: "Alex Chen" } });
+    const orderId = api.stripe.checkout.sessions.create.mock.calls.at(-1)![0].client_reference_id as string;
+    await api.send(stripeWebhook, paidWebhook(orderId));
+    // Support moved the order to another address before the email went out.
+    await api.db.query(
+      `insert into private.order_email_changes (order_id, changed_by, admin_id, reason, old_email_masked, new_email_masked)
+       values ($1, 'admin', $2, 'Typo in the address', 'f***@example.com', 'n***@example.com')`,
+      [orderId, admin.userId],
+    );
+    await api.runDeferred();
+    const { html, text } = api.sendEmail.mock.calls[0][0];
+    expect(html).not.toContain("Alex Chen");
+    expect(text).not.toContain("Alex Chen");
+    expect(html).toContain(">Ticket 1 of 2</p>");
+    expect(text).toMatch(/Ticket 1 of 2 · GA — Entry code: [A-Z0-9]{4}-[A-Z0-9]{4}/);
   });
 
   describe("the buyer's name after an email change (as the ticket page: withBuyerName)", () => {
@@ -231,7 +250,7 @@ describe("queueing", () => {
       expect([res.status, res.body.result]).toEqual([200, "changed"]);
     };
 
-    it("support's change: the re-sent email to the new address names no one on the other tickets' rows", async () => {
+    it("support's change: the re-sent email to the new address names no one on any ticket", async () => {
       const { orderId, access, jobId } = await namedOrder();
       // Also after the buyer's own change first: any support entry in the log withholds it.
       const own = await api.call(changeOrderEmail, {
@@ -248,9 +267,9 @@ describe("queueing", () => {
       expect(api.sendEmail).toHaveBeenCalledTimes(1);
       const { to, html, text } = api.sendEmail.mock.calls[0][0];
       expect(to).toBe("someone.else@example.org");
-      expect(html).toContain(">TICKET 2 of 2</p>");
-      expect(html).toContain(">GA</p>");
-      expect(text).toContain("Ticket 2 of 2 · GA — View: ");
+      expect(html).toContain(">Ticket 1 of 2</p>");
+      expect(html).toContain(">Ticket 2 of 2</p>");
+      expect(text).toMatch(/Ticket 2 of 2 · GA — Entry code: [A-Z0-9]{4}-[A-Z0-9]{4}/);
       expect(`${html}${text}`).not.toContain(NAME);
     });
 
@@ -267,8 +286,9 @@ describe("queueing", () => {
       expect(api.sendEmail).toHaveBeenCalledTimes(1);
       const { to, html, text } = api.sendEmail.mock.calls[0][0];
       expect(to).toBe("fan.right@example.com");
-      expect(html).toContain(`>${NAME} · GA</p>`);
-      expect(text).toContain(`Ticket 2 of 2 · ${NAME} · GA — View: `);
+      expect(html).toContain(`>Ticket 1 of 2 · ${NAME} (you)</p>`);
+      expect(html.match(new RegExp(`>${NAME} &middot; GA</p>`, "g"))).toHaveLength(2);
+      expect(text).toMatch(new RegExp(`Ticket 2 of 2 · ${NAME} · GA — Entry code: [A-Z0-9]{4}-[A-Z0-9]{4}`));
     });
 
     it("a single ticket: no other rows, so no name, before or after support's change", async () => {
@@ -280,7 +300,7 @@ describe("queueing", () => {
       expect(api.sendEmail).toHaveBeenCalledTimes(1);
       const { to, html, text } = api.sendEmail.mock.calls[0][0];
       expect(to).toBe("someone.else@example.org");
-      expect(html).not.toContain("TICKET 2 of");
+      expect(html).not.toContain("Ticket 2 of");
       expect(`${html}${text}`).not.toContain(NAME);
     });
 
@@ -304,21 +324,21 @@ describe("queueing", () => {
       const before = new TestApi(db);
       expect(await drainEmailOutbox(before.deps, { orderId })).toMatchObject({ sent: 1, failed: 0, retrying: 0 });
       const { html, text } = before.sendEmail.mock.calls[0][0];
-      expect(text).toContain("Ticket 2 of 2 · GA — View: ");
+      expect(text).toMatch(/Ticket 2 of 2 · GA — Entry code: [A-Z0-9]{4}-[A-Z0-9]{4}/);
       expect(`${html}${text}`).not.toContain(NAME);
     });
   });
 
   it("the email says the event's refund policy, as stored on the event (docs/architecture.md, Refund policy)", async () => {
     await paidOrder("fan@example.com", { runDeferred: true });
-    expect(api.sendEmail.mock.calls[0][0].text).toContain("No refunds for change of mind. You're always entitled to a refund");
+    expect(api.sendEmail.mock.calls[0][0].text).toContain(`No refunds for change of mind. ${TICKET_EMAIL_ACL_STATEMENT}`);
     await api.db.query(`update public.events set refund_policy = 'days_before', refund_days = 10 where id = $1`, [eventId]);
     await paidOrder("fan@example.com", { runDeferred: true });
     const { text, html } = api.sendEmail.mock.calls[1][0];
     // Dated from the event's start (Sat 6 Mar 2027, 8:00 pm): until 10 days before, then closed.
     const line = refundTermsLine("days_before", 10, eventStartsAt);
     expect(line).toMatch(/^Refunds available until Wed 24 Feb 2027, 8:00 pm \(10 days before the event\)\.$|has closed/);
-    expect(text).toContain(`${line} You're always entitled to a refund`);
+    expect(text).toContain(`${line} ${TICKET_EMAIL_ACL_STATEMENT}`);
     expect(html).toContain(line);
   });
 
