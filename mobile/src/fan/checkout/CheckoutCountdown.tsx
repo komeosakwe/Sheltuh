@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
-import { countdownAnnouncement, formatCountdown, isCountdownUrgent, msUntilNextSecond } from "~/shared";
-import { useFanLook } from "~/theme/fan-look";
+import { countdownAnnouncement, formatCountdown, msUntilNextSecond } from "~/shared";
 import { usePalette } from "~/theme/palette";
-import { brand, fonts, radius, space, strokeControl } from "~/theme/tokens";
+import { brand, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { announceQueued } from "~/ui/announce";
-import { Icon } from "~/ui/Icon";
 
 /** "14 minutes 32 seconds": the countdown as a screen reader says it. */
 export function countdownWords(msLeft: number): string {
@@ -24,16 +22,22 @@ interface Props {
   now?: () => number;
 }
 
+/** The time left as App v8's hold bar shows it: "9:42", "14:05" (the shared mm:ss without a leading zero). */
+export function holdTime(msLeft: number): string {
+  return formatCountdown(msLeft).replace(/^0(?=\d:)/, "");
+}
+
+/** The bar's words (App v8 E4). */
+export const HOLD_LABEL = "Tickets held for you";
+
 /**
- * "Complete your order in 14:32" (docs/design/app-fan-b4.md §5.5), pinned under the header: worked out from the
- * deadline each second (never by counting ticks) and again when the app comes back to the front. Urgent at 2:00 and
- * under: the clock icon and semibold words, orange under the Figma look (5.42:1 on `card`), so colour is never the
- * only signal. One element, labelled with the time; not a live region: only the shared announcements (5:00, 1:00,
- * time's up) are said.
+ * App v8 E4's hold bar, at the top of the checkout: "Tickets held for you" and the time left, mm:ss in orange mono, on
+ * the `surface` grey (radius 8). Worked out from the server's deadline each second (never by counting ticks) and again
+ * when the app comes back to the front. One element, labelled with the time; not a live region: only the shared
+ * announcements (5:00, 1:00, time's up) are said.
  */
 export function CheckoutCountdown({ deadline, onExpire, now = Date.now }: Props) {
   const palette = usePalette();
-  const look = useFanLook();
   const [msLeft, setMsLeft] = useState(() => deadline - now());
   const before = useRef(msLeft);
   const expired = useRef(false);
@@ -72,42 +76,33 @@ export function CheckoutCountdown({ deadline, onExpire, now = Date.now }: Props)
     };
   }, [deadline]);
 
-  const urgent = isCountdownUrgent(msLeft);
-  const signal = urgent && look.factTone === "signal";
-  const ink = signal ? brand.signal : palette.foreground;
   return (
-    <View style={[styles.strip, { backgroundColor: palette.background }]}>
-      <View
-        testID="checkout-countdown"
-        accessible
-        accessibilityLabel={`Complete your order in ${countdownWords(msLeft)}`}
-        style={[styles.box, { backgroundColor: palette.card, borderColor: ink }]}
-      >
-        {urgent ? <Icon name="recent" size={20} color={ink} /> : null}
-        <AppText variant="bodyS" style={[styles.words, { color: ink }, urgent && { fontFamily: fonts.semibold }]}>
-          {"Complete your order in "}
-          <AppText variant="metaM" style={{ color: ink, fontFamily: fonts.semibold }}>
-            {formatCountdown(msLeft)}
-          </AppText>
-        </AppText>
-      </View>
+    <View
+      testID="checkout-countdown"
+      accessible
+      accessibilityLabel={`${HOLD_LABEL}, ${countdownWords(msLeft)} left`}
+      style={[styles.bar, { backgroundColor: palette.surface }]}
+    >
+      <AppText variant="fBodyS" tone="muted" style={styles.words}>
+        {HOLD_LABEL}
+      </AppText>
+      <AppText variant="fMono" style={[styles.time, { color: brand.signal }]}>
+        {holdTime(msLeft)}
+      </AppText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  strip: { paddingVertical: space(1), paddingHorizontal: space(2) },
-  box: {
-    minHeight: 48,
+  bar: {
+    minHeight: 34,
     borderRadius: radius.control,
-    borderWidth: strokeControl,
     paddingHorizontal: space(2),
+    paddingVertical: space(1),
     flexDirection: "row",
-    columnGap: space(1),
     alignItems: "center",
-    width: "100%",
-    maxWidth: 560,
-    alignSelf: "center",
+    columnGap: space(1),
   },
-  words: { flexShrink: 1 },
+  words: { flex: 1 },
+  time: { fontVariant: ["tabular-nums"] },
 });

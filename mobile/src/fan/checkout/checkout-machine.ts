@@ -14,7 +14,7 @@ import {
   totalChangedNotice,
 } from "./checkout-copy";
 import type { SummaryFigures } from "./checkout-draft";
-import type { SheetResult } from "./payment-sheet";
+import type { PayMethod, PayResult } from "./native-pay";
 
 /**
  * The native checkout's phases (docs/design/app-fan-b4.md §6.2, §6.3), as a reducer: every transition is pure and
@@ -69,6 +69,11 @@ export interface CheckoutState {
   outcome: Outcome | null;
   /** Confirming, and three reads in a row didn't get an answer. */
   confirmOffline: boolean;
+  /**
+   * The wallet (Apple Pay, Google Pay) refused the payment (App v8 AP3: "Apple Pay didn't go through"): Stripe's words
+   * if it gave some. Shown as a dialog until the buyer picks Try again or Pay by card.
+   */
+  walletFailure: { message: string | null } | null;
 }
 
 /** Why a call failed, as the screen tells it (classifyFailure). */
@@ -93,8 +98,10 @@ export type CheckoutEvent =
   | { type: "name_error"; message: string }
   | { type: "order_created"; orderId: string }
   | { type: "payment"; lookup: OrderPaymentLookup; receivedAt: number }
+  /** The wallet's sheet is up, or the card is being confirmed (App v8 C2, "Paying…"). */
   | { type: "presented" }
-  | { type: "sheet"; result: SheetResult }
+  | { type: "paid"; result: PayResult; via: PayMethod }
+  | { type: "wallet_failure_seen" }
   | { type: "order"; order: CustomerOrderLookup }
   | { type: "confirm_offline"; offline: boolean }
   /** A free order not issued yet, or processing that resumes: watch the order. */
@@ -117,6 +124,7 @@ export function initialCheckout(figures: SummaryFigures): CheckoutState {
     changeTickets: false,
     outcome: null,
     confirmOffline: false,
+    walletFailure: null,
   };
 }
 
@@ -125,7 +133,7 @@ export function isFree(state: CheckoutState): boolean {
   return state.figures.totalCents === 0;
 }
 
-/** Close is offered (and Android back closes): never while the order is being made or the sheet is up (§6.2). */
+/** Back is offered (and Android back works): never while the order is being made or the payment is under way (§6.2). */
 export function canClose(state: CheckoutState): boolean {
   return state.phase !== "starting" && state.phase !== "paying";
 }
@@ -146,25 +154,38 @@ function backFromStarting(state: CheckoutState): Phase {
 }
 
 function outcome(state: CheckoutState, result: Outcome): CheckoutState {
-  return { ...state, phase: "outcome", outcome: result, notice: null, changeTickets: false };
+  return { ...state, phase: "outcome", outcome: result, notice: null, changeTickets: false, walletFailure: null };
 }
 
 function withNotice(state: CheckoutState, notice: Notice): CheckoutState {
   return { ...state, phase: state.phase === "starting" || state.phase === "paying" ? backFromStarting(state) : state.phase, notice };
 }
 
-/** The server's summary as the screen shows it. */
-function serverFigures(lookup: Extract<OrderPaymentLookup, { status: "open" }>): SummaryFigures {
+/**
+ * The server's summary as the screen shows it. A line the server priced exactly as the draft did keeps the draft's
+ * booking fee (lib/fees.ts, through checkout/selection.ts), so "Your order" can still show it on its own row; the app
+ * never works a fee out of a server's price.
+ */
+function serverFigures(lookup: Extract<OrderPaymentLookup, { status: "open" }>, before: SummaryFigures): SummaryFigures {
+  const unused = [...before.lines];
   return {
-    lines: lookup.lines.map((line, index) => ({
-      key: `${index}:${line.ticketTypeName}`,
-      name: line.ticketTypeName,
-      quantity: line.quantity,
-      unitTotalCents: line.unitTotalCents,
-      lineTotalCents: line.lineTotalCents,
-      ...(line.admits ? { admits: line.admits } : {}),
-      ...(line.seats && line.seats.length > 0 ? { seats: line.seats.map((seat) => formatSeatLine(seat)) } : {}),
-    })),
+    lines: lookup.lines.map((line, index) => {
+      const same = unused.findIndex(
+        (old) => old.feeCents !== undefined && old.name === line.ticketTypeName && old.quantity === line.quantity && old.lineTotalCents === line.lineTotalCents,
+      );
+      const feeCents = same === -1 ? undefined : unused.splice(same, 1)[0]?.feeCents;
+      return {
+        key: `${index}:${line.ticketTypeName}`,
+        name: line.ticketTypeName,
+        quantity: line.quantity,
+        unitTotalCents: line.unitTotalCents,
+        lineTotalCents: line.lineTotalCents,
+        buyerPaysFee: line.buyerPaysFee,
+        ...(feeCents !== undefined ? { feeCents } : {}),
+        ...(line.admits ? { admits: line.admits } : {}),
+        ...(line.seats && line.seats.length > 0 ? { seats: line.seats.map((seat) => formatSeatLine(seat)) } : {}),
+      };
+    }),
     totalCents: lookup.totalCents,
     buyerFeeCents: lookup.buyerFeeCents,
   };
@@ -205,7 +226,7 @@ function orderOutcome(state: CheckoutState, order: CustomerOrder): CheckoutState
 export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): CheckoutState {
   switch (event.type) {
     case "start":
-      return { ...state, phase: "starting", notice: null, nameError: null, changeTickets: false };
+      return { ...state, phase: "starting", notice: null, nameError: null, changeTickets: false, walletFailure: null };
     case "name_error":
       return { ...state, phase: backFromStarting(state), nameError: event.message };
     case "order_created":
@@ -214,7 +235,7 @@ export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): Che
       const { lookup } = event;
       if (lookup.status !== "open") return paymentOutcome(state, lookup);
       const deadline = localDeadline(lookup.expiresAt, clockOffsetMs(lookup.serverTime, event.receivedAt));
-      const figures = serverFigures(lookup);
+      const figures = serverFigures(lookup, state.figures);
       const next = { ...state, figures, serverPriced: true, deadline: Number.isFinite(deadline) ? deadline : state.deadline };
       if (!lookup.paymentSheet) return withNotice(next, { kind: "error", text: GENERIC_NOTICE, tone: "danger" });
       // The total isn't the one shown: the buyer sees the new one first, and the next Pay press presents (ACL).
@@ -229,16 +250,20 @@ export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): Che
     }
     case "presented":
       return { ...state, phase: "paying" };
-    case "sheet":
+    case "paid":
       switch (event.result.kind) {
         case "completed":
-          return { ...state, phase: "confirming", notice: null, confirmOffline: false };
+          return { ...state, phase: "confirming", notice: null, confirmOffline: false, walletFailure: null };
         case "canceled":
           return { ...state, phase: "open", notice: { kind: "cancelled", text: CANCELLED_NOTICE, tone: "muted" } };
         case "failed":
+          // The wallet's refusal is AP3's dialog; a card's is the footer's notice.
+          if (event.via === "wallet") return { ...state, phase: "open", notice: null, walletFailure: { message: event.result.message } };
           return { ...state, phase: "open", notice: { kind: "failed", text: failedNotice(event.result.message), tone: "danger" } };
       }
       return state;
+    case "wallet_failure_seen":
+      return { ...state, walletFailure: null };
     case "order":
       if (event.order.status === "pending") return state.phase === "confirming" ? { ...state, confirmOffline: false } : state;
       return orderOutcome(state, event.order);

@@ -9,6 +9,7 @@ import {
   parseSupabaseUrl,
   publishableKeyProblem,
   socialSignInProblem,
+  stripePublishableKeyProblem,
 } from "./src/config/env.ts";
 import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
 
@@ -17,8 +18,9 @@ import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
  * EXPO_PUBLIC_API_ORIGIN, EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY (EAS environment
  * variables), plus APP_PROFILE from eas.json; and, for native Google and Apple sign-in (off when unset),
  * EXPO_PUBLIC_AUTH_PROVIDERS, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID (with, in the
- * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem). Every EXPO_PUBLIC_ value is
- * baked into the JavaScript bundle, so none may be a secret.
+ * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem); and, for the checkout's
+ * card fields and wallets, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY and EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID (both optional).
+ * Every EXPO_PUBLIC_ value is baked into the JavaScript bundle, so none may be a secret.
  */
 
 /** The only API origin a production build may talk to. */
@@ -109,6 +111,8 @@ export function assertReleaseEnv(env: Env): void {
   if (projectProblem) throw new Error(projectProblem);
   const merchantProblem = applePayMerchantIdProblem(env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID);
   if (merchantProblem) throw new Error(merchantProblem);
+  const stripeKeyProblem = stripePublishableKeyProblem(env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY, production);
+  if (stripeKeyProblem) throw new Error(stripeKeyProblem);
   if (production && parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
     throw new Error(`A production build must use EXPO_PUBLIC_API_ORIGIN=${PRODUCTION_API_ORIGIN}.`);
   }
@@ -165,13 +169,13 @@ export interface StripePluginOptions {
 }
 
 /**
- * Stripe's native module for the app checkout's PaymentSheet (src/fan/checkout/payment-sheet.ts): cards, Apple Pay and
- * Google Pay.
+ * Stripe's native module for the app checkout (src/fan/checkout/native-pay.ts): its card fields, Apple Pay and Google
+ * Pay.
  * - `merchantIdentifier` only when EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID is set (and well formed: assertReleaseEnv): it
  *   adds the Apple Pay entitlement (`com.apple.developer.in-app-payments`), which a build can only be signed with once
  *   the merchant ID exists in the Apple Developer account. Unset, there's no entitlement and no Apple Pay, and builds
  *   stay green before the Apple set-up is done.
- * - `enableGooglePay`: the Android manifest's `com.google.android.gms.wallet.api.enabled` (Google Pay in the sheet).
+ * - `enableGooglePay`: the Android manifest's `com.google.android.gms.wallet.api.enabled` (Google Pay).
  * - `disableSPM`: Stripe's iOS SDK from CocoaPods, as every other pod here, rather than Swift Package Manager, which
  *   needs the whole app built with dynamic frameworks (expo-build-properties `useFrameworks: "dynamic"`, a change to
  *   every native module's linking). Stripe calls the CocoaPods route deprecated: moving to SPM is a planned change

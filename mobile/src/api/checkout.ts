@@ -16,14 +16,14 @@ import { isUuid } from "./ids";
 
 /**
  * A signed-in fan's ticket calls (the web's lib/api/orders.ts, lib/api/seating.ts, lib/api/me.ts and
- * lib/api/ticket-transfers.ts, for the app): a checkout paid with Stripe's PaymentSheet (`paymentUi:
- * "payment_sheet"`), its payment view and cancel, the order once it's made, and Me → Tickets. Failures are the
+ * lib/api/ticket-transfers.ts, for the app): a checkout paid in the app (`paymentUi: "payment_sheet"`: a payment
+ * intent the app confirms with Stripe's card field, Apple Pay or Google Pay), its payment view and cancel, the order once it's made, and Me → Tickets. Failures are the
  * client's ApiError as the API answered them (status, `body.code`, `fieldErrors`, Retry-After), or the caller's own
  * cancel (RequestAbortedError); an id that isn't one never goes into a path (a 404 with no request, as the API would
  * answer). Order ids and client secrets are credentials: never log them or put them in a route's params.
  */
 
-/** How the app's checkouts are paid: always the PaymentSheet (a free order ignores it). */
+/** How the app's checkouts are paid: always the server's in-app mode, "payment_sheet" (a free order ignores it). */
 export const APP_PAYMENT_UI: CheckoutPaymentUi = "payment_sheet";
 /** A checkout's POST can wait on Stripe (a 15-second call and its retry), so it gets longer than the default 30 s. */
 export const CHECKOUT_REQUEST_TIMEOUT_MS = 60_000;
@@ -61,7 +61,7 @@ export interface CheckoutLine {
 }
 
 /**
- * What the app sends to start a checkout. The name and email are required with the PaymentSheet (400
+ * What the app sends to start a checkout. The name and email are required with "payment_sheet" (400
  * `fieldErrors.buyerName` / `buyerEmail` without them); the email is the account's own, so a free order is issued
  * straight away. `seats` for a reserved-seating event (with any general admission `lineItems` alongside).
  */
@@ -133,7 +133,7 @@ function orderPath(orderId: string, suffix = ""): string {
 }
 
 /**
- * GET /api/orders/by-session/{orderId}/payment (OrderPaymentLookup): while `open`, the PaymentSheet's client secret
+ * GET /api/orders/by-session/{orderId}/payment (OrderPaymentLookup): while `open`, the payment intent's client secret
  * and `paymentSheet.publishableKey`, the server-priced summary, and `expiresAt` / `serverTime` for the countdown;
  * otherwise `processing`, `done`, `closed` (with its reason) or `sold_out`. Public (the order id is the credential), so
  * no token is sent; `private, no-store`, and rate-limited (429). ApiError 404, 409 still being set up, 429, 503.

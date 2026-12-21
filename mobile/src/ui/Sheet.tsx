@@ -127,10 +127,18 @@ export function Sheet({
             ]}
           >
             <View testID="sheet-grabber" style={[styles.grabber, { backgroundColor: look.sheet === "light" ? palette.surfaceBorder : figma.handle }]} />
+            {/* App v8's sheet header: the title, its line under it (mono, muted), and the close button centred beside both. */}
             <View style={styles.header}>
-              <AppText ref={titleRef} variant="fH3" accessibilityRole="header" style={styles.title}>
-                {title}
-              </AppText>
+              <View style={styles.title}>
+                <AppText ref={titleRef} variant="fH3" accessibilityRole="header">
+                  {title}
+                </AppText>
+                {subtitle ? (
+                  <AppText variant="fMono" tone="muted" style={styles.subtitle}>
+                    {subtitle}
+                  </AppText>
+                ) : null}
+              </View>
               {headerAction ? (
                 <Pressable
                   accessibilityRole="button"
@@ -146,11 +154,6 @@ export function Sheet({
                 <IconButton glass={32} icon="close" label="Close" onPress={onClose} />
               ) : null}
             </View>
-            {subtitle ? (
-              <AppText variant="fMono" tone="muted" style={styles.subtitle}>
-                {subtitle}
-              </AppText>
-            ) : null}
             <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               {children}
               {primary ? (
@@ -201,11 +204,12 @@ const styles = StyleSheet.create({
     paddingTop: space(1),
     paddingHorizontal: space(2),
   },
-  grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginBottom: space(1) },
+  // App v8 (E3): the handle 8 from the top, the header 20 under it.
+  grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginBottom: space(2) },
   bottomBar: { borderTopWidth: 1, alignItems: "center", paddingTop: space(1), marginHorizontal: -space(2), marginTop: space(1) },
   header: { minHeight: TARGET_MIN, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   title: { flex: 1 },
-  subtitle: { marginTop: space(0.5) },
+  subtitle: { marginTop: space(1) },
   target: { minHeight: TARGET_MIN, minWidth: TARGET_MIN, justifyContent: "center", alignItems: "center", borderRadius: radius.control, paddingHorizontal: space(1) },
   underline: { textDecorationLine: "underline" },
   scroll: { flexGrow: 0 },

@@ -2,13 +2,15 @@ import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { Alert, AppState, BackHandler, type TextInputInstance, type TextInstance } from "react-native";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Alert, AppState, BackHandler, Platform, StyleSheet, type TextInputInstance, type TextInstance } from "react-native";
 import { cancelCheckout, checkoutOrderId, getCheckoutPayment, getOrder, startCheckout, type CheckoutInput } from "~/api/checkout";
 import { ApiError } from "~/api/client";
+import { setMyGoing } from "~/api/going";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
-import { applePayEnv, applePayMerchantId } from "~/config/env";
+import { applePayEnv, applePayMerchantId, stripeEnv, stripePublishableKey } from "~/config/env";
+import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
 import { FAN_SIGN_IN, useMember } from "~/fan/member/MemberProvider";
 import { CONFIRM_EMAIL_TO_BUY } from "~/fan/member/member-words";
 import { deviceTicketsCache } from "~/fan/tickets/device";
@@ -17,13 +19,31 @@ import { chooseTicket } from "~/fan/tickets/tickets-store";
 import { seatCheckout, seatReturnFromCancel, seatReturnFromError, seatReturnFromOutcome, type SeatCheckoutReturn } from "~/fan/seats/handoff";
 import { buyerNameError, type CheckoutResult, type CustomerOrder, type MyTicketOrderItem } from "~/shared";
 import { announceQueued, focusOn } from "~/ui/announce";
-import { CHECKOUT_CLOSED_ANNOUNCEMENT, PAID_WHILE_CLOSING_BODY, PAID_WHILE_CLOSING_TITLE, VIEW_TICKETS } from "./checkout-copy";
+import { siteUrl } from "~/ui/legal";
+import { CARD_DETAILS_LABEL, CARD_INCOMPLETE, CHECKOUT_CLOSED_ANNOUNCEMENT, PAID_WHILE_CLOSING_BODY, PAID_WHILE_CLOSING_TITLE, VIEW_TICKETS } from "./checkout-copy";
 import { checkoutDraft, draftFigures, draftLines, draftSeats, isEmptyDraft, type CheckoutDraft, type DraftEvent } from "./checkout-draft";
 import { canClose, checkoutReducer, classifyFailure, closeCancels, initialCheckout, isFree, type CheckoutEvent, type CheckoutState } from "./checkout-machine";
 import { checkoutSelections } from "./checkout-store";
+import { holdTime } from "./CheckoutCountdown";
 import { CheckoutView } from "./CheckoutView";
-import { isPublishableKey, prepareSheet, presentSheet } from "./payment-sheet";
-import { loadStripeModule, type StripeModule } from "./stripe-module";
+import { calendarUrl, shareStoryCard, storyCardUrl } from "./done-share";
+import {
+  BANK_CHECK_POLL_MS,
+  CARD_PLACEHOLDERS,
+  WALLET_BUTTON_RADIUS,
+  bankIsChecking,
+  cardFieldStyle,
+  confirmCard,
+  confirmWallet,
+  isPublishableKey,
+  setUpStripe,
+  walletName,
+  walletSupported,
+  type PayMethod,
+  type PayResult,
+} from "./native-pay";
+import { CARD_FIELD_HEIGHT } from "./PaymentOptions";
+import { loadStripeModule, type CardFieldInput, type StripeModule } from "./stripe-module";
 import { isStripeRedirect, stripeReturnUrl } from "./stripe-redirect";
 
 /** Confirming: the order is read every 2 s, 12 times; 3 unanswered reads in a row show the offline line (§6.3). */
@@ -41,6 +61,9 @@ export const SEAT_RELEASE_WAIT_MS = 8_000;
 /** Where Me → Tickets and a ticket are. */
 const TICKETS = "/tickets";
 const TICKET = "/tickets/view";
+
+/** App v8 E4's wallet button: 186 by 48, in the footer's place for Pay. */
+const WALLET_BUTTON = { width: 186, height: 48 } as const;
 
 function isExpoGo(): boolean {
   return Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
@@ -106,6 +129,26 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const titleRef = useRef<TextInstance>(null);
   const nameRef = useRef<TextInputInstance>(null);
   const noticeRef = useRef<TextInstance>(null);
+  const cardRef = useRef<CardFieldInput.Methods>(null);
+  // How the buyer pays: the wallet by default once it's known to work here, else Card; `methodRef` for a press's steps.
+  const [method, setMethodState] = useState<PayMethod>("card");
+  const methodRef = useRef<PayMethod>("card");
+  const methodChosen = useRef(false);
+  // The key Stripe was set up with (null: not yet), and whether the wallet works on this phone.
+  const stripeKey = useRef<string | null>(null);
+  // Stripe's module once it's set up (for its card field and wallet button).
+  const [sdk, setSdk] = useState<StripeModule | null>(null);
+  const [wallet, setWallet] = useState(false);
+  const cardComplete = useRef(false);
+  const [cardFocused, setCardFocused] = useState(false);
+  const [cardError, setCardError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const [bankCheck, setBankCheck] = useState(false);
+  const [showGoing, setShowGoing] = useState(true);
+  const showGoingRef = useRef(true);
+  const [shareFailed, setShareFailed] = useState<string | null>(null);
+  const merchantId = applePayMerchantId(applePayEnv.merchantId);
+  const [expoGo] = useState(isExpoGo);
   const email = auth.status === "signed-in" ? auth.email : undefined;
   const account = auth.status === "signed-in" ? auth.userId : null;
   const eventId = draft.event.id;
@@ -143,6 +186,66 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const ensureStripe = useCallback(async (): Promise<StripeModule | null> => {
     stripe.current ??= await loadStripeModule();
     return stripe.current;
+  }, []);
+
+  const chooseMethod = useCallback((next: PayMethod, byBuyer: boolean) => {
+    if (byBuyer) methodChosen.current = true;
+    methodRef.current = next;
+    setMethodState(next);
+    setCardError(null);
+  }, []);
+
+  /**
+   * Sets Stripe up with `key` (unless it is already), then asks whether the wallet works here. `asDefault`: the wallet,
+   * if it does, becomes the chosen way to pay (only before the buyer has chosen). False when Stripe refused the key.
+   */
+  const prepareStripe = useCallback(
+    async (sdk: StripeModule, key: string, asDefault: boolean): Promise<boolean> => {
+      if (stripeKey.current === key) return true;
+      if (!(await setUpStripe(sdk, { publishableKey: key, merchantId, expoGo, returnURL: stripeReturnUrl() }))) return false;
+      stripeKey.current = key;
+      if (mounted.current) setSdk(sdk);
+      const supported = await walletSupported(sdk, { os: Platform.OS, merchantId, expoGo, publishableKey: key });
+      if (!mounted.current) return true;
+      setWallet(supported);
+      if (supported && asDefault && !methodChosen.current) chooseMethod("wallet", false);
+      if (!supported && methodRef.current === "wallet") chooseMethod("card", false);
+      return true;
+    },
+    [merchantId, expoGo, chooseMethod],
+  );
+
+  // A paid checkout with the app's own publishable key: Stripe is set up at once, so the card field and the wallet are
+  // there before Pay. Without one (EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY unset), they come with the order's key, at Pay.
+  const [freeAtStart] = useState(() => isFree(state));
+  useEffect(() => {
+    const key = stripePublishableKey(stripeEnv.publishableKey);
+    if (!key || freeAtStart) return;
+    ensureStripe()
+      .then((sdk) => (sdk ? prepareStripe(sdk, key, true) : false))
+      .catch(() => undefined);
+  }, [freeAtStart, ensureStripe, prepareStripe]);
+
+  /** Runs a card payment, showing App v8 C3 ("Check with your bank") while Stripe has the bank's check up. */
+  const withBankCheck = useCallback(async (sdk: StripeModule, clientSecret: string, run: () => Promise<PayResult>): Promise<PayResult> => {
+    let stopped = false;
+    const timer = setInterval(() => {
+      // The screen gone (the app closed it under a pending payment): no more reads.
+      if (!mounted.current) {
+        clearInterval(timer);
+        return;
+      }
+      bankIsChecking(sdk, clientSecret).then((checking) => {
+        if (!stopped && mounted.current) setBankCheck(checking);
+      });
+    }, BANK_CHECK_POLL_MS);
+    try {
+      return await run();
+    } finally {
+      stopped = true;
+      clearInterval(timer);
+      if (mounted.current) setBankCheck(false);
+    }
   }, []);
 
   const input = useCallback(
@@ -193,7 +296,10 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     [api, eventId, input],
   );
 
-  /** Reads the order's payment, then sets up and presents the sheet (unless the total changed, or it's settled). */
+  /**
+   * Reads the order's payment, then pays it the chosen way: the wallet's sheet, or the card in Stripe's field (unless
+   * the total changed, or it's settled). The order's own publishable key is the one used.
+   */
   const payOrder = useCallback(
     async (orderId: string, buyerName: string) => {
       if (!api) return;
@@ -201,7 +307,8 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       const lookup = await getCheckoutPayment(api, orderId);
       dispatch({ type: "payment", lookup, receivedAt: Date.now() });
       if (lookup.status !== "open" || !lookup.paymentSheet || lookup.totalCents !== shownTotal) return;
-      if (!isPublishableKey(lookup.paymentSheet.publishableKey)) {
+      const key = lookup.paymentSheet.publishableKey;
+      if (!isPublishableKey(key)) {
         dispatch({ type: "failure", failure: { kind: "error", message: null } });
         return;
       }
@@ -214,25 +321,27 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         dispatch({ type: "stripe_missing" });
         return;
       }
-      const sheet = {
-        clientSecret: lookup.clientSecret,
-        publishableKey: lookup.paymentSheet.publishableKey,
-        totalCents: lookup.totalCents,
-        buyerName,
-        email,
-        merchantId: applePayMerchantId(applePayEnv.merchantId),
-        expoGo: isExpoGo(),
-        returnURL: stripeReturnUrl(),
-      };
-      const prepared = await prepareSheet(sdk, sheet);
-      if (prepared) {
-        dispatch({ type: "sheet", result: prepared });
+      const fieldsShown = stripeKey.current !== null;
+      if (!(await prepareStripe(sdk, key, false))) {
+        dispatch({ type: "failure", failure: { kind: "error", message: null } });
+        return;
+      }
+      const via = methodRef.current === "wallet" && wallet ? "wallet" : "card";
+      if (via === "card" && (!fieldsShown || !cardComplete.current)) {
+        // The card field has only just appeared (Stripe set up with the order's key), or isn't filled in: the order
+        // stays open, and the buyer types the card in, then presses Pay again.
+        if (mounted.current) setCardError(CARD_INCOMPLETE);
+        dispatch({ type: "failure", failure: { kind: "cancelled" } });
         return;
       }
       dispatch({ type: "presented" });
-      dispatch({ type: "sheet", result: await presentSheet(sdk) });
+      const result =
+        via === "wallet"
+          ? await confirmWallet(sdk, { clientSecret: lookup.clientSecret, totalCents: lookup.totalCents, publishableKey: key })
+          : await withBankCheck(sdk, lookup.clientSecret, () => confirmCard(sdk, { clientSecret: lookup.clientSecret, buyerName, email }));
+      dispatch({ type: "paid", result, via });
     },
-    [api, dispatch, ensureStripe, email, handBack],
+    [api, dispatch, ensureStripe, email, handBack, prepareStripe, wallet, withBankCheck],
   );
 
   const pay = useCallback(async () => {
@@ -246,6 +355,12 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         nameRef.current?.focus();
         return;
       }
+    }
+    // Card, with Stripe's field on screen: it's filled in before anything is held or charged.
+    if (!isFree(now) && methodRef.current === "card" && stripeKey.current !== null && !cardComplete.current) {
+      setCardError(CARD_INCOMPLETE);
+      cardRef.current?.focus();
+      return;
     }
     if (auth.status === "offline") {
       dispatch({ type: "failure", failure: { kind: "offline" } });
@@ -297,6 +412,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail]);
 
   const close = useCallback(() => {
+    setLeaving(null);
     const now = latest.current;
     if (!canClose(now) || closing.current) return;
     if (closeCancels(now) && api && now.orderId) {
@@ -337,14 +453,29 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     }
   }, [leave, router, account, draft.event]);
 
-  // Android back does what Close does, and nothing while the order is being made or the sheet is up.
+  /**
+   * The header's Back: with tickets held (an open order), "Leave checkout?" (App v8 X1) first, whose Leave cancels the
+   * order; before any order, straight back to the event. Nothing while the order is being made or paid.
+   */
+  const back = useCallback(() => {
+    const now = latest.current;
+    if (!canClose(now) || closing.current) return;
+    if (closeCancels(now) && now.orderId) {
+      setLeaving(now.deadline === null ? "" : holdTime(Math.max(0, now.deadline - Date.now())));
+      return;
+    }
+    close();
+  }, [close]);
+
+  // Android back does what Back does (and puts X1 away when it's up), and nothing while the order is being made or paid.
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      close();
+      if (leaving !== null) setLeaving(null);
+      else back();
       return true;
     });
     return () => subscription.remove();
-  }, [close]);
+  }, [back, leaving]);
 
   // A bank's page sends the buyer back to the app: Stripe's return goes to Stripe (iOS), while this screen is open.
   useEffect(() => {
@@ -365,10 +496,17 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     if (ending) handBack(seatReturnFromOutcome(ending));
   }, [ending, handBack]);
 
-  // Done: the selection starts again, and the tickets are kept on this phone for the door (the encrypted cache).
+  // Done: the selection starts again, and the tickets are kept on this phone for the door (the encrypted cache). With
+  // "Show me as going" on, the buyer joins Who's Going (best effort: it needs their Who's Going profile, and a refusal
+  // changes nothing about the tickets).
   const done = state.outcome?.kind === "done" ? state.outcome.order : null;
+  const goingSent = useRef(false);
   useEffect(() => {
     if (!done) return;
+    if (showGoingRef.current && api && !goingSent.current) {
+      goingSent.current = true;
+      setMyGoing(api, { id: eventId, ticketingMode: "sheltuh" }, true).catch(() => undefined);
+    }
     checkoutSelections.clear(eventId);
     const orderId = latest.current.orderId;
     if (account && orderId && cacheEpoch.current !== null) {
@@ -377,7 +515,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         .writeView(account, itemKey(item), orderView(done), cacheEpoch.current)
         .catch(() => undefined);
     }
-  }, [done, eventId, account, draft.event]);
+  }, [done, eventId, account, draft.event, api]);
 
   // Back to the front while the order is open: what the server says now (paid elsewhere, closed, still open).
   useEffect(() => {
@@ -480,17 +618,107 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     }, DEADLINE_GRACE_MS);
   }, [api, dispatch]);
 
+  const busy = state.phase === "starting" || state.phase === "paying";
+  const StripeCardField = sdk?.CardField;
+  const cardField = StripeCardField ? (
+    <StripeCardField
+      ref={cardRef}
+      testID="card-field"
+      accessibilityLabel={CARD_DETAILS_LABEL}
+      postalCodeEnabled={false}
+      cardStyle={cardFieldStyle()}
+      placeholders={CARD_PLACEHOLDERS}
+      disabled={busy}
+      onCardChange={(card) => {
+        cardComplete.current = card.complete;
+        if (card.complete) setCardError(null);
+      }}
+      onFocus={() => setCardFocused(true)}
+      onBlur={() => setCardFocused(false)}
+      style={styles.cardField}
+    />
+  ) : null;
+  const StripeWalletButton = wallet ? sdk?.PlatformPayButton : undefined;
+  const walletButton =
+    StripeWalletButton && sdk ? (
+      // Apple's and Google's own buttons (Apple's guidelines: never a custom one saying "Apple Pay").
+      <StripeWalletButton
+        testID="wallet-button"
+        type={Platform.OS === "ios" ? sdk.PlatformPay.ButtonType.Buy : sdk.PlatformPay.ButtonType.Pay}
+        appearance={sdk.PlatformPay.ButtonStyle.White}
+        borderRadius={WALLET_BUTTON_RADIUS}
+        disabled={busy}
+        onPress={pay}
+        style={styles.walletButton}
+      />
+    ) : null;
+  const slug = draft.event.slug;
+  const shareContent = useMemo(() => eventShareContent(draft.event, siteUrl("")), [draft.event]);
+
   return (
     <CheckoutView
       event={draft.event}
       email={email}
       state={state}
       name={name}
+      imageUrl={api?.assetUrl(draft.event.imageUrl)}
+      walletName={walletName(Platform.OS)}
+      pay={{
+        method: wallet ? method : "card",
+        onMethod: (next) => {
+          chooseMethod(next, true);
+          if (next === "card") setTimeout(() => cardRef.current?.focus(), 0);
+        },
+        wallet: wallet ? walletName(Platform.OS) : null,
+        cardField,
+        onCardBoxPress: () => cardRef.current?.focus(),
+        cardFocused,
+        cardError,
+        walletButton,
+      }}
+      showGoing={showGoing}
+      onShowGoing={(value) => {
+        showGoingRef.current = value;
+        setShowGoing(value);
+      }}
+      dialogs={{
+        leaving: leaving !== null,
+        timeLeft: leaving ?? "",
+        onKeepBuying: () => setLeaving(null),
+        onLeave: close,
+        onWalletRetry: () => {
+          dispatch({ type: "wallet_failure_seen" });
+          pay();
+        },
+        onWalletToCard: () => {
+          dispatch({ type: "wallet_failure_seen" });
+          chooseMethod("card", true);
+        },
+        onWalletDismiss: () => dispatch({ type: "wallet_failure_seen" }),
+        bankCheck,
+      }}
+      done={{
+        storyCardUrl: storyCardUrl(slug),
+        imageUrl: api?.assetUrl(draft.event.imageUrl),
+        shareFailed,
+        onShareStory: () => {
+          setShareFailed(null);
+          shareStoryCard({ slug, os: Platform.OS, fallback: shareContent }).catch(() => setShareFailed(SHARE_FAILED_MESSAGE));
+        },
+        onShareEvent: () => {
+          setShareFailed(null);
+          openShareSheet(shareContent).catch(() => setShareFailed(SHARE_FAILED_MESSAGE));
+        },
+        // The in-app browser, not openURL: the site's links open the app itself (app links), which would loop back here.
+        onAddToCalendar: () => {
+          WebBrowser.openBrowserAsync(calendarUrl(slug)).catch(() => undefined);
+        },
+      }}
       titleRef={titleRef}
       nameRef={nameRef}
       noticeRef={noticeRef}
       onPay={pay}
-      onClose={close}
+      onClose={back}
       onNameChange={setName}
       onBackToEvent={leave}
       onViewTickets={viewTickets}
@@ -502,3 +730,8 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     />
   );
 }
+
+const styles = StyleSheet.create({
+  cardField: { width: "100%", height: CARD_FIELD_HEIGHT },
+  walletButton: WALLET_BUTTON,
+});

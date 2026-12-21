@@ -2,14 +2,14 @@ import * as Linking from "expo-linking";
 import { APP_SCHEMES } from "~/fan/deep-link";
 
 /**
- * Where Stripe's PaymentSheet comes back to after a bank's own page (3-D Secure in a browser, some wallets): the
+ * Where Stripe comes back to after a bank's own page (3-D Secure in a browser, some wallets): the
  * app's scheme and `stripe-redirect` (`au.com.sheltuh.app://stripe-redirect`, Expo Go's `exp://…/--/stripe-redirect`).
  * It's Stripe's alone, never a screen: src/app/+native-intent.tsx keeps the router off it, and the checkout screen,
  * while it's open, hands it to Stripe's handleURLCallback (iOS; Android's SDK takes it itself).
  */
 export const STRIPE_REDIRECT_PATH = "stripe-redirect";
 
-/** The returnURL the PaymentSheet is set up with: this build's own scheme (Expo Go's in Expo Go). */
+/** Stripe's return URL: this build's own scheme (Expo Go's in Expo Go); initStripe takes its scheme (native-pay.ts). */
 export function stripeReturnUrl(): string {
   return Linking.createURL(STRIPE_REDIRECT_PATH);
 }

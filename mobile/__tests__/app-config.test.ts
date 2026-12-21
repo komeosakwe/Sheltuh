@@ -499,7 +499,7 @@ describe("app.config.ts", () => {
     });
   });
 
-  describe("Stripe's PaymentSheet (the app checkout)", () => {
+  describe("Stripe in the app checkout (card fields, Apple Pay, Google Pay)", () => {
     const MERCHANT = "merchant.au.com.sheltuh";
 
     it("always has Stripe's plugin with Google Pay, CocoaPods for its iOS SDK, and no Apple Pay without a merchant ID", () => {
@@ -539,6 +539,26 @@ describe("app.config.ts", () => {
         expect(stripePlugin({ EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: bad })[1]).not.toHaveProperty("merchantIdentifier");
       },
     );
+
+    it("takes the app's own publishable key when it's one, and only a live one in production", () => {
+      const test = ["pk", "test", "Abc123"].join("_");
+      const live = ["pk", "live", "Abc123"].join("_");
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: test })).not.toThrow();
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: live })).not.toThrow();
+      }
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production", EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: live })).not.toThrow();
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production", EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: test })).toThrow(/must be a live key/);
+      // A secret key is refused as one; anything else that isn't a publishable key too, in any profile.
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "production" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: ["sk", "live", "Abc123"].join("_") })).toThrow(/server-only secret/);
+        for (const bad of ["pk_test_", "pk_test_ab c", "pk_prod_Abc123", "Abc123"]) {
+          expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: bad })).toThrow(/must be a Stripe publishable key/);
+        }
+      }
+      // Unset is fine: Stripe is set up with the order's key, at Pay.
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production" })).not.toThrow();
+    });
 
     it("builds with a well-formed merchant ID, and with none", () => {
       for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {

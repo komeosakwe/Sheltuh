@@ -17,6 +17,8 @@ interface Props extends Omit<TextInputProps, "style"> {
   formError?: string;
   /** A line under the field (e.g. the password rules), kept above an error. */
   help?: string;
+  /** The box's least height, when a frame draws it taller than A2–A6's 58 (E4's are 60). */
+  minHeight?: number;
 }
 
 /** App v8's field (A2–A6): 58 tall, its mono label inside the stroke, over the text. */
@@ -27,7 +29,7 @@ const FIELD_HEIGHT = 58;
  * rest (WCAG 1.4.11, docs/design/app-fan-b1.md #19), 2pt in orange while focused, red with an error (also in words).
  * A tap anywhere on the box focuses the text. VoiceOver reads the label, then the error.
  */
-export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, error, formError, help, onFocus, onBlur, ...input }, ref) {
+export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, error, formError, help, minHeight, onFocus, onBlur, ...input }, ref) {
   const palette = usePalette();
   const look = useFanLook();
   const said = error ?? formError;
@@ -46,7 +48,7 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
       <Pressable
         accessible={false}
         onPress={() => inputRef.current?.focus()}
-        style={[styles.box, stroke, { paddingHorizontal: space(2) - stroke.borderWidth, paddingVertical: space(1) - stroke.borderWidth }]}
+        style={[styles.box, stroke, { paddingHorizontal: space(2) - stroke.borderWidth, paddingVertical: space(1) - stroke.borderWidth }, minHeight ? { minHeight } : null]}
       >
         <AppText variant="fMonoRegular" tone="muted" accessibilityElementsHidden importantForAccessibility="no">
           {label}

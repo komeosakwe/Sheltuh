@@ -81,19 +81,19 @@ describe("checkoutReducer", () => {
     expect(showsCountdown(priced)).toBe(true);
   });
 
-  it("the sheet: paying (no Close), then confirming once it completes", () => {
+  it("paying (no Close), then confirming once the payment completes", () => {
     const paying = run(START, CREATED, PAYMENT, { type: "presented" });
     expect(paying.phase).toBe("paying");
     expect(canClose(paying)).toBe(false);
-    const confirming = checkoutReducer(paying, { type: "sheet", result: { kind: "completed" } });
+    const confirming = checkoutReducer(paying, { type: "paid", via: "card", result: { kind: "completed" } });
     expect(confirming).toMatchObject({ phase: "confirming", notice: null });
     expect(canClose(confirming)).toBe(true);
     expect(closeCancels(confirming)).toBe(false);
     expect(showsCountdown(confirming)).toBe(false);
   });
 
-  it("a cancelled sheet goes back to the open order with a polite notice, and closing then cancels", () => {
-    const open = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "sheet", result: { kind: "canceled" } });
+  it("a cancelled payment (the wallet's sheet or the bank's page closed) goes back to the open order with a polite notice, and closing then cancels", () => {
+    const open = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via: "card", result: { kind: "canceled" } });
     expect(open).toMatchObject({ phase: "open", notice: { kind: "cancelled", text: "Payment not completed. You haven’t been charged.", tone: "muted" } });
     expect(canClose(open)).toBe(true);
     expect(closeCancels(open)).toBe(true);
@@ -101,13 +101,26 @@ describe("checkoutReducer", () => {
   });
 
   it("a declined card says Stripe's words and the money; with none, a plain line", () => {
-    const declined = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "sheet", result: { kind: "failed", message: "Your card was declined." } });
+    const declined = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via: "card", result: { kind: "failed", message: "Your card was declined." } });
     expect(declined.notice).toEqual({ kind: "failed", text: "Your card was declined. You haven’t been charged.", tone: "danger" });
     expect(declined.phase).toBe("open");
-    const silent = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "sheet", result: { kind: "failed", message: null } });
+    const silent = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via: "card", result: { kind: "failed", message: null } });
     expect(silent.notice?.text).toBe("Payment didn’t go through. You haven’t been charged.");
     // Pay again: starting, the notice gone, the order kept.
     expect(checkoutReducer(declined, START)).toMatchObject({ phase: "starting", notice: null, orderId: ORDER_ID });
+  });
+
+  it("the wallet's refusal is AP3's dialog (no footer notice), cleared once seen, by the next Pay or by Done", () => {
+    const refused = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via: "wallet", result: { kind: "failed", message: "Apple Pay couldn’t take the payment." } });
+    expect(refused).toMatchObject({ phase: "open", notice: null, walletFailure: { message: "Apple Pay couldn’t take the payment." } });
+    expect(closeCancels(refused)).toBe(true);
+    expect(checkoutReducer(refused, { type: "wallet_failure_seen" }).walletFailure).toBeNull();
+    expect(checkoutReducer(refused, START)).toMatchObject({ phase: "starting", walletFailure: null });
+    const paid = checkoutReducer(checkoutReducer(refused, START), { type: "paid", via: "wallet", result: { kind: "completed" } });
+    expect(paid).toMatchObject({ phase: "confirming", walletFailure: null });
+    // A wallet the buyer closed isn't a refusal: the polite notice, no dialog.
+    const closed = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via: "wallet", result: { kind: "canceled" } });
+    expect(closed).toMatchObject({ phase: "open", walletFailure: null, notice: { kind: "cancelled" } });
   });
 
   it("a total that changed swaps the figures, says so, and goes to open without presenting", () => {
@@ -145,7 +158,7 @@ describe("checkoutReducer", () => {
   });
 
   it("confirming: pending waits, paid is Done, oversold is couldn't reserve, failed is something went wrong", () => {
-    const confirming = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "sheet", result: { kind: "completed" } });
+    const confirming = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via: "card", result: { kind: "completed" } });
     expect(checkoutReducer(confirming, { type: "order", order: { status: "pending" } }).phase).toBe("confirming");
     expect(checkoutReducer(confirming, { type: "order", order: PAID }).outcome).toEqual({ kind: "done", order: PAID });
     expect(checkoutReducer(confirming, { type: "order", order: { ...PAID, status: "oversold_refund_required" } }).outcome).toEqual({
@@ -162,7 +175,7 @@ describe("checkoutReducer", () => {
   });
 
   it("the deadline, a free order's emailed link, a missing Stripe module and processing are outcomes", () => {
-    expect(run(START, CREATED, PAYMENT, { type: "sheet", result: { kind: "canceled" } }, { type: "time_up" }).outcome).toEqual({ kind: "time_up" });
+    expect(run(START, CREATED, PAYMENT, { type: "paid", via: "card", result: { kind: "canceled" } }, { type: "time_up" }).outcome).toEqual({ kind: "time_up" });
     expect(run(START, { type: "confirmation_sent", hours: 24 }).outcome).toEqual({ kind: "check_inbox", hours: 24 });
     expect(run(START, { type: "stripe_missing" }).outcome).toEqual({ kind: "stripe_unavailable" });
     expect(run(START, CREATED, { type: "confirming" }, { type: "processing" }).outcome).toEqual({ kind: "processing" });
@@ -172,7 +185,7 @@ describe("checkoutReducer", () => {
     const before = run(START, { type: "failure", failure: { kind: "offline" } });
     expect(before).toMatchObject({ phase: "details", notice: { kind: "offline", tone: "danger" } });
     expect(before.notice?.text).toBe("You’re offline. Check your connection, then try again. You haven’t been charged.");
-    const after = run(START, CREATED, PAYMENT, { type: "sheet", result: { kind: "canceled" } }, START, { type: "failure", failure: { kind: "rate_limited" } });
+    const after = run(START, CREATED, PAYMENT, { type: "paid", via: "card", result: { kind: "canceled" } }, START, { type: "failure", failure: { kind: "rate_limited" } });
     expect(after).toMatchObject({ phase: "open", notice: { kind: "rate_limited" } });
     expect(after.notice?.text).toBe("Too many tries. Wait a minute, then try again. You haven’t been charged.");
   });

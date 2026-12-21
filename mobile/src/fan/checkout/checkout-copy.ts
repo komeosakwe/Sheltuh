@@ -19,21 +19,73 @@ import {
 export const NOT_CHARGED = "You haven’t been charged.";
 
 export const CHECKOUT_TITLE = "Checkout";
-export const CLOSE_LABEL = "Close checkout";
+/** The header's Back (App v8 E4): what it's called, and what it does once tickets are held (the X1 question first). */
+export const BACK_LABEL = "Back";
 export const YOUR_ORDER = "Your order";
+export const FEE_ROW_LABEL = "Booking fee";
+export const TOTAL = "Total";
 export const YOUR_DETAILS = "Your details";
-export const NAME_LABEL = "Your name";
-export const EMAIL_HINT = "Your tickets are sent here and kept in Tickets.";
-export const REFUND_POLICY_LABEL = "Refund policy";
+export const NAME_LABEL = "Name";
+export const EMAIL_LABEL = "Email";
+export const EMAIL_HINT = "Tickets and the receipt go to this email.";
+/** Organisers see buyers' names and emails (docs/PROJECT_CONTEXT.md): buyers are told at checkout, with the policy. */
+export const HOST_DETAILS_LEAD = "Your name and email are shared with the host of this event.";
+export const PRIVACY_POLICY = "Privacy Policy";
 
-export const PAY_BUSY = "Starting checkout…";
+/** App v8 E4's opt-in to Who's Going, done once the tickets are issued (PUT /events/{id}/going/me). */
+export const SHOW_GOING_TITLE = "Show me as going";
+export const SHOW_GOING_HELP = "Your avatar appears on the event.";
+
+export const PAYMENT = "Payment";
+export const CARD = "Card";
+/** The card box's label: Stripe's one field takes the number, expiry and CVC together. */
+export const CARD_DETAILS_LABEL = "Card details";
+export const CARD_INCOMPLETE = "Enter your card number, expiry and CVC.";
+
+/** The footer's Pay while the order is made and the payment goes through (App v8 C2). */
+export const PAY_BUSY = "Paying…";
 export const FREE_LABEL = "Get free tickets";
 export const FREE_BUSY = "Booking…";
 export const CHANGE_TICKETS = "Change tickets";
+export const INCL_FEE_LINE = "incl. booking fee";
+export const NO_FEE_LINE = "no booking fee";
 
+/** "2 tickets": the footer's count (the people a paid order admits). */
+export function ticketCount(people: number): string {
+  return `${people} ${people === 1 ? "ticket" : "tickets"}`;
+}
+
+/** App v8 E4's terms line: the terms, then what the event's refund policy means for the buyer. */
 export const PAID_LEGAL_LEAD = "By paying you agree to the";
 export const FREE_LEGAL_LEAD = "By booking you agree to the";
-export const CARD_DETAILS_NOTE = "Card details go to Stripe, not Sheltüh.";
+export const TERMS_OF_USE = "Terms of use";
+export const PURCHASE_TERMS = "Purchase terms";
+
+/** App v8 X1: Back with tickets held. Leaving cancels the order, so the tickets go back on sale at once. */
+export const LEAVE_TITLE = "Leave checkout?";
+export const LEAVE = "Leave";
+export const KEEP_BUYING = "Keep buying";
+export function leaveBody(people: number, timeLeft: string): string {
+  return `We’re holding your ${ticketCount(people)} for ${timeLeft} more. If you leave, they go back on sale.`;
+}
+
+/** App v8 AP3: the wallet refused the payment. */
+export function walletFailedTitle(wallet: string): string {
+  return `${wallet} didn’t go through`;
+}
+export function walletFailedBody(stripeMessage: string | null): string {
+  const lead = stripeMessage?.trim();
+  return `${lead ? `${/[.!?]$/.test(lead) ? lead : `${lead}.`} ` : ""}${NOT_CHARGED} Try again, or pay by card.`;
+}
+export const PAY_BY_CARD = "Pay by card";
+
+/** App v8 C3: the bank's own check (3-D Secure), shown by Stripe while the payment waits on it. */
+export const BANK_TITLE = "Check with your bank";
+export function bankBody(total: string): string {
+  return `Your bank wants to confirm this ${total} payment. Approve it in your banking app, or enter the code they sent you.`;
+}
+export const YOUR_BANK = "YOUR BANK";
+export const BANK_WAITING = "Waiting for your bank…";
 
 /** Said on the event page once an open order was cancelled by closing (§6.1). */
 export const CHECKOUT_CLOSED_ANNOUNCEMENT = `Checkout closed. ${NOT_CHARGED}`;
@@ -77,11 +129,20 @@ export const CONFIRMING: OutcomeCopy = { title: "Confirming your payment…", bo
 export const CONFIRMING_OFFLINE = "You’re offline. We’ll keep checking when you’re back.";
 export const TRY_AGAIN = "Try again";
 
-/** "You're going" (P4): "2 tickets for Neon Static. We've emailed them to you@example.com too." */
-export function doneCopy(people: number, eventTitle: string, email: string | undefined): OutcomeCopy {
-  const tickets = `${people} ${people === 1 ? "ticket" : "tickets"} for ${eventTitle}.`;
-  return { title: "You’re going", body: email ? `${tickets} We’ve emailed them to ${email} too.` : `${tickets} We’ve emailed them to you too.` };
+/**
+ * App v8 E5: "You’re going." and "2 tickets are in Tickets. Tell people — that’s how they find the night." (n counts
+ * people). The Figma's "and your Wallet" waits for wallet passes in the app (the app can't sign one).
+ */
+export function doneCopy(people: number): OutcomeCopy {
+  const tickets = people === 1 ? "1 ticket is" : `${people} tickets are`;
+  return { title: "You’re going.", body: `${tickets} in Tickets. Tell people — that’s how they find the night.` };
 }
+
+/** E5's actions. */
+export const SHARE_TO_STORY = "Share to story";
+export const SHARE_EVENT = "Share event";
+export const ADD_TO_CALENDAR = "Add to calendar";
+export const CLOSE = "Close";
 
 export const PROCESSING: OutcomeCopy = {
   title: "Your payment is processing",

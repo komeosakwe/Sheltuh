@@ -24,6 +24,7 @@ import { TicketRows } from "./checkout/TicketRows";
 import { useSelection } from "./checkout/useSelection";
 import { WaitlistAction, WAITLIST_UNAVAILABLE, type WaitlistView } from "./checkout/WaitlistAction";
 import { useLargeText } from "./large-text";
+import { refundLine } from "./refund-line";
 import type { PanelRow, PanelTier, SeatedPanel, TicketPanel } from "./ticket-panel";
 
 export const OPEN_FAILED_MESSAGE = "Couldn’t open checkout. Try again.";
@@ -210,10 +211,16 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
         <>
           <Head toggle={toggle} />
           <View style={styles.rows}>
-            <TicketRows rows={rows} ticketTypes={event.ticketTypes} quantities={quantities} onStep={step} firstPlusRef={firstPlus} />
+            <TicketRows rows={rows} ticketTypes={event.ticketTypes} quantities={quantities} onStep={step} firstPlusRef={firstPlus} rules={inSheet ? "below" : "above"} />
             {freeCapReached ? (
               <AppText variant="metaS" tone="muted">
                 {FREE_TICKETS_LIMIT_TEXT}
+              </AppText>
+            ) : null}
+            {/* App v8 E3: the refund line under the tickets, before the total (the Figma's promo code waits for the server). */}
+            {inSheet ? (
+              <AppText testID="sheet-refund-line" variant="fBodyS" tone="muted">
+                {refundLine(event)}
               </AppText>
             ) : null}
           </View>
@@ -226,8 +233,9 @@ function SelectPanel({ event, rows, onCheckout }: Props & { rows: PanelRow[] }) 
         </AppText>
       ) : null}
       {inSheet ? (
-        // App v8 E3's foot: the total (16 medium) over "2 tickets · incl. fees" (mono), Checkout at the right.
-        <View style={styles.checkout}>
+        // App v8 E3's foot: the total (16 medium) over "2 tickets · incl. fees" (mono), Checkout at the right, 17 under
+        // the bar's hairline.
+        <View style={[styles.checkout, styles.sheetFoot]}>
           <View style={styles.action}>
             {/* Checkout's name and hint say the total and the fee: hidden here, so they aren't read twice. */}
             <View style={styles.buttonSlot} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -506,6 +514,7 @@ const styles = StyleSheet.create({
   divider: { height: 1, marginHorizontal: -space(2) },
   centred: { textAlign: "center" },
   checkout: { rowGap: space(0.5) },
+  sheetFoot: { paddingTop: 5 },
   action: { flexDirection: "row", alignItems: "center", columnGap: space(1.5) },
   buttonSlot: { flex: 1 },
 });

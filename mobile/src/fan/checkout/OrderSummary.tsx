@@ -1,94 +1,131 @@
 import { StyleSheet, View } from "react-native";
-import { formatAud, formatAudExact, REFUND_ACL_STATEMENT } from "~/shared";
+import { formatAudExact } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { useLargeText } from "../large-text";
-import { REFUND_POLICY_LABEL, YOUR_ORDER } from "./checkout-copy";
+import { FEE_ROW_LABEL, TOTAL, YOUR_ORDER } from "./checkout-copy";
 import type { SummaryFigures, SummaryLine } from "./checkout-draft";
-import { feeInclusionLine } from "./selection";
 
-/** "2 × A$24.88" ("Free" for free, " · Admits 4" for a group). */
-export function lineMaths(line: SummaryLine): string {
-  const unit = line.unitTotalCents === 0 ? "Free" : formatAud(line.unitTotalCents);
-  return `${line.quantity} × ${unit}${line.admits ? ` · Admits ${line.admits}` : ""}`;
+/** One row of "Your order": "2 × Second release" and its amount before the booking fee. */
+export interface OrderRow {
+  key: string;
+  label: string;
+  amountCents: number;
+  seats?: string[];
+}
+
+export interface OrderRows {
+  rows: OrderRow[];
+  /** The booking fee row's amount; null when there's none, or the lines' fees can't be told apart (each line then shows its all-in amount). */
+  feeCents: number | null;
+  totalCents: number;
+}
+
+/** "2 × Second release" (a group ticket's count is its groups). */
+export function rowLabel(line: Pick<SummaryLine, "quantity" | "name">): string {
+  return `${line.quantity} × ${line.name}`;
+}
+
+/** A line's booking fee when it's known: the draft's own figure (lib/fees.ts), none for a free or host-pays line. */
+function lineFee(line: SummaryLine): number | null {
+  if (line.feeCents !== undefined) return line.feeCents;
+  if (line.buyerPaysFee === false || line.unitTotalCents === 0) return 0;
+  return null;
 }
 
 /**
- * "Your order" (docs/design/app-fan-b4.md §5.7): a row per line ("Early", "2 × A$24.88", the line's total), the
- * total under a white rule, and the booking fee stated once, as an inclusion. The figures are whatever the screen
- * passes: the draft's before the order exists, the server's once it has answered. Then the refund policy.
+ * "Your order" as App v8 E4 draws it: each line before its booking fee, then the booking fee (the order's own figure)
+ * on its own row, then the total. A line's fee is the draft's (lib/fees.ts); one line whose fee isn't known has the rest
+ * of the order's fee. If they still don't add up to the order's fee, the lines show their all-in amounts and there's no
+ * fee row (the total is the order's either way). Nothing here works a fee out of a price.
  */
-export function OrderSummary({ figures, refundLine }: { figures: SummaryFigures; refundLine: string | null }) {
+export function orderRows(figures: SummaryFigures): OrderRows {
+  const fees = figures.lines.map(lineFee);
+  const unknown = fees.filter((fee) => fee === null).length;
+  const sumKnown = fees.reduce<number>((total, fee) => total + (fee ?? 0), 0);
+  if (unknown === 1 && figures.buyerFeeCents >= sumKnown) fees[fees.indexOf(null)] = figures.buyerFeeCents - sumKnown;
+  const sum = fees.reduce<number>((total, fee) => total + (fee ?? 0), 0);
+  const known = fees.every((fee) => fee !== null) && sum === figures.buyerFeeCents;
+  return {
+    rows: figures.lines.map((line, index) => ({
+      key: line.key,
+      label: rowLabel(line),
+      amountCents: known ? line.lineTotalCents - (fees[index] ?? 0) : line.lineTotalCents,
+      ...(line.seats ? { seats: line.seats } : {}),
+    })),
+    feeCents: known && figures.buyerFeeCents > 0 ? figures.buyerFeeCents : null,
+    totalCents: figures.totalCents,
+  };
+}
+
+/** "A$46.00", or "Free". */
+function amount(cents: number): string {
+  return cents === 0 ? "Free" : formatAudExact(cents);
+}
+
+/**
+ * App v8 E4's "Your order": the heading (Mobile/H4), a row per line ("2 × Second release" muted, its amount), the
+ * booking fee's row, a #333 rule, then Total and its amount (Body/M Strong). Each row is one element for a screen
+ * reader. The figures are whatever the screen passes: the draft's before the order exists, the server's after.
+ */
+export function OrderSummary({ figures }: { figures: SummaryFigures }) {
   const palette = usePalette();
   const large = useLargeText();
-  const total = formatAudExact(figures.totalCents);
+  const shown = orderRows(figures);
+  const total = formatAudExact(shown.totalCents);
   return (
     <View testID="order-summary">
-      <AppText variant="heading" accessibilityRole="header">
+      <AppText variant="fH4" accessibilityRole="header">
         {YOUR_ORDER}
       </AppText>
       <View style={styles.lines}>
-        {figures.lines.map((line, index) => (
-          <View
-            key={line.key}
-            accessible
-            accessibilityLabel={`${line.name}, ${lineMaths(line)}${line.seats ? `, ${line.seats.join(", ")}` : ""}, ${line.lineTotalCents === 0 ? "Free" : formatAud(line.lineTotalCents)}`}
-            style={[styles.line, large && styles.stacked, index > 0 && { borderTopWidth: 1, borderTopColor: palette.surfaceBorder }]}
-          >
-            <View style={styles.lineText}>
-              <AppText variant="itemTitle">{line.name}</AppText>
-              <AppText variant="metaM" tone="muted">
-                {lineMaths(line)}
+        {shown.rows.map((row) => (
+          <View key={row.key} accessible accessibilityLabel={[row.label, ...(row.seats ?? []), amount(row.amountCents)].join(", ")}>
+            <View style={[styles.row, large && styles.stacked]}>
+              <AppText variant="fBodyS" tone="muted" style={styles.label}>
+                {row.label}
               </AppText>
-              {line.seats?.map((seat) => (
-                <AppText key={seat} variant="metaM" tone="muted">
-                  {seat}
-                </AppText>
-              ))}
+              <AppText variant="fBodyS" style={styles.tabular}>
+                {amount(row.amountCents)}
+              </AppText>
             </View>
-            <AppText variant="metaM" style={styles.amount}>
-              {line.lineTotalCents === 0 ? "Free" : formatAud(line.lineTotalCents)}
-            </AppText>
+            {row.seats?.map((seat) => (
+              <AppText key={seat} variant="fMono" tone="muted">
+                {seat}
+              </AppText>
+            ))}
           </View>
         ))}
+        {shown.feeCents !== null ? (
+          <View accessible accessibilityLabel={`${FEE_ROW_LABEL}, ${formatAudExact(shown.feeCents)}`} style={[styles.row, large && styles.stacked]}>
+            <AppText variant="fBodyS" tone="muted" style={styles.label}>
+              {FEE_ROW_LABEL}
+            </AppText>
+            <AppText variant="fBodyS" style={styles.tabular} testID="order-fee">
+              {formatAudExact(shown.feeCents)}
+            </AppText>
+          </View>
+        ) : null}
       </View>
-      <View style={[styles.rule, { backgroundColor: palette.foreground }]} />
-      <View accessible accessibilityLabel={`Total ${total}. ${feeInclusionLine(figures)}`}>
-        <View style={[styles.totalRow, large && styles.stacked]}>
-          <AppText variant="heading">Total</AppText>
-          <AppText variant="heading" style={[styles.amount, styles.tabular]} testID="order-total">
-            {total}
-          </AppText>
-        </View>
-        <AppText variant="metaS" tone="muted" style={styles.feeLine}>
-          {feeInclusionLine(figures)}
+      <View style={[styles.rule, { backgroundColor: palette.surfaceBorder }]} />
+      <View accessible accessibilityLabel={`${TOTAL} ${total}`} style={[styles.row, large && styles.stacked]}>
+        <AppText variant="fBodyS" style={styles.label}>
+          {TOTAL}
+        </AppText>
+        <AppText variant="fBodyMStrong" style={styles.tabular} testID="order-total">
+          {total}
         </AppText>
       </View>
-      {refundLine ? (
-        <View style={styles.refund}>
-          <AppText variant="label" tone="muted">
-            {REFUND_POLICY_LABEL}
-          </AppText>
-          <AppText variant="body">{refundLine}</AppText>
-          <AppText variant="bodyS" tone="muted">
-            {REFUND_ACL_STATEMENT}
-          </AppText>
-        </View>
-      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  lines: { marginTop: space(1.5) },
-  line: { flexDirection: "row", alignItems: "flex-start", columnGap: space(1.5), paddingVertical: space(1.5) },
-  stacked: { flexDirection: "column", alignItems: "flex-start", rowGap: space(0.5) },
-  lineText: { flex: 1, rowGap: 2 },
-  amount: { flexShrink: 0 },
-  tabular: { fontVariant: ["tabular-nums"] },
-  rule: { height: 1, marginTop: space(1.5), marginBottom: space(1.5) },
-  totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", columnGap: space(1.5) },
-  feeLine: { marginTop: space(0.5) },
-  refund: { marginTop: space(3), rowGap: space(0.5) },
+  lines: { marginTop: space(1), rowGap: space(1) },
+  row: { flexDirection: "row", alignItems: "flex-start", columnGap: space(1.5) },
+  stacked: { flexDirection: "column", rowGap: 2 },
+  label: { flex: 1 },
+  tabular: { fontVariant: ["tabular-nums"], flexShrink: 0 },
+  rule: { height: 1, marginTop: space(1), marginBottom: space(1) },
 });

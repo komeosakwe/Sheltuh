@@ -34,13 +34,45 @@ export const socialSignInEnv: SocialSignInEnv = {
 };
 
 /**
- * Apple Pay's merchant ID (Apple Developer → Identifiers → Merchant IDs), for the app checkout's PaymentSheet
- * (src/fan/checkout/payment-sheet.ts). Public: it's in the app's entitlements for anyone to read. Unset (the
+ * Apple Pay's merchant ID (Apple Developer → Identifiers → Merchant IDs), for the app checkout's Apple Pay
+ * (src/fan/checkout/native-pay.ts). Public: it's in the app's entitlements for anyone to read. Unset (the
  * default, until the owner has made one and given Stripe its certificate) means no Apple Pay: cards still work.
  */
 export const applePayEnv = {
   merchantId: process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID?.trim(),
 };
+
+/**
+ * Stripe's publishable key (`pk_live_…` / `pk_test_…`, the web's NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY): public, made to be
+ * in apps. The checkout sets Stripe up with it as it opens, so the card fields work and Google Pay can be asked about
+ * before an order exists (Stripe's Android SDK needs a key for both). The server's own key, read with each order's
+ * payment, always wins when they differ. Unset: Stripe is set up once the first Pay has made the order, so the card
+ * fields (and Google Pay) appear then.
+ */
+export const stripeEnv = {
+  publishableKey: process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim(),
+};
+
+/** A Stripe publishable key's shape (anything else is never handed to the SDK). */
+export const STRIPE_PUBLISHABLE_KEY_PATTERN = /^pk_(test|live)_[A-Za-z0-9]+$/;
+
+/** The build's Stripe publishable key when it's set and well formed; null otherwise. */
+export function stripePublishableKey(raw: string | undefined): string | null {
+  const key = raw?.trim() ?? "";
+  return STRIPE_PUBLISHABLE_KEY_PATTERN.test(key) ? key : null;
+}
+
+/**
+ * What's wrong with EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY, in words, or null (unset is fine). A production build's must be
+ * a live key: a test key there would set Stripe up in test mode under real buyers.
+ */
+export function stripePublishableKeyProblem(raw: string | undefined, production: boolean): string | null {
+  const key = raw?.trim() ?? "";
+  if (key === "") return null;
+  if (!STRIPE_PUBLISHABLE_KEY_PATTERN.test(key)) return "EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY must be a Stripe publishable key (pk_live_… or pk_test_…).";
+  if (production && !key.startsWith("pk_live_")) return "A production build's EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY must be a live key (pk_live_…).";
+  return null;
+}
 
 /** An Apple merchant ID: `merchant.` then lower-case letters, digits, dots and hyphens (`merchant.au.com.sheltuh`). */
 export const APPLE_PAY_MERCHANT_ID_PATTERN = /^merchant\.[a-z0-9.-]+$/;

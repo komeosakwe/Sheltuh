@@ -153,6 +153,10 @@ export interface SummaryLine {
   admits?: number;
   /** Seat labels, when there are some. */
   seats?: string[];
+  /** The booking fee inside `lineTotalCents`, when it's known (the draft's own figures: lib/fees.ts). */
+  feeCents?: number;
+  /** The server's word on whether the line's amounts include a booking fee (its `…/payment` lines). */
+  buyerPaysFee?: boolean;
 }
 
 export interface SummaryFigures {
@@ -187,6 +191,7 @@ export function draftFigures(draft: CheckoutDraft): SummaryFigures {
     quantity,
     unitTotalCents: getTicketBuyerTotalCents(ticket),
     lineTotalCents: selectionTotals([ticket], { [ticket.id]: quantity }).totalCents,
+    feeCents: selectionTotals([ticket], { [ticket.id]: quantity }).buyerFeeCents,
     ...(isGroupTicket(ticket) && ticket.admits ? { admits: ticket.admits } : {}),
     ...(seats.length > 0 ? { seats } : {}),
   }));

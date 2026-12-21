@@ -35,7 +35,7 @@ signing certificate, given to the `react-native-maps` config plugin as `androidG
    ```
 
    They're built into the app, so they must only ever be these public values: never a `sb_secret_` key or a
-   Stripe key. (`app.config.ts` refuses values shaped like the common server-only keys, but that's a safety net,
+   Stripe secret key. (`app.config.ts` refuses values shaped like the common server-only keys, but that's a safety net,
    not proof a value is public.)
 4. `npx expo start --go` (`npx expo login` first links it to your Expo account; without `--go` it waits for a
    development build). With the phone on the same Wi-Fi, scan the QR code in the terminal with the iPhone's
@@ -64,6 +64,12 @@ printable ASCII, or anything shaped like a common server-only key (the same list
 safety net for mistakes, not proof a value is public. A production build (`APP_PROFILE=production`) must also be on
 `https://sheltuh.com.au`, https only. That lock comes from eas.json, so only EAS builds have it: a local release
 build (`npx expo run:ios --configuration Release`, `run:android --variant release`) isn't production-locked.
+
+Two optional public values belong to the app checkout. `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` is Stripe's publishable
+key (`pk_test_…`, or `pk_live_…`, which a production build requires), the same key as the web's
+`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`. With it, Stripe is set up when the checkout opens, so the card field and Google Pay
+are there before the first Pay. Without it, they appear only after the first Pay has made the order (the order's key is
+used, and it always wins when the two differ). `EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID` (`merchant.…`) turns on Apple Pay.
 
 Version numbers are remote and auto-incremented by EAS (`appVersionSource: remote`), and EAS manages the signing
 credentials. The Google Play service-account key for `eas submit` goes into EAS with `eas credentials`, never into
@@ -121,7 +127,8 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
 - `src/auth/`: Supabase auth, the encrypted session storage (AES-GCM, its key in the keychain) and the provider.
 - `src/api/`: the app's own client for Sheltüh's API (it names itself `Sheltuh-app/<version> (<os>)`),
   `events.ts`: the fan side's public calls, never with the door's token, and `checkout.ts`: a signed-in fan's
-  checkout (paid with Stripe's PaymentSheet, an Idempotency-Key per attempt from the web's
+  checkout (paid in the app's own screen with Stripe's card field, Apple Pay or Google Pay, an Idempotency-Key per
+  attempt from the web's
   `lib/checkout-attempt-runner.ts`), its payment view and cancel, the order, and Me → Tickets.
 - `src/door/`: the door. `picker.ts` (which events the picker offers); `scan-machine.ts` (the web's scan rules,
   ported: no React, no native module); `door-words.ts` (the web's words, plus the Offline door's);
