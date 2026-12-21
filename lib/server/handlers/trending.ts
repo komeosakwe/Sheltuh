@@ -5,7 +5,7 @@ import type { Deps } from "../deps";
 import { HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { isUuid } from "../pagination";
-import { eventSelectWith, toEvent, toPublicEventFromRow } from "../records";
+import { eventSelectWith, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
 import { fail } from "../validation";
 import { sweepEventClipsSoon } from "./event-clips";
@@ -58,7 +58,10 @@ export const getTrendingEvents: Handler = async (_req, _params, { db }) => {
   const rows = await db.query(
     `${eventSelectWith(`${WHOS_GOING_OPEN} as going_open,
          (select count(*)::int from public.event_attendees a
-           where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as going_count`)}
+           where a.event_id = e.id and not ${SUSPENDED_ATTENDEE}) as going_count,
+         -- Its first approval (event_moderation_log_event_idx, oldest first: it comes before any live edit).
+         (select l.created_at from public.event_moderation_log l
+           where l.event_id = e.id and l.action = 'approved' order by l.id limit 1) as first_approved_at`)}
      join private.trending_snapshot s on s.event_id = e.id
      where e.status = 'published' and o.status = 'approved' and e.ends_at > now()
        and not exists (select 1 from private.event_curation c where c.event_id = e.id and c.excluded)
@@ -69,13 +72,12 @@ export const getTrendingEvents: Handler = async (_req, _params, { db }) => {
     rows.length < TRENDING_MIN_ITEMS
       ? []
       : rows.map((row) => {
-          const event = toEvent(row);
           const goingCount = row.going_count as number;
           if (row.going_open === true && goingCount >= TRENDING_GOING_THRESHOLD) {
             return { event: toPublicEventFromRow(row), label: "going", goingCount };
           }
-          const firstApproval = event.moderationLog.find((entry) => entry.action === "approved");
-          const justAnnounced = firstApproval !== undefined && now - Date.parse(firstApproval.at) <= JUST_ANNOUNCED_MS;
+          const firstApproval = row.first_approved_at as Date | string | null;
+          const justAnnounced = firstApproval !== null && now - new Date(firstApproval).getTime() <= JUST_ANNOUNCED_MS;
           return { event: toPublicEventFromRow(row), label: justAnnounced ? "just-announced" : "popular" };
         });
   const body: TrendingResponse = { items };

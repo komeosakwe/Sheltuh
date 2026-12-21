@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/Button";
-import { fieldClass } from "@/components/ui/Field";
 import { getClipPreview } from "@/lib/api/clips";
 import type { GetToken } from "@/lib/api/client";
 import { clipMegabytes, MAX_CLIP_BYTES, MAX_CLIP_DESCRIPTION_LENGTH } from "@/lib/clip-rules";
 import type { EventClipDraft } from "./useEventClip";
+import { FORM_LABEL, FORM_INPUT } from "@/components/dashboard/editor/form-styles";
 
 const PREVIEW_FAILED = "Couldn’t load the preview";
 const LOCAL_PREVIEW_FAILED = "This browser can’t preview this clip";
@@ -168,7 +168,7 @@ export default function EventClipField({
 
   return (
     <div className="flex flex-col gap-3" data-clip-field="">
-      <p id="event-clip-title" className="eyebrow text-muted">
+      <p id="event-clip-title" className={FORM_LABEL}>
         Event clip (optional)
       </p>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
@@ -245,7 +245,7 @@ export default function EventClipField({
 
       {hasClip && (
         <div className="flex flex-col gap-1">
-          <label htmlFor="event-clip-description" className="eyebrow text-muted">
+          <label htmlFor="event-clip-description" className={FORM_LABEL}>
             Describe the clip (required)
           </label>
           <textarea
@@ -259,7 +259,7 @@ export default function EventClipField({
             onChange={(e) => draft.setDescription(e.target.value)}
             aria-invalid={errors.description ? true : undefined}
             aria-describedby={`event-clip-description-hint${errors.description ? " event-clip-description-error" : ""}`}
-            className={fieldClass}
+            className={FORM_INPUT}
           />
           <div className="flex items-start justify-between gap-3">
             <p id="event-clip-description-hint" className="text-xs leading-4 text-muted">

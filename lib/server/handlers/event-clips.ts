@@ -55,7 +55,7 @@ import { createdPrivate, HttpError, okPrivate, type RateWindow, readJson, tooMan
 import { parseMessageText } from "../message-input";
 import { clipProblemMessage, sanitiseClip } from "../mp4";
 import { isUuid } from "../pagination";
-import { ADMIN_EVENT_SELECT, toAdminEvent } from "../records";
+import { ADMIN_EVENT_ONE_SELECT, toAdminEvent } from "../records";
 import type { Handler } from "../route";
 import { MAX_TICKETING_REASON_LENGTH } from "../ticketing-input";
 import type { AdminEventRecord, EventRecord } from "../types";
@@ -210,7 +210,7 @@ async function organiserActor(req: Request, eventId: string, deps: Deps, lockedM
 
 async function findAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord | undefined> {
   if (!isUuid(eventId)) return undefined;
-  const [row] = await db.query(`${ADMIN_EVENT_SELECT} where e.id = $1`, [eventId]);
+  const [row] = await db.query(`${ADMIN_EVENT_ONE_SELECT} where e.id = $1`, [eventId]);
   return row ? toAdminEvent(row) : undefined;
 }
 

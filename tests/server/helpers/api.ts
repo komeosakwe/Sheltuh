@@ -292,6 +292,12 @@ export function createFakeStripe() {
     accounts: {
       create: vi.fn().mockResolvedValue({ id: "acct_test_1" }),
       retrieve: vi.fn().mockResolvedValue({ id: "acct_test_1", charges_enabled: true, payouts_enabled: true }),
+      // One Australian bank account, the default for AUD.
+      listExternalAccounts: vi.fn().mockResolvedValue({
+        object: "list",
+        has_more: false,
+        data: [{ id: "ba_test_1", object: "bank_account", bank_name: "WESTPAC BANKING CORPORATION", last4: "6789", currency: "aud", default_for_currency: true }],
+      }),
     },
     accountLinks: { create: vi.fn().mockResolvedValue({ url: "https://connect.stripe.test/onboard" }) },
     checkout: {

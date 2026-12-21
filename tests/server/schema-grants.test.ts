@@ -946,6 +946,31 @@ describe("Data API lock-out", () => {
     ]);
   });
 
+  it("the age restriction, section, Who's Going setting and live edit functions exist, pin search_path, aren't security definer or client-executable", async () => {
+    const names = [
+      "age_restriction_rank",
+      "event_playlist_url_ok",
+      "event_section_body_ok",
+      "event_section_ok",
+      "event_sections_of",
+      "event_sections_ok",
+      "set_event_whos_going",
+      "organiser_edit_live_event",
+      "live_edit_log_value",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const checks = await db.query<{ conname: string }>(
+      `select conname from pg_constraint where conrelid = 'public.events'::regclass
+          and conname in ('events_age_restriction_check', 'events_sections_check') order by 1`,
+    );
+    expect(checks.map((c) => c.conname)).toEqual(["events_age_restriction_check", "events_sections_check"]);
+  });
+
   it("every `public` and `private` function pins its search_path", async () => {
     // A function without a pinned search_path resolves names through the
     // caller's (Supabase's Security Advisor: "Function Search Path Mutable").

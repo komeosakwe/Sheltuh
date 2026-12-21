@@ -179,14 +179,12 @@ function pngSize(bytes: Buffer): { width: number; height: number } {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
-test("from the card menu to the code: the tracking link is made once, then the PNG and SVG download", async ({ page }) => {
+test("the QR page: the tracking link is made once, then the PNG and SVG download", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const seen = await signedInOrganiser(page);
-  await page.goto("/dashboard/events");
+  // The Events card has no menu since the FINAL frames (807:11451); the event's Manage page links here.
+  await page.goto(`/dashboard/events/${EVENT}/qr`);
   const main = page.getByRole("main");
-  await main.getByRole("button", { name: "More for Neon Static: warehouse night" }).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "QR code" }).click();
-  await expect(page).toHaveURL(`/dashboard/events/${EVENT}/qr`);
   await expect(main.getByRole("heading", { level: 1, name: "QR code" })).toBeVisible();
   const code = main.getByRole("img", { name: `QR code for sheltuh.com.au/events/${SLUG}` });
   await expect(code).toBeVisible();

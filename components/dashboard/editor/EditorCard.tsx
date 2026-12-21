@@ -1,7 +1,11 @@
 import type { ComponentProps, ReactNode } from "react";
+import { CARD_TITLE, FORM_HINT } from "./form-styles";
 
-/** A section card of the event editor (docs/design/event-editor.md §5.4): a 1px foreground border, no shadow, always open. */
-const CARD = "rounded-card border border-foreground bg-card p-4 sm:p-5 flex flex-col gap-4";
+/**
+ * A section card of the event editor, as the New event frames draw it (807:11955 "Card · Photo" and the rest): a 1px
+ * border/subtle stroke, radius 16, 24 inside, 16 between its parts, no shadow, always open.
+ */
+const CARD = "rounded-card border border-surface-border bg-card p-6 flex flex-col gap-4";
 
 /**
  * One decision per card. With a `title` it names itself (an h3 and an optional helper line, and `action` on
@@ -13,6 +17,7 @@ export default function EditorCard({
   title,
   titleId,
   helper,
+  helperId,
   action,
   titled = true,
   className = "",
@@ -23,6 +28,8 @@ export default function EditorCard({
   /** The h3's id (the section is labelled by it). */
   titleId?: string;
   helper?: ReactNode;
+  /** The helper line's id, for a control it describes. */
+  helperId?: string;
   action?: ReactNode;
   titled?: boolean;
   className?: string;
@@ -38,16 +45,20 @@ export default function EditorCard({
   const headingId = titleId ?? `card-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   return (
     <section className={`${CARD} ${className}`.trim()} {...rest}>
-      <header className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h3 id={headingId} className="font-heading text-lg leading-6 text-foreground">
+      <header className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="flex min-w-0 flex-col gap-2">
+          <h3 id={headingId} className={CARD_TITLE}>
             {title}
           </h3>
-          {helper && <p className="max-w-prose text-sm leading-5 text-muted">{helper}</p>}
+          {helper && (
+            <p id={helperId} className={FORM_HINT}>
+              {helper}
+            </p>
+          )}
         </div>
         {action}
       </header>
-      <div className="flex flex-col gap-5">{children}</div>
+      <div className="flex flex-col gap-4">{children}</div>
     </section>
   );
 }

@@ -32,49 +32,8 @@ function renderPage(status: string, extra: Record<string, unknown> = {}) {
 }
 
 describe("EditEventPageContent", () => {
-  it("links to the event's analytics once it loads, above the editor", async () => {
-    renderPage("published");
-    const link = await screen.findByRole("link", { name: "Analytics" });
-    expect(link).toHaveAttribute("href", "/dashboard/events/evt-1/analytics");
-    expect(link.compareDocumentPosition(screen.getByText("Editor")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("links a published, Sheltüh-ticketed event's Orders beside Analytics", async () => {
-    renderPage("published", { ticketingMode: "sheltuh" });
-    const link = await screen.findByRole("link", { name: "Orders" });
-    expect(link).toHaveAttribute("href", "/dashboard/events/evt-1/orders");
-    expect(link).toHaveClass("min-h-11");
-    expect(screen.getByRole("link", { name: "Analytics" }).compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it.each([
-    ["a Sheltüh-ticketed", "sheltuh"],
-    ["an external-ticketing", "external"],
-  ])("links %s published event's QR code, after Analytics", async (_what, ticketingMode) => {
-    renderPage("published", { ticketingMode });
-    const link = await screen.findByRole("link", { name: "QR code" });
-    expect(link).toHaveAttribute("href", "/dashboard/events/evt-1/qr");
-    expect(link).toHaveClass("min-h-11");
-    expect(screen.getByRole("link", { name: "Analytics" }).compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it.each(["draft", "pending_review", "rejected"])("has no QR code link for a %s event (its page isn't public)", async (status) => {
-    renderPage(status);
-    await screen.findByRole("link", { name: "Analytics" });
-    expect(screen.queryByRole("link", { name: "QR code" })).toBeNull();
-  });
-
-  it.each([
-    ["an unpublished event", "draft", "sheltuh"],
-    ["a pending event", "pending_review", "sheltuh"],
-    ["a rejected event", "rejected", "sheltuh"],
-    ["an external-ticketing event", "published", "external"],
-  ])("has no Orders link for %s", async (_what, status, ticketingMode) => {
-    renderPage(status, { ticketingMode });
-    await screen.findByRole("link", { name: "Analytics" });
-    expect(screen.queryByRole("link", { name: "Orders" })).toBeNull();
-  });
-
+  // The event's other pages (Insights, Orders, Attendees, Check-in) and its QR code moved into the Manage event
+  // page's tabs and More menu (FINAL frame 807:11475): tests/ManageEvent.test.tsx.
   it.each([
     ["draft", "Edit event"],
     ["rejected", "Edit event"],

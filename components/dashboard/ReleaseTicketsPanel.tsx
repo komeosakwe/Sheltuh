@@ -23,9 +23,18 @@ export function releasableTicketTypes(event: EventRecord, now = Date.now()): Eve
 /**
  * Sold / total per general admission ticket type, each with a "release more" control (raise the total,
  * never lower it). A group ticket is counted and released in groups (the API counts people: groups x
- * people per ticket), so what's offered is always whole groups.
+ * people per ticket), so what's offered is always whole groups. `onChanged`: after each release (it moves the
+ * event's version, so an editor on the page can catch up before its next save).
  */
-export default function ReleaseTicketsPanel({ event, getToken }: { event: EventRecord; getToken: GetToken }) {
+export default function ReleaseTicketsPanel({
+  event,
+  getToken,
+  onChanged,
+}: {
+  event: EventRecord;
+  getToken: GetToken;
+  onChanged?: () => void;
+}) {
   const tickets = releasableTicketTypes(event);
   // Totals and sales as last confirmed by the server, by ticket type id.
   const [totals, setTotals] = useState<Record<string, { total: number; sold: number }>>({});
@@ -48,7 +57,10 @@ export default function ReleaseTicketsPanel({ event, getToken }: { event: EventR
               total={now?.total ?? ticket.quantityAvailable}
               sold={now?.sold ?? event.ticketsSold?.[ticket.id] ?? 0}
               getToken={getToken}
-              onReleased={(total, sold) => setTotals((all) => ({ ...all, [ticket.id]: { total, sold } }))}
+              onReleased={(total, sold) => {
+                setTotals((all) => ({ ...all, [ticket.id]: { total, sold } }));
+                onChanged?.();
+              }}
             />
           );
         })}
