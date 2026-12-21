@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import Link from "next/link";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DotsMark, { DotsLoader } from "@/components/brand/DotsMark";
 import UMark from "@/components/brand/UMark";
 import Wordmark from "@/components/brand/Wordmark";
@@ -110,6 +110,23 @@ describe("DotsMark", () => {
 });
 
 describe("Footer", () => {
+  // The weekly email's sign-up on (NEXT_PUBLIC_NEWSLETTER), as it will be once launched; one test below has it off.
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_NEWSLETTER", "1");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["", "0", "true"])("has no weekly email sign-up while NEXT_PUBLIC_NEWSLETTER is %j (not 1)", (value) => {
+    vi.stubEnv("NEXT_PUBLIC_NEWSLETTER", value);
+    const { container } = render(<Footer />);
+    expect(container.querySelector("[data-newsletter-signup]")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Email" })).toBeNull();
+    // Nothing else changes: the © line is still the footer's last line.
+    expect(screen.getByText(`© ${new Date().getFullYear()} Sheltüh`)).toBeInTheDocument();
+  });
+
   // Latte's 1120 footer frames: the orange wordmark 151 × 34 at every width (owner, 22 Oct 2026: never full width).
   it("is an ink section with the decorative orange wordmark, 34px tall at every width; no legal row (the 1201 frames)", () => {
     const { container } = render(<Footer />);

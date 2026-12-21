@@ -1162,7 +1162,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       beehiiv gets a copy from our server only. In order:
       1. **Publish the Privacy Policy wording first** (owner to approve;
          drafts in `architecture.md`, "Weekly email (beehiiv)"), before any
-         sign-up control is switched on.
+         sign-up control is switched on (step 7).
       2. **Apply `20261221000000_newsletter.sql` before deploying** the code
          that uses it (check with `scripts/check-applied-migrations.sql`: its
          row reads true). Deployed without it, the routes answer 503
@@ -1193,7 +1193,15 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
          `/api/cron/newsletter` hourly at :15 (needs Pro). After the next
          run, its function log has no `BEEHIIV_API_KEY and
          BEEHIIV_PUBLICATION_ID` warning and no `401/403` error.
-      7. **Smoke test with the owner's own addresses only** (two of them):
+      7. **Last: switch the sign-up on.** Only once the Privacy Policy
+         wording (step 1) is live and the migration (step 2) is applied:
+         Vercel → Settings → Environment Variables →
+         `NEXT_PUBLIC_NEWSLETTER=1` (Production), then **redeploy** (it's
+         baked in at build time). That shows the footer's sign-up, the
+         sign-up form's tick box and Settings' switch
+         (`lib/newsletter-flag.ts`). Unset, none of them shows; the API
+         routes and the cron work either way.
+      8. **Smoke test with the owner's own addresses only** (two of them):
          - Footer form with address A: the email "Confirm your weekly what's
            on email" arrives; press Confirm on the page it opens. Within a
            minute beehiiv (Audience → Subscribers) shows A, active, with

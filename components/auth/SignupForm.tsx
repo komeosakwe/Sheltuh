@@ -13,6 +13,7 @@ import { forgetNewsletterIntent, rememberNewsletterIntent } from "@/lib/auth/new
 import { emailError, passwordError } from "@/lib/auth/password-rules";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { currentNewsletterConsent } from "@/lib/newsletter";
+import { newsletterEnabled } from "@/lib/newsletter-flag";
 import { withNext } from "@/lib/safe-next-path";
 
 const FORM_ERROR_ID = "signup-error";
@@ -34,7 +35,8 @@ type Field = "email" | "password";
  * ticked for them. The account can only opt in once its email is verified, so
  * a ticked sign-up is noted for /verify (lib/auth/newsletter-intent.ts), and an
  * unticked one clears any earlier note. Apple and Google sign-ups have no tick
- * box (docs/architecture.md, "Weekly email (beehiiv)").
+ * box (docs/architecture.md, "Weekly email (beehiiv)"). Only while the weekly email is switched on
+ * (NEXT_PUBLIC_NEWSLETTER, lib/newsletter-flag.ts); otherwise there's no box and nothing is noted.
  */
 export default function SignupForm({ next }: { next?: string } = {}) {
   const auth = useAuth();
@@ -97,7 +99,7 @@ export default function SignupForm({ next }: { next?: string } = {}) {
       // The form went while it waited: send nothing.
       if (token === HUMAN_CHECK_CANCELLED) return;
       await auth.signUp(email.trim(), password, token);
-      if (newsletter) rememberNewsletterIntent(email.trim(), NEWSLETTER.version);
+      if (newsletter && newsletterEnabled()) rememberNewsletterIntent(email.trim(), NEWSLETTER.version);
       else forgetNewsletterIntent();
       router.push(withNext("/verify", next, { email: email.trim() }));
     } catch (err) {
@@ -154,6 +156,7 @@ export default function SignupForm({ next }: { next?: string } = {}) {
         rules
       />
 
+      {newsletterEnabled() && (
       <div className="flex flex-col gap-1">
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <input
@@ -171,6 +174,7 @@ export default function SignupForm({ next }: { next?: string } = {}) {
           {NEWSLETTER.hint}
         </p>
       </div>
+      )}
 
       {error && (
         <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger">

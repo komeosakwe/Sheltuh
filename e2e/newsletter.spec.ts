@@ -5,7 +5,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
  * request answered here; docs/architecture.md, "Weekly email (beehiiv)"):
  * the footer's sign-up worked with the keyboard only (success, refusals and
  * the "Did you mean …?"), the emailed link's confirm page, and Settings'
- * switch. Runs in "chromium" (desktop) and "phone-375".
+ * switch. Runs in "chromium" (desktop) and "phone-375". The controls show only
+ * with NEXT_PUBLIC_NEWSLETTER=1 (lib/newsletter-flag.ts), which
+ * playwright.config.ts's dev server sets.
  */
 
 const DAY = 86_400_000;
