@@ -1428,14 +1428,113 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        its own instance with its own connections to the pooler.
 4. [ ] Pro plan once you sell tickets (Hobby is non-commercial), and now
        required anyway: `vercel.json` schedules `/api/cron/checkout-expiry`
-       every 2 minutes, which Hobby refuses to deploy. The plan change alone
-       doesn't touch the other cron schedules: edit `vercel.json` and
-       redeploy as in "Cron schedules" above.
+       every 2 minutes, the email queue every 5 minutes and payouts hourly,
+       which Hobby refuses to deploy (docs/schedules.md). After the deploy,
+       check Settings → Cron Jobs lists all three; if the Supabase
+       `email-outbox-retry` runner was ever scheduled (Hobby), unschedule it
+       (`select cron.unschedule('email-outbox-retry');`).
 5. [ ] Domain: attach `sheltuh.com.au` (see the owner's private notes for the
        Cloudflare setup). Keep its Cloudflare record **DNS only** (grey cloud): a
        Cloudflare proxy in front would be a second, unmanaged cache over
        the CDN windows below, and would break client-IP rate limiting. The landing page currently lives on a Cloudflare Worker; decide
        when the app replaces it.
+
+## Error tracking (Sentry)
+
+Server and browser errors, the cron jobs' runs and an overdue email queue go
+to Sentry, so an outage is noticed before customers report it. All of it is
+off until the DSN is set: without `SENTRY_DSN` the server never starts the
+SDK, and without `NEXT_PUBLIC_SENTRY_DSN` the browser never downloads it
+(`instrumentation.ts`, `instrumentation-client.ts`, `lib/sentry/options.ts`).
+
+**What is reported.** A page that fails to render (Next's `onRequestError`);
+an API route's 500 or 502 (`lib/server/route.ts`: never a 4xx, never a 503,
+the API's designed "switched off / busy" answer), with the method, path and
+status only; uncaught browser errors; each cron run as a Sentry Crons
+check-in (`email-outbox` every 5 minutes, `payouts` hourly,
+`checkout-expiry` every 2 minutes; a missed, failed or overlong run becomes
+an issue after two in a row and resolves after one good run); "Email queue
+overdue" when a run leaves jobs overdue (docs/schedules.md); and 5% of
+requests and page loads as performance traces (`SENTRY_TRACES_SAMPLE_RATE`,
+`NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`).
+
+**Privacy** (Privacy Act; the logs' rule applies). `sendDefaultPii: false`
+(no IP address, cookies or user); no session replay; local variables never
+captured. Every event, trace and breadcrumb passes `lib/sentry/scrub.ts`
+before it's sent: request bodies, cookies, query strings and environment
+dropped; only harmless headers kept (never `Authorization`, `Cookie`,
+`Referer` or the client's IP); URLs cut to their path; email addresses,
+tokens, JWTs, API keys, client secrets, order ids and long opaque strings
+replaced wherever they appear (`tests/sentry-scrub.test.ts`). **Sentry is a
+new service provider holding technical data from visitors' requests (their
+browser, the page, what failed): the Privacy Policy needs to name it** (an
+overseas recipient: Sentry stores data in the US or the EU, the region chosen
+when the organisation is created) before the DSN is set in Production.
+
+1. [ ] Create the Sentry organisation (sentry.io, the free Developer plan is
+       enough to start) and choose its **data region** (US or EU; it can't
+       be changed later). Then one project: platform **Next.js**, name e.g.
+       `sheltuh-web`. Skip the setup wizard: the code is already in the repo.
+2. [ ] Project → Settings → Security & Privacy: turn on **Data Scrubber**,
+       **Use Default Scrubbers** and **Prevent Storing of IP Addresses**
+       (belt and braces over our own scrubbing).
+3. [ ] Vercel environment variables, **Production only** (Preview stays off
+       unless you want its errors too; then give Preview
+       `SENTRY_ENVIRONMENT=preview`):
+       `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` (the same value: Project →
+       Settings → Client Keys (DSN)); for source maps, `SENTRY_AUTH_TOKEN`
+       (Settings → Developer Settings → Organization Tokens → create one: it
+       only has the source-map upload scope; a secret, never committed),
+       `SENTRY_ORG` and `SENTRY_PROJECT` (the slugs in the project's URL).
+       Optional: `SENTRY_TRACES_SAMPLE_RATE` / `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`
+       (0 to 1, default 0.05). Redeploy (the `NEXT_PUBLIC_` value is baked in
+       at build time). Without `SENTRY_AUTH_TOKEN` errors are still reported,
+       but browser stack traces point at minified code.
+4. [ ] Check it: after the deploy, Issues should stay empty under normal
+       use; Crons should show `email-outbox`, `payouts` and
+       `checkout-expiry` with green check-ins within 5 minutes (the free plan
+       may include fewer cron monitors than three: if Sentry refuses one,
+       keep `email-outbox` and `checkout-expiry`). To see a test error, open
+       the browser console on the site and run
+       `setTimeout(() => { throw new Error("Sentry test") })`; then resolve
+       the issue.
+5. [ ] Alerts (Alerts → Create Alert), each emailing the owner:
+       - **New issue**: "A new issue is created" (Issues alert, all
+         environments = production). This covers the "Email queue overdue"
+         issue and every cron monitor's failure too.
+       - **Spike**: "Number of events in an issue is more than 50 in 1 hour",
+         and a Metric alert on errors: "Number of errors > 100 in 5
+         minutes" (an outage, a bad deploy).
+       - **Email queue overdue**: an Issues alert with the filter "The
+         event's tags match `alert` equals `email-queue-overdue`" and
+         "The issue is seen more than 2 times in 30 minutes" (the queue has
+         stayed behind across several runs), so it also re-notifies after the
+         issue was resolved and comes back.
+       - **Crons**: each monitor's own settings → notify on failure (on by
+         default when the monitor is created by the first check-in; check the
+         recipient).
+6. [ ] Settings → Subscription → **Spike Protection** on, so a flood of one
+       error can't use up the month's quota.
+
+## Uptime monitoring
+
+`GET /api/health` is the uptime check: `{"ok":true}` (200) when the database
+answered `select 1` within 3 seconds, `{"ok":false}` (503) otherwise. Public,
+never cached (`no-store`), nothing else in it (`lib/server/handlers/health.ts`).
+
+1. [ ] Point one monitor at `https://sheltuh.com.au/api/health`, every 1 to 5
+       minutes, alerting the owner by email (and SMS if offered) on a non-200
+       or a timeout after 2 failures in a row. Any of: **Sentry Uptime**
+       (Alerts → Uptime Monitors; the free plan includes one), **Better
+       Stack** (free: 10 monitors, 3-minute checks) or **UptimeRobot** (free:
+       50 monitors, 5-minute checks, commercial use needs a paid plan: check
+       their terms).
+2. [ ] Optional second and third monitors, if the free plan allows: the home
+       feed `https://sheltuh.com.au/api/events?limit=1` (200) and the
+       webhook endpoint's reachability (`POST` isn't possible from most
+       monitors; a `GET https://sheltuh.com.au/api/stripe/webhook` answering
+       405 means the route is up). Stripe also emails the account when
+       webhook deliveries keep failing (Stripe → Developers → Webhooks).
 
 ## Usage and marketing analytics (PostHog, Vercel)
 

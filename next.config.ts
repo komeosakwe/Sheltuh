@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { assertPostHogHost, assertPostHogKey, resolveAnalyticsConfig } from "./lib/analytics-config";
@@ -276,6 +277,41 @@ export const nextConfig: NextConfig = {
 };
 
 /**
+ * Error tracking's build step (docs/DEPLOYMENT.md, "Error tracking (Sentry)"):
+ * only with SENTRY_AUTH_TOKEN (a build-time secret, never committed), which
+ * uploads the build's source maps to Sentry, so a production stack trace
+ * points at our source. The maps are then removed from the build output (the
+ * plugin's default for the hidden maps it turns on), so they're never served.
+ * Without the token the config is exactly nextConfig: no upload, no plugin.
+ * Sentry itself runs (or not) with SENTRY_DSN / NEXT_PUBLIC_SENTRY_DSN at
+ * runtime either way (instrumentation.ts, instrumentation-client.ts).
+ */
+export function withErrorTracking(
+  config: NextConfig,
+  env: Record<string, string | undefined> = process.env,
+): NextConfig {
+  const authToken = env.SENTRY_AUTH_TOKEN?.trim();
+  if (!authToken) return config;
+  return withSentryConfig(config, {
+    authToken,
+    org: env.SENTRY_ORG?.trim(),
+    project: env.SENTRY_PROJECT?.trim(),
+    silent: !env.CI,
+    telemetry: false,
+    widenClientFileUpload: true,
+    // Vercel bills an ISR write only when the output changed: keep what Sentry adds to a page identical between regenerations.
+    deterministicPrerenders: true,
+    // No session replay is used: leave its code out of the browser bundle.
+    bundleSizeOptimizations: {
+      excludeDebugStatements: true,
+      excludeReplayIframe: true,
+      excludeReplayShadowDom: true,
+      excludeReplayWorker: true,
+    },
+  });
+}
+
+/**
  * Next calls this with the phase it's loading the config for. The logo check
  * runs in the production-build phase only (`next build`, and `next typegen`,
  * which loads the config in that phase too); the Stripe key check above runs
@@ -283,5 +319,5 @@ export const nextConfig: NextConfig = {
  */
 export default function config(phase: string): NextConfig {
   if (phase === PHASE_PRODUCTION_BUILD) assertOAuthLogos(process.env.NEXT_PUBLIC_AUTH_PROVIDERS);
-  return nextConfig;
+  return withErrorTracking(nextConfig);
 }

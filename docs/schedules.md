@@ -16,50 +16,78 @@ winter than in its summer. The conversions below were checked with
 
 | Job | Schedule (UTC) | Melbourne, AEDT | Melbourne, AEST | What it does |
 | --- | --- | --- | --- | --- |
-| `GET /api/cron/email-outbox` | `0 21 * * *` (daily 21:00) | 8:00 am | 7:00 am | Sends due outbox emails: retries of failed ticket emails, waitlist emails and follower emails that weren't sent straight after the request that queued them, follower emails held back by the one-a-day limit, and organisers' messages to ticket holders that weren't sent straight away. First it **queues the day-before event reminders** (`private.queue_event_reminders`): each run queues a reminder for every ticket holder of an event that starts today (3 hours or more away) or tomorrow in its own time zone, once per person per event. |
-| `GET /api/cron/payouts` | `30 21 * * *` (daily 21:30) | 8:30 am | 7:30 am | Sends the organisers' shares that are due, for orders made with `DELAYED_PAYOUTS=1`: 2 days after the event ended (`lib/server/order-transfers.ts`, docs/architecture.md "Delayed payouts"). With nothing due, or the switch off, it does nothing. |
+| `GET /api/cron/email-outbox` | `*/5 * * * *` (every 5 minutes) | every 5 min | every 5 min | Sends due outbox emails: retries of failed ticket emails, waitlist emails and follower emails that weren't sent straight after the request that queued them, follower emails held back by the one-a-day limit, and organisers' messages to ticket holders that weren't sent straight away. First it **queues the day-before event reminders** (`private.queue_event_reminders`): each run queues a reminder for every ticket holder of an event that starts today (3 hours or more away) or tomorrow in its own time zone, once per person per event; tomorrow's events wait for 8 am in the event's zone (`EVENT_REMINDER_FROM_HOUR`, below). After the drain it checks for overdue jobs and reports them to Sentry ("Email queue overdue"), then refreshes Trending. **Needs Vercel Pro.** |
+| `GET /api/cron/payouts` | `30 * * * *` (hourly, at half past) | every hour | every hour | Sends the organisers' shares that are due, for orders made with `DELAYED_PAYOUTS=1`: 2 days after the event ended (`lib/server/order-transfers.ts`, docs/architecture.md "Delayed payouts"). With nothing due, or the switch off, it does nothing. **Needs Vercel Pro.** |
 | `GET /api/cron/checkout-expiry` | `*/2 * * * *` (every 2 minutes) | every 2 min | every 2 min | Closes card checkouts whose 15-minute pay deadline has passed: expires each one's Stripe session (or cancels the app's payment intent: the only bound on one, which never expires itself), then fails the order and releases its seats (docs/architecture.md, "Checkout pay deadline", "App checkout"). At most 50 a run; with nothing overdue it's one indexed claim. **Needs Vercel Pro** (Hobby refuses a deploy with a cron more often than daily). |
 
 The email outbox's run also rebuilds the home page's Trending snapshot
 (`private.refresh_trending()`) and sweeps stale event-clip objects, after it
-has queued the reminders and sent its emails. So each day, in UTC: **21:00**
-the email run (reminders queued, outbox drained, then Trending refreshed),
-**21:30** the payouts run. Trending used to be its own cron,
-`GET /api/cron/trending` at `20 17 * * *`; the payouts job took the slot (Hobby allows two crons). The
-trending route still works when called with the secret, but nothing schedules it.
+has queued the reminders and sent its emails, so Trending is at most about 5
+minutes old. Trending used to be its own cron, `GET /api/cron/trending` at
+`20 17 * * *`; the payouts job took the slot when Hobby allowed two crons.
+The trending route still works when called with the secret, but nothing
+schedules it.
 
 All three routes (and `/api/cron/trending`, when called) need `CRON_SECRET` in Vercel; Vercel sends it as
 `Authorization: Bearer …`, and without it the routes refuse every call
 (`lib/server/cron-auth.ts`). Each run's result shows under Vercel → Project →
-Settings → Cron Jobs.
+Settings → Cron Jobs. With `SENTRY_DSN` set, each run also checks in with
+Sentry Crons (monitors `email-outbox`, `payouts`, `checkout-expiry`;
+`lib/server/monitoring.ts` `CRON_MONITORS`, kept in step with `vercel.json` by
+`tests/cron-config.test.ts`): a run that is missed, fails or runs too long
+becomes a Sentry issue after two in a row (docs/DEPLOYMENT.md, "Error tracking
+(Sentry)").
 
-Daily is the Hobby plan's limit, not a design choice. What it costs:
+### The email queue every 5 minutes: what it costs and why it's safe
 
-- A ticket email still goes out straight after payment, but if that send
-  fails, its retries (designed as 1 min, 5 min, 30 min, 2 h, 6 h,
-  `EMAIL_RETRY_DELAYS_SECONDS`) all wait for the next 8 am (7 am) run. A
-  buyer whose first email failed can wait up to a day.
-- Waitlist and follower emails also go straight after the request that
-  queued them, up to 100 per run and within the drain's time budget. The
-  rest, and any follower email held back by the one-a-day limit, wait for
-  the next daily run.
-- Trending is up to a day old (a 5-minute email runner from Supabase Cron
-  refreshes it every 5 minutes too).
-- **Event reminders go out at the daily run.** An event tomorrow gets its
-  reminders at that day's 8 am (7 am) Melbourne run, the morning before; an
-  event that is already today at the run (and at least 3 hours away) gets
-  one that morning ("Today: …"). Anything booked after the run, or an event
-  that starts before the next run, is reminded by the next run or not at
-  all. With a 5-minute runner the reminders are queued just after the
-  event's local midnight; `EVENT_REMINDER_FROM_HOUR`
-  (`lib/server/handlers/email-outbox.ts`, 0 now) holds tomorrow's events
-  until a morning hour (say 8) once a frequent runner is in place. An email
-  at midnight on the 5-minute runner is the owner's call to make.
-- A payout that fails (Stripe unreachable, the platform balance too low) is
-  retried by the next daily run, not after the designed 1 hour, 6 hours and
-  24 hours; an organiser's share can therefore arrive a day or two after it
-  was due. The payout schedule is "2 to 3 days after the event ends": the
-  shares become due 48 hours after `ends_at` and the job runs once a day.
+- **Cheap when idle.** A run with nothing to send is three small queueing
+  statements (welcomes, reminders, ticket transfer expiries; each skips at
+  once if another run holds its advisory lock), one "anything due?" probe
+  (`anyEmailJobDue`: two `exists` checks on the outbox's partial indexes
+  `email_outbox_due_idx` and `email_outbox_leased_idx`), one upsert of the
+  run record and the Trending refresh. It no longer tries a lease for each of
+  the drain's twelve phases when nothing is due. 288 runs a day.
+- **Safe to overlap.** Jobs are leased one at a time with `for update skip
+  locked` and a 2-minute lease, so two runs (or a run and a send straight
+  after a request) never send the same job at once. Delivery is
+  at-least-once: a run cut off mid-send leaves its lease to expire and the
+  job is sent again later.
+- **Inside its time limit.** The drain stops claiming after 30 seconds
+  (`DRAIN_BUDGET_MS`); the last send can take up to 50 more (SMTP's
+  timeouts), then Trending is refreshed. The route's `maxDuration` is 120
+  seconds, so a run isn't cut off mid-send, and it's well under the 5-minute
+  interval.
+- **Throughput.** Each run sends at most 100 jobs, of which reminders and
+  organisers' messages share 60 (`BULK_SHARE_OF_DRAIN`): up to about 720
+  bulk emails an hour (in practice fewer: a run stops claiming after 30
+  seconds, one SMTP send at a time). The daily caps (reminders 800, organiser
+  messages 600) and the mailbox's own sending limit (docs/supabase-setup.md)
+  still apply.
+- **Overdue alert.** When a run had something to send, it then counts what is
+  still overdue: a ticket, waitlist, follower, review, onboarding or alert
+  email due more than 15 minutes ago (or whose lease ran out that long ago),
+  or a reminder or organiser message due more than 2 hours ago (a big
+  event's burst takes several runs by design). Anything found is reported as
+  one Sentry issue, "Email queue overdue", with the counts and the oldest
+  wait. `GET /api/admin/emails/health` shows the same detail per kind.
+
+### Event reminders: the morning, not midnight
+
+`EVENT_REMINDER_FROM_HOUR` (server-only, `Deps.eventReminderFromHour`;
+default **8**) holds an event that is *tomorrow* until that hour in the
+event's own time zone, so with the 5-minute runner a Friday-night event's
+reminder goes out from 8 am on Thursday, Melbourne time for a Melbourne
+event, Perth time for a Perth one. Set it to `0` to send from local midnight
+(the old behaviour), or another whole hour from 0 to 23; an invalid value is
+ignored (8, with a warning in the logs). An event that is already *today* (3
+hours or more away) never waits for the hour: a ticket bought the evening
+before for a morning event whose order turns 6 hours old after midnight can
+still be reminded in the night. That's rare; changing it needs a migration
+(`private.queue_event_reminders` treats today's events this way by design).
+
+Payout retries (Stripe unreachable, the platform balance too low) now come
+back within the hour instead of the next day; an organiser's share becomes
+due 48 hours after `ends_at` and is sent by the next hourly run.
 
 ### Supabase Cron (`pg_cron`, scheduled by hand)
 
@@ -83,23 +111,12 @@ query above.
 
 ## Running the Vercel jobs more often
 
-### Option 1: Vercel Pro
+### Option 1: Vercel Pro (in place)
 
-Pro allows sub-daily crons. **Upgrading the plan alone changes nothing**:
-the schedules live in `vercel.json`, so edit it and redeploy, for example:
-
-```json
-{ "path": "/api/cron/email-outbox", "schedule": "*/5 * * * *" },
-{ "path": "/api/cron/payouts", "schedule": "30 * * * *" },
-{ "path": "/api/cron/checkout-expiry", "schedule": "*/2 * * * *" }
-```
-
-(Keep the checkout-expiry line: `vercel.json` already has it, and it needs
-Pro.)
-
-Then check the new schedules under Settings → Cron Jobs after the deploy.
-(Don't deploy these schedules on Hobby: the repo's notes record that Hobby
-refuses deployments with more frequent crons.)
+The site is on Pro and `vercel.json` has the sub-daily schedules above. A
+schedule change needs a redeploy; check the new schedules under Settings →
+Cron Jobs after it. Don't deploy them to a Hobby project: Hobby refuses
+deployments with crons more often than daily.
 
 ### Option 2: stay on Hobby, schedule from Supabase
 

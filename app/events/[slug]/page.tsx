@@ -12,6 +12,26 @@ interface EventDetailsPageProps {
 }
 
 /**
+ * Cached for everyone (Incremental Static Regeneration), so a visit doesn't
+ * render the page and read the database again: the HTML is the same for every
+ * visitor, because live mode's server render is only the link-preview metadata
+ * (a published event's public fields) and the client-side shell; the event
+ * itself, and everything about the visitor (signed in, going, saved, Who's
+ * Going) loads in the browser (components/LiveEventDetails.tsx). A cached page
+ * is served for up to 60 seconds (EVENT_PAGE_REVALIDATE_SECONDS,
+ * lib/server/deps.ts), then rendered again in the background; a publish, an
+ * edit of a published event, an image change or a takedown marks every event
+ * page stale at once (Deps.revalidateEventPages). Next needs this value as a
+ * literal.
+ */
+export const revalidate = 60;
+
+/** No event is rendered at build time: each is rendered on its first visit, then cached (ISR for every slug). */
+export function generateStaticParams(): { slug: string }[] {
+  return [];
+}
+
+/**
  * Server-side, so link previews (Open Graph, Twitter/X) and the canonical URL
  * are in the HTML crawlers read, though live mode renders the page itself
  * client-side. Live: a published event's details, read with the page's own
