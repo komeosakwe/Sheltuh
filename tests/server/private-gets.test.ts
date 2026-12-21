@@ -27,6 +27,7 @@ import { getMe } from "@/lib/server/handlers/me";
 import { listMyTickets } from "@/lib/server/handlers/my-tickets";
 import { adminGetMemberProfile } from "@/lib/server/handlers/member-profiles";
 import { getUnreadCount, listConversations } from "@/lib/server/handlers/messages";
+import { getMyNewsletter, runNewsletterCron } from "@/lib/server/handlers/newsletter";
 import { adminListOrganiserLinks } from "@/lib/server/handlers/organiser-links";
 import { getMyOrganiser } from "@/lib/server/handlers/organisers";
 import { getMyEventsSummary, getMyOverview } from "@/lib/server/handlers/organiser-summary";
@@ -109,6 +110,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "runTrendingCron", handler: h(runTrendingCron), as: asCron },
   { name: "runPayoutsCron", handler: h(runPayoutsCron), as: asCron },
   { name: "runCheckoutExpiryCron", handler: h(runCheckoutExpiryCron), as: asCron },
+  { name: "runNewsletterCron", handler: h(runNewsletterCron), as: asCron },
   // A member's own things
   { name: "listBlocks", handler: h(listBlocks), as: asMember },
   { name: "listConversations", handler: h(listConversations), as: asMember },
@@ -120,6 +122,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "listMyFollowingIds", handler: h(listMyFollowingIds), as: asMember },
   { name: "getFollow", handler: h(getFollow), as: asMember, params: () => ({ organiserId: organiser.organiserId }) },
   { name: "getMe", handler: h(getMe), as: asMember },
+  { name: "getMyNewsletter", handler: h(getMyNewsletter), as: asMember },
   { name: "listMyTickets", handler: h(listMyTickets), as: asMember },
   { name: "getMyProfile", handler: h(getMyProfile), as: asMember },
   { name: "getMyGoing", handler: h(getMyGoing), as: asMember, params: event },

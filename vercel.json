@@ -5,6 +5,7 @@
   "crons": [
     { "path": "/api/cron/email-outbox", "schedule": "0 21 * * *" },
     { "path": "/api/cron/payouts", "schedule": "30 21 * * *" },
-    { "path": "/api/cron/checkout-expiry", "schedule": "*/2 * * * *" }
+    { "path": "/api/cron/checkout-expiry", "schedule": "*/2 * * * *" },
+    { "path": "/api/cron/newsletter", "schedule": "15 * * * *" }
   ]
 }
