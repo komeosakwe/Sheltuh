@@ -1797,10 +1797,37 @@ expired (see "App checkout").
 
 ## App checkout
 
-The native app (`mobile/`) sells paid tickets with Stripe's PaymentSheet
-instead of the web's embedded form (this is the server side; the app's
-screens come separately). It is the same paid checkout, with a payment
-intent in place of the Checkout Session, and no migration.
+The native app (`mobile/`) sells paid tickets in its own checkout screen
+(App v8 E4, `mobile/src/fan/checkout/`) instead of the web's embedded form.
+It is the same paid checkout, with a payment intent in place of the
+Checkout Session, and no migration. The app pays the order's payment
+intent with Stripe's React Native SDK (`@stripe/stripe-react-native`):
+
+- **Card:** Stripe's `CardField`, one native field for the number, expiry
+  and CVC (no postcode; the card number never reaches the app's
+  JavaScript), confirmed with `confirmPayment` and the buyer's name and
+  email as billing details. A bank's check (3-D Secure) runs in Stripe's
+  own view while the app shows "Check with your bank" (E4-C3).
+- **Wallets:** `PlatformPay`: Apple Pay or Google Pay through Stripe's own
+  `PlatformPayButton` (never a custom button), confirmed with
+  `confirmPlatformPayPayment` for the server's total. Offered, and chosen
+  first, only when `isPlatformPaySupported` says the phone can pay with it;
+  Apple Pay also needs `EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID`. A refusal is
+  E4-AP3 ("Apple Pay didn't go through"), with Try again and Pay by card.
+- **The publishable key.** `GET …/payment`'s `paymentSheet.publishableKey`
+  (below) is always the one Stripe is confirmed with. The app may also be
+  built with the optional `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` (the same
+  key as the web's `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`; `pk_live_…` in a
+  production build): with it, Stripe is set up as the checkout opens, so
+  the card field and the wallet button are there before the first Pay;
+  without it, they appear once the first Pay has made the order (the
+  order's key wins when the two differ). `mobile/README.md` has the build
+  values.
+
+The server names (`APP_PAYMENT_SHEET`, `paymentUi: "payment_sheet"`,
+`paymentSheet`, `OrderPaymentSheet`) date from a first design around
+Stripe's PaymentSheet and are kept for compatibility: the app sends
+`paymentUi: "payment_sheet"` for its card field and wallets alike.
 
 - **Off by default (dark launch).** `APP_PAYMENT_SHEET=1` (server-only,
   never `NEXT_PUBLIC_`; `paymentSheetEnabled`,
@@ -1858,7 +1885,7 @@ intent in place of the Checkout Session, and no migration.
   `transfer_data.destination`, a `transfer` order (`DELAYED_PAYOUTS`)
   `transfer_group: orderId` instead, as for a session. No `customer`,
   ephemeral key, `setup_future_usage` or `receipt_email`: anyone holding
-  the order id can load the sheet, so no saved card is ever offered, and
+  the order id can pay it, so no saved card is ever offered, and
   the ticket email is ours. Stripe idempotency key
   `payment-intent-<orderId>`, `STRIPE_SESSION_REQUEST`. The fee change
   guard is kept: before Stripe is called, the order's lines are priced by
@@ -1931,8 +1958,8 @@ intent in place of the Checkout Session, and no migration.
   used (the app always sends one). `canceled` fails a pending order and
   releases a seated order's holds (`failPendingOrder`, shared with
   `checkout.session.expired`). `payment_intent.payment_failed` isn't
-  subscribed to (and is ignored if sent): the buyer can try again in the
-  same sheet, and a payment intent that is still payable at the pay
+  subscribed to (and is ignored if sent): the buyer can try again on the
+  same screen, and a payment intent that is still payable at the pay
   deadline is cancelled by the deadline read, Back or the sweeper (which
   rechecks one it found `processing`, above). `charge.refunded` and the
   refund events need nothing new: fulfilment records the payment intent on
@@ -1999,10 +2026,10 @@ intent in place of the Checkout Session, and no migration.
 - **Cancelling mid-3D Secure** (a payment intent in `requires_action`
   when the deadline passes): Stripe refuses or accepts the cancel; we
   release nothing on a refusal (`unconfirmed`, retried). What Stripe does
-  with a challenge still open in the sheet is unverified: the owner's
+  with a challenge still open in Stripe's view is unverified: the owner's
   sandbox run on an EAS build covers it.
 - **The order id is the credential**, as on the web: whoever holds it can
-  load the sheet (never a saved card) and pay for the order, nothing more.
+  read the payment (never a saved card) and pay for the order, nothing more.
 - **Orphan payment intents whose id we never learnt.** When Stripe didn't
   answer the create call (timeout, connection error, 409, rate limit), it
   may still have made the payment intent. A general admission order is

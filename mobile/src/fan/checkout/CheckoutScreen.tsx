@@ -4,9 +4,9 @@ import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Alert, AppState, BackHandler, Platform, StyleSheet, type TextInputInstance, type TextInstance } from "react-native";
-import { cancelCheckout, checkoutOrderId, getCheckoutPayment, getOrder, startCheckout, type CheckoutInput } from "~/api/checkout";
-import { ApiError } from "~/api/client";
-import { setMyGoing } from "~/api/going";
+import { cancelCheckout, checkoutErrorCode, checkoutOrderId, getCheckoutPayment, getOrder, startCheckout, type CheckoutInput } from "~/api/checkout";
+import { ApiError, type ApiClient } from "~/api/client";
+import { joinWhosGoing } from "~/api/going";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { applePayEnv, applePayMerchantId, stripeEnv, stripePublishableKey } from "~/config/env";
@@ -17,12 +17,20 @@ import { deviceTicketsCache } from "~/fan/tickets/device";
 import { itemKey, orderView } from "~/fan/tickets/ticket-view";
 import { chooseTicket } from "~/fan/tickets/tickets-store";
 import { seatCheckout, seatReturnFromCancel, seatReturnFromError, seatReturnFromOutcome, type SeatCheckoutReturn } from "~/fan/seats/handoff";
-import { buyerNameError, type CheckoutResult, type CustomerOrder, type MyTicketOrderItem } from "~/shared";
+import { buyerNameError, type CancelOrderResult, type CheckoutResult, type CustomerOrder, type MyTicketOrderItem } from "~/shared";
 import { announceQueued, focusOn } from "~/ui/announce";
-import { siteUrl } from "~/ui/legal";
-import { CARD_DETAILS_LABEL, CARD_INCOMPLETE, CHECKOUT_CLOSED_ANNOUNCEMENT, PAID_WHILE_CLOSING_BODY, PAID_WHILE_CLOSING_TITLE, VIEW_TICKETS } from "./checkout-copy";
+import { openSitePage, siteUrl } from "~/ui/legal";
+import {
+  CARD_DETAILS_LABEL,
+  CARD_INCOMPLETE,
+  CHECKOUT_CLOSED_ANNOUNCEMENT,
+  PAID_WHILE_CLOSING_BODY,
+  PAID_WHILE_CLOSING_TITLE,
+  PAYMENT_STILL_BUSY,
+  VIEW_TICKETS,
+} from "./checkout-copy";
 import { checkoutDraft, draftFigures, draftLines, draftSeats, isEmptyDraft, type CheckoutDraft, type DraftEvent } from "./checkout-draft";
-import { canClose, checkoutReducer, classifyFailure, closeCancels, initialCheckout, isFree, type CheckoutEvent, type CheckoutState } from "./checkout-machine";
+import { canClose, checkoutReducer, classifyFailure, closeCancels, initialCheckout, isFree, type CheckoutEvent, type CheckoutState, type Failure } from "./checkout-machine";
 import { checkoutSelections } from "./checkout-store";
 import { holdTime } from "./CheckoutCountdown";
 import { CheckoutView } from "./CheckoutView";
@@ -44,6 +52,7 @@ import {
 } from "./native-pay";
 import { CARD_FIELD_HEIGHT } from "./PaymentOptions";
 import { loadStripeModule, type CardFieldInput, type StripeModule } from "./stripe-module";
+import { goingNoteFor, readShowGoing, showGoingUnavailable, type GoingNote, type ShowGoingCheck } from "./show-going";
 import { isStripeRedirect, stripeReturnUrl } from "./stripe-redirect";
 
 /** Confirming: the order is read every 2 s, 12 times; 3 unanswered reads in a row show the offline line (§6.3). */
@@ -57,6 +66,42 @@ export const DEADLINE_GRACE_MS = 1_000;
  * picker says what happened to the held seats as it comes into view (otherwise: release_failed, the hold lapses).
  */
 export const SEAT_RELEASE_WAIT_MS = 8_000;
+
+/**
+ * Stripe busy (503 `payment_provider_unavailable` on the payment read or the cancel): asked again after the server's
+ * Retry-After, or `defaultMs` when it didn't say, never sooner than `minMs` or later than `maxMs`. A cancel is tried
+ * `cancelTries` times in all; the deadline's read `deadlineTries`; Pay is pressed again by itself `autoPays` times
+ * after one press of the buyer's, then the footer says to try again later (Pay stays).
+ */
+export const BUSY_RETRY = { defaultMs: 5_000, minMs: 1_000, maxMs: 60_000, cancelTries: 3, deadlineTries: 3, autoPays: 3 } as const;
+
+/** How long to wait before asking again, for Stripe busy (BUSY_RETRY); null for any other failure. */
+export function busyRetryMs(err: unknown): number | null {
+  if (!(err instanceof ApiError) || err.status !== 503 || checkoutErrorCode(err) !== "payment_provider_unavailable") return null;
+  return busyWaitMs(err.retryAfterMs);
+}
+
+export function busyWaitMs(retryAfterMs: number | null): number {
+  return Math.min(Math.max(retryAfterMs ?? BUSY_RETRY.defaultMs, BUSY_RETRY.minMs), BUSY_RETRY.maxMs);
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Cancels the order (POST …/cancel), asking again after Retry-After while Stripe's busy (nothing is released until
+ * Stripe confirms the payment is closed), up to BUSY_RETRY.cancelTries in all. Runs on after the screen has gone.
+ */
+export async function cancelPatiently(api: ApiClient, orderId: string): Promise<CancelOrderResult> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await cancelCheckout(api, orderId);
+    } catch (err) {
+      const wait = busyRetryMs(err);
+      if (wait === null || attempt >= BUSY_RETRY.cancelTries) throw err;
+      await sleep(wait);
+    }
+  }
+}
 
 /** Where Me → Tickets and a ticket are. */
 const TICKETS = "/tickets";
@@ -146,6 +191,14 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const [bankCheck, setBankCheck] = useState(false);
   const [showGoing, setShowGoing] = useState(true);
   const showGoingRef = useRef(true);
+  // Whether "Show me as going" can work (read before Pay), and what E5 says when joining Who's Going was refused.
+  const [goingCheck, setGoingCheck] = useState<ShowGoingCheck>("unknown");
+  const [goingRefused, setGoingRefused] = useState<GoingNote | null>(null);
+  // Stripe busy on the payment read: Pay, pressed again by itself after Retry-After (the buyer can press it sooner).
+  const busyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const payAgain = useRef<() => void>(() => undefined);
+  const autoPress = useRef(false);
+  const autoPays = useRef(0);
   const [shareFailed, setShareFailed] = useState<string | null>(null);
   const merchantId = applePayMerchantId(applePayEnv.merchantId);
   const [expoGo] = useState(isExpoGo);
@@ -270,8 +323,20 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         leave();
         return;
       }
-      const failure = classifyFailure(err, { hasOrder: latest.current.orderId !== null });
+      const classified = classifyFailure(err, { hasOrder: latest.current.orderId !== null });
+      // Still busy after the screen's own tries: said, and left to the buyer's next press.
+      const failure: Failure =
+        classified.kind === "busy" && autoPays.current >= BUSY_RETRY.autoPays ? { kind: "error", message: PAYMENT_STILL_BUSY } : classified;
       dispatch({ type: "failure", failure });
+      if (failure.kind === "busy") {
+        autoPays.current += 1;
+        if (busyTimer.current) clearTimeout(busyTimer.current);
+        busyTimer.current = setTimeout(() => {
+          busyTimer.current = null;
+          const now = latest.current;
+          if (mounted.current && now.phase === "open" && now.notice?.kind === "busy") payAgain.current();
+        }, busyWaitMs(failure.retryAfterMs));
+      }
       if (failure.kind === "signed_out") router.push(FAN_SIGN_IN);
       if (failure.kind === "unverified") member.askToConfirmEmail(CONFIRM_EMAIL_TO_BUY);
       if (failure.kind === "sheet_off") {
@@ -314,7 +379,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       }
       const sdk = await ensureStripe();
       if (!sdk) {
-        cancelCheckout(api, orderId).then(
+        cancelPatiently(api, orderId).then(
           (result) => handBack(seatReturnFromCancel(result)),
           () => handBack(seatReturnFromCancel(null)),
         );
@@ -347,6 +412,13 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const pay = useCallback(async () => {
     const now = latest.current;
     if (now.phase === "starting" || now.phase === "paying" || !api) return;
+    if (busyTimer.current) {
+      clearTimeout(busyTimer.current);
+      busyTimer.current = null;
+    }
+    // The buyer's own press starts the screen's tries again.
+    if (!autoPress.current) autoPays.current = 0;
+    autoPress.current = false;
     const buyerName = name.trim();
     if (!now.orderId) {
       const problem = buyerNameError(name);
@@ -411,12 +483,46 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     }
   }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail]);
 
+  useEffect(() => {
+    payAgain.current = () => {
+      autoPress.current = true;
+      pay();
+    };
+  }, [pay]);
+
+  // Gone: no press of Pay by itself after.
+  useEffect(
+    () => () => {
+      if (busyTimer.current) clearTimeout(busyTimer.current);
+    },
+    [],
+  );
+
+  // "Show me as going" (App v8 E4, on by default): read before Pay whether it can work. It can't without a Who's Going
+  // profile, or with Who's Going off for the event: then it's off, can't be turned on, and says why (show-going.ts).
+  useEffect(() => {
+    if (!api || !account) return;
+    const controller = new AbortController();
+    readShowGoing(api, eventId, controller.signal).then(
+      (check) => {
+        if (controller.signal.aborted || !mounted.current) return;
+        setGoingCheck(check);
+        if (showGoingUnavailable(check) !== null) {
+          showGoingRef.current = false;
+          setShowGoing(false);
+        }
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [api, account, eventId]);
+
   const close = useCallback(() => {
     setLeaving(null);
     const now = latest.current;
     if (!canClose(now) || closing.current) return;
     if (closeCancels(now) && api && now.orderId) {
-      const cancel = cancelCheckout(api, now.orderId);
+      const cancel = cancelPatiently(api, now.orderId);
       cancel
         .then((result) => {
           if (result.status !== "paid") return;
@@ -497,15 +603,20 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   }, [ending, handBack]);
 
   // Done: the selection starts again, and the tickets are kept on this phone for the door (the encrypted cache). With
-  // "Show me as going" on, the buyer joins Who's Going (best effort: it needs their Who's Going profile, and a refusal
-  // changes nothing about the tickets).
+  // "Show me as going" on, the buyer joins Who's Going. A refusal changes nothing about the tickets, but it's never
+  // silent: E5 says so, with a link to make a profile for the 409 (no Who's Going profile).
   const done = state.outcome?.kind === "done" ? state.outcome.order : null;
   const goingSent = useRef(false);
   useEffect(() => {
     if (!done) return;
     if (showGoingRef.current && api && !goingSent.current) {
       goingSent.current = true;
-      setMyGoing(api, { id: eventId, ticketingMode: "sheltuh" }, true).catch(() => undefined);
+      joinWhosGoing(api, eventId).then(
+        () => undefined,
+        (err: unknown) => {
+          if (mounted.current) setGoingRefused(goingNoteFor(err));
+        },
+      );
     }
     checkoutSelections.clear(eventId);
     const orderId = latest.current.orderId;
@@ -608,14 +719,20 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   }, [unconfirmed, api, dispatch]);
 
   // The countdown ran out with the order open: the server's verdict a second later (time's up, or paid in time).
+  // Stripe busy: asked again after Retry-After (BUSY_RETRY.deadlineTries in all), then time's up.
   const expire = useCallback(() => {
-    setTimeout(() => {
+    const read = (attempt: number) => {
       const now = latest.current;
-      if (now.phase !== "open" || !now.orderId || !api) return;
+      if (now.phase !== "open" || !now.orderId || !api || !mounted.current) return;
       getCheckoutPayment(api, now.orderId)
         .then((lookup) => dispatch(lookup.status === "open" ? { type: "time_up" } : { type: "payment", lookup, receivedAt: Date.now() }))
-        .catch(() => dispatch({ type: "time_up" }));
-    }, DEADLINE_GRACE_MS);
+        .catch((err: unknown) => {
+          const wait = busyRetryMs(err);
+          if (wait !== null && attempt < BUSY_RETRY.deadlineTries) setTimeout(() => read(attempt + 1), wait);
+          else dispatch({ type: "time_up" });
+        });
+    };
+    setTimeout(() => read(1), DEADLINE_GRACE_MS);
   }, [api, dispatch]);
 
   const busy = state.phase === "starting" || state.phase === "paying";
@@ -677,6 +794,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         walletButton,
       }}
       showGoing={showGoing}
+      showGoingUnavailable={showGoingUnavailable(goingCheck)}
       onShowGoing={(value) => {
         showGoingRef.current = value;
         setShowGoing(value);
@@ -713,6 +831,10 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         onAddToCalendar: () => {
           WebBrowser.openBrowserAsync(calendarUrl(slug)).catch(() => undefined);
         },
+        // Not shown on Who's Going: the 409 (no profile) or, with the toggle off for want of one, a quiet link to
+        // make it; any other refusal, a line. Nothing when the buyer turned it off, or Who's Going is off.
+        goingNote: goingRefused ?? (goingCheck === "no_profile" ? "profile" : null),
+        onMakeProfile: () => openSitePage(siteUrl("/profile")),
       }}
       titleRef={titleRef}
       nameRef={nameRef}

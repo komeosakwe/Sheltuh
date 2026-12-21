@@ -77,6 +77,7 @@ import { CheckoutOutcome, type OutcomeAction } from "./CheckoutOutcome";
 import { payLabel, type PayMethod } from "./native-pay";
 import { OrderSummary } from "./OrderSummary";
 import { PaymentOptions } from "./PaymentOptions";
+import type { GoingNote } from "./show-going";
 import { YoureGoing } from "./YoureGoing";
 
 /** The purchase terms on sheltuh.com.au (P2: the legal pages open in the phone's browser). */
@@ -135,6 +136,9 @@ export interface DoneActions {
   onShareEvent: () => void;
   onAddToCalendar: () => void;
   shareFailed: string | null;
+  /** The buyer wasn't shown on Who's Going: no profile (a link to make one), or it failed (show-going.ts). */
+  goingNote?: GoingNote | null;
+  onMakeProfile?: () => void;
 }
 
 interface Props extends CheckoutViewActions {
@@ -146,6 +150,8 @@ interface Props extends CheckoutViewActions {
   imageUrl: string | undefined;
   pay: PayView;
   showGoing: boolean;
+  /** Why "Show me as going" can't work (it's off and can't be turned on), or null. */
+  showGoingUnavailable?: string | null;
   onShowGoing: (value: boolean) => void;
   dialogs: CheckoutDialogs;
   done: DoneActions;
@@ -286,6 +292,8 @@ export function CheckoutView(props: Props) {
         onAddToCalendar={done.onAddToCalendar}
         onViewTickets={props.onViewTickets}
         shareFailed={done.shareFailed}
+        goingNote={done.goingNote ?? null}
+        onMakeProfile={done.onMakeProfile}
       />
     );
   }
@@ -430,7 +438,19 @@ export function CheckoutView(props: Props) {
 
             <View style={styles.section}>
               {/* Read when the tickets are issued, so it can change while paying (App v8 C2 keeps it at full strength). */}
-              <ToggleRow title={SHOW_GOING_TITLE} help={SHOW_GOING_HELP} value={props.showGoing} onChange={props.onShowGoing} />
+              <ToggleRow
+                title={SHOW_GOING_TITLE}
+                help={props.showGoingUnavailable ? undefined : SHOW_GOING_HELP}
+                value={props.showGoing}
+                onChange={props.onShowGoing}
+                disabled={Boolean(props.showGoingUnavailable)}
+              />
+              {/* At full strength under the dimmed row: why it's off (no Who's going profile, or Who's going is off). */}
+              {props.showGoingUnavailable ? (
+                <AppText testID="show-going-reason" variant="fBodyS" tone="muted">
+                  {props.showGoingUnavailable}
+                </AppText>
+              ) : null}
             </View>
 
             {free ? null : (

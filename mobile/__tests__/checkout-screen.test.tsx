@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { File } from "expo-file-system";
 import * as WebBrowser from "expo-web-browser";
 import { useImperativeHandle, type ReactNode, type Ref } from "react";
-import { AccessibilityInfo, Alert, BackHandler, Pressable, Share, TextInput } from "react-native";
+import { AccessibilityInfo, Alert, BackHandler, Linking, Pressable, Share, TextInput } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { cancelCheckout, getCheckoutPayment, getOrder, startCheckout } from "~/api/checkout";
 import { ApiError, type ApiClient } from "~/api/client";
@@ -464,7 +464,159 @@ describe("the checkout screen", () => {
     await fillIn();
     await press("Pay A$49.76");
     await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
-    expect(mockApi.request).not.toHaveBeenCalled();
+    // Only the reads of whether it could work (before Pay); never the join.
+    expect(mockApi.request).not.toHaveBeenCalledWith(expect.stringContaining("/going/me"), expect.objectContaining({ method: "PUT" }));
+  });
+
+  describe("Show me as going never fails silently", () => {
+    const requests = jest.mocked(mockApi.request);
+    const joined = () => requests.mock.calls.some(([path, options]) => path === `/events/${EVENT.id}/going/me` && (options as { method?: string } | undefined)?.method === "PUT");
+    /** The account's Who's Going (GET …/going/me), the public summary (GET …/going), and the join's answer. */
+    function answers({ hasProfile = true, closed = false, join }: { hasProfile?: boolean; closed?: boolean; join?: () => unknown } = {}) {
+      requests.mockImplementation(async (path: string, options?: { method?: string }) => {
+        if (path === `/events/${EVENT.id}/going`) return { count: 0, closed, countHidden: !closed };
+        if (path === `/events/${EVENT.id}/going/me` && options?.method === "PUT") return join ? join() : { going: true, eligible: true, hasProfile };
+        if (path === `/events/${EVENT.id}/going/me`) return { going: false, eligible: false, hasProfile };
+        throw new Error(`unexpected ${path}`);
+      });
+    }
+
+    it("no Who's going profile: off, can't be turned on, says why; Done joins nothing and links to make one", async () => {
+      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+      answers({ hasProfile: false });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("show-going-reason")).toHaveTextContent("You’ll need a Who’s going profile first. Make one on sheltuh.com.au."));
+      const toggle = screen.getByRole("switch", { name: "Show me as going" });
+      expect(toggle.props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(joined()).toBe(false);
+      await fireEvent.press(screen.getByRole("link", { name: "Set up your profile to appear in Who’s going" }));
+      expect(openURL).toHaveBeenCalledWith(siteUrl("/profile"));
+      openURL.mockRestore();
+    });
+
+    it("Who's going off for the event: off, says so, and E5 has nothing to add", async () => {
+      answers({ closed: true });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("show-going-reason")).toHaveTextContent("Who’s going is off for this event."));
+      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(joined()).toBe(false);
+      expect(screen.queryByTestId("going-profile-link")).toBeNull();
+      expect(screen.queryByTestId("going-not-shown")).toBeNull();
+    });
+
+    it("with a profile it stays on, joins, and E5 says nothing more", async () => {
+      answers();
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await act(async () => undefined);
+      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true, disabled: false });
+      expect(screen.queryByTestId("show-going-reason")).toBeNull();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(joined()).toBe(true));
+      expect(screen.queryByTestId("going-profile-link")).toBeNull();
+      expect(screen.queryByTestId("going-not-shown")).toBeNull();
+    });
+
+    it("the join's 409 (no profile after all): E5 links to make one", async () => {
+      answers({
+        join: () => {
+          throw new ApiError(409, "Create a profile before you show that you're going.");
+        },
+      });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("going-profile-link")).toBeTruthy());
+    });
+
+    it("any other refusal of the join (a suspended profile's 403): E5 says it didn't work", async () => {
+      answers({
+        join: () => {
+          throw new ApiError(403, "Your profile can't be shown on events right now.");
+        },
+      });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("going-not-shown")).toHaveTextContent("Couldn’t add you to Who’s going. Try again from the event page."));
+      expect(screen.queryByTestId("going-profile-link")).toBeNull();
+    });
+  });
+
+  describe("general admission holds and a busy payment provider", () => {
+    it("tickets_held: the rest are in other people's baskets, and Change tickets", async () => {
+      start.mockRejectedValueOnce(
+        new ApiError(409, "The rest of the \"Early\" tickets are in other people's baskets right now.", undefined, { code: "tickets_held" }),
+      );
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("The rest are in other people’s baskets. Try again in a few minutes."));
+      await press("Change tickets");
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    });
+
+    it("Stripe busy on the payment read: says so, keeps Pay, and tries again by itself after Retry-After", async () => {
+      payment.mockRejectedValueOnce(new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 1_000));
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Our payment provider’s busy. Trying again in a moment. You haven’t been charged."));
+      expect(screen.getByRole("button", { name: "Pay A$49.76" })).toBeEnabled();
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+      // No second press: the screen reads the payment again after the server's 1 s, then pays.
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy(), { timeout: 4000 });
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(payment).toHaveBeenCalledTimes(2);
+      expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+    });
+
+    it("Stripe still busy after the screen's own tries: says to try later, and Pay stays", async () => {
+      const busy = () => new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 1_000);
+      payment.mockRejectedValue(busy());
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(
+        () => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Our payment provider’s still busy. Try again in a few minutes. You haven’t been charged."),
+        { timeout: 6000 },
+      );
+      // The buyer's press, then three of the screen's own: no more.
+      expect(payment).toHaveBeenCalledTimes(4);
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 1_500)));
+      expect(payment).toHaveBeenCalledTimes(4);
+      expect(screen.getByRole("button", { name: "Pay A$49.76" })).toBeEnabled();
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    }, 12_000);
+
+    it("Stripe busy on the cancel: Leave asks again after Retry-After", async () => {
+      stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+      cancel.mockRejectedValueOnce(new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 1_000));
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/Payment not completed/));
+      await leaveCheckout();
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2), { timeout: 4000 });
+      expect(cancel).toHaveBeenLastCalledWith(mockApi, ORDER_ID);
+    });
   });
 
   it("You're going.: Share event, Share to story (the story card, as an image), Add to calendar", async () => {

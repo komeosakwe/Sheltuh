@@ -9,6 +9,7 @@ import { Button } from "~/ui/Button";
 import { Icon } from "~/ui/Icon";
 import { IconButton } from "~/ui/IconButton";
 import { QuantityStepper } from "../checkout/QuantityStepper";
+import { TICKETS_IN_BASKETS, ticketsHeld } from "../tickets-held";
 import { kindWords, tierPrice } from "./model";
 import { plural } from "./selection";
 
@@ -170,7 +171,7 @@ export function SeatDetails({ seats, tierById, totals, emptyText, onRemove, gaTi
                 <View style={styles.grow}>
                   <AppText variant="itemTitle">{ticket.name}</AppText>
                   <AppText variant="metaS" tone="muted">
-                    {ticket.soldOut ? "Sold out" : `${tierPrice(ticket)} · standing, no seat`}
+                    {ticket.soldOut ? "Sold out" : ticketsHeld(ticket) ? TICKETS_IN_BASKETS : `${tierPrice(ticket)} · standing, no seat`}
                   </AppText>
                 </View>
                 <QuantityStepper

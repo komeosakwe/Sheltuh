@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
-import { AccessibilityInfo, AppState, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
+import { AccessibilityInfo, Alert, AppState, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
@@ -19,6 +19,8 @@ import { WAITLIST_NOTE } from "~/fan/checkout/WaitlistAction";
 import { CHOOSE_AT_CHECKOUT } from "~/fan/ticket-panel";
 import { whenLine } from "~/fan/figma-labels";
 import { trackingRefs } from "~/fan/tracking-refs";
+import { TICKETS_IN_BASKETS } from "~/fan/tickets-held";
+import type { GoingSummaryWithInterest } from "~/fan/useGoing";
 import { adaptPublicEvent, formatAud, FREE_TICKETS_LIMIT_TEXT, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
 import { brand, dark, fanLook, figma, radius, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
@@ -62,13 +64,19 @@ const OPEN_GOING: GoingSummary = { count: 113, closed: false, countHidden: false
 interface Answers {
   /** The event, or a function (throw to fail; never resolve to stay loading). */
   event: PublicEvent | (() => unknown);
-  going?: GoingSummary | (() => unknown);
+  going?: GoingSummaryWithInterest | (() => unknown);
   /** The account's own going (GET, PUT, DELETE …/going/me): the answer for a method. */
   mine?: (method: string) => unknown;
+  /** The ticketless "I'm going" (GET, PUT, DELETE …/interested/me); none: the route isn't there (an older server). */
+  interest?: (method: string) => unknown;
 }
 
-function route({ event, going = OPEN_GOING, mine }: Answers) {
+function route({ event, going = OPEN_GOING, mine, interest }: Answers) {
   return (path: string, options: RequestOptions = {}) => {
+    if (path.endsWith("/interested/me")) {
+      if (!interest) throw new ApiError(404, "Not found.");
+      return interest(options.method ?? "GET");
+    }
     if (path.endsWith("/going/me") || path.endsWith("/external-going/me")) {
       if (!mine) throw new ApiError(404, "Not found.");
       return mine(options.method ?? "GET");
@@ -462,6 +470,148 @@ describe("the event page", () => {
       await screen.findByRole("header", { name: "Here & Now" });
       await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
       expect(await screen.findByRole("header", { name: "Sign in to say you’re going" })).toBeTruthy();
+    });
+  });
+
+  describe("I’m going without a ticket (the ticketless interest, on a Sheltüh-ticketed event)", () => {
+    const prompt = async () => within(await screen.findByTestId("going-prompt"));
+    const calls = (suffix: string, method: string) => mockApi.calls.filter((call) => call.path === `/events/${eventId(1)}${suffix}` && call.options.method === method);
+    const NO_TICKET = () => ({ going: false, eligible: false, hasProfile: false });
+    /** The interest, held here: PUT says it, DELETE undoes it, or `fail` refuses the PUT. */
+    function interest(fail?: () => never) {
+      let interested = false;
+      return (method: string) => {
+        if (method === "PUT") {
+          if (fail) fail();
+          interested = true;
+        }
+        if (method === "DELETE") interested = false;
+        return { interested, open: true };
+      };
+    }
+
+    it("anyone signed in says I’m going from the sheet (PUT …/interested/me, never Who’s Going), and Undo takes it back", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { going: { count: 0, closed: false, countHidden: true, interestedCount: null }, mine: NO_TICKET, interest: interest() });
+      await screen.findByRole("button", { name: "I’m going to Here & Now" });
+      await fireEvent.press(screen.getByRole("button", { name: "Who’s going? Are you going too?" }));
+      const sheet = await prompt();
+      expect(sheet.getByText("Say you’re going and you’ll add to the count. Only the number shows, never your name.")).toBeTruthy();
+      expect(sheet.queryByRole("button", { name: "Get tickets" })).toBeNull();
+      await fireEvent.press(sheet.getByRole("button", { name: "I’m going to Here & Now" }));
+      expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
+      expect(calls("/interested/me", "PUT")).toHaveLength(1);
+      expect(calls("/going/me", "PUT")).toHaveLength(0);
+      // Interested is going: the row says so while the count is withheld.
+      const row = screen.getByRole("button", { name: "You’re going. Are you going too?" });
+      await fireEvent.press(row);
+      const going = await prompt();
+      expect(screen.getByRole("header", { name: "You’re going" })).toBeTruthy();
+      expect(going.getByText("You’re in the count for this one.")).toBeTruthy();
+      await fireEvent.press(going.getByRole("button", { name: "Not going to Here & Now" }));
+      expect(await screen.findByRole("button", { name: "I’m going to Here & Now" })).toBeTruthy();
+      expect(calls("/interested/me", "DELETE")).toHaveLength(1);
+      expect(screen.getByRole("button", { name: "Who’s going? Are you going too?" })).toBeTruthy();
+    });
+
+    it("a ticket holder with a profile joins Who’s Going instead (PUT …/going/me)", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      let going = false;
+      const mine = (method: string) => {
+        if (method === "PUT") going = true;
+        return { going, eligible: true, hasProfile: true };
+      };
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine, interest: interest() });
+      await screen.findByRole("button", { name: "I’m going to Here & Now" });
+      await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
+      const sheet = await prompt();
+      expect(sheet.getByText("Show other ticket holders you’re going.")).toBeTruthy();
+      await fireEvent.press(sheet.getByRole("button", { name: "I’m going to Here & Now" }));
+      expect(await screen.findByRole("button", { name: "Going to Here & Now" })).toBeTruthy();
+      expect(calls("/going/me", "PUT")).toHaveLength(1);
+      expect(calls("/interested/me", "PUT")).toHaveLength(0);
+    });
+
+    it("a ticket holder without a profile can still add to the count, and is told where to make one", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, { mine: () => ({ going: false, eligible: true, hasProfile: false }), interest: interest() });
+      await screen.findByRole("button", { name: "I’m going to Here & Now" });
+      await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
+      const sheet = await prompt();
+      expect(sheet.getByText("Say you’re going to add to the count, or make a Who’s going profile on sheltuh.com.au to join the list.")).toBeTruthy();
+    });
+
+    it.each([
+      ["Who’s going and the ticketless count together", { count: 113, closed: false, countHidden: false, interestedCount: 5 }, "118 going"],
+      ["the ticketless count alone, Who’s going withheld below 3", { count: 0, closed: false, countHidden: true, interestedCount: 4 }, "4 going"],
+      ["the ticketless count alone, Who’s going switched off", { count: 0, closed: true, countHidden: false, interestedCount: 7 }, "7 going"],
+      ["Who’s going alone, the ticketless count withheld", { count: 12, closed: false, countHidden: false, interestedCount: null }, "12 going"],
+    ])("the going row counts %s", async (_, going, text) => {
+      await openEvent(publicEvent(1, { title: "Counted" }), {}, { going });
+      expect(await screen.findByText(text, { includeHiddenElements: true })).toBeTruthy();
+      expect(screen.getByRole("button", { name: `${text}. Are you going too?` })).toBeTruthy();
+    });
+
+    it("both withheld: “Who’s going?”, never a number", async () => {
+      await openEvent(publicEvent(1, { title: "Quiet" }), {}, { going: { count: 0, closed: false, countHidden: true, interestedCount: null } });
+      await screen.findByRole("header", { name: "Quiet" });
+      await act(async () => undefined);
+      expect(screen.queryByText(/ going$/, { includeHiddenElements: true })).toBeNull();
+      expect(screen.getByRole("button", { name: "Who’s going? Are you going too?" })).toBeTruthy();
+    });
+
+    it("an unconfirmed email (403) gets the confirm-email prompt, and the button goes back", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, {
+        mine: NO_TICKET,
+        interest: interest(() => {
+          throw new ApiError(403, "Verify your email first.");
+        }),
+      });
+      await fireEvent.press(await screen.findByRole("button", { name: "I’m going to Here & Now" }));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith("Confirm your email to say you’re going", expect.any(String), expect.any(Array), expect.anything()));
+      expect(screen.getByRole("button", { name: "I’m going to Here & Now" })).toBeTruthy();
+      alert.mockRestore();
+    });
+
+    it.each([
+      ["429 (30 an hour)", new ApiError(429, "Too many requests.", undefined, undefined, 3_600_000), "That’s a lot of taps. Try again in a few minutes."],
+      ["409 ended", new ApiError(409, "This event has ended.", undefined, { code: "ended" }), "This event’s over, so going’s closed."],
+      ["409 external", new ApiError(409, "This event's tickets are sold elsewhere.", undefined, { code: "external" }), "Tickets for this one are sold elsewhere now. Pull down to refresh."],
+      ["401", new ApiError(401, "Sign in again."), "Sign in again to say you’re going."],
+    ])("a %s refusal says so in a line, and the button goes back", async (_, failure, text) => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1, { title: "Here & Now" }), {}, {
+        mine: NO_TICKET,
+        interest: interest(() => {
+          throw failure;
+        }),
+      });
+      await fireEvent.press(await screen.findByRole("button", { name: "I’m going to Here & Now" }));
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "I’m going to Here & Now" })).toBeTruthy();
+    });
+  });
+
+  describe("general admission holds: none left right now, but not sold out", () => {
+    it("a tier with remaining 0 and not sold out says the rest are in other people’s baskets, with no stepper and no Sold out", async () => {
+      await openEvent(
+        publicEvent(1, {
+          title: "Held",
+          ticketTypes: [ticket({ id: "t1", name: "Early", priceCents: 2300, remaining: 0, soldOut: false }), ticket({ id: "t2", name: "Door", priceCents: 3000 })],
+        }),
+      );
+      const panel = await buyPanel();
+      const row = panel.getByTestId("ticket-row-t1");
+      expect(within(row).getByText(TICKETS_IN_BASKETS)).toBeTruthy();
+      expect(within(row).queryByText("Sold out")).toBeNull();
+      expect(within(row).queryByRole("button", { name: "Add one Early" })).toBeNull();
+      expect(within(panel.getByTestId("ticket-row-t2")).getByRole("button", { name: "Add one Door" })).toBeTruthy();
+      // Said with the row's name, as one element.
+      const [early] = adaptPublicEvent(publicEvent(1, { ticketTypes: [ticket({ id: "t1", name: "Early", priceCents: 2300 })] })).ticketTypes;
+      if (!early) throw new Error("expected a ticket type");
+      expect(within(row).getByLabelText(`Early, ${formatAud(getTicketBuyerTotalCents(early))}, ${TICKETS_IN_BASKETS}`)).toBeTruthy();
     });
   });
 

@@ -12,6 +12,7 @@ import {
   type StepperLimit,
   type TicketType,
 } from "~/shared";
+import { TICKETS_IN_BASKETS, ticketsHeld } from "../tickets-held";
 import { checkoutLook, PRESELECT_SINGLE } from "./options";
 
 /**
@@ -30,15 +31,19 @@ export interface CheckoutSelection {
 /** Said when Checkout is pressed with nothing chosen (focus moves to the first on-sale row's +). */
 export const CHOOSE_FIRST_MESSAGE = "Choose a ticket first.";
 
-/** Can be chosen in the panel: not sold out, not waiting for the tier above to sell out, not seated. */
+/**
+ * Can be chosen in the panel: not sold out, not waiting for the tier above to sell out, not seated, and not all in
+ * other people's checkouts right now (ticketsHeld).
+ */
 export function isOnSale(ticket: TicketType): boolean {
-  return ticket.soldOut !== true && !ticket.opensAfter && !ticket.seated;
+  return ticket.soldOut !== true && !ticket.opensAfter && !ticket.seated && !ticketsHeld(ticket);
 }
 
 /** Why a type that's no longer on sale can't stay chosen (said when a reload drops it). */
 function notOnSaleReason(ticket: TicketType): string {
   const opens = ticket.soldOut === true ? null : opensWhenText(ticket);
-  return opens ? `${opens}.` : "Sold out.";
+  if (opens) return `${opens}.`;
+  return ticket.soldOut !== true && ticketsHeld(ticket) ? TICKETS_IN_BASKETS : "Sold out.";
 }
 
 /**

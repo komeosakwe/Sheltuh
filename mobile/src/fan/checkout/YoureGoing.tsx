@@ -14,6 +14,7 @@ import { topBarTop } from "~/ui/Screen";
 import { EventImage } from "../EventImage";
 import { ADD_TO_CALENDAR, CLOSE, SHARE_EVENT, SHARE_TO_STORY, VIEW_TICKETS, doneCopy } from "./checkout-copy";
 import type { DraftEvent } from "./checkout-draft";
+import { GOING_NOT_SHOWN, GOING_PROFILE_LINK, type GoingNote } from "./show-going";
 
 interface Props {
   event: DraftEvent;
@@ -30,6 +31,9 @@ interface Props {
   onViewTickets: () => void;
   /** Sharing couldn't open: said under the buttons. */
   shareFailed?: string | null;
+  /** "Show me as going" didn't show the buyer (show-going.ts): a quiet link to make a profile, or a line. */
+  goingNote?: GoingNote | null;
+  onMakeProfile?: () => void;
 }
 
 /** App v8 E5's story card: 240 by 427 (the card's 9:16), radius 16. */
@@ -40,7 +44,20 @@ const CARD = { width: 240, height: 427 } as const;
  * Share event (outline) and Share to story (orange); then Add to calendar and View tickets. The Figma's "Send Sam's
  * ticket" and "Change template · Photo" wait for sending tickets and card templates in the app.
  */
-export function YoureGoing({ event, people, storyCardUrl, imageUrl, onClose, onShareStory, onShareEvent, onAddToCalendar, onViewTickets, shareFailed }: Props) {
+export function YoureGoing({
+  event,
+  people,
+  storyCardUrl,
+  imageUrl,
+  onClose,
+  onShareStory,
+  onShareEvent,
+  onAddToCalendar,
+  onViewTickets,
+  shareFailed,
+  goingNote = null,
+  onMakeProfile,
+}: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const copy = doneCopy(people);
@@ -85,6 +102,25 @@ export function YoureGoing({ event, people, storyCardUrl, imageUrl, onClose, onS
             <MoreLink icon="calendar" label={ADD_TO_CALENDAR} hint="Opens the event’s calendar file" onPress={onAddToCalendar} />
             <MoreLink icon="ticket" label={VIEW_TICKETS} onPress={onViewTickets} />
           </View>
+          {goingNote === "profile" && onMakeProfile ? (
+            <Pressable
+              testID="going-profile-link"
+              accessibilityRole="link"
+              accessibilityLabel={GOING_PROFILE_LINK}
+              accessibilityHint="Opens in your browser"
+              onPress={onMakeProfile}
+              hitSlop={(TARGET_MIN - 24) / 2}
+              style={({ pressed }) => [styles.note, pressed && styles.pressed]}
+            >
+              <AppText variant="fBodyS" tone="muted" style={[styles.centred, styles.underline]}>
+                {GOING_PROFILE_LINK}
+              </AppText>
+            </Pressable>
+          ) : goingNote === "failed" ? (
+            <AppText testID="going-not-shown" variant="fBodyS" tone="muted" style={[styles.centred, styles.note]}>
+              {GOING_NOT_SHOWN}
+            </AppText>
+          ) : null}
         </View>
       </ScrollView>
     </View>
@@ -117,5 +153,6 @@ const styles = StyleSheet.create({
   more: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: space(3), rowGap: space(1), marginTop: space(2) },
   link: { minHeight: 24, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   pressed: { opacity: 0.7 },
+  note: { marginTop: space(2), minHeight: 24, justifyContent: "center" },
   underline: { textDecorationLine: "underline" },
 });

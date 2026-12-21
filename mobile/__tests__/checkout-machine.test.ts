@@ -190,6 +190,21 @@ describe("checkoutReducer", () => {
     expect(after.notice?.text).toBe("Too many tries. Wait a minute, then try again. You haven’t been charged.");
   });
 
+  it("tickets held in other people's checkouts offer Change tickets; Stripe busy keeps the open order (and Pay)", () => {
+    expect(run(START, { type: "failure", failure: { kind: "held" } })).toMatchObject({
+      phase: "details",
+      changeTickets: true,
+      notice: { kind: "held", text: "The rest are in other people’s baskets. Try again in a few minutes.", tone: "foreground" },
+    });
+    const busy = run(START, CREATED, START, { type: "failure", failure: { kind: "busy", retryAfterMs: 5_000 } });
+    expect(busy).toMatchObject({
+      phase: "open",
+      orderId: ORDER_ID,
+      changeTickets: false,
+      notice: { kind: "busy", text: "Our payment provider’s busy. Trying again in a moment. You haven’t been charged." },
+    });
+  });
+
   it("a refused ticket offers Change tickets; a refused name goes to the field; sign-in and email say so", () => {
     const stock = run(START, { type: "failure", failure: { kind: "stock", message: "Only 2 left" } });
     expect(stock).toMatchObject({ phase: "details", changeTickets: true, notice: { kind: "stock", text: "Only 2 left. Change your tickets and try again." } });
@@ -236,6 +251,16 @@ describe("classifyFailure", () => {
     expect(classifyFailure(api(503, { error: off, fieldErrors: { paymentUi: off } }, { paymentUi: off }), { hasOrder: false })).toEqual({ kind: "sheet_off" });
     expect(classifyFailure(api(503, { error: "Card payments aren't available." }), { hasOrder: false })).toEqual({ kind: "card_payments_off" });
     expect(classifyFailure(api(503, { code: "payment_provider_unavailable" }), { hasOrder: false })).toEqual({ kind: "error", message: null });
+  });
+
+  it("Stripe busy (503 payment_provider_unavailable) with an order is busy, with the server's Retry-After", () => {
+    const busy = new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 7_000);
+    expect(classifyFailure(busy, { hasOrder: true })).toEqual({ kind: "busy", retryAfterMs: 7_000 });
+    expect(classifyFailure(api(503, { code: "payment_provider_unavailable" }), { hasOrder: true })).toEqual({ kind: "busy", retryAfterMs: null });
+  });
+
+  it("409 tickets_held (general admission holds) is held, not sold out", () => {
+    expect(classifyFailure(api(409, { code: "tickets_held", error: "The rest are in people's baskets." }), { hasOrder: false })).toEqual({ kind: "held" });
   });
 
   it("refused tickets are stock (joined), a refused name is the field's, a refused email is said", () => {

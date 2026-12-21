@@ -16,6 +16,7 @@ import {
   type SeatKind,
   type TicketType,
 } from "~/shared";
+import { TICKETS_IN_BASKETS, ticketsHeld } from "../tickets-held";
 import { isSeatUnavailable, tierPrice, type SeatModel } from "./model";
 
 /**
@@ -182,6 +183,7 @@ export function gaCap(
   quantities: Quantities,
 ): { cap: number; reason: string } {
   if (ticket.soldOut === true || ticket.opensAfter) return { cap: 0, reason: "Sold out." };
+  if (ticketsHeld(ticket)) return { cap: 0, reason: TICKETS_IN_BASKETS };
   const own = ownLimit(ticket);
   if (ticket.priceCents !== 0) return { cap: own, reason: ownLimitHint(ticket) };
   const room = MAX_FREE_TICKETS_PER_ORDER - (freeTicketsChosen(model, selectedIds, quantities) - (quantities[ticket.id] ?? 0));

@@ -198,6 +198,8 @@ export default function EventScreen() {
               external={event.ticketingMode === "external"}
               ticketsOnSale={Boolean(target)}
               title={event.title}
+              via={imGoing.via}
+              blocked={imGoing.blocked}
               onClose={() => setAsking(false)}
               onGoing={() => imGoing.press(goingRow)}
               onTickets={() => bar.current?.openTickets()}

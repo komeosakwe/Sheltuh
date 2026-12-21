@@ -1432,17 +1432,23 @@ behaviours aren't covered by the automated tests):
      `refund.updated`, `refund.failed`, `charge.refunded`,
      `charge.refund.updated`
    - The two `payment_intent.*` events are how the native app's checkouts
-     (Stripe's PaymentSheet; `architecture.md`, "App checkout") are
+     (Stripe's card field and Apple Pay / Google Pay in the app's own
+     screen; `architecture.md`, "App checkout") are
      fulfilled: without them an app payment is taken but no tickets are
      issued (the checkout sweeper logs `stale_complete`). Add them in test
      **and** live mode, after the server that handles them is deployed and
      before `APP_PAYMENT_SHEET=1` is set (paying in the app is off until
      then; `DEPLOYMENT.md`) and any app build that sends `paymentUi` is
      released. Don't add
-     `payment_intent.payment_failed` (ignored: the buyer retries in the
-     sheet, and a payment intent still payable at the pay deadline is
+     `payment_intent.payment_failed` (ignored: the buyer retries on the
+     checkout screen, and a payment intent still payable at the pay deadline is
      cancelled). Web checkouts' own payment intents also send these
      events; the webhook ignores them.
+   - The app build may carry the same publishable key as
+     `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` (optional, an EAS environment
+     variable; `mobile/README.md`), so its card field shows before the
+     first Pay. It must be the same mode as the server's secret key; the
+     server's own key, sent with each order, is the one payments use.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`

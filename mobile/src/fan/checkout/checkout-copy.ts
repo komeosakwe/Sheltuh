@@ -8,6 +8,7 @@ import {
   checkoutSoldOutLabel,
   checkoutTimeUpBody,
 } from "~/shared";
+import { TICKETS_IN_BASKETS } from "../tickets-held";
 
 /**
  * The native checkout's words (docs/design/app-fan-b4.md §6.2 to §6.4). The web's shared lib/checkout-pay.ts words
@@ -98,6 +99,13 @@ export const RATE_LIMITED_NOTICE = `Too many tries. Wait a minute, then try agai
 export const GENERIC_NOTICE = `Couldn’t start checkout. Try again. ${NOT_CHARGED}`;
 export const SIGN_IN_NOTICE = `Sign in, then try again. ${NOT_CHARGED}`;
 export const CONFIRM_EMAIL_NOTICE = `Confirm your email, then try again. ${NOT_CHARGED}`;
+
+/** 409 `tickets_held` (general admission holds): the rest are in other people's checkouts, back if they don't buy. */
+export const TICKETS_HELD_NOTICE = TICKETS_IN_BASKETS;
+/** 503 `payment_provider_unavailable` on the payment read: nothing changed, and the screen asks again by itself. */
+export const PAYMENT_BUSY_NOTICE = `Our payment provider’s busy. Trying again in a moment. ${NOT_CHARGED}`;
+/** Still busy after the screen's own tries (the footer adds NOT_CHARGED). */
+export const PAYMENT_STILL_BUSY = "Our payment provider’s still busy. Try again in a few minutes.";
 
 /** A declined card or a failed check: Stripe's own words, then the money. */
 export function failedNotice(stripeMessage: string | null): string {

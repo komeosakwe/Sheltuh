@@ -7,8 +7,10 @@ import {
   GENERIC_NOTICE,
   NOT_CHARGED,
   OFFLINE_NOTICE,
+  PAYMENT_BUSY_NOTICE,
   RATE_LIMITED_NOTICE,
   SIGN_IN_NOTICE,
+  TICKETS_HELD_NOTICE,
   failedNotice,
   stockNotice,
   totalChangedNotice,
@@ -43,7 +45,18 @@ export type Outcome =
   /** Paying in the app is switched off (503): the web's checkout opens instead. */
   | { kind: "opening_web" };
 
-export type NoticeKind = "cancelled" | "failed" | "total_changed" | "stock" | "offline" | "rate_limited" | "sign_in" | "confirm_email" | "error";
+export type NoticeKind =
+  | "cancelled"
+  | "failed"
+  | "total_changed"
+  | "stock"
+  | "held"
+  | "busy"
+  | "offline"
+  | "rate_limited"
+  | "sign_in"
+  | "confirm_email"
+  | "error";
 
 export interface Notice {
   kind: NoticeKind;
@@ -86,6 +99,13 @@ export type Failure =
   | { kind: "card_payments_off" }
   | { kind: "unavailable" }
   | { kind: "stock"; message: string }
+  /** 409 `tickets_held`: enough are unsold, but the rest are in other people's checkouts (general admission holds). */
+  | { kind: "held" }
+  /**
+   * 503 `payment_provider_unavailable` on the order's payment read (or its cancel): Stripe's busy. Nothing changed;
+   * the screen asks again after `retryAfterMs` (the server's Retry-After), and Pay stays.
+   */
+  | { kind: "busy"; retryAfterMs: number | null }
   | { kind: "name"; message: string }
   | { kind: "not_found" }
   /** 409 checkout_other_client / checkout_expired: start a new attempt (a new key) once, silently. */
@@ -304,6 +324,10 @@ function applyFailure(state: CheckoutState, failure: Failure): CheckoutState {
       return outcome(state, { kind: "not_found" });
     case "stock":
       return { ...withNotice(state, { kind: "stock", text: stockNotice(failure.message), tone: "danger" }), changeTickets: true };
+    case "held":
+      return { ...withNotice(state, { kind: "held", text: TICKETS_HELD_NOTICE, tone: "foreground" }), changeTickets: true };
+    case "busy":
+      return withNotice(state, { kind: "busy", text: PAYMENT_BUSY_NOTICE, tone: "foreground" });
     case "name":
       return { ...state, phase: backFromStarting(state), nameError: failure.message };
     case "cancelled":
@@ -325,7 +349,8 @@ const BUYER_FIELDS = new Set(["buyerName", "buyerEmail", "paymentUi", "trackingC
  * What a failed call means for the buyer (§6.3's table): ApiError's status, `code` and `fieldErrors`. A 503 with
  * `fieldErrors.paymentUi` is the server's switch for paying in the app (APP_PAYMENT_SHEET off): the web's checkout
  * takes over. Any other 503 without a code is card payments not configured; `payment_provider_unavailable` (Stripe
- * didn't answer) is worth another press.
+ * didn't answer) is worth another press, or with an order, `busy`: asked again after the server's Retry-After. A 409
+ * `tickets_held` is general admission holds: try again in a few minutes, or change the tickets.
  */
 export function classifyFailure(err: unknown, { hasOrder }: { hasOrder: boolean }): Failure {
   if (!(err instanceof ApiError)) {
@@ -346,10 +371,12 @@ export function classifyFailure(err: unknown, { hasOrder }: { hasOrder: boolean 
       return { kind: "rate_limited" };
     case 503:
       if (fields.paymentUi) return { kind: "sheet_off" };
-      if (code === "payment_provider_unavailable") return { kind: "error", message: null };
+      // With an order: its payment read (or cancel) found Stripe busy, so the screen asks again after Retry-After.
+      if (code === "payment_provider_unavailable") return hasOrder ? { kind: "busy", retryAfterMs: err.retryAfterMs } : { kind: "error", message: null };
       return { kind: "card_payments_off" };
   }
   if (err.status === 409 && (code === "checkout_other_client" || code === "checkout_expired")) return { kind: "new_attempt" };
+  if (err.status === 409 && code === "tickets_held") return { kind: "held" };
   if (fields.buyerName) return { kind: "name", message: fields.buyerName };
   const ticketMessages = Object.entries(fields)
     .filter(([field]) => !BUYER_FIELDS.has(field))
