@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fieldsForAuthError } from "@/components/auth/AuthField";
 import ForgotPasswordForm from "@/components/auth/ForgotPasswordForm";
 import InlineReauth from "@/components/auth/InlineReauth";
@@ -11,6 +11,8 @@ import VerifyForm from "@/components/auth/VerifyForm";
 import { ApiError } from "@/lib/api/client";
 import { SessionAlreadyEndedError, SignOutEverywhereError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { NEWSLETTER_INTENT_MAX_AGE_MS, rememberNewsletterIntent } from "@/lib/auth/newsletter-intent";
+import { dismissNewsletterOptInNotice, resetNewsletterOptInNoticeForTests } from "@/lib/auth/newsletter-optin-notice";
+import NewsletterOptInNotice from "@/components/auth/NewsletterOptInNotice";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 /*
@@ -564,6 +566,16 @@ describe("fieldsForAuthError", () => {
 
 describe("the weekly email at sign-up (web)", () => {
   const INTENT_KEY = "sheltuh:newsletter-intent";
+
+  // Switched on (NEXT_PUBLIC_NEWSLETTER), as it will be once launched; the "switched off" tests below turn it off.
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_NEWSLETTER", "1");
+    act(() => dismissNewsletterOptInNotice());
+    resetNewsletterOptInNoticeForTests();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
   const stored = () => {
     const raw = sessionStorage.getItem(INTENT_KEY);
     return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
@@ -656,6 +668,47 @@ describe("the weekly email at sign-up (web)", () => {
   it("no tick: nothing is sent", async () => {
     await verify();
     expect(setMyNewsletter).not.toHaveBeenCalled();
+  });
+
+  it("a failed opt-in is said on the page they land on, once, with Settings; Dismiss takes it away", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    setMyNewsletter.mockRejectedValue(new ApiError(500, "boom"));
+    rememberNewsletterIntent("mia@example.com", "web_signup-2026-12");
+    await verify();
+    cleanup();
+    // The next page's main content (components/SiteFrame.tsx renders the notice there).
+    render(<NewsletterOptInNotice />);
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("We couldn’t turn on the weekly email. You can turn it on in Settings.");
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/account");
+    // Kept for a full page load too, but only until it's read: a reload shows it once more, then never.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(sessionStorage.getItem("sheltuh:newsletter-optin-failed")).toBeNull();
+  });
+
+  it("a successful opt-in says nothing", async () => {
+    setMyNewsletter.mockResolvedValue({ subscribed: true });
+    rememberNewsletterIntent("mia@example.com", "web_signup-2026-12");
+    await verify();
+    await waitFor(() => expect(setMyNewsletter).toHaveBeenCalled());
+    cleanup();
+    render(<NewsletterOptInNotice />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("switched off (NEXT_PUBLIC_NEWSLETTER not 1): no tick box, nothing noted, and /verify sends nothing even for a tick left from before", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEWSLETTER", "");
+    await signUp(false);
+    expect(screen.queryByRole("checkbox", { name: /what's on/i })).toBeNull();
+    expect(stored()).toBeNull();
+    cleanup();
+    push.mockReset();
+    rememberNewsletterIntent("mia@example.com", "web_signup-2026-12");
+    await verify();
+    expect(setMyNewsletter).not.toHaveBeenCalled();
+    // And the old tick is dropped.
+    expect(stored()).toBeNull();
   });
 
   it("a failed opt-in never holds them up: they go on at once, and the warning has no address in it", async () => {

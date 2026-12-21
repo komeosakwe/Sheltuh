@@ -10,7 +10,9 @@ import { track } from "@/lib/analytics";
 import { ApiError } from "@/lib/api/client";
 import { setMyNewsletter } from "@/lib/api/newsletter";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { takeNewsletterIntent } from "@/lib/auth/newsletter-intent";
+import { forgetNewsletterIntent, takeNewsletterIntent } from "@/lib/auth/newsletter-intent";
+import { noteNewsletterOptInFailed } from "@/lib/auth/newsletter-optin-notice";
+import { newsletterEnabled } from "@/lib/newsletter-flag";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { DEFAULT_AFTER_SIGN_IN, safeNextPath, withNext } from "@/lib/safe-next-path";
 
@@ -34,8 +36,10 @@ const FORM_ERROR_ID = "verify-error";
  * "Send me what's on each week" ticked at sign-up in this tab, for this
  * address, under 24 hours ago (lib/auth/newsletter-intent.ts) turns the weekly
  * email on for the account's own address, with the wording's version it was
- * shown. That's never waited on: they go on at once, and a failure is only
- * logged (no address): they can turn it on in Settings.
+ * shown. That's never waited on: they go on at once. A failure is logged (no
+ * address) and the page they're on says so in one line, pointing to Settings
+ * (components/auth/NewsletterOptInNotice.tsx). Only while the weekly email is
+ * switched on (NEXT_PUBLIC_NEWSLETTER): otherwise any tick is dropped unsent.
  */
 export default function VerifyForm() {
   const auth = useAuth();
@@ -105,7 +109,8 @@ export default function VerifyForm() {
       const address = email.trim();
       await auth.confirmSignUp(address, code.trim());
       track("sign_up_completed", { signup_method: "email" });
-      const newsletterVersion = takeNewsletterIntent(address);
+      const newsletterVersion = newsletterEnabled() ? takeNewsletterIntent(address) : null;
+      if (!newsletterEnabled()) forgetNewsletterIntent();
       if (newsletterVersion) {
         // Only ever for the account just verified: the token is refused if this browser's session is anyone else's.
         setMyNewsletter({ subscribed: true, consentVersion: newsletterVersion }, () =>
@@ -115,6 +120,7 @@ export default function VerifyForm() {
             "Weekly email: the opt-in ticked at sign-up didn't go through",
             err instanceof ApiError ? `(${err.status}).` : "(no response).",
           );
+          noteNewsletterOptInFailed();
         });
       }
       router.push(safeNextPath(next) ?? DEFAULT_AFTER_SIGN_IN);

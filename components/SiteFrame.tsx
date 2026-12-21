@@ -2,9 +2,11 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import NewsletterOptInNotice from "@/components/auth/NewsletterOptInNotice";
 import SignOutNotice from "@/components/auth/SignOutNotice";
 import DemoBanner from "@/components/DemoBanner";
 import { isApiConfigured } from "@/lib/api/client";
+import { newsletterEnabled } from "@/lib/newsletter-flag";
 
 /** The full-screen swipe feed (app/swipe): it brings its own `<main>`, and no header or footer. */
 export function isSwipePath(pathname: string | null): boolean {
@@ -30,6 +32,8 @@ export function SiteMain({ children }: { children: ReactNode }) {
       {!isApiConfigured && <DemoBanner />}
       {/* A sign-out's outcome that outlives its button (lib/auth/sign-out-notice.ts), in the flow above the page. */}
       <SignOutNotice />
+      {/* The weekly email ticked at sign-up that couldn't be turned on (lib/auth/newsletter-optin-notice.ts). */}
+      {newsletterEnabled() && <NewsletterOptInNotice />}
       {children}
     </main>
   );
