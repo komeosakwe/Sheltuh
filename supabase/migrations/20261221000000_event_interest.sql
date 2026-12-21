@@ -22,9 +22,9 @@
 --     ticketing can't interleave. Idempotent. Returns 'interested',
 --     'event_unavailable' (not published, or not there), 'external' (use
 --     external-going), 'ended' or 'user_unavailable' (the account was deleted
---     mid-call). A ticket holder may tap too: the count leaves out anyone
---     already counted on Who's Going (lib/server/handlers/going.ts), so each
---     person is counted once.
+--     mid-call). A ticket holder may tap too: the count is every live tap,
+--     kept apart from Who's Going's count so the two never move together
+--     (lib/server/handlers/going.ts).
 --   * private.unset_event_interest(event, user): deletes the row; works
 --     whatever state the event is in (withdrawing is never blocked).
 --     Idempotent.
