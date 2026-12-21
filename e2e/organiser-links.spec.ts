@@ -251,12 +251,16 @@ for (const vp of [
       await noSidewaysScroll(page);
       const next = page.getByRole("button", { name: "Continue to your dashboard" });
       await minHeight(page, next);
+      // Not a dead end: a way on without one (the dashboard's banner and the publish refusal still ask for it).
+      const later = page.getByRole("link", { name: "I’ll add it later" });
+      await expect(later).toHaveAttribute("href", "/dashboard?welcome=organiser");
+      await minHeight(page, later);
       await next.click();
       await expect(page.getByText("Add a profile picture to continue.")).toBeVisible();
       await expect(page.locator("#organiser-logo")).toBeFocused();
       await expect(page).toHaveURL(/\/organisers\/join$/);
       await page.locator("#organiser-logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: TINY_PNG });
-      await expect(page.getByRole("img", { name: "Your logo" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("img", { name: "Your profile picture" })).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText("Add a profile picture to continue.")).toHaveCount(0);
       expect(uploads).toBe(1);
       await next.click();

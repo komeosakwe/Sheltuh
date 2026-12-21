@@ -126,7 +126,7 @@ import {
 } from "@/components/dashboard/ui/icons";
 import FormattedText from "@/components/ui/FormattedText";
 import PublishChecklist, { type ChecklistRow } from "@/components/dashboard/editor/PublishChecklist";
-import OrganiserLogoField, { LOGO_PICKER_ID } from "@/components/dashboard/OrganiserLogoField";
+import OrganiserLogoField, { focusLogoPicker, LOGO_PICKER_ID } from "@/components/dashboard/OrganiserLogoField";
 import {
   PUBLISH_REFUSAL_ID,
   PublishConfirm,
@@ -335,8 +335,10 @@ type PublishedEvent = EventRecord & { reviewReason?: string };
  */
 type PublishRefusalCode = Exclude<PublishEventConflictCode, "payouts_required"> | LogoRequiredCode;
 
-/** Said by the buttons when the organiser has no profile picture: the API's words (lib/server/logo-refusal.ts), and why. */
-const LOGO_REQUIRED_TEXT = "Add a profile picture before publishing. It\u2019s shown on your profile and event pages.";
+/** Said by the buttons when the organiser has no profile picture (the API's refusal, lib/server/logo-refusal.ts), and why. */
+const LOGO_REQUIRED_TEXT = "Add a profile picture before you publish or submit. It\u2019s shown on your profile and event pages.";
+/** The picture field's error when the bar's Submit for review is pressed without one (as the join flow's Continue). */
+export const PICTURE_SUBMIT_ERROR = "Add a profile picture before you submit.";
 
 /** What each refusal says by the buttons; `reload`: it offers to reload the page. */
 const PUBLISH_REFUSALS: Record<PublishRefusalCode, { text: string; reload: boolean }> = {
@@ -828,9 +830,12 @@ export default function EventEditor(props: Props) {
   // Organisers: the picture as it was last added or removed in the editor's own picture field (null: not touched
   // here). The field stays on screen once used, so its "saved" status is read and focus isn't dropped.
   const [pictureHere, setPictureHere] = useState<{ logoUrl?: string } | null>(null);
-  // The picture field sits under the publish refusal once that has asked for one (and stays there); until then, in
-  // the Check it card. Never in both: its ids are fixed.
-  const [pictureAtPublish, setPictureAtPublish] = useState(false);
+  // Organisers: the picture field is uploading or removing (an upload under way isn't refused for want of one).
+  const [pictureBusy, setPictureBusy] = useState(false);
+  // Organisers: the picture field's own error, set by the bar's Submit for review pressed without one.
+  const [pictureError, setPictureError] = useState<string | null>(null);
+  // Set by the bar's Submit for review: the picker is focused (scrolled to the middle) once its error is shown.
+  const focusPicture = useRef(false);
   const payoutsErrorRef = useRef<HTMLDivElement>(null);
   const focusPayoutsError = useRef(false);
   // A save refused for making the refund policy less generous: focus goes to the days (from one number
@@ -890,6 +895,10 @@ export default function EventEditor(props: Props) {
         focusPublish.current = null;
         target.focus();
       }
+    }
+    if (focusPicture.current) {
+      focusPicture.current = false;
+      focusLogoPicker();
     }
     if (!focusPayoutsError.current || !payoutsErrorRef.current) return;
     focusPayoutsError.current = false;
@@ -1660,16 +1669,15 @@ export default function EventEditor(props: Props) {
   /**
    * Organisers: publishing needs a profile picture (the API refuses it with `logo_required` otherwise). Without one,
    * it's said by the buttons, focused, with the picture field under it to add one in place; true then. `refused`:
-   * the API just said so.
+   * the API just said so. Not while one is uploading in the field (it's on its way: the question opens as usual).
    */
   function refuseWithoutLogo(refused = false): boolean {
-    if (!refused && !logoNeeded) return false;
+    if (!refused && (!logoNeeded || pictureBusy)) return false;
     if (refused) {
       setLogoRefused(true);
       // The API knows better than a picture added here (removed since, in another tab): none, then.
       setPictureHere((picture) => (picture ? {} : picture));
     }
-    setPictureAtPublish(true);
     setPublishConfirm(false);
     setPublishRefusal("logo_required");
     focusPublish.current = "refusal";
@@ -2917,7 +2925,7 @@ export default function EventEditor(props: Props) {
                 name: "Profile picture",
                 state: "todo",
                 word: "Add one before publishing",
-                // The picture field is in this panel (under the list, or under the refusal): Go to focuses its picker.
+                // The picture field is in this panel (with Publish…): Go to focuses its picker.
                 goTo: { label: "profile picture", id: LOGO_PICKER_ID },
               } satisfies ChecklistRow)
             : ({ key: "logo", name: "Profile picture", state: "done", word: "Added" } satisfies ChecklistRow),
@@ -3660,18 +3668,36 @@ export default function EventEditor(props: Props) {
    */
   function pictureSaved(record: OrganiserRecord) {
     setPictureHere({ logoUrl: record.logoUrl });
-    if (record.logoUrl) setPublishRefusal((refusal) => (refusal === "logo_required" ? null : refusal));
+    if (!record.logoUrl) return;
+    setPublishRefusal((refusal) => (refusal === "logo_required" ? null : refusal));
+    setPictureError(null);
   }
+  /** The picture field's upload found the session expired: the editor's own sign-in (which keeps the event), not a link away. */
+  function pictureSessionExpired() {
+    showSessionExpired(true);
+    setSubmitError(new SessionExpiredError().message);
+  }
+  /**
+   * The picture field: in one place only (with the publishing, after a refusal and before Publish…), so it's never
+   * remounted mid-upload (its ids are fixed, and its state is its own). The Check it rows' buttons focus it there.
+   */
   const pictureField = showPicture && (
     <div data-editor-picture="" className="rounded-control border border-surface-border p-4">
-      <OrganiserLogoField organiser={pictureHere ?? {}} onSaved={pictureSaved} />
+      <OrganiserLogoField
+        organiser={pictureHere ?? {}}
+        error={pictureError}
+        onSaved={pictureSaved}
+        onBusyChange={setPictureBusy}
+        onSessionExpired={pictureSessionExpired}
+        unsavedWork
+        savedMessage={initial ? "Profile picture saved. You can publish now." : "Profile picture saved. You can submit now."}
+      />
     </div>
   );
   const checklistCard = (
     <>
       <EditorCard title="Check it">
-        <PublishChecklist rows={checklist} onGo={jumpTo} />
-        {!pictureAtPublish && pictureField}
+        <PublishChecklist rows={checklist} onGo={(id) => (id === LOGO_PICKER_ID ? focusLogoPicker() : jumpTo(id))} />
         <p className="text-sm text-muted">Some events are checked by Sheltüh before going live.</p>
       </EditorCard>
     </>
@@ -3705,9 +3731,10 @@ export default function EventEditor(props: Props) {
       )}
 
       {/* After the refusal, not in it: it stays (with the saved picture) once the refusal has gone. */}
-      {pictureAtPublish && pictureField}
+      {pictureField}
 
-      {!publishConfirm && (
+      {/* A saved draft's publishing (a new event sends itself from the bar: Submit for review). */}
+      {initial && !publishConfirm && (
         <Button
           ref={publishOpenRef}
           variant="solid"
@@ -3724,7 +3751,7 @@ export default function EventEditor(props: Props) {
         </Button>
       )}
 
-      {publishConfirm && (
+      {initial && publishConfirm && (
         <PublishConfirm
           reason={reviewReason}
           busy={submitting}
@@ -4185,8 +4212,8 @@ export default function EventEditor(props: Props) {
           },
         ]
       : []),
-    // An organiser without a profile picture (logo): the API refuses the submit until they add one, here (the field under
-    // the list, or under the refusal). Once added here, the row says so.
+    // An organiser without a profile picture (logo): the API refuses the submit until they add one, here (the field after
+    // this card). Once added here, the row says so.
     ...(showPicture
       ? [
           logoNeeded
@@ -4195,7 +4222,7 @@ export default function EventEditor(props: Props) {
                 state: "todo" as const,
                 name: "Profile picture",
                 value: "Add a profile picture before you submit",
-                action: <CheckAction label="Add picture" row="Profile picture" onClick={() => document.getElementById(LOGO_PICKER_ID)?.focus()} />,
+                action: <CheckAction label="Add picture" row="Profile picture" onClick={focusLogoPicker} />,
               }
             : { key: "picture", state: "done" as const, name: "Profile picture", value: "Added" },
         ]
@@ -4222,8 +4249,11 @@ export default function EventEditor(props: Props) {
         );
       else if (first?.key === "tickets") jumpTo(controlForKey(ticketProblem ?? "") ?? "add-ticket-type");
       else if (first?.key === "refunds") jumpTo("refundDays");
-      // Added here: the picture field's picker.
-      else if (first?.key === "picture") document.getElementById(LOGO_PICKER_ID)?.focus();
+      // Added here: the picture field, marked invalid with its error (as the join flow's Continue), its picker focused.
+      else if (first?.key === "picture") {
+        setPictureError(PICTURE_SUBMIT_ERROR);
+        focusPicture.current = true;
+      }
       return;
     }
     if (reservedSeating || saving || submitting) return;
@@ -4407,7 +4437,6 @@ export default function EventEditor(props: Props) {
           <CheckRow key={row.key} check={row.key} state={row.state} name={row.name} value={row.value} mono={row.mono} action={row.action} />
         ))}
       </ul>
-      {!pictureAtPublish && pictureField}
     </EditorCard>
   );
   const findableCard = (
@@ -4534,8 +4563,9 @@ export default function EventEditor(props: Props) {
                 {checkItCard}
                 {!isAdmin && findableCard}
                 {/* A draft already saved (the admin's steps never; an organiser's only in an editor opened on one): its own
-                  publishing, the question first. A new one sends itself from the bar (Submit for review). */}
-              {!isAdmin && (initial || publishRefusal || payoutsError || (pictureAtPublish && showPicture)) && (
+                  publishing, the question first. A new one sends itself from the bar (Submit for review): only a
+                  refusal, and the picture field, here then. */}
+              {!isAdmin && (initial || publishRefusal || payoutsError || showPicture) && (
                 <div className="flex flex-col gap-4">{publishControls}</div>
               )}
                 {!isAdmin && (

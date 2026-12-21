@@ -220,8 +220,10 @@ describe("/organisers/join signed in", () => {
     expect(screen.getByText(/you need one before you can publish an event/)).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(push).not.toHaveBeenCalled();
-    const picker = screen.getByLabelText(/Profile picture or logo \(required\)/);
+    const picker = screen.getByLabelText(/^Profile picture or logo/, { selector: "input" });
     expect(picker).toBeRequired();
+    // Not a dead end: a secondary way on without one (the dashboard's banner and the publish refusal still ask).
+    expect(screen.getByRole("link", { name: "I’ll add it later" })).toHaveAttribute("href", JOINED_PATH);
 
     // Continue without one: said by the field, the picker focused and described by it; still here.
     fireEvent.click(screen.getByRole("button", { name: "Continue to your dashboard" }));
@@ -236,7 +238,7 @@ describe("/organisers/join signed in", () => {
     uploadOrganiserLogo.mockResolvedValue({ ...organiser("approved", "Neon Collective"), logoUrl: LOGO_URL });
     Object.assign(URL, { createObjectURL: vi.fn(() => "blob:1"), revokeObjectURL: vi.fn() });
     fireEvent.change(picker, { target: { files: [new File(["x"], "logo.png", { type: "image/png" })] } });
-    expect(await screen.findByRole("img", { name: "Your logo" })).toHaveAttribute("src", LOGO_URL);
+    expect(await screen.findByRole("img", { name: "Your profile picture" })).toHaveAttribute("src", LOGO_URL);
     expect(uploadOrganiserLogo).toHaveBeenCalledWith(prepared, expect.any(Function));
     expect(screen.queryByText(PICTURE_REQUIRED)).toBeNull();
     // Still on the step (nothing moves on by itself) until Continue.

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode } from "react";
 import DemoNotice from "@/components/DemoNotice";
-import OrganiserLogoField, { LOGO_PICKER_ID } from "@/components/dashboard/OrganiserLogoField";
+import OrganiserLogoField, { focusLogoPicker } from "@/components/dashboard/OrganiserLogoField";
 import { supportMailto, SUPPORT_LINK_LABEL } from "@/components/invites/invite-problems";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
@@ -16,6 +16,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { SessionExpiredError } from "@/lib/auth/session-token";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { formatDayWithYear } from "@/lib/format";
+import { ADD_LOGO_HREF } from "@/lib/organiser-profile";
 import { ORGANISER_JOIN_PATH, ORGANISER_LINK_UNAVAILABLE } from "@/lib/invites";
 import { LINK_TOKEN_PATTERN, useFragmentToken, type FragmentToken } from "@/lib/link-token";
 import { withNext } from "@/lib/safe-next-path";
@@ -613,13 +614,15 @@ function JoinForm({
 /**
  * After joining, for an organiser without a profile picture: the picture field (saved as soon as it's chosen), and
  * Continue to the dashboard, which waits for one: pressed without, the field says so (PICTURE_REQUIRED) and its
- * picker takes focus, so the error is read with it.
+ * picker takes focus, so the error is read with it. "I'll add it later" goes on without one (the dashboard's banner
+ * asks for it, and publishing or submitting an event is refused until it's added). A sign-in from the field comes
+ * back to the Profile page's field (this page has done its work by then).
  */
 function PictureStep({ organiser, onContinue }: { organiser: OrganiserRecord; onContinue: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [focusPicker, setFocusPicker] = useState(0);
   useEffect(() => {
-    if (focusPicker > 0) document.getElementById(LOGO_PICKER_ID)?.focus();
+    if (focusPicker > 0) focusLogoPicker();
   }, [focusPicker]);
 
   function next() {
@@ -633,11 +636,18 @@ function PictureStep({ organiser, onContinue }: { organiser: OrganiserRecord; on
 
   return (
     <div data-join-picture="" className="flex flex-col gap-6">
-      <OrganiserLogoField organiser={organiser} error={error} />
-      <div>
+      <OrganiserLogoField organiser={organiser} error={error} returnTo={ADD_LOGO_HREF} />
+      <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
         <Button variant="solid" size="lg" onClick={next} className="w-full sm:w-auto">
           Continue to your dashboard
         </Button>
+        <Link
+          href={JOINED_PATH}
+          data-join-picture-later=""
+          className="inline-flex min-h-11 items-center justify-center text-sm underline underline-offset-4 hover:decoration-2"
+        >
+          I&rsquo;ll add it later
+        </Link>
       </div>
     </div>
   );

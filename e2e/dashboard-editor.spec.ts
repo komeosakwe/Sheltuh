@@ -715,7 +715,7 @@ for (const vp of [
       // An edit that isn't saved yet: the editor has no autosave, so leaving the page would lose it.
       await form.getByLabel("Title", { exact: true }).fill("Neon Static (late show)");
       await page.getByRole("button", { name: "Submit for review" }).click();
-      const refusal = form.getByRole("group", { name: /^Add a profile picture before publishing\./ });
+      const refusal = form.getByRole("group", { name: /^Add a profile picture before you publish or submit\./ });
       await expect(refusal).toBeFocused();
       await expect(form.getByRole("group", { name: "Publish this event now?" })).toHaveCount(0);
       const row = form.locator("[data-check='logo']");
@@ -731,7 +731,7 @@ for (const vp of [
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
       await page.locator("#organiser-logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: TINY_PNG });
-      await expect(field.getByRole("img", { name: "Your logo" })).toBeVisible({ timeout: 30_000 });
+      await expect(field.getByRole("img", { name: "Your profile picture" })).toBeVisible({ timeout: 30_000 });
       expect(uploads).toBe(1);
       // Same page, the edit kept, nothing saved; the refusal has gone and the row's done.
       await expect(page).toHaveURL(/\/dashboard\/evt-e2e-no-picture$/);
