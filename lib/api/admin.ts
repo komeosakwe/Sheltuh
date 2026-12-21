@@ -157,6 +157,14 @@ export interface AdminListEventsQuery {
    * unless `upcoming: true`.
    */
   recent?: boolean;
+  /**
+   * `published` only, not with `recent` (ApiError 400 otherwise): "Recently
+   * edited", events their organiser changed themselves (a live edit or a
+   * Who's Going change) in the last 14 days, newest edit first, with
+   * AdminEventRecord.organiserEditedAt; ended ones included unless
+   * `upcoming: true`.
+   */
+  edited?: boolean;
   /** Page size: 20 by default, at most 50. */
   limit?: number;
   cursor?: string;
@@ -178,12 +186,13 @@ export function adminListEvents(
 export async function adminListEvents(query: EventStatus | AdminListEventsQuery, getToken: GetToken, cursor?: string) {
   const token = await getToken();
   const options: AdminListEventsQuery = typeof query === "string" ? { status: query, cursor } : query;
-  const { status, q, upcoming, platformManaged, recent, limit, cursor: pageCursor } = options;
+  const { status, q, upcoming, platformManaged, recent, edited, limit, cursor: pageCursor } = options;
   const qs = new URLSearchParams({ status });
   if (q?.trim()) qs.set("q", q.trim());
   if (upcoming !== undefined) qs.set("upcoming", upcoming ? "1" : "0");
   if (platformManaged !== undefined) qs.set("platformManaged", platformManaged ? "1" : "0");
   if (recent) qs.set("recent", "1");
+  if (edited) qs.set("edited", "1");
   if (limit !== undefined) qs.set("limit", String(limit));
   if (pageCursor) qs.set("cursor", pageCursor);
   return apiFetch<Paginated<AdminEventRecord>>(`/admin/events?${qs}`, { token });

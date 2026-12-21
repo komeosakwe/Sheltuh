@@ -13,7 +13,7 @@ import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { socialInsertParts } from "../organiser-input";
 import { isUuid } from "../pagination";
-import { ADMIN_EVENT_SELECT, ADMIN_ORGANISER_SELECT, toAdminEvent, toAdminOrganiser } from "../records";
+import { ADMIN_EVENT_ONE_SELECT, ADMIN_ORGANISER_SELECT, toAdminEvent, toAdminOrganiser } from "../records";
 import type { Handler } from "../route";
 import { MAX_TICKETING_REASON_LENGTH } from "../ticketing-input";
 import type { AdminEventRecord } from "../types";
@@ -21,10 +21,12 @@ import { EXPECTED_UPDATED_AT_MESSAGE, fail, parseFocusQuery, parseImageDisplayBo
 import { readEventImage } from "./event-images";
 import {
   ADMIN_PAYOUTS_REQUIRED,
+  ageRestrictionTightened,
   eventFields,
   isPayoutsRefusal,
   payoutsRequired,
   refundPolicyTightened,
+  refuseKeptTicketingLinks,
   ticketTypeConflict,
   withSeatedCapacity,
   withUniqueSlug,
@@ -48,7 +50,7 @@ const EVENT_NOT_FOUND = "Event not found.";
 
 async function findAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord | undefined> {
   if (!isUuid(eventId)) return undefined;
-  const [row] = await db.query(`${ADMIN_EVENT_SELECT} where e.id = $1`, [eventId]);
+  const [row] = await db.query(`${ADMIN_EVENT_ONE_SELECT} where e.id = $1`, [eventId]);
   return row ? toAdminEvent(row) : undefined;
 }
 
@@ -259,7 +261,9 @@ export const adminCreateEvent: Handler = async (req, _params, deps) => {
  * state changes while a pin or place is stored, refuseStaleVenueLocation; a
  * new Google place, or a kept one when the suburb or state changes, is checked
  * with Google first, verifyVenuePlace; a change
- * is logged as `changes.location`). One
+ * is logged as `changes.location`). Without `sections`, the stored ones are
+ * kept, but a kept link to a ticketing site on a Sheltüh-ticketed result is a
+ * 400 naming it (refuseKeptTicketingLinks). One
  * step (private.admin_edit_event): ticketing changes as PATCH …/ticketing does (logged `ticketing_changed`), every other
  * change one `edited` entry with old and new values, then the publish. 200
  * with the AdminEventRecord (unchanged, nothing logged, if nothing would
@@ -268,7 +272,8 @@ export const adminCreateEvent: Handler = async (req, _params, deps) => {
  * cutting it below what's sold, publishing for an organiser who isn't
  * approved, or making the refund policy of an event with paid orders, or
  * pending ones that can still be paid, less generous (`code: "refund_policy_tightened"`,
- * fieldErrors.refundPolicy).
+ * fieldErrors.refundPolicy) or its age restriction stricter (`code: "age_restriction_tightened"`,
+ * fieldErrors.ageRestriction).
  */
 export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const { db, verifyAccessToken } = deps;
@@ -298,6 +303,7 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
 
   // No event, nothing to check: the write answers not_found.
   if (current) {
+    refuseKeptTicketingLinks(body, input, current);
     refuseStaleVenueLocation(input, current);
     await verifyVenuePlace(deps, admin, input, current);
   }
@@ -334,6 +340,8 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
       throw new HttpError(400, PLATFORM_PAID_REFUSED, { ticketTypes: PLATFORM_PAID_REFUSED });
     case "refund_policy_tightened":
       throw refundPolicyTightened();
+    case "age_restriction_tightened":
+      throw ageRestrictionTightened();
     case "reason_required":
       throw new HttpError(400, "Please fix the highlighted fields.", {
         reason: "Give a reason for changing where an approved event's tickets are sold.",

@@ -104,14 +104,14 @@ function renderEditor(props: Partial<AdminEditorProps> = {}) {
 }
 
 function fillEventFields() {
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Neon Static" } });
-  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
+  fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
+  fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Four bands." } });
   fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote" } });
-  fireEvent.change(screen.getByLabelText("Venue address"), { target: { value: "71 Johnston St" } });
-  fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Collingwood" } });
-  fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "71 Johnston St" } });
+  fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });
+  fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-  fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
 }
 
@@ -429,7 +429,7 @@ describe("EventEditor (admin) — editing", () => {
     expect(screen.queryByLabelText("Publish when saved")).toBeNull();
     expect(screen.getByText(/changes go live when you save/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Encore" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Encore" } });
     fireEvent.change(screen.getByLabelText(/Note for the event.s log/), { target: { value: "Venue asked." } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
@@ -463,13 +463,13 @@ describe("EventEditor (admin) — editing", () => {
     );
     const onReload = vi.fn();
     renderEditor({ initial: EVENT, onReload });
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My edit" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "My edit" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Someone else changed this event since you opened it.");
     expect(alert).toHaveTextContent("Your changes haven’t been saved.");
-    expect(screen.getByLabelText("Title")).toHaveValue("My edit");
+    expect(screen.getByLabelText("Event name")).toHaveValue("My edit");
     fireEvent.click(within(alert).getByRole("button", { name: "Reload latest version" }));
     expect(onReload).toHaveBeenCalledTimes(1);
   });
@@ -575,13 +575,13 @@ describe("EventEditor (admin) — never saves as another account", () => {
 
   it("another admin signed in by now (another tab): the recovery opens, locked to the first, and nothing is saved", async () => {
     const { become } = renderAs();
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Encore" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Encore" } });
     become(ADMIN_B);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(new SessionExpiredError().message));
     expect(adminUpdateEvent).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Email")).toHaveValue("a@sheltuh.example");
-    expect(screen.getByLabelText("Title")).toHaveValue("Encore");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Encore");
   });
 
   it("changed after the check, before the request: its token is refused, so nothing is saved as them", async () => {

@@ -5,6 +5,15 @@ import {
   validateBeforeYouGo,
   type BeforeYouGoItem,
 } from "@/lib/before-you-go";
+import { isAgeRestriction, type AgeRestriction } from "@/lib/age-restriction";
+import {
+  EVENT_SECTIONS_MAX_RAW,
+  EVENT_SECTIONS_TOO_MANY,
+  validateEventSections,
+  type EventSection,
+  type EventSectionInput,
+  type EventSectionType,
+} from "@/lib/event-sections";
 import { LAST_ENTRY_RANGE_MESSAGE } from "@/lib/last-entry";
 import {
   isValidRefundDays,
@@ -30,8 +39,11 @@ import { PLACE_ID_PATTERN } from "./places";
 import { tooManyMarks } from "./profile-input";
 import { parseTicketing, type Ticketing } from "./ticketing-input";
 import type { EventCategory, TicketTypeInput } from "./types";
+import { HttpError } from "./http";
 import {
+  EXPECTED_UPDATED_AT_MESSAGE,
   fail,
+  parseOptionalExpectedUpdatedAt,
   requireCategory,
   requireLocalDateTime,
   requireString,
@@ -97,6 +109,17 @@ export interface EventInput {
    * otherwise); null to clear it.
    */
   lastEntryAt?: string | null;
+  /**
+   * The age restriction (parseAgeRestriction): absent when the body didn't
+   * send the key (create: none; edit: the stored one is kept); null to clear it.
+   */
+  ageRestriction?: AgeRestriction | null;
+  /**
+   * The sections as they're to be saved (parseEventSections): absent when the
+   * body didn't send the key (create: none; edit: the stored ones are kept);
+   * null to clear them. Never an empty list.
+   */
+  sections?: EventSection[] | null;
 }
 
 /** A venue location as the database stores it (events.location_source, venue_place_id, venue_lat / venue_lng). */
@@ -134,6 +157,8 @@ interface RawEventBody {
   beforeYouGo?: unknown;
   ticketNote?: unknown;
   lastEntry?: unknown;
+  ageRestriction?: unknown;
+  sections?: unknown;
 }
 
 /** The event's refund policy as parseRefundPolicy returns it: nothing sent, or both fields. */
@@ -279,6 +304,98 @@ export function parseLastEntry(
     return undefined;
   }
   return lastEntryAt;
+}
+
+/** The message for an age restriction that isn't one of the list. */
+export const AGE_RESTRICTION_INVALID = "Choose an age restriction from the list, or none.";
+
+/**
+ * The body's `ageRestriction` (lib/age-restriction.ts), errors under that name:
+ * absent: undefined (create: none; edit: the stored one is kept); null: null
+ * (cleared); otherwise one of AGE_RESTRICTIONS exactly. Whether a change is
+ * allowed (only relaxed once the event has orders) is the database's to
+ * decide, under the event's lock.
+ */
+export function parseAgeRestriction(value: unknown, errors: Record<string, string>): AgeRestriction | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!isAgeRestriction(value)) {
+    errors.ageRestriction = AGE_RESTRICTION_INVALID;
+    return undefined;
+  }
+  return value;
+}
+
+const SECTION_TYPES = new Set<EventSectionType>(["links", "lineup", "playlist", "custom"]);
+
+/** A part as sent: text, or missing (undefined or null). Anything else isn't a part. */
+const isPart = (value: unknown) => value === undefined || value === null || typeof value === "string";
+
+/** One section as sent, in the shape validateEventSections takes, or null when it isn't one (wrong shape or type). */
+function sectionInput(value: unknown): EventSectionInput | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const section = value as Record<string, unknown>;
+  const type = section.type as EventSectionType;
+  if (typeof section.type !== "string" || !SECTION_TYPES.has(type)) return null;
+  if (type === "links" || type === "lineup") {
+    if (!Array.isArray(section.items)) return null;
+    const keys = type === "links" ? (["label", "url"] as const) : (["name", "detail"] as const);
+    const items: Record<string, string | null | undefined>[] = [];
+    for (const item of section.items as unknown[]) {
+      if (item === null || typeof item !== "object" || Array.isArray(item)) return null;
+      const row = item as Record<string, unknown>;
+      if (!keys.every((k) => isPart(row[k]))) return null;
+      items.push(Object.fromEntries(keys.map((k) => [k, row[k] as string | null | undefined])));
+    }
+    return { type, items } as EventSectionInput;
+  }
+  if (type === "playlist") return isPart(section.url) ? { type, url: section.url as string | null | undefined } : null;
+  if (!isPart(section.title) || !isPart(section.body)) return null;
+  return { type, title: section.title as string | null | undefined, body: section.body as string | null | undefined };
+}
+
+/**
+ * The body's `sections` (lib/event-sections.ts), errors under `sections` (the
+ * list's shape and counts) or a part's path (`sections[0].items[1].url`):
+ * - absent: undefined (create: none; edit: the stored sections are kept);
+ * - null, an empty list, or sections that are all blank: null (cleared);
+ * - a list of `{type, ...}` checked by validateEventSections with the
+ *   stacked-marks check and the event's ticketing (no ticketing-site links
+ *   on a Sheltüh-ticketed event). Keys other than a section's own are
+ *   ignored. Plain text: anything HTML-like is kept as typed.
+ * The database's events_sections_check holds the same shape and limits.
+ */
+export function parseEventSections(
+  value: unknown,
+  ticketingMode: TicketingMode,
+  errors: Record<string, string>,
+): EventSection[] | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!Array.isArray(value)) {
+    errors.sections = "Send the sections as a list, or null.";
+    return undefined;
+  }
+  const inputs: EventSectionInput[] = [];
+  // Before any section is looked at.
+  if (value.length > EVENT_SECTIONS_MAX_RAW) {
+    errors.sections = EVENT_SECTIONS_TOO_MANY;
+    return undefined;
+  }
+  for (const [index, raw] of (value as unknown[]).entries()) {
+    const input = sectionInput(raw);
+    if (!input) {
+      errors[`sections[${index}]`] = "This section isn't one Sheltüh knows. Remove it and add it again.";
+      return undefined;
+    }
+    inputs.push(input);
+  }
+  const result = validateEventSections(inputs, { ticketingMode, tooManyMarks });
+  if (Object.keys(result.errors).length > 0) {
+    Object.assign(errors, result.errors);
+    return undefined;
+  }
+  return result.sections;
 }
 
 /** An event's state and the zone its times are entered and shown in, as stored. */
@@ -508,6 +625,8 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
   const beforeYouGo = parseBeforeYouGo(body.beforeYouGo, errors);
   const ticketNote = parseTicketNote(body.ticketNote, errors);
   const lastEntryAt = parseLastEntry(body.lastEntry, zoneForTimes, startsAt, endsAt, errors);
+  const ageRestriction = parseAgeRestriction(body.ageRestriction, errors);
+  const sections = parseEventSections(body.sections, ticketing.ticketingMode, errors);
   // An empty or unknown suburb already has its own error.
   if (location?.pin && suburb && !errors.suburb && !errors.state && !errors.timeZone) {
     checkPinNearSuburb(location.pin, suburb, place.state, errors);
@@ -548,5 +667,67 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
     ...(beforeYouGo !== undefined ? { beforeYouGo } : {}),
     ...(ticketNote !== undefined ? { ticketNote } : {}),
     ...(lastEntryAt !== undefined ? { lastEntryAt } : {}),
+    ...(ageRestriction !== undefined ? { ageRestriction } : {}),
+    ...(sections !== undefined ? { sections } : {}),
   };
+}
+
+/** What an organiser may change while their event is live (PATCH /api/events/{id}/live). */
+export const LIVE_EDIT_FIELDS = ["description", "category", "beforeYouGo", "ticketNote", "ageRestriction", "sections"] as const;
+export type LiveEditField = (typeof LIVE_EDIT_FIELDS)[number];
+
+/** A live edit: only the fields sent (each optional; absent is kept), validated as on PATCH /api/events/{id}. */
+export type LiveEventFields = Partial<Pick<EventInput, LiveEditField>>;
+
+/** Shown on a field that can't change while the event is live. */
+export const LIVE_EDIT_LOCKED = "This can't be changed while the event is live. Contact Sheltüh to change it.";
+/** Shown when a live edit sends nothing to change. */
+export const LIVE_EDIT_EMPTY = `Send at least one of: ${LIVE_EDIT_FIELDS.join(", ")}.`;
+
+const isLiveEditField = (key: string): key is LiveEditField => (LIVE_EDIT_FIELDS as readonly string[]).includes(key);
+/** A key worth naming back in fieldErrors (any other gets the one `body` error). */
+const NAMEABLE_KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+
+/**
+ * The body of PATCH /api/events/{id}/live: `expectedUpdatedAt` (required: the
+ * EventRecord.updatedAt the client read) and at least one of
+ * LIVE_EDIT_FIELDS, each checked exactly as parseEventInput checks it
+ * (`description` required text of at most 4000 characters, text-direction
+ * controls removed; `category` one of the list; `beforeYouGo`, `ticketNote`,
+ * `ageRestriction`, `sections` with null clearing them, and sections checked
+ * against the event's own `ticketingMode`). Any other key is refused, never
+ * ignored: fieldErrors[key] = LIVE_EDIT_LOCKED (`body` for a key that isn't
+ * a plain name). 400 with every error at once.
+ */
+export function parseLiveEventEdit(
+  body: Record<string, unknown>,
+  ticketingMode: TicketingMode,
+): { fields: LiveEventFields; expectedUpdatedAt: string } {
+  const errors: Record<string, string> = {};
+  for (const key of Object.keys(body)) {
+    if (key === "expectedUpdatedAt" || isLiveEditField(key)) continue;
+    if (NAMEABLE_KEY.test(key)) errors[key] = LIVE_EDIT_LOCKED;
+    else errors.body = "Send only the fields that can change while the event is live.";
+  }
+  const expectedUpdatedAt = parseOptionalExpectedUpdatedAt(body.expectedUpdatedAt, errors);
+  if (expectedUpdatedAt === null && !errors.expectedUpdatedAt) errors.expectedUpdatedAt = EXPECTED_UPDATED_AT_MESSAGE;
+
+  const fields: LiveEventFields = {};
+  if (body.description !== undefined) {
+    fields.description = requireString(withoutDirectionControls(body.description), "description", errors, 4000);
+  }
+  if (body.category !== undefined) fields.category = requireCategory(body.category, "category", errors);
+  const beforeYouGo = parseBeforeYouGo(body.beforeYouGo, errors);
+  if (beforeYouGo !== undefined) fields.beforeYouGo = beforeYouGo;
+  const ticketNote = parseTicketNote(body.ticketNote, errors);
+  if (ticketNote !== undefined) fields.ticketNote = ticketNote;
+  const ageRestriction = parseAgeRestriction(body.ageRestriction, errors);
+  if (ageRestriction !== undefined) fields.ageRestriction = ageRestriction;
+  const sections = parseEventSections(body.sections, ticketingMode, errors);
+  if (sections !== undefined) fields.sections = sections;
+
+  const sent = LIVE_EDIT_FIELDS.some((key) => body[key] !== undefined);
+  if (!sent && Object.keys(errors).length === 0) throw new HttpError(400, LIVE_EDIT_EMPTY);
+  if (Object.keys(errors).length > 0) fail(errors);
+  return { fields, expectedUpdatedAt: expectedUpdatedAt as string };
 }

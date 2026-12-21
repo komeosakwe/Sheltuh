@@ -2,10 +2,8 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, createElement, useContext, useEffect, type ReactNode } from "react";
-import { useAdminSummary } from "@/components/admin/AdminSummaryProvider";
 import { useFavourites } from "@/components/favourites/FavouritesProvider";
 import { useUnread } from "@/components/messages/UnreadProvider";
-import { needsYouTotal } from "@/lib/admin-summary";
 import type { ProfileRecord } from "@/lib/api/types";
 import { useAuth, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
@@ -48,7 +46,6 @@ export interface NavAccount {
   current: (href: string) => "page" | undefined;
   /** The unread count; null until it's known (or never, for someone who can't message yet). */
   unreadCount: number | null;
-  adminWaiting: number;
   /** Saved events, only once the list has loaded and isn't empty: never a guessed "0". */
   savedCount: number | null;
   /** The Who's Going profile: undefined while it loads, null when there's none or it failed. */
@@ -123,7 +120,6 @@ function useLoadNavAccount(): NavAccount {
   const pathname = usePathname();
   const unread = useUnread();
   const favourites = useFavourites();
-  const adminSummary = useAdminSummary()?.summary;
   const { state: profileState } = useProfile();
   const organiser = useOrganiser();
   const router = useRouter();
@@ -158,7 +154,6 @@ function useLoadNavAccount(): NavAccount {
     auth,
     current,
     unreadCount: unread?.count ?? null,
-    adminWaiting: adminSummary ? needsYouTotal(adminSummary) : 0,
     savedCount,
     profile,
     profileHref,

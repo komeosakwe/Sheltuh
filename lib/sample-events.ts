@@ -1,12 +1,15 @@
 import { generatedSampleEvents } from "./sample-events-more";
 import { withSamplePhoto } from "./sample-photos";
+import { sampleEventWeeksLater, sampleScheduleWeeks } from "./sample-schedule";
 import type { SheltuhEvent } from "./types";
 
 /**
  * Fictional demo events. `startsAt` / `endsAt` are real UTC instants (the
  * same shape the live API returns) computed from each event's intended
  * Australia/Melbourne wall-clock time, accounting for AEST/AEDT — see
- * lib/format.ts for how they're rendered back to Melbourne local time.
+ * lib/format.ts for how they're rendered back to Melbourne local time. The
+ * dates below are the schedule as written; `sampleEvents` moves it on by
+ * whole weeks so it's always upcoming (lib/sample-schedule.ts).
  */
 const coreSampleEvents: SheltuhEvent[] = [
   {
@@ -335,5 +338,15 @@ const coreSampleEvents: SheltuhEvent[] = [
   },
 ];
 
+/**
+ * Whole weeks the written dates move on, so the schedule starts in the current
+ * week (lib/sample-schedule.ts). SAMPLE_EVENTS_AS_WRITTEN keeps the dates as
+ * written: the unit tests set it (vitest.config.mts), as they pin their clocks
+ * to these dates. Only the server can read it; the browser always moves them.
+ */
+const weeksLater = process.env.SAMPLE_EVENTS_AS_WRITTEN ? 0 : sampleScheduleWeeks(Date.now());
+
 /** The hand-written showcase events followed by the compact, generated ones. */
-export const sampleEvents: SheltuhEvent[] = [...coreSampleEvents, ...generatedSampleEvents].map(withSamplePhoto);
+export const sampleEvents: SheltuhEvent[] = [...coreSampleEvents, ...generatedSampleEvents].map((event) =>
+  withSamplePhoto(sampleEventWeeksLater(event, weeksLater)),
+);

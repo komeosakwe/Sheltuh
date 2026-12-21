@@ -41,29 +41,28 @@ The header and footer are specified in `navigation-search.md`. The QR rules are 
   phone's wallet" QR dialog (§5.8 needs its handoff route).
 Where this section and the sections below disagree, the 1120 frames and the owner rule win.
 
-**The details follow the ticket email (Dec 2026, Figma "Ticket email v3").** The owner asked for the ticket page to
-match the email. The cream poster ticket (`FullTicket`), the web chrome and the transfer states stay; what's around
-the ticket is now the email's, in its order. This replaces §5.2 (Add to calendar, Getting there and Ticket details
-cards), §5.3 (map card and rows card) and §5.9 (Order receipt) for the buyer's page:
-- **Intro, first in the source at every width** (`TicketIntro`): the order line in orange Mono, then the h1, the
-  email's headline counting the tickets the buyer still holds ("Hi, you’re in. Here are your 2 tickets."; a free
-  order drops "Hi,"; "You’ve sent your tickets." once none are held). The event's name ends it for screen readers
-  only. The tab title is "{Event} · Your ticket — Sheltüh". From 768 a grid puts the tickets left across both rows,
-  the intro and the details right; on phones it reads intro, ticket, details.
-- **The ticket column:** the pager, the ticket, wallet badges, then "Show ticket →" (full screen) and "Manage order"
-  (the §5.5 sheet).
-- **Event rows** (`components/tickets/TicketInfoList.tsx`), each with a round grey icon tile: the date in full and
-  its times with "Add to calendar: Google · Apple · Outlook"; the venue and its address with "Get directions" (the
-  Directions sheet); "Event info" with "View event page"; "Hosted by {host}" with "View host profile"; and, on the
-  web only, Who’s Going.
-- **Before you go** (`TicketBeforeYouGo`), when the event has rows.
-- **Order summary** (`TicketOrderSummary`): reference, the tickets, booking fee, Support Sheltüh, "Total paid" (a free
-  order: "Total", "Free", and no tax invoice), then the refund policy. Order date, card and GST/ABN aren't in the
-  order API, so they're left out.
-- **Going with friends?** (`components/tickets/TicketTellAFriend.tsx`, cream in every theme): WhatsApp, Messages
-  (touch screens only) and Email invites to the event's public page (`lib/tell-a-friend.ts`, shared with the
-  emails), and Copy link. Only for a listed event that hasn't ended.
-- **Help line:** "Need a hand? support@sheltuh.com.au".
+**The final Figma (Dec 2026, page 762:12571 "03 · Ticket pages" and its dark section 771:15302; page 784:7059 for
+the share box).** The owner's final frames, built one-to-one. They replace the "ticket email" layout (intro
+headline, event rows, order summary, Going with friends?) for the buyer's page and the friend's received ticket:
+- **The ticket first, at every width**, then the details: under it on phones, beside it from 768 (296 wide, 360 from
+  1024; 412 while an offer waits, 558 once sent, as the Waiting and Sent frames draw them). The pager, the ticket,
+  the offer's controls or the sent note, then the wallet badges.
+- **The ticket's QR opens it full screen** (a button named "Show ticket" / "Show ticket 2 of 2"): the frames have no
+  Show ticket button. The QR stays the plain symbol (no ü), as the frames draw it.
+- **The title block** (`TicketTitleBlock`): the order line in orange Mono ("Order #A90133C9 Confirmed", "· Waiting
+  for Sam", "· Sent to Sam"), the event's name as the h1, then its date and venue in Mono.
+- **Tell people you’re going** (`components/share/ShareStoryBox.tsx`, 805:9140 / 805:9073): before the event, for a
+  ticket the buyer still holds. Share to story opens the share dialog (`components/share/StoryShare.tsx`); More ways
+  opens WhatsApp, Messages (touch screens), Email and Copy link (`lib/tell-a-friend.ts`).
+- **Add to calendar**, **Getting there** (`TicketCalendarCard`, `TicketGettingThere`), for tickets still held.
+- **Before you go** (`TicketBeforeYouGo`), when the event has rows. Not in the frames; kept (the event's own rows).
+- **Ticket details** (`TicketDetailsCard`): TICKET, ORDER and TOTAL PAID ("A$24.88 incl. fees", or "Free"), then View
+  event page and Manage order; once sent, View receipt. Manage order adds a View receipt row (not in the frames) so
+  the order's lines, fee and Support Sheltüh line stay one tap away.
+- **Help line:** "Need a hand? support@sheltuh.com.au · {refund policy} — you’re still covered by Australian
+  Consumer Law."
+- Left out until their data exists: PURCHASED, the sent time on the received page, Copy accept link, Send to someone
+  else on the received ticket, and the recipient's wallet passes.
 
 **What it replaces.** Today a buyer's tickets live on `/checkout/success?session_id={orderId}`
 (`components/CheckoutConfirmation.tsx`, `components/tickets/TicketStub.tsx`, `TicketQr.tsx`, `WalletButtons.tsx`).

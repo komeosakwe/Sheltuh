@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import InviteForm from "./InviteForm";
 import InviteQueue, { INVITES_HEADING_ID, isQueueReauthOwner } from "./InviteQueue";
 import OrganiserLinksAdmin from "./OrganiserLinksAdmin";
+import { AdminSectionHead, T } from "./admin-ui";
 
 /**
  * /admin/invites (docs/architecture.md, "Account invites"): organiser links
@@ -23,31 +24,30 @@ export default function InvitesAdmin() {
 
   return (
     <div className="flex flex-col gap-10">
-      <OrganiserLinksAdmin getToken={auth.getAccessToken} reauthOwner={reauthOwner} onClaimReauth={setReauthOwner} />
-      <section aria-labelledby="invite-form-heading" className="flex flex-col gap-4 border-t border-foreground pt-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-          <h2 id="invite-form-heading" className="display-md !text-2xl">
-            Invite someone
-          </h2>
+      {/* Two columns from xl (452 each, 48 apart at 1440), one under the other below that. */}
+      <div className="grid grid-cols-1 items-start gap-10 xl:grid-cols-2 xl:gap-12">
+        <OrganiserLinksAdmin getToken={auth.getAccessToken} reauthOwner={reauthOwner} onClaimReauth={setReauthOwner} />
+        <section aria-labelledby="invite-form-heading" className="flex min-w-0 flex-col gap-6">
+          <AdminSectionHead id="invite-form-heading" title="Invite someone" />
           {/* On a phone the list is a long scroll below the form. */}
           <a
             href={`#${INVITES_HEADING_ID}`}
-            className="inline-flex min-h-11 items-center text-sm underline underline-offset-4 sm:hidden"
+            className={`-mt-4 inline-flex min-h-11 items-center self-start ${T.bodyS} underline underline-offset-4 sm:hidden`}
           >
             Jump to invites
           </a>
-        </div>
-        <InviteForm
-          getToken={auth.getAccessToken}
-          onCreated={() => {
-            setCreated((n) => n + 1);
-            // The list reloads: whatever it had going (a sign-in included) no longer applies.
-            setReauthOwner((owner) => (isQueueReauthOwner(owner) ? null : owner));
-          }}
-          reauthOwner={reauthOwner}
-          onClaimReauth={setReauthOwner}
-        />
-      </section>
+          <InviteForm
+            getToken={auth.getAccessToken}
+            onCreated={() => {
+              setCreated((n) => n + 1);
+              // The list reloads: whatever it had going (a sign-in included) no longer applies.
+              setReauthOwner((owner) => (isQueueReauthOwner(owner) ? null : owner));
+            }}
+            reauthOwner={reauthOwner}
+            onClaimReauth={setReauthOwner}
+          />
+        </section>
+      </div>
       {/* The filter lives in the URL (useSearchParams), so the list renders on the client. */}
       <Suspense fallback={<LoadingState text="Loading…" />}>
         <InviteQueue

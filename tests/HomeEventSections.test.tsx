@@ -146,6 +146,11 @@ describe("the home's event sections (redesign PR 3)", () => {
     // Saturday's is in the carousel too: the banner picks its events without taking them from This weekend.
     expect(titlesIn("This weekend")).toEqual(["Event sat", "Event sun"]);
     expect(weekend.querySelectorAll("[data-event-card]").length).toBeGreaterThan(0);
+    // The home's event names are in Bootzy (owner, 19 Dec 2026): every card's title here, and All events' too.
+    for (const card of document.querySelectorAll("[data-event-card]")) {
+      expect(card.querySelector("h3")).toHaveClass("event-title-display");
+    }
+    expect(document.querySelector("[data-banner-link]")?.closest("h3")).toHaveClass("banner-title-display");
     expect(within(weekend).getByText("Fri 23 – Sun 25 Oct")).toBeInTheDocument();
     expect(within(weekend).getByRole("link", { name: "See all this weekend" })).toHaveAttribute("href", "/map?time=weekend&within=all");
     // Round 2 §1.2: a swipe row below 1024px (bleeding to the page's edges: 16px, 32px from 768px), two

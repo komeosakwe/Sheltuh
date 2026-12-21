@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { draftErrors, errorFieldLabel, stepOfControlId, stepOfErrorKey, type DraftCheckInput } from "@/components/dashboard/editor/draft";
 import EventEditor from "@/components/dashboard/EventEditor";
-import { DashFrameContext } from "@/components/dashboard/ui/DashFrameContext";
 import type { EventRecord } from "@/lib/api/types";
 import { currentStep, showStep } from "./test-utils/editorSteps";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
@@ -104,7 +103,7 @@ describe("the steps", () => {
 
   it("Next and Back only move between steps: what was typed stays, and nothing is saved", () => {
     renderEditor();
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "A new title" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "A new title" } });
     fireEvent.click(screen.getByRole("button", { name: "Next: Tickets" }));
     expect(currentStep()).toBe(2);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Early bird" } });
@@ -113,7 +112,7 @@ describe("the steps", () => {
     expect(screen.queryByRole("button", { name: /^Next/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Back: Tickets" }));
     fireEvent.click(screen.getByRole("button", { name: "Back: Event page" }));
-    expect(screen.getByLabelText("Title")).toHaveValue("A new title");
+    expect(screen.getByLabelText("Event name")).toHaveValue("A new title");
     expect(screen.getByLabelText("Name")).toHaveValue("Early bird");
     expect(updateEventDraft).not.toHaveBeenCalled();
   });
@@ -150,11 +149,11 @@ describe("a save that doesn't validate", () => {
 
   it("with errors on two steps: the first step's field is focused, the summary groups both, and the nav counts them", async () => {
     renderEditor();
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Price (A$)"), { target: { value: "0.5" } });
     showStep(2);
     save();
-    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("Event name")).toHaveFocus());
     expect(currentStep()).toBe(1);
     expect(screen.getByText("Not saved: 2 fields need fixing. The first one is focused.")).toHaveAttribute("role", "status");
 
@@ -177,10 +176,10 @@ describe("a save that doesn't validate", () => {
 
   it("each summary link shows its step and focuses its field", async () => {
     renderEditor();
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Price (A$)"), { target: { value: "0.5" } });
     save();
-    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("Event name")).toHaveFocus());
     const summary = screen.getByRole("region", { name: "2 fields need fixing" });
 
     fireEvent.click(within(summary).getByRole("button", { name: /^Ticket 1 price: A paid ticket must cost at least/ }));
@@ -188,17 +187,17 @@ describe("a save that doesn't validate", () => {
     expect(currentStep()).toBe(2);
 
     fireEvent.click(within(summary).getByRole("button", { name: "Title: Enter an event title." }));
-    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("Event name")).toHaveFocus());
     expect(currentStep()).toBe(1);
   });
 
   it("the summary goes once the form saves", async () => {
     updateEventDraft.mockResolvedValue(EVENT);
     renderEditor();
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "" } });
     save();
     await screen.findByRole("region", { name: "1 field needs fixing" });
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Back" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Back" } });
     save();
     await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByRole("region", { name: /needs? fixing/ })).toBeNull());
@@ -215,65 +214,62 @@ describe("a save that doesn't validate", () => {
   });
 });
 
-describe("Before you publish", () => {
+describe("Before you publish (Check it)", () => {
   const row = (key: string) => {
     const element = document.querySelector<HTMLElement>(`[data-check='${key}']`);
-    if (!element) throw new Error(`No checklist row ${key}`);
+    if (!element) throw new Error(`No Check it row ${key}`);
     return element;
   };
 
-  it("a complete draft: everything done, the photo and clip optional (and the clip's row only when clips are on)", () => {
+  it("a complete draft: every row done, in the frame's order, with nothing to press", () => {
     renderEditor();
     showStep(3);
-    for (const key of ["title", "description", "venue", "pin", "when", "tickets", "refund"]) {
-      expect(row(key)).toHaveAttribute("data-state", "done");
-    }
-    expect(row("photo")).toHaveAttribute("data-state", "optional");
-    expect(row("photo")).toHaveTextContent("Optional: generated artwork is used");
-    expect(document.querySelector("[data-check='clip']")).toBeNull();
-    expect(within(row("title")).queryByRole("button")).toBeNull();
+    const keys = [...document.querySelectorAll("[data-check]")].map((element) => element.getAttribute("data-check"));
+    expect(keys).toEqual(["details", "when", "venue", "tickets"]);
+    for (const key of keys) expect(row(key!)).toHaveAttribute("data-state", "done");
+    expect(row("details")).toHaveTextContent("Neon Static · Live music");
+    expect(row("tickets")).toHaveTextContent("1 ticket type · from A$30");
+    expect(within(row("details")).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("heading", { level: 3, name: "Who can find this event?" })).toBeInTheDocument();
+    expect(screen.getByText("What happens next")).toBeInTheDocument();
   });
 
-  it("suggests a logo (advisory, a link to the Profile page's logo field) only when the organiser has none", () => {
+  it("has no Logo row, as frame 807:12226 draws it (its organiser has no logo either); the Manage page keeps that suggestion", () => {
     renderEditor(EVENT, false);
     showStep(3);
-    expect(row("logo")).toHaveAttribute("data-state", "optional");
-    expect(within(row("logo")).getByRole("link", { name: "Add logo" })).toHaveAttribute("href", "/dashboard/profile#logo");
-    cleanup();
-    renderEditor(EVENT, true);
-    showStep(3);
     expect(document.querySelector("[data-check='logo']")).toBeNull();
-    cleanup();
-    renderEditor(EVENT);
-    showStep(3);
-    expect(document.querySelector("[data-check='logo']")).toBeNull();
+    expect([...document.querySelectorAll("[data-check]")].map((el) => el.getAttribute("data-check"))).not.toContain("logo");
   });
 
-  it("a new, empty event: what's missing is said in words, with a way to it", () => {
+  it("a new, empty event: what's missing is said in words, with a way to it, and Submit for review waits", () => {
     renderEditor(null);
     showStep(3);
-    expect(row("title")).toHaveAttribute("data-state", "todo");
-    expect(row("title")).toHaveTextContent("Add a title");
-    expect(row("pin")).toHaveTextContent("Add the venue location and confirm the pin first.");
+    expect(row("details")).toHaveAttribute("data-state", "todo");
+    expect(row("details")).toHaveTextContent("Enter an event title.");
     expect(row("when")).toHaveTextContent("Add the start and end");
     // What's wrong with the tickets, in the form's own words.
     expect(row("tickets")).toHaveTextContent("Enter a ticket name.");
-    expect(screen.getByText("Some events are checked by Sheltüh before going live.")).toBeInTheDocument();
-    // The Publish card for a new event: nothing to press yet.
-    expect(screen.getByText("Save the draft first.")).toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "Submit for review" });
+    expect(submit).toHaveAttribute("aria-disabled", "true");
+    expect(document.getElementById("edit-bar-note")).toHaveTextContent(/^\d+ things to fix before you can submit$/);
+    // Pressed anyway, it goes to the first thing to fix.
+    fireEvent.click(submit);
+    expect(screen.getByLabelText("Event name")).toHaveFocus();
+    expect(currentStep()).toBe(1);
   });
 
-  it("follows the form, and 'Go to' shows the step and focuses the control", () => {
+  it("follows the form, and each fix shows its step and focuses the control", () => {
     renderEditor(null);
     showStep(3);
-    fireEvent.click(within(row("title")).getByRole("button", { name: /^Go to Title/ }));
-    expect(screen.getByLabelText("Title")).toHaveFocus();
+    fireEvent.click(within(row("details")).getByRole("button", { name: "Fix: Photo and details" }));
+    expect(screen.getByLabelText("Event name")).toHaveFocus();
     expect(currentStep()).toBe(1);
 
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Night Market" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
+    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Food and music." } });
     showStep(3);
-    expect(row("title")).toHaveAttribute("data-state", "done");
-    fireEvent.click(within(row("tickets")).getByRole("button", { name: /^Go to Tickets/ }));
+    expect(row("details")).toHaveAttribute("data-state", "done");
+    fireEvent.click(within(row("tickets")).getByRole("button", { name: /^Fix tickets/ }));
     expect(screen.getByLabelText("Name")).toHaveFocus();
     expect(currentStep()).toBe(2);
   });
@@ -283,7 +279,7 @@ describe("Before you publish", () => {
     showStep(3);
     expect(row("when")).toHaveAttribute("data-state", "todo");
     expect(row("when")).toHaveTextContent("This event has already ended");
-    expect(within(row("when")).getByRole("button", { name: /^Go to Date and time/ })).toBeInTheDocument();
+    expect(within(row("when")).getByRole("button", { name: /^Fix date/ })).toBeInTheDocument();
 
     cleanup();
     renderEditor({ ...EVENT, startsAt: "2099-03-06T12:30:00.000Z", endsAt: "2099-03-06T09:00:00.000Z" });
@@ -297,9 +293,21 @@ describe("Before you publish", () => {
     expect(row("when")).toHaveAttribute("data-state", "done");
   });
 
+  it("a venue without its street address says so, with Add address", () => {
+    renderEditor({ ...EVENT, venueAddress: "" });
+    showStep(3);
+    expect(row("venue")).toHaveAttribute("data-state", "todo");
+    expect(row("venue")).toHaveTextContent("Street address missing");
+    fireEvent.click(within(row("venue")).getByRole("button", { name: /^Add address/ }));
+    expect(screen.getByLabelText("Address")).toHaveFocus();
+  });
+
   it("advises only: a draft with gaps still saves what it can (the save's own checks decide)", async () => {
     renderEditor(null);
     showStep(3);
+    // Step 3's bar is Back and Submit for review (frame 807:12226); the draft saves from step 1's Save draft.
+    expect(screen.queryByRole("button", { name: /^Save draft/ })).toBeNull();
+    showStep(1);
     expect(screen.getByRole("button", { name: /^Save draft/ })).not.toHaveAttribute("aria-disabled", "true");
     save();
     await screen.findByRole("region", { name: /fields? need(s)? fixing/ });
@@ -348,80 +356,52 @@ describe("ticket descriptions", () => {
 describe("landmarks and headings", () => {
   it("a card isn't a landmark of its own; the venue's group (a focus target) and the legends' headings are", () => {
     renderEditor();
-    expect(screen.queryByRole("region", { name: "Event details" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Basics" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Date and time" })).toBeNull();
-    expect(screen.getByRole("heading", { level: 3, name: "Event details" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Basics" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Venue" })).toBeInTheDocument();
     showStep(2);
-    expect(screen.getByRole("heading", { level: 3, name: "Seating" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "Refund policy" })).toBeInTheDocument();
-    // The legends still name their groups.
-    expect(screen.getByRole("group", { name: "Seating" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Refund policy" })).toBeInTheDocument();
+    // Step 2's cards as the frame draws them: Ticket types, Booking fee, then Seating and refunds (two selects).
+    for (const name of ["Ticket types", "Booking fee", "Seating and refunds"]) {
+      expect(screen.getByRole("heading", { level: 3, name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("combobox", { name: "Seating" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Refunds" })).toBeInTheDocument();
   });
 });
 
 describe("the preview", () => {
-  it("the panel (from 1280px): the frame is hidden from assistive tech, and Hide/Show is one stable button with no stale aria-controls", () => {
-    window.matchMedia = ((query: string) => ({
-      matches: query === "(min-width: 80rem)",
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia;
+  it("the column (from 1280px): a phone card hidden from assistive tech, which opens the page, and Hide/Show is one button", () => {
     renderEditor();
-    const panel = screen.getByRole("complementary", { name: "Event page preview" });
-    const frame = panel.querySelector("#event-preview-frame");
-    expect(frame).toHaveAttribute("aria-hidden", "true");
-    expect(frame?.querySelector("iframe")).not.toBeNull();
-    // The caption says what it is, and is outside the hidden frame.
-    expect(frame?.parentElement).toHaveTextContent("Phone, 320px wide. Not clickable.");
-    const hide = within(panel).getByRole("button", { name: "Hide preview" });
-    expect(hide).not.toHaveAttribute("aria-expanded");
-    expect(hide).toHaveAttribute("aria-controls", "event-preview-frame");
+    const column = screen.getByRole("complementary", { name: "Event page preview" });
+    const card = column.querySelector("#steps-phone-preview");
+    // The drawn card is hidden from assistive tech; a button over it, named, opens the real page.
+    expect(card?.querySelector("[data-phone-preview]")?.closest("[aria-hidden='true']")).not.toBeNull();
+    fireEvent.click(within(column).getByRole("button", { name: "Preview event page" }));
+    expect(within(screen.getByRole("dialog", { name: "Preview" })).getByTitle("Event page preview").tagName).toBe("IFRAME");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Preview" })).getByRole("button", { name: "Close" }));
+    expect(card).toHaveTextContent("Neon Static");
+    expect(card).toHaveTextContent("Choose your tickets");
+    // The buyer's all-inclusive price (A$30 + 6% + A$0.50).
+    expect(card).toHaveTextContent("A$32.30");
+    expect(column).toHaveTextContent("How buyers see it on a phone.");
+    const hide = within(column).getByRole("button", { name: "Hide preview" });
+    expect(hide).toHaveAttribute("aria-expanded", "true");
+    expect(hide).toHaveAttribute("aria-controls", "steps-phone-preview");
     fireEvent.click(hide);
-    const show = within(panel).getByRole("button", { name: "Show preview" });
-    expect(show).not.toHaveAttribute("aria-expanded");
-    expect(show).not.toHaveAttribute("aria-controls");
-    expect(panel.querySelector("iframe")).toBeNull();
+    const show = within(column).getByRole("button", { name: "Show preview" });
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    expect(card).not.toBeVisible();
   });
 
-  it("inside the organiser dashboard's frame it stays in the sheet at every width (the frame's column is too narrow for three)", () => {
-    window.matchMedia = ((query: string) => ({
-      matches: query === "(min-width: 80rem)",
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia;
-    render(
-      <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
-        <DashFrameContext.Provider value="organiser">
-          <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={EVENT} onSaved={vi.fn()} />
-        </DashFrameContext.Provider>
-      </FakeAuthProvider>,
-    );
-    expect(screen.queryByRole("complementary", { name: "Event page preview" })).toBeNull();
-    const button = screen.getByRole("button", { name: "Preview" });
-    // Never hidden from 1280px here, nor the row it sits in.
-    expect(button).not.toHaveClass("xl:hidden");
-    expect(button.closest(".xl\\:hidden")).toBeNull();
-    fireEvent.click(button);
-    expect(within(screen.getByRole("dialog", { name: "Preview" })).getByTitle("Event page preview")).toBeInTheDocument();
-    // The save bar reaches the frame's column edges, not the page container's.
-    expect(document.querySelector("[data-edit-bar]")).toHaveClass("-mx-4", "md:-mx-6", "lg:-ml-12", "lg:-mr-10");
-  });
-
-  it("opens in a sheet from the Preview button (below 1280px), with the page in a phone-width frame, and closes", () => {
+  it("opens the page in a sheet from Preview event page, in a phone-width frame, and closes", () => {
     renderEditor();
-    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    // The header's button (the column's card is the other way in, from 1280px).
+    const button = screen.getAllByRole("button", { name: "Preview event page" }).find((el) => el.classList.contains("xl:hidden"));
+    if (!button) throw new Error("no header Preview event page button");
+    // Below 1280px only: the column shows the card from there.
+    expect(button).toHaveClass("xl:hidden");
+    fireEvent.click(button);
     const dialog = screen.getByRole("dialog", { name: "Preview" });
     const frame = within(dialog).getByTitle("Event page preview");
     expect(frame.tagName).toBe("IFRAME");
@@ -479,7 +459,7 @@ describe("draftErrors (what a save checks, shared with the step markers and the 
       title: "Enter an event title.",
       description: "Enter a description.",
       venueName: "Enter a venue name.",
-      venueAddress: "Enter a venue address.",
+      venueAddress: "Add the street address — buyers need it to find you.",
       suburb: "Enter a suburb or town.",
       start: "Enter a start date and time.",
       end: "Enter an end date and time.",
