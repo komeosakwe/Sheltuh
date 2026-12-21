@@ -243,7 +243,7 @@ export function EventCardPlaceholder({ className = "" }: { className?: string })
   return (
     <div aria-hidden="true" className={`flex w-full flex-col ${className}`.trim()}>
       <div className={`${MEDIA} rounded-card bg-surface`} />
-      <div className="flex flex-col gap-2 pt-4">
+      <div className="flex flex-col gap-1 pt-4">
         <div className="h-6 w-20 max-w-full rounded-badge bg-surface" />
         <div className="h-4 w-full rounded-badge bg-surface" />
         <div className="h-4 w-32 max-w-full rounded-badge bg-surface" />
