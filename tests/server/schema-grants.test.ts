@@ -166,6 +166,9 @@ describe("Data API lock-out", () => {
       { table_name: "holder_messages", rls: true },
       { table_name: "member_username_changes", rls: true },
       { table_name: "member_usernames", rls: true },
+      { table_name: "newsletter_confirmations", rls: true },
+      { table_name: "newsletter_consents", rls: true },
+      { table_name: "newsletter_subscribers", rls: true },
       { table_name: "onboarding_emails", rls: true },
       { table_name: "order_detail_exports", rls: true },
       { table_name: "order_detail_views", rls: true },
@@ -553,6 +556,48 @@ describe("Data API lock-out", () => {
     expect(tables).toEqual([
       { table_name: "member_username_changes", rls: true, policies: 0, grants: 0 },
       { table_name: "member_usernames", rls: true, policies: 0, grants: 0 },
+    ]);
+  });
+
+  it("the weekly email (newsletter) functions and trigger exist, pin search_path, aren't security definer and aren't client-executable; its tables are locked down", async () => {
+    const names = [
+      "claim_newsletter_syncs",
+      "confirm_newsletter_subscription",
+      "finish_newsletter_sync",
+      "newsletter_consents_append_only",
+      "purge_newsletter_data",
+      "request_newsletter_confirmation",
+      "set_newsletter_subscription",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const [definer] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'private' and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definer.n).toBe(0);
+    const triggers = await db.query<{ tgname: string; table: string }>(
+      `select tgname, tgrelid::regclass::text as table from pg_trigger
+        where tgrelid in ('private.newsletter_consents'::regclass, 'private.newsletter_subscribers'::regclass)
+          and not tgisinternal order by 1`,
+    );
+    expect(triggers).toEqual([
+      { tgname: "newsletter_consents_append_only", table: "private.newsletter_consents" },
+      { tgname: "newsletter_subscribers_set_updated_at", table: "private.newsletter_subscribers" },
+    ]);
+    const tables = await db.query<{ table_name: string; rls: boolean; policies: number; grants: number }>(
+      `select c.relname as table_name, c.relrowsecurity as rls,
+              (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
+              (select count(*)::int from information_schema.role_table_grants g
+                where g.table_schema = 'private' and g.table_name = c.relname
+                  and g.grantee in ('anon', 'authenticated', 'PUBLIC')) as grants
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'private' and c.relname like 'newsletter\\_%' and c.relkind = 'r' order by 1`,
+    );
+    expect(tables).toEqual([
+      { table_name: "newsletter_confirmations", rls: true, policies: 0, grants: 0 },
+      { table_name: "newsletter_consents", rls: true, policies: 0, grants: 0 },
+      { table_name: "newsletter_subscribers", rls: true, policies: 0, grants: 0 },
     ]);
   });
 
