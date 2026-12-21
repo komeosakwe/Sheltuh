@@ -234,7 +234,10 @@ create trigger newsletter_consents_append_only
 -- address with no row writes nothing ('noop'). With p_skip_if_subscribed, a
 -- subscribe of an address already subscribed writes nothing either
 -- ('unchanged', with its subscriber_id): no version bump, so no sync and no
--- beehiiv reactivation of someone who unsubscribed there. p_user_id is kept
+-- beehiiv reactivation of someone who unsubscribed there. A row beehiiv
+-- refused (stopped with last_sync_error 'invalid_request') doesn't count as
+-- subscribed for that: GET /api/me/newsletter reads it as off, so subscribing
+-- again is a real action and is sent again. p_user_id is kept
 -- only while that account exists. Returns (result, subscriber_id):
 -- 'subscribed', 'unsubscribed', 'unchanged' or 'noop' (subscriber_id null).
 create function private.set_newsletter_subscription(
@@ -256,6 +259,7 @@ begin
   if p_subscribed and coalesce(p_skip_if_subscribed, false) then
     select s.id into subscriber_id from private.newsletter_subscribers s
      where lower(s.email) = lower(v_email) and s.status = 'subscribed'
+       and not (s.next_sync_at is null and s.last_sync_error is not distinct from 'invalid_request')
        for update;
     if subscriber_id is not null then
       result := 'unchanged';

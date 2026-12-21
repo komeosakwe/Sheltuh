@@ -685,6 +685,38 @@ describe("the sync worker and the cron", () => {
     expect(row).toMatchObject({ status: "unsubscribed", sync_attempts: 1, last_sync_error: "invalid_request" });
   });
 
+  it("a subscribe beehiiv rejected reads as off in Settings, and turning it on again is a real change that's sent again", async () => {
+    const member = await subscribeAs("refused@example.com");
+    api.newsletter!.next.push({ ok: false, kind: "rejected", code: "invalid_request" });
+    await api.runDeferred();
+    const stopped = await subscriber("refused@example.com");
+    expect(stopped).toMatchObject({ status: "subscribed", next_sync_at: null, last_sync_error: "invalid_request" });
+    expect((await api.call(getMyNewsletter, { token: member.token })).body).toEqual({ subscribed: false });
+
+    // Not skipped as 'unchanged': a new version, a consent row, and a sync that reaches beehiiv.
+    api.newsletter!.calls.length = 0;
+    const again = await api.call(putMyNewsletter, {
+      token: member.token,
+      method: "PUT",
+      body: { subscribed: true, consentVersion: SETTINGS.version },
+    });
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({ subscribed: true });
+    const row = await subscriber("refused@example.com");
+    expect(row.version).toBe(stopped.version + 1);
+    expect(row.last_sync_error).toBeNull();
+    expect((await consents("refused@example.com")).filter((c) => c.action === "subscribe")).toHaveLength(2);
+    await api.runDeferred();
+    expect(api.newsletter!.calls).toEqual([expect.objectContaining({ op: "subscribe", email: "refused@example.com" })]);
+    expect((await api.call(getMyNewsletter, { token: member.token })).body).toEqual({ subscribed: true });
+
+    // A row that's only retrying (not stopped) still counts as subscribed, and a subscribe of it is unchanged.
+    const retrying = await subscribeAs("retry@example.com");
+    api.newsletter!.next.push({ ok: false, kind: "retry", code: "unexpected_status" });
+    await api.runDeferred();
+    expect((await api.call(getMyNewsletter, { token: retrying.token })).body).toEqual({ subscribed: true });
+  });
+
   it("logs a configuration error on 401/403, naming the variables and never an address", async () => {
     await subscribeAs("auth@example.com");
     api.deferred.length = 0;

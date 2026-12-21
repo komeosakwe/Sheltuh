@@ -210,7 +210,8 @@ export async function runNewsletterSync(
   let drained = false;
   let configErrors = 0;
 
-  async function worker(): Promise<void> {
+  // An arrow function (not a hoisted declaration), so `provider` stays narrowed to the configured one inside it.
+  const worker = async (): Promise<void> => {
     while (!drained && reserved < maxRows && Date.now() < deadline) {
       reserved += 1;
       const [row] = await deps.db.query<ClaimedRow>(
@@ -225,7 +226,7 @@ export async function runNewsletterSync(
       }
       summary.claimed += 1;
       try {
-        const sent = await sendOne(provider!, row);
+        const sent = await sendOne(provider, row);
         const { outcome } = sent;
         if (sent.config) configErrors += 1;
         const recorded = await finish(deps.db, row, sent);
@@ -239,7 +240,7 @@ export async function runNewsletterSync(
         console.error(`Weekly email: a sync couldn't be recorded (${err instanceof Error ? err.name : "unknown error"}); its lease will lapse.`);
       }
     }
-  }
+  };
 
   await Promise.all(Array.from({ length: Math.max(1, concurrency) }, () => worker()));
   if (configErrors > 0) {

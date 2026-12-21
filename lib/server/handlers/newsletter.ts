@@ -213,17 +213,24 @@ export const confirmNewsletter: Handler = async (req, _params, deps) => {
 /**
  * GET /api/me/newsletter — verified email (401 / 403). Whether the caller's
  * verified address (ignoring case) gets the weekly email, however it
- * subscribed. 200 `{subscribed}`, `private, no-store`; 503
- * `newsletter_unavailable` before the migration.
+ * subscribed. A subscribe beehiiv refused (the row stopped with
+ * `last_sync_error` 'invalid_request') reads as not subscribed: they get
+ * nothing, so Settings shows off, and turning it on is a real change that is
+ * sent again (set_newsletter_subscription doesn't skip it as unchanged). 200
+ * `{subscribed}`, `private, no-store`; 503 `newsletter_unavailable` before the
+ * migration.
  */
 export const getMyNewsletter: Handler = async (req, _params, deps) => {
   const caller = await requireVerifiedCaller(req, deps.verifyAccessToken);
   const [row] = await withSchema(deps, () =>
-    deps.db.query<{ status: string }>(`select status from private.newsletter_subscribers where lower(email) = lower($1)`, [
-      caller.email,
-    ]),
+    deps.db.query<{ subscribed: boolean }>(
+      `select s.status = 'subscribed'
+              and not (s.next_sync_at is null and s.last_sync_error is not distinct from 'invalid_request') as subscribed
+         from private.newsletter_subscribers s where lower(s.email) = lower($1)`,
+      [caller.email],
+    ),
   );
-  const result: MyNewsletter = { subscribed: row?.status === "subscribed" };
+  const result: MyNewsletter = { subscribed: row?.subscribed === true };
   return okPrivate(result);
 };
 
