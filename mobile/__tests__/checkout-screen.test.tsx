@@ -375,8 +375,8 @@ describe("the checkout screen", () => {
     expect(screen.getByText("Tickets and the receipt go to this email.")).toBeTruthy();
     expect(screen.getByText(/Your name and email are shared with the host of this event\./)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Privacy Policy" })).toBeTruthy();
-    // Off until the buyer turns it on, and says plainly what it does.
-    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false });
+    // On by default, and says plainly what it does.
+    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true });
     expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityHint).toBe(
       "Your name and photo appear to other ticket holders, who can send you a message request.",
     );
@@ -425,7 +425,6 @@ describe("the checkout screen", () => {
     await openWith(EVENT, { t1: 2 }, { ref: "k7m2qx" });
     checkoutSelections.set(EVENT.id, { t1: 2 });
     await show();
-    await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
     await fillIn();
     await press("Pay A$49.76");
 
@@ -464,9 +463,12 @@ describe("the checkout screen", () => {
     expect(checkoutDraft.get()).toBeNull();
   });
 
-  it("Show me as going is off for every purchase: left alone, Done doesn't join Who's Going", async () => {
+  it("Show me as going is on by default; unticked by the buyer, Done doesn't join Who's Going", async () => {
     await openWith(EVENT, { t1: 2 });
     await show();
+    await act(async () => undefined);
+    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
     expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false });
     await fillIn();
     await press("Pay A$49.76");
@@ -519,15 +521,13 @@ describe("the checkout screen", () => {
       expect(screen.queryByTestId("going-not-shown")).toBeNull();
     });
 
-    it("with a profile it stays off until the buyer turns it on, then joins, and E5 says nothing more", async () => {
+    it("with a profile it's on by default, joins, and E5 says nothing more", async () => {
       answers();
       await openWith(EVENT, { t1: 2 });
       await show();
       await act(async () => undefined);
-      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false, disabled: false });
+      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true, disabled: false });
       expect(screen.queryByTestId("show-going-reason")).toBeNull();
-      await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
-      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true });
       await fillIn();
       await press("Pay A$49.76");
       await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
@@ -545,7 +545,6 @@ describe("the checkout screen", () => {
       await openWith(EVENT, { t1: 2 });
       await show();
       await act(async () => undefined);
-      await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
       await fillIn();
       await press("Pay A$49.76");
       await waitFor(() => expect(screen.getByTestId("going-profile-link")).toBeTruthy());
@@ -560,7 +559,6 @@ describe("the checkout screen", () => {
       await openWith(EVENT, { t1: 2 });
       await show();
       await act(async () => undefined);
-      await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
       await fillIn();
       await press("Pay A$49.76");
       await waitFor(() => expect(screen.getByTestId("going-not-shown")).toHaveTextContent("Couldn’t add you to Who’s going. Try again from the event page."));

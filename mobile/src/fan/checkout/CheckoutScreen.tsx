@@ -200,9 +200,10 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     setLeavingState(next);
   }, []);
   const [bankCheck, setBankCheck] = useState(false);
-  // Off for every purchase: the buyer turns it on (their name and photo go to other ticket holders).
-  const [showGoing, setShowGoing] = useState(false);
-  const showGoingRef = useRef(false);
+  // On by default (owner's decision, as App v8 E4 draws it); the buyer can untick it. Turned off, and locked, when it
+  // can't work (no Who's Going profile, or Who's Going off for the event). Their name and photo go to other ticket holders.
+  const [showGoing, setShowGoing] = useState(true);
+  const showGoingRef = useRef(true);
   // Whether "Show me as going" can work (read before Pay), and what E5 says when joining Who's Going was refused.
   const [goingCheck, setGoingCheck] = useState<ShowGoingCheck>("unknown");
   const [goingRefused, setGoingRefused] = useState<GoingNote | null>(null);
@@ -546,7 +547,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     [],
   );
 
-  // "Show me as going" (App v8 E4, off until the buyer turns it on): read before Pay whether it can work. It can't
+  // "Show me as going" (App v8 E4, on by default): read before Pay whether it can work. It can't
   // without a Who's Going profile, or with Who's Going off for the event: then it's off, can't be turned on, and says
   // why (show-going.ts).
   useEffect(() => {
