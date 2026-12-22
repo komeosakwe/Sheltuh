@@ -273,6 +273,15 @@ describe("classifyFailure", () => {
     expect(classifyFailure(api(503, { code: "payment_provider_unavailable" }), { hasOrder: false })).toEqual({ kind: "error", message: null });
   });
 
+  it.each([
+    ["account_rate_limited", "You've started a lot of checkouts in the last hour. Wait a while, then try again."],
+    ["account_declines_limited", "Too many card payments have been declined on your account. Try again later."],
+  ])("429 %s (the account's own limit, an hour or a day) keeps the server's words, not \"Wait a minute\"", (code, error) => {
+    const failure = classifyFailure(api(429, { code, error }), { hasOrder: false });
+    expect(failure).toEqual({ kind: "error", message: error });
+    expect(run(START, { type: "failure", failure }).notice?.text).toBe(`${error} You haven’t been charged.`);
+  });
+
   it("Stripe busy (503 payment_provider_unavailable) with an order is busy, with the server's Retry-After", () => {
     const busy = new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 7_000);
     expect(classifyFailure(busy, { hasOrder: true })).toEqual({ kind: "busy", retryAfterMs: 7_000 });

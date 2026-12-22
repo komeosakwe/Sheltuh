@@ -383,6 +383,8 @@ export function classifyFailure(err: unknown, { hasOrder }: { hasOrder: boolean 
     case 404:
       return hasOrder ? { kind: "not_found" } : { kind: "unavailable" };
     case 429:
+      // The account's own app checkout limits last an hour or a day, so the server's words, not "Wait a minute".
+      if (code === "account_rate_limited" || code === "account_declines_limited") return { kind: "error", message: err.message };
       return { kind: "rate_limited" };
     case 503:
       if (fields.paymentUi) return { kind: "sheet_off" };
