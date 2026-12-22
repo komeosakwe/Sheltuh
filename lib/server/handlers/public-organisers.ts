@@ -1,4 +1,5 @@
 import { PROFILE_PAST_EVENT_LIMIT } from "@/lib/organiser-profile";
+import { withEventGroups } from "../event-groups";
 import { HttpError, okPublic } from "../http";
 import { isUuid } from "../pagination";
 import { EVENT_SELECT, findPublicOrganiserRow, toPublicEventFromRow, toPublicOrganiserProfile } from "../records";
@@ -17,8 +18,8 @@ const NOT_FOUND = "Organiser not found.";
  * (findPublicOrganiserRow), events are published ones in the public event
  * shape (up to PROFILE_EVENT_LIMIT upcoming and, separately, the
  * PROFILE_PAST_EVENT_LIMIT most recent past ones, shared with the page in
- * lib/organiser-profile.ts; three indexed queries in
- * all), and nothing depends on who's asking, so a 200 is shared at the CDN
+ * lib/organiser-profile.ts; four indexed queries at
+ * most), and nothing depends on who's asking, so a 200 is shared at the CDN
  * like the feed (PUBLIC_EVENTS_CACHE_CONTROL: up to about 3 minutes stale,
  * an organiser's own edits included). Errors are `private, no-store`.
  */
@@ -45,7 +46,8 @@ export const getPublicOrganiserProfile: Handler<{ organiserId: string }> = async
   return okPublic(
     toPublicOrganiserProfile(
       row,
-      upcoming.map(toPublicEventFromRow),
+      // Only the upcoming ones say they have other dates: a past one is a record of that night.
+      await withEventGroups(db, upcoming.map(toPublicEventFromRow)),
       recent.map(toPublicEventFromRow),
     ),
     PUBLIC_EVENTS_CACHE_CONTROL,

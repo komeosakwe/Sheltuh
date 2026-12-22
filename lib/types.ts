@@ -39,6 +39,36 @@ export type PosterPattern =
   | "curtain"
   | "halftone";
 
+/** One date of an event that has several (EventGroup.dates). Its page is `/events/{slug}`. */
+export interface EventGroupDate {
+  eventId: string;
+  slug: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  /** The zone to show `startsAt` and `endsAt` in. */
+  timeZone: AustralianTimeZone;
+  state: StateCode;
+  venueName: string;
+  suburb: string;
+  /** As PublicEvent.soldOut: never true for an event ticketed on another site. */
+  soldOut: boolean;
+}
+
+/**
+ * An event that's one of several dates of the same event, which its organiser
+ * linked (docs/architecture.md, "Dates of the same event"). Each date is its
+ * own event, with its own page and tickets; events with the same `id` can
+ * share one card.
+ */
+export interface EventGroup {
+  id: string;
+  /** How many other dates are published and haven't ended: at least 1. */
+  moreDates: number;
+  /** The single event only (GET /events/slug/{slug}): this date and the others, soonest first. */
+  dates?: EventGroupDate[];
+}
+
 /** Local CSS/SVG poster artwork for an event — no remote image dependency. */
 export interface EventPoster {
   pattern: PosterPattern;
@@ -209,6 +239,8 @@ export interface SheltuhEvent {
    * doesn't show it.
    */
   goingCount?: number;
+  /** The event's other dates (EventGroup). Live events only, absent when there are none (and in the demo). */
+  group?: EventGroup;
   /**
    * The Host card's extras (live event pages only, from GET /events/slug/{slug};
    * never on list events): the organiser's website, their social links (https

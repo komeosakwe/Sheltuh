@@ -153,6 +153,7 @@ describe("Data API lock-out", () => {
       { table_name: "event_clip_uploads", rls: true },
       { table_name: "event_clips", rls: true },
       { table_name: "event_curation", rls: true },
+      { table_name: "event_groups", rls: true },
       { table_name: "event_rate_limits", rls: true },
       { table_name: "event_reminders", rls: true },
       { table_name: "event_view_cap_days", rls: true },
@@ -270,6 +271,16 @@ describe("Data API lock-out", () => {
       `select p.prosecdef as definer from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = 'release_tickets'`,
     );
     expect(rows).toEqual([{ definer: false }]);
+  });
+
+  it("set_event_group exists, pins search_path, isn't security definer and isn't client-executable; event_groups has no policies", async () => {
+    expect(await privateFunctions(["set_event_group"])).toEqual(locked(["set_event_group"]));
+    const rows = await db.query<{ definer: boolean; policies: number }>(
+      `select p.prosecdef as definer,
+              (select count(*)::int from pg_policy x where x.polrelid = to_regclass('private.event_groups')) as policies
+         from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = 'set_event_group'`,
+    );
+    expect(rows).toEqual([{ definer: false, policies: 0 }]);
   });
 
   it("the trending functions exist, pin search_path and aren't client-executable", async () => {

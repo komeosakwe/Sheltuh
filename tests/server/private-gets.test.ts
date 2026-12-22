@@ -15,6 +15,7 @@ import {
 import { listBlocks } from "@/lib/server/handlers/blocks";
 import { getCheckInSummary } from "@/lib/server/handlers/check-ins";
 import { adminEmailOutboxHealth, adminListEmailJobs, runEmailOutboxCron } from "@/lib/server/handlers/email-outbox";
+import { adminGetEventGroup, getEventGroup } from "@/lib/server/handlers/event-groups";
 import { getEventOrders, getEventOrdersCsv } from "@/lib/server/handlers/event-orders";
 import { getMyEvent, listMyEvents } from "@/lib/server/handlers/events";
 import { adminListHolderMessages, getHolderMessages } from "@/lib/server/handlers/holder-messages";
@@ -97,6 +98,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminListEvents", handler: h(adminListEvents), as: asAdmin },
   { name: "adminGetEvent", handler: h(adminGetEvent), as: asAdmin, params: event },
   { name: "adminGetEventCuration", handler: h(adminGetEventCuration), as: asAdmin, params: event },
+  { name: "adminGetEventGroup", handler: h(adminGetEventGroup), as: asAdmin, params: event },
   { name: "adminListInvites", handler: h(adminListInvites), as: asAdmin },
   { name: "adminListOrganiserLinks", handler: h(adminListOrganiserLinks), as: asAdmin },
   { name: "adminListOrganisers", handler: h(adminListOrganisers), as: asAdmin },
@@ -143,6 +145,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "getEventAnalyticsCsv", handler: h(getEventAnalyticsCsv), as: asOrganiser, params: event },
   { name: "listTrackingLinks", handler: h(listTrackingLinks), as: asOrganiser, params: event },
   { name: "getCheckInSummary", handler: h(getCheckInSummary), as: asOrganiser, params: event },
+  { name: "getEventGroup", handler: h(getEventGroup), as: asOrganiser, params: event },
   { name: "getEventOrders", handler: h(getEventOrders), as: asOrganiser, params: event },
   { name: "getEventOrdersCsv", handler: h(getEventOrdersCsv), as: asOrganiser, params: event },
   { name: "getHolderMessages", handler: h(getHolderMessages), as: asOrganiser, params: event },

@@ -626,7 +626,8 @@ describe("goingCount on the feed (docs/architecture.md, \"Who's Going\" and \"Go
       for (const query of pages) {
         queries.length = 0;
         const items = await feed(query);
-        expect(queries, JSON.stringify(query)).toHaveLength(1);
+        // One for the page, counts included, and one for all its events' other dates (lib/server/event-groups.ts).
+        expect(queries.map((text) => text.includes("private.event_groups")), JSON.stringify(query)).toEqual([false, true]);
         expect([...items.keys()]).toEqual(titles);
         for (const [i, title] of titles.entries()) expect(items.get(title)!.goingCount).toBe(3 + (i % 4));
       }

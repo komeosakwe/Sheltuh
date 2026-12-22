@@ -546,7 +546,7 @@ describe("the Organiser card on GET /events/slug/{slug}", () => {
     expect(rest).toEqual(feed.body.items[0]);
   });
 
-  it("reads the event with the same single query as before (no extra round trip)", async () => {
+  it("reads the event and the card with one query (the only other is the event's other dates)", async () => {
     const organiser = await approvedOrganiser(api, admin, profileFields);
     const live = await publishedEvent(api, organiser, admin);
     const real = api.db.query.bind(api.db);
@@ -560,7 +560,7 @@ describe("the Organiser card on GET /events/slug/{slug}", () => {
     } finally {
       api.db.query = real;
     }
-    expect(queries).toHaveLength(1);
+    expect(queries.map((text) => text.includes("private.event_groups"))).toEqual([false, true]);
   });
 
   it("cuts a long bio to an excerpt, keeping it readable", async () => {

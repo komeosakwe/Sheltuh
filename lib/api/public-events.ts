@@ -4,7 +4,7 @@ import type { EventSection } from "@/lib/event-sections";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
 import type { AustralianTimeZone, StateCode } from "@/lib/time-zones";
-import type { EventCategory, EventClip } from "@/lib/types";
+import type { EventCategory, EventClip, EventGroup } from "@/lib/types";
 import { MAX_PEOPLE_PER_TYPE } from "@/lib/ticket-limits";
 import { apiFetch } from "./client";
 import type { OrganiserSocialLinks, Paginated, TicketTypeInput, VenueLocation } from "./types";
@@ -85,6 +85,15 @@ export interface PublicEvent {
    * number). As fresh as the feed's CDN window (about 3 minutes).
    */
   goingCount?: number;
+  /**
+   * Only when the event has other dates that are published and haven't ended
+   * (EventGroup): on the feed, trending's `event`, an organiser profile's
+   * `upcomingEvents`, the followed organisers' events and the single event,
+   * which alone has `dates`. Absent otherwise. Events with the same `group.id`
+   * can share one card; a list may hold only some of them (each page and
+   * filter is by event).
+   */
+  group?: EventGroup;
   /**
    * The Organiser card's extras, only on the single-event route (GET
    * /events/slug/{slug}), never in the feed or other lists, and only while the
