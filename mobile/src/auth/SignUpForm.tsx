@@ -5,7 +5,6 @@ import { space } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { Checkbox } from "~/ui/Checkbox";
 import { LegalLine } from "~/ui/LegalNote";
 import { TextField } from "~/ui/TextField";
 import { signUpErrorCopy, type AuthField } from "./auth-errors";
@@ -21,18 +20,14 @@ interface Props {
   onSubmit?: () => void;
 }
 
-/** App v8 A2's opt-in, unticked until the person ticks it (Spam Act). */
-export const WEEKLY_EMAIL_LABEL = "Send me what’s on each week";
-
 /**
- * Making an account, as App v8 A2 draws it: email, password, the weekly-email opt-in, the terms line, then Create
- * account. The password must meet the web's rules (lib/auth/password-rules.ts), checked here before Supabase is
+ * Making an account, as App v8 A2 draws it: email, password, the terms line, then Create account. The password must meet the web's rules (lib/auth/password-rules.ts), checked here before Supabase is
  * called, but they aren't shown up front: only after a submit fails does the field say what's missing, and it
  * updates as they type until the password is fine (owner decision, 19 Dec). Supabase then emails a code that confirms
  * the address (VerifyEmailForm). On any error, focus goes to the first marked field and the error is said.
  *
- * The opt-in isn't sent anywhere yet: no API stores marketing consent. It stays unticked by default and its value
- * goes nowhere until an endpoint records it with the account.
+ * A2 also draws a weekly-email opt-in. It isn't here: no API stores marketing consent, and a box that does nothing
+ * would promise emails nobody agreed to on the record (Spam Act). It comes back with the endpoint that records it.
  */
 export function SignUpForm({ onCodeSent, onSubmit }: Props) {
   const auth = useAuth();
@@ -42,7 +37,6 @@ export function SignUpForm({ onCodeSent, onSubmit }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [errorFields, setErrorFields] = useState<AuthField[]>([]);
   const [busy, setBusy] = useState(false);
-  const [weekly, setWeekly] = useState(false);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   useAnnouncement(error ?? fieldErrors.email ?? fieldErrors.password);
@@ -125,9 +119,6 @@ export function SignUpForm({ onCodeSent, onSubmit }: Props) {
           {error}
         </AppText>
       ) : null}
-      <View style={styles.weekly}>
-        <Checkbox label={WEEKLY_EMAIL_LABEL} checked={weekly} onChange={setWeekly} />
-      </View>
       <View style={styles.block}>
         <LegalLine />
         <View style={styles.buttonRow}>
@@ -138,11 +129,9 @@ export function SignUpForm({ onCodeSent, onSubmit }: Props) {
   );
 }
 
-// A2: the fields and the opt-in 16 apart, the terms line 24 under them and the button 24 under it, centred.
+// A2: the fields 16 apart, the terms line 24 under them and the button 24 under it, centred.
 const styles = StyleSheet.create({
   form: { rowGap: space(2) },
-  // The box is 20 in a 48 target: pulled in so it sits 8 under the field, as drawn.
-  weekly: { marginVertical: -space(1.5) },
   block: { rowGap: space(3), marginTop: space(1) },
   buttonRow: { alignItems: "center" },
 });

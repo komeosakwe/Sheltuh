@@ -9,6 +9,7 @@ import { brand, dark, radius, space } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { ButtonPair } from "./ButtonPair";
+import { TextLink } from "./TextLink";
 
 /** The owner's street photo, the Ü drawn on its subject's face (public/brand/auth-smileys-street.jpg, A1's photo). */
 const PHOTO = require("../../assets/images/opening-street.jpg") as number;
@@ -60,10 +61,22 @@ export function WelcomePage({
 }
 
 /**
- * A1's two buttons, side by side: Log in (outline) and Sign up (orange). `placeholder`: the same two, unseen and out
- * of reach (the opening page keeps their room so its page lines up with the welcome screen's).
+ * A1's two buttons, side by side: Log in (outline) and Sign up (orange); then About and legal, which A1 doesn't draw:
+ * the privacy policy, help and account deletion have to be in reach without signing in (App Store guideline 5.1.1).
+ * `placeholder`: the same, unseen and out of reach (the opening page keeps their room so its page lines up with the
+ * welcome screen's).
  */
-export function WelcomeActions({ onLogIn, onSignUp, placeholder = false }: { onLogIn: () => void; onSignUp: () => void; placeholder?: boolean }) {
+export function WelcomeActions({
+  onLogIn,
+  onSignUp,
+  onAbout,
+  placeholder = false,
+}: {
+  onLogIn: () => void;
+  onSignUp: () => void;
+  onAbout: () => void;
+  placeholder?: boolean;
+}) {
   return (
     <View
       testID={placeholder ? "welcome-actions-placeholder" : "welcome-actions"}
@@ -76,6 +89,9 @@ export function WelcomeActions({ onLogIn, onSignUp, placeholder = false }: { onL
         <Button paired variant="outline" label="Log in" onPress={onLogIn} />
         <Button paired variant="signal" label="Sign up" onPress={onSignUp} />
       </ButtonPair>
+      <View style={styles.about}>
+        <TextLink label="About and legal" hint="Privacy, help and deleting your account" onPress={onAbout} />
+      </View>
     </View>
   );
 }
@@ -86,6 +102,8 @@ const styles = StyleSheet.create({
   photoFrame: { flex: 1, borderRadius: radius.control, overflow: "hidden", backgroundColor: dark.surface },
   content: { paddingTop: space(3), rowGap: space(2) },
   wordmark: { marginVertical: 4 },
-  actions: { paddingTop: 0 },
+  actions: { rowGap: space(1) },
+  // Its 48 target takes some of the room under it: the words sit where A1's bottom margin starts.
+  about: { alignItems: "center", marginBottom: -space(2) },
   hidden: { opacity: 0 },
 });

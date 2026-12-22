@@ -18,8 +18,9 @@ import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
  * EXPO_PUBLIC_API_ORIGIN, EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY (EAS environment
  * variables), plus APP_PROFILE from eas.json; and, for native Google and Apple sign-in (off when unset),
  * EXPO_PUBLIC_AUTH_PROVIDERS, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID (with, in the
- * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem); and, for the checkout's
- * card fields and wallets, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY and EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID (both optional).
+ * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem); for the checkout's
+ * card fields and wallets, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY and EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID (both optional);
+ * and, for the Android map, GOOGLE_MAPS_ANDROID_API_KEY (a production build for Android needs it: androidMapsKey).
  * Every EXPO_PUBLIC_ value is baked into the JavaScript bundle, so none may be a secret.
  */
 
@@ -51,6 +52,30 @@ const PUBLIC_VALUE_PATTERNS = [
 const PRINTABLE_ASCII = /^[\x20-\x7E]*$/;
 
 type Env = Record<string, string | undefined>;
+
+/** A Google API key's shape. */
+const GOOGLE_API_KEY = /^AIza[0-9A-Za-z_-]{35}$/;
+
+/**
+ * The Android map's Google Maps key (GOOGLE_MAPS_ANDROID_API_KEY; mobile/README.md, "The Android map's key"), or
+ * null when it isn't set. Not an EXPO_PUBLIC_ value: it goes in the Android manifest only, never the JavaScript.
+ * iPhones use Apple Maps, which needs no key.
+ */
+export function androidMapsKey(env: Env): string | null {
+  return env.GOOGLE_MAPS_ANDROID_API_KEY?.trim() || null;
+}
+
+/**
+ * What's wrong with the Android map's key, or null. A store build for Android without one opens on a map that can't
+ * load, so a production build is refused (unless EAS says it's the iOS one). Set, it must look like a key in every
+ * profile. The value is never in the message.
+ */
+function androidMapsKeyProblem(env: Env): string | null {
+  const key = androidMapsKey(env);
+  if (key) return GOOGLE_API_KEY.test(key) ? null : "GOOGLE_MAPS_ANDROID_API_KEY isn’t a Google API key (AIza… and 35 more characters).";
+  if (!isProductionBuild(env) || env.EAS_BUILD_PLATFORM === "ios") return null;
+  return "GOOGLE_MAPS_ANDROID_API_KEY isn’t set: the Android app’s map needs a Google Maps key (mobile/README.md, “The Android map’s key”).";
+}
 
 /** A production build: EAS's profile or eas.json's APP_PROFILE says so. */
 export function isProductionBuild(env: Env): boolean {
@@ -113,6 +138,8 @@ export function assertReleaseEnv(env: Env): void {
   if (merchantProblem) throw new Error(merchantProblem);
   const stripeKeyProblem = stripePublishableKeyProblem(env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY, production);
   if (stripeKeyProblem) throw new Error(stripeKeyProblem);
+  const mapsKeyProblem = androidMapsKeyProblem(env);
+  if (mapsKeyProblem) throw new Error(mapsKeyProblem);
   if (production && parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
     throw new Error(`A production build must use EXPO_PUBLIC_API_ORIGIN=${PRODUCTION_API_ORIGIN}.`);
   }
@@ -286,12 +313,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const development = isDevelopmentBuild(process.env);
   const id = development ? DEV_APP_ID : APP_ID;
   const brand = brandAssets(development);
+  const mapsKey = androidMapsKey(process.env);
   return {
     ...config,
     name: development ? "Sheltüh Dev" : "Sheltüh",
     slug: "sheltuh",
     scheme: id,
-    version: "0.1.0",
+    version: "1.0.0",
     orientation: "portrait",
     icon: brand.icon,
     userInterfaceStyle: "automatic",
@@ -325,6 +353,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         "android.permission.ACCESS_BACKGROUND_LOCATION",
       ],
       ...(development ? {} : { intentFilters: INTENT_FILTERS }),
+      // Read from the build's env, never written here. Expo leaves `android.config` out of the config the app carries.
+      ...(mapsKey ? { config: { googleMaps: { apiKey: mapsKey } } } : {}),
     },
     plugins: [
       // No /_sitemap screen listing every route.

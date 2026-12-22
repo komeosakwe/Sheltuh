@@ -71,6 +71,22 @@ key (`pk_test_…`, or `pk_live_…`, which a production build requires), the sa
 are there before the first Pay. Without it, they appear only after the first Pay has made the order (the order's key is
 used, and it always wins when the two differ). `EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID` (`merchant.…`) turns on Apple Pay.
 
+### The Android map's key
+
+The home screen's map is Google Maps on Android, which needs an API key in the app's manifest; without one the map can't
+load, and the app can crash as it opens. (iPhones use Apple Maps: no key.) `app.config.ts` reads it from
+`GOOGLE_MAPS_ANDROID_API_KEY` when the app is built, and refuses a production build for Android without it. No key is
+ever in the repo.
+
+1. In Google Cloud, turn on **Maps SDK for Android** and make a new API key. Not the website's server key
+   (`GOOGLE_MAPS_API_KEY`), which must stay secret: this one ships inside the app, where anyone can read it, so its
+   limits are its protection.
+2. Limit it to the **Maps SDK for Android**, and to **Android apps**: package `au.com.sheltuh.app` with the SHA-1 of
+   the Play App Signing certificate (Play Console) and of the EAS upload keystore (`npx eas-cli credentials`). For
+   development builds, a second key for `au.com.sheltuh.app.dev`.
+3. Add it to EAS as `GOOGLE_MAPS_ANDROID_API_KEY` in the `production` and `preview` environments, with **sensitive**
+   visibility. Not "secret": `eas build` also reads the config on your computer, which can't see a secret value.
+
 Version numbers are remote and auto-incremented by EAS (`appVersionSource: remote`), and EAS manages the signing
 credentials. The Google Play service-account key for `eas submit` goes into EAS with `eas credentials`, never into
 git (`.gitignore` covers the usual download names): keep no credentials in the repo.
@@ -114,8 +130,8 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
   `(host)/` is the door's side: sign in, reset password, `door/` (the picker) and `door/[eventId]/` (the event's
   counters and the scanner), behind `Stack.Protected` (signed out, `/door` goes to `/sign-in`; signed in,
   `/sign-in` goes to `/door`). An offline session's retry shows only there, so Scene still works offline.
-  `acknowledgements.tsx` is About and legal (the site's privacy, terms, help and account deletion pages, and the
-  fonts' licence).
+  `acknowledgements.tsx` is About and legal (the site's privacy, terms and help pages, account deletion in the app, and
+  the fonts' licence), reached from Me and, signed out, from Welcome.
 - `src/fan/`: the fan side. `paged-events.ts` (reading the feed page by page; no React), `event-cache.ts` (the
   in-memory copy an event page shows at once), `filters.ts` (When, Price and Scene: what the API filters and what
   the phone checks), `useEventFeed`, `useEvent`, `checkout-link.ts` (where Get tickets goes, with a tracking

@@ -5,7 +5,7 @@ import { confirmSignUpErrorCopy, resendSignUpCodeErrorCopy, signUpErrorCopy } fr
 import { AuthContext, type AuthContextValue } from "~/auth/AuthProvider";
 import { SignInForm } from "~/auth/SignInForm";
 import { passwordMissing } from "~/auth/password-hint";
-import { SignUpForm, WEEKLY_EMAIL_LABEL } from "~/auth/SignUpForm";
+import { SignUpForm } from "~/auth/SignUpForm";
 import { VerifyEmailForm } from "~/auth/VerifyEmailForm";
 import { fakeAuth } from "./fake-auth";
 
@@ -78,17 +78,10 @@ describe("creating an account", () => {
     expect(passwordMissing("Abc1")).toBe("Your password needs at least 8 characters.");
   });
 
-  it("offers the weekly email unticked, and it can be ticked", async () => {
-    const { auth } = await renderForm();
-    const box = screen.getByRole("checkbox", { name: WEEKLY_EMAIL_LABEL });
-    expect(WEEKLY_EMAIL_LABEL).toBe("Send me what’s on each week");
-    expect(box.props.accessibilityState).toMatchObject({ checked: false });
-    await fireEvent.press(box);
-    expect(screen.getByRole("checkbox", { name: WEEKLY_EMAIL_LABEL }).props.accessibilityState).toMatchObject({ checked: true });
-    // It isn't sent with the account (no API stores the consent yet).
-    await fill("fan@example.com", "Correct-horse-1");
-    await submit();
-    await waitFor(() => expect(auth.signUp).toHaveBeenCalledWith("fan@example.com", "Correct-horse-1"));
+  it("offers no marketing opt-in: nothing would record the consent (Spam Act)", async () => {
+    await renderForm();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(/each week/)).toBeNull();
   });
 
   it("makes the account with the trimmed email, then goes on to the code step with it", async () => {

@@ -168,7 +168,7 @@ export function Opening({
         >
           {welcome ? (
             <Animated.View testID="opening-page" style={[styles.fill, page]}>
-              <WelcomePage photoStyle={photo} wordsHidden={!fontsReady} actions={<WelcomeActions placeholder onLogIn={finish} onSignUp={finish} />} />
+              <WelcomePage photoStyle={photo} wordsHidden={!fontsReady} actions={<WelcomeActions placeholder onLogIn={finish} onSignUp={finish} onAbout={finish} />} />
             </Animated.View>
           ) : null}
           {/* The Ü: winking, or with Reduce Motion on, still (its clock never runs). */}

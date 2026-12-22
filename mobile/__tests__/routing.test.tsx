@@ -155,6 +155,16 @@ describe("the app's routes", () => {
     expect((mockApi as ReturnType<typeof fakeApi>).calls.filter((call) => call.path.startsWith("/events?"))).toEqual([]);
   });
 
+  it("reaches About and legal, and from there account deletion, from Welcome while signed out", async () => {
+    const app = await openApp({ status: "signed-out" });
+    await fireEvent.press(await screen.findByRole("link", { name: "About and legal" }));
+    expect(app.getPathname()).toBe("/acknowledgements");
+    expect(screen.getByRole("link", { name: "Privacy policy" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("link", { name: "Delete your account" }));
+    expect(app.getPathname()).toBe("/delete-account");
+    expect(await screen.findByRole("header", { name: "Delete account" })).toBeTruthy();
+  });
+
   it("opens on Scene when signed in (or signed in but offline)", async () => {
     const app = await openApp(SIGNED_IN);
     expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();

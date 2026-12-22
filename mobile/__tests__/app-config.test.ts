@@ -18,6 +18,7 @@ const PUBLIC = {
   EXPO_PUBLIC_API_ORIGIN: PRODUCTION_API_ORIGIN,
   EXPO_PUBLIC_SUPABASE_URL: "https://project.supabase.co",
   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_abc",
+  GOOGLE_MAPS_ANDROID_API_KEY: ["AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw"].join(""),
 };
 
 /** A JWT's shape, built here so no key-like literal sits in the source. */
@@ -42,12 +43,15 @@ const SAMPLES: Record<string, string> = {
   "Base64-encoded PEM block": join("LS0tLS1CRUdJ", "TiBQUklWQVRFIEtFWS0tLS0t"),
 };
 
-const SET_NAMES = ["EAS_BUILD_PROFILE", "APP_PROFILE", "EXPO_PUBLIC_API_ORIGIN"] as const;
+/** A Google API key's shape, for the Android map: a production build needs one. */
+const MAPS_KEY = join("AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw");
+
+const SET_NAMES = ["EAS_BUILD_PROFILE", "APP_PROFILE", "EXPO_PUBLIC_API_ORIGIN", "GOOGLE_MAPS_ANDROID_API_KEY"] as const;
 
 /** The config with the build's profile set as EAS (or eas.json's APP_PROFILE) would set it, on the production API. */
-function configFor(profile: Partial<Record<"EAS_BUILD_PROFILE" | "APP_PROFILE", string>>): ExpoConfig {
+function configFor(profile: Partial<Record<"EAS_BUILD_PROFILE" | "APP_PROFILE", string>>, mapsKey: string | undefined = MAPS_KEY): ExpoConfig {
   const saved = SET_NAMES.map((name) => [name, process.env[name]] as const);
-  const env: Partial<Record<(typeof SET_NAMES)[number], string>> = { ...profile, EXPO_PUBLIC_API_ORIGIN: PRODUCTION_API_ORIGIN };
+  const env: Partial<Record<(typeof SET_NAMES)[number], string>> = { ...profile, EXPO_PUBLIC_API_ORIGIN: PRODUCTION_API_ORIGIN, GOOGLE_MAPS_ANDROID_API_KEY: mapsKey };
   try {
     for (const name of SET_NAMES) {
       if (env[name] === undefined) delete process.env[name];
@@ -219,6 +223,46 @@ describe("app.config.ts", () => {
     ])("leaves %s on the web", (path) => {
       expect(opensApp(path)).toBe(false);
     });
+  });
+
+  describe("the Android map's Google Maps key", () => {
+    const without = { ...PUBLIC, GOOGLE_MAPS_ANDROID_API_KEY: undefined };
+
+    it("goes in the Android config from the build's env, and there's none without it", () => {
+      expect(configFor({}).android?.config).toEqual({ googleMaps: { apiKey: MAPS_KEY } });
+      expect(configFor({ APP_PROFILE: "production" }).android?.config).toEqual({ googleMaps: { apiKey: MAPS_KEY } });
+      expect(configFor({}, " ").android?.config).toBeUndefined();
+    });
+
+    it("is needed by a production build, and says which value and where to read about it", () => {
+      for (const profile of [{ APP_PROFILE: "production" }, { EAS_BUILD_PROFILE: "production" }, { APP_PROFILE: "production", EAS_BUILD_PLATFORM: "android" }]) {
+        expect(() => assertReleaseEnv({ ...without, ...profile })).toThrow(/GOOGLE_MAPS_ANDROID_API_KEY isn’t set.*mobile\/README\.md/);
+      }
+      // Apple Maps needs none.
+      expect(() => assertReleaseEnv({ ...without, APP_PROFILE: "production", EAS_BUILD_PLATFORM: "ios" })).not.toThrow();
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }]) expect(() => assertReleaseEnv({ ...without, ...profile })).not.toThrow();
+    });
+
+    it("must look like a Google key in every profile, and a wrong one is never repeated in the message", () => {
+      for (const profile of [{}, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+        let message = "";
+        try {
+          assertReleaseEnv({ ...PUBLIC, ...profile, GOOGLE_MAPS_ANDROID_API_KEY: "not-a-key" });
+        } catch (error) {
+          message = (error as Error).message;
+        }
+        expect(message).toMatch(/GOOGLE_MAPS_ANDROID_API_KEY isn’t a Google API key/);
+        expect(message).not.toContain("not-a-key");
+      }
+    });
+
+    it("can't be given as an EXPO_PUBLIC_ value, which the JavaScript would carry", () => {
+      expect(() => assertReleaseEnv({ ...PUBLIC, EXPO_PUBLIC_GOOGLE_MAPS_KEY: MAPS_KEY })).toThrow(/Google API key/);
+    });
+  });
+
+  it("is version 1.0.0", () => {
+    expect(configFor({}).version).toBe("1.0.0");
   });
 
   it("refuses a build that's both production and development", () => {

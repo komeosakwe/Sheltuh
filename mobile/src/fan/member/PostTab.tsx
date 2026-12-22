@@ -1,6 +1,6 @@
 import { useIsFocused, useRouter } from "expo-router";
-import { useCallback, useEffect, type ReactNode } from "react";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { AccessibilityInfo, AppState, RefreshControl, StyleSheet, View } from "react-native";
 import { OFFLINE_MESSAGE } from "~/api/client";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
@@ -9,8 +9,10 @@ import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
+import { siteUrl } from "~/ui/legal";
 import { useLargeText } from "../large-text";
 import { MenuRow } from "../MenuRow";
+import { LINK_FAILED_MESSAGE, openInAppBrowser } from "../open-link";
 import { TabScreen } from "../TabScreen";
 import { ConfirmEmailState } from "./ConfirmEmailState";
 import { FAN_SIGN_IN, FAN_SIGN_UP } from "./MemberProvider";
@@ -19,8 +21,8 @@ import { useMyHost, type MyHostState } from "./useMyHost";
 
 /** The placeholder's name while the account's host is read. */
 const LOADING_LABEL = "Loading your host account";
-/** No application yet, while the app has no application form. */
-export const APPLY_SOON = "Applying from the app opens soon. We’ll show the form here.";
+/** Under the apply button: the form is on the website, which has its own sign-in. */
+export const APPLY_ON_WEB = "Opens the form on our website. Sign in there with the same account.";
 /** A rejected application with no reviewer note: the support address the site's help page gives (app/help). */
 export const REJECTED_NO_NOTE = "Email support@sheltuh.com.au if you’d like to know more or apply again.";
 
@@ -28,9 +30,9 @@ export const REJECTED_NO_NOTE = "Email support@sheltuh.com.au if you’d like to
  * Post, the "+" tab (docs/design/app-fan-b1.md §6.9): becoming a host, then posting. Signed out: create an account
  * or sign in. Signed in, by the account's host (GET /organisers/me, read each time the tab
  * opens and on a pull): none yet, pending, not approved, approved, or the email to confirm first. Posting itself is
- * B5's native poster and the application form is §6.13: until they ship, their entries are hidden (never a web
- * hand-off), so the approved state is "You’re a host", the host's name and Door check-in, and the states that would
- * offer the form say what's next instead.
+ * B5's native poster: until it ships its entries are hidden, so the approved state is "You’re a host", the host's
+ * name and Door check-in. The application form is the website's /organisers/apply, in the in-app browser: it takes a
+ * first application and, after a "no", an edited one.
  */
 export function PostTab() {
   const router = useRouter();
@@ -47,6 +49,24 @@ export function PostTab() {
   useEffect(() => {
     if (focused) reload();
   }, [focused, reload]);
+  // And on coming back to the app (Android's browser is its own screen), so an application just sent shows.
+  useEffect(() => {
+    if (!focused) return;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") reload();
+    });
+    return () => subscription.remove();
+  }, [focused, reload]);
+
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const apply = useCallback(() => {
+    setApplyError(null);
+    // iOS's browser closes over the app, which never left the screen: read again then.
+    openInAppBrowser(siteUrl("/organisers/apply")).then(reload, () => {
+      setApplyError(LINK_FAILED_MESSAGE);
+      AccessibilityInfo.announceForAccessibility(LINK_FAILED_MESSAGE);
+    });
+  }, [reload]);
 
   let body: ReactNode;
   if (auth.status === "signed-out") {
@@ -74,7 +94,7 @@ export function PostTab() {
   } else if (!account) {
     body = <TabPlaceholder label={LOADING_LABEL} />;
   } else {
-    body = <HostBody state={state} onRetry={reload} onDoor={() => router.push("/door")} />;
+    body = <HostBody state={state} onRetry={reload} onDoor={() => router.push("/door")} onApply={apply} applyError={applyError} />;
   }
 
   const loaded = account !== null && state.status !== "loading";
@@ -92,7 +112,19 @@ export function PostTab() {
 }
 
 /** A signed-in account's state, by its host. */
-function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () => void; onDoor: () => void }) {
+function HostBody({
+  state,
+  onRetry,
+  onDoor,
+  onApply,
+  applyError,
+}: {
+  state: MyHostState;
+  onRetry: () => void;
+  onDoor: () => void;
+  onApply: () => void;
+  applyError: string | null;
+}) {
   switch (state.status) {
     case "loading":
       return <TabPlaceholder label={LOADING_LABEL} />;
@@ -103,16 +135,10 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
         <TabState alert title="Couldn’t load your host account" body={state.message} actions={<Button hug size="m" variant="outline" label="Try again" onPress={onRetry} />} />
       );
     case "none":
-      // "Apply to host" opens the native application (§6.13), which ships next: hidden until then, and the line
-      // says so rather than promise a form that isn't here.
       return (
         <HostPitch
           lead="For anyone who puts on nights in Melbourne: gigs, openings, workshops, pop-ups."
-          actions={
-            <AppText tone="muted" style={styles.centred}>
-              {APPLY_SOON}
-            </AppText>
-          }
+          actions={<ApplyOnWeb label="Apply to host" onApply={onApply} error={applyError} />}
         />
       );
     case "host": {
@@ -132,8 +158,7 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
       }
       if (host.status === "rejected") {
         const note = host.rejectionReason?.trim();
-        // "Edit and resubmit" opens the application (§6.13), which ships next: hidden until then. With no reviewer
-        // note, a way to ask.
+        // With no reviewer note, a way to ask.
         return (
           <TabState
             title="Application not approved"
@@ -146,6 +171,7 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
                 </AppText>
               )
             }
+            actions={<ApplyOnWeb label="Edit and resubmit" onApply={onApply} error={applyError} />}
           />
         );
       }
@@ -170,6 +196,23 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
   }
 }
 
+/** The application form's button (App v8 HO2), the line that says where it opens, and why it couldn't. */
+function ApplyOnWeb({ label, onApply, error }: { label: string; onApply: () => void; error: string | null }) {
+  return (
+    <View style={styles.apply}>
+      <Button hug variant="signal" label={label} hint="Opens our website" onPress={onApply} />
+      <AppText variant="fBodyS" tone="muted" style={styles.centred}>
+        {APPLY_ON_WEB}
+      </AppText>
+      {error ? (
+        <AppText variant="fBodyS" tone="danger" style={styles.centred}>
+          {error}
+        </AppText>
+      ) : null}
+    </View>
+  );
+}
+
 /** App v8 HO2's reasons to host here: each a heading and its line. */
 const HOST_REASONS = [
   { title: "New faces for your room", body: "People nearby who like your kind of night find you in the feed and in search." },
@@ -179,7 +222,7 @@ const HOST_REASONS = [
 
 /**
  * App v8 HO2, "Host on Sheltüh · why host here": the heading, a line on who it's for, the three reasons, then what
- * to do next (an account first, or, signed in, the application, which the app doesn't have yet: APPLY_SOON).
+ * to do next (an account first, or, signed in, the application).
  */
 function HostPitch({ lead, actions }: { lead: string; actions: ReactNode }) {
   return (
@@ -212,6 +255,7 @@ const styles = StyleSheet.create({
   reason: { rowGap: space(1) },
   next: { marginTop: space(1) },
   centred: { textAlign: "center" },
+  apply: { rowGap: space(1), alignItems: "center" },
   extra: { marginTop: space(1) },
   rows: { marginTop: space(3) },
 });

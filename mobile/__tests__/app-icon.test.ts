@@ -6,17 +6,20 @@ import appConfig, { PRODUCTION_API_ORIGIN } from "../app.config";
 
 /** The config as eas.json's APP_PROFILE sets it, on the production API (as app-config.test.ts). */
 function configFor(profile: "production" | "development"): ExpoConfig {
-  const saved = { APP_PROFILE: process.env.APP_PROFILE, EAS_BUILD_PROFILE: process.env.EAS_BUILD_PROFILE, ORIGIN: process.env.EXPO_PUBLIC_API_ORIGIN };
+  const saved = { APP_PROFILE: process.env.APP_PROFILE, EAS_BUILD_PROFILE: process.env.EAS_BUILD_PROFILE, ORIGIN: process.env.EXPO_PUBLIC_API_ORIGIN, MAPS: process.env.GOOGLE_MAPS_ANDROID_API_KEY };
   try {
     process.env.APP_PROFILE = profile;
     delete process.env.EAS_BUILD_PROFILE;
     process.env.EXPO_PUBLIC_API_ORIGIN = PRODUCTION_API_ORIGIN;
+    // A production build needs the Android map's key: a made-up one, put together here.
+    process.env.GOOGLE_MAPS_ANDROID_API_KEY = ["AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw"].join("");
     return appConfig({ config: {} } as ConfigContext);
   } finally {
     const restore = (name: string, value: string | undefined) => (value === undefined ? delete process.env[name] : (process.env[name] = value));
     restore("APP_PROFILE", saved.APP_PROFILE);
     restore("EAS_BUILD_PROFILE", saved.EAS_BUILD_PROFILE);
     restore("EXPO_PUBLIC_API_ORIGIN", saved.ORIGIN);
+    restore("GOOGLE_MAPS_ANDROID_API_KEY", saved.MAPS);
   }
 }
 

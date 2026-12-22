@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { AppState, StyleSheet, type AppStateStatus } from "react-native";
 import { ApiError, OFFLINE_MESSAGE } from "~/api/client";
 import PostScreen from "~/app/(fan)/(tabs)/post";
-import { REJECTED_NO_NOTE } from "~/fan/member/PostTab";
+import { APPLY_ON_WEB, REJECTED_NO_NOTE } from "~/fan/member/PostTab";
+import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
+import { siteUrl } from "~/ui/legal";
 import type { AuthContextValue } from "~/auth/AuthProvider";
 import type { OrganiserRecord } from "~/shared";
 import { brand } from "~/theme/tokens";
@@ -67,11 +69,12 @@ describe("Post, the + tab", () => {
     mockPush.mockClear();
     mockFocused = true;
     mockLargeText = false;
-    openBrowser.mockClear();
+    openBrowser.mockReset();
+    openBrowser.mockResolvedValue({ type: "cancel" });
   });
   afterEach(() => {
-    // Nothing on this tab ever leaves the app.
-    expect(openBrowser).not.toHaveBeenCalled();
+    // Only the application form is on the website; nothing else on this tab leaves the app.
+    for (const [url] of openBrowser.mock.calls) expect(url).toBe(siteUrl("/organisers/apply"));
   });
 
   it("signed out: Create an account (it promises no form yet), Sign in signs in, and nothing is read", async () => {
@@ -113,7 +116,7 @@ describe("Post, the + tab", () => {
     expect(screen.queryByLabelText("Loading your host account")).toBeNull();
   });
 
-  it("with no application, invites them to become a host (the application ships next: no dead button)", async () => {
+  it("with no application, invites them to become a host: Apply to host opens the form on the website", async () => {
     mockApi = api(() => {
       throw new ApiError(404, "Not found.");
     });
@@ -121,10 +124,53 @@ describe("Post, the + tab", () => {
     expect(await screen.findByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
     expect(screen.getByText("For anyone who puts on nights in Melbourne: gigs, openings, workshops, pop-ups.")).toBeTruthy();
     expect(screen.getByRole("header", { name: "Tickets, sorted" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Apply to host" })).toBeNull();
-    // True without the form: no "takes about five minutes" for a form that isn't here.
-    expect(screen.getByText("Applying from the app opens soon. We’ll show the form here.")).toBeTruthy();
-    expect(screen.queryByText(/five minutes/)).toBeNull();
+    expect(screen.queryByText(/soon/)).toBeNull();
+    expect(screen.getByText(APPLY_ON_WEB)).toBeTruthy();
+    const apply = screen.getByRole("button", { name: "Apply to host" });
+    expect(apply.props.accessibilityHint).toBe("Opens our website");
+    await fireEvent.press(apply);
+    expect(openBrowser).toHaveBeenCalledWith(siteUrl("/organisers/apply"));
+  });
+
+  it("reads the host again once the form's browser closes, so an application just sent shows", async () => {
+    let sent = false;
+    mockApi = api(() => {
+      if (!sent) throw new ApiError(404, "Not found.");
+      return host({ status: "pending" });
+    });
+    openBrowser.mockImplementation(async () => {
+      sent = true;
+      return { type: "cancel" };
+    });
+    await openPost();
+    await fireEvent.press(await screen.findByRole("button", { name: "Apply to host" }));
+    expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
+  });
+
+  it("reads the host again when the app comes back to the front (Android's browser is another screen)", async () => {
+    const listeners: ((state: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: AppStateStatus) => void);
+      return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+    mockApi = api(() => host({ status: "pending" }));
+    await openPost();
+    await screen.findByRole("header", { name: "Your application is being reviewed" });
+    const reads = meReads();
+    await act(async () => listeners.forEach((listener) => listener("background")));
+    expect(meReads()).toBe(reads);
+    await act(async () => listeners.forEach((listener) => listener("active")));
+    expect(meReads()).toBeGreaterThan(reads);
+  });
+
+  it("says so when the website can't be opened", async () => {
+    openBrowser.mockRejectedValue(new Error("no browser"));
+    mockApi = api(() => {
+      throw new ApiError(404, "Not found.");
+    });
+    await openPost();
+    await fireEvent.press(await screen.findByRole("button", { name: "Apply to host" }));
+    expect(await screen.findByText(LINK_FAILED_MESSAGE)).toBeTruthy();
   });
 
   it("says a pending application is being reviewed, and the name it was made as", async () => {
@@ -142,6 +188,8 @@ describe("Post, the + tab", () => {
     expect(await screen.findByRole("header", { name: "Application not approved" })).toBeTruthy();
     expect(screen.getByText("Reviewer note: Tell us more about your events.")).toBeTruthy();
     expect(screen.queryByText(REJECTED_NO_NOTE)).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Edit and resubmit" }));
+    expect(openBrowser).toHaveBeenCalledWith(siteUrl("/organisers/apply"));
   });
 
   it("without a reviewer note, a rejected application says how to ask (the site's support address)", async () => {
