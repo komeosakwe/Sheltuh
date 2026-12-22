@@ -729,19 +729,37 @@ describe("retention", () => {
   });
 });
 
+/** The app's checkout is a verified member's own (requireAppBuyer): their token, and their email as the buyer's. */
+async function appBuyer(email = "fan@example.com") {
+  return {
+    token: (await api.signUp({ email })).token,
+    body: { paymentUi: "payment_sheet", buyerEmail: email, buyerName: "Zoë Smith" },
+  };
+}
+
 describe("the app's payment sheet (a payment intent)", () => {
   it("holds as the web does; Back releases them", async () => {
     vi.stubEnv("APP_PAYMENT_SHEET", "1");
-    const body = { paymentUi: "payment_sheet", buyerEmail: "fan@example.com", buyerName: "Zoë Smith" };
-    const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: 4 }], { body });
+    const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: 4 }], await appBuyer());
     expect((await orderRow(orderId)).session).toMatch(/^pi_/);
     expect(await held()).toEqual({ ga: 4 });
-    const refused = await checkout([{ ticketTypeId: "ga", quantity: 1 }], { body });
+    const refused = await checkout([{ ticketTypeId: "ga", quantity: 1 }], await appBuyer("other@example.com"));
     expect([refused.status, refused.body.code]).toEqual([409, TICKETS_HELD_CODE]);
     expect(api.stripe.paymentIntents.create).toHaveBeenCalledTimes(1);
 
     expect((await cancel(orderId)).body.status).toBe("released");
     expect(await held()).toEqual({});
+  });
+
+  it("an account's new app checkout closes its open one and releases that one's holds", async () => {
+    vi.stubEnv("APP_PAYMENT_SHEET", "1");
+    const buyer = await appBuyer();
+    const first = await pendingOrder([{ ticketTypeId: "ga", quantity: 2 }], buyer);
+    const second = await pendingOrder([{ ticketTypeId: "ga", quantity: 1 }], buyer);
+    expect((await orderRow(first)).status).toBe("failed");
+    expect(await holdRows(first)).toEqual([]);
+    expect((await orderRow(second)).status).toBe("pending");
+    expect(await held()).toEqual({ ga: 1 });
   });
 });
 
@@ -839,9 +857,7 @@ describe("GET …/payment and the cancel route when Stripe is busy", () => {
   it("the app's payment intent rate-limited: 503 too", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubEnv("APP_PAYMENT_SHEET", "1");
-    const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: 1 }], {
-      body: { paymentUi: "payment_sheet", buyerEmail: "fan@example.com", buyerName: "Zoë Smith" },
-    });
+    const orderId = await pendingOrder([{ ticketTypeId: "ga", quantity: 1 }], await appBuyer());
     api.stripe.paymentIntents.retrieve.mockRejectedValueOnce(new Stripe.errors.StripeRateLimitError({ message: "slow down" }));
     const res = await payment(orderId);
     expect([res.status, res.body.code, res.headers.get("retry-after")]).toEqual([503, "payment_provider_unavailable", "2"]);
