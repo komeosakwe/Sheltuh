@@ -25,13 +25,19 @@ export interface EventGroupOption {
   sameTitle: boolean;
   /** Already a date of this event. */
   selected: boolean;
+  /**
+   * The other events of the group it's already in, when that isn't this event's group (else empty). Linking it
+   * alone would take it out of that group, so tick them together.
+   */
+  otherGroup: string[];
 }
 
 export interface EventGroupOptions {
   eventId: string;
   /**
-   * The same organiser's other events that haven't ended, and any already
-   * selected (ended ones too): same titles first, then soonest first. At most
+   * The same organiser's other events that haven't ended, any already selected
+   * (ended ones too), and ended ones grouped with one that hasn't ended (so a
+   * group can be moved whole): same titles first, then soonest first. At most
    * 200, never leaving out a selected one.
    */
   options: EventGroupOption[];

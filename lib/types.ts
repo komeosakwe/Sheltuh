@@ -63,7 +63,10 @@ export interface EventGroupDate {
  */
 export interface EventGroup {
   id: string;
-  /** How many other dates are published and haven't ended: at least 1. */
+  /**
+   * How many other dates are published and haven't ended. In lists it can be 0: an upcoming event whose only other
+   * date ended recently (the two still share one card). The single event's group always has at least 1.
+   */
   moreDates: number;
   /** The single event only (GET /events/slug/{slug}): this date and the others, soonest first. */
   dates?: EventGroupDate[];

@@ -1,3 +1,4 @@
+import { RECENT_EVENT_DAYS } from "@/lib/recent-events";
 import { stripDirectionControls } from "@/lib/text-direction";
 import { PLATFORM_TIME_ZONE, type AustralianTimeZone, type StateCode } from "@/lib/time-zones";
 import type { EventGroup, EventGroupDate } from "@/lib/types";
@@ -8,8 +9,11 @@ import type { PublicEvent } from "./types";
  * Dates of the same event (docs/architecture.md, "Dates of the same event";
  * supabase/migrations/20261222000000_event_groups.sql): adds `group` to public
  * events a handler has already read. Only the other dates that are published
- * and haven't ended count, so a draft is never revealed, not even as a number,
- * and an event with none keeps its payload unchanged.
+ * and haven't ended count, so a draft is never revealed, not even as a number.
+ * In lists an upcoming event whose only other published dates ended in the last
+ * RECENT_EVENT_DAYS also gets `group` (with `moreDates` 0), so a list that
+ * shows ended events too can fold the ended one into it. Any other event keeps
+ * its payload unchanged.
  *
  * The migration may be applied after the app deploys: without the table
  * nothing is grouped and every read answers as before (the same approach as
@@ -47,13 +51,16 @@ export function resetEventGroupsWarning(): void {
   warned = false;
 }
 
-/** `g` is an event's row; `d` its group's other dates the public may see (the same organiser's, always). */
-const OTHER_DATES = `
+/**
+ * `g` is an event's row; `d` its group's other published dates (the same organiser's, always) that end after
+ * `endsAfter` (SQL): now() for the ones to come.
+ */
+const otherDates = (endsAfter: string) => `
   from private.event_groups g
   join public.events e on e.id = g.event_id
   join private.event_groups dg on dg.group_id = g.group_id and dg.event_id <> g.event_id
   join public.events d on d.id = dg.event_id and d.organiser_id = e.organiser_id
-                      and d.status = 'published' and d.ends_at > now()`;
+                      and d.status = 'published' and d.ends_at > ${endsAfter}`;
 
 /** Rows of a group read, or none while the migration is missing. */
 async function groupRows<T>(db: Db, sql: string, params: unknown[]): Promise<T[]> {
@@ -65,15 +72,20 @@ async function groupRows<T>(db: Db, sql: string, params: unknown[]): Promise<T[]
   }
 }
 
-/** A list's events with `group` ({id, moreDates}) on those that have other dates. One query for the page, none for an empty one. */
+/**
+ * A list's events with `group` ({id, moreDates}) on those that have other dates to come, and on the upcoming ones
+ * with a date that ended recently. `moreDates` counts only dates to come. One query for the page, none for an empty one.
+ */
 export async function withEventGroups(db: Db, events: PublicEvent[]): Promise<PublicEvent[]> {
   if (events.length === 0) return events;
   const rows = await groupRows<{ event_id: string; group_id: string; more: number }>(
     db,
-    `select g.event_id, g.group_id, count(*)::int as more ${OTHER_DATES}
+    `select g.event_id, g.group_id, (count(*) filter (where d.ends_at > now()))::int as more
+     ${otherDates("now() - make_interval(days => $2::int)")}
       where g.event_id = any($1::uuid[])
-      group by g.event_id, g.group_id`,
-    [events.map((event) => event.eventId)],
+      group by g.event_id, g.group_id, e.ends_at
+     having count(*) filter (where d.ends_at > now()) > 0 or e.ends_at > now()`,
+    [events.map((event) => event.eventId), RECENT_EVENT_DAYS],
   );
   if (rows.length === 0) return events;
   const groups = new Map(rows.map((row): [string, EventGroup] => [row.event_id, { id: row.group_id, moreDates: row.more }]));
@@ -111,7 +123,7 @@ export async function withEventGroupDates(db: Db, event: PublicEvent): Promise<P
               and exists (select 1 from public.ticket_types t where t.event_id = d.id)
               and not exists (select 1 from public.ticket_types t
                                where t.event_id = d.id and t.quantity_sold < t.quantity_available) as sold_out
-     ${OTHER_DATES}
+     ${otherDates("now()")}
       where g.event_id = $1`,
     [event.eventId],
   );

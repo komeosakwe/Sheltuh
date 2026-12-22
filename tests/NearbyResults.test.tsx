@@ -75,12 +75,21 @@ describe("NearbyResults — one card for the dates of the same event", () => {
     expect(bands()).toEqual([["here", ["near"]]]);
   });
 
-  it("a sold-out date near here gives way to one further off", async () => {
+  it("a sold-out date near here keeps the card rather than give way to one further off", async () => {
     loadLocation.mockResolvedValue(location);
     const near = date("near", "Fitzroy", "2099-01-02T08:00:00.000Z", true);
     const far = date("far", "Geelong", "2099-01-03T08:00:00.000Z");
     render(<NearbyResults events={[near, far]} origin={FITZROY} />);
     await screen.findByText(/Closest to Fitzroy, VIC first/);
-    expect(bands()).toEqual([["far", ["far"]]]);
+    expect(bands()).toEqual([["here", ["near"]]]);
+  });
+
+  it("a sold-out date gives way to a later one in the same band", async () => {
+    loadLocation.mockResolvedValue(location);
+    const out = date("out", "Fitzroy", "2099-01-02T08:00:00.000Z", true);
+    const open = date("open", "Fitzroy", "2099-01-03T08:00:00.000Z");
+    render(<NearbyResults events={[out, open]} origin={FITZROY} />);
+    await screen.findByText(/Closest to Fitzroy, VIC first/);
+    expect(bands()).toEqual([["here", ["open"]]]);
   });
 });

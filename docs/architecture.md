@@ -3900,21 +3900,39 @@ that shows one card per `group.id` does so over what it has loaded (paging and
 filters are by event). A change shows within the same CDN windows as any
 other. Favourites and member profiles don't carry `group`.
 
+One exception, for lists that also show ended events (the /events feed): an
+upcoming event whose only other published dates ended in the last
+`RECENT_EVENT_DAYS` days (14) still gets `group`, with `moreDates` 0, so the
+ended date folds into it instead of showing beside it. `moreDates` only ever
+counts dates to come, and no "+N more" tag shows at 0.
+
 **Saving** (`PUT …/group {eventIds}`): the ids are the *whole* set of the
 event's other dates, whichever of its dates it's sent from. One left out
 leaves the group, one in another group moves here, and another group left with
 one event goes; `[]` ungroups them all. The options (GET, and every PUT's
 answer) are the same organiser's other events that haven't ended, in any
-status, and the selected ones even when ended, so sending back the ticks never
-drops one by accident; same titles first (ignoring case and spaces around),
+status, the selected ones even when ended, so sending back the ticks never
+drops one by accident, and ended ones grouped with one that hasn't ended. Each
+option names the rest of any other group it's in (`otherGroup`), and the panel
+ticks and unticks those together, so linking one date never breaks up a group
+unnoticed; same titles first (ignoring case and spaces around),
 then soonest, at most 200. Another organiser's event and one that doesn't
 exist get the same 400. An admin can do it for any event, among its
 organiser's.
 
+**Log**: a change writes an `edited` moderation log entry by the actor, with
+`changes.dates {old, new}` (event ids), on every event whose other dates
+changed, including ones that left or lost a member. So an organiser's own
+change also lists those events in the admin's "edited by organisers" view. An
+event given to another organiser (by hand in SQL) leaves its group (a trigger).
+
 **On the web**: one card per group, folded in the browser by
 `lib/event-group.ts` `onePerGroup` after a list's own filters and sorting, so
 the card is the first date that matched. A sold-out date gives way to the
-group's next one in that list with tickets. It folds /events, /search
+group's next one in that list with tickets, but never to one farther off: in
+near mode only within its distance band, and with a saved state never from
+that state to another (an ended date gives way anywhere). The home's filters
+apply to This weekend and From organisers you follow before folding. It folds /events, /search
 (nearest date first when sorted by distance), the home's sections, /swipe,
 /community, an organiser's upcoming events, the event page's rows and the
 search suggestions; the map, saved events and past events still show each

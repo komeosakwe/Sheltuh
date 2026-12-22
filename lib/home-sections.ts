@@ -1,6 +1,6 @@
 import { isUpcomingEvent } from "@/lib/data";
 import { eventZone } from "@/lib/format";
-import { onePerGroup } from "@/lib/event-group";
+import { onePerGroup, stateArea } from "@/lib/event-group";
 import { openDuring, weekendWindow, type WeekendWindow } from "@/lib/event-filters";
 import { cachedDateTimeFormat, PLATFORM_TIME_ZONE, type StateCode } from "@/lib/time-zones";
 import type { SheltuhEvent } from "@/lib/types";
@@ -194,7 +194,10 @@ export const FEATURED_MAX = 5;
  * every other section puts them first (preferState) before it takes its share. Absent,
  * Australia-wide soonest first (owner decision D5).
  * Dates of the same event are one card (lib/event-group.ts onePerGroup), folded in each section's own order before
- * it takes its share; an event claimed by one section claims its other dates too.
+ * it takes its share; an event claimed by one section claims its other dates too. With a saved state, a sold-out
+ * date there never gives way to one in another state.
+ * `pass`: the home's filters, applied to This weekend's and From organisers you follow's events before their dates
+ * are folded and before the share is taken (the carousel ignores it), so a card shows a date that matches.
  */
 export function selectHomeSections(
   events: SheltuhEvent[],
@@ -202,8 +205,10 @@ export function selectHomeSections(
   now: Date,
   following: SheltuhEvent[] = [],
   preferredState: StateCode | null = null,
+  pass: (event: SheltuhEvent) => boolean = () => true,
 ): HomeSections {
   const nowMs = now.getTime();
+  const areaOf = stateArea(preferredState);
   const upcoming = events.filter((event) => isUpcomingEvent(event, now)).sort(bySoonest);
   const notStarted = upcoming.filter((event) => startMs(event) > nowMs);
 
@@ -225,10 +230,14 @@ export function selectHomeSections(
       ).filter((item, index, list) => list.findIndex((other) => other.event.id === item.event.id) === index),
       now,
       (item) => item.event,
+      areaOf,
     ),
   );
   const running = upcoming.filter((event) => startMs(event) <= nowMs);
-  const soonest = onePerGroup(preferState([...notStarted, ...running], preferredState, itself), now).slice(0, FEATURED_MAX);
+  const soonest = onePerGroup(preferState([...notStarted, ...running], preferredState, itself), now, itself, areaOf).slice(
+    0,
+    FEATURED_MAX,
+  );
   const popular: PopularSection | null =
     trendingUpcoming.length >= TRENDING_MIN
       ? { kind: "popular", items: trendingUpcoming.slice(0, FEATURED_MAX) }
@@ -264,7 +273,7 @@ export function selectHomeSections(
     onePerGroup(
       overlapping
         .filter(unclaimed)
-        .filter((event) => !preferredState || eventState(event) === preferredState)
+        .filter((event) => (!preferredState || eventState(event) === preferredState) && pass(event))
         .sort((a, b) => alreadyRunning(a) - alreadyRunning(b) || bySoonest(a, b)),
       now,
     ),
@@ -282,13 +291,15 @@ export function selectHomeSections(
   const followingItems = onePerGroup(
     preferState(
       following
-        .filter((event) => isUpcomingEvent(event, now) && unclaimed(event))
+        .filter((event) => isUpcomingEvent(event, now) && unclaimed(event) && pass(event))
         .sort(bySoonest)
         .filter((event, index, list) => list.findIndex((other) => other.id === event.id) === index),
       preferredState,
       itself,
     ),
     now,
+    itself,
+    areaOf,
   ).slice(0, SECTION_MAX);
   claim(followingItems);
 
@@ -335,7 +346,11 @@ export interface SwipeFeedItem {
  * weekend, then From organisers you follow), each once, with that section's title. An event with several
  * dates is one screen, whichever sections its dates are in.
  */
-export function swipeFeedEvents(sections: HomeSections, now: Date = new Date()): SwipeFeedItem[] {
+export function swipeFeedEvents(
+  sections: HomeSections,
+  now: Date = new Date(),
+  preferredState: StateCode | null = null,
+): SwipeFeedItem[] {
   const weekend = sections.weekend.status === "cards" ? sections.weekend.items : [];
   const { popular } = sections;
   const popularLabel = popular ? popularTitle(popular) : "";
@@ -350,5 +365,5 @@ export function swipeFeedEvents(sections: HomeSections, now: Date = new Date()):
     seen.add(event.id);
     return true;
   });
-  return onePerGroup(once, now, (item) => item.event);
+  return onePerGroup(once, now, (item) => item.event, stateArea(preferredState));
 }

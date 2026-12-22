@@ -569,6 +569,25 @@ describe("dates of the same event are one card in every section", () => {
     expect(selectHomeSections([{ ...sat, soldOut: false }, sun], [], NOW).weekend.items.map((e) => e.id)).toEqual(["sat"]);
   });
 
+  it("with a saved state, a sold-out date there doesn't give way to one in another state", () => {
+    const vic = grouped("vic", day(24), "g", { soldOut: true, state: "VIC" });
+    const nsw = grouped("nsw", "2026-11-07T08:00:00.000Z", "g", { state: "NSW" });
+    const coming = (state: "VIC" | null) => popularEvents(selectHomeSections([vic, nsw], [], NOW, [], state).popular);
+    expect(coming("VIC").map((e) => e.id)).toEqual(["vic"]);
+    expect(selectHomeSections([vic, nsw], [], NOW, [vic, nsw], "VIC").weekend.items.map((e) => e.id)).toEqual(["vic"]);
+    expect(coming(null).map((e) => e.id)).toEqual(["nsw"]);
+  });
+
+  it("applies the filters before folding, so the card is a date that matches", () => {
+    const sat = grouped("sat", day(24), "g", by("sat"));
+    const sun = grouped("sun", "2026-10-25T02:00:00.000Z", "g", by("sun"));
+    const later = grouped("later", "2026-11-07T08:00:00.000Z", "h", by("later"));
+    const last = grouped("last", "2026-11-08T08:00:00.000Z", "h", by("last"));
+    const sections = selectHomeSections([sat, sun, later, last], [], NOW, [later, last], null, (e) => e.id === "sun" || e.id === "last");
+    expect(sections.weekend.items.map((e) => e.id)).toEqual(["sun"]);
+    expect(sections.following.map((e) => e.id)).toEqual(["last"]);
+  });
+
   it("an event in This weekend isn't in From organisers you follow on another date", () => {
     const sat = grouped("sat", day(24), "g");
     const later = grouped("later", "2026-11-07T08:00:00.000Z", "g");

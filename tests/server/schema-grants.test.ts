@@ -273,8 +273,9 @@ describe("Data API lock-out", () => {
     expect(rows).toEqual([{ definer: false }]);
   });
 
-  it("set_event_group exists, pins search_path, isn't security definer and isn't client-executable; event_groups has no policies", async () => {
-    expect(await privateFunctions(["set_event_group"])).toEqual(locked(["set_event_group"]));
+  it("set_event_group and its helpers exist, pin search_path, isn't security definer and isn't client-executable; event_groups has no policies", async () => {
+    const names = ["event_other_dates", "leave_event_group", "set_event_group"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
     const rows = await db.query<{ definer: boolean; policies: number }>(
       `select p.prosecdef as definer,
               (select count(*)::int from pg_policy x where x.polrelid = to_regclass('private.event_groups')) as policies

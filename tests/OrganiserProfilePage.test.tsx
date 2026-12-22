@@ -140,6 +140,14 @@ describe("/organisers/[organiserId] (live)", () => {
     expect(within(screen.getByRole("region", { name: "Past events" })).getAllByRole("listitem")).toHaveLength(2);
   });
 
+  it("tags no count when an event's only other date has ended (moreDates 0)", async () => {
+    getOrganiserProfile.mockResolvedValue(profile({ upcomingEvents: [publicEvent("mel", { group: { id: "g", moreDates: 0 } })] }));
+    await renderPage();
+    const upcoming = await screen.findByRole("region", { name: "Upcoming events" });
+    expect(within(upcoming).getByRole("heading", { level: 3 })).toHaveTextContent("Event mel");
+    expect(within(upcoming).queryByText(/more dates?$/)).toBeNull();
+  });
+
   it("shows the bio's bold, italic and underline, as text (never HTML), with its line breaks", async () => {
     getOrganiserProfile.mockResolvedValue(
       profile({ description: "**Loud** nights in *small* rooms.\n__All ages__ where we can. <b>no</b>" }),

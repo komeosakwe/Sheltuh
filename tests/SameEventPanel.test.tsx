@@ -34,6 +34,7 @@ function option(eventId: string, overrides: Partial<EventGroupOption> = {}): Eve
     status: "published",
     sameTitle: true,
     selected: false,
+    otherGroup: [],
     ...overrides,
   };
 }
@@ -73,6 +74,44 @@ describe("SameEventPanel", () => {
     await save();
     expect(setEventGroup).toHaveBeenCalledWith("evt-1", ["sydney", "perth"], expect.any(Function), { admin: false });
     expect(screen.getByRole("status")).toHaveTextContent("Saved. Linked to 2 other dates. It can take a few minutes to show.");
+  });
+
+  it("ticks and unticks a date already in a group with the rest of that group, and says so", async () => {
+    const one = option("one", { venueName: "The Corner", otherGroup: ["two", "three"] });
+    const two = option("two", { suburb: "Fitzroy", otherGroup: ["one", "three"] });
+    const three = option("three", { title: "JME late show", sameTitle: false, suburb: "Richmond", otherGroup: ["one", "two"] });
+    getEventGroup.mockResolvedValue(answer([one, two, three, SYDNEY]));
+    setEventGroup.mockResolvedValue(answer([one, two, three, SYDNEY]));
+    renderPanel();
+    const box = await screen.findByRole("checkbox", { name: /The Corner/ });
+    expect(box).toHaveAccessibleDescription(
+      /^Already one card with Fri 16 Jan 2099, 8:00 pm, Fitzroy, VIC; .*Richmond, VIC\. They’re ticked together\.$/,
+    );
+    const rest = screen.getByText("Other events (1)").closest("details") as HTMLElement;
+    expect(rest).not.toHaveAttribute("open");
+    fireEvent.click(box);
+    for (const name of [/The Corner/, /Fitzroy/, /late show/]) expect(screen.getByRole("checkbox", { name })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Oxford Art Factory/ })).not.toBeChecked();
+    expect(rest).toHaveAttribute("open");
+    expect(screen.getByRole("status")).toHaveTextContent("Ticked with its 2 linked dates.");
+
+    // Unticking any one of them unticks them all, so none is taken alone.
+    fireEvent.click(screen.getByRole("checkbox", { name: /Fitzroy/ }));
+    for (const name of [/The Corner/, /Fitzroy/, /late show/]) expect(screen.getByRole("checkbox", { name })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: /late show/ }));
+    await save();
+    expect(setEventGroup).toHaveBeenCalledWith("evt-1", ["one", "two", "three"], expect.any(Function), { admin: false });
+  });
+
+  it("sends a linked date the list was too long to show", async () => {
+    getEventGroup.mockResolvedValue(answer([option("one", { otherGroup: ["unlisted"] })]));
+    setEventGroup.mockResolvedValue(answer([]));
+    renderPanel();
+    const box = await screen.findByRole("checkbox");
+    expect(box).toHaveAccessibleDescription("Already one card with 1 other date. They’re ticked together.");
+    fireEvent.click(box);
+    await save();
+    expect(setEventGroup).toHaveBeenCalledWith("evt-1", ["one", "unlisted"], expect.any(Function), { admin: false });
   });
 
   it("unticking every date sends an empty set", async () => {

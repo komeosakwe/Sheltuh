@@ -212,8 +212,8 @@ describe("AdminEditEvent", () => {
     getEventGroup.mockRejectedValue(new SessionExpiredError());
     renderPage();
     const panel = await screen.findByRole("region", { name: "Same event, other dates" });
-    expect(getEventGroup).toHaveBeenCalledWith("evt-1", expect.any(Function), { admin: true });
     expect(await within(panel).findByLabelText("Password")).toBeInTheDocument();
+    expect(getEventGroup).toHaveBeenCalledWith("evt-1", expect.any(Function), { admin: true });
     fireEvent.click(screen.getByRole("button", { name: "Save (session expired)" }));
     expect(screen.getByText("Editor: sign-in form")).toBeInTheDocument();
     expect(screen.queryByLabelText("Password")).toBeNull();

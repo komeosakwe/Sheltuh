@@ -1,5 +1,6 @@
 import { hasEnded } from "./event-labels";
 import { isSoldOut } from "./pricing";
+import type { StateCode } from "./time-zones";
 import type { SheltuhEvent } from "./types";
 
 /**
@@ -25,26 +26,44 @@ function standing(event: SheltuhEvent, now: Date): number {
   return isSoldOut(event) ? 1 : 0;
 }
 
+/** onePerGroup's `areaOf` for a visitor with a saved state: that state, or anywhere else. None: everywhere is one area. */
+export function stateArea(preferredState: StateCode | null | undefined): ((event: SheltuhEvent) => unknown) | undefined {
+  // An event without a state is Victorian, as everywhere on the home.
+  return preferredState ? (event) => (event.state ?? "VIC") === preferredState : undefined;
+}
+
 /**
  * `items` with one per group, in their order, and every ungrouped one. Call it after a list's own filters and
  * sorting, on everything it has loaded: the date kept is then the first that matched, so the card never shows a date
  * the visitor filtered out. A date that's sold out (or has ended) gives way to the group's next one in the list that
  * isn't; that one keeps its own place, so a list in date order stays in date order.
+ *
+ * `areaOf` (where a date is: its distance band, or whether it's in the visitor's state): a sold-out date only gives
+ * way to one in the same area, so a nearby date is never swapped for one far away. An ended date gives way anywhere.
  */
 export function onePerGroup<T extends SheltuhEvent>(items: readonly T[], now: Date): T[];
-export function onePerGroup<T>(items: readonly T[], now: Date, eventOf: (item: T) => SheltuhEvent): T[];
+export function onePerGroup<T>(
+  items: readonly T[],
+  now: Date,
+  eventOf: (item: T) => SheltuhEvent,
+  areaOf?: (event: SheltuhEvent) => unknown,
+): T[];
 export function onePerGroup<T>(
   items: readonly T[],
   now: Date,
   eventOf: (item: T) => SheltuhEvent = (item) => item as SheltuhEvent,
+  areaOf: (event: SheltuhEvent) => unknown = () => null,
 ): T[] {
-  const kept = new Map<string, { item: T; standing: number }>();
+  const kept = new Map<string, { item: T; standing: number; area: unknown }>();
   for (const item of items) {
     const event = eventOf(item);
     if (!event.group) continue;
     const best = kept.get(event.group.id);
     const own = standing(event, now);
-    if (!best || own < best.standing) kept.set(event.group.id, { item, standing: own });
+    const area = areaOf(event);
+    if (!best || (own < best.standing && (best.standing === 2 || area === best.area))) {
+      kept.set(event.group.id, { item, standing: own, area });
+    }
   }
   return items.filter((item) => {
     const { group } = eventOf(item);

@@ -406,6 +406,8 @@ export interface EventEditChanges {
   sections?: TicketingFieldChange<EventSection[] | LoggedValueDigest>;
   /** The organiser turned Who's Going off (old true, new false) or on again (PUT /events/{id}/whos-going). */
   whosGoing?: TicketingFieldChange<boolean>;
+  /** The event's other dates changed (PUT …/group): the other events' ids before and after. */
+  dates?: TicketingFieldChange<string[]>;
 }
 
 /**

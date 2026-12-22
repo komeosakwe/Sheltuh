@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import InlineReauth from "@/components/auth/InlineReauth";
 import { Button } from "@/components/ui/Button";
 import CategoryTag from "@/components/ui/CategoryTag";
@@ -49,7 +49,9 @@ const notSwitchedOn = (err: unknown) => err instanceof ApiError && err.status ==
  * tick the organiser's other events that are this one on another date or in another place, and lists show them as one
  * card, with every date on the event's page (docs/architecture.md, "Dates of the same event"). Events with this
  * one's title come first; the rest are behind "Other events". What's ticked is always sent as the whole set, so
- * unticking takes a date out. Saved on its own, apart from the editor. `admin`: any organiser's event.
+ * unticking takes a date out. An event already linked to others says so, and ticking or unticking it does them all,
+ * so a group is never broken up by ticking one of its dates. Saved on its own, apart from the editor. `admin`: any
+ * organiser's event.
  *
  * Until the server has grouping (503) it only says so. An expired session offers the page's one sign-in form here
  * when this panel holds it (ReauthProps), locked to the account that opened the page, and keeps the ticks.
@@ -207,18 +209,26 @@ function DatesForm({
   const [expired, setExpired] = useState(false);
   /** What the last save did, announced. */
   const [saved, setSaved] = useState("");
+  const [othersOpen, setOthersOpen] = useState(() => initial.every((option) => !option.sameTitle && !option.selected));
 
   // Suggested: this event's title, and whatever's linked already. The rest wait behind "Other events".
   const suggested = options.filter((option) => option.sameTitle || option.selected);
   const others = options.filter((option) => !option.sameTitle && !option.selected);
 
-  function toggle(id: string, on: boolean) {
+  function toggle(option: EventGroupOption, on: boolean) {
     if (busy) return;
-    setSaved("");
+    // With the dates it's already linked to: ticking it alone would take it away from them.
+    const ids = [option.eventId, ...option.otherGroup];
+    const also = option.otherGroup.length;
+    setSaved(also === 0 ? "" : `${on ? "Ticked" : "Unticked"} with its ${also} linked ${also === 1 ? "date" : "dates"}.`);
+    // So the ones that moved with it can be seen.
+    if (ids.some((id) => others.some((other) => other.eventId === id && id !== option.eventId))) setOthersOpen(true);
     setTicked((current) => {
       const next = new Set(current);
-      if (on) next.add(id);
-      else next.delete(id);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
       return next;
     });
   }
@@ -236,8 +246,10 @@ function DatesForm({
     if (expired) clearExpired();
     setBusy(true);
     try {
-      // The whole set, in the list's order: anything left out leaves the group.
-      const ids = options.map((option) => option.eventId).filter((id) => ticked.has(id));
+      // The whole set, in the list's order: anything left out leaves the group. A linked date the list is too long to
+      // show goes with its group all the same.
+      const listed = options.map((option) => option.eventId).filter((id) => ticked.has(id));
+      const ids = [...listed, ...[...ticked].filter((id) => !listed.includes(id))];
       const next = await setEventGroup(eventId, ids, getToken, { admin });
       const now = selectedIds(next.options);
       setOptions(next.options);
@@ -255,7 +267,13 @@ function DatesForm({
   }
 
   const row = (option: EventGroupOption) => (
-    <OptionRow key={option.eventId} option={option} ticked={ticked.has(option.eventId)} onToggle={toggle} />
+    <OptionRow
+      key={option.eventId}
+      option={option}
+      linkedNote={linkedNote(option, options)}
+      ticked={ticked.has(option.eventId)}
+      onToggle={toggle}
+    />
   );
 
   return (
@@ -265,7 +283,7 @@ function DatesForm({
         {suggested.length > 0 && <ul className="border-t border-surface-border">{suggested.map(row)}</ul>}
         {others.length > 0 && (
           // Open when there's nothing to suggest, so there's always something to tick.
-          <details open={initial.every((option) => !option.sameTitle && !option.selected)}>
+          <details open={othersOpen} onToggle={(event) => setOthersOpen(event.currentTarget.open)}>
             <summary className="flex min-h-11 w-fit cursor-pointer items-center text-sm font-semibold underline underline-offset-4">
               Other events ({others.length})
             </summary>
@@ -291,16 +309,38 @@ function DatesForm({
   );
 }
 
+const whenOf = (option: EventGroupOption) =>
+  `${formatDayTime(option.startsAt, new Date(), option.timeZone)}${zoneSuffix(option.timeZone, option.state, option.startsAt)}`;
+
+/** How many linked dates a row names before it just counts the rest. */
+const LINKED_NAMED = 3;
+
+/** What a row says when its event is already linked to others: which, and that they move together. */
+function linkedNote(option: EventGroupOption, options: EventGroupOption[]): string | null {
+  const count = option.otherGroup.length;
+  if (count === 0) return null;
+  const named = option.otherGroup
+    .flatMap((id) => options.find((other) => other.eventId === id) ?? [])
+    .slice(0, LINKED_NAMED)
+    .map((other) => [whenOf(other), placeName(other.suburb, other.state)].filter(Boolean).join(", "));
+  const rest = count - named.length;
+  const which = named.length === 0 ? `${count} other ${count === 1 ? "date" : "dates"}` : named.join("; ");
+  return `Already one card with ${which}${named.length > 0 && rest > 0 ? ` and ${rest} more` : ""}. They’re ticked together.`;
+}
+
 function OptionRow({
   option,
+  linkedNote,
   ticked,
   onToggle,
 }: {
   option: EventGroupOption;
+  linkedNote: string | null;
   ticked: boolean;
-  onToggle: (id: string, on: boolean) => void;
+  onToggle: (option: EventGroupOption, on: boolean) => void;
 }) {
-  const when = `${formatDayTime(option.startsAt, new Date(), option.timeZone)}${zoneSuffix(option.timeZone, option.state, option.startsAt)}`;
+  const noteId = useId();
+  const when = whenOf(option);
   const where = [option.venueName.trim(), placeName(option.suburb, option.state)].filter(Boolean).join(", ");
   const tag = STATUS_TAG[option.status];
   return (
@@ -309,7 +349,8 @@ function OptionRow({
         <input
           type="checkbox"
           checked={ticked}
-          onChange={(event) => onToggle(option.eventId, event.target.checked)}
+          onChange={(event) => onToggle(option, event.target.checked)}
+          aria-describedby={linkedNote ? noteId : undefined}
           className="size-5 shrink-0"
         />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -322,6 +363,11 @@ function OptionRow({
           </CategoryTag>
         )}
       </label>
+      {linkedNote && (
+        <p id={noteId} className="pb-2 pl-8 text-xs break-words text-muted">
+          {linkedNote}
+        </p>
+      )}
     </li>
   );
 }

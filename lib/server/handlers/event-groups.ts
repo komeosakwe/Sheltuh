@@ -52,7 +52,8 @@ async function requireGroupableEvent(db: Db, eventId: string, organiserId: strin
 
 /**
  * The same organiser's other events (events_organiser_created_idx): not ended,
- * or already selected. The caller has been checked against the event.
+ * already selected, or in a group with one that hasn't ended. The caller has
+ * been checked against the event.
  */
 async function groupOptions(db: Db, eventId: string): Promise<EventGroupOptions> {
   const rows = await db.query<{
@@ -66,16 +67,28 @@ async function groupOptions(db: Db, eventId: string): Promise<EventGroupOptions>
     status: EventGroupOption["status"];
     same_title: boolean;
     selected: boolean;
+    other_group: string[];
   }>(
     `select x.* from (
        select e.id, e.title, e.starts_at, e.time_zone, e.venue_name, e.suburb, e.state, e.status::text as status,
               lower(btrim(e.title)) = lower(btrim(me.title)) as same_title,
-              g.group_id is not null as selected
+              g.group_id is not null as selected,
+              array(select o.event_id::text
+                      from private.event_groups og
+                      join private.event_groups o on o.group_id = og.group_id and o.event_id <> og.event_id
+                      join public.events oe on oe.id = o.event_id and oe.organiser_id = e.organiser_id
+                     where og.event_id = e.id and og.group_id is distinct from mg.group_id and o.event_id <> me.id
+                     order by o.event_id) as other_group
          from public.events me
          join public.events e on e.organiser_id = me.organiser_id and e.id <> me.id
          left join private.event_groups mg on mg.event_id = me.id
          left join private.event_groups g on g.event_id = e.id and g.group_id = mg.group_id
-        where me.id = $1 and (e.ends_at > now() or g.group_id is not null)
+        where me.id = $1 and (e.ends_at > now() or g.group_id is not null
+               or exists (select 1
+                            from private.event_groups og
+                            join private.event_groups o on o.group_id = og.group_id
+                            join public.events oe on oe.id = o.event_id and oe.organiser_id = e.organiser_id
+                           where og.event_id = e.id and oe.ends_at > now()))
         order by selected desc, same_title desc, e.starts_at, e.id
         limit $2
      ) x
@@ -95,6 +108,7 @@ async function groupOptions(db: Db, eventId: string): Promise<EventGroupOptions>
       status: row.status,
       sameTitle: row.same_title,
       selected: row.selected,
+      otherGroup: row.other_group,
     })),
   };
 }

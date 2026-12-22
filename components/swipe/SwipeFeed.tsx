@@ -37,7 +37,7 @@ export default function SwipeFeed() {
   const retried = useRef(false);
   const retrying = state.status === "error" && state.retrying;
   const loading = state.status === "loading" || retrying;
-  const items = useMemo(() => (state.status === "ready" ? swipeFeedEvents(state.sections, state.now) : []), [state]);
+  const items = useMemo(() => (state.status === "ready" ? swipeFeedEvents(state.sections, state.now, state.preferredState) : []), [state]);
   const ready = state.status === "ready";
 
   useEffect(() => {

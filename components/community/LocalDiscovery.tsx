@@ -7,7 +7,7 @@ import EventCard, { EventCardPlaceholder } from "@/components/ui/EventCard";
 import { Notice } from "@/components/ui/Section";
 import ScrollHint from "@/components/ui/ScrollHint";
 import { ArrowRightIcon } from "@/components/home/icons";
-import { onePerGroup } from "@/lib/event-group";
+import { onePerGroup, stateArea } from "@/lib/event-group";
 import { preferState } from "@/lib/home-sections";
 import { readStoredNearState, subscribeStoredNear } from "@/lib/near-storage";
 import { useCommunityEvents } from "./CommunityEventsProvider";
@@ -32,7 +32,7 @@ export default function LocalDiscovery({ className = "" }: { className?: string 
   const preferredState = useSyncExternalStore(subscribeStoredNear, readStoredNearState, serverNull);
   const events =
     state.status === "ready"
-      ? onePerGroup(preferState(state.feed.events, preferredState, (event) => event), state.now).slice(0, LOCAL_DISCOVERY_MAX)
+      ? onePerGroup(preferState(state.feed.events, preferredState, (event) => event), state.now, (event) => event, stateArea(preferredState)).slice(0, LOCAL_DISCOVERY_MAX)
       : [];
 
   return (

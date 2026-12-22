@@ -45,6 +45,16 @@ describe("onePerGroup", () => {
     expect(ids(onePerGroup(list, NOW))).toEqual(["next"]);
   });
 
+  it("lets a sold-out date give way only within its own area; an ended one gives way anywhere", () => {
+    const area = (event: SheltuhEvent) => event.suburb;
+    const here = (id: string, day: number, extra: Partial<SheltuhEvent> = {}) => ev(id, day, "a", { suburb: "here", ...extra });
+    const there = (id: string, day: number) => ev(id, day, "a", { suburb: "there" });
+    const fold = (list: SheltuhEvent[]) => ids(onePerGroup(list, NOW, (event) => event, area));
+    expect(fold([here("out", 1, { soldOut: true }), there("far", 2)])).toEqual(["out"]);
+    expect(fold([here("out", 1, { soldOut: true }), there("far", 2), here("near", 3)])).toEqual(["near"]);
+    expect(fold([here("past", -3), there("far", 2)])).toEqual(["far"]);
+  });
+
   it("leaves two events with the same title alone unless they're linked", () => {
     const list = [ev("a", 1, undefined, { title: "JME" }), ev("b", 2, undefined, { title: "JME" })];
     expect(onePerGroup(list, NOW)).toEqual(list);

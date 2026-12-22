@@ -107,6 +107,7 @@ describe("grouping an event's dates", () => {
       status: "published",
       sameTitle: true,
       selected: false,
+      otherGroup: [],
     });
     expect(before.body.options.map((o: { sameTitle: boolean }) => o.sameTitle)).toEqual([true, true, true, false]);
 
@@ -189,6 +190,92 @@ describe("grouping an event's dates", () => {
     await put(a.eventId, [b.eventId, draft.eventId]);
     await api.db.query(`delete from public.events where id = $1`, [draft.eventId]);
     expect(await groups()).toEqual([ids(a, b)]);
+  });
+});
+
+describe("an event already in another group", () => {
+  const option = (body: { options: { eventId: string; otherGroup: string[] }[] }, eventId: string) =>
+    body.options.find((o) => o.eventId === eventId);
+
+  it("names the rest of its group on each option, ended ones listed so the group can move whole", async () => {
+    const [a, b, c, d, e] = [await live(1), await live(2), await live(3), await live(4), await live(5)];
+    await put(b.eventId, [c.eventId, d.eventId]);
+    await end(d.eventId);
+    const { body } = await get(a.eventId);
+    expect(option(body, b.eventId)?.otherGroup.sort()).toEqual(ids(c, d));
+    expect(option(body, d.eventId)?.otherGroup.sort()).toEqual(ids(b, c));
+    expect(option(body, e.eventId)?.otherGroup).toEqual([]);
+
+    const saved = await put(a.eventId, [b.eventId, c.eventId, d.eventId]);
+    expect(await groups()).toEqual([ids(a, b, c, d)]);
+    // Its own group is no "other" group.
+    expect(saved.body.options.map((o: { otherGroup: string[] }) => o.otherGroup)).toEqual([[], [], [], []]);
+    // From an event outside it, the rest of the group is everyone but the option itself.
+    expect(option((await get(e.eventId)).body, a.eventId)?.otherGroup.sort()).toEqual(ids(b, c, d));
+  });
+
+  it("never names another organiser's event from a row written by hand", async () => {
+    const [a, b] = [await live(1), await live(2)];
+    const other = await approvedOrganiser(api, admin, { displayName: "Other Collective" });
+    const theirs = await publishedEvent(api, other, admin, on(3));
+    await api.db.query(
+      `insert into private.event_groups (event_id, group_id) select x, '00000000-0000-4000-8000-000000000001' from unnest($1::uuid[]) x`,
+      [[b.eventId, theirs.eventId]],
+    );
+    expect(option((await get(a.eventId)).body, b.eventId)?.otherGroup).toEqual([]);
+  });
+});
+
+describe("the log and a change of organiser", () => {
+  const log = async () =>
+    (
+      await api.db.query<{ event_id: string; action: string; actor_id: string; details: unknown }>(
+        `select event_id, action::text, actor_id, details from public.event_moderation_log where details ? 'dates' order by id`,
+      )
+    ).map((row) => ({ ...row, details: typeof row.details === "string" ? JSON.parse(row.details) : row.details }));
+  const entry = (event: { eventId: string }, old: { eventId: string }[], next: { eventId: string }[], actor: string) => ({
+    event_id: event.eventId,
+    action: "edited",
+    actor_id: actor,
+    details: { dates: { old: ids(...old), new: ids(...next) } },
+  });
+  const sorted = <T extends { event_id: string }>(rows: T[]) => [...rows].sort((x, y) => (x.event_id < y.event_id ? -1 : 1));
+
+  it("logs every event whose other dates changed, by who did it, and nothing for no change", async () => {
+    const [a, b, c, d] = [await live(1), await live(2), await live(3), await live(4)];
+    await put(c.eventId, [d.eventId]);
+    await api.db.query(`delete from public.event_moderation_log where details ? 'dates'`);
+    await put(a.eventId, [b.eventId, c.eventId]);
+    expect(sorted(await log())).toEqual(
+      sorted([
+        entry(a, [], [b, c], organiser.userId),
+        entry(b, [], [a, c], organiser.userId),
+        entry(c, [d], [a, b], organiser.userId),
+        entry(d, [c], [], organiser.userId),
+      ]),
+    );
+    await api.db.query(`delete from public.event_moderation_log where details ? 'dates'`);
+    await put(a.eventId, [b.eventId, c.eventId]);
+    expect(await log()).toEqual([]);
+    await adminPut(a.eventId, []);
+    expect(sorted(await log())).toEqual(
+      sorted([entry(a, [b, c], [], admin.userId), entry(b, [a, c], [], admin.userId), entry(c, [a, b], [], admin.userId)]),
+    );
+  });
+
+  it("an event given to another organiser leaves its group, and a group of one goes", async () => {
+    const other = await approvedOrganiser(api, admin, { displayName: "Other Collective" });
+    const [a, b, c] = [await live(1), await live(2), await live(3)];
+    await put(a.eventId, [b.eventId, c.eventId]);
+    const move = (eventId: string, organiserId: string) =>
+      api.db.query(`update public.events set organiser_id = $2 where id = $1`, [eventId, organiserId]);
+    // Setting the same organiser again changes nothing.
+    await move(a.eventId, organiser.organiserId);
+    expect(await groups()).toEqual([ids(a, b, c)]);
+    await move(a.eventId, other.organiserId);
+    expect(await groups()).toEqual([ids(b, c)]);
+    await move(b.eventId, other.organiserId);
+    expect(await groups()).toEqual([]);
   });
 });
 
@@ -374,6 +461,32 @@ describe("what the public sees", () => {
     expect(await page(b)).not.toHaveProperty("group");
   });
 
+  it("an upcoming date whose only other date just ended shares its card, without counting it", async () => {
+    const [past, next] = [await live(1), await live(2)];
+    await put(past.eventId, [next.eventId]);
+    await end(past.eventId);
+    const recent = (await api.call(listPublicEvents, { query: { upcoming: "1", recent: "1" } })).body.items as PublicEvent[];
+    const groupOf = (items: PublicEvent[], eventId: string) => items.find((e) => e.eventId === eventId)?.group;
+    const id = groupOf(recent, next.eventId)?.id;
+    expect(id).toEqual(expect.any(String));
+    expect(groupOf(recent, next.eventId)).toEqual({ id, moreDates: 0 });
+    expect(groupOf(recent, past.eventId)).toEqual({ id, moreDates: 1 });
+    const profile = await api.call(getPublicOrganiserProfile, { params: { organiserId: organiser.organiserId } });
+    expect(profile.body.upcomingEvents[0].group).toEqual({ id, moreDates: 0 });
+    // Its own page has no other date to offer.
+    expect(await page(next)).not.toHaveProperty("group");
+
+    // An unpublished one says nothing, nor does one that ended before the recent window.
+    await api.db.query(`update public.events set status = 'draft' where id = $1`, [past.eventId]);
+    expect((await feed())[0]).not.toHaveProperty("group");
+    await api.db.query(
+      `update public.events set status = 'published', starts_at = now() - interval '15 days 3 hours', ends_at = now() - interval '15 days'
+        where id = $1`,
+      [past.eventId],
+    );
+    expect((await feed())[0]).not.toHaveProperty("group");
+  });
+
   it("says which dates are sold out by the event page's own rule", async () => {
     const two = [...FREE, { ...FREE[0], id: "late", name: "Late" }];
     const [a, gone, half] = [await live(1), await live(2), await live(3, { ticketTypes: two })];
@@ -421,6 +534,9 @@ describe("before the migration is applied", () => {
       `insert into private.trending_snapshot (rank, event_id, score, computed_at)
        select row_number() over (order by starts_at), id, 1, now() from public.events`,
     );
+    await old.db.query(`drop trigger events_leave_group_on_organiser_change on public.events`);
+    await old.db.query(`drop function private.leave_event_group()`);
+    await old.db.query(`drop function private.event_other_dates(uuid, uuid)`);
     await old.db.query(`drop function private.set_event_group(uuid, uuid, uuid, uuid[], integer, integer, interval)`);
     await old.db.query(`drop table private.event_groups`);
   });

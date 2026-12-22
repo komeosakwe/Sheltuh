@@ -1,6 +1,7 @@
 import { cardMetaParts } from "./event-card";
-import { onePerGroup } from "./event-group";
-import type { EventCategory, SheltuhEvent } from "./types";
+import { onePerGroup, stateArea } from "./event-group";
+import type { SuggestedEvents } from "./suggested-events";
+import type { EventCategory } from "./types";
 
 /** A category's listing: /events filtered to it (the search suggestions' and the home's scene cards' one URL). */
 export function categoryHref(category: EventCategory): string {
@@ -32,7 +33,7 @@ export interface SearchSuggestionGroup {
 export function searchSuggestionGroups(
   categories: readonly { label: string; category: EventCategory }[],
   /** The page's loaded events and the time they were loaded at (their date lines are relative to it). */
-  loaded?: { events: readonly SheltuhEvent[]; now: Date },
+  loaded?: SuggestedEvents,
 ): SearchSuggestionGroup[] {
   const groups: SearchSuggestionGroup[] = [
     {
@@ -47,7 +48,8 @@ export function searchSuggestionGroups(
       })),
     },
   ];
-  const upcoming = loaded ? onePerGroup(loaded.events, loaded.now).slice(0, SUGGESTED_EVENTS_MAX) : [];
+  const area = stateArea(loaded?.preferredState);
+  const upcoming = loaded ? onePerGroup(loaded.events, loaded.now, (event) => event, area).slice(0, SUGGESTED_EVENTS_MAX) : [];
   if (loaded && upcoming.length > 0) {
     const { now } = loaded;
     groups.push({

@@ -21,7 +21,8 @@ export const NEAR_MAX_EVENTS = 200;
  * The h2s are the structure: no region landmark per band, and the lists
  * aren't named again with the heading's words.
  * Every event is listed: one whose suburb isn't known goes last, never away. An event with several dates is one
- * card, in its nearest band with tickets left (pass every date in `events`: the choice needs their distances).
+ * card, in its nearest band (a sold-out date gives way only to another in that band; pass every date in `events`:
+ * the choice needs their distances).
  * `capped`: more events matched than were read, so say only the soonest
  * were ordered.
  *
@@ -68,10 +69,14 @@ export default function NearbyResults({
 
   const bands = location.orderByNearness(events, origin);
   // Folded over all the bands in order, nearest first: within a band the soonest date, and across them the nearest.
+  // A sold-out date only gives way to one in its own band.
+  const bandOf = new Map(bands.flatMap((band) => band.items.map((event) => [event, band.band] as const)));
   const cards = new Set(
     onePerGroup(
       bands.flatMap((band) => band.items),
       new Date(),
+      (event) => event,
+      (event) => bandOf.get(event),
     ),
   );
   const groups = bands

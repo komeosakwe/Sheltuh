@@ -150,7 +150,7 @@ export default function EventCard({
   const stateTag =
     state === "ended" ? "Ended" : state === "sold-out" ? "Sold out" : state === "seated" ? "Reserved seating" : null;
   // One card for an event with several dates (lib/event-group.ts): the others are on its page.
-  const moreDates = event.group ? moreDatesLabel(event.group.moreDates) : null;
+  const moreDates = event.group && event.group.moreDates > 0 ? moreDatesLabel(event.group.moreDates) : null;
   const tags = [stateTag, qualifier, moreDates].filter((tag): tag is string => tag !== null);
 
   return (

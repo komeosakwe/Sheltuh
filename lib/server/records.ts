@@ -573,6 +573,7 @@ const LOG_CHANGE_FIELDS = [
   "ageRestriction",
   "sections",
   "whosGoing",
+  "dates",
 ] as const satisfies readonly (keyof NonNullable<ModerationLogEntry["changes"]>)[];
 
 /** One change as stored: json_strip_nulls has dropped a side that was null. */
