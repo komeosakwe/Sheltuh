@@ -173,6 +173,8 @@ const PUBLIC_GETS = new Set([
   "storyCardRoute", // story-card.test.ts pins its headers and that a token changes nothing
   "getExternalGoingSummary", // external-going.test.ts pins its cache header
   "getGoingSummary", // going.test.ts pins its cache header and that a token changes nothing
+  "appleAppSiteAssociationRoute", // app-links.test.ts pins its headers (no caller, no database)
+  "assetLinksRoute", // app-links.test.ts likewise
 ]);
 
 /** Private GETs that need more state than a table row; each file named asserts the header. */
