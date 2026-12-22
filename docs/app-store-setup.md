@@ -80,7 +80,7 @@ This guide covers getting the Sheltüh app (`mobile/`) into the App Store and Go
 4. **Payments: Stripe, not in-app purchase.** Tickets are for real-world events, used outside the app. Apple's guideline 3.1.3(e) and Google's payments policy have such goods paid for outside their own billing *(check before submitting)*. Say so in the review notes (part 6). The app must never sell anything digital this way.
 5. **Browsing needs an account.** The app asks people to log in or sign up before they see events. Apple's guideline 5.1.1(v) can treat that as a reason to reject, because browsing doesn't need an account. **Owner decision:** open browsing to everyone before submitting, or submit as it is and expect the question.
 6. **Age rating.** Answer from what the app really has *(questionnaire wording not re-read: check before submitting)*:
-   - people write a display name, a bio and links that other members can see, so **user-generated content: yes**;
+   - people write a display name, a bio and an Instagram username that other members can see, so **user-generated content: yes**;
    - people can report and block each other in the app;
    - events can be 18+ and can mention alcohol, so answer the **alcohol** questions "infrequent or mild";
    - no gambling, no ads, no unrestricted web browser, no chat in the app;
@@ -156,7 +156,8 @@ These come from the app's code, so recheck them whenever the app changes. `PRIVA
 | Name | On your order; your display name, if you make a profile | The host of an event you buy a ticket for. Other members see your display name only if you choose to be shown |
 | Account id | Ties your account to your tickets, saves and check-ins | Nobody |
 | Orders and tickets | Your tickets, receipts and refunds | The host |
-| Profile bio, links and photo, if you add them | Your profile | Other members, only if you make your profile visible |
+| Profile bio and Instagram username, if you add them | Your profile | Other members, only if you make your profile visible |
+| The name and email of someone you send a ticket to | Emailing them the offer | They see your name. Once they accept, the event's host can see their name and email |
 | Saved events, followed hosts, "I'm going" | Those features | Others see only totals, unless you're shown on Who's going: then other ticket holders with a profile see your display name for that event |
 | Reports you send about a person | Safety | Sheltüh's team only |
 | Ticket codes scanned, undo reasons, who checked in and when (hosts) | The door | The event's host |
@@ -165,7 +166,8 @@ These come from the app's code, so recheck them whenever the app changes. `PRIVA
 
 Not collected:
 
-- **Location.** The map uses it to show where you are, and it stays on the phone.
+- **Location.** The map, and the "Near me" and "Nearest" filters, use it on the phone. It's never sent.
+- **Photos.** The app shows a member's profile photo but can't add one: that's on the website.
 - **The camera picture.** It's read on the phone; only the ticket code is sent.
 - **Contacts and phone number.** Never asked for.
 - **An advertising ID.** The app has no ads, analytics or crash tools.
@@ -180,11 +182,10 @@ An event page view is counted without an account.
 | Apple category | What it is |
 | --- | --- |
 | Contact Info → Email Address | Sign-in, tickets and receipts |
-| Contact Info → Name | The name on your order; your display name |
+| Contact Info → Name | The name on your order; your display name; the name of someone you send a ticket to |
 | Identifiers → User ID | Your Sheltüh account id |
 | Purchases → Purchase History | Your orders and tickets |
-| User Content → Photos or Videos | Your profile photo, if you've added one |
-| User Content → Other User Content | Your bio and links, reports, ticket codes typed or scanned, undo reasons |
+| User Content → Other User Content | Your bio and Instagram username, reports, ticket codes typed or scanned, undo reasons |
 | Usage Data → Other Usage Data | Saves, follows, going, and check-ins made by your account |
 
 3. **Payment info.** Stripe's software takes the card, and Sheltüh never has access to it. Apple's guidance lets you leave payment info out in that case *(check before submitting)*. Stripe's own privacy manifest is inside the build.
@@ -197,8 +198,7 @@ An event page view is counted without an account.
 2. **Collected**, for app functionality and account management:
    - Personal info → **Name**, **Email address**, **User IDs**
    - Financial info → **Purchase history**
-   - Photos and videos → **Photos** (optional)
-   - App activity → **Other user-generated content** (bio, links, reports), **Other actions** (saves, follows, going, check-ins), **In-app search history** (check with counsel, as above)
+   - App activity → **Other user-generated content** (bio, Instagram username, reports), **Other actions** (saves, follows, going, check-ins), **In-app search history** (check with counsel, as above)
    - App info and performance → **Diagnostics**, and **Device or other IDs**: Google's barcode reader (ML Kit) sends its own diagnostics to Google, for analytics. Check developers.google.com/ml-kit/android-data-disclosure *(not read for this guide)*.
 3. **Shared:** **Name** and **Email address**, with the host of an event the person buys a ticket for. The app says so at checkout. Supabase, Vercel and Stripe process data for us, which doesn't count as sharing *(unverified)*. Check whether Google Maps in the Android app, and Stripe's fraud checks, need their own lines.
 4. **Can users ask for deletion?** Yes, in the app, and at `https://sheltuh.com.au/account/delete`.
@@ -240,9 +240,9 @@ Both stores need a working sign-in, with the back end on. **Without it the app w
 > 2. To book: search "App Review test event", open "[booking event name]", tap Get tickets and finish the free booking. The ticket is in Me, under Tickets.
 > 3. To check tickets in: Me → Door check-in → "[door event name]". Allow the camera and scan the QR codes at [link], or type a code: [CODE-1].
 > 4. To delete an account: Me → Account → Delete account, or without logging in: Welcome → About and legal → Delete your account. Please use a new account, not the demo account.
-> 5. To report or block someone: open an event with people going, tap who's going, open a person, then the menu at the top right. To report an event: the menu at the top right of its page.
+> 5. To report or block someone: open an event with people going, tap the going line under the host, then See who's going, open a person, then the menu beside their name. To report an event: the menu at the top right of its page.
 >
-> Location is only used to show you on the map and never leaves the phone. The camera only reads ticket QR codes. Posting events is on our website. Test events run until [date]. Contact: [name, phone, support@sheltuh.com.au].
+> Location is only used to show you on the map and find events near you, and never leaves the phone. The camera only reads ticket QR codes. Posting events is on our website. Test events run until [date]. Contact: [name, phone, support@sheltuh.com.au].
 
 If the build offers Continue with Apple and Google, add:
 

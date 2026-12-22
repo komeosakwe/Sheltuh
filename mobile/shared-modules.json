@@ -59,7 +59,9 @@
     "lib/retention.ts",
     "lib/account-deletion.ts",
     "lib/contact.ts",
-    "lib/display-name.ts"
+    "lib/display-name.ts",
+    "lib/person-name.ts",
+    "lib/ticket-transfer-rules.ts"
   ],
   "typeOnly": ["lib/api/types.ts", "lib/api/public-events.ts"]
 }

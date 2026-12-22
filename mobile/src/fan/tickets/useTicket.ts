@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient } from "~/api/client";
 import { getOrder, getReceivedTicket } from "~/api/checkout";
-import type { MyTicketItem } from "~/shared";
+import type { CustomerOrder, MyTicketItem } from "~/shared";
 import { isAbort } from "../load-errors";
 import { failureOf, type TicketsFailure } from "./load";
 import type { TicketsCache } from "./tickets-cache";
@@ -15,6 +15,11 @@ export type TicketState =
   | {
       status: "ready";
       view: TicketView;
+      /**
+       * The order as the server last answered it, for sending its tickets (whether each may be sent, and the offers
+       * out). In memory only, never in the saved copy; null while only that copy is shown, and for a received ticket.
+       */
+      order: CustomerOrder | null;
       /** Shown from the cache (epoch ms it was saved): the read failed or hasn't answered yet. */
       cachedAt: number | null;
       /** The last read failed (the view stays). */
@@ -38,7 +43,7 @@ export function useTicket(
   item: MyTicketItem | null,
   cache: TicketsCache,
   onSignedOut: () => void,
-): { state: TicketState; reload: () => void } {
+): { state: TicketState; reload: () => void; show: (order: CustomerOrder) => void } {
   const [state, setState] = useState<TicketState>({ status: "loading" });
   const [scope, setScope] = useState({ item, account });
   if (scope.item !== item || scope.account !== account) {
@@ -57,20 +62,21 @@ export function useTicket(
       const key = itemKey(item);
       if (!api || !account) return;
       const since = cache.epoch();
-      const request: Promise<TicketView | "pending"> =
+      const request: Promise<{ view: TicketView; order: CustomerOrder | null } | "pending"> =
         item.kind === "order"
-          ? getOrder(api, item.orderId, mine.signal).then((order) => (order.status === "pending" ? "pending" : orderView(order)))
-          : getReceivedTicket(api, item.transferId, mine.signal).then(receivedView);
+          ? getOrder(api, item.orderId, mine.signal).then((order) => (order.status === "pending" ? "pending" : { view: orderView(order), order }))
+          : getReceivedTicket(api, item.transferId, mine.signal).then((received) => ({ view: receivedView(received), order: null }));
       request.then(
-        (view) => {
+        (answer) => {
           if (mine.signal.aborted) return;
-          if (view === "pending") {
+          if (answer === "pending") {
             setState({ status: "pending" });
             return;
           }
+          const { view, order } = answer;
           if (keepsCache(view)) void cache.writeView(account, key, view, since).catch(() => undefined);
           else void cache.dropView(account, key, since).catch(() => undefined);
-          setState({ status: "ready", view, cachedAt: null, refreshError: null });
+          setState({ status: "ready", view, order, cachedAt: null, refreshError: null });
         },
         (error: unknown) => {
           if (mine.signal.aborted || isAbort(error)) return;
@@ -102,7 +108,7 @@ export function useTicket(
         setState((current) => {
           if (current.status === "ready" && current.cachedAt === null) return current;
           if (current.status === "error" && (current.failure.notFound || current.failure.unverified)) return current;
-          return { status: "ready", view: saved.view, cachedAt: saved.savedAt, refreshError: current.status === "error" ? current.failure.message : null };
+          return { status: "ready", view: saved.view, order: null, cachedAt: saved.savedAt, refreshError: current.status === "error" ? current.failure.message : null };
         });
       },
       () => undefined,
@@ -120,5 +126,19 @@ export function useTicket(
     read(mine);
   }, [api, account, read]);
 
-  return { state, reload };
+  /** The order a send or a take-back answered with: shown and saved like a read. */
+  const show = useCallback(
+    (order: CustomerOrder) => {
+      if (!account || !item) return;
+      controller.current?.abort();
+      const view = orderView(order);
+      const since = cache.epoch();
+      if (keepsCache(view)) void cache.writeView(account, itemKey(item), view, since).catch(() => undefined);
+      else void cache.dropView(account, itemKey(item), since).catch(() => undefined);
+      setState({ status: "ready", view, order, cachedAt: null, refreshError: null });
+    },
+    [account, item, cache],
+  );
+
+  return { state, reload, show };
 }

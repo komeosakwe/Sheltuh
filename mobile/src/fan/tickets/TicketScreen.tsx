@@ -5,6 +5,7 @@ import {
   AccessibilityInfo,
   Animated,
   Easing,
+  KeyboardAvoidingView,
   Linking,
   Modal,
   PanResponder,
@@ -36,11 +37,13 @@ import { siteUrl } from "~/ui/legal";
 import { useEvent } from "../useEvent";
 import { IconButton } from "~/ui/IconButton";
 import { Sheet } from "~/ui/Sheet";
-import { topBarTop } from "~/ui/Screen";
+import { KEYBOARD_BEHAVIOR, KEYBOARD_DISMISS_MODE, topBarTop } from "~/ui/Screen";
 import { factColor } from "../fact-tone";
 import { MenuRow } from "../MenuRow";
 import { CachedNotice } from "./CachedNotice";
 import { deviceTicketsCache } from "./device";
+import { SendTicketForm, TicketOnOffer } from "./SendTicket";
+import { liveTicket, SENDING_CLOSED } from "./send-words";
 import { TicketPass } from "./TicketPass";
 import { passesOf, type PassTicket, type TicketView } from "./ticket-view";
 import {
@@ -92,7 +95,7 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
   const account = accountOf(auth);
   const [item] = useState(() => chosenTicket(account));
   const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);
-  const { state, reload } = useTicket(api, account, auth.status === "signed-out" ? null : item, cache, onSignedOut);
+  const { state, reload, show } = useTicket(api, account, auth.status === "signed-out" ? null : item, cache, onSignedOut);
   const focused = useIsFocused();
   const nowMs = useNow();
   const now = useMemo(() => new Date(nowMs), [nowMs]);
@@ -110,6 +113,9 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
   const passes = view ? passesOf(view) : [];
   const [index, setIndex] = useState(0);
   const shown = Math.min(index, Math.max(0, passes.length - 1));
+  // What the order says now of the pass in view: whether it may be sent, or who it's on offer to.
+  const order = state.status === "ready" ? state.order : null;
+  const live = liveTicket(order, passes[shown]?.ticketCode);
   const [menu, setMenu] = useState(false);
   // H2 and H3 are their own screens over the ticket, opened from the menu; Back returns to the menu.
   const [detail, setDetail] = useState<DetailPage | null>(null);
@@ -235,6 +241,8 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
           <TicketMenu
             view={view}
             passes={passes}
+            send={live?.transfer?.transferId ? "offer" : live?.canSend && order?.transfers?.canSend ? "send" : order?.transfers?.reason === "closed" ? "closed" : null}
+            sendDetail={live?.transfer?.toName ? `Waiting for ${live.transfer.toName} to accept` : passes.length > 1 ? `Ticket ${shown + 1} of ${passes.length}` : undefined}
             onOpen={(page) => {
               setMenu(false);
               setDetail(page);
@@ -261,6 +269,37 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
             passes={passes}
             now={now}
             cover={event.status === "ready" ? <EventImage event={event.event} uri={api?.assetUrl(event.event.imageUrl)} size={56} radius={radius.control} /> : null}
+            subtitle={passes.length > 1 ? `${view.eventTitle} · ticket ${shown + 1} of ${passes.length}` : view.eventTitle}
+            send={
+              api && item?.kind === "order" && live ? (
+                live.transfer ? (
+                  <TicketOnOffer
+                    api={api}
+                    orderId={item.orderId}
+                    offer={live.transfer}
+                    now={now}
+                    onTakenBack={(next) => {
+                      show(next);
+                      setDetail(null);
+                    }}
+                    onUnsure={reload}
+                  />
+                ) : (
+                  <SendTicketForm
+                    api={api}
+                    orderId={item.orderId}
+                    ticketNumber={live.ticketNumber ?? shown + 1}
+                    senderName={view.kind === "order" ? (view.buyerName ?? "") : ""}
+                    // The page stays, now saying who it's waiting for (H12).
+                    onSent={show}
+                    onUnsure={reload}
+                  />
+                )
+              ) : (
+                // Accepted, or gone from the order, while the page was open.
+                <AppText variant="fBodyM">This ticket isn’t yours to send any more.</AppText>
+              )
+            }
             onBack={() => {
               setDetail(null);
               setMenu(true);
@@ -338,25 +377,34 @@ function TicketBody({
 }
 
 /**
- * App v8's ticket menu (H1), as far as the app can act: Order details (H2), Ticket information (H3), the event page,
- * and Sheltüh support by email. The Figma's Contact the host, Refunds, Cancel order and Report this event (H4–H10) have
+ * App v8's ticket menu (H1), as far as the app can act: Send this ticket (H11, or who it's waiting for, H12), Order
+ * details (H2), Ticket information (H3), the event page, and Sheltüh support by email. The Figma's Contact the host, Refunds, Cancel order and Report this event (H4–H10) have
  * no API yet, so a refund's terms are under Order details and support takes the rest.
  */
 function TicketMenu({
   view,
   passes,
+  send,
+  sendDetail,
   onOpen,
   onEventPage,
 }: {
   view: TicketView;
   passes: PassTicket[];
+  /** What the pass in view offers: sending it, the offer that's out, "closed" (too near the start), or nothing. */
+  send: "send" | "offer" | "closed" | null;
+  sendDetail: string | undefined;
   onOpen: (page: DetailPage) => void;
   onEventPage: (slug: string) => void;
 }) {
   const [noMail, setNoMail] = useState(false);
   useAnnouncement(noMail ? NO_MAIL_APP : null);
-  return (    <View style={styles.menu}>
+  return (
+    <View style={styles.menu}>
       <View>
+        {send === "send" || send === "offer" ? (
+          <MenuRow title={send === "send" ? "Send this ticket" : "Ticket on offer"} detail={sendDetail} onPress={() => onOpen("send")} />
+        ) : null}
         <MenuRow
           title="Order details"
           detail={view.kind === "order" ? `${view.reference} · ${paidLine(view.totalCents, formatAud)}` : view.reference}
@@ -373,6 +421,11 @@ function TicketMenu({
           }}
         />
       </View>
+      {send === "closed" ? (
+        <AppText variant="fBodyS" tone="muted">
+          {SENDING_CLOSED}
+        </AppText>
+      ) : null}
       {noMail ? (
         <AppText variant="fBodyS" tone="muted" accessibilityRole="alert" selectable>
           {`${NO_MAIL_APP} ${SUPPORT_EMAIL}`}
@@ -382,7 +435,7 @@ function TicketMenu({
   );
 }
 
-type DetailPage = "order" | "tickets";
+type DetailPage = "order" | "tickets" | "send";
 
 /**
  * App v8's Order details (H2) and Ticket information (H3) as their own screen on the raised surface: Back on the
@@ -394,6 +447,8 @@ function DetailScreen({
   passes,
   now,
   cover,
+  subtitle,
+  send,
   onBack,
 }: {
   page: DetailPage;
@@ -401,6 +456,10 @@ function DetailScreen({
   passes: PassTicket[];
   now: Date;
   cover: ReactNode;
+  /** Send a ticket's line under its title: the event, and which ticket. */
+  subtitle: string;
+  /** Send a ticket's content. */
+  send: ReactNode;
   onBack: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -412,25 +471,30 @@ function DetailScreen({
         </View>
         <View style={styles.subTitle}>
           <AppText variant="fH3" accessibilityRole="header" style={styles.centred}>
-            {page === "order" ? "Order details" : "Ticket information"}
+            {page === "order" ? "Order details" : page === "send" ? "Send a ticket" : "Ticket information"}
           </AppText>
           <AppText variant="fMonoRegular" tone="muted" style={styles.centred}>
-            {page === "order" ? `${view.reference} · ${orderState(view)}` : `${view.eventTitle} · ${passes.length} ${passes.length === 1 ? "ticket" : "tickets"}`}
+            {page === "send" ? subtitle : page === "order" ? `${view.reference} · ${orderState(view)}` : `${view.eventTitle} · ${passes.length} ${passes.length === 1 ? "ticket" : "tickets"}`}
           </AppText>
         </View>
       </View>
       <View style={styles.detailRule} />
-      <ScrollView
-        style={styles.fill}
-        contentContainerStyle={{
-          paddingTop: space(3),
-          paddingBottom: insets.bottom + space(4),
-          paddingLeft: space(2) + insets.left,
-          paddingRight: space(2) + insets.right,
-        }}
-      >
-        {page === "order" ? <OrderDetails view={view} now={now} cover={cover} /> : <TicketInformation view={view} passes={passes} />}
-      </ScrollView>
+      <KeyboardAvoidingView style={styles.fill} behavior={KEYBOARD_BEHAVIOR}>
+        <ScrollView
+          style={styles.fill}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={KEYBOARD_DISMISS_MODE}
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{
+            paddingTop: space(3),
+            paddingBottom: insets.bottom + space(4),
+            paddingLeft: space(2) + insets.left,
+            paddingRight: space(2) + insets.right,
+          }}
+        >
+          {page === "send" ? send : page === "order" ? <OrderDetails view={view} now={now} cover={cover} /> : <TicketInformation view={view} passes={passes} />}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }

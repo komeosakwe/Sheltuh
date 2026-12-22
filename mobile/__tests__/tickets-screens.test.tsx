@@ -371,6 +371,118 @@ describe("Ticket", () => {
     expect(content).not.toContain(ORDER_ID);
   });
 
+  describe("sending a ticket", () => {
+    const TRANSFER_ID = "44444444-4444-4444-8444-444444444444";
+    const sendable: CustomerOrder = {
+      ...ORDER,
+      tickets: ORDER.tickets.map((ticket, at) => ({ ...ticket, canSend: at === 0 })),
+      transfers: { canSend: true, closesAt: "2026-12-19T07:00:00Z" },
+    };
+    const onOffer: CustomerOrder = {
+      ...sendable,
+      tickets: sendable.tickets.map((ticket, at) =>
+        at === 0
+          ? {
+              ...ticket,
+              canSend: false,
+              transfer: { transferId: TRANSFER_ID, status: "pending", toName: "Sam Lee", toMaskedEmail: "s***@example.com", expiresAt: "2026-12-10T08:41:00Z", canCancel: true },
+            }
+          : ticket,
+      ),
+    };
+    /** The ticket screen with its order, and `post` answering every POST. */
+    async function openTicket(order: CustomerOrder, post: (path: string, body: unknown) => unknown = () => undefined, cache = memoryCache()) {
+      mockRequest.mockImplementation(async (path, options) => {
+        if (options?.method === "POST") return post(path, options.body);
+        if (path.startsWith("/orders/by-session/")) return order;
+        throw new ApiError(404, "Not found.");
+      });
+      chooseTicket("acct-1", ITEM);
+      await render(wrap(<TicketScreen cache={cache} />, fakeAuth(SIGNED_IN)));
+      await fireEvent.press(await screen.findByRole("button", { name: "More" }));
+      return cache;
+    }
+    const posts = () => mockRequest.mock.calls.filter(([, options]) => options?.method === "POST").map(([path, options]) => [path, options?.body]);
+
+    it("sends the ticket in view with the names and email, then shows who it's waiting for; no id or email is saved on the phone", async () => {
+      const cache = await openTicket(sendable, () => ({ transferId: TRANSFER_ID, order: onOffer }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Send this ticket, Ticket 1 of 2" }));
+      expect(await screen.findByRole("header", { name: "Send a ticket" })).toBeTruthy();
+      // The server's own time: 72 hours, not the Figma's 48.
+      expect(screen.getByText(/don’t accept within 72 hours, or by 2 hours before the event starts/)).toBeTruthy();
+      expect(screen.getByLabelText(/^Your name/).props.value).toBe("Alex");
+      await fireEvent.changeText(screen.getByLabelText(/^Their name/), " Sam Lee ");
+      await fireEvent.changeText(screen.getByLabelText(/^Their email/), "sam@example.com");
+      await fireEvent.press(screen.getByRole("button", { name: "Send ticket" }));
+      expect(await screen.findByText("Waiting for Sam Lee to accept.")).toBeTruthy();
+      expect(posts()).toEqual([[`/orders/by-session/${ORDER_ID}/ticket-transfers`, { ticket: 1, name: "Sam Lee", email: "sam@example.com", senderName: "Alex" }]]);
+      const saved = JSON.stringify([...cache.views.values()]);
+      expect(saved).not.toContain(TRANSFER_ID);
+      expect(saved).not.toContain("example.com");
+    });
+
+    it("checks the fields first, and puts the server's refusals where they belong", async () => {
+      let answer: ApiError = new ApiError(400, "Check the form.", { email: "Check the email." }, { code: "email_typo", suggestion: "sam@gmail.com" });
+      await openTicket(sendable, () => {
+        throw answer;
+      });
+      await fireEvent.press(await screen.findByRole("link", { name: /^Send this ticket/ }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Send ticket" }));
+      expect(screen.getByLabelText(/^Their name.*Enter their name/)).toBeTruthy();
+      expect(screen.getByLabelText(/^Their email.*Enter a valid email/)).toBeTruthy();
+      expect(posts()).toEqual([]);
+      await fireEvent.changeText(screen.getByLabelText(/^Their name/), "Sam");
+      await fireEvent.changeText(screen.getByLabelText(/^Their email/), "sam@gmial.com");
+      await fireEvent.press(screen.getByRole("button", { name: "Send ticket" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Use sam@gmail.com" }));
+      expect(screen.getByLabelText(/^Their email/).props.value).toBe("sam@gmail.com");
+      answer = new ApiError(409, "No.", undefined, { code: "own_email" });
+      await fireEvent.press(screen.getByRole("button", { name: "Send ticket" }));
+      expect(await screen.findByLabelText(/^Their email.*That’s your own email/)).toBeTruthy();
+      answer = new ApiError(409, "No.", undefined, { code: "ticket_checked_in" });
+      await fireEvent.press(screen.getByRole("button", { name: "Send ticket" }));
+      expect(await screen.findByText("This ticket has been checked in, so it can’t be sent.")).toBeTruthy();
+    });
+
+    it("no answer: says so, keeps what was typed, and reads the order again in case it went", async () => {
+      await openTicket(sendable, () => {
+        throw new ApiError(0, "Couldn’t reach Sheltüh. Check your connection, then try again.");
+      });
+      await fireEvent.press(await screen.findByRole("link", { name: /^Send this ticket/ }));
+      await fireEvent.changeText(await screen.findByLabelText(/^Their name/), "Sam");
+      await fireEvent.changeText(screen.getByLabelText(/^Their email/), "sam@example.com");
+      const reads = () => mockRequest.mock.calls.filter(([path, options]) => path === `/orders/by-session/${ORDER_ID}` && !options?.method).length;
+      const before = reads();
+      await fireEvent.press(screen.getByRole("button", { name: "Send ticket" }));
+      expect(await screen.findByText(/^Couldn’t reach Sheltüh\./)).toBeTruthy();
+      expect(screen.getByLabelText(/^Their name/).props.value).toBe("Sam");
+      await waitFor(() => expect(reads()).toBe(before + 1));
+    });
+
+    it("takes back an offer nobody has accepted", async () => {
+      await openTicket(onOffer, () => ({ order: sendable }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Ticket on offer, Waiting for Sam Lee to accept" }));
+      expect(await screen.findByText(/^We emailed s\*\*\*@example\.com\. They have until /)).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Take it back" }));
+      await waitFor(() => expect(screen.queryByText("Waiting for Sam Lee to accept.")).toBeNull());
+      expect(posts()).toEqual([[`/orders/by-session/${ORDER_ID}/ticket-transfers/${TRANSFER_ID}/cancel`, {}]]);
+    });
+
+    it("isn't offered when the server doesn't allow it: switched off, too close to the start, or a ticket that can't go", async () => {
+      await openTicket(ORDER);
+      expect(await screen.findByRole("link", { name: /^Order details/ })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /^Send this ticket/ })).toBeNull();
+      await screen.unmount();
+      await openTicket({ ...sendable, transfers: { canSend: false, reason: "closed" } });
+      expect(await screen.findByText("Tickets can be sent until 2 hours before the event starts.")).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /^Send this ticket/ })).toBeNull();
+      await screen.unmount();
+      await openTicket({ ...sendable, tickets: sendable.tickets.map((ticket) => ({ ...ticket, canSend: false })) });
+      expect(await screen.findByRole("link", { name: /^Order details/ })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /^Send this ticket/ })).toBeNull();
+    });
+  });
+
   it("an unlisted event's support address can be copied, and says when there's no mail app", async () => {
     chooseTicket("acct-1", ITEM);
     mockRequest.mockResolvedValue({ ...ORDER, eventListed: false, eventStartsAt: undefined, eventEndsAt: undefined });

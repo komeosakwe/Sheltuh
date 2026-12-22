@@ -215,6 +215,8 @@ export default function EventScreen() {
               onClose={() => setAsking(false)}
               onGoing={() => imGoing.press(goingRow)}
               onTickets={() => bar.current?.openTickets()}
+              // The list of names is a Sheltüh-ticketed event's only (one sold elsewhere has just a count).
+              onList={event.ticketingMode !== "external" && going.list ? () => router.push({ pathname: "/going/[eventId]", params: { eventId: event.id } }) : undefined}
               returnFocusTo={goingRow}
             />
           ) : null}

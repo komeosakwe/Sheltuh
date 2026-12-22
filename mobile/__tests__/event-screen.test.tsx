@@ -774,6 +774,27 @@ describe("the event page", () => {
     });
   });
 
+  describe("the Who's going list", () => {
+    const mine = () => ({ going: false, eligible: false, hasProfile: false });
+    const interest = () => ({ interested: false, open: true });
+
+    it("opens from the going row's question, whatever the count", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1), {}, { mine, interest, going: { count: 0, closed: false, countHidden: true } });
+      await fireEvent.press(await screen.findByRole("button", { name: /Are you going too\?$/ }));
+      await fireEvent.press(await screen.findByRole("link", { name: "See who’s going" }));
+      expect(mockPush).toHaveBeenCalledWith({ pathname: "/going/[eventId]", params: { eventId: eventId(1) } });
+    });
+
+    it("isn't there when the host switched Who's going off", async () => {
+      auth = fakeAuth(SIGNED_IN);
+      await openEvent(publicEvent(1), {}, { mine, interest, going: { count: 0, closed: true, countHidden: false } });
+      await fireEvent.press(await screen.findByRole("button", { name: /Are you going too\?$/ }));
+      expect(await screen.findByTestId("going-prompt")).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "See who’s going" })).toBeNull();
+    });
+  });
+
   describe("the ⋯ menu", () => {
     const openMenu = async () => fireEvent.press(await screen.findByRole("button", { name: "More about Here & Now" }));
 

@@ -30,6 +30,7 @@ export type {
   CustomerOrder,
   CustomerOrderLookup,
   CustomerTicket,
+  CustomerTicketOffer,
   DeleteAccountErrorCode,
   DeleteAccountInput,
   EventInput,
@@ -89,6 +90,10 @@ export type {
   VenueLocationInput,
   ViewSource,
   WaitlistStatus,
+  TicketTransferCancelled,
+  TicketTransferCreated,
+  TicketTransferErrorCode,
+  TicketTransferInput,
 } from "@/lib/api/types";
 export type { ListPublicEventsParams, PublicEvent, PublicTicketType } from "@/lib/api/public-events";
 export { parseTicketCode, ticketQrPayload, TICKET_CODE_PATTERN, TICKET_QR_PREFIX } from "@/lib/ticket-code";
@@ -374,3 +379,5 @@ export {
 } from "@/lib/account-deletion";
 export { SUPPORT_EMAIL } from "@/lib/contact";
 export { DISPLAY_NAME_MAX, endSentence, validateDisplayName } from "@/lib/display-name";
+export { PERSON_NAME_MAX_LENGTH } from "@/lib/person-name";
+export { TICKET_TRANSFER_RULES } from "@/lib/ticket-transfer-rules";

@@ -6,6 +6,7 @@ import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
 import { Sheet } from "~/ui/Sheet";
+import { TextLink } from "~/ui/TextLink";
 import type { GoingAsk } from "./useImGoing";
 
 export const GOING_PROMPT_TITLE = "Are you going too?";
@@ -71,6 +72,7 @@ export function GoingPrompt({
   onClose,
   onGoing,
   onTickets,
+  onList,
   returnFocusTo,
 }: {
   visible: boolean;
@@ -87,6 +89,8 @@ export function GoingPrompt({
   /** The Going button's press: says going, or (going already) undoes it. */
   onGoing: () => void;
   onTickets: () => void;
+  /** Opens the Who's going list, when the event has one. */
+  onList?: () => void;
   returnFocusTo?: RefObject<HostInstance | null>;
 }) {
   const words = goingPromptWords(ask, external, ticketsOnSale, { via, blocked });
@@ -125,6 +129,15 @@ export function GoingPrompt({
         ) : (
           <Button variant="outline" label="Done" onPress={onClose} />
         )}
+        {onList ? (
+          <TextLink
+            label="See who’s going"
+            onPress={() => {
+              onClose();
+              onList();
+            }}
+          />
+        ) : null}
       </View>
     </Sheet>
   );

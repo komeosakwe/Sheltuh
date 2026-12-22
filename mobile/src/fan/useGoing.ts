@@ -13,6 +13,8 @@ export interface GoingCounts {
   going: number | null;
   /** Everyone who said "I'm going" without a ticket check (`interestedCount`). */
   saying: number | null;
+  /** Who's Going has a list to open: on for this event and not over (whatever the counts). */
+  list?: boolean;
 }
 
 export const NO_GOING_COUNTS: GoingCounts = { going: null, saying: null };
@@ -30,6 +32,7 @@ export function shownGoingCounts(summary: Pick<GoingSummary, "count" | "closed" 
   return {
     going: summary.closed || summary.countHidden ? null : wholeCount(summary.count),
     saying: wholeCount(summary.interestedCount),
+    ...(summary.closed ? {} : { list: true }),
   };
 }
 

@@ -127,7 +127,7 @@ export function checkoutOrderId(result: CheckoutResult): string | null {
   return values.length === 1 && isOrderId(only) ? only : null;
 }
 
-function orderPath(orderId: string, suffix = ""): string {
+export function orderPath(orderId: string, suffix = ""): string {
   if (!isOrderId(orderId)) throw new ApiError(404, ORDER_NOT_FOUND);
   return `/orders/by-session/${orderId}${suffix}`;
 }

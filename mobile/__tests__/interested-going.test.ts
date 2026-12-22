@@ -27,7 +27,8 @@ describe("the going row's numbers (Who's going and the ticketless count, never a
     // Never a number from a broken answer.
     [{ count: 1.5, closed: false, countHidden: false, interestedCount: -2 }, null, null, ["Who’s going?"]],
   ])("%j", (summary, going, saying, lines) => {
-    expect(shownGoingCounts(summary)).toEqual({ going, saying });
+    // The list opens whenever Who's Going is on, whatever its count.
+    expect(shownGoingCounts(summary)).toEqual({ going, saying, ...(summary.closed ? {} : { list: true }) });
     expect(goingRowLines({ going, saying }, false)).toEqual(lines);
   });
 });

@@ -2,7 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { File } from "expo-file-system";
 import * as WebBrowser from "expo-web-browser";
 import { useImperativeHandle, type ReactNode, type Ref } from "react";
-import { AccessibilityInfo, Alert, BackHandler, Linking, Pressable, Share, TextInput } from "react-native";
+import { AccessibilityInfo, Alert, BackHandler, Pressable, Share, TextInput } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { cancelCheckout, getCheckoutPayment, getOrder, startCheckout } from "~/api/checkout";
 import { ApiError, type ApiClient } from "~/api/client";

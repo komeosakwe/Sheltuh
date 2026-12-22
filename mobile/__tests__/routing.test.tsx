@@ -25,6 +25,9 @@ import * as SettingsBlocked from "~/app/(fan)/settings/blocked";
 import * as SettingsHelp from "~/app/(fan)/settings/help";
 import * as SettingsPrivacy from "~/app/(fan)/settings/privacy";
 import * as SettingsProfile from "~/app/(fan)/settings/profile";
+import * as WhosGoing from "~/app/(fan)/going/[eventId]";
+import * as Person from "~/app/(fan)/people/[profileId]";
+import * as Report from "~/app/(fan)/people/report";
 import * as EventPage from "~/app/(fan)/events/[slug]";
 import * as Checkout from "~/app/(fan)/checkout";
 import * as Seats from "~/app/(fan)/seats/[slug]";
@@ -111,6 +114,9 @@ const APP = {
   "(fan)/settings/help": SettingsHelp,
   "(fan)/settings/privacy": SettingsPrivacy,
   "(fan)/settings/profile": SettingsProfile,
+  "(fan)/going/[eventId]": WhosGoing,
+  "(fan)/people/[profileId]": Person,
+  "(fan)/people/report": Report,
   "(host)/_layout": HostLayout,
   "(host)/sign-in": SignIn,
   "(host)/reset-password": ResetPassword,
@@ -653,6 +659,29 @@ describe("the app's routes", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Back" }));
       expect(await screen.findByRole("header", { name: "Account" })).toBeTruthy();
       expect(app.getPathname()).toBe("/settings/account");
+    });
+
+    it("from a Who's going list to a profile, its report page, and back the same way", async () => {
+      const app = await openApp(SIGNED_IN);
+      const base = mockApi;
+      const profileId = "22222222-2222-4222-8222-222222222222";
+      mockApi = fakeApi((path, options) => {
+        if (path === "/profiles/me") return { displayName: "Alex", hasAvatar: false, suspended: false };
+        if (path.endsWith("/going/attendees")) return { items: [{ attendeeId: HOST_ID, displayName: "Sam Lee", isYou: false, profileId }] };
+        if (path === `/profiles/${profileId}`) return { profileId, displayName: "Sam Lee", hasAvatar: false, isYou: false, upcomingEvents: [], canMessage: false };
+        return base.request(path, options);
+      });
+      await act(async () => router.push({ pathname: "/going/[eventId]", params: { eventId: publicEvent(1).eventId } }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Sam Lee" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "More about Sam Lee" }));
+      await fireEvent.press(await screen.findByRole("link", { name: /^Report/ }));
+      expect(await screen.findByRole("header", { name: "Report Sam Lee" })).toBeTruthy();
+      // "report" is its own page, never read as a profile's id.
+      expect(app.getPathname()).toBe("/people/report");
+      await act(async () => router.back());
+      expect(app.getPathname()).toBe(`/people/${profileId}`);
+      await act(async () => router.back());
+      expect(await screen.findByRole("header", { name: "Who’s going" })).toBeTruthy();
     });
 
     it("opens each page off Me's ⋯ menu, and comes back to Me", async () => {
