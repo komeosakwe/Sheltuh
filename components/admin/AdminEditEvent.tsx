@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import EventEditor from "@/components/dashboard/EventEditor";
+import SameEventPanel from "@/components/dashboard/SameEventPanel";
 import { adminGetEvent } from "@/lib/api/admin";
 import type { AdminEventRecord, EventStatus } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -26,10 +27,10 @@ const STATUS_LABEL: Record<EventStatus, string> = {
  * again and remounts the editor on the new version. A platform-managed
  * organiser's Sheltüh-ticketed event links to its door check-in, which admins
  * run (docs/architecture.md, "Check-in"), and once published to its Orders
- * (buyers are visible to admins only for those: "Organiser orders"). Below the editor, its Trending
- * curation (TrendingPanel), linked from the top of the page. After an
- * expired session the sign-in form is shown once, by whichever of the two
- * needed it last (InlineReauth's fields have fixed ids); the other says to
+ * (buyers are visible to admins only for those: "Organiser orders"). Below the editor, the event's other
+ * dates (SameEventPanel), then its Trending curation (TrendingPanel), linked from the top of the page. After an
+ * expired session the sign-in form is shown once, by whichever of the three
+ * needed it last (InlineReauth's fields have fixed ids); the others say to
  * sign in, then try again.
  */
 export default function AdminEditEvent() {
@@ -146,6 +147,13 @@ export default function AdminEditEvent() {
         onReauthNeeded={(needed) =>
           setReauthOwner((owner) => (needed ? EDITOR_REAUTH_OWNER : owner === EDITOR_REAUTH_OWNER ? null : owner))
         }
+      />
+      <SameEventPanel
+        admin
+        eventId={event.eventId}
+        reauthOwner={reauthOwner}
+        onClaimReauth={setReauthOwner}
+        className="border-t border-foreground pt-5"
       />
       <TrendingPanel
         eventId={event.eventId}

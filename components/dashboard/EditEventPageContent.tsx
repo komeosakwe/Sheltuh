@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import EventEditor from "@/components/dashboard/EventEditor";
+import SameEventPanel from "@/components/dashboard/SameEventPanel";
 import BackLink from "@/components/ui/BackLink";
 import { PageHeader } from "@/components/ui/Section";
 import type { GetToken } from "@/lib/api/client";
@@ -138,8 +139,12 @@ export default function EditEventPageContent() {
   }
 }
 
+/** The editor's name when it holds the page's sign-in form. */
+const EDITOR_REAUTH_OWNER = "editor";
+
 /**
- * The editor, in its Manage layout: the event's other pages (Insights, Orders, Check-in) are its tabs, and its QR
+ * The editor, in its Manage layout, then the event's other dates (SameEventPanel), sharing one sign-in form after an
+ * expired session (InlineReauth's fields have fixed ids), as the admin's edit page does. The event's other pages (Insights, Orders, Check-in) are its tabs, and its QR
  * code and seat map are in its More ⋯ menu. One component wherever it's shown from, so it's never remounted
  * (losing edits).
  */
@@ -161,15 +166,28 @@ function EditorView({
   eventReviewRequired: boolean;
   onSaved: (record: EventRecord) => void;
 }) {
+  const [reauthOwner, setReauthOwner] = useState<string | null>(null);
   return (
-    <EventEditor
-      layout="manage"
-      getToken={getToken}
-      initial={event}
-      payoutsEnabled={payoutsEnabled}
-      organiserHasLogo={organiserHasLogo}
-      eventReviewRequired={eventReviewRequired}
-      onSaved={onSaved}
-    />
+    <>
+      <EventEditor
+        layout="manage"
+        getToken={getToken}
+        initial={event}
+        payoutsEnabled={payoutsEnabled}
+        organiserHasLogo={organiserHasLogo}
+        eventReviewRequired={eventReviewRequired}
+        onSaved={onSaved}
+        reauthForm={reauthOwner === null || reauthOwner === EDITOR_REAUTH_OWNER}
+        onReauthNeeded={(needed) =>
+          setReauthOwner((owner) => (needed ? EDITOR_REAUTH_OWNER : owner === EDITOR_REAUTH_OWNER ? null : owner))
+        }
+      />
+      <SameEventPanel
+        eventId={event.eventId}
+        reauthOwner={reauthOwner}
+        onClaimReauth={setReauthOwner}
+        className="mt-6 rounded-card border-control border-surface-border p-4 sm:p-6"
+      />
+    </>
   );
 }

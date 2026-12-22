@@ -1,5 +1,6 @@
 import { isUpcomingEvent } from "@/lib/data";
 import { eventZone } from "@/lib/format";
+import { onePerGroup } from "@/lib/event-group";
 import { openDuring, weekendWindow, type WeekendWindow } from "@/lib/event-filters";
 import { cachedDateTimeFormat, PLATFORM_TIME_ZONE, type StateCode } from "@/lib/time-zones";
 import type { SheltuhEvent } from "@/lib/types";
@@ -192,6 +193,8 @@ export const FEATURED_MAX = 5;
  * `preferredState`: the state of the visitor's saved suburb. This weekend shows only its events;
  * every other section puts them first (preferState) before it takes its share. Absent,
  * Australia-wide soonest first (owner decision D5).
+ * Dates of the same event are one card (lib/event-group.ts onePerGroup), folded in each section's own order before
+ * it takes its share; an event claimed by one section claims its other dates too.
  */
 export function selectHomeSections(
   events: SheltuhEvent[],
@@ -205,21 +208,27 @@ export function selectHomeSections(
   const notStarted = upcoming.filter((event) => startMs(event) > nowMs);
 
   const claimed = new Set<string>();
-  const unclaimed = (event: SheltuhEvent) => !claimed.has(event.id);
-  const claim = (list: SheltuhEvent[]) => list.forEach((event) => claimed.add(event.id));
+  // An event's other dates share its key, so they're claimed with it.
+  const claimKey = (event: SheltuhEvent) => (event.group ? `group:${event.group.id}` : event.id);
+  const unclaimed = (event: SheltuhEvent) => !claimed.has(claimKey(event));
+  const claim = (list: SheltuhEvent[]) => list.forEach((event) => claimed.add(claimKey(event)));
 
   // 1. The carousel: Popular right now (trending, in the server's order, three or more, the first two places going to
   // events ticketed through Sheltüh), otherwise Coming up (the soonest: not yet started, then any still running), with
   // even one.
   const trendingUpcoming = sheltuhTicketedFirst(
-    preferState(
-      trending.filter(({ event }) => isUpcomingEvent(event, now)),
-      preferredState,
+    onePerGroup(
+      preferState(
+        trending.filter(({ event }) => isUpcomingEvent(event, now)),
+        preferredState,
+        (item) => item.event,
+      ).filter((item, index, list) => list.findIndex((other) => other.event.id === item.event.id) === index),
+      now,
       (item) => item.event,
-    ).filter((item, index, list) => list.findIndex((other) => other.event.id === item.event.id) === index),
+    ),
   );
   const running = upcoming.filter((event) => startMs(event) <= nowMs);
-  const soonest = preferState([...notStarted, ...running], preferredState, itself).slice(0, FEATURED_MAX);
+  const soonest = onePerGroup(preferState([...notStarted, ...running], preferredState, itself), now).slice(0, FEATURED_MAX);
   const popular: PopularSection | null =
     trendingUpcoming.length >= TRENDING_MIN
       ? { kind: "popular", items: trendingUpcoming.slice(0, FEATURED_MAX) }
@@ -248,14 +257,17 @@ export function selectHomeSections(
   };
   const overlapping = upcoming.filter((event) => openDuring(event, windowOf(event)));
   const alreadyRunning = (event: SheltuhEvent) => (startMs(event) < windowOf(event).start ? 1 : 0);
-  // Round 2 (owner decisions B1): with a saved state, only that state's events; then one per artist
-  // (artistKey), the first in this order; then the share. Grouping before the cut fills the row with
+  // Round 2 (owner decisions B1): with a saved state, only that state's events; then one per event with
+  // several dates, and one per artist (artistKey), the first in this order; then the share. Grouping before the cut fills the row with
   // distinct events, and the row is never padded with others.
   const weekendItems = onePerArtist(
-    overlapping
-      .filter(unclaimed)
-      .filter((event) => !preferredState || eventState(event) === preferredState)
-      .sort((a, b) => alreadyRunning(a) - alreadyRunning(b) || bySoonest(a, b)),
+    onePerGroup(
+      overlapping
+        .filter(unclaimed)
+        .filter((event) => !preferredState || eventState(event) === preferredState)
+        .sort((a, b) => alreadyRunning(a) - alreadyRunning(b) || bySoonest(a, b)),
+      now,
+    ),
   ).slice(0, SECTION_MAX);
   // Nothing (left) on, or nothing in the saved state: hide.
   const weekendStatus = weekendItems.length > 0 ? "cards" : "hidden";
@@ -267,13 +279,16 @@ export function selectHomeSections(
   }
 
   // 3. From organisers you follow: soonest first, shown with even one event (the member asked for them).
-  const followingItems = preferState(
-    following
-      .filter((event) => isUpcomingEvent(event, now) && unclaimed(event))
-      .sort(bySoonest)
-      .filter((event, index, list) => list.findIndex((other) => other.id === event.id) === index),
-    preferredState,
-    itself,
+  const followingItems = onePerGroup(
+    preferState(
+      following
+        .filter((event) => isUpcomingEvent(event, now) && unclaimed(event))
+        .sort(bySoonest)
+        .filter((event, index, list) => list.findIndex((other) => other.id === event.id) === index),
+      preferredState,
+      itself,
+    ),
+    now,
   ).slice(0, SECTION_MAX);
   claim(followingItems);
 
@@ -317,9 +332,10 @@ export interface SwipeFeedItem {
 /**
  * The swipe feed's events (/swipe): the upcoming events the home's sections
  * show, in their order (the carousel's Popular right now or Coming up, This
- * weekend, then From organisers you follow), each once, with that section's title.
+ * weekend, then From organisers you follow), each once, with that section's title. An event with several
+ * dates is one screen, whichever sections its dates are in.
  */
-export function swipeFeedEvents(sections: HomeSections): SwipeFeedItem[] {
+export function swipeFeedEvents(sections: HomeSections, now: Date = new Date()): SwipeFeedItem[] {
   const weekend = sections.weekend.status === "cards" ? sections.weekend.items : [];
   const { popular } = sections;
   const popularLabel = popular ? popularTitle(popular) : "";
@@ -329,9 +345,10 @@ export function swipeFeedEvents(sections: HomeSections): SwipeFeedItem[] {
     ...sections.following.map((event) => ({ event, section: "From organisers you follow" })),
   ];
   const seen = new Set<string>();
-  return all.filter(({ event }) => {
+  const once = all.filter(({ event }) => {
     if (seen.has(event.id)) return false;
     seen.add(event.id);
     return true;
   });
+  return onePerGroup(once, now, (item) => item.event);
 }

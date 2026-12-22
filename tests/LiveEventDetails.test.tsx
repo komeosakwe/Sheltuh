@@ -5,6 +5,7 @@ import LiveEventDetails from "@/components/LiveEventDetails";
 import { ApiError } from "@/lib/api/client";
 import type { PublicEvent } from "@/lib/api/public-events";
 import { sampleEvents } from "@/lib/sample-events";
+import type { EventGroupDate } from "@/lib/types";
 
 /**
  * The live event page's own states (docs/design/brand-direction-one.md
@@ -199,5 +200,88 @@ describe("LiveEventDetails document title vs streamed metadata", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(document.title).toBe("Neon Static — Sheltüh");
+  });
+});
+
+describe("LiveEventDetails — an event with several dates", () => {
+  const dateOf = (event: PublicEvent, startsAt: string, extra: Partial<EventGroupDate> = {}): EventGroupDate => ({
+    eventId: event.eventId,
+    slug: event.slug,
+    title: event.title,
+    startsAt,
+    endsAt: startsAt,
+    timeZone: "Australia/Melbourne",
+    state: "VIC",
+    venueName: event.venueName,
+    suburb: event.suburb,
+    soldOut: false,
+    ...extra,
+  });
+  const first: PublicEvent = { ...publicEvent("neon-static"), startsAt: "2099-01-09T09:00:00.000Z", endsAt: "2099-01-09T12:00:00.000Z" };
+  const second: PublicEvent = { ...first, eventId: "evt-sydney", slug: "neon-static-sydney", startsAt: "2099-01-16T09:00:00.000Z", endsAt: "2099-01-16T12:00:00.000Z" };
+  const dates = [
+    dateOf(first, first.startsAt),
+    dateOf(second, second.startsAt, { venueName: "Oxford Art Factory", suburb: "Darlinghurst", state: "NSW", timeZone: "Australia/Sydney" }),
+    dateOf(first, "2099-01-23T09:00:00.000Z", { eventId: "evt-perth", slug: "neon-static-perth", venueName: "The Bird", suburb: "Northbridge", state: "WA", timeZone: "Australia/Perth", soldOut: true }),
+  ];
+  const withDates = (event: PublicEvent, list = dates): PublicEvent => ({ ...event, group: { id: "g", moreDates: list.length - 1, dates: list } });
+  const picker = () => screen.getByRole("navigation", { name: "Choose a date" });
+
+  it("lists every date right after the facts, each a link to its own page, the one on screen marked and a sold-out one tagged", async () => {
+    getPublicEventBySlug.mockResolvedValue(withDates(first));
+    render(<LiveEventDetails slug="neon-static" />);
+    await screen.findByRole("heading", { level: 1 });
+    expect(document.querySelector("[data-event-facts]")?.nextElementSibling).toBe(picker());
+    const links = within(picker()).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/events/neon-static",
+      "/events/neon-static-sydney",
+      "/events/neon-static-perth",
+    ]);
+    expect(links.map((link) => link.getAttribute("aria-current"))).toEqual(["page", null, null]);
+    expect(links[0]).toHaveTextContent("This date");
+    // When first, then the venue and its place, in the date's own zone.
+    expect(links[1]).toHaveTextContent(/^Fri 16 Jan 2099, 8:00 pm Oxford Art Factory, Darlinghurst, NSW/);
+    expect(links[1]).not.toHaveTextContent("Sold out");
+    expect(links[2]).toHaveTextContent(/^Fri 23 Jan 2099, 5:00 pm Perth time The Bird, Northbridge, WA/);
+    expect(links[2]).toHaveTextContent("Sold out");
+  });
+
+  it("has no picker for an event with one date", async () => {
+    getPublicEventBySlug.mockResolvedValue(first);
+    render(<LiveEventDetails slug="neon-static" />);
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("navigation", { name: "Choose a date" })).toBeNull();
+  });
+
+  it("puts a long run's later dates behind a control, open when the date on screen is one of them", async () => {
+    const run = Array.from({ length: 8 }, (_, i) =>
+      dateOf(first, `2099-02-0${i + 1}T09:00:00.000Z`, { eventId: i === 7 ? first.eventId : `evt-${i}`, slug: `d-${i}` }),
+    );
+    getPublicEventBySlug.mockResolvedValue(withDates(first, run));
+    const { unmount } = render(<LiveEventDetails slug="neon-static" />);
+    await screen.findByRole("heading", { level: 1 });
+    const summary = within(picker()).getByText("3 more dates");
+    expect(summary.closest("details")).toHaveAttribute("open");
+    unmount();
+    getPublicEventBySlug.mockResolvedValue(withDates({ ...first, eventId: "evt-0" }, run));
+    render(<LiveEventDetails slug="d-0" />);
+    await screen.findByRole("heading", { level: 1 });
+    expect(within(picker()).getByText("3 more dates").closest("details")).not.toHaveAttribute("open");
+  });
+
+  it("carries no ticket choice from one date to another", async () => {
+    getPublicEventBySlug.mockResolvedValue(withDates(first));
+    const { rerender } = render(<LiveEventDetails slug="neon-static" />);
+    await screen.findByRole("heading", { level: 1 });
+    const chosen = () => screen.getAllByRole("group", { name: /^Quantity for / })[0].textContent;
+    const none = chosen();
+    fireEvent.click(screen.getAllByRole("button", { name: /^Increase quantity for / })[0]);
+    expect(chosen()).not.toBe(none);
+    getPublicEventBySlug.mockResolvedValue(withDates(second));
+    // Even without the page's own key on the slug.
+    rerender(<LiveEventDetails slug="neon-static-sydney" />);
+    await waitFor(() => expect(within(picker()).getAllByRole("link")[1]).toHaveAttribute("aria-current", "page"));
+    expect(chosen()).toBe(none);
   });
 });

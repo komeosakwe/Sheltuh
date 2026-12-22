@@ -28,6 +28,13 @@ vi.mock("@/lib/api/trending", async (importOriginal) => ({
   setEventCuration: (...args: unknown[]) => setEventCuration(...args),
 }));
 
+// The panel for the event's other dates is covered in SameEventPanel.test.tsx.
+const getEventGroup = vi.fn();
+vi.mock("@/lib/api/event-groups", () => ({
+  getEventGroup: (...args: unknown[]) => getEventGroup(...args),
+  setEventGroup: vi.fn(),
+}));
+
 // The editor itself is covered in AdminEventEditor.test.tsx. This one only plays its part in sharing the page's
 // one sign-in form: a save that finds the session expired, and whether it may show the form.
 vi.mock("@/components/dashboard/EventEditor", async () => {
@@ -56,6 +63,7 @@ afterEach(cleanup);
 beforeEach(() => {
   adminGetEvent.mockReset();
   setEventCuration.mockReset();
+  getEventGroup.mockReset().mockResolvedValue({ eventId: "evt-1", options: [] });
   getEventCuration.mockReset().mockResolvedValue({ eventId: "evt-1", boost: 1, excluded: false, updatedAt: null, log: [] });
 });
 
@@ -197,5 +205,18 @@ describe("AdminEditEvent", () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Save (session expired)" }));
     expect(screen.getByText("Editor: sign-in form")).toBeInTheDocument();
+  });
+
+  it("has the event's other dates below the editor, as an admin, sharing the one sign-in form", async () => {
+    adminGetEvent.mockResolvedValue(EVENT);
+    getEventGroup.mockRejectedValue(new SessionExpiredError());
+    renderPage();
+    const panel = await screen.findByRole("region", { name: "Same event, other dates" });
+    expect(getEventGroup).toHaveBeenCalledWith("evt-1", expect.any(Function), { admin: true });
+    expect(await within(panel).findByLabelText("Password")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save (session expired)" }));
+    expect(screen.getByText("Editor: sign-in form")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    expect(panel).toHaveTextContent("Your session has expired. Sign in again, then try again.");
   });
 });

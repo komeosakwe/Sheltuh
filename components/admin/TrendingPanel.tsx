@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import MessageField from "@/components/messages/MessageField";
 import { Button } from "@/components/ui/Button";
 import { fieldClass } from "@/components/ui/Field";
@@ -16,6 +16,7 @@ import {
   type EventCuration,
 } from "@/lib/api/trending";
 import { SessionExpiredError } from "@/lib/auth/session-token";
+import { useReauthOwner, type Reauth, type ReauthProps } from "@/lib/auth/useReauthOwner";
 import { formatDayTime } from "@/lib/format";
 import { validateMessage } from "@/lib/message-text";
 import AdminSessionExpired from "./AdminSessionExpired";
@@ -58,18 +59,8 @@ type LoadState =
 
 type FieldErrors = { boost?: string; excluded?: string; reason?: string };
 
-/** This panel's name when it holds the page's sign-in form (see `reauthOwner`). */
+/** This panel's name when it holds the page's sign-in form (lib/auth/useReauthOwner.ts). */
 export const TRENDING_REAUTH_OWNER = "trending";
-
-/**
- * Who shows the sign-in form after a session expired. InlineReauth's fields
- * have fixed ids, so a page with another one (the admin edit page's event
- * editor) shares one owner; without these props the panel always shows its own.
- */
-interface ReauthProps {
-  reauthOwner?: string | null;
-  onClaimReauth?: (owner: string | null) => void;
-}
 
 /**
  * An event's Trending curation, on its admin edit page (id="trending"): a
@@ -85,7 +76,7 @@ export default function TrendingPanel({
   reauthOwner,
   onClaimReauth,
 }: { eventId: string; getToken: GetToken } & ReauthProps) {
-  const reauth = useReauthOwner({ reauthOwner, onClaimReauth });
+  const reauth = useReauthOwner(TRENDING_REAUTH_OWNER, { reauthOwner, onClaimReauth });
   const claimReauth = reauth.claim;
   const [attempt, setAttempt] = useState(0);
   const key = `${eventId}#${attempt}`;
@@ -183,25 +174,6 @@ export default function TrendingPanel({
       )}
     </section>
   );
-}
-
-interface Reauth {
-  /** This panel shows the sign-in form. */
-  owned: boolean;
-  claim: () => void;
-  /** Gives the form up, if this panel has it. */
-  release: () => void;
-}
-
-/** The panel's share of the page's one sign-in form; on its own (no props) it always has it. */
-function useReauthOwner({ reauthOwner, onClaimReauth }: ReauthProps): Reauth {
-  const shared = onClaimReauth !== undefined;
-  const owned = !shared || reauthOwner === TRENDING_REAUTH_OWNER;
-  const claim = useCallback(() => onClaimReauth?.(TRENDING_REAUTH_OWNER), [onClaimReauth]);
-  const release = useCallback(() => {
-    if (reauthOwner === TRENDING_REAUTH_OWNER) onClaimReauth?.(null);
-  }, [reauthOwner, onClaimReauth]);
-  return { owned, claim, release };
 }
 
 function CurationForm({

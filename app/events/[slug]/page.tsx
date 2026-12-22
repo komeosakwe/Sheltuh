@@ -34,7 +34,8 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
   if (isApiConfigured) {
     // Live mode fetches (and shows loading/error states) client-side —
     // see components/LiveEventDetails.tsx.
-    return <LiveEventDetails slug={slug} />;
+    // Keyed, so going from one date of an event to another loads that page afresh.
+    return <LiveEventDetails key={slug} slug={slug} />;
   }
 
   const event = await getEventBySlug(slug);

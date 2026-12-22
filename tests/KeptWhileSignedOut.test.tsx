@@ -36,6 +36,8 @@ function CountMount({ name }: { name: keyof typeof mounts }) {
   }, [name]);
   return <input aria-label={`${name} draft`} defaultValue="" />;
 }
+// The panel for the event's other dates is covered in SameEventPanel.test.tsx.
+vi.mock("@/lib/api/event-groups", () => ({ getEventGroup: () => new Promise(() => {}), setEventGroup: vi.fn() }));
 vi.mock("@/components/dashboard/EventEditor", () => ({ default: () => <CountMount name="editor" /> }));
 // Settings has two of the form: About (in Organiser profile) and the links (in Public profile).
 vi.mock("@/components/dashboard/PublicProfileForm", () => ({

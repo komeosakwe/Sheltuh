@@ -6,6 +6,7 @@ import { Button, ButtonLink } from "@/components/ui/Button";
 import EventCard, { EventCardPlaceholder } from "@/components/ui/EventCard";
 import { HOME_GRID } from "@/components/ui/grids";
 import { Notice } from "@/components/ui/Section";
+import { sameGroup } from "@/lib/event-group";
 import { matchesHomeFilters, NO_HOME_FILTERS, type HomeFilters } from "@/lib/home-filters";
 import { formatWeekendRange, popularEvents, popularTitle, type HomeSections, type TrendingSignal } from "@/lib/home-sections";
 import type { SheltuhEvent } from "@/lib/types";
@@ -196,11 +197,12 @@ export default function HomeEventSections() {
 
 /**
  * All events' order: every upcoming event once, with This weekend's (shown just above) moved to
- * the end, so its first page never repeats them; the count stays the whole number.
+ * the end, with their other dates, so its first page never repeats them; the count stays the whole number.
  */
 function afterWeekend(events: SheltuhEvent[], sections: HomeSections | null): SheltuhEvent[] {
-  const weekend = new Set(sections?.weekend.status === "cards" ? sections.weekend.items.map((event) => event.id) : []);
-  return [...events.filter((event) => !weekend.has(event.id)), ...events.filter((event) => weekend.has(event.id))];
+  const weekend = sections?.weekend.status === "cards" ? sections.weekend.items : [];
+  const shown = new Set(events.filter((event) => weekend.some((other) => other.id === event.id || sameGroup(other, event))));
+  return [...events.filter((event) => !shown.has(event)), ...shown];
 }
 
 /** The real going counts and qualifiers the page has (trending, and This weekend's), by event id. */

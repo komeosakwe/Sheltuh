@@ -497,7 +497,7 @@ describe("EventEditor (admin) — editing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     const alert = await screen.findByRole("alert");
     expect(onReauthNeeded).toHaveBeenLastCalledWith(true);
-    expect(alert).toHaveTextContent("Sign in again with the form below (under Trending), then save again.");
+    expect(alert).toHaveTextContent("Sign in again with the form below, then save again.");
     expect(screen.queryByLabelText("Password")).toBeNull();
     // Saving again starts afresh: the form is given up first.
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));

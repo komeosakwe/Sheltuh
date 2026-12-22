@@ -4,6 +4,7 @@ import EventResults from "@/components/EventResults";
 import { Button } from "@/components/ui/Button";
 import { useLocationModule } from "@/components/search/useLocationModule";
 import { Notice } from "@/components/ui/Section";
+import { onePerGroup } from "@/lib/event-group";
 import type { Locality } from "@/lib/location";
 import { placeName } from "@/lib/place";
 import type { SheltuhEvent } from "@/lib/types";
@@ -19,7 +20,8 @@ export const NEAR_MAX_EVENTS = 200;
  * Each event's suburb is found with its state (lib/place.ts placeQuery).
  * The h2s are the structure: no region landmark per band, and the lists
  * aren't named again with the heading's words.
- * Every event is listed: one whose suburb isn't known goes last, never away.
+ * Every event is listed: one whose suburb isn't known goes last, never away. An event with several dates is one
+ * card, in its nearest band with tickets left (pass every date in `events`: the choice needs their distances).
  * `capped`: more events matched than were read, so say only the soonest
  * were ordered.
  *
@@ -53,7 +55,7 @@ export default function NearbyResults({
               Try again
             </Button>
           </div>
-          <EventResults events={events} heading="Events" />
+          <EventResults events={onePerGroup(events, new Date())} heading="Events" />
         </div>
       );
     }
@@ -64,7 +66,17 @@ export default function NearbyResults({
     );
   }
 
-  const groups = location.orderByNearness(events, origin);
+  const bands = location.orderByNearness(events, origin);
+  // Folded over all the bands in order, nearest first: within a band the soonest date, and across them the nearest.
+  const cards = new Set(
+    onePerGroup(
+      bands.flatMap((band) => band.items),
+      new Date(),
+    ),
+  );
+  const groups = bands
+    .map((band) => ({ ...band, items: band.items.filter((event) => cards.has(event)) }))
+    .filter((band) => band.items.length > 0);
   return (
     <div className="flex flex-col gap-8 sm:gap-10">
       <p data-near-note="" className="text-sm leading-5 text-muted">

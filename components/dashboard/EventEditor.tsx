@@ -284,8 +284,9 @@ interface OrganiserProps {
    */
   layout?: "steps" | "manage";
   onReload?: never;
-  reauthForm?: never;
-  onReauthNeeded?: never;
+  /** The page's one sign-in form, shared with the panel under the editor (as AdminProps). */
+  reauthForm?: boolean;
+  onReauthNeeded?: (needed: boolean) => void;
 }
 
 /**
@@ -310,11 +311,11 @@ interface AdminProps {
   /** Fetch the latest version after a save conflict (remount the editor with it). */
   onReload?: () => void;
   /**
-   * The admin edit page has one sign-in form for the editor and its Trending
-   * panel (InlineReauth's fields have fixed ids). `onReauthNeeded(true)`: a
+   * The edit page has one sign-in form for the editor and the panels under
+   * it (InlineReauth's fields have fixed ids). `onReauthNeeded(true)`: a
    * save found the session expired; `(false)`: it no longer needs the form.
    * `reauthForm`: this editor shows the form (default true); otherwise the
-   * message points to the Trending panel's, below it.
+   * message points to the panel's, below it.
    */
   reauthForm?: boolean;
   onReauthNeeded?: (needed: boolean) => void;
@@ -883,12 +884,12 @@ export default function EventEditor(props: Props) {
     sellsPaidTicketsOnSheltuh({ ticketingMode, ticketTypes });
   const submitDescription = payoutsError ? "publish-payouts-error" : payoutsNeeded ? "publish-payouts-hint" : undefined;
 
-  const reauthForm = props.mode === "admin" ? (props.reauthForm ?? true) : true;
+  const reauthForm = props.reauthForm ?? true;
 
   /** The expired-session message (and the sign-in form, if this editor has it) is shown, or gone. */
   function showSessionExpired(expired: boolean) {
     setSessionExpired(expired);
-    if (props.mode === "admin" && (expired || sessionExpired)) props.onReauthNeeded?.(expired);
+    if (expired || sessionExpired) props.onReauthNeeded?.(expired);
   }
 
   /** Someone else is signed in by now (another tab): open the recovery, which takes only this draft's account. */
@@ -2944,7 +2945,7 @@ export default function EventEditor(props: Props) {
               }}
             />
           ) : (
-            <p>Sign in again with the form below (under Trending), then save again.</p>
+            <p>Sign in again with the form below, then save again.</p>
           )}
         </div>
       )}

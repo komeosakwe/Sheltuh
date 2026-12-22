@@ -3911,6 +3911,19 @@ then soonest, at most 200. Another organiser's event and one that doesn't
 exist get the same 400. An admin can do it for any event, among its
 organiser's.
 
+**On the web**: one card per group, folded in the browser by
+`lib/event-group.ts` `onePerGroup` after a list's own filters and sorting, so
+the card is the first date that matched. A sold-out date gives way to the
+group's next one in that list with tickets. It folds /events, /search
+(nearest date first when sorted by distance), the home's sections, /swipe,
+/community, an organiser's upcoming events, the event page's rows and the
+search suggestions; the map, saved events and past events still show each
+date. The card says "+2 more dates"; the event page lists them
+(`components/events/EventDates.tsx`), each a link to its own page. The feed's
+"Load more" reads past pages that hold only other dates of what's shown (at
+most 10 a press). Organisers and admins link dates in "Same event, other
+dates" under the editor (`components/dashboard/SameEventPanel.tsx`).
+
 **Before the migration** nothing is grouped, every read answers as before (one
 warning logged) and the group routes are 503, so the app and the migration can
 go in either order.

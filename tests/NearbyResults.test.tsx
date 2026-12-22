@@ -45,3 +45,42 @@ describe("NearbyResults — the suburb table loads on demand", () => {
     expect(loadLocation).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("NearbyResults — one card for the dates of the same event", () => {
+  const date = (id: string, suburb: string, startsAt: string, soldOut = false) => ({
+    ...events[0],
+    id,
+    slug: id,
+    title: id,
+    suburb,
+    state: undefined,
+    startsAt,
+    endsAt: undefined,
+    soldOut,
+    group: { id: "g", moreDates: 2 },
+  });
+  const bands = () =>
+    [...document.querySelectorAll("[data-near-band]")].map((band) => [
+      band.getAttribute("data-near-band"),
+      [...band.querySelectorAll("h3")].map((heading) => heading.textContent),
+    ]);
+
+  it("shows the nearest date, the soonest one in its band, and drops a band left empty", async () => {
+    loadLocation.mockResolvedValue(location);
+    const far = date("far", "Geelong", "2099-01-01T08:00:00.000Z");
+    const nearLater = date("near-later", "Fitzroy", "2099-01-03T08:00:00.000Z");
+    const near = date("near", "Fitzroy", "2099-01-02T08:00:00.000Z");
+    render(<NearbyResults events={[far, near, nearLater]} origin={FITZROY} />);
+    await screen.findByText(/Closest to Fitzroy, VIC first/);
+    expect(bands()).toEqual([["here", ["near"]]]);
+  });
+
+  it("a sold-out date near here gives way to one further off", async () => {
+    loadLocation.mockResolvedValue(location);
+    const near = date("near", "Fitzroy", "2099-01-02T08:00:00.000Z", true);
+    const far = date("far", "Geelong", "2099-01-03T08:00:00.000Z");
+    render(<NearbyResults events={[near, far]} origin={FITZROY} />);
+    await screen.findByText(/Closest to Fitzroy, VIC first/);
+    expect(bands()).toEqual([["far", ["far"]]]);
+  });
+});

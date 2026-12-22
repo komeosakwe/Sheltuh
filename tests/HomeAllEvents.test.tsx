@@ -293,3 +293,18 @@ describe("HomeAllEvents", () => {
     }
   });
 });
+
+describe("HomeAllEvents — one card for the dates of the same event", () => {
+  const grouped = (e: SheltuhEvent): SheltuhEvent => ({ ...e, group: { id: "g", moreDates: 1 } });
+
+  it("counts it once, and shows the date that matches the filters", async () => {
+    // Tonight's date is paid; Saturday's is free.
+    render(<Harness events={[grouped(TONIGHT), grouped(SAT), LATER[0]]} />);
+    expect(screen.getByText("2 upcoming · Across Australia")).toBeInTheDocument();
+    expect(titles()).toEqual(["Event tonight", "Event l0"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
+    expect(titles()).toEqual(["Event sat"]);
+    await announced();
+    expect(status()).toHaveTextContent("1 event matches");
+  });
+});

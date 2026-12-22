@@ -18,6 +18,7 @@ import {
   type HomePriceFilter,
   seeAllEventsLink,
 } from "@/lib/home-filters";
+import { onePerGroup } from "@/lib/event-group";
 import type { TrendingSignal } from "@/lib/home-sections";
 import { EVENT_CATEGORIES, type SheltuhEvent } from "@/lib/types";
 import HomeSectionHead from "./HomeSectionHead";
@@ -120,7 +121,11 @@ export default function HomeAllEvents({
     setChanges((n) => n + 1);
   }
 
-  const matches = events.filter((event) => matchesHomeFilters(event, filters, now));
+  // An event with several dates is one card (and counts once), showing the first date that matches the filters.
+  const matches = onePerGroup(
+    events.filter((event) => matchesHomeFilters(event, filters, now)),
+    now,
+  );
   // A count of the loaded events only, when they aren't every event (`complete`): more may match.
   const matchMessage = complete
     ? `${matches.length} ${matches.length === 1 ? "event matches" : "events match"}`

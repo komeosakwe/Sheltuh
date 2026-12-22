@@ -544,6 +544,51 @@ describe("swipeFeedEvents", () => {
   });
 });
 
+describe("dates of the same event are one card in every section", () => {
+  const grouped = (id: string, startsAt: string, group: string, opts: Partial<SheltuhEvent> = {}) =>
+    event(id, startsAt, { group: { id: group, moreDates: 2 }, ...opts });
+  // Organisers of their own, so one per artist (onePerArtist) isn't what folds them.
+  const by = (id: string) => ({ organiserId: `org-${id}`, title: `Title ${id}` });
+
+  it("Coming up folds before it takes its share, so the banner fills with other events", () => {
+    const run = Array.from({ length: 5 }, (_, i) => grouped(`g${i}`, `2026-11-0${i + 1}T08:00:00.000Z`, "g"));
+    const others = Array.from({ length: 4 }, (_, i) => event(`o${i}`, `2026-11-1${i}T08:00:00.000Z`));
+    const { popular } = selectHomeSections([...run, ...others], [], NOW);
+    expect(popularEvents(popular).map((e) => e.id)).toEqual(["g0", "o0", "o1", "o2", "o3"]);
+  });
+
+  it("Popular right now needs three different events, not three dates of one", () => {
+    const run = Array.from({ length: 3 }, (_, i) => grouped(`g${i}`, `2026-11-0${i + 1}T08:00:00.000Z`, "g"));
+    expect(selectHomeSections(run, run.map((e) => trend(e)), NOW).popular?.kind).toBe("coming");
+  });
+
+  it("This weekend shows one date, the next with tickets when the first is sold out", () => {
+    const sat = grouped("sat", day(24), "g", { ...by("sat"), soldOut: true });
+    const sun = grouped("sun", "2026-10-25T02:00:00.000Z", "g", by("sun"));
+    expect(selectHomeSections([sat, sun], [], NOW).weekend.items.map((e) => e.id)).toEqual(["sun"]);
+    expect(selectHomeSections([{ ...sat, soldOut: false }, sun], [], NOW).weekend.items.map((e) => e.id)).toEqual(["sat"]);
+  });
+
+  it("an event in This weekend isn't in From organisers you follow on another date", () => {
+    const sat = grouped("sat", day(24), "g");
+    const later = grouped("later", "2026-11-07T08:00:00.000Z", "g");
+    const other = event("other", "2026-11-08T08:00:00.000Z");
+    const sections = selectHomeSections([sat, later, other], [], NOW, [later, other]);
+    expect(sections.weekend.items.map((e) => e.id)).toEqual(["sat"]);
+    expect(sections.following.map((e) => e.id)).toEqual(["other"]);
+  });
+
+  it("the swipe feed has one screen for it, whichever sections its dates are in", () => {
+    const sat = grouped("sat", day(24), "g");
+    const later = grouped("later", "2026-11-07T08:00:00.000Z", "g");
+    const others = Array.from({ length: 2 }, (_, i) => event(`o${i}`, `2026-11-1${i}T08:00:00.000Z`));
+    // The carousel has the later date (trending); This weekend has Saturday's.
+    const sections = selectHomeSections([sat, later, ...others], [later, ...others].map((e) => trend(e)), NOW);
+    expect(sections.weekend.items.map((e) => e.id)).toEqual(["sat"]);
+    expect(swipeFeedEvents(sections, NOW).map(({ event: e }) => e.id)).toEqual(["later", "o0", "o1"]);
+  });
+});
+
 describe("isOpenThisWeekend: This weekend's rule, shared by the section and the home's date filter", () => {
   it("is exactly the section's membership for one set of events", () => {
     const events = [

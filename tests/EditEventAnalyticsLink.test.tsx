@@ -15,6 +15,8 @@ const getMyEvent = vi.fn();
 vi.mock("@/lib/api/events", () => ({
   getMyEvent: (...args: unknown[]) => getMyEvent(...args),
 }));
+// The panel for the event's other dates is covered in SameEventPanel.test.tsx.
+vi.mock("@/lib/api/event-groups", () => ({ getEventGroup: () => new Promise(() => {}), setEventGroup: vi.fn() }));
 vi.mock("@/components/dashboard/EventEditor", () => ({ default: () => <p>Editor</p> }));
 
 afterEach(() => {
@@ -44,6 +46,12 @@ describe("EditEventPageContent", () => {
     renderPage(status);
     await screen.findByText("Editor");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(title);
+  });
+
+  it("has the event's other dates under the editor", async () => {
+    renderPage("published");
+    await screen.findByText("Editor");
+    expect(screen.getByRole("region", { name: "Same event, other dates" })).toBeInTheDocument();
   });
 
   it("says Edit event while it loads", () => {

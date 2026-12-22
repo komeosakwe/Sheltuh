@@ -1,4 +1,5 @@
 import { cardMetaParts } from "./event-card";
+import { onePerGroup } from "./event-group";
 import type { EventCategory, SheltuhEvent } from "./types";
 
 /** A category's listing: /events filtered to it (the search suggestions' and the home's scene cards' one URL). */
@@ -25,7 +26,7 @@ export interface SearchSuggestionGroup {
  * "Categories", each opening /events filtered to it (the words alone wouldn't find them: a search
  * reads titles, venues and places, not categories), then "Coming up", the first few of `events`
  * (already upcoming and in the order the page lists them; the home puts the saved suburb's state
- * first), each opening its page. No events (the page passes none, or none are left) leaves
+ * first; an event with several dates once), each opening its page. No events (the page passes none, or none are left) leaves
  * "Coming up" out.
  */
 export function searchSuggestionGroups(
@@ -46,7 +47,7 @@ export function searchSuggestionGroups(
       })),
     },
   ];
-  const upcoming = loaded?.events.slice(0, SUGGESTED_EVENTS_MAX) ?? [];
+  const upcoming = loaded ? onePerGroup(loaded.events, loaded.now).slice(0, SUGGESTED_EVENTS_MAX) : [];
   if (loaded && upcoming.length > 0) {
     const { now } = loaded;
     groups.push({
