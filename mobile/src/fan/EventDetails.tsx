@@ -5,7 +5,7 @@ import { categoryLabel, eventZone, formatEventPageLastEntry, hasEnded, type Shel
 import { brand, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { AboutText } from "./AboutText";
-import { GOING_EMPTY_LABEL, GOING_YOU_LABEL, goingLabel } from "./card-labels";
+import { GOING_EMPTY_LABEL, GOING_YOU_LABEL, goingLabel, holdersGoingLabel, sayingGoingLabel } from "./card-labels";
 import { stateTags } from "./CategoryTag";
 import { EventImage } from "./EventImage";
 import { whenLine } from "./figma-labels";
@@ -15,6 +15,7 @@ import { GoodToKnow, goodToKnowRows } from "./GoodToKnow";
 import { HostRow } from "./HostRow";
 import { LocationCard, venueLocation } from "./LocationSheet";
 import { ticketsNote } from "./TicketList";
+import type { GoingCounts } from "./useGoing";
 import type { ImGoing } from "./useImGoing";
 
 interface Props {
@@ -22,8 +23,8 @@ interface Props {
   /** The API client's assetUrl: same-origin paths only, anything else is dropped. */
   assetUrl: (path: string | undefined) => string | undefined;
   now: Date;
-  /** "{n} going", or null for no count (fewer than 3, Who's going off, or not read yet). */
-  going: number | null;
+  /** The page's two counts, each null for none (fewer than 3, Who's going off, or not read yet): never added together. */
+  going: GoingCounts;
   /** The account's own "I'm going" (App v8's Going button), when the page has one. */
   imGoing?: ImGoing;
   onHost: (organiserId: string) => void;
@@ -50,7 +51,9 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onG
   const tags = [categoryLabel(event), ...stateTags(event, now)].filter(Boolean).join(" · ");
   const when = whenLine(event, now);
   const note = ticketsNote(event, now);
-  const rowText = goingRowText(going, imGoing?.going === true && !ended);
+  const rowLines = goingRowLines(going, imGoing?.going === true && !ended);
+  const counted = going.going !== null || going.saying !== null;
+  const quiet = rowLines[0] === GOING_EMPTY_LABEL;
   return (
     <>
       <EventImage event={event} uri={assetUrl(event.imageUrl)} aspect={358 / 288} radius={radius.control} dimmed={ended || event.soldOut === true} />
@@ -99,22 +102,22 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onG
           {onGoingRow && !ended ? (
             <Pressable
               ref={goingRowRef}
-              testID={going === null ? "going-empty" : "going-count"}
+              testID={counted ? "going-count" : "going-empty"}
               style={({ pressed }) => [styles.going, pressed && styles.pressed]}
               accessibilityRole="button"
-              accessibilityLabel={`${withStop(rowText)} Are you going too?`}
+              accessibilityLabel={[...rowLines.map(withStop), "Are you going too?"].join(" ")}
               hitSlop={{ top: 6, bottom: 6 }}
               onPress={() => goingRowRef && onGoingRow(goingRowRef)}
             >
-              <GoingLine text={rowText} quiet={rowText === GOING_EMPTY_LABEL} />
+              <GoingLine lines={rowLines} quiet={quiet} />
             </Pressable>
-          ) : rowText !== GOING_EMPTY_LABEL ? (
-            <View testID={going === null ? "going-empty" : "going-count"} style={styles.going} accessible accessibilityLabel={rowText}>
-              <GoingLine text={rowText} quiet={false} />
+          ) : !quiet ? (
+            <View testID={counted ? "going-count" : "going-empty"} style={styles.going} accessible accessibilityLabel={rowLines.join(". ")}>
+              <GoingLine lines={rowLines} quiet={false} />
             </View>
           ) : (
             <View testID="going-empty" style={styles.going} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <GoingLine text={rowText} quiet />
+              <GoingLine lines={rowLines} quiet />
             </View>
           )}
           {imGoing?.shown ? <GoingButton going={imGoing.going} busy={imGoing.busy} title={event.title} onPress={imGoing.press} /> : null}
@@ -140,13 +143,15 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onG
 }
 
 /**
- * What the going row says (as the web's lib/going-display.ts): "{n} going" when the API sends a count; otherwise
- * "You’re going" when this account says it is, or "Who’s going?". Below 3 the API reports none, one and two alike, so
- * the row never claims nobody is going.
+ * What the going row says, one line for each count the API sends: "{n} going" (Who's Going, as the web shows it),
+ * "{n} say they’re going" (the ticketless count), or both, the first then saying whose it is. Two numbers, never a sum
+ * or a difference (docs/architecture.md: a person can be in both). With neither, "You’re going" when this account
+ * says it is, or "Who’s going?": below 3 the API reports none, one and two alike, so the row never claims nobody is.
  */
-export function goingRowText(going: number | null, youreGoing: boolean): string {
-  if (going !== null) return goingLabel(going);
-  return youreGoing ? GOING_YOU_LABEL : GOING_EMPTY_LABEL;
+export function goingRowLines({ going, saying }: GoingCounts, youreGoing: boolean): [string, ...string[]] {
+  if (going !== null) return saying === null ? [goingLabel(going)] : [holdersGoingLabel(going), sayingGoingLabel(saying)];
+  if (saying !== null) return [sayingGoingLabel(saying)];
+  return [youreGoing ? GOING_YOU_LABEL : GOING_EMPTY_LABEL];
 }
 
 /** A label that runs on into "Are you going too?": a full stop unless it ends in a question mark already. */
@@ -155,13 +160,18 @@ function withStop(text: string): string {
 }
 
 /** The going row's left side: the brand tiles and what the row says (muted while there's nothing to go on). */
-function GoingLine({ text, quiet }: { text: string; quiet: boolean }) {
+function GoingLine({ lines, quiet }: { lines: readonly string[]; quiet: boolean }) {
+  const two = lines.length > 1;
   return (
     <>
       <GoingTiles />
-      <AppText variant="fBodyM" tone={quiet ? "muted" : undefined} numberOfLines={1}>
-        {text}
-      </AppText>
+      <View style={styles.goingWords}>
+        {lines.map((line, index) => (
+          <AppText key={line} variant={two ? "fBodyS" : "fBodyM"} tone={quiet || index > 0 ? "muted" : undefined}>
+            {line}
+          </AppText>
+        ))}
+      </View>
     </>
   );
 }
@@ -174,6 +184,7 @@ const styles = StyleSheet.create({
   // E1's going row: who's going on the left, the Going button (94 by 32) on the right.
   goingRow: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
   going: { flex: 1, minHeight: 32, flexDirection: "row", alignItems: "center", columnGap: space(1) },
+  goingWords: { flex: 1 },
   about: { rowGap: space(1) },
   pressed: { opacity: 0.6 },
 });

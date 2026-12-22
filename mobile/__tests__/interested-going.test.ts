@@ -4,7 +4,8 @@ import { initialQuantities, isOnSale } from "~/fan/checkout/selection";
 import { gaCap } from "~/fan/seats/selection";
 import { panelRow } from "~/fan/ticket-panel";
 import { TICKETS_IN_BASKETS, ticketsHeld } from "~/fan/tickets-held";
-import { shownGoingCount } from "~/fan/useGoing";
+import { goingRowLines } from "~/fan/EventDetails";
+import { shownGoingCounts } from "~/fan/useGoing";
 import { GOING_ENDED, GOING_EXTERNAL, GOING_FAILED, GOING_NEEDS_PROFILE, GOING_SIGN_IN, GOING_TOO_MANY, goingFailureText } from "~/fan/useImGoing";
 import { adaptPublicEvent } from "~/shared";
 import { eventId, fakeApi, publicEvent, ticket } from "./fan-fixtures";
@@ -14,19 +15,20 @@ const SHELTUH = { id: ID, ticketingMode: "sheltuh" as const };
 const EXTERNAL = { id: ID, ticketingMode: "external" as const };
 const NO_TICKET = { going: false, eligible: false, hasProfile: false };
 
-describe("the going row's number (Who's going plus the ticketless count)", () => {
+describe("the going row's numbers (Who's going and the ticketless count, never added together)", () => {
   it.each([
-    [{ count: 113, closed: false, countHidden: false, interestedCount: 5 }, 118],
-    [{ count: 0, closed: false, countHidden: true, interestedCount: 4 }, 4],
-    [{ count: 0, closed: true, countHidden: false, interestedCount: 7 }, 7],
-    [{ count: 12, closed: false, countHidden: false, interestedCount: null }, 12],
-    [{ count: 12, closed: false, countHidden: false }, 12],
-    [{ count: 0, closed: false, countHidden: true, interestedCount: null }, null],
-    [{ count: 0, closed: true, countHidden: false, interestedCount: null }, null],
+    [{ count: 113, closed: false, countHidden: false, interestedCount: 5 }, 113, 5, ["113 ticket holders going", "5 say they’re going"]],
+    [{ count: 0, closed: false, countHidden: true, interestedCount: 4 }, null, 4, ["4 say they’re going"]],
+    [{ count: 0, closed: true, countHidden: false, interestedCount: 7 }, null, 7, ["7 say they’re going"]],
+    [{ count: 12, closed: false, countHidden: false, interestedCount: null }, 12, null, ["12 going"]],
+    [{ count: 1204, closed: false, countHidden: false }, 1204, null, ["1,204 going"]],
+    [{ count: 0, closed: false, countHidden: true, interestedCount: null }, null, null, ["Who’s going?"]],
+    [{ count: 0, closed: true, countHidden: false, interestedCount: null }, null, null, ["Who’s going?"]],
     // Never a number from a broken answer.
-    [{ count: 1.5, closed: false, countHidden: false, interestedCount: -2 }, null],
-  ])("%j → %s", (summary, expected) => {
-    expect(shownGoingCount(summary)).toBe(expected);
+    [{ count: 1.5, closed: false, countHidden: false, interestedCount: -2 }, null, null, ["Who’s going?"]],
+  ])("%j", (summary, going, saying, lines) => {
+    expect(shownGoingCounts(summary)).toEqual({ going, saying });
+    expect(goingRowLines({ going, saying }, false)).toEqual(lines);
   });
 });
 

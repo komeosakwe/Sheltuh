@@ -172,6 +172,39 @@ describe("checkoutReducer", () => {
     expect(state.outcome).toEqual(expected);
   });
 
+  it("closed after a declined card says the card was declined, whichever way it was paid; other reasons keep their words", () => {
+    const closed = (reason?: "ended" | "time_up" | "unavailable" | "unconfirmed"): CheckoutEvent => ({
+      type: "payment",
+      lookup: { status: "closed", ...(reason ? { reason } : {}), eventTitle: "x", seated: false },
+      receivedAt: RECEIVED,
+    });
+    for (const via of ["card", "wallet"] as const) {
+      const declined = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via, result: { kind: "failed", message: null } });
+      expect(declined.declined).toBe(true);
+      // Remembered through the next press, whose payment read is what finds it closed.
+      const pressed = checkoutReducer(declined, START);
+      expect(checkoutReducer(pressed, closed("ended")).outcome).toEqual({ kind: "declined" });
+      expect(checkoutReducer(pressed, closed()).outcome).toEqual({ kind: "declined" });
+      expect(checkoutReducer(pressed, closed("time_up")).outcome).toEqual({ kind: "time_up" });
+      expect(checkoutReducer(pressed, closed("unavailable")).outcome).toEqual({ kind: "unavailable" });
+      expect(checkoutReducer(pressed, closed("unconfirmed")).outcome).toEqual({ kind: "unconfirmed" });
+    }
+    // A payment the buyer cancelled isn't a decline.
+    const cancelled = run(START, CREATED, PAYMENT, { type: "presented" }, { type: "paid", via: "card", result: { kind: "canceled" } });
+    expect(checkoutReducer(cancelled, closed("ended")).outcome).toEqual({ kind: "closed", seated: false });
+  });
+
+  it("keeps whether the tickets are held, as each payment read says it", () => {
+    const read = (extra: object): CheckoutEvent => ({ type: "payment", lookup: { ...OPEN, ...extra }, receivedAt: RECEIVED });
+    expect(run(START, CREATED).hold).toBeNull();
+    expect(run(START, CREATED, PAYMENT).hold).toBe("held");
+    expect(run(START, CREATED, read({ seated: true })).hold).toBe("held");
+    expect(run(START, CREATED, read({ ticketsNotHeld: true })).hold).toBe("none");
+    expect(run(START, CREATED, read({ ticketsNotHeld: true, seated: true })).hold).toBe("seats");
+    // The holds released while the checkout was open (an admin's release): the next read says so.
+    expect(run(START, CREATED, PAYMENT, read({ ticketsNotHeld: true })).hold).toBe("none");
+  });
+
   it("processing (not delayed) and done go to confirming", () => {
     expect(run(START, CREATED, { type: "payment", lookup: { status: "processing", delayed: false }, receivedAt: RECEIVED }).phase).toBe("confirming");
     expect(run(START, CREATED, { type: "payment", lookup: { status: "done" }, receivedAt: RECEIVED }).phase).toBe("confirming");

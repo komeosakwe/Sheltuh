@@ -52,6 +52,16 @@ export function goingLabel(count: number): string {
   return `${count.toLocaleString("en-AU")} going`;
 }
 
+/** With both counts to show, whose the first one is: Who's Going is ticket holders. "113 ticket holders going". */
+export function holdersGoingLabel(count: number): string {
+  return `${count.toLocaleString("en-AU")} ticket holders going`;
+}
+
+/** The ticketless count, in its own words so it never reads as part of the other: "5 say they’re going". */
+export function sayingGoingLabel(count: number): string {
+  return `${count.toLocaleString("en-AU")} say they’re going`;
+}
+
 /**
  * A card's one label: "{title}, {when}, {where}, {price}, {state tags}, {category}", leaving out what's absent, then
  * "{n} going" when the feed item's action row shows a count (said here: the row's own count is hidden).

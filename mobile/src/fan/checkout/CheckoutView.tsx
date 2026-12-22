@@ -20,6 +20,7 @@ import { BankCheckSheet } from "./BankCheckSheet";
 import {
   BACK_LABEL,
   BACK_TO_EVENT,
+  CARD_DECLINED,
   CARD_PAYMENTS_OFF,
   CARD_PAYMENTS_UNAVAILABLE,
   CHECKOUT_TITLE,
@@ -63,6 +64,7 @@ import {
   closedCopy,
   couldntReserveCopy,
   leaveBody,
+  leaveHint,
   soldOutCopy,
   ticketCount,
   walletFailedBody,
@@ -202,6 +204,8 @@ export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: 
       return { copy: soldOutCopy(outcome.seated), actions: [{ label: checkoutSoldOutLabel(outcome.seated), onPress: actions.onBackToEvent }] };
     case "unavailable":
       return { copy: UNAVAILABLE, actions: [back] };
+    case "declined":
+      return { copy: CARD_DECLINED, actions: [{ label: START_AGAIN, onPress: actions.onBackToEvent }] };
     case "closed":
       return { copy: closedCopy(outcome.seated), actions: [back] };
     case "couldnt_reserve":
@@ -379,7 +383,7 @@ export function CheckoutView(props: Props) {
           <View style={styles.column}>
             {showsCountdown(state) && state.deadline !== null ? (
               <View style={styles.hold}>
-                <CheckoutCountdown deadline={state.deadline} onExpire={onExpire} now={now} />
+                <CheckoutCountdown deadline={state.deadline} hold={state.hold} onExpire={onExpire} now={now} />
               </View>
             ) : null}
 
@@ -488,8 +492,8 @@ export function CheckoutView(props: Props) {
       <DialogSheet
         visible={dialogs.leaving}
         title={LEAVE_TITLE}
-        body={leaveBody(peopleIn(state.figures), dialogs.timeLeft)}
-        secondary={{ label: LEAVE, onPress: dialogs.onLeave, hint: "Cancels the order. The tickets go back on sale." }}
+        body={leaveBody(peopleIn(state.figures), dialogs.timeLeft, state.hold)}
+        secondary={{ label: LEAVE, onPress: dialogs.onLeave, hint: leaveHint(state.hold) }}
         primary={{ label: KEEP_BUYING, onPress: dialogs.onKeepBuying }}
         onDismiss={dialogs.onKeepBuying}
       />

@@ -34,8 +34,8 @@ export const HOST_DETAILS_LEAD = "Your name and email are shared with the host o
 export const PRIVACY_POLICY = "Privacy Policy";
 
 /**
- * App v8 E4's opt-in to Who's Going, done once the tickets are issued (PUT /events/{id}/going/me). Off for every
- * purchase until the buyer turns it on (Privacy Act, APP 6: their name and photo go to other ticket holders).
+ * App v8 E4's Who's Going switch, done once the tickets are issued (PUT /events/{id}/going/me). On to start with
+ * (the owner's decision, as E4 draws it); the help line says who sees what, and the buyer can turn it off.
  */
 export const SHOW_GOING_TITLE = "Show me as going";
 export const SHOW_GOING_HELP = "Your name and photo appear to other ticket holders, who can send you a message request.";
@@ -65,12 +65,39 @@ export const FREE_LEGAL_LEAD = "By booking you agree to the";
 export const TERMS_OF_USE = "Terms of use";
 export const PURCHASE_TERMS = "Purchase terms";
 
-/** App v8 X1: Back with tickets held. Leaving cancels the order, so the tickets go back on sale at once. */
+/**
+ * Whether the open order's tickets are held for the buyer, as the server says (OrderPaymentSummary `ticketsNotHeld`,
+ * `seated`): all of them; only its seats (general admission beside them isn't); or none (a very large order, or the
+ * holds were released), which go to whoever pays first. Null: the server hasn't said yet, so nothing is claimed.
+ */
+export type TicketHold = "held" | "seats" | "none";
+
+/** The hold bar's words (App v8 E4), and the line under it for what isn't held (the web's own words). */
+export const HOLD_LABELS: Record<TicketHold, string> = { held: "Tickets held for you", seats: "Seats held for you", none: "Time left to pay" };
+export function notHeldLine(hold: TicketHold): string | null {
+  if (hold === "none") return "These tickets aren’t held for you: they go to whoever pays first.";
+  return hold === "seats" ? "Your other tickets aren’t held: they go to whoever pays first." : null;
+}
+
+/** App v8 X1: Back with an order open. Leaving cancels it, so anything held goes back on sale at once. */
 export const LEAVE_TITLE = "Leave checkout?";
 export const LEAVE = "Leave";
 export const KEEP_BUYING = "Keep buying";
-export function leaveBody(people: number, timeLeft: string): string {
-  return `We’re holding your ${ticketCount(people)} for ${timeLeft} more. If you leave, they go back on sale.`;
+export function leaveBody(people: number, timeLeft: string, hold: TicketHold | null): string {
+  if (timeLeft === "" || hold === null) return `If you leave, this order is cancelled. ${NOT_CHARGED}`;
+  switch (hold) {
+    case "held":
+      return `We’re holding your ${ticketCount(people)} for ${timeLeft} more. If you leave, they go back on sale.`;
+    case "seats":
+      return `We’re holding your seats for ${timeLeft} more. If you leave, they go back on sale.`;
+    case "none":
+      return `Your tickets aren’t held, and you have ${timeLeft} left to pay. If you leave, this order is cancelled.`;
+  }
+}
+/** What Leave does, for a screen reader. */
+export function leaveHint(hold: TicketHold | null): string {
+  if (hold === "held") return "Cancels the order. The tickets go back on sale.";
+  return hold === "seats" ? "Cancels the order. The seats go back on sale." : "Cancels the order.";
 }
 
 /** App v8 AP3: the wallet refused the payment. */
@@ -180,6 +207,15 @@ export const UNAVAILABLE: OutcomeCopy = { title: "This checkout has closed", bod
 export function closedCopy(seated: boolean): OutcomeCopy {
   return { title: "This checkout has closed", body: checkoutClosedBody(seated) };
 }
+/**
+ * Closed (reason `ended`) after a card was declined here: the server closes a checkout after too many declines
+ * (lib/server/handlers/orders.ts APP_DECLINE_LIMITS) without saying that's why. So this says only what's known, the
+ * decline and the closing, never "your time ran out", and holds true if it closed for another reason too.
+ */
+export const CARD_DECLINED: OutcomeCopy = {
+  title: "Your card was declined",
+  body: `This checkout has closed after a declined card. ${NOT_CHARGED} Try another card, or ask your bank why.`,
+};
 export function couldntReserveCopy(eventTitle: string): OutcomeCopy {
   return {
     title: "We couldn’t reserve your tickets",

@@ -452,8 +452,8 @@ describe("the checkout screen", () => {
     expect(mockCache.writeView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, expect.objectContaining({ kind: "order", reference: "#7C1F2E0A" }), 3);
     // "Show me as going" turned on: the buyer joins Who's Going (PUT …/going/me).
     expect(mockApi.request).toHaveBeenCalledWith(`/events/${EVENT.id}/going/me`, { method: "PUT" });
-    // Once on Who's Going, any ticketless "I'm going" is withdrawn, so the app's added-up count holds them once.
-    await waitFor(() => expect(mockApi.request).toHaveBeenCalledWith(`/events/${EVENT.id}/interested/me`, { method: "DELETE" }));
+    // A ticketless "I'm going" is never withdrawn with it: the two public counts would move in step and name the tap.
+    expect(mockApi.request).not.toHaveBeenCalledWith(`/events/${EVENT.id}/interested/me`, expect.anything());
 
     await press("View tickets");
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
@@ -763,6 +763,37 @@ describe("the checkout screen", () => {
     expect(start).toHaveBeenCalledTimes(1);
     expect(payment).toHaveBeenCalledTimes(2);
     expect(stripe.confirmPayment).toHaveBeenCalledTimes(2);
+  });
+
+  it("tickets the server doesn't hold are never called held: the bar, the line under it, and Leave checkout?", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    payment.mockResolvedValue(openLookup({ ticketsNotHeld: true }));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-countdown")).toHaveTextContent(/^Time left to pay\s*1[45]:\d\d$/));
+    expect(screen.getByTestId("not-held")).toHaveTextContent("These tickets aren’t held for you: they go to whoever pays first.");
+    await press("Back");
+    expect(screen.getByText(/^Your tickets aren’t held, and you have 1[45]:\d\d left to pay\. If you leave, this order is cancelled\.$/)).toBeTruthy();
+    expect(screen.queryByText(/We’re holding|Tickets held for you|go back on sale/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Leave" }).props.accessibilityHint).toBe("Cancels the order.");
+  });
+
+  it("closed after a declined card: says the card was declined, not that the time ran out, and Start again goes back", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Failed", message: "declined", localizedMessage: "Your card was declined." } });
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/declined/));
+    payment.mockResolvedValue({ status: "closed", reason: "ended", eventTitle: EVENT.title, seated: false });
+    await press("Pay A$49.76");
+    expect(await screen.findByRole("header", { name: "Your card was declined" })).toBeTruthy();
+    expect(screen.getByText("This checkout has closed after a declined card. You haven’t been charged. Try another card, or ask your bank why.")).toBeTruthy();
+    expect(screen.queryByText(/ran out/)).toBeNull();
+    await press("Start again");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
   });
 
   it("a cancelled payment says the buyer wasn't charged; Back asks first (X1), Keep buying stays, Leave cancels the order and says so", async () => {

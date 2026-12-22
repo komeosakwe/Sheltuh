@@ -3,8 +3,19 @@ import type { ApiClient } from "~/api/client";
 import { getGoingCount } from "~/api/events";
 import type { GoingSummary, SheltuhEvent } from "~/shared";
 
-/** The going summary, with the ticketless count the server branch claude/interested-going adds (null below 3). */
-export type GoingSummaryWithInterest = GoingSummary & { interestedCount?: number | null };
+/**
+ * What the page may say about who's going, as two numbers that are never added together, and never shown as a
+ * difference (docs/architecture.md, "Interested (going without a ticket)": a person can be in both, and a combined
+ * number would give away a single person's tap). Each is null for nothing to show.
+ */
+export interface GoingCounts {
+  /** Who's Going's count: ticket holders who chose to be shown; for an event sold elsewhere, its count-only going. */
+  going: number | null;
+  /** Everyone who said "I'm going" without a ticket check (`interestedCount`). */
+  saying: number | null;
+}
+
+export const NO_GOING_COUNTS: GoingCounts = { going: null, saying: null };
 
 /** A whole count above 0, or null. */
 function wholeCount(value: unknown): number | null {
@@ -12,40 +23,38 @@ function wholeCount(value: unknown): number | null {
 }
 
 /**
- * The number to show as "{n} going", or null for nothing. Who's Going's count when it's shown (not closed: ended or
- * switched off by the host; not withheld below 3), plus the ticketless "I'm going" count (`interestedCount`, null
- * below 3). The server counts every tap, ticket holders included, so the app withdraws a buyer's tap once they join
- * Who's Going at checkout; someone who tapped, bought on the web and joined there may still be in both (a small
- * overcount, never a name). Either one shown is enough for a number; neither, and there's none.
+ * The two counts to show. Who's Going's only when it isn't closed (ended, or switched off by the host) or withheld
+ * (below 3); the ticketless one as the server sends it (null below 3), whatever Who's Going's state.
  */
-export function shownGoingCount(summary: GoingSummaryWithInterest): number | null {
-  const whos = summary.closed || summary.countHidden ? null : wholeCount(summary.count);
-  const interested = wholeCount(summary.interestedCount);
-  if (whos === null && interested === null) return null;
-  return (whos ?? 0) + (interested ?? 0);
+export function shownGoingCounts(summary: Pick<GoingSummary, "count" | "closed" | "countHidden" | "interestedCount">): GoingCounts {
+  return {
+    going: summary.closed || summary.countHidden ? null : wholeCount(summary.count),
+    saying: wholeCount(summary.interestedCount),
+  };
 }
 
 /**
- * How many are going to `event` (plan §2.4): Who's Going for a Sheltüh-ticketed event, the count-only external one
- * for an event sold elsewhere. Read once per event, and again after the account says it's going or not (`changes`).
- * The count is an extra beside the event's own facts: while it loads, or if it can't be read, there's simply no line (the page's own load says when Sheltüh can't be reached).
+ * How many are going to `event` (plan §2.4): Who's Going and the ticketless count for a Sheltüh-ticketed event, the
+ * count-only external one for an event sold elsewhere. Read once per event, and again after the account says it's
+ * going or not (`changes`). The counts are an extra beside the event's own facts: while they load, or if they can't
+ * be read, there's simply no number (the page's own load says when Sheltüh can't be reached).
  */
-export function useGoing(api: ApiClient | null, event: Pick<SheltuhEvent, "id" | "ticketingMode"> | null, changes = 0): number | null {
+export function useGoing(api: ApiClient | null, event: Pick<SheltuhEvent, "id" | "ticketingMode"> | null, changes = 0): GoingCounts {
   const id = event?.id ?? null;
   const mode = event?.ticketingMode;
-  const [shown, setShown] = useState<{ id: string; count: number | null } | null>(null);
+  const [shown, setShown] = useState<{ id: string; counts: GoingCounts } | null>(null);
   useEffect(() => {
     if (!api || !id) return;
     const controller = new AbortController();
     getGoingCount(api, { id, ticketingMode: mode }, controller.signal).then(
       (summary) => {
-        if (!controller.signal.aborted) setShown({ id, count: shownGoingCount(summary) });
+        if (!controller.signal.aborted) setShown({ id, counts: shownGoingCounts(summary) });
       },
       () => {
-        if (!controller.signal.aborted) setShown({ id, count: null });
+        if (!controller.signal.aborted) setShown({ id, counts: NO_GOING_COUNTS });
       },
     );
     return () => controller.abort();
   }, [api, id, mode, changes]);
-  return shown && shown.id === id ? shown.count : null;
+  return shown && shown.id === id ? shown.counts : NO_GOING_COUNTS;
 }

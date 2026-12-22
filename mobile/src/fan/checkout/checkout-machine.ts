@@ -16,6 +16,7 @@ import {
   paymentBackNotice,
   stockNotice,
   totalChangedNotice,
+  type TicketHold,
 } from "./checkout-copy";
 import type { SummaryFigures } from "./checkout-draft";
 import type { PayMethod, PayResult } from "./native-pay";
@@ -38,6 +39,8 @@ export type Outcome =
   | { kind: "sold_out"; seated: boolean }
   | { kind: "unavailable" }
   | { kind: "closed"; seated: boolean }
+  /** Closed early, after a card was declined here (the server's limit on declines gives no reason of its own). */
+  | { kind: "declined" }
   | { kind: "couldnt_reserve"; eventTitle: string }
   | { kind: "order_failed" }
   | { kind: "not_found" }
@@ -81,6 +84,10 @@ export interface CheckoutState {
   serverPriced: boolean;
   /** The pay deadline on this phone's clock (ms), once the server has given it. */
   deadline: number | null;
+  /** Whether the tickets are held until then (the server's word); null until it has said. */
+  hold: TicketHold | null;
+  /** A card or wallet payment was declined on this order. */
+  declined: boolean;
   notice: Notice | null;
   nameError: string | null;
   /** Show "Change tickets" (the server refused the tickets). */
@@ -147,6 +154,8 @@ export function initialCheckout(figures: SummaryFigures): CheckoutState {
     figures,
     serverPriced: false,
     deadline: null,
+    hold: null,
+    declined: false,
     notice: null,
     nameError: null,
     changeTickets: false,
@@ -237,9 +246,15 @@ function paymentOutcome(state: CheckoutState, lookup: Exclude<OrderPaymentLookup
         case "unconfirmed":
           return outcome(state, { kind: "unconfirmed" });
         default:
-          return outcome(state, { kind: "closed", seated: lookup.seated });
+          return outcome(state, state.declined ? { kind: "declined" } : { kind: "closed", seated: lookup.seated });
       }
   }
+}
+
+/** What the order holds: everything, only its seats, or nothing (OrderPaymentSummary `ticketsNotHeld`). */
+function holdOf(lookup: Extract<OrderPaymentLookup, { status: "open" }>): TicketHold {
+  if (!lookup.ticketsNotHeld) return "held";
+  return lookup.seated ? "seats" : "none";
 }
 
 /** The outcome of a settled order (anything but `pending`). */
@@ -264,7 +279,7 @@ export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): Che
       if (lookup.status !== "open") return paymentOutcome(state, lookup);
       const deadline = localDeadline(lookup.expiresAt, clockOffsetMs(lookup.serverTime, event.receivedAt));
       const figures = serverFigures(lookup, state.figures);
-      const next = { ...state, figures, serverPriced: true, deadline: Number.isFinite(deadline) ? deadline : state.deadline };
+      const next = { ...state, figures, serverPriced: true, deadline: Number.isFinite(deadline) ? deadline : state.deadline, hold: holdOf(lookup) };
       if (!lookup.paymentSheet) return withNotice(next, { kind: "error", text: GENERIC_NOTICE, tone: "danger" });
       // The total isn't the one shown: the buyer sees the new one first, and the next Pay press presents (ACL).
       if (lookup.totalCents !== state.figures.totalCents) {
@@ -286,8 +301,8 @@ export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): Che
           return { ...state, phase: "open", notice: { kind: "cancelled", text: CANCELLED_NOTICE, tone: "muted" } };
         case "failed":
           // The wallet's refusal is AP3's dialog; a card's is the footer's notice.
-          if (event.via === "wallet") return { ...state, phase: "open", notice: null, walletFailure: { message: event.result.message } };
-          return { ...state, phase: "open", notice: { kind: "failed", text: failedNotice(event.result.message), tone: "danger" } };
+          if (event.via === "wallet") return { ...state, phase: "open", declined: true, notice: null, walletFailure: { message: event.result.message } };
+          return { ...state, phase: "open", declined: true, notice: { kind: "failed", text: failedNotice(event.result.message), tone: "danger" } };
         case "unknown":
           // Not AP3's dialog either way: it says "not charged", which isn't known here.
           return { ...state, phase: "open", walletFailure: null, notice: { kind: "unknown", text: PAYMENT_UNKNOWN_NOTICE, tone: "danger" } };

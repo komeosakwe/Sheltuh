@@ -20,7 +20,6 @@ import { CHOOSE_AT_CHECKOUT } from "~/fan/ticket-panel";
 import { whenLine } from "~/fan/figma-labels";
 import { trackingRefs } from "~/fan/tracking-refs";
 import { TICKETS_IN_BASKETS } from "~/fan/tickets-held";
-import type { GoingSummaryWithInterest } from "~/fan/useGoing";
 import { adaptPublicEvent, formatAud, FREE_TICKETS_LIMIT_TEXT, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
 import { brand, dark, fanLook, figma, radius, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
@@ -64,7 +63,7 @@ const OPEN_GOING: GoingSummary = { count: 113, closed: false, countHidden: false
 interface Answers {
   /** The event, or a function (throw to fail; never resolve to stay loading). */
   event: PublicEvent | (() => unknown);
-  going?: GoingSummaryWithInterest | (() => unknown);
+  going?: GoingSummary | (() => unknown);
   /** The account's own going (GET, PUT, DELETE …/going/me): the answer for a method. */
   mine?: (method: string) => unknown;
   /** The ticketless "I'm going" (GET, PUT, DELETE …/interested/me); none: the route isn't there (an older server). */
@@ -541,10 +540,17 @@ describe("the event page", () => {
       expect(sheet.getByText("Say you’re going to add to the count, or make a Who’s going profile on sheltuh.com.au to join the list.")).toBeTruthy();
     });
 
+    it("the going row shows Who’s going and the ticketless count as two numbers, never their sum", async () => {
+      await openEvent(publicEvent(1, { title: "Counted" }), {}, { going: { count: 113, closed: false, countHidden: false, interestedCount: 5 } });
+      expect(await screen.findByText("113 ticket holders going", { includeHiddenElements: true })).toBeTruthy();
+      expect(screen.getByText("5 say they’re going", { includeHiddenElements: true })).toBeTruthy();
+      expect(screen.queryByText(/118|108/, { includeHiddenElements: true })).toBeNull();
+      expect(screen.getByRole("button", { name: "113 ticket holders going. 5 say they’re going. Are you going too?" })).toBeTruthy();
+    });
+
     it.each([
-      ["Who’s going and the ticketless count together", { count: 113, closed: false, countHidden: false, interestedCount: 5 }, "118 going"],
-      ["the ticketless count alone, Who’s going withheld below 3", { count: 0, closed: false, countHidden: true, interestedCount: 4 }, "4 going"],
-      ["the ticketless count alone, Who’s going switched off", { count: 0, closed: true, countHidden: false, interestedCount: 7 }, "7 going"],
+      ["the ticketless count alone, Who’s going withheld below 3", { count: 0, closed: false, countHidden: true, interestedCount: 4 }, "4 say they’re going"],
+      ["the ticketless count alone, Who’s going switched off", { count: 0, closed: true, countHidden: false, interestedCount: 7 }, "7 say they’re going"],
       ["Who’s going alone, the ticketless count withheld", { count: 12, closed: false, countHidden: false, interestedCount: null }, "12 going"],
     ])("the going row counts %s", async (_, going, text) => {
       await openEvent(publicEvent(1, { title: "Counted" }), {}, { going });
