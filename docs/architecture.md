@@ -124,6 +124,7 @@ iframe served by Stripe), with the publishable key
 | `private.member_username_changes` | `user_id` | A member's username change clock: `first_claimed_at`, `last_claimed_at` (both null while a first claim is in progress or failed). Kept for the account's life once a claim completed (so the typo window is only ever the first claim's); deleted with the account, and by `purge_social_data` if no claim ever completed. RLS on, no policies, no client grants. |
 | `event_attendees` | `id` | One row per Who's Going opt-in, unique per `(event_id, user_id)`. `id` is the opaque `attendeeId` shown to members: a fresh one per event, so it can't be linked across events or to a user. Deleted with the profile or the event, and by `purge_social_data` 30 days after the event ends. |
 | `private.external_event_going` | `(event_id, user_id)` | One row per "I'm going" tap on an external-ticket event (`20261116000000_external_going.sql`; see "External ticketing"). Count only: no name, profile or ticket behind it. RLS on, no policies, no client grants. Deleted with the event or the member's account, and by `purge_social_data` 30 days after the event ends. Index on `user_id` for the account cascade. |
+| `private.event_interest` | `(event_id, user_id)` | One row per ticketless "I'm going" tap on a Sheltüh-ticketed event (`20261221000000_event_interest.sql`; see "Interested (going without a ticket)"). Count only: no name, profile or ticket behind it, never on Who's Going. RLS on, no policies, no client grants. Deleted with the event or the member's account, and by `purge_social_data` 30 days after the event ends. Index on `user_id` for the account cascade. |
 | `private.social_suspensions` | `user_id` | Admin-set Who's Going suspensions (SQL only, `docs/supabase-setup.md`). Keyed on the auth user, not the profile, so a member can't clear one by deleting and recreating their profile. Deleted with the Supabase account. |
 | `private.rate_limits` | `(user_id, bucket)` | Fixed-window per-member request counters (`take_rate_limit`). Deleted with the account; stale rows purged daily. |
 | `conversations` | `id` | One per pair of members, ever: `(user_low, user_high)` unique with `user_low < user_high`. `initiator_id` sent the request; `status`: requested → accepted (a reply) / declined. `event_id` is where they met (set null if the event is deleted). Per-side last-read message ids; `last_message_at` for ordering and retention. `id` is the opaque `conversationId`. Deleted with either member's profile, and 12 months after the last message. Every conversation has a row in `private.conversation_pairs`. |
@@ -183,7 +184,10 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `set_external_going` | "I'm going" on an external event: share-locks the event row, then re-checks it is published, external and not ended in the same step as the insert. Idempotent. Returns `going`, `event_unavailable` (404), `not_external` (409), `ended` (409) or `user_unavailable` (the account was deleted mid-call; 401). |
 | `unset_external_going` | Deletes the member's tap; works in any event state. Idempotent. |
 | `external_going_state` | One row for a published event: `open` (external and not ended), the count (0 when not open) and whether the given member is going. The threshold is applied by the handler. |
-| `purge_social_data` | Retention: deletes Who's Going opt-ins 30 days after their event ended, profile moderation log entries after 2 years, username change clocks that never completed a claim and then username holds once they've run out (clock rows before name rows, the order claims lock them in; see "Usernames"), follower-email unsubscribe tokens after 90 days, report photos no report references (after a day unused), rate-limit rows idle for a day, external "going" taps 30 days after their event ended, conversations (with their messages) 12 months after their last message, resolved reports 2 years after resolution, pair records with no conversation 12 months after the pair's first request, and the waitlist (see "Waitlist": entries 30 days after their event ended, unconfirmed entries 8 days after their last link, entries 30 days after their person left, expired confirmation links after a week). Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`), not by a migration. |
+| `set_event_interest` | Ticketless "I'm going" on a Sheltüh-ticketed event (`20261221000000_event_interest.sql`): share-locks the event row, then re-checks it is published, Sheltüh-ticketed and not ended in the same step as the insert. Idempotent. Returns `interested`, `event_unavailable` (404), `external` (409), `ended` (409) or `user_unavailable` (the account was deleted mid-call; 401). |
+| `unset_event_interest` | Deletes the member's tap; works in any event state. Idempotent. |
+| `event_interest_state` | One row for a published event: `open` (Sheltüh-ticketed and not ended) and whether the given member tapped. The count is read by `GET /events/{id}/going` (`INTERESTED_COUNT` in `lib/server/handlers/going.ts`), which applies the threshold. |
+| `purge_social_data` | Retention: deletes Who's Going opt-ins 30 days after their event ended, profile moderation log entries after 2 years, username change clocks that never completed a claim and then username holds once they've run out (clock rows before name rows, the order claims lock them in; see "Usernames"), follower-email unsubscribe tokens after 90 days, report photos no report references (after a day unused), rate-limit rows idle for a day, external "going" taps and ticketless "I'm going" taps (`event_interest`) 30 days after their event ended, conversations (with their messages) 12 months after their last message, resolved reports 2 years after resolution, pair records with no conversation 12 months after the pair's first request, and the waitlist (see "Waitlist": entries 30 days after their event ended, unconfirmed entries 8 days after their last link, entries 30 days after their person left, expired confirmation links after a week). Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`), not by a migration. |
 | `request_conversation` | A first message to the member behind an `attendeeId`, checked in one step: the sender isn't suspended and is opted in to the same event, which is open; the recipient isn't suspended; neither blocks the other; the pair has no conversation yet and none on record (`conversation_pairs`: a pair whose conversation went with a deleted profile is `unavailable`); the sender is within both rate limits; and the recipient is within their cap on requests received (over it, `unavailable`). Locks the sender's profile first (`for no key update`, so it doesn't block the other member's FK checks and mutual requests can't deadlock). Two members requesting each other at once: the pair's primary key makes the second insert fail, which rolls back its rate-limit hits (and the recipient's count) and returns `exists` (409). The recipient's profile or account deleted mid-call is `unavailable`. Returns `sent`, `sender_suspended`, `not_going`, `unavailable`, `self`, `exists` or `rate_limited`. |
 | `send_message` | Locks the sender's profile, then the conversation, then checks visibility (blocks, the other member's suspension, a declined request), that the sender isn't waiting on their own request, and the rate limit, before inserting. A reply to a request accepts it; a reply and a decline racing can't both win. Returns `sent`, `sender_suspended`, `not_found`, `awaiting_reply` or `rate_limited`. |
 | `file_report` | Checks the reporter is in the conversation (and the message is the other member's), takes the rate limit and copies the evidence into the report in one step. Key-share-locks the conversation, then the message, when it finds them, so a profile deletion or retention purge waits for the report; one already under way means the report finds nothing (`not_found`, 404). The reported account deleted mid-call (a foreign-key failure) or a deadlock with an account deletion is also `not_found`, never a 500. |
@@ -3083,7 +3087,9 @@ Who sees what:
   that below 3 people: `count` is then 0 with `countHidden: true`, so 0, 1
   and 2 look the same. The feed (`GET /events`) carries the same count as an
   item's `goingCount`, only from 3 and only while open (absent otherwise), up
-  to the feed's CDN window (about 3 minutes) behind.
+  to the feed's CDN window (about 3 minutes) behind. The same response
+  carries `interestedCount`, the ticketless "I'm going" taps (see
+  "Interested (going without a ticket)").
 - Verified members with a profile that isn't suspended see display names,
   paginated (at most 50 a page), with an opaque per-event `attendeeId`, and,
   only for a member who made their member profile visible, its `profileId`
@@ -3107,6 +3113,8 @@ Who sees what:
 
 An external-ticket event has a smaller, separate signal: see "Going on
 external events" under "External ticketing". It shares only the threshold.
+A fan without a ticket for a Sheltüh-ticketed event has the same kind of
+count-only signal: see "Interested (going without a ticket)" below.
 
 ### The organiser's setting
 
@@ -3130,6 +3138,105 @@ organiser's account (`changes.whosGoing`, old and new booleans). Opt-ins
 are kept while it's off, so turning it on restores them.
 `EventRecord.whosGoingShown` / `whosGoingLocked` are on the organiser's and
 admins' records only, never on `PublicEvent`.
+
+### Interested (going without a ticket)
+
+Dec 2026: the app's "Are you going too?" sheet had "I'm going" for external
+events (`external-going`) and Who's Going for ticket holders (`going`), and
+nothing for a fan without a ticket on a Sheltüh-ticketed event. This is the
+"Going on external events" design applied to them
+(`20261221000000_event_interest.sql`, `lib/server/handlers/interest.ts`,
+client in `lib/api/going.ts`).
+
+- **What it is.** A signed-in member with a verified email taps "I'm going"
+  (and taps again to undo). Count only: no names, faces, messages, profiles
+  or ticket check, and a tap never puts anyone on the Who's Going list or in
+  its `count`. No response says who tapped, and the count moves on its own
+  (never in step with the names list; see "Counted separately"), but a
+  small total can still be narrowed down by someone who knows who might
+  have tapped: see "Accepted risks (interested)".
+- **When.** The event must be published, Sheltüh-ticketed and not ended.
+  Undo always works (an unpublished or ended event too). Not tied to the
+  organiser's "Show Who's Going" switch: that hides names, and this has
+  none.
+- **Counted separately.** A ticket holder may tap it too (the API doesn't
+  look up tickets for it). `interestedCount` is every live tap, with no
+  exclusion, so a member on Who's Going who also tapped is in both `count`
+  and `interestedCount`, and the two must never be added together. (Dec
+  2026 security review: it used to leave out members counted on Who's
+  Going, so when one of them left Who's Going `count` fell by one and
+  `interestedCount` rose by one at the same moment, which named their tap to
+  anyone watching the list.) Suspension, Who's Going being switched off and
+  leaving Who's Going change `count` only.
+- **Never a ranking signal.** `interestedCount` is shown on the event page
+  only. It isn't part of trending (`trending.ts`), the feed's `goingCount`
+  (`public-events.ts`) or any ordering, and mustn't become one: a tap needs
+  no ticket. `INTERESTED_COUNT` in `going.ts` says so.
+- **Data.** `private.event_interest` (see the tables above), changed only
+  through `set_event_interest` and `unset_event_interest`; the caller's
+  state read through `event_interest_state`; the count by `GET
+  /events/{id}/going` in its one statement (`INTERESTED_COUNT`, a correlated
+  count on the primary key's leading `event_id`). Deleted with the event or the account (on
+  delete cascade) and by `purge_social_data` 30 days after the event ends.
+- **API.**
+  - `GET /events/{id}/going` adds `interestedCount: number | null`: every
+    live tap (a person on Who's Going may be in it too), null below
+    `GOING_COUNT_THRESHOLD` (3, the same rule as `count` and the feed's
+    `goingCount`, applied by `shownCount`), and null for an external or
+    ended event. It is independent of `closed`. `GET
+    /events/{id}/external-going` never carries it. The response is now
+    shared at the CDN, `public, max-age=0, s-maxage=15,
+    stale-while-revalidate=45` (`GOING_SUMMARY_CACHE_CONTROL`, the event
+    page's and external-going's window): nothing in it depends on the
+    caller. So `count` and `interestedCount` can lag by up to about a
+    minute, including behind the live Who's Going names list and right
+    after the viewer's own tap or opt-in (the web Who's Going card applies
+    its own change locally).
+  - `GET`, `PUT` and `DELETE /events/{id}/interested/me` return
+    `{interested, open}` (`MyEventInterest`), `private, no-store`.
+    `interested` is the caller's tap (always false once `open` is false);
+    `open` is "Sheltüh-ticketed and not ended".
+  - PUT: 401 signed out, 403 unverified email, 404 not published (or a
+    malformed id), 409 `code: "external"` (use `external-going`) or `code:
+    "ended"`, 429 over 30 an hour. Idempotent: a second PUT is 200 with the
+    same body.
+  - DELETE: 401 signed out, 404 malformed id, 429; otherwise 200 whatever
+    the event's state (unpublished: `{interested: false, open: false}`).
+    Idempotent. No verified email needed.
+  - GET: 401 signed out, 404 not published.
+  - PUT and DELETE share a limit of 30 an hour per member (bucket
+    `event_interest`, separate from `external_going`).
+- **For the app.** On a Sheltüh-ticketed event: a ticket holder uses Who's
+  Going (`PUT /going/me`); anyone else uses `PUT /interested/me`. The app
+  (`mobile/`) shows the two numbers separately, each only when shown (null
+  or hidden below 3): `count` as the ticket holders on Who's Going,
+  `interestedCount` as the people who said they're going. Never add them
+  (a person can be in both) or show a difference between them. A web UI
+  isn't built yet.
+- **Privacy Policy wording needed before go-live** (owner/legal), as for
+  external events: tapping "I'm going" records the member's account against
+  the event and shows other people only a total, from three, never their
+  name. The policy shouldn't promise more than that: a small total can
+  still let someone who knows the member guess they tapped (see "Accepted
+  risks (interested)"). The tap is deleted when the member undoes it,
+  deletes their account, or 30 days after the event ends.
+
+### Accepted risks (interested)
+
+- **The threshold can be pushed over with your own taps.** The under-3 rule
+  hides 0, 1 and 2 from the public, but anyone with two verified accounts
+  can tap from both: once the total shows, it minus their own two is how
+  many others tapped (1, or more). The same holds for Who's Going's
+  `count` with tickets, and for external-going. Accepted: it reveals a
+  number, never who, and a verified email per account plus the 30-an-hour
+  limit make it slow to repeat across events. Don't count on the threshold
+  alone to hide a single tap.
+- **The count is close to live.** A watcher who polls the count while
+  someone they know taps or undoes can link the change to them. The 15
+  second CDN window coarsens casual polling, but isn't a control: each edge
+  region and any changed query string fetch fresh. Accepted for a count
+  with no names; it's why the count is never tied to the names list (see
+  "Counted separately").
 
 ## Messages
 
@@ -6914,13 +7021,15 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /organisers/me/events` · `GET /organisers/me/events/{id}` | organiser (own events), `private, no-store` |
 | `PUT /events/{id}/image[?fx=&fy=]` · `PATCH /events/{id}/image` (`{focus?, bannerFit?}`, at least one) · `DELETE /events/{id}/image` | organiser (own events, while draft or rejected). The photo is re-encoded with no metadata before it's stored (see `event_images`): 400 if it doesn't decode (or takes over 10 seconds), 413 over 2 MB, 429 (PUT) over 50 uploads a day per account (`Retry-After`), 503 when the decode queue is full. Admins: `…/admin/events/{id}/image`. See "Photo focus". PATCH: 200 with the event; 400 `fieldErrors.imageFocus` / `bannerFit`; 404; 409 locked or no photo |
 | `GET /events/{id}/image?v=` | public once published: at the current `v` (as `imageUrl` gives it) `public, max-age=3600, s-maxage=3600`, with any other `v` or none the same image but `private, max-age=3600` (never shared: a guessed future version can't be cached ahead of a replacement); before that, the owning organiser or an admin, `private, no-store`. ETag `"<version>"` and Last-Modified; a matching `If-None-Match` (RFC 9110 §13.1.2: any tag of a list, weak or strong, or `*`; parsed by `lib/server/if-none-match.ts`, which ignores headers over 1 KB or 32 tags) is a 304 with the same headers (after the same access check, and without reading the bytes) |
-| `GET /events/{id}/going` | public (published only): `{count, closed, countHidden}`. No cache header (not CDN-cached, so the count keeps up with the names list) |
+| `GET /events/{id}/going` | public (published only): `{count, closed, countHidden, interestedCount}` (`interestedCount`: every ticketless "I'm going" tap, separate from `count`, never to be added to it; null below 3 or for an external or ended event; see "Interested (going without a ticket)"). `public, max-age=0, s-maxage=15, stale-while-revalidate=45` (nothing in it depends on the caller; up to about a minute behind the names list) |
 | `GET /events/{id}/going/attendees?cursor` | verified email with a profile that isn't suspended (403 otherwise); published only; 429 when rate-limited |
 | `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in) |
 | `PUT /events/{id}/going/me` | verified email, eligible ticket holder with a profile. 404 if Who's Going isn't open, 409 without a profile, 403 if not eligible or suspended |
 | `GET /events/{id}/external-going` | public (published only): `{count, closed, countHidden}` for an external event ("Going on external events"). `public, max-age=0, s-maxage=15, stale-while-revalidate=45` |
 | `GET /events/{id}/external-going/me` · `DELETE …/me` | signed in; `{going, open}`, `private, no-store`. DELETE idempotent, 429 over 30 an hour (shared with PUT) |
 | `PUT /events/{id}/external-going/me` | verified email (403); 404 unpublished, 409 not external or ended, 429 over 30 an hour |
+| `GET /events/{id}/interested/me` · `DELETE …/me` | signed in; `{interested, open}`, `private, no-store`. GET 404 unless published; DELETE idempotent in any state, 429 over 30 an hour (shared with PUT) |
+| `PUT /events/{id}/interested/me` | verified email (403); 404 unpublished, 409 `code: "external"` or `"ended"`, 429 over 30 an hour. Idempotent |
 | `GET /profiles/me` · `DELETE /profiles/me` | signed in (own profile; DELETE also removes every opt-in, every conversation the member is in, for both sides, and the photo, member photos, bio and handle). GET also has `profileId`, `profileVisible`, `bio?`, `instagramHandle?`, `hasAvatar`, `avatarUrl?`, `avatarThumbUrl?`, `photos` (`MemberPhoto[]`, oldest first) |
 | `PATCH /profiles/me` `{displayName?, profileVisible?, bio?, instagramHandle?}` | verified email, a profile (404), not suspended (403). Absent: unchanged; null or "" clears bio or handle. 400 fieldErrors |
 | `PUT /profiles/me/avatar` (raw JPEG/PNG/WebP) · `DELETE …/avatar` · `GET …/avatar[?size=thumb]` | PUT: verified, a profile (404), not suspended (403); 200 the profile; 400 not a supported image (or over 24 megapixels); 413 over 5 MB; 429 over 20 a day; 503 too many photos being decoded on the instance. DELETE: signed in, 204 idempotent. GET: the caller's own |
@@ -7069,6 +7178,7 @@ the same URL that someone ran that search moments ago.
 | Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too) |
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
+| Going counts `GET /events/{id}/going` (`count`, `interestedCount`) and `…/external-going` | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (also behind the live Who's Going names list) |
 | Trending | `public, max-age=0, s-maxage=300, stale-while-revalidate=600` | 15 minutes (plus the snapshot's own age; see "Trending") |
 | Seat availability | `public, max-age=0, s-maxage=5` | 5 seconds |
 | Event image, organiser logo and cover (current `v` only) | `public, max-age=3600, s-maxage=3600`, ETag (304) | about an hour (two at most, if the CDN dropped `Age`) |

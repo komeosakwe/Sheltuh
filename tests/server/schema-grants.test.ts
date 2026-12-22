@@ -153,6 +153,7 @@ describe("Data API lock-out", () => {
       { table_name: "event_clip_uploads", rls: true },
       { table_name: "event_clips", rls: true },
       { table_name: "event_curation", rls: true },
+      { table_name: "event_interest", rls: true },
       { table_name: "event_rate_limits", rls: true },
       { table_name: "event_reminders", rls: true },
       { table_name: "event_view_cap_days", rls: true },
@@ -802,6 +803,15 @@ describe("Data API lock-out", () => {
     expect(await privateFunctions(names)).toEqual(locked(names));
     const [policies] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_policy p where p.polrelid = 'private.external_event_going'::regclass`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
+  it("the event interest functions exist, pin search_path and aren't client-executable; event_interest has no policies", async () => {
+    const names = ["event_interest_state", "set_event_interest", "unset_event_interest"];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid = 'private.event_interest'::regclass`,
     );
     expect(policies.n).toBe(0);
   });
