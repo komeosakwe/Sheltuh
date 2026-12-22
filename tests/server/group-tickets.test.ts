@@ -15,7 +15,7 @@ import { buildTicketEmail } from "@/lib/server/ticket-email";
 import { appleWalletConfigFromEnv, type AppleWalletConfig } from "@/lib/server/wallet/config";
 import type { EventRecord } from "@/lib/server/types";
 import { embeddedSession, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, eventInput, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, eventInput, lapseTicketHolds, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { gridTemplate } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 import { appleWalletEnv, readZip } from "./helpers/wallet";
@@ -369,8 +369,16 @@ describe("checkout", () => {
     const more = await checkout([{ ticketTypeId: "grp", quantity: 2 }]);
     expect(more.status).toBe(409);
     expect(more.body.error).toBe('Only 1 of "Group of 4" left.');
-    expect((await checkout([{ ticketTypeId: "grp", quantity: 1 }])).status).toBe(201);
-    await paidOrder([{ ticketTypeId: "grp", quantity: 1 }], "pi_three");
+    const last = await checkout([{ ticketTypeId: "grp", quantity: 1 }]);
+    expect(last.status).toBe(201);
+    // Its checkout holds the last group (4 people): nobody else can start one for it meanwhile.
+    const held = await checkout([{ ticketTypeId: "grp", quantity: 1 }]);
+    expect([held.status, held.body.code]).toEqual([409, "tickets_held"]);
+    expect(held.body.error).toBe(
+      `The rest of the "Group of 4" tickets are in other people's baskets right now. Try again in a few minutes: any they don't buy come back.`,
+    );
+    expect((await pay(last.body.orderId as string, "pi_three")).status).toBe(200);
+    expect((await orderRow(last.body.orderId as string)).status).toBe("paid");
     const gone = await checkout([{ ticketTypeId: "grp", quantity: 1 }]);
     expect(gone.status).toBe(409);
     expect(gone.body.error).toBe('"Group of 4" is sold out.');
@@ -414,9 +422,12 @@ describe("fulfilment: capacity in people, a ticket per person", () => {
   });
 
   it("the last group goes to whoever pays first; the other is refunded in full, as any oversold order", async () => {
-    // 3 groups: 12 people. Two orders for 2 groups each can't both be fulfilled.
+    // 3 groups: 12 people. Two orders for 2 groups each can't both be fulfilled. Holds refuse the second checkout
+    // while the first's is live; here each hold lapses (a late payment), leaving the race to the refund backstop.
     const first = await pendingOrder([{ ticketTypeId: "grp", quantity: 2 }]);
+    await lapseTicketHolds(api, { orderId: first });
     const second = await pendingOrder([{ ticketTypeId: "grp", quantity: 2 }]);
+    await lapseTicketHolds(api, { orderId: second });
     expect((await pay(first, "pi_first")).status).toBe(200);
     expect((await pay(second, "pi_second")).status).toBe(200);
     expect((await orderRow(first)).status).toBe("paid");
@@ -430,7 +441,11 @@ describe("fulfilment: capacity in people, a ticket per person", () => {
   it("concurrent payments for the last group: exactly one wins, sold never passes capacity", async () => {
     await api.db.query(`update public.ticket_types set quantity_available = 4 where event_id = $1 and id = 'grp'`, [event.eventId]);
     const orders: string[] = [];
-    for (let i = 0; i < 3; i += 1) orders.push(await pendingOrder([{ ticketTypeId: "grp", quantity: 1 }]));
+    // Each checkout's hold lapses before the next (holds refuse them otherwise): late payments racing.
+    for (let i = 0; i < 3; i += 1) {
+      orders.push(await pendingOrder([{ ticketTypeId: "grp", quantity: 1 }]));
+      await lapseTicketHolds(api, { eventId: event.eventId });
+    }
     const results = await Promise.all(orders.map((id, i) => pay(id, `pi_race_${i}`)));
     expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
     const statuses = (await Promise.all(orders.map(orderRow))).map((o) => o.status).sort();

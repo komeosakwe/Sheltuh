@@ -187,6 +187,8 @@ describe("Data API lock-out", () => {
       { table_name: "refund_status_marks", rls: true },
       { table_name: "report_photos", rls: true },
       { table_name: "social_suspensions", rls: true },
+      { table_name: "ticket_hold_watch", rls: true },
+      { table_name: "ticket_holds", rls: true },
       { table_name: "ticket_transfer_tokens", rls: true },
       { table_name: "ticket_transfers", rls: true },
       { table_name: "trending_snapshot", rls: true },
@@ -359,10 +361,48 @@ describe("Data API lock-out", () => {
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'private' and p.proname = 'hold_seats'`,
     );
-    // p_support_cents and p_buyer_name (20261122000000_order_buyer_details.sql).
-    expect(hold.defaults).toBe(2);
+    // p_support_cents and p_buyer_name (20261122000000_order_buyer_details.sql), then p_hold_tickets,
+    // p_client_key and p_client_cap (20261221000100_ga_ticket_holds.sql): the previous app's 20-argument call still works.
+    expect(hold.defaults).toBe(5);
     expect(hold.names).toContain("p_support_cents");
     expect(hold.names).toContain("p_buyer_name");
+    expect(hold.names).toContain("p_hold_tickets");
+  });
+
+  it("general admission holds: the table has RLS, no policies and no grants; the functions and trigger are locked down", async () => {
+    const names = [
+      "ticket_type_held",
+      "orders_release_ticket_holds",
+      "hold_order_tickets",
+      "create_ga_order",
+      "fulfil_order_detailed",
+      "watch_ticket_holds",
+      "admin_release_ticket_holds",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query<{ proname: string }>(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [table] = await db.query<{ rls: boolean; policies: number; granted: number }>(
+      `select c.relrowsecurity as rls, (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
+              (select count(*)::int from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                where a.grantee = 0 or a.grantee in ('anon'::regrole, 'authenticated'::regrole)) as granted
+         from pg_class c where c.oid = 'private.ticket_holds'::regclass`,
+    );
+    expect(table).toEqual({ rls: true, policies: 0, granted: 0 });
+    const [watch] = await db.query<{ rls: boolean; policies: number; granted: number }>(
+      `select c.relrowsecurity as rls, (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
+              (select count(*)::int from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                where a.grantee = 0 or a.grantee in ('anon'::regrole, 'authenticated'::regrole)) as granted
+         from pg_class c where c.oid = 'private.ticket_hold_watch'::regclass`,
+    );
+    expect(watch).toEqual({ rls: true, policies: 0, granted: 0 });
+    const triggers = await db.query<{ tgname: string }>(
+      `select tgname from pg_trigger where tgrelid = 'public.orders'::regclass and tgname = 'orders_release_ticket_holds'`,
+    );
+    expect(triggers).toHaveLength(1);
   });
 
   it("buyer details: the order-creating functions take a trailing p_buyer_name, and the audit helpers are locked down", async () => {

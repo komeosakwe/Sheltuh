@@ -7,8 +7,10 @@ import type { Deps } from "../deps";
 import { sendOpsAlertsSoon, sendTicketEmailSoon, sendWaitlistEmailsSoon } from "../email-outbox";
 import { MAX_SEATS_PER_ORDER } from "@/lib/seating/template";
 import { remainingShownAtMost } from "@/lib/api/public-events";
+import { MAX_PEOPLE_PER_TYPE } from "@/lib/ticket-limits";
 import { CHECKOUT_PAY_MINUTES, SEAT_HOLD } from "@/lib/api/types";
 import {
+  CHECKOUT_ATTEMPT,
   CHECKOUT_LIMITS,
   checkoutFingerprint,
   idempotencyKey,
@@ -23,7 +25,7 @@ import {
 import { accountKey, orderKey, PLATFORM_KEY } from "../client-key";
 import { keyedLimitOver, type KeyedLimit, rateLimitSecret, takeClientLimit, takeKeyedLimit } from "../client-limits";
 import { refuseUndeliverableEmail } from "../email-domain";
-import { HttpError, ok, okPrivate, type RateWindow, readJson, tooManyRequests, windowSeconds } from "../http";
+import { HttpError, ok, okPrivate, type RateWindow, readJson, retryAfterHeader, tooManyRequests, windowSeconds } from "../http";
 import { changeLogMissing, withOrderEmail } from "../order-email-view";
 import { accountControl, type OrderControl, orderControl, orderFacts, type OrderFacts, withTicketTransfers } from "../ticket-transfers";
 import {
@@ -96,13 +98,45 @@ function ticketLocked(ticketTypeName: string, blockerName: string): HttpError {
   });
 }
 
+/** The error code of a 409 for tickets that are left but all in other people's baskets (general admission holds). */
+export const TICKETS_HELD_CODE = "tickets_held";
+
 /**
- * Friendly early rejection. The binding checks are the database's:
- * private.fulfil_order, at payment time, for stock, and the orders_tiers_open
- * trigger, when the order is made, for a ticket type that waits for the one
- * above it to sell out (private.ticket_type_locks; sequential release).
+ * A 409 for a line that would fit if other checkouts' holds were released: the
+ * tickets left (`freeNow`, people, after those holds) are fewer than asked
+ * for. An exact count only when the UNSOLD stock (`unsold`, people, holds
+ * included) is small enough for public payloads to show one too
+ * (remainingShownAtMost), as for sold out: what's free beside the holds of a
+ * large stock would give the stock (and, through it, sales) away to anyone
+ * who knows how many they hold. `code: "tickets_held"`: try again in a few
+ * minutes, when those checkouts are paid for or end (at most
+ * GA_HOLD_LIMITS.hold).
  */
-async function assertAvailable(db: Db, eventId: string, lineItems: OrderLineItem[]) {
+function ticketsHeld(line: OrderLineItem, freeNow: number, unsold: number): HttpError {
+  const admits = line.admits ?? 1;
+  const groups = Math.floor(Math.max(freeNow, 0) / admits);
+  const message =
+    groups <= 0
+      ? `The rest of the "${line.ticketTypeName}" tickets are in other people's baskets right now. Try again in a few minutes: any they don't buy come back.`
+      : unsold <= remainingShownAtMost(admits)
+        ? `Only ${groups} of "${line.ticketTypeName}" left right now (others are in people's baskets). Choose fewer, or try again in a few minutes.`
+        : `There aren't that many "${line.ticketTypeName}" tickets left right now (others are in people's baskets). Choose fewer, or try again in a few minutes.`;
+  return new HttpError(409, message, undefined, { code: TICKETS_HELD_CODE });
+}
+
+/**
+ * Friendly early rejection. The binding checks are the database's: the
+ * checkout's general admission holds (private.hold_order_tickets, in
+ * private.create_ga_order and private.hold_seats) and private.fulfil_order at
+ * payment time, for stock, and the orders_tiers_open trigger, when the order
+ * is made, for a ticket type that waits for the one above it to sell out
+ * (private.ticket_type_locks; sequential release). Sold out (fewer left than
+ * asked for, even if every hold were released) is a plain 409; enough left
+ * but not beside other checkouts' live holds is 409 `tickets_held`.
+ * `exceptOrderId`: the request's own earlier order (a retry with the same
+ * Idempotency-Key), whose hold isn't someone else's.
+ */
+async function assertAvailable(db: Db, eventId: string, lineItems: OrderLineItem[], exceptOrderId: string | null = null) {
   const locks = await db.query<{ ticket_type_id: string; blocker_name: string }>(
     `select ticket_type_id, blocker_name from private.ticket_type_locks($1)`,
     [eventId],
@@ -114,15 +148,19 @@ async function assertAvailable(db: Db, eventId: string, lineItems: OrderLineItem
       if (blocker !== undefined) throw ticketLocked(line.ticketTypeName, blocker);
     }
   }
-  const rows = await db.query<{ id: string; remaining: number }>(
-    `select id, quantity_available - quantity_sold as remaining from public.ticket_types where event_id = $1`,
-    [eventId],
+  // Only the order's ticket types (ticket_types_pkey); the held count is one ticket_holds_tier_idx range each.
+  const rows = await db.query<{ id: string; remaining: number; held: number }>(
+    `select t.id, t.quantity_available - t.quantity_sold as remaining,
+            private.ticket_type_held(t.event_id, t.id, $3) as held
+       from public.ticket_types t
+      where t.event_id = $1 and t.id = any($2::text[])`,
+    [eventId, lineItems.map((line) => line.ticketTypeId), exceptOrderId],
   );
-  const left = new Map(rows.map((r) => [r.id, r.remaining]));
+  const stock = new Map(rows.map((r) => [r.id, r]));
   for (const line of lineItems) {
     // Stock is in people; a group ticket's line takes quantity x admits of it (and says what's left in groups).
     const admits = line.admits ?? 1;
-    const remaining = left.get(line.ticketTypeId) ?? 0;
+    const remaining = stock.get(line.ticketTypeId)?.remaining ?? 0;
     if (line.quantity * admits > remaining) {
       // An exact count only when public payloads show one too (remainingShownAtMost, in people): a large
       // stock, and through it sales, is never given away by asking for more than there is.
@@ -136,7 +174,26 @@ async function assertAvailable(db: Db, eventId: string, lineItems: OrderLineItem
             : `There aren't that many "${line.ticketTypeName}" tickets left. Choose fewer.`,
       );
     }
+    const freeNow = remaining - (stock.get(line.ticketTypeId)?.held ?? 0);
+    if (line.quantity * admits > freeNow) throw ticketsHeld(line, freeNow, remaining);
   }
+}
+
+/**
+ * The 409 for a checkout private.hold_order_tickets refused for `ticketTypeId`
+ * (sold out, or held by other checkouts) after the early check passed: the
+ * stock moved in between. The early check's own wording, read again now;
+ * if it passes again (the stock moved back), the plain "in baskets" 409.
+ */
+async function ticketsRefused(db: Db, eventId: string, lineItems: OrderLineItem[], ticketTypeId: string | null): Promise<HttpError> {
+  try {
+    await assertAvailable(db, eventId, lineItems);
+  } catch (err) {
+    if (err instanceof HttpError) return err;
+    throw err;
+  }
+  const line = lineItems.find((l) => l.ticketTypeId === ticketTypeId) ?? lineItems[0];
+  return ticketsHeld(line, 0, 0);
 }
 
 /**
@@ -973,6 +1030,46 @@ function declineCounter(limit: DeclineLimit): KeyedLimit {
   return { bucket: limit.bucket, hits: limit.declines - 1, window: limit.window };
 }
 
+/**
+ * General admission holds (docs/architecture.md, "General admission holds";
+ * supabase/migrations/20261221000100_ga_ticket_holds.sql). A paid checkout
+ * holds its general admission tickets from the moment the order is made
+ * (private.create_ga_order, or private.hold_seats for a seated order's general
+ * admission lines) for the seats' window: SEAT_HOLD.holdMinutes (20), the
+ * pay deadline (CHECKOUT_PAY_MINUTES, 15) plus 5 minutes for a payment made
+ * at the last moment to be confirmed. The hold ends sooner when the order
+ * leaves pending (paid: it becomes the sale; Back, the pay deadline, the
+ * sweeper, a Stripe expiry or failure: released). Nobody else can take held
+ * tickets (private.fulfil_order_detailed counts other orders' live holds), so
+ * a checkout that couldn't be fulfilled is refused before it's charged.
+ * Anti-hoarding (holding costs nothing, so nobody may hold an event's
+ * tickets without paying), all in private.hold_order_tickets:
+ * - `perClientPeople`: one client (its keyed IP hash, as the checkout limits)
+ *   can hold at most this many people's tickets for one event at once, its
+ *   first order included: two of the largest orders of one ticket type
+ *   (MAX_PEOPLE_PER_TYPE), which leaves room for a buyer who goes Back and
+ *   starts again before the first checkout ends, and for a few buyers sharing
+ *   one address. Over it: 429 `client_rate_limited`. The per-client sum fails
+ *   open without a client key, as the limits do.
+ * - One order of more people than `perClientPeople` is never held, key or no
+ *   key: it's made unheld (so a large group booking still goes through). An
+ *   unheld order holds nothing: it competes first to pay, as every order did
+ *   before holds (its payment is refunded if the tickets went meanwhile), and
+ *   the payment page doesn't say its tickets are held (`ticketsNotHeld`).
+ * No cap per ticket type, on purpose: orders over one would be made unheld,
+ *   and in a sell-out rush those race and are charged and refunded as before
+ *   holds. Many addresses holding a type's stock are reported instead ("OPS:
+ *   ticket holds high", ./checkout-expiry.ts) and an admin can release the
+ *   holds (adminReleaseTicketHolds, ./admin.ts).
+ */
+export const GA_HOLD_LIMITS = {
+  hold: `${SEAT_HOLD.holdMinutes} minutes`,
+  perClientPeople: 2 * MAX_PEOPLE_PER_TYPE,
+} as const;
+
+const CLIENT_HOLDS_BUSY =
+  "You already have a lot of tickets in checkouts for this event. Finish or leave one of them, or wait a few minutes, then try again.";
+
 const CHECKOUTS_BUSY = "You've started a lot of checkouts in the last minute. Wait a minute, then try again.";
 const PAYMENT_BUSY = "This checkout has been loaded a lot in the last minute. Wait a minute, then reload the page.";
 
@@ -1112,14 +1209,15 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
   // Free lines in a paid order: the same per-order cap. The Stripe payment identifies the buyer, so there's
   // no emailed confirmation or per-person allowance (those count wholly free orders only).
   await assertFreeTicketsPerOrder(deps, lineItems);
-  await assertAvailable(db, eventId, lineItems);
+  // A retry's own earlier order may still hold these tickets: not someone else's (begin_checkout_attempt reuses or releases it).
+  await assertAvailable(db, eventId, lineItems, peeked?.order_id ?? null);
 
-  const insertOrder = (orderId: string) =>
-    db.query(
-      `insert into public.orders (id, event_id, organiser_id, event_title, line_items, subtotal_cents,
-         buyer_fee_cents, total_cents, application_fee_cents, buyer_email, tracking_code, support_cents, buyer_name)
-       values ($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9, $10,
-         (select l.code from public.event_tracking_links l where l.event_id = $2 and l.code = $11), $12, $13)`,
+  // The pending order and its general admission holds, in one step (private.create_ga_order): a refusal writes nothing.
+  const createGaOrder = async (orderId: string) => {
+    const [made] = await db.query<{ result: string; ticket_type_id: string | null }>(
+      `select result, ticket_type_id
+         from private.create_ga_order($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9, $10, $11, $12, $13,
+                                      $14::interval, $15, $16)`,
       [
         orderId,
         eventId,
@@ -1135,8 +1233,26 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
         trackingCode,
         supportCents,
         buyerName,
+        GA_HOLD_LIMITS.hold,
+        client.key,
+        GA_HOLD_LIMITS.perClientPeople,
       ],
     );
+    switch (made.result) {
+      // Unheld: over the per-order cap (GA_HOLD_LIMITS), the order is made but competes first to pay.
+      case "held":
+      case "unheld":
+        return;
+      case "client_cap":
+        throw tooManyRequests(CLIENT_HOLDS_BUSY, windowSeconds(GA_HOLD_LIMITS.hold), undefined, { code: "client_rate_limited" });
+      case "sold_out":
+      case "held_by_others":
+        // The stock moved since the early check: its wording, read again.
+        throw await ticketsRefused(db, eventId, lineItems, made.ticket_type_id);
+      default:
+        throw new Error(`Unexpected create_ga_order result: ${made.result}`);
+    }
+  };
 
   const organiser = await findOrganiserById(db, event.organiserId);
   // A platform-managed organiser (no owner account) sells no paid Sheltüh
@@ -1166,10 +1282,10 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
     stripeAccountId: organiser.stripeAccountId,
     sessionSeconds: GA_CHECKOUT_SESSION_MINUTES * 60,
     paymentUi,
-    // The order exists before Stripe does, so no payment can ever arrive without an order to attach it to.
+    // The order (and its holds) exists before Stripe does, so no payment can ever arrive without an order to attach it to.
     createOrder: async (orderId) => {
       if (appBuyer) await takeAppCheckout(deps, appBuyer);
-      await refuseIfClosed(() => insertOrder(orderId));
+      await refuseIfClosed(() => createGaOrder(orderId));
     },
     afterOpen: appBuyer ? (orderId) => closeOtherAppCheckouts(deps, appBuyer, orderId) : undefined,
     limitError: (limit) =>
@@ -1842,7 +1958,8 @@ async function createSeatedCheckout(
   const buyer = await checkAppBuyer();
   await checkBuyerEmail(req, deps, buyerEmail);
   await assertFreeTicketsPerOrder(deps, lineItems);
-  await assertAvailable(db, event.eventId, lineItems);
+  // The general admission lines' stock, net of other checkouts' holds (not this attempt's own earlier order's).
+  await assertAvailable(db, event.eventId, lineItems, ownOrderId);
   const organiser = await findOrganiserById(db, event.organiserId);
   if (organiser && !organiser.ownerUserId) throw new HttpError(409, PLATFORM_PAID_CHECKOUT_REFUSED);
   if (!organiser?.stripeAccountId || !organiser.payoutsEnabled) {
@@ -1853,10 +1970,10 @@ async function createSeatedCheckout(
   const createOrder = async (orderId: string) => {
     if (buyer) await takeAppCheckout(deps, buyer);
     const [hold] = await refuseIfClosed(() =>
-      db.query<{ result: string; unavailable_seat_ids: string[] | null }>(
-        `select result, unavailable_seat_ids
+      db.query<{ result: string; unavailable_seat_ids: string[] | null; ticket_type_id: string | null }>(
+        `select result, unavailable_seat_ids, ticket_type_id
            from private.hold_seats($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9, $10, $11, $12, $13::text[],
-                                   $14::interval, $15, $16::interval, $17, $18, $19, $20)`,
+                                   $14::interval, $15, $16::interval, $17, $18, $19, $20, true, $21, $22)`,
         [
           orderId,
           event.eventId,
@@ -1878,12 +1995,21 @@ async function createSeatedCheckout(
           SEAT_HOLD_LIMITS.capShare,
           supportCents,
           buyerName,
+          // The general admission lines are held with the seats (true, above), under the per-client cap.
+          client.key,
+          GA_HOLD_LIMITS.perClientPeople,
         ],
       ),
     );
     switch (hold.result) {
       case "held":
         return;
+      case "client_cap":
+        throw tooManyRequests(CLIENT_HOLDS_BUSY, windowSeconds(GA_HOLD_LIMITS.hold), undefined, { code: "client_rate_limited" });
+      case "tickets_sold_out":
+      case "tickets_held":
+        // A general admission line's stock moved since the early check: its wording, read again.
+        throw await ticketsRefused(db, event.eventId, gaLines, hold.ticket_type_id);
       case "rate_limited":
         throw seatLimitError(BUSY, windowSeconds(SEAT_HOLD_LIMITS.attempts.window), { code: "rate_limited", seatIds });
       case "hold_cap":
@@ -1926,6 +2052,38 @@ async function createSeatedCheckout(
     limitError: () =>
       seatLimitError(CLIENT_BUSY, windowSeconds(SEAT_HOLD_LIMITS.perClient.window), { code: "client_rate_limited", seatIds }),
   });
+}
+
+/**
+ * Stripe couldn't answer a buyer's request right now: it rate-limited us
+ * (429), it was unreachable or timed out, or it failed on its side (5xx).
+ * Worth asking again in a moment, unlike a refusal of the request itself.
+ */
+export function stripeBusy(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const { type, statusCode } = err as { type?: unknown; statusCode?: unknown };
+  return (
+    type === "StripeRateLimitError" ||
+    type === "StripeConnectionError" ||
+    (typeof statusCode === "number" && statusCode >= 500 && statusCode <= 599)
+  );
+}
+
+/**
+ * The payment page's and the cancel route's answer when Stripe is busy
+ * (stripeBusy): 503 `payment_provider_unavailable` with Retry-After, as a
+ * checkout whose Stripe call went unanswered (../checkout-attempts.ts), not a
+ * 500. Nothing was changed. Logged by Stripe's error type and code only.
+ */
+function paymentProviderBusy(label: string, err: unknown): HttpError {
+  console.warn(`${label}: Stripe didn't answer (${stripeErrorLabel(err)}); answered 503.`);
+  return new HttpError(
+    503,
+    "We couldn't reach our payment provider. Try again in a moment.",
+    undefined,
+    { code: "payment_provider_unavailable" },
+    retryAfterHeader(CHECKOUT_ATTEMPT.retryAfterSeconds),
+  );
 }
 
 /** What Stripe said when asked to close a Checkout Session or payment intent (closeStripeSession). */
@@ -2065,7 +2223,14 @@ export const cancelPendingOrder: Handler<{ sessionId: string }> = async (_req, {
   if (!row.stripe_checkout_session_id) {
     throw new HttpError(409, "This checkout is still being set up. Try again in a moment.");
   }
-  const closed = await closePendingCheckout(deps, sessionId, row.stripe_checkout_session_id);
+  let closed: CheckoutClose;
+  try {
+    closed = await closePendingCheckout(deps, sessionId, row.stripe_checkout_session_id);
+  } catch (err) {
+    // Nothing was released (Stripe couldn't confirm the session is closed): ask again in a moment.
+    if (stripeBusy(err)) throw paymentProviderBusy("Cancel", err);
+    throw err;
+  }
   if (closed.kind === "released") return answer("released");
   if (closed.kind === "settled" && closed.status === "paid") return answer("paid");
   return answer("processing");
@@ -2073,20 +2238,28 @@ export const cancelPendingOrder: Handler<{ sessionId: string }> = async (_req, {
 
 /**
  * Whether an open checkout could still be fulfilled right now: every line's
- * tickets are left, and (seated) none of its seats is sold, blocked, gone or
- * held by another order (private.unavailable_seats, as hold_seats checks).
+ * tickets are left beside other orders' live holds (private.ticket_type_held,
+ * as private.fulfil_order counts them: this order's own hold is its own), and
+ * (seated) none of its seats is sold, blocked, gone or held by another order
+ * (private.unavailable_seats, as hold_seats checks).
  * Not binding (private.fulfil_order is), only so the payment page doesn't
  * offer a form whose payment would be refunded. Also reads the seats' labels
- * for the summary. One query: the order's ticket types (ticket_types_pkey)
- * and seats (event_seats_pkey).
+ * for the summary, and whether the order's general admission tickets aren't
+ * held for it (`ticketsNotHeld`: a line of a general admission ticket type
+ * with no live hold of its own; the order went over a hold cap, GA_HOLD_LIMITS).
+ * One query: the order's ticket types (ticket_types_pkey) and seats
+ * (event_seats_pkey), the held counts (ticket_holds_tier_idx) and its own
+ * holds (ticket_holds_pkey).
  */
 async function openOrderState(db: Db, orderId: string, eventId: string, lineItems: OrderLineItem[], seatIds: string[] | null) {
   const [row] = await db.query<{
     remaining: Record<string, number> | null;
     seats: (TicketSeat & { ticketTypeId: string })[] | null;
     seats_unavailable: boolean;
+    tickets_not_held: boolean;
   }>(
-    `select (select json_object_agg(t.id, t.quantity_available - t.quantity_sold)
+    `select (select json_object_agg(t.id, t.quantity_available - t.quantity_sold
+                                          - private.ticket_type_held(t.event_id, t.id, $2))
                from public.ticket_types t
               where t.event_id = $1 and t.id = any($3::text[])) as remaining,
             (select json_agg(json_build_object('ticketTypeId', s.ticket_type_id, 'section', s.section_label,
@@ -2094,14 +2267,19 @@ async function openOrderState(db: Db, orderId: string, eventId: string, lineItem
                              order by s.position)
                from public.event_seats s
               where s.event_id = $1 and s.id = any($4::text[])) as seats,
-            coalesce(cardinality(private.unavailable_seats($1, $4::text[], $2)) > 0, false) as seats_unavailable`,
+            coalesce(cardinality(private.unavailable_seats($1, $4::text[], $2)) > 0, false) as seats_unavailable,
+            exists (select 1 from public.ticket_types t
+                     where t.event_id = $1 and t.id = any($3::text[]) and not t.seated
+                       and not exists (select 1 from private.ticket_holds h
+                                        where h.order_id = $2 and h.ticket_type_id = t.id and h.expires_at > now()))
+              as tickets_not_held`,
     [eventId, orderId, lineItems.map((line) => line.ticketTypeId), seatIds ?? []],
   );
   const remaining = row.remaining ?? {};
   const soldOut =
     lineItems.some((line) => line.quantity * (line.admits ?? 1) > (remaining[line.ticketTypeId] ?? 0)) ||
     (seatIds !== null && row.seats_unavailable);
-  return { soldOut, seats: row.seats ?? [] };
+  return { soldOut, seats: row.seats ?? [], ticketsNotHeld: row.tickets_not_held === true };
 }
 
 /** An order the payment page answers `done` for: paid, refunded, or being refunded (Stripe isn't asked). */
@@ -2284,9 +2462,19 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
   /** When Stripe itself stops taking the payment (ms); null for the app's payment intent, which never expires. */
   let stripeExpiresAtMs: number | null;
   let paymentSheet: OrderPaymentSheet | undefined;
+  // Stripe busy (rate-limited, unreachable, its own 5xx): a 503 with Retry-After, never a 500. Nothing was changed.
+  const retrieve = async <T>(read: () => Promise<T>): Promise<T> => {
+    try {
+      return await read();
+    } catch (err) {
+      if (stripeBusy(err)) throw paymentProviderBusy("Payment page", err);
+      throw err;
+    }
+  };
   if (isPaymentIntentId(row.stripe_checkout_session_id)) {
     // The native app's payment sheet (paymentUi "payment_sheet", ../checkout-attempts.ts).
-    const intent = await deps.stripe().paymentIntents.retrieve(row.stripe_checkout_session_id, {}, BUYER_STRIPE_REQUEST);
+    const intentId = row.stripe_checkout_session_id;
+    const intent = await retrieve(() => deps.stripe().paymentIntents.retrieve(intentId, {}, BUYER_STRIPE_REQUEST));
     if (intent.status === "succeeded") return answer({ status: "processing", delayed: false });
     if (intent.status === "processing") return answer({ status: "processing", delayed: true });
     if (intent.status === "canceled") return closed("ended");
@@ -2300,7 +2488,8 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
     stripeExpiresAtMs = null;
     paymentSheet = { publishableKey };
   } else {
-    const session = await deps.stripe().checkout.sessions.retrieve(row.stripe_checkout_session_id, {}, BUYER_STRIPE_REQUEST);
+    const sessionIdOfOrder = row.stripe_checkout_session_id;
+    const session = await retrieve(() => deps.stripe().checkout.sessions.retrieve(sessionIdOfOrder, {}, BUYER_STRIPE_REQUEST));
     if (session.status === "complete") return answer({ status: "processing", delayed: session.payment_status !== "paid" });
     // Past its expiry, it can't be paid even if Stripe hasn't closed it yet.
     if (session.status !== "open" || session.expires_at * 1000 <= Date.now()) return closed("ended");
@@ -2331,6 +2520,8 @@ export const getOrderPayment: Handler<{ sessionId: string }> = async (req, { ses
     ...(row.event_venue_name ? { venueName: row.event_venue_name } : {}),
     ...(row.event_suburb ? { suburb: row.event_suburb } : {}),
     seated,
+    // Only when true: its general admission tickets aren't held for it (over a hold cap), so the page doesn't say they are.
+    ...(state.ticketsNotHeld ? { ticketsNotHeld: true } : {}),
     // The policy the buyer is paying under: it can't be tightened once this order's session is recorded
     // (private.event_has_payable_orders), and this answer needs that session.
     ...(row.event_refund_policy ? { refundPolicy: row.event_refund_policy } : {}),

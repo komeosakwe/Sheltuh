@@ -34,7 +34,7 @@ import {
   stripeWebhookRequest,
   TestApi,
 } from "./helpers/api";
-import { approvedOrganiser, disablePayouts, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, disablePayouts, enablePayouts, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
@@ -1305,7 +1305,10 @@ describe("refunds Sheltüh makes itself, and refunds that come early", () => {
       ticketTypes: [{ id: "one", name: "One", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 1 }],
     });
     const first = await makeOrder({ lines: [{ ticketTypeId: "one", quantity: 1 }], on: small, paid: false });
+    // The first checkout's hold lapses (holds refuse the second checkout otherwise): the refund is the backstop for late payments.
+    await lapseTicketHolds(api, { orderId: first.orderId });
     const second = await makeOrder({ lines: [{ ticketTypeId: "one", quantity: 1 }], on: small, paid: false });
+    await lapseTicketHolds(api, { orderId: second.orderId });
     await webhookPay(first.orderId, first.pi);
     await webhookPay(second.orderId, second.pi);
     expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);

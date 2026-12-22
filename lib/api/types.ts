@@ -1585,6 +1585,14 @@ export interface OrderPaymentSummary {
   /** A reserved-seating order (it holds seats until the hold ends). */
   seated: boolean;
   /**
+   * Only when true: the order's general admission tickets aren't held for it
+   * (an order of more than 40 people, or an admin released the event's
+   * holds: docs/architecture.md, "General admission holds"), so they go to
+   * whoever pays first. Absent: they're held until
+   * `expiresAt`'s hold, as seats are (or there are none).
+   */
+  ticketsNotHeld?: boolean;
+  /**
    * The event's current refund policy, to show before paying with
    * REFUND_ACL_STATEMENT (lib/refund-policy.ts: refundPolicySummary). It can
    * only have become more generous since the order was made (an event with
@@ -3666,10 +3674,15 @@ export interface CheckoutSeatsInput {
  *   is returned. Start a new checkout (a new key).
  * - `idempotency_key_reused` (422): the key was used for a different basket, buyer or event.
  * - `invalid_idempotency_key` (400): the Idempotency-Key header isn't a random (version 4) UUID.
- * - `client_rate_limited` (429): this client started too many checkouts; `rate_limited` (429, seated only): too
+ * - `client_rate_limited` (429): this client started too many checkouts, or already holds a lot of tickets in
+ *   checkouts for this event (general admission holds); `rate_limited` (429, seated only): too
  *   many seat holds for the event (a seated checkout also has `hold_cap`). General admission has no event-wide
  *   refusal: past its threshold the server only alerts.
- * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key.
+ * - `tickets_held` (409, general admission lines): enough tickets are unsold, but not beside other people's
+ *   checkouts (each holds its tickets for up to 20 minutes, SEAT_HOLD.holdMinutes). The message says whether to
+ *   choose fewer or try again in a few minutes; a plain 409 without a code is sold out.
+ * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key. Also GET
+ *   /orders/by-session/{id}/payment and POST …/cancel when Stripe is busy (Retry-After): ask again in a moment.
  * - `account_rate_limited` (429, app checkouts only: `paymentUi`): the signed-in account started too many app
  *   checkouts this hour; wait for Retry-After.
  * - `account_declines_limited` (429, app checkouts only): too many card payments were declined on the account
@@ -3684,6 +3697,7 @@ export type CheckoutErrorCode =
   | "invalid_idempotency_key"
   | "client_rate_limited"
   | "rate_limited"
+  | "tickets_held"
   | "payment_provider_unavailable"
   | "account_rate_limited"
   | "account_declines_limited";

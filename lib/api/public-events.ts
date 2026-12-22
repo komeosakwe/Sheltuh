@@ -32,10 +32,12 @@ export interface PublicTicketType extends TicketTypeInput {
   /** None left (every ticket sold). Always sent by the API; optional so older fixtures stay valid. */
   soldOut?: boolean;
   /**
-   * Tickets left, only when REMAINING_SHOWN_AT_MOST or fewer (0 when sold
-   * out); absent when more are left. In PEOPLE: for a group ticket it is sent up to
-   * MAX_PEOPLE_PER_TYPE (see remainingShownAtMost). First come, first served: no ticket is
-   * held while someone checks out.
+   * Tickets a buyer can have right now (unsold, less those held in other
+   * people's checkouts: docs/architecture.md, "General admission holds"),
+   * only when the unsold stock is REMAINING_SHOWN_AT_MOST or fewer (0 when
+   * sold out); absent when more are unsold, except 0 when every unsold ticket
+   * is held. In PEOPLE: for a group ticket the threshold is MAX_PEOPLE_PER_TYPE
+   * (see remainingShownAtMost). 0 without `soldOut`: they may come back.
    */
   remaining?: number;
 }

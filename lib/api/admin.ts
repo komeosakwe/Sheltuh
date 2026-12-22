@@ -254,6 +254,24 @@ export async function adminUnpublishEvent(
   });
 }
 
+/** What an admin's release of an event's ticket holds released: the live holds' orders and people. */
+export interface ReleasedTicketHolds {
+  orders: number;
+  people: number;
+}
+
+/**
+ * Releases every general admission ticket hold of an event (POST
+ * /admin/events/{id}/release-holds): for tickets kept in checkouts by many
+ * addresses ("OPS: ticket holds high"). Their orders stay open and go to
+ * whoever pays first; nothing is cancelled or refunded. Logged on the event's
+ * moderation log (not shown in its history). ApiError 401, 403, 404.
+ */
+export async function adminReleaseTicketHolds(eventId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<ReleasedTicketHolds>(`/admin/events/${eventId}/release-holds`, { method: "POST", token });
+}
+
 /**
  * Turns review of an organiser's events on (`required: true`: their
  * publishes go to the review queue instead of going live) or off, with a

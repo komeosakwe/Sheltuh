@@ -181,6 +181,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   getOrderPayment.mockReset();
@@ -406,8 +407,39 @@ describe("CheckoutPayment: open", () => {
     // Said once, above Stripe's form: who sees the name and email.
     const notice = screen.getByText("Your name and email are shared with the organiser of this event.");
     expect(screen.getAllByText(notice.textContent ?? "")).toHaveLength(1);
-    // No hold line without seats.
+    // The tickets are held as seats are (docs/architecture.md, "General admission holds"), and Back releases them.
+    expect(screen.getByText("Your tickets are held until 8:31 pm Melbourne time. Going back releases them.")).toBeInTheDocument();
     expect(screen.queryByText(/Your seats are held/)).toBeNull();
+  });
+
+  it("an order over a hold cap (ticketsNotHeld): never says its tickets are held; a seated one, only its seats", async () => {
+    getOrderPayment.mockResolvedValue({ ...OPEN_GA, ticketsNotHeld: true });
+    const { unmount } = render(<CheckoutPayment />);
+    expect(await screen.findByText("These tickets aren’t held for you: they go to whoever pays first.")).toBeInTheDocument();
+    expect(screen.queryByText(/held until/)).toBeNull();
+    unmount();
+
+    getOrderPayment.mockResolvedValue({ ...OPEN_SEATED, ticketsNotHeld: true });
+    render(<CheckoutPayment />);
+    expect(
+      await screen.findByText(
+        "Your seats are held until 8:31 pm Melbourne time. Going back releases them. Your other tickets aren’t held: they go to whoever pays first.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["general admission", OPEN_GA, "Back to the event", "neon-static"],
+    ["seated", OPEN_SEATED, "Change seats", "off-kilter"],
+  ] as const)("%s: Back stores the order for the page it goes to, which releases the hold", async (_, payment, label, slug) => {
+    getOrderPayment.mockResolvedValue(payment);
+    render(<CheckoutPayment />);
+    const back = await screen.findByRole("link", { name: label });
+    expect(window.sessionStorage.getItem("sheltuh:pending-checkout")).toBeNull();
+    fireEvent.click(back);
+    expect(JSON.parse(window.sessionStorage.getItem("sheltuh:pending-checkout") ?? "null")).toMatchObject({ orderId: ORDER_ID, slug });
+    // Nothing is cancelled from here: the page Back goes to does that.
+    expect(writes.cancelPendingOrder).not.toHaveBeenCalled();
   });
 
   it("seated: back to change seats, each seat, and when the hold ends (Melbourne time)", async () => {

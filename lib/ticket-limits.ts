@@ -46,8 +46,16 @@ export function ownLimit(ticket: TicketType): number {
   return Math.min(groupsIn(ticket, ticket.quantityAvailable), remainingUnits(ticket) ?? Infinity, cap);
 }
 
+/**
+ * The words for a ticket type nothing of which can be booked right now although it isn't sold out: the server
+ * says none are left (`remaining: 0`) without `soldOut`, because the rest are in other people's checkouts
+ * (general admission holds, at most 20 minutes each). Any they don't buy come back.
+ */
+export const TICKETS_IN_BASKETS_TEXT = "The rest are in other people's baskets. Try again in a few minutes.";
+
 export function ownLimitHint(ticket: TicketType): string {
   const group = admitsOf(ticket) > 1;
+  if (ticket.remaining === 0 && ticket.soldOut !== true) return TICKETS_IN_BASKETS_TEXT;
   const perBooking = `Up to ${ownLimit(ticket)} per booking.`;
   const left = remainingUnits(ticket);
   if (left === undefined || left <= 0) return perBooking;

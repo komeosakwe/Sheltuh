@@ -57,6 +57,16 @@ export const CHECKOUT_EXPIRY_MAX_MISSING = 24;
 /** A session Stripe reported complete whose order is still pending this long after it was made: warned about. */
 export const CHECKOUT_EXPIRY_STALE_COMPLETE = "60 minutes";
 
+/**
+ * The ops signal for general admission tickets hoarded from many addresses
+ * (docs/architecture.md, "General admission holds", "Anti-hoarding";
+ * private.watch_ticket_holds): an event with a ticket type more than `share`
+ * of whose unsold tickets are in live holds, at every sweep for `for`, gets
+ * one "OPS: ticket holds high" warning per `alertEvery`. An admin can then
+ * release them (POST /admin/events/{id}/release-holds).
+ */
+export const TICKET_HOLDS_WATCH = { share: 0.5, for: "10 minutes", alertEvery: "1 hour" } as const;
+
 /** What one run did, counts only. */
 export interface CheckoutExpirySummary {
   /** Overdue orders this run leased. */
@@ -75,6 +85,8 @@ export interface CheckoutExpirySummary {
   gaveUp: number;
   /** Sessions Stripe reported complete whose order is still pending after CHECKOUT_EXPIRY_STALE_COMPLETE (all runs). */
   staleComplete: number;
+  /** Events this run warned about: ticket holds high for TICKET_HOLDS_WATCH.for (at most one warning per event per alertEvery). */
+  holdsHigh: number;
 }
 
 interface ClaimedCheckout {
@@ -163,6 +175,7 @@ export async function runCheckoutExpiry(
     leaseLost: 0,
     gaveUp: 0,
     staleComplete: 0,
+    holdsHigh: 0,
   };
   const deadline = Date.now() + budgetMs;
   let reserved = 0;
@@ -213,6 +226,7 @@ export async function runCheckoutExpiry(
         `${CHECKOUT_EXPIRY_STALE_COMPLETE} after their checkout started: a webhook may have been lost (Stripe dashboard, Webhooks).`,
     );
   }
+  summary.holdsHigh = await warnTicketHoldsHigh(deps);
   if (summary.claimed > 0) {
     console.info(
       `Checkout expiry: ${summary.claimed} overdue, ${summary.released} released, ${summary.complete} complete, ` +
@@ -220,6 +234,38 @@ export async function runCheckoutExpiry(
     );
   }
   return summary;
+}
+
+/**
+ * TICKET_HOLDS_WATCH's check: one statement (private.watch_ticket_holds, a
+ * scan of the live holds, which stay few), then one warning per event it
+ * returns, starting "OPS: ticket holds high" so it can be searched for and
+ * alerted on in the logs. Counts and ids only: the event and ticket type,
+ * never an order, email or client key. A failure is logged and doesn't stop
+ * the sweep (it's an ops signal, not a release).
+ */
+async function warnTicketHoldsHigh(deps: Deps): Promise<number> {
+  let rows: { event_id: string; ticket_type_id: string; held: number; unsold: number; clients: number; minutes: number }[];
+  try {
+    rows = await deps.db.query(
+      `select w.event_id, w.ticket_type_id, w.held, w.unsold, w.clients,
+              floor(extract(epoch from now() - w.high_since) / 60)::integer as minutes
+         from private.watch_ticket_holds($1, $2::interval, $3::interval) w`,
+      [TICKET_HOLDS_WATCH.share, TICKET_HOLDS_WATCH.for, TICKET_HOLDS_WATCH.alertEvery],
+    );
+  } catch (err) {
+    console.error(`Checkout expiry: couldn't check ticket holds (${err instanceof Error ? err.name : "unknown error"}).`);
+    return 0;
+  }
+  for (const r of rows) {
+    console.warn(
+      `OPS: ticket holds high: event ${r.event_id}, ticket type "${r.ticket_type_id}": ${r.held} of ${r.unsold} unsold ` +
+        `held in checkouts by ${r.clients} client(s), over ${Math.round(TICKET_HOLDS_WATCH.share * 100)}% for ${r.minutes} minutes. ` +
+        `If they look hoarded, an admin can release them (Admin, the event's Details, "Release ticket holds"; ` +
+        `POST /api/admin/events/{id}/release-holds). At most one warning per event per ${TICKET_HOLDS_WATCH.alertEvery}.`,
+    );
+  }
+  return rows.length;
 }
 
 /**

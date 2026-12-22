@@ -743,6 +743,48 @@ export const adminUnpublishEvent: Handler<{ eventId: string }> = async (req, { e
   return okPrivate(await requireEventForAdmin(deps.db, eventId));
 };
 
+/** The API's limit for the optional note on a release of an event's ticket holds (logged, never shown to the organiser). */
+export const MAX_RELEASE_HOLDS_REASON_LENGTH = 500;
+
+/**
+ * POST /api/admin/events/[eventId]/release-holds — body {reason?} (optional,
+ * 1–500 characters, cleaned like a message). Releases every general admission
+ * ticket hold of the event (docs/architecture.md, "General admission holds",
+ * "Anti-hoarding"): the remedy for tickets kept in baskets by many addresses
+ * ("OPS: ticket holds high" in the logs). The held orders stay pending and
+ * compete first to pay, as an unheld order does: nothing is cancelled, failed
+ * or refunded, and a buyer mid-payment is still fulfilled if the tickets are
+ * there. Logged in the event's moderation log as `holds_released` (the admin,
+ * the reason, the orders and people released), in the same transaction
+ * (private.admin_release_ticket_holds); that entry isn't in the event's
+ * `moderationLog`. 200 `{orders, people}` (the live holds released; 0 and 0
+ * when there were none); 400 `fieldErrors.reason`; 401; 403 not an admin;
+ * 404 unknown event.
+ */
+export const adminReleaseTicketHolds: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
+  const admin = await requireAdmin(req, deps.verifyAccessToken);
+  if (!isUuid(eventId)) throw new HttpError(404, "Event not found.");
+  const body = await readJson(req);
+  const errors: Record<string, string> = {};
+  let reason: string | null = null;
+  if (body.reason !== undefined && body.reason !== null && !(typeof body.reason === "string" && body.reason.trim() === "")) {
+    reason = parseMessageText(body.reason, "reason", errors, {
+      allowLinks: true,
+      label: "Reasons",
+      maxLength: MAX_RELEASE_HOLDS_REASON_LENGTH,
+    });
+  }
+  if (Object.keys(errors).length > 0) fail(errors);
+  const [row] = await deps.db.query<{ result: "released" | "not_found"; orders: number | null; people: number | null }>(
+    `select result, orders, people from private.admin_release_ticket_holds($1, $2, $3)`,
+    [eventId, admin.userId, reason],
+  );
+  if (row.result === "not_found") throw new HttpError(404, "Event not found.");
+  // Counts only: no order or buyer.
+  console.info(`Admin released the ticket holds of event ${eventId}: ${row.orders ?? 0} orders, ${row.people ?? 0} people.`);
+  return okPrivate({ orders: row.orders ?? 0, people: row.people ?? 0 });
+};
+
 /**
  * PATCH /api/admin/events/[eventId]/ticketing — body {ticketingMode,
  * externalTicketUrl?, externalFree?, externalPriceFromCents?, reason}; ticketingMode is required
