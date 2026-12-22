@@ -70,12 +70,8 @@ export function goneReason(err: unknown): "expired" | "revoked" | "used" | null 
   return code === "expired" || code === "revoked" || code === "used" ? code : "expired";
 }
 
-/** The `code` an ApiError's body carries ("has_account", "unavailable"), if any. */
-export function apiErrorCode(err: unknown): string | null {
-  if (!(err instanceof ApiError)) return null;
-  const code = err.body?.code;
-  return typeof code === "string" ? code : null;
-}
+/** The `code` an ApiError's body carries ("has_account", "unavailable"), if any (lib/api/error-code.ts). */
+export { apiErrorCode } from "@/lib/api/error-code";
 
 /**
  * Why accepting failed, said beside the button: the API's words for a

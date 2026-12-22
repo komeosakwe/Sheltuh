@@ -1100,7 +1100,7 @@ describe("tickets sent on (holders)", () => {
 });
 
 describe("support's withdrawal runbook (docs/supabase-setup.md)", () => {
-  /** The statements of the runbook's one withdrawal procedure, exactly as written there, for `address`. */
+  /** The statements of the runbook's one withdrawal procedure (the one function call), exactly as written there, for `address`. */
   function runbookStatements(address: string): string[] {
     const doc = readFileSync(resolve(process.cwd(), "docs/supabase-setup.md"), "utf8");
     const start = doc.indexOf("**Withdrawing someone's details (one procedure for an address).**");
@@ -1124,11 +1124,10 @@ describe("support's withdrawal runbook (docs/supabase-setup.md)", () => {
     expect((await list(organiser.token, { q: "sam" })).body.total).toBe(2);
 
     const statements = runbookStatements("sam.lee@example.com");
-    // Both: the buyer's orders and the holder's tickets.
-    expect(statements).toHaveLength(2);
-    expect(statements[0]).toMatch(/^update public\.orders /);
-    expect(statements[1]).toMatch(/^update private\.ticket_transfers /);
-    for (const statement of statements) await api.db.query(statement);
+    // One call that does both: the buyer's orders and the holder's tickets (private.withdraw_buyer_details).
+    expect(statements).toEqual(["select * from private.withdraw_buyer_details('sam.lee@example.com')"]);
+    const [counts] = await api.db.query(statements[0]);
+    expect(counts).toEqual({ orders_cleared: 1, holdings_withdrawn: 1 });
 
     const res = await list(organiser.token);
     expect(JSON.stringify(res.body)).not.toMatch(/Sam|sam\./i);
@@ -1148,7 +1147,7 @@ describe("support's withdrawal runbook (docs/supabase-setup.md)", () => {
     expect(file.text).toContain('"(hidden) <hidden> · General admission; Kim Ng <kim@example.com> · General admission"');
 
     // Running it again changes nothing and fails nothing (the stamp is set once).
-    for (const statement of statements) await api.db.query(statement);
+    expect(await api.db.query(statements[0])).toEqual([{ orders_cleared: 0, holdings_withdrawn: 0 }]);
   });
 });
 

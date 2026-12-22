@@ -369,6 +369,63 @@ describe("Stripe Connect onboarding", () => {
     errors.mockRestore();
   });
 
+  it("a second request that loses the race (a double click) gets 409; its own account is deleted, the first one kept", async () => {
+    const admin = await signUpAdmin(api);
+    const organiser = await approvedOrganiser(api, admin);
+    // While this request waits on Stripe, another one creates and saves its own account.
+    api.stripe.accounts.create.mockImplementationOnce(async () => {
+      await api.db.query(`update public.organisers set stripe_account_id = 'acct_test_first' where id = $1`, [organiser.organiserId]);
+      return { id: "acct_test_second" };
+    });
+    const res = await api.call(connectOnboard, { token: organiser.token, method: "POST" });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/already started/);
+    expect(api.stripe.accounts.del).toHaveBeenCalledExactlyOnceWith("acct_test_second");
+    expect(api.stripe.accountLinks.create).not.toHaveBeenCalled();
+    expect((await api.call(getMyOrganiser, { token: organiser.token })).body.stripeAccountId).toBe("acct_test_first");
+
+    // Clicking again reuses the saved account.
+    const again = await api.call(connectOnboard, { token: organiser.token, method: "POST" });
+    expect(again.status).toBe(200);
+    expect(api.stripe.accounts.create).toHaveBeenCalledTimes(1);
+    expect(api.stripe.accountLinks.create).toHaveBeenLastCalledWith(expect.objectContaining({ account: "acct_test_first" }));
+  });
+
+  it("an organiser deleted while Stripe creates the account (its owner deleted their account): 404, the account deleted", async () => {
+    const admin = await signUpAdmin(api);
+    const organiser = await approvedOrganiser(api, admin);
+    api.stripe.accounts.create.mockImplementationOnce(async () => {
+      const [{ result }] = await api.db.query<{ result: string }>(`select result from private.delete_account($1)`, [organiser.userId]);
+      expect(result).toBe("deleted");
+      return { id: "acct_test_orphan" };
+    });
+    const res = await api.call(connectOnboard, { token: organiser.token, method: "POST" });
+    expect(res.status).toBe(404);
+    expect(api.stripe.accounts.del).toHaveBeenCalledExactlyOnceWith("acct_test_orphan");
+    expect(await api.db.query(`select 1 from public.organisers where id = $1`, [organiser.organiserId])).toEqual([]);
+  });
+
+  it("a failed delete of the unused account is logged (its id and Stripe's code, nothing personal), and the answer is the same", async () => {
+    const admin = await signUpAdmin(api);
+    const organiser = await approvedOrganiser(api, admin);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    api.stripe.accounts.create.mockImplementationOnce(async () => {
+      await api.db.query(`update public.organisers set stripe_account_id = 'acct_test_first' where id = $1`, [organiser.organiserId]);
+      return { id: "acct_test_second" };
+    });
+    api.stripe.accounts.del.mockRejectedValueOnce(
+      Object.assign(new Error(`Stripe can't reach ${application.contactEmail}`), { type: "StripeAPIError", code: "api_error" }),
+    );
+    const res = await api.call(connectOnboard, { token: organiser.token, method: "POST" });
+    expect(res.status).toBe(409);
+    const logged = JSON.stringify(errors.mock.calls);
+    expect(logged).toContain("acct_test_second");
+    expect(logged).toContain("api_error");
+    expect(logged).not.toContain(application.contactEmail);
+    expect(logged).not.toContain(organiser.email);
+    errors.mockRestore();
+  });
+
   it("refresh mirrors Stripe's own account status", async () => {
     const admin = await signUpAdmin(api);
     const organiser = await approvedOrganiser(api, admin);

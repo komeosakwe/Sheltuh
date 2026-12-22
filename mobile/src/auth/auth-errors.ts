@@ -1,6 +1,7 @@
 import { isAuthApiError, isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { PASSWORD_RULES, type OAuthProvider } from "~/shared";
 import { wrongPasswordWithProviders } from "./provider-copy";
+import { ReauthError } from "./reauth";
 import { codeOf as errorCodeOf, PROVIDER_NAMES, SocialSignInError } from "./social-sign-in";
 
 /** A form field an error belongs to: marked, described by the error, and focused first. */
@@ -184,4 +185,61 @@ export function socialSignInErrorCopy(error: unknown, provider: OAuthProvider, o
     return { message: "There’s already an account with this email. Sign in with your email and password.", fields: [] };
   }
   return { message: `Couldn’t sign in with ${name}. Try again, or use email.`, fields: [] };
+}
+
+/** "Confirm it's you" (the delete screen, docs/design/account-deletion.md §5.6): no connection. */
+export const REAUTH_OFFLINE = "You’re offline. Connect, then try again.";
+const REAUTH_TOO_MANY = "Too many tries. Wait a few minutes, then try again.";
+
+/** No connection or too many tries, in "Confirm it's you"'s words; null for anything else. */
+function reauthCommon(error: unknown): string | null {
+  if (error instanceof ReauthError && error.reason === "offline") return REAUTH_OFFLINE;
+  if (error instanceof SocialSignInError && error.reason === "offline") return REAUTH_OFFLINE;
+  const shared = common(error);
+  if (!shared) return null;
+  return shared.message === OFFLINE ? REAUTH_OFFLINE : REAUTH_TOO_MANY;
+}
+
+/** What a failed "Confirm" with the password says (AuthProvider.reauthenticate); `email`: the signed-in account's. */
+export function passwordReauthErrorCopy(error: unknown, email: string): string {
+  if (error instanceof ReauthError && error.reason === "different-account") return `That’s a different account. Use the password for ${email}.`;
+  const shared = reauthCommon(error);
+  if (shared) return shared;
+  const code = codeOf(error);
+  if (code === "invalid_credentials" || /invalid login credentials/.test(messageOf(error).toLowerCase())) {
+    return "That password isn’t right. Try again, or reset it.";
+  }
+  return "Couldn’t confirm it’s you. Try again.";
+}
+
+/**
+ * What a failed "Confirm it's you" with Google or Apple says (AuthProvider.reauthenticateWithProvider). `email`: the
+ * signed-in account's; `passwordToo`: the screen also offers the password (Google's Play services line points to
+ * it). A cancelled sheet isn't a failure: it says nothing.
+ */
+export function providerReauthErrorCopy(
+  error: unknown,
+  provider: OAuthProvider,
+  { email, passwordToo = false }: { email: string; passwordToo?: boolean },
+): string {
+  if (error instanceof ReauthError && error.reason === "different-account") {
+    return provider === "apple"
+      ? "That Apple ID isn’t the one for this account, so nothing was deleted. Use the Apple ID you signed up with."
+      : `That’s a different Google account. Choose the one for ${email}.`;
+  }
+  if (error instanceof ReauthError && error.reason === "unverified-email") {
+    return `Your ${PROVIDER_NAMES[provider]} account’s email isn’t verified. Verify it with ${PROVIDER_NAMES[provider]}, then try again.`;
+  }
+  const shared = reauthCommon(error);
+  if (shared) return shared;
+  if (error instanceof SocialSignInError) {
+    if (error.reason === "play-services") {
+      return passwordToo
+        ? "Google sign-in needs Google Play services. Update it, or use your password."
+        : "Google sign-in needs Google Play services. Update it, then try again.";
+    }
+    // Apple's sheet failed to open, or handed back nothing usable.
+    if (provider === "apple") return "Couldn’t open Sign in with Apple, so nothing was deleted. Try again.";
+  }
+  return `Couldn’t confirm with ${PROVIDER_NAMES[provider]}. Try again.`;
 }

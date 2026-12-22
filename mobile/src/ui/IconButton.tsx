@@ -14,6 +14,8 @@ interface Props {
   /** A request is out (said as busy; taps still reach `onPress`). */
   busy?: boolean;
   hint?: string;
+  /** Can't be used right now (the delete screen's Back while deleting): dimmed, said as dimmed, taps ignored. */
+  disabled?: boolean;
   /** For giving focus back to it (a sheet it opened). */
   ref?: Ref<PressableInstance>;
   /** App v8's bare row icons (a feed post's heart and share, 16 apart): a 24 box, its touch area 48 by hit slop. */
@@ -28,9 +30,9 @@ interface Props {
 }
 
 /** A 48pt icon button (docs/design/app-fan-b1.md §6.1, §5.5): a 24 `foreground` icon, the pressed fill radius 8. */
-export function IconButton({ icon, label, onPress, selected, busy, hint, ref, compact = false, color, glass }: Props) {
+export function IconButton({ icon, label, onPress, selected, busy, hint, disabled, ref, compact = false, color, glass }: Props) {
   const palette = usePalette();
-  const state = selected === undefined && busy === undefined ? undefined : { selected, busy };
+  const state = selected === undefined && busy === undefined && disabled === undefined ? undefined : { selected, busy, disabled };
   return (
     <Pressable
       ref={ref}
@@ -38,6 +40,7 @@ export function IconButton({ icon, label, onPress, selected, busy, hint, ref, co
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={state}
+      disabled={disabled}
       onPress={onPress}
       hitSlop={glass ? (TARGET_MIN - glass) / 2 : compact ? COMPACT_SLOP : undefined}
       style={({ pressed }) => [
@@ -45,7 +48,7 @@ export function IconButton({ icon, label, onPress, selected, busy, hint, ref, co
         pressed && { backgroundColor: palette.hover },
       ]}
     >
-      <Icon name={icon} size={glass === 32 ? 18 : glass === 40 ? 20 : undefined} color={color ?? palette.foreground} />
+      <Icon name={icon} size={glass === 32 ? 18 : glass === 40 ? 20 : undefined} color={disabled ? palette.muted : (color ?? palette.foreground)} />
     </Pressable>
   );
 }

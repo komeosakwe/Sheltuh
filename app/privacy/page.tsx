@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
+import { DELETED_WITH_ACCOUNT, HOST_DELETION_DAYS, KEPT_AFTER_DELETION } from "@/lib/account-deletion";
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 
@@ -223,7 +224,9 @@ export default function PrivacyPage() {
         </p>
         <p>
           To ask us to stop sharing your details for an order, email{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Deleting your account also stops
+          sharing them for orders bought with its confirmed email (see{" "}
+          <a href="#account-deletion">Deleting your account</a>).
         </p>
       </ContentSection>
       <ContentSection title="Payments">
@@ -285,7 +288,8 @@ export default function PrivacyPage() {
         <p>
           To opt out, turn on Do Not Track or Global Privacy Control in your browser: both tools then
           switch themselves off for you. You can also ask us to delete what we hold about your
-          account by emailing <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+          account by emailing <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Deleting your
+          account erases it too (see <a href="#account-deletion">Deleting your account</a>).
         </p>
       </ContentSection>
       <ContentSection title="Who we share it with">
@@ -302,11 +306,41 @@ export default function PrivacyPage() {
           way to unsubscribe. Ticket and account emails are not marketing.
         </p>
       </ContentSection>
+      <ContentSection title="Deleting your account" id="account-deletion">
+        <p>
+          You can delete your account yourself: in the Sheltüh app, open Me, then Delete account; on
+          the web, go to <Link href="/account/delete">Delete your account</Link> (Settings, then
+          Delete your account). You&rsquo;ll sign in again to confirm it&rsquo;s you. If you host
+          events, you can&rsquo;t delete it yourself, because ticket buyers and payouts come first:
+          request deletion on the same page, and we&rsquo;ll close your host page and delete your
+          account within {HOST_DELETION_DAYS} days. Can&rsquo;t sign in? Email{" "}
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> from the address on your account.
+        </p>
+        <p>What&rsquo;s deleted straight away:</p>
+        <ul>
+          {DELETED_WITH_ACCOUNT.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        <p>What&rsquo;s kept, and for how long:</p>
+        <ul>
+          {KEPT_AFTER_DELETION.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+        <p>
+          We use that record of the deletion to erase what PostHog, our usage analytics, holds about
+          your account, and to delete the account again if we ever restore a database backup. Copies
+          in our backups expire as the backups roll off; we can&rsquo;t change them before then. We
+          can&rsquo;t recall lists of buyers that organisers have already downloaded. Stripe keeps its
+          own payment records, under its own privacy policy.
+        </p>
+      </ContentSection>
       <ContentSection title="Your choices">
         <p>
-          You can ask to access or correct the personal information we hold about you, or to delete
-          your account, by emailing{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. We handle personal
+          You can ask to access or correct the personal information we hold about you by emailing{" "}
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>, and delete your account yourself
+          (see <a href="#account-deletion">Deleting your account</a>). We handle personal
           information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles.
         </p>
       </ContentSection>

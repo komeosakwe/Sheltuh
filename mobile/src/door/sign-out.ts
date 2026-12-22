@@ -11,6 +11,14 @@ async function wipeAccountData(door: Pick<DoorStore, "wipe"> | null): Promise<vo
   await Promise.all([door?.wipe(), deviceRecentSearches().clear()]);
 }
 
+/**
+ * The same wipe for a deliberate sign-out from outside the door (Me's Sign out, and the sign-out after deleting the
+ * account): the phone's Offline door store and recent searches, as SignOutOptions' `alsoWipe`.
+ */
+export function wipeDeviceAccountData(): Promise<void> {
+  return wipeAccountData(deviceDoorStore());
+}
+
 /** The sign-out question: plain when nothing would be lost, a warning with the number when let-ins haven't synced. */
 export function signOutWarning(unsynced: number | null): SignOutWarning {
   if (unsynced === null) {
@@ -83,6 +91,5 @@ export function useAccountSignOut(onSignedOut?: () => void): SignOutPrompt {
       return signOutWarning(null);
     }
   }, [account, offline]);
-  const alsoWipe = useCallback(() => wipeAccountData(deviceDoorStore()), []);
-  return useSignOutPrompt({ warning, alsoWipe, onSignedOut });
+  return useSignOutPrompt({ warning, alsoWipe: wipeDeviceAccountData, onSignedOut });
 }

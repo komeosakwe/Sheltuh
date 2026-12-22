@@ -1,6 +1,6 @@
 import { router, Stack } from "expo-router";
 import { act, fireEvent, renderRouter, screen, waitFor, within } from "expo-router/testing-library";
-import { AccessibilityInfo, StyleSheet } from "react-native";
+import { AccessibilityInfo, Alert, StyleSheet, type AlertButton } from "react-native";
 import { figma } from "~/theme/tokens";
 import { TAB_SPRING, tintAt } from "~/ui/TabBar";
 import { ApiError, type ApiClient } from "~/api/client";
@@ -19,6 +19,7 @@ import * as FanSignIn from "~/app/(fan)/account/sign-in";
 import * as FanSignUp from "~/app/(fan)/account/sign-up";
 import * as FanVerifyEmail from "~/app/(fan)/account/verify-email";
 import * as Welcome from "~/app/(fan)/welcome";
+import * as DeleteAccount from "~/app/(fan)/delete-account";
 import * as EventPage from "~/app/(fan)/events/[slug]";
 import * as Checkout from "~/app/(fan)/checkout";
 import * as Seats from "~/app/(fan)/seats/[slug]";
@@ -64,6 +65,7 @@ jest.mock("~/auth/AuthProvider", () => {
       () =>
         fakeAuth(state, {
           signIn: async () => setState({ status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false, emailConfirmed: true }),
+          signOut: async () => setState({ status: "signed-out" }),
           // A confirmed sign-up code signs the new account in.
           confirmSignUp: async () => setState({ status: "signed-in", userId: "new", email: "new@example.com", isAdmin: false, emailConfirmed: true }),
         }),
@@ -98,6 +100,7 @@ const APP = {
   "(fan)/account/sign-up": FanSignUp,
   "(fan)/account/verify-email": FanVerifyEmail,
   "(fan)/account/reset-password": FanResetPassword,
+  "(fan)/delete-account": DeleteAccount,
   "(host)/_layout": HostLayout,
   "(host)/sign-in": SignIn,
   "(host)/reset-password": ResetPassword,
@@ -116,6 +119,7 @@ function api() {
     if (path === "/favourites/ids") return { eventIds: [] };
     if (path === "/me/following/ids") return { organiserIds: [] };
     if (path === "/organisers/me") throw new ApiError(404, "Not found.");
+    if (path === "/me/account-deletion") return { mode: "delete", recentSignIn: true, withdrawsBuyerDetails: true, upcoming: { bought: 0, received: 0 } };
     if (path.startsWith("/favourites")) return { items: [] };
     if (path === `/organisers/${HOST_ID}/profile`) {
       return { organiserId: HOST_ID, displayName: "Here & Now Collective", description: "", categories: [], socialLinks: {}, memberSince: "2026-03", upcomingEvents: [publicEvent(1, { title: "Here & Now" })], recentEvents: [] };
@@ -610,6 +614,76 @@ describe("the app's routes", () => {
       // It was signed in already: no "You're signed in."
       expect(announce).not.toHaveBeenCalledWith(expect.stringContaining("signed in"), { queue: true });
       announce.mockRestore();
+    });
+
+    it("opens Delete account from Me, signed in, and stays on it (it isn't an account screen)", async () => {
+      const app = await openApp(SIGNED_IN);
+      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Delete account, What’s deleted and what’s kept" }));
+      expect(await screen.findByRole("button", { name: "Delete account" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/delete-account");
+      await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+      expect(await screen.findByRole("header", { name: "Me" })).toBeTruthy();
+    });
+
+    it("signed out, Delete your account from About signs in and comes back to it", async () => {
+      // Me is behind the sign-in (sign-in first); About and Delete account aren't.
+      const app = await openApp({ status: "signed-out" }, "/acknowledgements");
+      await fireEvent.press(await screen.findByRole("link", { name: "Delete your account" }));
+      expect(app.getPathname()).toBe("/delete-account");
+      await fireEvent.press(await screen.findByRole("button", { name: "Sign in" }));
+      expect(app.getPathname()).toBe("/account/sign-in");
+      await signIn();
+      expect(await screen.findByRole("button", { name: "Delete account" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/delete-account");
+    });
+
+    it("a deleted account sees Account deleted, not Welcome, as the sign-in gate shuts; Done then goes to Welcome", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+      const app = await openApp(SIGNED_IN);
+      const base = mockApi;
+      mockApi = fakeApi((path, options) => (path === "/me" && options?.method === "DELETE" ? undefined : base.request(path, options)));
+      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Delete account, What’s deleted and what’s kept" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Delete account" }));
+      const buttons = (alert.mock.calls[alert.mock.calls.length - 1]?.[2] ?? []) as AlertButton[];
+      await act(async () => buttons.find((button) => button.style === "destructive")?.onPress?.());
+      expect(await screen.findByRole("header", { name: "Your account is deleted" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/delete-account");
+      await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+      expect(await screen.findByRole("button", { name: "Sign up" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/welcome");
+      alert.mockRestore();
+    });
+
+    it("Forgot password? on Delete account signs out to the reset, and signing in after comes back to Delete account", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+      const app = await openApp(SIGNED_IN);
+      const base = mockApi;
+      // Not signed in recently: Confirm it's you, with the password.
+      mockApi = fakeApi((path, options) =>
+        path === "/me/account-deletion"
+          ? { mode: "delete", recentSignIn: false, withdrawsBuyerDetails: true, upcoming: { bought: 0, received: 0 } }
+          : base.request(path, options),
+      );
+      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+      await fireEvent.press(await screen.findByRole("link", { name: "Delete account, What’s deleted and what’s kept" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Forgot password?" }));
+      const buttons = (alert.mock.calls[alert.mock.calls.length - 1]?.[2] ?? []) as AlertButton[];
+      await act(async () => buttons.find((button) => button.text === "Sign out and reset")?.onPress?.());
+      expect(await screen.findByRole("header", { name: "Reset your password" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/account/reset-password");
+      await fireEvent.changeText(screen.getByLabelText("Email"), "fan@example.com");
+      await fireEvent.press(screen.getByRole("button", { name: "Send reset code" }));
+      await fireEvent.changeText(await screen.findByLabelText("Reset code"), "123456");
+      await fireEvent.changeText(screen.getByLabelText(/^New password/), "Correct-horse-2");
+      await fireEvent.press(screen.getByRole("button", { name: "Reset password" }));
+      expect(await screen.findByText("Your password has been changed. Sign in with your new password.")).toBeTruthy();
+      expect(app.getPathname()).toBe("/account/sign-in");
+      await signIn();
+      expect(await screen.findByRole("header", { name: "Confirm it’s you" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/delete-account");
+      alert.mockRestore();
     });
 
     it("leaves the fan sign-in at once when already signed in; /sign-in is still the door's", async () => {

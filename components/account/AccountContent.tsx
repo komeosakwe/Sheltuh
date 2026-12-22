@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import DemoNotice from "@/components/DemoNotice";
 import SignOutFailed from "@/components/auth/SignOutFailed";
 import { Button, ButtonLink, buttonClass } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/Section";
+import { PROFILE_VS_ACCOUNT } from "@/lib/account-deletion";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { signInMethodsLabel } from "@/lib/auth/oauth";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
@@ -13,7 +15,6 @@ import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { useProfile } from "@/lib/auth/useProfile";
 import { withNext } from "@/lib/safe-next-path";
 import { LoadingState } from "@/components/ui/ProgressLoader";
-import { SUPPORT_EMAIL } from "@/lib/contact";
 import AccountLinks, { EVENTS_ROWS, type AccountEventsRow } from "./AccountLinks";
 import DeleteProfile from "./DeleteProfile";
 import ProfileCard, { cardHeadingClass, DemoProfileCard, linkClass, settingsCardClass } from "./ProfileCard";
@@ -26,7 +27,7 @@ const RETURN_TO = "/account";
  * visibility switch: one Save) and Privacy (Blocked members, how we handle your information,
  * Delete your profile behind a disclosure). Right: Sign-in (the email and how it signs in, Sign
  * out: the only log-out on tablet and mobile), Events (Your events for organisers, else Organise
- * events; Organisers you follow), and how to delete the whole account. The frames' Notifications
+ * events; Organisers you follow), and Delete account (a link to /account/delete, which says what happens first). The frames' Notifications
  * card and Personalised picks have nothing behind them yet, so they aren't shown.
  */
 export default function AccountContent() {
@@ -140,13 +141,16 @@ export default function AccountContent() {
           </section>
         )}
 
-        <p className="label-tag text-muted">
-          To delete your account, contact{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
-            {SUPPORT_EMAIL}
-          </a>
-          . Tickets for upcoming events stay in your email.
-        </p>
+        {/* Not red: it opens a page that says what happens first (docs/design/account-deletion.md §5.3). */}
+        <section className={settingsCardClass} aria-labelledby="delete-account-title">
+          <h2 id="delete-account-title" className={cardHeadingClass}>
+            Delete account
+          </h2>
+          <p className="body-s text-muted">{PROFILE_VS_ACCOUNT.account}</p>
+          <Link href="/account/delete" className={`${linkClass} inline-flex min-h-11 items-center self-start`}>
+            Delete your account
+          </Link>
+        </section>
       </div>
     </div>
   );

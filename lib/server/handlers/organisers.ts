@@ -1,3 +1,4 @@
+import type Stripe from "stripe";
 import { featuredVideoKey, parseFeaturedVideoUrl, type FeaturedVideo } from "@/lib/api/featured-video";
 import { requireCaller } from "../auth";
 import { PG_UNIQUE_VIOLATION, pgErrorCode, type Db } from "../db";
@@ -286,7 +287,11 @@ async function editApprovedProfile(db: Db, userId: string, existing: OrganiserRe
  * POST /api/organisers/me/connect/onboard — creates (or reuses) the
  * organiser's Stripe Connect Express account and returns a fresh onboarding
  * link. Stripe collects identity and bank details directly; Sheltüh never
- * sees them.
+ * sees them. A new account is saved only onto an organiser that still has
+ * none: when another request saved one first (a double click), or the
+ * organiser was deleted meanwhile (its owner deleted their account), this
+ * request's account is deleted in Stripe (best-effort) and it answers 409,
+ * or 404 for an organiser that's gone.
  */
 /**
  * Stripe refused to start onboarding (e.g. the platform's Connect profile
@@ -301,6 +306,23 @@ function stripeOnboardingError(err: unknown): never {
     throw new HttpError(502, `Stripe couldn't start payouts setup: ${e.message.slice(0, 300)}`);
   }
   throw err;
+}
+
+/**
+ * Deletes a Connect account this request created but couldn't save (connectOnboard's lost race): nobody has
+ * onboarded on it, so nothing is lost. Best-effort: a failure is logged with the account id and Stripe's error
+ * code only (no email, no message: Stripe's can quote what it was sent), for support to delete it in Stripe.
+ */
+async function discardUnusedAccount(stripe: Stripe, accountId: string): Promise<void> {
+  try {
+    await stripe.accounts.del(accountId);
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    console.error(
+      `Stripe Connect: couldn't delete unused account ${accountId}; delete it in the Stripe Dashboard.`,
+      typeof code === "string" ? code : "unknown error",
+    );
+  }
 }
 
 export const connectOnboard: Handler = async (req, _params, deps) => {
@@ -327,11 +349,19 @@ export const connectOnboard: Handler = async (req, _params, deps) => {
       business_profile: { url: record.websiteUrl },
       metadata: { organiserId: record.organiserId },
     }).catch(stripeOnboardingError);
+    // Saved only if the organiser is still there with no account: a second click (or tab) that created its own
+    // meanwhile, or an account deletion that removed the application, leaves this one unused.
+    const saved = await deps.db.query(
+      `update public.organisers set stripe_account_id = $2 where id = $1 and stripe_account_id is null returning id`,
+      [record.organiserId, account.id],
+    );
+    if (saved.length === 0) {
+      await discardUnusedAccount(stripe, account.id);
+      const [still] = await deps.db.query(`select 1 from public.organisers where id = $1`, [record.organiserId]);
+      if (!still) throw new HttpError(404, "No organiser application found.");
+      throw new HttpError(409, "Payouts setup was already started — refresh and try again.");
+    }
     stripeAccountId = account.id;
-    await deps.db.query(`update public.organisers set stripe_account_id = $2 where id = $1`, [
-      record.organiserId,
-      stripeAccountId,
-    ]);
   }
 
   const link = await stripe.accountLinks.create({

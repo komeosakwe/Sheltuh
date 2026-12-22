@@ -50,6 +50,13 @@ export default function HelpPage() {
           <a href="mailto:support@sheltuh.com.au">support@sheltuh.com.au</a>.
         </p>
       </ContentSection>
+      <ContentSection id="delete-account" title="How do I delete my account?">
+        <p>
+          Go to <Link href="/account/delete">Delete your account</Link> (Settings, then Delete your
+          account), or in the Sheltüh app open Me, then Delete account. It says what&rsquo;s deleted and
+          what&rsquo;s kept before you confirm. Tickets you&rsquo;ve bought still work from your emails.
+        </p>
+      </ContentSection>
       <ContentSection title="Still stuck?">
         <p>
           Email <a href="mailto:support@sheltuh.com.au">support@sheltuh.com.au</a>.

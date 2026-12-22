@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { expect, vi } from "vitest";
+import type { AppleSignIn } from "@/lib/server/apple-sign-in";
 import type { Caller } from "@/lib/server/auth";
 import { AuthAdminError, type AuthAdmin } from "@/lib/server/auth-admin";
 import { ClipStorageError, type ClipStorage } from "@/lib/server/clip-storage";
@@ -299,6 +300,7 @@ export function createFakeStripe() {
         has_more: false,
         data: [{ id: "ba_test_1", object: "bank_account", bank_name: "WESTPAC BANKING CORPORATION", last4: "6789", currency: "aud", default_for_currency: true }],
       }),
+      del: vi.fn(async (id: string) => ({ id, object: "account", deleted: true })),
     },
     accountLinks: { create: vi.fn().mockResolvedValue({ url: "https://connect.stripe.test/onboard" }) },
     checkout: {
@@ -607,6 +609,12 @@ export class TestApi {
   /** EMAIL_DOMAIN_CHECKS as Deps reports it: on unless a test turns it off. */
   emailDomainChecks = true;
   /**
+   * Sign in with Apple's revocation (lib/server/apple-sign-in.ts); undefined
+   * (the default) to simulate the APPLE_SIGN_IN_APP_* variables unset. Tests
+   * set a real client over a stubbed fetch.
+   */
+  appleSignIn: AppleSignIn | undefined;
+  /**
    * What the fake DNS says about a domain (Deps.mailDomain): `accepts` for
    * every domain not listed here, so test addresses (@example.com) pass.
    */
@@ -614,15 +622,27 @@ export class TestApi {
   /** Every domain looked up, in order. */
   readonly mailDomainLookups: string[] = [];
   private readonly callers = new Map<string, Caller>();
+  /**
+   * The account lookup behind verifyAccessToken, bound once: a test that
+   * replaces or spies on `db.query` later doesn't see (or intercept) it.
+   */
+  private readonly accountQuery: Db["query"];
 
   constructor(readonly db: Db) {
     this.authAdmin = new FakeAuthAdmin(db);
+    this.accountQuery = db.query.bind(db);
   }
 
   get deps(): Deps {
     return {
       db: this.db,
-      verifyAccessToken: async (token) => this.callers.get(token) ?? null,
+      // As production's getUser: a token of an account that's been deleted is refused.
+      verifyAccessToken: async (token) => {
+        const caller = this.callers.get(token);
+        if (!caller) return null;
+        const found = await this.accountQuery(`select 1 from auth.users where id = $1`, [caller.userId]);
+        return found.length > 0 ? caller : null;
+      },
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
       stripePublishableKey: () => this.stripePublishableKey,
@@ -646,6 +666,7 @@ export class TestApi {
         this.mailDomainLookups.push(domain);
         return this.mailDomainAnswers.get(domain) ?? "accepts";
       },
+      appleSignIn: () => this.appleSignIn,
     };
   }
 
@@ -687,11 +708,16 @@ export class TestApi {
       email,
       emailVerified: options.emailVerified ?? true,
       isAdmin: Boolean(options.admin),
+      // Just signed in (the token's amr time): a fresh session, as after a real sign-in.
+      authenticatedAt: Math.floor(Date.now() / 1000),
     });
     return { token, userId, email };
   }
 
-  /** Another bearer token for an existing user, e.g. to act as them once their email is no longer verified. */
+  /**
+   * Another bearer token for an existing user, e.g. to act as them once their email is no longer verified, or
+   * with an older sign-in (`authenticatedAt`, Unix seconds; absent: the token doesn't say, as a token without `amr`).
+   */
   tokenFor(caller: Caller): string {
     const token = `token-${crypto.randomUUID()}`;
     this.callers.set(token, caller);

@@ -2,6 +2,7 @@ import * as AppleAuthentication from "expo-apple-authentication";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { CryptoDigestAlgorithm, digestStringAsync, getRandomBytes } from "expo-crypto";
 import { Platform } from "react-native";
+import { isRecord } from "~/api/json";
 import { appEnv, GOOGLE_CLIENT_ID_PATTERN, IS_DEV_BUILD, parseSupabaseUrl, socialSignInEnv, type SocialSignInEnv } from "~/config/env";
 import { parseAuthProviders, type OAuthProvider } from "~/shared";
 import { loadGoogleSignInModule, type GoogleSignInModule } from "./google-sign-in-module";
@@ -59,6 +60,12 @@ export interface ProviderToken {
   nonce?: string;
   /** The token's `email` claim (read, not verified: Supabase verifies the token), or undefined when it has none. */
   email: string | undefined;
+  /**
+   * Apple's `authorizationCode` (Apple only, when it gave one): single use, good for 5 minutes. Only the delete
+   * screen sends it on (DELETE /api/me's `appleAuthorizationCode`, so the server can revoke Sheltüh's Apple
+   * authorisation); a sign-in drops it.
+   */
+  authorizationCode?: string;
 }
 
 export type ProviderTokenResult = { type: "token"; token: ProviderToken } | { type: "cancelled" };
@@ -142,20 +149,24 @@ function decodeBase64Url(input: string): string {
 }
 
 /**
- * A JWT's `email` claim, when it's a non-empty string. Only read (no signature check: Supabase verifies the token),
- * to refuse an emailless Apple account before Supabase makes one.
+ * A JWT's payload, when it's a JSON object. Only read (no signature check: Supabase verifies the token), to refuse
+ * a token before Supabase is asked about it.
  */
-export function emailClaimOf(idToken: string): string | undefined {
+export function idTokenClaims(idToken: string): Record<string, unknown> | null {
   const payloadPart = idToken.split(".")[1];
-  if (!payloadPart) return undefined;
+  if (!payloadPart) return null;
   try {
     const payload: unknown = JSON.parse(decodeBase64Url(payloadPart));
-    if (typeof payload !== "object" || payload === null || !("email" in payload)) return undefined;
-    const { email } = payload;
-    return typeof email === "string" && email.trim() !== "" ? email : undefined;
+    return isRecord(payload) ? payload : null;
   } catch {
-    return undefined;
+    return null;
   }
+}
+
+/** A JWT's `email` claim, when it's a non-empty string (to refuse an emailless Apple account before Supabase makes one). */
+export function emailClaimOf(idToken: string): string | undefined {
+  const email = idTokenClaims(idToken)?.email;
+  return typeof email === "string" && email.trim() !== "" ? email : undefined;
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -179,7 +190,11 @@ async function appleToken(): Promise<ProviderTokenResult> {
   }
   const idToken = credential.identityToken;
   if (!idToken) throw new SocialSignInError("apple", "no-token");
-  return { type: "token", token: { provider: "apple", idToken, nonce, email: emailClaimOf(idToken) } };
+  const authorizationCode = credential.authorizationCode ?? undefined;
+  return {
+    type: "token",
+    token: { provider: "apple", idToken, nonce, email: emailClaimOf(idToken), ...(authorizationCode ? { authorizationCode } : {}) },
+  };
 }
 
 /** The Google module, once it has loaded (a failed load is tried again next time). */
