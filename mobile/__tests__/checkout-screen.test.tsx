@@ -491,11 +491,10 @@ describe("the checkout screen", () => {
     }
 
     it("no Who's going profile: off, can't be turned on, says why; Done joins nothing and links to make one", async () => {
-      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
       answers({ hasProfile: false });
       await openWith(EVENT, { t1: 2 });
       await show();
-      await waitFor(() => expect(screen.getByTestId("show-going-reason")).toHaveTextContent("You’ll need a Who’s going profile first. Make one on sheltuh.com.au."));
+      await waitFor(() => expect(screen.getByTestId("show-going-reason")).toHaveTextContent("You’ll need a profile first. Make one in Me, under Edit profile."));
       const toggle = screen.getByRole("switch", { name: "Show me as going" });
       expect(toggle.props.accessibilityState).toMatchObject({ checked: false, disabled: true });
       await fillIn();
@@ -503,8 +502,8 @@ describe("the checkout screen", () => {
       await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
       expect(joined()).toBe(false);
       await fireEvent.press(screen.getByRole("link", { name: "Set up your profile to appear in Who’s going" }));
-      expect(openURL).toHaveBeenCalledWith(siteUrl("/profile"));
-      openURL.mockRestore();
+      // Made in the app, on Edit profile.
+      expect(mockRouter.push).toHaveBeenCalledWith("/settings/profile");
     });
 
     it("Who's going off for the event: off, says so, and E5 has nothing to add", async () => {

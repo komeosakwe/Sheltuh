@@ -13,7 +13,7 @@ import { locateMe } from "~/fan/map/locate";
 import { LocateButton, type LocateMode, type LocateNote } from "~/fan/map/LocateButton";
 import { useScreenReader } from "~/door/useScreenReader";
 import { FeedFooter, FeedPlaceholder, RefreshNotice, SearchEntry } from "~/fan/FeedParts";
-import { feedHeading, hasFilters, NO_FILTERS, otherFiltersLine, type EventFilters } from "~/fan/filters";
+import { feedHeading, narrows, NEAR_KM, NO_FILTERS, otherFiltersLine, type EventFilters } from "~/fan/filters";
 import { useMember } from "~/fan/member/MemberProvider";
 import { SceneFilters } from "~/fan/SceneFilters";
 import { requestSearchFocus } from "~/fan/search-focus";
@@ -276,7 +276,7 @@ export default function SceneScreen() {
               renderItem={renderItem}
               ItemSeparatorComponent={Separator}
               ListEmptyComponent={
-                <Body state={state} filtered={hasFilters(filters)} onRetry={reload} onClear={() => setFilters(NO_FILTERS)} onLoadMore={loadMore} />
+                <Body state={state} filtered={narrows(filters)} near={filters.area === "near"} onRetry={reload} onClear={() => setFilters(NO_FILTERS)} onLoadMore={loadMore} />
               }
               ListFooterComponent={
                 state.status === "ready" && state.events.length > 0 ? (
@@ -352,12 +352,15 @@ function Separator() {
 function Body({
   state,
   filtered,
+  near,
   onRetry,
   onClear,
   onLoadMore,
 }: {
   state: FeedState;
   filtered: boolean;
+  /** Near me is on: nothing may simply be nearby. */
+  near: boolean;
   onRetry: () => void;
   onClear: () => void;
   onLoadMore: () => void;
@@ -374,7 +377,11 @@ function Body({
     return (
       <View style={styles.inset}>
         {filtered ? (
-          <StateMessage title="Nothing matches these filters" body="Try a different day or price." action={{ label: "Clear filters", onPress: onClear }} />
+          <StateMessage
+            title={near ? "Nothing nearby" : "Nothing matches these filters"}
+            body={near ? `Nothing within ${NEAR_KM} km fits. Try another area or day.` : "Try a different day, area or price."}
+            action={{ label: "Clear filters", onPress: onClear }}
+          />
         ) : (
           <StateMessage title="Nothing on yet" body="New events show up here as hosts add them." />
         )}

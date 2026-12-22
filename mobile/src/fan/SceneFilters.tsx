@@ -1,28 +1,22 @@
 import { useRef, useState, type RefObject } from "react";
-import { ScrollView, StyleSheet, View, type PressableInstance } from "react-native";
+import { ScrollView, StyleSheet, type PressableInstance } from "react-native";
 import { space } from "~/theme/tokens";
-import { AppText } from "~/ui/AppText";
 import { Chip } from "~/ui/Chip";
 import { Sheet } from "~/ui/Sheet";
 import { FilterButton } from "./FilterButton";
-import { ANY_PRICE, filtersKey, hasFilters, isAnyPrice, NO_FILTERS, priceLabel, priceSpoken, whenLabel, type EventFilters, type PriceFilter } from "./filters";
-import { WhenOptions } from "./FilterOptions";
+import { ANY_PRICE, AREA, areaLabel, filtersKey, hasFilters, isAnyPrice, NO_FILTERS, priceLabel, priceSpoken, whenLabel, type EventFilters, type PriceFilter } from "./filters";
+import { AreaOptions, WhenOptions } from "./FilterOptions";
 import { FilterSheet } from "./FilterSheet";
 import { PriceRange } from "./PriceRange";
 
 type Section = "when" | "area" | "price" | "all";
 
-/** The area the feed covers: Sheltüh is Melbourne-only for now (App v8's Melbourne chip). */
-export const AREA = "Melbourne";
-export const AREA_NOTE = "Sheltüh is in Melbourne for now.";
-
 /**
  * App v8's top-bar chips (`App / Top bar · Map`): the filter button (all filters, D1), then Date and Price, each
  * opening its own sheet. A chip shows its value and the On look once set. Choosing a date applies it and closes the
  * sheet (the feed reloads from the top); the Price sheet's slider is a draft until Done applies it (Reset puts it
- * back to any price; closing the sheet any other way discards it). Between them, App v8's Melbourne (area) chip: the
- * feed is Melbourne's (Sheltüh's only city for now, so the API has no area filter), and its sheet says so, with
- * Melbourne as the one choice, already chosen.
+ * back to any price; closing the sheet any other way discards it). Between them, App v8's Melbourne (area) chip: all of
+ * Melbourne, near me, or one of D1's suburbs. Sort by is in the filter button's sheet.
  */
 export function SceneFilters({
   filters,
@@ -46,7 +40,8 @@ export function SceneFilters({
   const areaChip = useRef<PressableInstance>(null);
   const whenValue = whenLabel(filters.when);
   const priceValue = priceLabel(filters.price);
-  const setCount = [filters.when.kind !== "any", !isAnyPrice(filters.price), filters.category !== null].filter(Boolean).length;
+  const areaValue = areaLabel(filters.area);
+  const setCount = [filters.when.kind !== "any", filters.area !== "any", !isAnyPrice(filters.price), filters.category !== null, filters.sort !== "soonest"].filter(Boolean).length;
   const apply = (next: EventFilters) => {
     setOpen(null);
     // Re-picking what's already chosen just closes the sheet: no reload.
@@ -70,8 +65,9 @@ export function SceneFilters({
         <Chip
           ref={areaChip}
           kind="menu"
-          label={AREA}
-          accessibilityLabel={`Area, ${AREA}`}
+          label={areaValue ?? AREA}
+          selected={areaValue !== null}
+          accessibilityLabel={`Area, ${areaValue ?? AREA}`}
           hint="Opens area options"
           onPress={() => setOpen("area")}
         />
@@ -97,14 +93,7 @@ export function SceneFilters({
       </Sheet>
 
       <Sheet visible={open === "area"} title="Area" onClose={close} returnFocusTo={areaChip}>
-        <View style={styles.area}>
-          <View style={styles.areaChoice}>
-            <Chip kind="option" label={AREA} selected onPress={close} />
-          </View>
-          <AppText variant="fBodyS" tone="muted">
-            {AREA_NOTE}
-          </AppText>
-        </View>
+        <AreaOptions area={filters.area} onSelect={(change) => apply({ ...filters, ...change })} />
       </Sheet>
 
       <Sheet
@@ -128,6 +117,4 @@ export function SceneFilters({
 
 const styles = StyleSheet.create({
   row: { paddingHorizontal: space(2), columnGap: space(1), alignItems: "center" },
-  area: { rowGap: space(2) },
-  areaChoice: { flexDirection: "row" },
 });

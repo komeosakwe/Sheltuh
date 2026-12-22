@@ -35,6 +35,9 @@ export interface EventFeed {
   loadMore: () => void;
 }
 
+/** More of a list the phone puts in order: all of it sorted again, so a nearer event read later takes its place. */
+const inOrder = (events: SheltuhEvent[], query: PagedQuery) => (query.order ? events.sort(query.order) : events);
+
 const nextOf = (load: PagerLoad): FeedNext => (load.done ? "end" : load.capped ? "button" : "auto");
 
 /**
@@ -116,7 +119,7 @@ export function useEventFeed(api: ApiClient | null, filters: EventFilters, q = "
         position.current = load.position;
         setState((previous) =>
           previous.status === "ready"
-            ? { ...previous, events: [...previous.events, ...load.events], next: nextOf(load), loadingMore: false }
+            ? { ...previous, events: inOrder([...previous.events, ...load.events], from), next: nextOf(load), loadingMore: false }
             : previous,
         );
       },

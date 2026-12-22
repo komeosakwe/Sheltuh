@@ -1,13 +1,15 @@
 import Constants from "expo-constants";
 import { useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, View, type TextInstance } from "react-native";
+import { Platform, StyleSheet, View, type PressableInstance, type TextInstance } from "react-native";
 import { OFFLINE_MESSAGE } from "~/api/client";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { useAccountSignOut } from "~/door/sign-out";
 import { useLargeText } from "~/fan/large-text";
+import { useMyProfile } from "~/fan/account/useMyProfile";
 import { MenuRow } from "~/fan/MenuRow";
+import { MeMenu } from "~/fan/member/MeMenu";
 import { FAN_SIGN_IN, FAN_SIGN_UP, useMemberCounts } from "~/fan/member/MemberProvider";
 import { TabPlaceholder, TabState } from "~/fan/member/TabState";
 import { useMyHost, type MyHostState } from "~/fan/member/useMyHost";
@@ -18,6 +20,7 @@ import { announceQueued, focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
+import { IconButton } from "~/ui/IconButton";
 import { versionLine } from "~/ui/version";
 
 /** Said once Sign out has signed out, with focus on "Your account". */
@@ -28,7 +31,8 @@ export const SIGNED_OUT_ANNOUNCEMENT = "Signed out";
  * Create an account; a stored session that can't be refreshed, Try again and still Sign out), the door for hosts
  * and their staff (its own sign-in), About and legal, and the app's version. One Sheltüh account for both: signing
  * out here signs the door out too, with the door's own warning about unsynced let-ins and its wipe
- * (src/door/sign-out.ts). Signed in, Delete account opens the account's deletion (src/fan/delete-account). Sign out is busy while it signs out; once it has, focus goes to "Your account" and
+ * (src/door/sign-out.ts). Signed in, the ⋯ beside the title opens App v8's menu (MeMenu: Edit profile, Account with
+ * its deletion, Privacy, Help). Sign out is busy while it signs out; once it has, focus goes to "Your account" and
  * "Signed out" is said.
  */
 export default function MeScreen() {
@@ -48,10 +52,20 @@ export default function MeScreen() {
   const api = useApiClient();
   const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);
   const { state: host, reload: reloadHost } = useMyHost(api, state.status === "signed-in" ? state.userId : null, onSignedOut);
+  // The member profile's name, once there is one (an extra: without it, or if it can't be read, the email stands alone).
+  const { state: mine, refresh: refreshProfile } = useMyProfile(api);
+  const name = mine.status === "ready" ? mine.profile?.displayName : undefined;
   const focused = useIsFocused();
+  const wasFocused = useRef(focused);
   useEffect(() => {
-    if (focused && state.status === "signed-in") reloadHost();
-  }, [focused, state.status, reloadHost]);
+    if (focused && state.status === "signed-in") {
+      reloadHost();
+      if (!wasFocused.current) refreshProfile();
+    }
+    wasFocused.current = focused;
+  }, [focused, state.status, reloadHost, refreshProfile]);
+  const [menu, setMenu] = useState(false);
+  const menuButton = useRef<PressableInstance>(null);
 
   useEffect(() => {
     if (!justSignedOut || state.status !== "signed-out") return;
@@ -68,18 +82,27 @@ export default function MeScreen() {
   );
 
   return (
-    <TabScreen title="Me">
+    <TabScreen
+      title="Me"
+      action={state.status === "signed-in" ? <IconButton ref={menuButton} glass={40} icon="more" label="Account menu" onPress={() => setMenu(true)} /> : null}
+    >
+      <MeMenu visible={menu && state.status === "signed-in"} onClose={() => setMenu(false)} onOpen={(href) => router.push(href)} returnFocusTo={menuButton} />
       {state.status === "signed-in" ? (
         // App v8's profile block (F1), as far as the account has it: the avatar (the email's first letter), who's
-        // signed in, and the counts. Fans have no name, photo, bio, links or followers yet, so nor does this.
+        // signed in, and the counts. (No Been to or followers: the API has neither for a member.)
         <View>
           <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <AppText variant="fH2">{(state.email ?? "S").slice(0, 1).toUpperCase()}</AppText>
+            <AppText variant="fH2">{(name ?? state.email ?? "S").slice(0, 1).toUpperCase()}</AppText>
           </View>
+          {name ? (
+            <AppText variant="fH3" style={styles.name}>
+              {name}
+            </AppText>
+          ) : null}
           <AppText variant="label" tone="muted" style={styles.signedInAs}>
             Signed in as
           </AppText>
-          <AppText variant="fH3" selectable style={styles.email}>
+          <AppText variant={name ? "fBodyM" : "fH3"} selectable style={styles.email}>
             {state.email ?? "your Sheltüh account"}
           </AppText>
           {counts ? (
@@ -131,10 +154,7 @@ export default function MeScreen() {
         {/* App v8 has no Post tab: hosting starts from Me (HO1, "Host on Sheltüh"), the Post screen as it was. */}
         <MenuRow title="Host on Sheltüh" detail="Put your events on Sheltüh" badge={hostBadge(host)} onPress={() => router.push("/post")} />
         <MenuRow title="Door check-in" detail="For hosts and their door staff" onPress={() => router.push("/door")} />
-        <MenuRow title="About and legal" onPress={() => router.push("/acknowledgements")} last={state.status !== "signed-in"} />
-        {state.status === "signed-in" ? (
-          <MenuRow title="Delete account" detail="What’s deleted and what’s kept" onPress={() => router.push("/delete-account")} last />
-        ) : null}
+        <MenuRow title="About and legal" onPress={() => router.push("/acknowledgements")} last />
       </View>
       {version ? (
         <AppText variant="metaS" tone="muted" selectable style={styles.version}>
@@ -165,6 +185,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: figma.glassStroke,
   },
+  name: { marginTop: space(2) },
   signedInAs: { marginTop: space(2) },
   email: { marginTop: space(0.5) },
   counts: { marginTop: space(1) },

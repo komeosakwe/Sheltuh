@@ -55,6 +55,9 @@ async function applyFreeOnly() {
   await fireEvent.press(screen.getByRole("button", { name: "Done, Free" }));
 }
 
+const mockLocate = jest.fn();
+jest.mock("~/fan/map/locate", () => ({ ...jest.requireActual<typeof import("~/fan/map/locate")>("~/fan/map/locate"), locateMe: () => mockLocate() }));
+
 describe("Scene", () => {
   beforeEach(() => {
     jest.useFakeTimers({ now: NOW, doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
@@ -179,21 +182,50 @@ describe("Scene", () => {
     expect(await screen.findByRole("button", { name: "Date, Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 8 });
   });
 
-  it("has App v8's Melbourne chip between Date and Price: its sheet says the feed is Melbourne's, and filters nothing", async () => {
-    mockApi = fakeApi(() => ({ items: [publicEvent(1, { title: "Here & Now" })] }));
+  it("filters by suburb from the Area chip, on the phone, and Melbourne takes it off again", async () => {
+    mockApi = fakeApi(() => ({ items: [publicEvent(1, { title: "Up north", suburb: "Brunswick" }), publicEvent(2, { title: "By the bay", suburb: "St Kilda" })] }));
     await show(<SceneScreen />);
-    await screen.findByRole("link", { name: /^Here & Now, / });
+    await screen.findByRole("link", { name: /^Up north, / });
     const chips = screen.getAllByRole("button", { name: /^(Date|Area|Price), / }).map((chip) => chip.props.accessibilityLabel);
     expect(chips).toEqual(["Date, any", "Area, Melbourne", "Price, any"]);
-    expect(screen.getByText("Melbourne")).toBeTruthy();
-    const calls = mockApi.calls.length;
     await fireEvent.press(screen.getByRole("button", { name: "Area, Melbourne" }));
     expect(screen.getByRole("header", { name: "Area" })).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Melbourne" }).props.accessibilityState).toMatchObject({ checked: true });
-    expect(screen.getByText("Sheltüh is in Melbourne for now.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: "St Kilda" }));
+    expect(await screen.findByRole("button", { name: "Area, St Kilda" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /^By the bay, / })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Up north, / })).toBeNull();
+    // The area is the phone's own check: the API is never told.
+    expect(mockApi.calls.every((call) => !/kilda|area|lat|lng/i.test(call.path))).toBe(true);
+    await fireEvent.press(screen.getByRole("button", { name: "Area, St Kilda" }));
     await fireEvent.press(screen.getByRole("radio", { name: "Melbourne" }));
-    await waitFor(() => expect(screen.queryByRole("header", { name: "Area" })).toBeNull());
-    // Nothing to filter by: the feed isn't read again.
+    expect(await screen.findByRole("link", { name: /^Up north, / })).toBeTruthy();
+  });
+
+  it("Near me asks the phone only when it's chosen, and never sends where it is", async () => {
+    mockLocate.mockResolvedValue({ status: "found", region: { latitude: -37.7667, longitude: 144.96, latitudeDelta: 0.02, longitudeDelta: 0.02 } });
+    mockApi = fakeApi(() => ({ items: [publicEvent(1, { title: "Up north", suburb: "Brunswick" }), publicEvent(2, { title: "By the bay", suburb: "St Kilda" })] }));
+    await show(<SceneScreen />);
+    await screen.findByRole("link", { name: /^By the bay, / });
+    await fireEvent.press(screen.getByRole("button", { name: "Area, Melbourne" }));
+    expect(mockLocate).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole("radio", { name: "Near me" }));
+    expect(await screen.findByRole("button", { name: "Area, Near me" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /^Up north, / })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^By the bay, / })).toBeNull();
+    expect(mockApi.calls.every((call) => !/37\.7|144\.9/.test(call.path))).toBe(true);
+  });
+
+  it("Near me with location not allowed says so in the sheet, and filters nothing", async () => {
+    mockLocate.mockResolvedValue({ status: "denied" });
+    mockApi = fakeApi(() => ({ items: [publicEvent(1, { title: "Up north" })] }));
+    await show(<SceneScreen />);
+    await screen.findByRole("link", { name: /^Up north, / });
+    const calls = mockApi.calls.length;
+    await fireEvent.press(screen.getByRole("button", { name: "Area, Melbourne" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Near me" }));
+    expect(await screen.findByRole("button", { name: "Open Settings" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Melbourne" }).props.accessibilityState).toMatchObject({ checked: true });
     expect(mockApi.calls).toHaveLength(calls);
   });
 

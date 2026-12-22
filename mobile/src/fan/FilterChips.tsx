@@ -3,17 +3,21 @@ import { ScrollView, StyleSheet, type HostInstance, type PressableInstance } fro
 import { space } from "~/theme/tokens";
 import { focusOn } from "~/ui/announce";
 import { Chip } from "~/ui/Chip";
-import { categoryName, NO_FILTERS, priceLabel, whenLabel, type EventFilters } from "./filters";
+import { areaLabel, categoryName, NO_FILTERS, priceLabel, sortLabel, whenLabel, type EventFilters } from "./filters";
 
-/** The active filters, one removable chip each, When then Price then Scene. */
+/** The active filters, one removable chip each, in the sheet's order: date, area, price, type, then the order. */
 export function activeFilterChips(filters: EventFilters): { label: string; without: EventFilters }[] {
   const chips: { label: string; without: EventFilters }[] = [];
   const when = whenLabel(filters.when);
   if (when) chips.push({ label: when, without: { ...filters, when: NO_FILTERS.when } });
+  const area = areaLabel(filters.area);
+  if (area) chips.push({ label: area, without: { ...filters, area: NO_FILTERS.area } });
   const price = priceLabel(filters.price);
   if (price) chips.push({ label: price, without: { ...filters, price: NO_FILTERS.price } });
   const scene = categoryName(filters.category);
   if (scene) chips.push({ label: scene, without: { ...filters, category: NO_FILTERS.category } });
+  const sort = sortLabel(filters.sort);
+  if (sort) chips.push({ label: sort, without: { ...filters, sort: NO_FILTERS.sort } });
   return chips;
 }
 

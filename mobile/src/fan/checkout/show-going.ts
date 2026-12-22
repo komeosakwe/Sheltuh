@@ -25,7 +25,7 @@ export async function readShowGoing(api: ApiClient, eventId: string, signal?: Ab
 export function showGoingUnavailable(check: ShowGoingCheck): string | null {
   switch (check) {
     case "no_profile":
-      return "You’ll need a Who’s going profile first. Make one on sheltuh.com.au.";
+      return "You’ll need a profile first. Make one in Me, under Edit profile.";
     case "closed":
       return "Who’s going is off for this event.";
     default:

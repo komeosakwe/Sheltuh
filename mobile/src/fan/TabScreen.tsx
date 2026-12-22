@@ -13,11 +13,14 @@ import { useTabBarSpace } from "~/ui/TabBar";
  */
 export function TabScreen({
   title,
+  action,
   refreshControl,
   testID,
   children,
 }: {
   title: string;
+  /** At the right of the title (Me's ⋯). */
+  action?: ReactNode;
   refreshControl?: ReactElement<RefreshControlProps>;
   testID?: string;
   children: ReactNode;
@@ -35,9 +38,12 @@ export function TabScreen({
       ]}
     >
       <View style={styles.column}>
-        <AppText variant="fH2" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
-          {title}
-        </AppText>
+        <View style={styles.head}>
+          <AppText variant="fH2" accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.title}>
+            {title}
+          </AppText>
+          {action}
+        </View>
         {children}
       </View>
     </ScrollView>
@@ -46,4 +52,6 @@ export function TabScreen({
 
 const styles = StyleSheet.create({
   column: { width: "100%", maxWidth: 560, alignSelf: "center", rowGap: space(3) },
+  head: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
+  title: { flex: 1 },
 });

@@ -35,13 +35,17 @@ interface Routes {
   favourites?: (path: string) => unknown;
   ids?: string[];
   save?: (options: RequestOptions) => unknown;
+  /** GET /me/following (each page), and the followed ids. */
+  hosts?: (path: string) => unknown;
+  followed?: string[];
 }
 
 /** The API: GET /favourites (each page from `favourites`), the ids, and PUT / DELETE /events/{id}/favourite. */
-function api({ favourites = () => ({ items: [] }), ids = [], save }: Routes) {
+function api({ favourites = () => ({ items: [] }), ids = [], save, hosts = () => ({ items: [] }), followed = [] }: Routes) {
   return fakeApi((path, options) => {
     if (path === "/favourites/ids") return { eventIds: ids };
-    if (path === "/me/following/ids") return { organiserIds: [] };
+    if (path === "/me/following/ids") return { organiserIds: followed };
+    if (path.startsWith("/me/following")) return hosts(path);
     if (path === "/organisers/me") throw new ApiError(404, "Not found.");
     if (path.startsWith("/favourites")) return favourites(path);
     if (/^\/events\/[^/]+\/favourite$/.test(path)) return save ? save(options) : { favourited: options.method === "PUT" };
@@ -72,6 +76,42 @@ describe("Saved", () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  it("lists the hosts followed under Hosts, a page at a time, each opening its page", async () => {
+    const host = (n: number) => ({ organiserId: eventId(n), displayName: `Host ${n}`, notifyNewEvents: true, followedAt: "2026-11-01T00:00:00.000Z" });
+    mockApi = api({
+      favourites: () => ({ items: [saved(publicEvent(1, { title: "Here & Now" }))] }),
+      followed: [eventId(1), eventId(2)],
+      hosts: (path) => (path.includes("cursor=next") ? { items: [host(2)] } : { items: [host(1)], nextCursor: "next" }),
+    });
+    await openSaved();
+    const chip = await screen.findByRole("radio", { name: "Hosts · 2" });
+    // Read only once it's chosen.
+    expect(mockApi.calls.some((call) => call.path === "/me/following")).toBe(false);
+    await fireEvent.press(chip);
+    await fireEvent.press(await screen.findByRole("link", { name: "Host 1" }));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/organisers/[organiserId]", params: { organiserId: eventId(1) } });
+    expect(screen.queryByRole("link", { name: /^Here & Now, / })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("link", { name: "Host 2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Following Host 1" })).toBeTruthy();
+  });
+
+  it("Hosts: says so with none followed, and Try again after a failed read", async () => {
+    let fail = true;
+    mockApi = api({
+      hosts: () => {
+        if (fail) throw new ApiError(0, OFFLINE_MESSAGE);
+        return { items: [] };
+      },
+    });
+    await openSaved();
+    await fireEvent.press(await screen.findByRole("radio", { name: "Hosts" }));
+    expect(await screen.findByRole("header", { name: "Couldn’t load the hosts you follow" })).toBeTruthy();
+    fail = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("header", { name: "No hosts yet" })).toBeTruthy();
   });
 
   it("signed out, asks to sign in, with the orange Sign in and an outline Create an account, and reads nothing", async () => {

@@ -1,7 +1,7 @@
 import { useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from "react";
-import { AccessibilityInfo, StyleSheet, View, type PressableInstance } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, View, type PressableInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { formatFeedPriceParts } from "~/shared";
+import { cardDateLabel, formatFeedPriceParts, type SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
@@ -110,25 +110,57 @@ export function EventActionBar({ ref, ...props }: Props) {
 }
 
 /**
- * An ended event's bar (App v8 G1): "This night's over." and Follow host, so a fan who missed it hears about the
- * next one. Without a host to follow (no id), only the line.
+ * An ended event's bar (App v8 G1): "This night's over.", the host's next event under it ("Next one: Sat 12 Dec", a
+ * link to it, when they have one on), and Follow host. Without a host to follow (no id), only the line.
  */
-export function EndedBar({ event }: { event: Pick<ComponentProps<typeof BuyBar>["event"], "organiserId" | "organiserName"> }) {
+export function EndedBar({
+  event,
+  next,
+  now,
+  onNext,
+}: {
+  event: Pick<SheltuhEvent, "organiserId" | "organiserName">;
+  next: SheltuhEvent | null;
+  now: Date;
+  onNext: (next: SheltuhEvent) => void;
+}) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.bar, { backgroundColor: palette.background, borderTopColor: DIVIDER, paddingBottom: Math.max(insets.bottom, space(2)) }]}>
       <View style={styles.row}>
-        <AppText variant="fBodyMStrong" style={styles.price}>
-          This night’s over.
-        </AppText>
+        <View style={styles.price}>
+          <AppText variant="fBodyMStrong">This night’s over.</AppText>
+          {next ? (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={`${nextOneLabel(next, now)}, ${next.title}`}
+              hitSlop={{ top: 8, bottom: 16 }}
+              onPress={() => onNext(next)}
+              style={({ pressed }) => [styles.next, pressed && styles.pressed]}
+            >
+              <AppText variant="fMono" tone="muted" style={styles.underline}>
+                {nextOneLabel(next, now)}
+              </AppText>
+            </Pressable>
+          ) : null}
+        </View>
         {event.organiserId ? <FollowButton variant="bar" organiserId={event.organiserId} hostName={event.organiserName} /> : null}
       </View>
     </View>
   );
 }
 
+/** "Next one: Sat 12 Dec", or "Next one: Now on · until 9 pm" for one under way. */
+export function nextOneLabel(next: SheltuhEvent, now: Date): string {
+  const label = cardDateLabel(next, now);
+  return `Next one: ${"running" in label ? label.running : label.date}`;
+}
+
 const styles = StyleSheet.create({
+  next: { alignSelf: "flex-start", marginTop: space(1) },
+  pressed: { opacity: 0.6 },
+  underline: { textDecorationLine: "underline" },
   bar: { borderTopWidth: 1, paddingTop: space(2), paddingHorizontal: space(2), rowGap: space(1) },
   row: { width: "100%", maxWidth: 560, alignSelf: "center", flexDirection: "row", alignItems: "center", columnGap: space(2) },
   price: { flex: 1 },

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
-import { AccessibilityInfo, Alert, AppState, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
+import { AccessibilityInfo, Alert, AppState, Linking, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
@@ -23,6 +23,8 @@ import { TICKETS_IN_BASKETS } from "~/fan/tickets-held";
 import { adaptPublicEvent, formatAud, FREE_TICKETS_LIMIT_TEXT, getTicketBuyerTotalCents, REFUND_ACL_STATEMENT, type GoingSummary, type PublicEvent, type PublicOrganiserProfile } from "~/shared";
 import { brand, dark, fanLook, figma, radius, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
+import { calendarUrl } from "~/fan/checkout/done-share";
+import { REPORT_FAILED } from "~/fan/EventMenu";
 import { eventId, fakeApi, HOST_ID, publicEvent, ticket, type Call } from "./fan-fixtures";
 import { fakeAuth } from "./fake-auth";
 import { FanProviders, SIGNED_IN, SIGNED_OUT } from "./member-harness";
@@ -68,9 +70,11 @@ interface Answers {
   mine?: (method: string) => unknown;
   /** The ticketless "I'm going" (GET, PUT, DELETE …/interested/me); none: the route isn't there (an older server). */
   interest?: (method: string) => unknown;
+  /** The host's upcoming events (GET /organisers/{id}/profile), or a function that throws. */
+  hostEvents?: PublicEvent[] | (() => never);
 }
 
-function route({ event, going = OPEN_GOING, mine, interest }: Answers) {
+function route({ event, going = OPEN_GOING, mine, interest, hostEvents = [] }: Answers) {
   return (path: string, options: RequestOptions = {}) => {
     if (path.endsWith("/interested/me")) {
       if (!interest) throw new ApiError(404, "Not found.");
@@ -84,6 +88,9 @@ function route({ event, going = OPEN_GOING, mine, interest }: Answers) {
     if (path === "/favourites/ids") return { eventIds: [] };
     if (path === "/me/following/ids") return { organiserIds: [] };
     if (path === "/organisers/me") throw new ApiError(404, "Not found.");
+    if (path === `/organisers/${HOST_ID}/profile`) {
+      return { organiserId: HOST_ID, displayName: "Here & Now Collective", description: "", categories: [], socialLinks: {}, memberSince: "2026-03", upcomingEvents: typeof hostEvents === "function" ? hostEvents() : hostEvents, recentEvents: [] };
+    }
     if (path.endsWith("/favourite")) return { favourited: options.method === "PUT" };
     if (path.startsWith("/events/slug/")) return typeof event === "function" ? event() : event;
     if (path.endsWith("/going") || path.endsWith("/external-going")) return typeof going === "function" ? going() : going;
@@ -459,7 +466,7 @@ describe("the event page", () => {
       await act(async () => undefined);
       await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
       const sheet = await prompt();
-      expect(sheet.getByText("You’ve got a ticket. Make your Who’s going profile on sheltuh.com.au to join the list.")).toBeTruthy();
+      expect(sheet.getByText("You’ve got a ticket. Make a profile in Me to join the list.")).toBeTruthy();
       await fireEvent.press(sheet.getByRole("button", { name: "Done" }));
       await waitFor(() => expect(screen.queryByTestId("going-prompt")).toBeNull());
     });
@@ -537,7 +544,7 @@ describe("the event page", () => {
       await screen.findByRole("button", { name: "I’m going to Here & Now" });
       await fireEvent.press(screen.getByRole("button", { name: /Are you going too\?$/ }));
       const sheet = await prompt();
-      expect(sheet.getByText("Say you’re going to add to the count, or make a Who’s going profile on sheltuh.com.au to join the list.")).toBeTruthy();
+      expect(sheet.getByText("Say you’re going to add to the count, or make a profile in Me to join the list.")).toBeTruthy();
     });
 
     it("the going row shows Who’s going and the ticketless count as two numbers, never their sum", async () => {
@@ -732,12 +739,12 @@ describe("the event page", () => {
     });
   });
 
-  describe("Save in the header", () => {
-    it("reads Back, Share, then Save, before the page", async () => {
+  describe("Save, beside the event's type and time", () => {
+    it("reads Back, the menu, Save, then Share", async () => {
       await openEvent(publicEvent(1, { title: "Here & Now" }));
       await screen.findByRole("header", { name: "Here & Now" });
       const buttons = screen.getAllByRole("button").map((button) => button.props.accessibilityLabel as string);
-      expect(buttons.slice(0, 3)).toEqual(["Back", "Share Here & Now", "Save Here & Now"]);
+      expect(buttons.slice(0, 4)).toEqual(["Back", "More about Here & Now", "Save Here & Now", "Share Here & Now"]);
     });
 
     it("signed out, opens the sign-in prompt", async () => {
@@ -764,6 +771,49 @@ describe("the event page", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Save Here & Now" }));
       expect(screen.queryByLabelText(SHARE_FAILED_MESSAGE)).toBeNull();
       share.mockRestore();
+    });
+  });
+
+  describe("the ⋯ menu", () => {
+    const openMenu = async () => fireEvent.press(await screen.findByRole("button", { name: "More about Here & Now" }));
+
+    it("adds the event to a calendar through the site's calendar file, and closes", async () => {
+      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
+      await openMenu();
+      await fireEvent.press(await screen.findByRole("link", { name: /^Add to calendar/ }));
+      expect(openBrowser).toHaveBeenLastCalledWith(calendarUrl("here-and-now"));
+      await waitFor(() => expect(screen.queryByRole("link", { name: /^Add to calendar/ })).toBeNull());
+    });
+
+    it("reports the event by email to Sheltüh, naming it", async () => {
+      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue();
+      await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
+      await openMenu();
+      await fireEvent.press(await screen.findByRole("link", { name: /^Report this event/ }));
+      const url = decodeURIComponent(String(openURL.mock.calls[0]?.[0]));
+      expect(url).toMatch(/^mailto:/);
+      expect(url).toContain("Here & Now");
+      expect(url).toContain(siteUrl("/events/here-and-now"));
+      openURL.mockRestore();
+    });
+
+    it("with no email app, gives the address to write to", async () => {
+      const openURL = jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no mail app"));
+      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await openMenu();
+      await fireEvent.press(await screen.findByRole("link", { name: /^Report this event/ }));
+      expect(await screen.findByText(REPORT_FAILED)).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith(REPORT_FAILED);
+      openURL.mockRestore();
+    });
+
+    it("an ended event can be reported, not added to a calendar", async () => {
+      jest.setSystemTime(Date.parse("2026-11-15T00:00:00.000Z"));
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await openMenu();
+      expect(await screen.findByRole("link", { name: /^Report this event/ })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /^Add to calendar/ })).toBeNull();
     });
   });
 
@@ -1218,6 +1268,37 @@ describe("the event page", () => {
       // Two Follows (the host row's and the bar's), both naming the host.
       expect(screen.getAllByRole("button", { name: /^Follow / })).toHaveLength(2);
       expect(screen.getByText("Follow host")).toBeTruthy();
+    });
+
+    it("an ended event's bar leads to the host's soonest other event", async () => {
+      jest.setSystemTime(Date.parse("2026-11-15T00:00:00.000Z"));
+      const later = publicEvent(3, { title: "January", startsAt: "2027-01-09T06:00:00.000Z", endsAt: "2027-01-09T10:00:00.000Z" });
+      const next = publicEvent(2, { slug: "december", title: "December", startsAt: "2026-12-12T06:00:00.000Z", endsAt: "2026-12-12T10:00:00.000Z" });
+      await openEvent(publicEvent(1, { title: "Last week" }), {}, { hostEvents: [publicEvent(1), later, next] });
+      const link = await screen.findByRole("link", { name: "Next one: Sat 12 Dec, December" });
+      await fireEvent.press(link);
+      expect(mockPush).toHaveBeenCalledWith({ pathname: "/events/[slug]", params: { slug: "december" } });
+    });
+
+    it("an ended event's bar has no Next one when the host has nothing on, or it can't be read", async () => {
+      jest.setSystemTime(Date.parse("2026-11-15T00:00:00.000Z"));
+      await openEvent(publicEvent(1, { title: "Last week" }), {}, { hostEvents: [publicEvent(1)] });
+      expect(await screen.findByText("This night’s over.")).toBeTruthy();
+      expect(screen.queryByText(/^Next one/)).toBeNull();
+      await screen.unmount();
+      await openEvent(publicEvent(1, { title: "Last week" }), {}, {
+        hostEvents: () => {
+          throw new ApiError(0, OFFLINE_MESSAGE);
+        },
+      });
+      expect(await screen.findByText("This night’s over.")).toBeTruthy();
+      expect(screen.queryByText(/^Next one/)).toBeNull();
+    });
+
+    it("an event still to come doesn't read the host's page", async () => {
+      await openEvent(publicEvent(1, { title: "Here & Now" }));
+      await screen.findByRole("header", { name: "Here & Now" });
+      expect(paths()).not.toContain(`/organisers/${HOST_ID}/profile`);
     });
 
     it("counts an external event's tap before opening its host's ticket site", async () => {

@@ -13,6 +13,8 @@ export type {
   AccountDeletionState,
   AdminEventRecord,
   AustralianTimeZone,
+  BlockInput,
+  BlockRecord,
   CancelOrderResult,
   CheckInInput,
   CheckInLogEntry,
@@ -36,11 +38,14 @@ export type {
   FavouriteEvent,
   FavouriteIds,
   FavouriteState,
+  FollowedOrganiser,
   FollowingIds,
   FollowStatus,
+  GoingAttendee,
   GoingSummary,
   JoinWaitlistResult,
   MAX_UNDO_REASON_LENGTH,
+  MemberProfile,
   MIN_UNDO_REASON_LENGTH,
   MyExternalGoing,
   MyGoingStatus,
@@ -62,10 +67,16 @@ export type {
   PlaceDetails,
   PlacesAutocompleteResponse,
   PlaceSuggestion,
+  ProfileInput,
+  ProfilePatchInput,
+  ProfileRecord,
   PublicOrganiserProfile,
   PublishEventConflictCode,
   PublishEventResponse,
   ReceivedTicket,
+  ReportInput,
+  ReportReason,
+  ReportReceipt,
   StateCode,
   TicketGroup,
   TicketingMode,
@@ -149,7 +160,7 @@ export {
 } from "@/lib/pricing";
 export { URL_DISALLOWED } from "@/lib/ticketing";
 export { goesToSeatPage, quickBuyHref, quickBuyLabel, type QuickBuyLabel } from "@/lib/quick-buy";
-export { isSafeTicketUrl, organiserPageLink, publicEventUrl } from "@/lib/event-url";
+export { isSafeTicketUrl, organiserPageLink, publicEventUrl, reportEventHref } from "@/lib/event-url";
 export { parseTrackingRef } from "@/lib/tracking-ref";
 export { DEFAULT_REFUND_POLICY, refundPolicySummary, refundTermsLine, REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
 export {
@@ -222,7 +233,7 @@ export {
 } from "@/lib/ticket-qr";
 export { eventPlaceName, venueLines } from "@/lib/place";
 export { appleMapsHref, directionsHref, googlePlaceHref } from "@/lib/maps";
-export { MELBOURNE_DEFAULT_CENTER, resolveMapCoordinates } from "@/lib/geo";
+export { distanceKm, MELBOURNE_DEFAULT_CENTER, resolveMapCoordinates } from "@/lib/geo";
 export { formatRuns, type TextRun } from "@/lib/formatted-text";
 export { initialsFor } from "@/lib/initials";
 export {
@@ -362,3 +373,4 @@ export {
   RECENT_SIGN_IN_MINUTES,
 } from "@/lib/account-deletion";
 export { SUPPORT_EMAIL } from "@/lib/contact";
+export { DISPLAY_NAME_MAX, endSentence, validateDisplayName } from "@/lib/display-name";

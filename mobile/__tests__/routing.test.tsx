@@ -20,6 +20,11 @@ import * as FanSignUp from "~/app/(fan)/account/sign-up";
 import * as FanVerifyEmail from "~/app/(fan)/account/verify-email";
 import * as Welcome from "~/app/(fan)/welcome";
 import * as DeleteAccount from "~/app/(fan)/delete-account";
+import * as SettingsAccount from "~/app/(fan)/settings/account";
+import * as SettingsBlocked from "~/app/(fan)/settings/blocked";
+import * as SettingsHelp from "~/app/(fan)/settings/help";
+import * as SettingsPrivacy from "~/app/(fan)/settings/privacy";
+import * as SettingsProfile from "~/app/(fan)/settings/profile";
 import * as EventPage from "~/app/(fan)/events/[slug]";
 import * as Checkout from "~/app/(fan)/checkout";
 import * as Seats from "~/app/(fan)/seats/[slug]";
@@ -101,12 +106,24 @@ const APP = {
   "(fan)/account/verify-email": FanVerifyEmail,
   "(fan)/account/reset-password": FanResetPassword,
   "(fan)/delete-account": DeleteAccount,
+  "(fan)/settings/account": SettingsAccount,
+  "(fan)/settings/blocked": SettingsBlocked,
+  "(fan)/settings/help": SettingsHelp,
+  "(fan)/settings/privacy": SettingsPrivacy,
+  "(fan)/settings/profile": SettingsProfile,
   "(host)/_layout": HostLayout,
   "(host)/sign-in": SignIn,
   "(host)/reset-password": ResetPassword,
   "(host)/door/_layout": DoorLayout,
   "(host)/door/index": DoorPicker,
 };
+
+/** From Me: ⋯, Account, Delete account. */
+async function openDeletion() {
+  await fireEvent.press(await screen.findByRole("button", { name: "Account menu" }));
+  await fireEvent.press(await screen.findByRole("link", { name: "Account" }));
+  await fireEvent.press(await screen.findByRole("link", { name: "Delete account, What’s deleted and what’s kept" }));
+}
 
 function api() {
   return fakeApi((path) => {
@@ -118,7 +135,8 @@ function api() {
     if (/^\/events\/[^/]+\/favourite$/.test(path)) return { favourited: true };
     if (path === "/favourites/ids") return { eventIds: [] };
     if (path === "/me/following/ids") return { organiserIds: [] };
-    if (path === "/organisers/me") throw new ApiError(404, "Not found.");
+    if (path === "/organisers/me" || path === "/profiles/me") throw new ApiError(404, "Not found.");
+    if (path === "/blocks") return { items: [] };
     if (path === "/me/account-deletion") return { mode: "delete", recentSignIn: true, withdrawsBuyerDetails: true, upcoming: { bought: 0, received: 0 } };
     if (path.startsWith("/favourites")) return { items: [] };
     if (path === `/organisers/${HOST_ID}/profile`) {
@@ -629,11 +647,25 @@ describe("the app's routes", () => {
     it("opens Delete account from Me, signed in, and stays on it (it isn't an account screen)", async () => {
       const app = await openApp(SIGNED_IN);
       await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Delete account, What’s deleted and what’s kept" }));
+      await openDeletion();
       expect(await screen.findByRole("button", { name: "Delete account" })).toBeTruthy();
       expect(app.getPathname()).toBe("/delete-account");
       await fireEvent.press(screen.getByRole("button", { name: "Back" }));
-      expect(await screen.findByRole("header", { name: "Me" })).toBeTruthy();
+      expect(await screen.findByRole("header", { name: "Account" })).toBeTruthy();
+      expect(app.getPathname()).toBe("/settings/account");
+    });
+
+    it("opens each page off Me's ⋯ menu, and comes back to Me", async () => {
+      const app = await openApp(SIGNED_IN);
+      await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
+      for (const [row, path] of [["Edit profile", "/settings/profile"], ["Privacy", "/settings/privacy"], ["Help", "/settings/help"]] as const) {
+        await fireEvent.press(await screen.findByRole("button", { name: "Account menu" }));
+        await fireEvent.press(await screen.findByRole("link", { name: row }));
+        expect(await screen.findByRole("header", { name: row })).toBeTruthy();
+        expect(app.getPathname()).toBe(path);
+        await act(async () => router.back());
+        expect(await screen.findByRole("header", { name: "Me" })).toBeTruthy();
+      }
     });
 
     it("signed out, Delete your account from About signs in and comes back to it", async () => {
@@ -654,7 +686,7 @@ describe("the app's routes", () => {
       const base = mockApi;
       mockApi = fakeApi((path, options) => (path === "/me" && options?.method === "DELETE" ? undefined : base.request(path, options)));
       await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Delete account, What’s deleted and what’s kept" }));
+      await openDeletion();
       await fireEvent.press(await screen.findByRole("button", { name: "Delete account" }));
       const buttons = (alert.mock.calls[alert.mock.calls.length - 1]?.[2] ?? []) as AlertButton[];
       await act(async () => buttons.find((button) => button.style === "destructive")?.onPress?.());
@@ -677,7 +709,7 @@ describe("the app's routes", () => {
           : base.request(path, options),
       );
       await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Delete account, What’s deleted and what’s kept" }));
+      await openDeletion();
       await fireEvent.press(await screen.findByRole("button", { name: "Forgot password?" }));
       const buttons = (alert.mock.calls[alert.mock.calls.length - 1]?.[2] ?? []) as AlertButton[];
       await act(async () => buttons.find((button) => button.text === "Sign out and reset")?.onPress?.());

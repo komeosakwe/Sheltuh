@@ -1,10 +1,14 @@
-import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Linking, Platform, StyleSheet, View } from "react-native";
 import { EVENT_CATEGORIES, type EventCategory } from "~/shared";
 import { space } from "~/theme/tokens";
+import { AppText } from "~/ui/AppText";
 import { Chip } from "~/ui/Chip";
+import { TextLink } from "~/ui/TextLink";
 import { DayStrip } from "./DayStrip";
-import { dayLabel, stripDays, type WhenFilter } from "./filters";
+import { AREA, AREA_SUBURBS, dayLabel, SORTS, stripDays, type AreaFilter, type EventFilters, type SortBy, type WhenFilter } from "./filters";
+import { locateMe } from "./map/locate";
+import { DENIED_NOTE, UNAVAILABLE_NOTE, type LocateNote } from "./map/LocateButton";
 
 /**
  * The filter set's When and Scene sections as option chips (docs/design/app-fan-b1.md §6.5): Scene's one-section
@@ -96,6 +100,100 @@ export function WhenOptions({ when, now, onSelect }: { when: WhenFilter; now: Da
           <DayStrip days={days} selected={when.kind === "day" ? when.date : null} onSelect={(date) => onSelect({ kind: "day", date })} />
         </View>
       ) : null}
+    </View>
+  );
+}
+
+const AREA_OPTIONS: { label: string; value: AreaFilter }[] = [
+  { label: AREA, value: "any" },
+  { label: "Near me", value: "near" },
+  ...AREA_SUBURBS.map(({ label, value }) => ({ label, value })),
+];
+
+type HereChange = Partial<Pick<EventFilters, "area" | "sort" | "here">>;
+
+/**
+ * Where the phone is, for Near me and Nearest: asked for on the tap that needs it (the permission too, never before),
+ * then handed back with the choice. Not found or not allowed, nothing is chosen and the line under the options says so.
+ */
+function useWithHere(onSelect: (change: HereChange) => void) {
+  const [finding, setFinding] = useState(false);
+  const [note, setNote] = useState<LocateNote>(null);
+  // Counts choices, so a position that arrives after another choice (or after the sheet closed) chooses nothing.
+  const turn = useRef(0);
+  useEffect(
+    () => () => {
+      turn.current = -1;
+    },
+    [],
+  );
+  const choose = (change: HereChange, needsHere: boolean) => {
+    const mine = (turn.current += 1);
+    setNote(null);
+    setFinding(needsHere);
+    if (!needsHere) {
+      onSelect(change);
+      return;
+    }
+    const failed = (why: "denied" | "unavailable") => {
+      setFinding(false);
+      setNote(why);
+      AccessibilityInfo.announceForAccessibility(why === "denied" ? DENIED_NOTE : UNAVAILABLE_NOTE);
+    };
+    locateMe().then(
+      (found) => {
+        if (turn.current !== mine) return;
+        if (found.status !== "found") {
+          failed(found.status);
+          return;
+        }
+        setFinding(false);
+        onSelect({ ...change, here: { lat: found.region.latitude, lng: found.region.longitude } });
+      },
+      () => {
+        if (turn.current === mine) failed("unavailable");
+      },
+    );
+  };
+  return { finding, note, choose };
+}
+
+/** Finding the phone, or why it couldn't be (with the way to the phone's settings when it isn't allowed). */
+function HereNote({ finding, note }: { finding: boolean; note: LocateNote }) {
+  if (!finding && !note) return null;
+  return (
+    <View>
+      <AppText variant="fBodyS" tone="muted" accessibilityLiveRegion="polite">
+        {finding ? "Finding where you are…" : note === "denied" ? DENIED_NOTE : UNAVAILABLE_NOTE}
+      </AppText>
+      {/* The web preview has no settings to open. */}
+      {note === "denied" && Platform.OS !== "web" ? (
+        <TextLink role="button" label="Open Settings" hint="Opens your phone’s settings" onPress={() => void Linking.openSettings().catch(() => undefined)} />
+      ) : null}
+    </View>
+  );
+}
+
+/** App v8's Area group (D1): all of Melbourne, Near me (within 5 km), or one of its suburbs. */
+export function AreaOptions({ area, onSelect }: { area: AreaFilter; onSelect: (change: HereChange) => void }) {
+  const { finding, note, choose } = useWithHere(onSelect);
+  return (
+    <View style={styles.when}>
+      <OptionGroup name="Area" options={AREA_OPTIONS} isSelected={(value) => value === area} onSelect={(value) => choose({ area: value }, value === "near")} />
+      <HereNote finding={finding} note={note} />
+    </View>
+  );
+}
+
+const SORT_OPTIONS: { label: string; value: SortBy }[] = SORTS.map(({ label, value }) => ({ label, value }));
+
+/** App v8's Sort by group (D1): Soonest, Nearest, Most going. */
+export function SortOptions({ sort, onSelect }: { sort: SortBy; onSelect: (change: HereChange) => void }) {
+  const { finding, note, choose } = useWithHere(onSelect);
+  return (
+    <View style={styles.when}>
+      <OptionGroup name="Sort by" options={SORT_OPTIONS} isSelected={(value) => value === sort} onSelect={(value) => choose({ sort: value }, value === "nearest")} />
+      <HereNote finding={finding} note={note} />
     </View>
   );
 }

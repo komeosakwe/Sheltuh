@@ -32,10 +32,16 @@ jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockTickets
 let mockOrganiser: () => unknown = () => {
   throw new ApiError(404, "Not found.");
 };
+/** The account's member profile (GET /profiles/me): none, unless a test makes one. */
+const noProfile = (): unknown => {
+  throw new ApiError(404, "Not found.");
+};
+let mockProfile = noProfile;
 const mockApi: ApiClient = {
   origin: "https://sheltuh.example",
   request: async <T,>(path: string) => {
     if (path === "/organisers/me") return mockOrganiser() as T;
+    if (path === "/profiles/me") return mockProfile() as T;
     throw new Error(`unexpected ${path}`);
   },
   assetUrl: () => undefined,
@@ -78,6 +84,7 @@ describe("Me", () => {
     mockDoor.wipe.mockClear();
     mockRecent.clear.mockClear();
     mockLargeText = false;
+    mockProfile = noProfile;
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -279,20 +286,34 @@ describe("Me", () => {
     expect(mockPush).toHaveBeenCalledWith("/door");
   });
 
-  it("signed in, offers Delete account last (a plain row, not red), which opens the deletion screen", async () => {
+  it("signed in, has a ⋯ menu to Edit profile, Account, Privacy and Help, and no deletion on the page itself", async () => {
     await renderMe(fakeAuth(SIGNED_IN));
-    const row = screen.getByRole("link", { name: "Delete account, What’s deleted and what’s kept" });
-    // The last row: About gives up its place (and its divider comes back).
-    expect(row.parent).not.toHaveStyle({ borderBottomWidth: 1 });
-    expect(screen.getByRole("link", { name: "About and legal" }).parent).toHaveStyle({ borderBottomWidth: 1 });
-    await fireEvent.press(row);
-    expect(mockPush).toHaveBeenCalledWith("/delete-account");
+    expect(screen.queryByRole("link", { name: /Delete account/ })).toBeNull();
+    for (const [name, path] of [
+      ["Edit profile", "/settings/profile"],
+      ["Account", "/settings/account"],
+      ["Privacy", "/settings/privacy"],
+      ["Help", "/settings/help"],
+    ] as const) {
+      await fireEvent.press(screen.getByRole("button", { name: "Account menu" }));
+      await fireEvent.press(await screen.findByRole("link", { name }));
+      expect(mockPush).toHaveBeenLastCalledWith(path);
+      // The menu is gone as its page opens.
+      await waitFor(() => expect(screen.queryByRole("link", { name })).toBeNull());
+    }
   });
 
-  it("signed out, has no Delete account row (the deletion screen says how from About)", async () => {
+  it("signed out, has no menu", async () => {
     await renderMe();
-    expect(screen.queryByRole("link", { name: /Delete account/ })).toBeNull();
-    expect(screen.getByRole("link", { name: "About and legal" }).parent).not.toHaveStyle({ borderBottomWidth: 1 });
+    expect(screen.queryByRole("button", { name: "Account menu" })).toBeNull();
+  });
+
+  it("shows the profile's name over the email once there is one", async () => {
+    mockProfile = () => ({ displayName: "Alex Chen", hasAvatar: false });
+    await renderMe(fakeAuth(SIGNED_IN));
+    expect(await screen.findByText("Alex Chen")).toBeTruthy();
+    expect(screen.getByText("fan@example.com")).toBeTruthy();
+    expect(screen.getByText("A", { includeHiddenElements: true })).toBeTruthy();
   });
 
   it("opens About and legal", async () => {

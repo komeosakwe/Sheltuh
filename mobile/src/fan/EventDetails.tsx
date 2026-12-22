@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Pressable, StyleSheet, View, type HostInstance } from "react-native";
 import { isUuid } from "~/api/ids";
 import { categoryLabel, eventZone, formatEventPageLastEntry, hasEnded, type SheltuhEvent } from "~/shared";
@@ -28,6 +28,8 @@ interface Props {
   /** The account's own "I'm going" (App v8's Going button), when the page has one. */
   imGoing?: ImGoing;
   onHost: (organiserId: string) => void;
+  /** Save and Share (App v8 E1), at the right of the type and time. */
+  actions?: ReactNode;
   /** A tap on who's going (its left side): "Are you going too?" (GoingPrompt), or sign in first. None once ended. */
   onGoingRow?: (opener: RefObject<HostInstance | null>) => void;
   /** The going row's left side, for focus to come back to. */
@@ -41,7 +43,7 @@ interface Props {
  * never blank: the brand tiles (GoingTiles) and what can honestly be said (goingRowText) on the left, the Going
  * button on the right.
  */
-export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onGoingRow, goingRowRef }: Props) {
+export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, actions, onGoingRow, goingRowRef }: Props) {
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
   const location = venueLocation(event);
@@ -59,6 +61,7 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onG
       <EventImage event={event} uri={assetUrl(event.imageUrl)} aspect={358 / 288} radius={radius.control} dimmed={ended || event.soldOut === true} />
       <View style={styles.content}>
         <View style={styles.titleBlock}>
+          <View style={styles.metaRow}>
           <View style={styles.tagRow} accessible accessibilityLabel={[tags, when].filter(Boolean).join(", ")}>
             {tags ? (
               <AppText variant="fLabel" style={{ color: brand.signal }}>
@@ -68,6 +71,8 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, onG
             <AppText variant="fMono" tone="muted" style={styles.when}>
               {when}
             </AppText>
+          </View>
+          {actions ? <View style={styles.actions}>{actions}</View> : null}
           </View>
           {/* App v8 sets the title in Bootzy (App/Display 32). */}
           <AppText variant="fDisplay" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
@@ -179,7 +184,10 @@ function GoingLine({ lines, quiet }: { lines: readonly string[]; quiet: boolean 
 const styles = StyleSheet.create({
   content: { paddingTop: space(3), rowGap: space(3) },
   titleBlock: { rowGap: space(1) },
-  tagRow: { flexDirection: "row", flexWrap: "wrap", columnGap: space(1) },
+  metaRow: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
+  tagRow: { flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: space(1) },
+  // E1: a 24 heart and a 24 share, 16 apart (48 to touch, by slop).
+  actions: { flexDirection: "row", columnGap: space(2) },
   when: { flexShrink: 1 },
   // E1's going row: who's going on the left, the Going button (94 by 32) on the right.
   goingRow: { flexDirection: "row", alignItems: "center", columnGap: space(2) },

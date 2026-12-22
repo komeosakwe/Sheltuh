@@ -74,8 +74,8 @@ export function parseRetryAfter(value: string | null | undefined, now: number): 
 /** The headers the client sets itself (and only itself): RequestOptions.headers can't send these. */
 export const OWN_HEADERS: readonly string[] = ["accept", "authorization", "content-type", "user-agent"];
 
-/** The methods the app sends: reads, and a member's changes (PUT and DELETE for saving, unfollowing). */
-export type RequestMethod = "GET" | "POST" | "PUT" | "DELETE";
+/** The methods the app sends: reads, and a member's changes (PUT and DELETE for saving, unfollowing; PATCH for their profile). */
+export type RequestMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface RequestOptions {
   method?: RequestMethod;

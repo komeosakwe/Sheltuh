@@ -1,7 +1,7 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { AppState, Platform, RefreshControl, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
+import { AppState, Platform, RefreshControl, ScrollView, StyleSheet, View, type HostInstance, type PressableInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { recordOutbound } from "~/api/events";
 import { useApiClient } from "~/api/useApiClient";
@@ -13,6 +13,7 @@ import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
 import { openNativeCheckout } from "~/fan/checkout/checkout-draft";
 import { useWaitlist } from "~/fan/checkout/useWaitlist";
 import { EventDetails } from "~/fan/EventDetails";
+import { EventMenu } from "~/fan/EventMenu";
 import { FanHeader } from "~/fan/FanHeader";
 import { GoingPrompt } from "~/fan/GoingPrompt";
 import { useMember } from "~/fan/member/MemberProvider";
@@ -24,6 +25,7 @@ import { useEvent } from "~/fan/useEvent";
 import { ticketPanel } from "~/fan/ticket-panel";
 import { useGoing } from "~/fan/useGoing";
 import { useImGoing } from "~/fan/useImGoing";
+import { useNextOne } from "~/fan/useNextOne";
 import { goesToSeatPage, hasEnded, parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
@@ -36,7 +38,7 @@ import { StateMessage } from "~/ui/StateMessage";
  * The buy panel chooses tickets (docs/design/app-fan-b4.md §5.3); its Checkout opens the app's own checkout, and a
  * seated event's Choose seats the app's seat picker, whose Continue opens the same checkout. A sold-out event's Join waitlist is
  * the app's own (§5.4: useWaitlist, with the sign-in prompt first when signed out); Share sends the page's
- * public address; Save keeps it in Saved. A view is counted once per event per run of the app, crediting a
+ * public address; Save keeps it in Saved; ⋯ adds it to a calendar or reports it. An ended one leads to the host's next. A view is counted once per event per run of the app, crediting a
  * tracking link's code.
  */
 export default function EventScreen() {
@@ -63,6 +65,10 @@ export default function EventScreen() {
   // The going row's "Are you going too?", and the bar whose tickets it can lead to.
   const [asking, setAsking] = useState(false);
   const goingRow = useRef<HostInstance | null>(null);
+  const [menu, setMenu] = useState(false);
+  const menuButton = useRef<PressableInstance>(null);
+  const ended = event !== null && hasEnded(event, now);
+  const nextOne = useNextOne(api, ended ? event : null);
   const bar = useRef<EventActionBarHandle>(null);
   const askGoing = (opener: RefObject<HostInstance | null>) => {
     // Signed out (a session that ended here): sign in first, then the question, on this event.
@@ -116,12 +122,12 @@ export default function EventScreen() {
     if (Platform.OS !== "android") reload({ silent: true });
   };
 
-  // No Share or Save until there's an event (not while loading, nor for one that isn't available). Share, then
-  // Save (B1's order); a tap on either clears the last one's notice.
+  // Save, then Share, beside the event's type and time (App v8 E1); a tap on either clears the last one's notice.
   const actions = event ? (
     <>
+      <SaveButton compact eventId={event.id} title={event.title} onPress={() => setShareFailedFor(null)} />
       <IconButton
-        glass={40}
+        compact
         icon="share"
         label={`Share ${event.title}`}
         onPress={() => {
@@ -129,13 +135,17 @@ export default function EventScreen() {
           openShareSheet(eventShareContent(event, siteUrl(""))).catch(() => setShareFailedFor(slug));
         }}
       />
-      <SaveButton glass={40} eventId={event.id} title={event.title} onPress={() => setShareFailedFor(null)} />
     </>
   ) : undefined;
 
   return (
     <View style={[styles.fill, { backgroundColor: palette.background }]}>
-      <FanHeader onBack={back} actions={actions} divided={scrolled} />
+      <FanHeader
+        onBack={back}
+        // No menu until there's an event (not while loading, nor for one that isn't available).
+        actions={event ? <IconButton ref={menuButton} glass={40} icon="more" label={`More about ${event.title}`} onPress={() => setMenu(true)} /> : undefined}
+        divided={scrolled}
+      />
       {state.status === "ready" && event ? (
         <>
           <ScrollView
@@ -160,6 +170,7 @@ export default function EventScreen() {
                 now={now}
                 going={going}
                 imGoing={imGoing}
+                actions={actions}
                 // Signed in, only once there's something to offer (what this account can do is read).
                 onGoingRow={!member.signedIn || imGoing.ask ? askGoing : undefined}
                 goingRowRef={goingRow}
@@ -188,9 +199,10 @@ export default function EventScreen() {
               onJoinWaitlist={waitlist.join}
               onLeaveWaitlist={waitlist.leave}
             />
-          ) : hasEnded(event, now) ? (
-            <EndedBar event={event} />
+          ) : ended ? (
+            <EndedBar event={event} next={nextOne} now={now} onNext={(next) => router.push({ pathname: "/events/[slug]", params: { slug: next.slug } })} />
           ) : null}
+          <EventMenu visible={menu} event={event} ended={ended} onClose={() => setMenu(false)} returnFocusTo={menuButton} />
           {imGoing.ask ? (
             <GoingPrompt
               visible={asking}

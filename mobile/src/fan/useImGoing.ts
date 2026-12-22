@@ -15,7 +15,7 @@ export const GOING_ENDED = "This event’s over, so going’s closed.";
 /** 409 `external`: the host moved the tickets elsewhere since the page was read. */
 export const GOING_EXTERNAL = "Tickets for this one are sold elsewhere now. Pull down to refresh.";
 /** Who's Going's 409: no profile (private.set_going's `no_profile`). */
-export const GOING_NEEDS_PROFILE = "Make your Who’s going profile on sheltuh.com.au first.";
+export const GOING_NEEDS_PROFILE = "Make your profile first: Me, then Edit profile.";
 /** 429: 30 taps an hour. */
 export const GOING_TOO_MANY = "That’s a lot of taps. Try again in a few minutes.";
 

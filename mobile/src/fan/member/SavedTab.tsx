@@ -21,17 +21,18 @@ import { EventTile } from "../EventTile";
 import { useLargeText } from "../large-text";
 import { FeedFooter, RefreshNotice, RowPlaceholders } from "../FeedParts";
 import { ConfirmEmailState } from "./ConfirmEmailState";
+import { FollowedHosts } from "./FollowedHosts";
 import { FAN_SIGN_IN, FAN_SIGN_UP, useMember } from "./MemberProvider";
 import { TabState } from "./TabState";
 import { useSavedEvents, type SavedState } from "./useSavedEvents";
 
-type Shelf = "upcoming" | "past";
+type Shelf = "upcoming" | "past" | "hosts";
 
 /**
  * Saved (App v8 S1): "Saved" over "Only you see this", the Coming up and Past chips (each with its count once every
  * page is read), then the saved events as a two-column grid of event tiles (24 between rows, 16 between columns),
- * newest saved first. The Figma's Hosts chip (followed hosts) isn't here: the API has no list of them to show. Each
- * tile has its Save on the photo. Unsaving here flips the bookmark but keeps the row until the tab is left (it's read again on coming
+ * newest saved first; the Hosts chip lists the hosts followed instead (FollowedHosts, read when it's chosen, and
+ * there even when the saved events couldn't be read). Each tile has its Save on the photo. Unsaving here flips the bookmark but keeps the row until the tab is left (it's read again on coming
  * back) or refreshed, so a mis-tap is undone by tapping again. Each page's events are marked saved (the saved ids
  * may be older, or not read yet), and the ids are read again each time the tab comes into view, so a row's
  * bookmark shows what's saved. Signed out: sign in or create an account.
@@ -81,7 +82,10 @@ export function SavedTab() {
   const all = ready ? ready.items : [];
   const past = all.filter((item) => hasEnded(item.event, now));
   const upcoming = all.filter((item) => !hasEnded(item.event, now));
-  const items = shelf === "past" ? past : upcoming;
+  const items = shelf === "hosts" ? [] : shelf === "past" ? past : upcoming;
+  // An unconfirmed email reads neither list, so there's nothing to choose between.
+  const chips = account !== null && (state.status === "ready" || (state.status === "error" && !state.unverified));
+  const hosts = member.counts?.following ?? 0;
   // The counts are only sure once there's no page left to read.
   const counted = ready !== null && ready.nextCursor === null;
   const refresh = () => {
@@ -100,7 +104,7 @@ export function SavedTab() {
           Only you see this
         </AppText>
       </View>
-      {ready ? (
+      {chips ? (
         <View style={styles.shelves} accessibilityRole="radiogroup" accessibilityLabel="Show">
           <Chip
             kind="option"
@@ -109,9 +113,10 @@ export function SavedTab() {
             onPress={() => setShelf("upcoming")}
           />
           <Chip kind="option" label={counted && past.length > 0 ? `Past · ${past.length}` : "Past"} selected={shelf === "past"} onPress={() => setShelf("past")} />
+          <Chip kind="option" label={hosts > 0 ? `Hosts · ${hosts}` : "Hosts"} selected={shelf === "hosts"} onPress={() => setShelf("hosts")} />
         </View>
       ) : null}
-      {ready?.refreshError ? <RefreshNotice onRetry={refresh} /> : null}
+      {ready?.refreshError && shelf !== "hosts" ? <RefreshNotice onRetry={refresh} /> : null}
     </View>
   );
 
@@ -141,8 +146,10 @@ export function SavedTab() {
     );
   } else if (!account) {
     body = <RowPlaceholders label="Loading saved events" />;
+  } else if (shelf === "hosts" && chips && api) {
+    body = <FollowedHosts key={account} api={api} onBrowse={() => router.navigate("/")} />;
   } else {
-    body = <Body state={state} shelf={shelf} onRetry={reload} onBrowse={() => router.navigate("/")} />;
+    body = <Body state={state} shelf={shelf === "past" ? "past" : "upcoming"} onRetry={reload} onBrowse={() => router.navigate("/")} />;
   }
 
   return (
@@ -168,7 +175,7 @@ export function SavedTab() {
       )}
       ListHeaderComponent={header}
       // M3: a state sits 68 under the header (the Figma's empty state at 240 from the top).
-      ListEmptyComponent={<View style={styles.state}>{body}</View>}
+      ListEmptyComponent={<View style={shelf === "hosts" ? undefined : styles.state}>{body}</View>}
       ListFooterComponent={
         ready && items.length > 0 ? (
           <FeedFooter next={ready.nextCursor ? "auto" : "end"} loadingMore={ready.loadingMore} moreError={ready.moreError} onLoadMore={loadMore} />
@@ -186,7 +193,7 @@ export function SavedTab() {
 }
 
 /** A signed-in account's list when it has no rows: loading, an error, an unconfirmed email, or nothing saved. */
-function Body({ state, shelf, onRetry, onBrowse }: { state: SavedState; shelf: Shelf; onRetry: () => void; onBrowse: () => void }) {
+function Body({ state, shelf, onRetry, onBrowse }: { state: SavedState; shelf: Exclude<Shelf, "hosts">; onRetry: () => void; onBrowse: () => void }) {
   if (state.status === "loading") return <RowPlaceholders label="Loading saved events" />;
   if (state.status === "error") {
     if (state.unverified) return <ConfirmEmailState purpose="to see your saved events" />;
@@ -204,14 +211,15 @@ function Body({ state, shelf, onRetry, onBrowse }: { state: SavedState; shelf: S
       body="Tap the heart on any event to keep it here. Only you can see this list."
       actions={<Button hug size="m" variant="outline" label="Explore events" onPress={onBrowse} />}
     />
-  );}
+  );
+}
 
 const styles = StyleSheet.create({
   content: { width: "100%", maxWidth: 560 + space(4), alignSelf: "center" },
   // S1: the title block (8 between "Saved" and its line), 16 to the chips, 16 to the grid.
   header: { rowGap: space(2), paddingBottom: space(2) },
   title: { rowGap: space(1) },
-  shelves: { flexDirection: "row", columnGap: space(1) },
+  shelves: { flexDirection: "row", flexWrap: "wrap", gap: space(1) },
   state: { paddingTop: 68 },
   gridRow: { columnGap: space(2), marginBottom: space(3) },
 });

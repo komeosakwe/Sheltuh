@@ -112,7 +112,7 @@ describe("app.config.ts", () => {
       },
     ]);
     expect(config.android?.blockedPermissions).toContain("android.permission.ACCESS_BACKGROUND_LOCATION");
-    expect(LOCATION_PERMISSION).toBe("Sheltüh shows where you are on the map. It stays on your phone.");
+    expect(LOCATION_PERMISSION).toBe("Sheltüh shows where you are on the map and finds events near you. It stays on your phone.");
   });
 
   it.each([

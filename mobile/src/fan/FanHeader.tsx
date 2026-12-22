@@ -9,7 +9,7 @@ import { topBarTop } from "~/ui/Screen";
 interface Props {
   onBack: () => void;
   /**
-   * Up to two 40pt glass icon buttons at the right, 8 apart, in the order given (the event page: Share, then Save). None
+   * Up to two 40pt glass icon buttons at the right, 8 apart, in the order given (the event page's ⋯). None
    * on the host page (its Share is in the page) or the account screens.
    */
   actions?: ReactNode;

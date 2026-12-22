@@ -2,6 +2,7 @@ import type { EventListParams } from "~/api/events";
 import {
   ALL_ZONES,
   dateKeyPlusDays,
+  distanceKm,
   EVENT_CATEGORIES,
   formatAud,
   formatEventDateKey,
@@ -15,16 +16,19 @@ import {
   latestWeekendEnd,
   localToUtcIso,
   PLATFORM_TIME_ZONE,
+  resolveMapCoordinates,
   zonedEndOfDay,
+  type Coordinates,
   type EventCategory,
   type SheltuhEvent,
 } from "~/shared";
+import { feedGoingCount } from "./card-labels";
 import type { PagedQuery } from "./paged-events";
 
 /**
  * The fan side's filters (When, Price, Scene) and what each asks the API for, plus what's checked on the phone
  * where the API can't (plan §2.3, API gaps 1 and 2): Tonight, This weekend and a single day by each event's own
- * zone, and a price range by the buyer's all-inclusive total. Scene's filters and Search's are separate state built
+ * zone, a price range by the buyer's all-inclusive total, the area, and any order but soonest first. Scene's filters and Search's are separate state built
  * from this one model.
  */
 
@@ -53,27 +57,71 @@ export interface PriceFilter {
 
 export const ANY_PRICE: PriceFilter = { minCents: 0, maxCents: null };
 
+/** App v8 D1's Area: all of Melbourne (no filter), near where the phone is, or one of its suburbs. */
+export type AreaFilter = "any" | "near" | AreaSuburb;
+export type AreaSuburb = "cbd" | "fitzroy" | "collingwood" | "brunswick" | "st-kilda";
+
+/** The area with no filter: the feed is Melbourne's. */
+export const AREA = "Melbourne";
+/** D1's suburbs, in its order, each with the names an event's suburb goes by (lower case). */
+export const AREA_SUBURBS: readonly { value: AreaSuburb; label: string; names: readonly string[] }[] = [
+  { value: "cbd", label: "CBD", names: ["melbourne", "melbourne cbd", "cbd"] },
+  { value: "fitzroy", label: "Fitzroy", names: ["fitzroy"] },
+  { value: "collingwood", label: "Collingwood", names: ["collingwood"] },
+  { value: "brunswick", label: "Brunswick", names: ["brunswick"] },
+  { value: "st-kilda", label: "St Kilda", names: ["st kilda", "saint kilda"] },
+];
+/** How far "Near me" reaches. */
+export const NEAR_KM = 5;
+
+/** App v8 D1's Sort by: Soonest (the API's own order), Nearest and Most going (put in order on the phone). */
+export type SortBy = "soonest" | "nearest" | "going";
+export const SORTS: readonly { value: SortBy; label: string }[] = [
+  { value: "soonest", label: "Soonest" },
+  { value: "nearest", label: "Nearest" },
+  { value: "going", label: "Most going" },
+];
+
 export interface EventFilters {
   when: WhenFilter;
+  area: AreaFilter;
   price: PriceFilter;
   category: EventCategory | null;
+  sort: SortBy;
+  /**
+   * Where the phone is, for Near me and Nearest (null until one is chosen and the phone says). It stays in memory:
+   * never sent to the API or stored.
+   */
+  here: Coordinates | null;
 }
 
-export const NO_FILTERS: EventFilters = { when: { kind: "any" }, price: ANY_PRICE, category: null };
+export const NO_FILTERS: EventFilters = { when: { kind: "any" }, area: "any", price: ANY_PRICE, category: null, sort: "soonest", here: null };
+
+/** Whether these need to know where the phone is. */
+export function needsHere(filters: Pick<EventFilters, "area" | "sort">): boolean {
+  return filters.area === "near" || filters.sort === "nearest";
+}
 
 export function isAnyPrice(price: PriceFilter): boolean {
   return price.minCents === 0 && price.maxCents === null;
 }
 
 export function hasFilters(filters: EventFilters): boolean {
-  return filters.when.kind !== "any" || !isAnyPrice(filters.price) || filters.category !== null;
+  return narrows(filters) || filters.sort !== "soonest";
+}
+
+/** Whether any filter leaves events out (an order never does: with only that, an empty feed is just empty). */
+export function narrows(filters: EventFilters): boolean {
+  return filters.when.kind !== "any" || filters.area !== "any" || !isAnyPrice(filters.price) || filters.category !== null;
 }
 
 /** A key that changes exactly when the filters do. */
 export function filtersKey(filters: EventFilters): string {
   const when =
     filters.when.kind === "day" ? `day:${filters.when.date}` : filters.when.kind === "week" ? `week:${filters.when.from}` : filters.when.kind;
-  return `${when}|${filters.price.minCents}-${filters.price.maxCents ?? ""}|${filters.category ?? ""}`;
+  // Where the phone is counts only when it's used.
+  const here = needsHere(filters) && filters.here ? `${filters.here.lat},${filters.here.lng}` : "";
+  return `${when}|${filters.area}|${filters.price.minCents}-${filters.price.maxCents ?? ""}|${filters.category ?? ""}|${filters.sort}|${here}`;
 }
 
 /** The last instant any Australian zone is still on its own `dateKeyIn(zone)`. */
@@ -131,6 +179,42 @@ export function matchesPrice(event: SheltuhEvent, price: PriceFilter): boolean {
   return cents !== null && cents >= price.minCents && (price.maxCents === null || cents <= price.maxCents);
 }
 
+/** An event is in the area: its suburb by name, in Victoria (Fitzroy is a suburb of Adelaide too), or within NEAR_KM. */
+export function matchesArea(event: SheltuhEvent, area: AreaFilter, here: Coordinates | null): boolean {
+  if (area === "any") return true;
+  if (area === "near") {
+    const km = distanceFrom(event, here);
+    return km !== null && km <= NEAR_KM;
+  }
+  if (event.state !== undefined && event.state !== "VIC") return false;
+  const suburb = event.suburb.trim().toLowerCase();
+  return AREA_SUBURBS.some((known) => known.value === area && known.names.includes(suburb));
+}
+
+/** How far the event is, in km: from its pin, or its suburb's centre; null when neither (or the phone) is known. */
+function distanceFrom(event: SheltuhEvent, here: Coordinates | null): number | null {
+  const at = here ? resolveMapCoordinates(event) : null;
+  return here && at ? distanceKm(here, at) : null;
+}
+
+/**
+ * The order a sort puts events in, or undefined for the API's own (soonest first). What has no number to go by (an
+ * event that can't be placed, or one with no count sent) comes last, and ties go to the sooner: a count withheld
+ * below 3 is never told apart from none.
+ */
+export function sortOrder(sort: SortBy, here: Coordinates | null): ((a: SheltuhEvent, b: SheltuhEvent) => number) | undefined {
+  const sooner = (a: SheltuhEvent, b: SheltuhEvent) => Date.parse(a.startsAt) - Date.parse(b.startsAt);
+  if (sort === "going") return (a, b) => (feedGoingCount(b) ?? 0) - (feedGoingCount(a) ?? 0) || sooner(a, b);
+  if (sort === "nearest" && here) {
+    return (a, b) => {
+      const [near, far] = [distanceFrom(a, here), distanceFrom(b, here)];
+      if (near === null || far === null) return Number(near === null) - Number(far === null) || sooner(a, b);
+      return near - far || sooner(a, b);
+    };
+  }
+  return undefined;
+}
+
 /**
  * What the feed asks the API for and checks on the phone. The API takes the category, a day's `onOrAfter`, Search's
  * words (`q`) and `pricing` (free events only, or a range above Free: only events with a paid ticket can be in it);
@@ -165,8 +249,11 @@ export function filterQuery(filters: EventFilters, now: Date, q = ""): PagedQuer
   }
   // Free only is the API's own filter; any other range is checked here.
   if (!isAnyPrice(price) && price.maxCents !== 0) checks.push((event) => matchesPrice(event, price));
+  if (filters.area !== "any") checks.push((event) => matchesArea(event, filters.area, filters.here));
+  const order = sortOrder(filters.sort, filters.here);
   return {
     params,
+    ...(order ? { order } : {}),
     ...(checks.length > 0 ? { predicate: (event: SheltuhEvent) => checks.every((check) => check(event)) } : {}),
     ...(windowEnd !== undefined ? { windowEnd } : {}),
   };
@@ -194,6 +281,19 @@ export function whenLabel(when: WhenFilter): string | null {
   if (when.kind === "week") return "This week";
   if (when.kind === "day") return dayLabel(when.date);
   return null;
+}
+
+/** The area's words: "Near me", "Fitzroy"; null for all of Melbourne. */
+export function areaLabel(area: AreaFilter): string | null {
+  if (area === "any") return null;
+  if (area === "near") return "Near me";
+  return AREA_SUBURBS.find((known) => known.value === area)?.label ?? null;
+}
+
+/** The sort's words: "Nearest first", "Most going first"; null for the usual order. */
+export function sortLabel(sort: SortBy): string | null {
+  if (sort === "nearest") return "Nearest first";
+  return sort === "going" ? "Most going first" : null;
 }
 
 /** The range's ends in words: "Free" / "A$10", and "A$30" / "A$100+". */
@@ -243,9 +343,9 @@ export function feedHeading(filters: EventFilters): string {
   return "For you";
 }
 
-/** The filters other than When, under the heading: "Free · Live music"; "" when none. */
+/** The filters other than When, under the heading: "Fitzroy · Free · Live music · Nearest first"; "" when none. */
 export function otherFiltersLine(filters: EventFilters): string {
-  return [priceLabel(filters.price), categoryName(filters.category)].filter(Boolean).join(" · ");
+  return [areaLabel(filters.area), priceLabel(filters.price), categoryName(filters.category), sortLabel(filters.sort)].filter(Boolean).join(" · ");
 }
 
 export interface StripDay {

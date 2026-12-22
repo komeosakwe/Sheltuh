@@ -31,7 +31,7 @@ export function goingPromptWords(
           title: GOING_PROMPT_TITLE,
           body:
             blocked === "profile"
-              ? "Say you’re going to add to the count, or make a Who’s going profile on sheltuh.com.au to join the list."
+              ? "Say you’re going to add to the count, or make a profile in Me to join the list."
               : "Say you’re going and you’ll add to the count. Only the number shows, never your name.",
           button: "I’m going",
         };
@@ -42,7 +42,7 @@ export function goingPromptWords(
         button: "I’m going",
       };
     case "profile":
-      return { title: GOING_PROMPT_TITLE, body: "You’ve got a ticket. Make your Who’s going profile on sheltuh.com.au to join the list.", button: null };
+      return { title: GOING_PROMPT_TITLE, body: "You’ve got a ticket. Make a profile in Me to join the list.", button: null };
     case "ticket":
       return ticketsOnSale
         ? { title: GOING_PROMPT_TITLE, body: "Who’s going is for ticket holders. Get a ticket to join them.", button: "Get tickets" }

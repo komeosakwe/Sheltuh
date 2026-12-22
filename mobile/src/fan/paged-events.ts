@@ -26,6 +26,11 @@ export interface PagedQuery {
    * start), and the read is over.
    */
   windowEnd?: number;
+  /**
+   * An order the API doesn't have (nearest, most going): one load then reads as many pages as it may, however many
+   * match, so the list starts with the best of what's coming rather than the best of the next 20.
+   */
+  order?: (a: SheltuhEvent, b: SheltuhEvent) => number;
 }
 
 /** Where a read carries on from. */
@@ -56,7 +61,7 @@ export async function loadEventPages(
   from: PagerPosition,
   signal?: AbortSignal,
 ): Promise<PagerLoad> {
-  const checked = query.predicate !== undefined || query.windowEnd !== undefined;
+  const checked = query.predicate !== undefined || query.windowEnd !== undefined || query.order !== undefined;
   const limit = checked ? CHECKED_PAGE_SIZE : PAGE_SIZE;
   const seen = new Set(from.seen);
   const events: SheltuhEvent[] = [];
@@ -82,7 +87,7 @@ export async function loadEventPages(
     cursor = page.nextCursor;
     if (cursor === null) done = true;
     // Without an on-device check every event matches: one page per load (the list asks for the next as it scrolls).
-    if (!checked || events.length >= PAGE_SIZE) break;
+    if (!checked || (events.length >= PAGE_SIZE && !query.order)) break;
   }
-  return { events, read, position: { cursor, seen }, done, capped: !done && checked && events.length < PAGE_SIZE };
+  return { events: query.order ? events.sort(query.order) : events, read, position: { cursor, seen }, done, capped: !done && checked && (events.length < PAGE_SIZE || query.order !== undefined) };
 }

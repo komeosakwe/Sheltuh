@@ -243,7 +243,7 @@ export const CAMERA_PERMISSION = "Sheltüh uses the camera to scan ticket QR cod
  * The map's locate-me button (While Using only, asked on its first tap): the position stays on the phone, to centre
  * the map; it's never sent or stored.
  */
-export const LOCATION_PERMISSION = "Sheltüh shows where you are on the map. It stays on your phone.";
+export const LOCATION_PERMISSION = "Sheltüh shows where you are on the map and finds events near you. It stays on your phone.";
 
 /** Data the app collects: linked to the account, for the app's own function only, never tracking. */
 const collected = (type: string) => ({

@@ -72,6 +72,41 @@ describe("the feed's filters", () => {
     expect(predicate?.(externalFree)).toBe(true);
   });
 
+  it("matches a suburb by name in Victoria only, and Near me within 5 km", () => {
+    const inSuburb = (suburb: string, state: "VIC" | "SA" = "VIC") => adaptPublicEvent(publicEvent(1, { suburb, state }));
+    const fitzroy = filterQuery(at({ area: "fitzroy" }), NOW);
+    // The API has no area filter: nothing is asked of it.
+    expect(fitzroy.params).toEqual({});
+    expect([inSuburb(" Fitzroy "), inSuburb("Fitzroy", "SA"), inSuburb("Brunswick")].map((event) => fitzroy.predicate?.(event))).toEqual([true, false, false]);
+    expect(filterQuery(at({ area: "cbd" }), NOW).predicate?.(inSuburb("Melbourne"))).toBe(true);
+    const near = filterQuery(at({ area: "near", here: { lat: -37.7667, lng: 144.96 } }), NOW);
+    expect([inSuburb("Brunswick"), inSuburb("St Kilda")].map((event) => near.predicate?.(event))).toEqual([true, false]);
+    // Not known where the phone is: nothing's near.
+    expect(filterQuery(at({ area: "near" }), NOW).predicate?.(inSuburb("Brunswick"))).toBe(false);
+  });
+
+  it("sorts on the phone: nearest first with what can't be placed last, most going first, and soonest is the API's own", () => {
+    const brunswick = adaptPublicEvent(publicEvent(1, { suburb: "Brunswick" }));
+    const stKilda = adaptPublicEvent(publicEvent(2, { suburb: "St Kilda" }));
+    const nowhere = adaptPublicEvent(publicEvent(3, { suburb: "Nowhere at all", state: undefined }));
+    const here = { lat: -37.8676, lng: 144.9809 };
+    const nearest = filterQuery(at({ sort: "nearest", here }), NOW);
+    expect([nowhere, brunswick, stKilda].sort(nearest.order).map((event) => event.id).slice(0, 2)).toEqual([stKilda.id, brunswick.id]);
+    expect(filterQuery(NO_FILTERS, NOW).order).toBeUndefined();
+    const busy = adaptPublicEvent(publicEvent(4, { goingCount: 40 }));
+    const quiet = adaptPublicEvent(publicEvent(5));
+    expect([quiet, busy].sort(filterQuery(at({ sort: "going" }), NOW).order).map((event) => event.id)).toEqual([busy.id, quiet.id]);
+  });
+
+  it("where the phone is changes the feed only when Near me or Nearest uses it", () => {
+    const here = { lat: -37.8, lng: 144.9 };
+    expect(filtersKey(at({ here }))).toBe(filtersKey(NO_FILTERS));
+    expect(filtersKey(at({ here, sort: "nearest" }))).not.toBe(filtersKey(at({ sort: "nearest" })));
+    // An order alone counts as something to clear.
+    expect(hasFilters(at({ sort: "going" }))).toBe(true);
+    expect(otherFiltersLine(at({ area: "st-kilda", sort: "going" }))).toBe("St Kilda · Most going first");
+  });
+
   it("runs over App v8's stops: Free, A$20, A$50, A$100 and A$100+", () => {
     expect([0, 1, 2, 3].map(priceAtStop)).toEqual([0, 2000, 5000, 10000]);
     expect(PRICE_OPEN_STOP).toBe(4);

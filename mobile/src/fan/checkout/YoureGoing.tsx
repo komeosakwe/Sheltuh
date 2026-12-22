@@ -107,7 +107,6 @@ export function YoureGoing({
               testID="going-profile-link"
               accessibilityRole="link"
               accessibilityLabel={GOING_PROFILE_LINK}
-              accessibilityHint="Opens in your browser"
               onPress={onMakeProfile}
               hitSlop={(TARGET_MIN - 24) / 2}
               style={({ pressed }) => [styles.note, pressed && styles.pressed]}

@@ -1,4 +1,4 @@
-import { ANY_PRICE, filterQuery, type PriceFilter } from "~/fan/filters";
+import { filterQuery, NO_FILTERS, type PriceFilter } from "~/fan/filters";
 import { CHECKED_PAGE_SIZE, loadEventPages, MAX_PAGES_PER_LOAD, PAGE_SIZE, START } from "~/fan/paged-events";
 import { eventId, fakeApi, publicEvent, queryOf, ticket } from "./fan-fixtures";
 
@@ -41,7 +41,7 @@ describe("reading the feed page by page", () => {
     });
     const monday = publicEvent(3, { startsAt: "2026-11-16T08:00:00.000Z", endsAt: "2026-11-16T10:00:00.000Z" });
     const api = fakeApi(() => ({ items: [saturday, perthSunday, monday, publicEvent(4, { startsAt: "2026-11-20T08:00:00.000Z" })], nextCursor: "50" }));
-    const load = await loadEventPages(api, filterQuery({ when: { kind: "weekend" }, price: ANY_PRICE, category: null }, NOW), START);
+    const load = await loadEventPages(api, filterQuery({ ...NO_FILTERS, when: { kind: "weekend" } }, NOW), START);
     expect(queryOf(api.calls[0]?.path ?? "").limit).toBe(String(CHECKED_PAGE_SIZE));
     expect(load.events.map((event) => event.id)).toEqual([eventId(1), eventId(2)]);
     expect(load).toMatchObject({ done: true, capped: false });
@@ -56,7 +56,7 @@ describe("reading the feed page by page", () => {
       page += 1;
       return { items: [publicEvent(page, { ticketTypes: [ticket({ priceCents: 5000 })] })], nextCursor: String(page * 50) };
     });
-    const query = filterQuery({ when: { kind: "any" }, price: UP_TO_25, category: null }, NOW);
+    const query = filterQuery({ ...NO_FILTERS, price: UP_TO_25 }, NOW);
     const load = await loadEventPages(api, query, START);
     expect(api.calls).toHaveLength(MAX_PAGES_PER_LOAD);
     expect(load).toMatchObject({ events: [], done: false, capped: true });
@@ -71,7 +71,7 @@ describe("reading the feed page by page", () => {
       controller.abort();
       return { items: [publicEvent(1, { ticketTypes: [ticket({ priceCents: 5000 })] })], nextCursor: "50" };
     });
-    const query = filterQuery({ when: { kind: "any" }, price: UP_TO_25, category: null }, NOW);
+    const query = filterQuery({ ...NO_FILTERS, price: UP_TO_25 }, NOW);
     await expect(loadEventPages(api, query, START, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
     // The first page came back after the cancel: no second one is asked for.
     expect(api.calls).toHaveLength(1);

@@ -18,7 +18,7 @@ import { chooseTicket } from "~/fan/tickets/tickets-store";
 import { seatCheckout, seatReturnFromCancel, seatReturnFromError, seatReturnFromOutcome, type SeatCheckoutReturn } from "~/fan/seats/handoff";
 import { buyerNameError, type CancelOrderResult, type CheckoutResult, type CustomerOrder, type MyTicketOrderItem } from "~/shared";
 import { announceQueued, focusOn } from "~/ui/announce";
-import { openSitePage, siteUrl } from "~/ui/legal";
+import { siteUrl } from "~/ui/legal";
 import {
   CARD_DETAILS_LABEL,
   CARD_INCOMPLETE,
@@ -888,7 +888,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         // Not shown on Who's Going: the 409 (no profile) or, with the toggle off for want of one, a quiet link to
         // make it; any other refusal, a line. Nothing when the buyer turned it off, or Who's Going is off.
         goingNote: goingRefused ?? (goingCheck === "no_profile" ? "profile" : null),
-        onMakeProfile: () => openSitePage(siteUrl("/profile")),
+        onMakeProfile: () => router.push("/settings/profile"),
       }}
       titleRef={titleRef}
       nameRef={nameRef}

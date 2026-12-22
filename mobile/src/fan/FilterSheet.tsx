@@ -5,7 +5,7 @@ import { space, type FanLook } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Sheet } from "~/ui/Sheet";
 import { filtersKey, NO_FILTERS, type EventFilters } from "./filters";
-import { SceneOptions, WhenOptions } from "./FilterOptions";
+import { AreaOptions, SceneOptions, SortOptions, WhenOptions } from "./FilterOptions";
 import { PriceRange } from "./PriceRange";
 
 interface Props {
@@ -21,8 +21,8 @@ interface Props {
 }
 
 /**
- * App v8's Filters sheet (D1), from the filter button on Scene and Search: Date, Price and Type, as a draft. (D1's
- * Area and Sort by aren't here: the API filters by neither.) Show events applies it and closes; closing any other way (the scrim,
+ * App v8's Filters sheet (D1), from the filter button on Scene and Search: Date, Area, Price, Type and Sort by, as a
+ * draft. (The API has no area or order of its own: the phone checks and sorts what it reads, filters.ts.) Show events applies it and closes; closing any other way (the scrim,
  * the close button, Android's back, VoiceOver's escape) applies it too, as Scene's sheets apply each pick at once. The draft's clearing action, which
  * says so: the Figma's outline "Clear" beside an orange Show events (FanLook.sheetFooter `pair`), or "Reset" in the
  * header over one centred Show events (`single`). Either only clears the draft: the sheet stays open. No counts on
@@ -57,6 +57,9 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
       <Section label="Date">
         <WhenOptions when={draft.when} now={now} onSelect={(when) => setDraft({ ...draft, when })} />
       </Section>
+      <Section label="Area">
+        <AreaOptions area={draft.area} onSelect={(change) => setDraft((current) => ({ ...current, ...change }))} />
+      </Section>
       <Section label="Price">
         <PriceRange value={draft.price} onChange={(price) => setDraft({ ...draft, price })} />
       </Section>
@@ -67,6 +70,9 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
           category={draft.category}
           onSelect={(category) => setDraft({ ...draft, category: category === draft.category ? null : category })}
         />
+      </Section>
+      <Section label="Sort by">
+        <SortOptions sort={draft.sort} onSelect={(change) => setDraft((current) => ({ ...current, ...change }))} />
       </Section>
     </Sheet>
   );
