@@ -1,6 +1,7 @@
 import { formatCount } from "./analytics-format";
-import type { OrganiserEventSummary } from "./api/types";
+import type { OrganiserEventSummary, OrganiserOverview, OrganiserRecord } from "./api/types";
 import { eventZone, formatDayWithYear, formatEventDateKey, formatEventDateShort } from "./format";
+import { SOCIAL_HANDLE_FIELDS } from "./organiser-profile";
 import { cachedDateTimeFormat } from "./time-zones";
 
 /**
@@ -51,11 +52,6 @@ export function nothingTakenYet(event: SalesFields): boolean {
 /** "86 / 120 sold": tickets sold of those on sale, in people. */
 export function soldLine(event: Pick<OrganiserEventSummary, "ticketsSold" | "capacity">): string {
   return `${formatCount(event.ticketsSold)} / ${formatCount(event.capacity)} sold`;
-}
-
-/** The Performance card's amount: "A$2,230", or "A$0 · free" for a free event. */
-export function performanceAmount(event: Pick<OrganiserEventSummary, "free" | "grossCents">): string {
-  return event.free ? "A$0 · free" : formatDashMoney(event.grossCents);
 }
 
 /**
@@ -109,27 +105,27 @@ export function highlightLine(
   return `${event.title} is ${percent}% sold — ${formatCount(left)} ${left === 1 ? "ticket" : "tickets"} left before ${when}.`;
 }
 
-/** A week-on-week change pill (Latte: "↑ 15%" green, "↓ 10%" red), with the words a screen reader says. */
-export interface DeltaPill {
-  direction: "up" | "down" | "flat";
-  text: string;
-  srText: string;
-}
-
-/**
- * The Performance card's pill from the API's `deltaPct` (this week's tickets against the 7 days
- * before, rounded). Null when the week before sold nothing (no percentage means anything then):
- * no pill.
- */
-export function deltaPill(deltaPct: number | null): DeltaPill | null {
-  if (deltaPct === null || !Number.isFinite(deltaPct)) return null;
-  const size = formatCount(Math.abs(Math.round(deltaPct)));
-  if (deltaPct > 0) return { direction: "up", text: `↑ ${size}%`, srText: `Up ${size}% on the week before` };
-  if (deltaPct < 0) return { direction: "down", text: `↓ ${size}%`, srText: `Down ${size}% on the week before` };
-  return { direction: "flat", text: "0%", srText: "No change on the week before" };
-}
-
 /** "2 events", "1 event". */
 export function eventCount(n: number): string {
   return `${formatCount(n)} ${n === 1 ? "event" : "events"}`;
+}
+
+type ProfileFields = Pick<OrganiserRecord, "description" | "logoUrl" | "websiteUrl"> &
+  Partial<Pick<OrganiserRecord, (typeof SOCIAL_HANDLE_FIELDS)[number]["field"]>>;
+
+/**
+ * The get-started "Organiser profile" step is done ("buyers see your name, logo and links"): a logo, a bio, and at
+ * least one link (their website or a social profile). Their name they have from applying.
+ */
+export function organiserProfileComplete(organiser: ProfileFields): boolean {
+  const hasLink = Boolean(organiser.websiteUrl?.trim()) || SOCIAL_HANDLE_FIELDS.some(({ field }) => Boolean(organiser[field]?.trim()));
+  return Boolean(organiser.logoUrl) && organiser.description.trim() !== "" && hasLink;
+}
+
+/**
+ * Whether the Overview alone shows the organiser has an event: one selling, upcoming or in draft. When it doesn't,
+ * the Events tab's `all` count settles it (an organiser whose events have all ended, or are in review, has some).
+ */
+export function overviewShowsEvents(overview: Pick<OrganiserOverview, "highlight" | "upcoming" | "draftsCount">): boolean {
+  return overview.highlight !== null || overview.upcoming.length > 0 || overview.draftsCount > 0;
 }

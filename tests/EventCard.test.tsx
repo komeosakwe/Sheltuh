@@ -383,6 +383,20 @@ describe("EventCard variants", () => {
     expect(eager.container.querySelector("img")).toHaveAttribute("loading", "eager");
   });
 
+  it("title face: Instrument Sans Heading/H4 by default; Bootzy, as entered, with titleFace=display (the home's cards)", () => {
+    const { container } = render(<EventCard event={event} mode="live" />);
+    expect(container.querySelector("h3")).toHaveClass("heading-h4", "line-clamp-2", "break-words");
+    expect(container.querySelector("h3")).not.toHaveClass("event-title-display");
+    cleanup();
+    const display = render(<EventCard event={event} mode="live" titleFace="display" />);
+    const title = display.container.querySelector("h3");
+    expect(title).toHaveClass("event-title-display", "line-clamp-2", "break-words");
+    expect(title).not.toHaveClass("heading-h4");
+    // Still the card's one link, named by the title as entered (never upper-cased: Round 2 §1.7).
+    expect((title as HTMLElement).className).not.toMatch(/uppercase/);
+    expect(within(title as HTMLElement).getByRole("link", { name: event.title })).toBeInTheDocument();
+  });
+
   it("grid: fills its cell", () => {
     const { container } = render(<EventCard event={event} mode="live" />);
     expect(cardRoot(container)).toHaveClass("w-full");

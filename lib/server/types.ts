@@ -45,6 +45,7 @@ export type {
   FeaturedVideo,
   AccountSummary,
   FollowedOrganiser,
+  FollowingIds,
   FollowStatus,
   MemberPhoto,
   MemberPhotoResult,
@@ -65,6 +66,7 @@ export type {
   OrderPaymentLine,
   CheckoutClosedReason,
   OrderPaymentLookup,
+  OrderPaymentSheet,
   OrderPaymentSummary,
   CancelOrderResult,
   SeatAvailability,
@@ -110,4 +112,4 @@ export type {
 } from "@/lib/api/types";
 export type { PublicEvent } from "@/lib/api/public-events";
 
-export const EVENT_CATEGORIES: EventCategory[] = ["live-music", "art", "workshop", "pop-up", "theatre"];
+export const EVENT_CATEGORIES: EventCategory[] = ["live-music", "art", "workshop", "pop-up", "theatre", "fashion"];

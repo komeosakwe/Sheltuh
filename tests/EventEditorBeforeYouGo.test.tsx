@@ -81,13 +81,20 @@ const ROWS = [
   { label: "Age", value: "18+ · Photo ID required" },
 ];
 
-/** The organiser's editor: on `initial` (a saved draft), or with `null` on a new event. */
-function renderEditor(initial: EventRecord | null = EVENT) {
+const OPEN = "+ Before you go (optional)";
+
+/**
+ * The organiser's editor: on `initial` (a saved draft), or with `null` on a new event. The New event frames don't
+ * draw these rows: without any yet they're behind their own button, which this opens (`open: false` leaves it).
+ */
+function renderEditor(initial: EventRecord | null = EVENT, { open = true } = {}) {
   render(
     <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
       <EventEditor getToken={vi.fn().mockResolvedValue("token")} initial={initial ?? undefined} onSaved={vi.fn()} />
     </FakeAuthProvider>,
   );
+  const button = screen.queryByRole("button", { name: OPEN });
+  if (open && button) fireEvent.click(button);
 }
 
 // By id: found on any step (the other steps' panels are hidden, so a role query wouldn't find them there).
@@ -107,21 +114,35 @@ async function sentInput(): Promise<Record<string, unknown>> {
 }
 
 describe("EventEditor — Before you go", () => {
-  it("is an optional group of rows in Event details, after the description, with its hint, starting with three empty rows", () => {
+  it("starts behind its button in Basics when the event has none, and opens on it", () => {
+    renderEditor(EVENT, { open: false });
+    expect(screen.queryByRole("group", { name: "Before you go (optional)" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: OPEN }));
+    expect(group()).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: OPEN })).toBeNull();
+  });
+
+  it("is open from the start on an event that has rows", () => {
+    renderEditor({ ...EVENT, beforeYouGo: ROWS }, { open: false });
+    expect(group()).toBeInTheDocument();
+    expect(input(0, "label")).toHaveValue("Entry");
+  });
+
+  it("is an optional group of rows in Basics, after the description, with its hint, starting with three empty rows", () => {
     renderEditor();
     expect(group()).toHaveAccessibleDescription(BEFORE_YOU_GO_HINT);
     expect(BEFORE_YOU_GO_HINT).toBe("What people should know before they arrive. Up to 5 short rows. No links.");
-    const details = screen.getByRole("heading", { name: "Event details" }).closest("section");
+    const details = screen.getByRole("heading", { name: "Basics" }).closest("section");
     expect(details).not.toBeNull();
     if (details) expect(within(details as HTMLElement).getByRole("group", { name: "Before you go (optional)" })).toBe(group());
-    expect(screen.getByLabelText("Description").compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByLabelText("Short description").compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Three empty rows, the owner's reference as their placeholders; each row a group with a labelled Label and Value.
     expect(rowCount()).toBe(3);
-    expect([0, 1, 2].map((i) => input(i, "label").placeholder)).toEqual(["Entry", "Age", "Extras"]);
+    expect([0, 1, 2].map((i) => input(i, "label").placeholder)).toEqual(["Entry", "Access", "Extras"]);
     expect([0, 1, 2].map((i) => input(i, "value").placeholder)).toEqual([
       "7:30 pm – 10:30 pm",
-      "18+ · Photo ID required",
+      "Step-free entry, seats on request",
       "Free earplugs at the bar",
     ]);
     const row2 = within(group()).getByRole("group", { name: "Row 2" });
@@ -222,18 +243,18 @@ describe("EventEditor — Before you go", () => {
     createEventDraft.mockResolvedValue({ ...EVENT, eventId: "evt-new", beforeYouGo: ROWS });
     renderEditor(null);
     expect(rowCount()).toBe(3);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Neon Static" } });
-    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
+    fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Four bands." } });
     type(0, "label", ROWS[0].label);
     type(0, "value", ROWS[0].value);
     type(1, "label", ROWS[1].label);
     type(1, "value", ROWS[1].value);
     fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote" } });
-    fireEvent.change(screen.getByLabelText("Venue address"), { target: { value: "71 Johnston St" } });
-    fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Collingwood" } });
-    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "71 Johnston St" } });
+    fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });
+    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General admission" } });
     save();

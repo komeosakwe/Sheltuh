@@ -1,10 +1,11 @@
+import { EMAIL_DISPLAY } from "./email-display";
 import { DETAILS_NOTICE } from "@/lib/buyer-details";
 import { formatSeatLine } from "@/lib/seating/format";
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import { kitButtons, kitFooter, kitFooterText, kitHeader, kitHelp, kitHelpText, kitIntro, kitPage, kitStack, kitText } from "./email-kit";
+import { kitButtons, kitFooter, kitFooterText,  kitHelpText, kitIntro, kitIntroText, kitPage, kitStack, kitText } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
-import { emailEventCard, formatTicketDate, formatTicketTime } from "./ticket-email";
+import { emailSummaryCard, emailWeekdayTime, eventHero, formatTicketDate, formatTicketTime, ticketBeforeYouGo } from "./ticket-email";
 import type { EventRecord, OrderLineItem, TicketSeat } from "./types";
 
 /**
@@ -34,11 +35,15 @@ function summarise(lineItems: OrderLineItem[]): string {
 /** Shown with a seated booking's seats: nothing is held until the link is confirmed (decision 7). */
 export const SEATS_NOT_HELD_NOTE = "Your seats are only held once you confirm, if they're still free.";
 
+/** The footer's reason line: the reader asked for the tickets (or someone did with their address). */
+export const FREE_CONFIRMATION_REASON = "You’re getting this email because you asked for free tickets on Sheltüh.";
+
 /**
- * The confirm-your-free-tickets email (plain text plus HTML in the shared
- * brand layout, lib/server/email-kit.ts, with the same wordmark header and
- * branded footer as the tickets email that follows it). `seats`: a seated
- * booking's seats, one line each.
+ * The confirm-your-free-tickets email, Figma's "Confirm free tickets" (578:12266 / 578:12314, 1125): "Free event ·
+ * Action needed" over "Confirm your free tickets.", what was asked for, the event's summary card with
+ * "Coburg · Free · 2 tickets" and the link's deadline in its band, "Before you go" (the organiser's rows), the
+ * centred "Confirm my tickets", "Didn't ask for these?", help and the footer. `seats`: a seated booking's seats,
+ * one line each. `now`: when the link was made (its deadline is `hoursValid` after).
  */
 export function buildFreeConfirmationEmail(
   to: string,
@@ -47,63 +52,67 @@ export function buildFreeConfirmationEmail(
   link: string,
   hoursValid: number,
   seats?: TicketSeat[],
+  now: Date = new Date(),
 ): EmailMessage {
   // In the event's zone, as the tickets email that follows will say it.
   const when = `${formatTicketDate(event.startsAt, event.endsAt, event)}, ${formatTicketTime(event.startsAt, event.endsAt, event)}`;
   const tickets = summarise(lineItems);
+  const count = lineItems.reduce((sum, l) => sum + l.quantity, 0);
+  const countLabel = `${count} free ${count === 1 ? "ticket" : "tickets"}`;
   const seatLines = (seats ?? []).map(formatSeatLine);
   // The site's origin, from the confirm link the handler built on it (freeOrderConfirmLink).
   const siteUrl = linkOrigin(link);
-  const footer = { siteUrl, tone: "customer" as const };
+  const title = subjectLine(event.title);
+  const deadline = `Confirm by ${emailWeekdayTime(new Date(now.getTime() + hoursValid * 3_600_000), event)}`;
+  const venueLine = [subjectLine(event.suburb ?? "") || subjectLine(event.venueName ?? ""), "Free", `${count} ${count === 1 ? "ticket" : "tickets"}`]
+    .filter(Boolean)
+    .join(" · ");
+  // The artwork goes full bleed above (d1), so the chip has none.
+  const card = emailSummaryCard(event, siteUrl, { venueLine, deadline, noImage: true });
+  const display = { siteUrl, image: EMAIL_DISPLAY.confirmTickets };
+  const before = ticketBeforeYouGo(event);
+  // Nothing is held before the link is confirmed (the pending order holds nothing): the copy says the link ends, not that tickets are kept.
+  const lead = `You asked for ${countLabel} to ${title}. Confirm within ${hoursValid} hours to get them — after that the link stops working.`;
+  const ignore = "Didn’t ask for these? Ignore this email and nothing will be booked.";
+  const footer = { siteUrl, tone: "customer" as const, reason: FREE_CONFIRMATION_REASON };
+  const seated = seatLines.length > 0;
   const text = [
-    "Confirm your free tickets",
+    ...kitIntroText("Free event · Action needed", "Confirm your free tickets.", { display }),
     "",
-    event.title,
-    when,
+    lead,
+    "",
+    ...card.text,
     `Tickets: ${tickets}`,
-    ...(seatLines.length > 0 ? [`Seats: ${seatLines.join("; ")}`, SEATS_NOT_HELD_NOTE] : []),
+    when,
+    ...(seated ? [`Seats: ${seatLines.join("; ")}`, SEATS_NOT_HELD_NOTE] : []),
+    ...before.text,
     "",
-    `Confirm here (the link works for ${hoursValid} hours): ${link}`,
+    `Confirm my tickets: ${link}`,
     "",
-    "Open the link and press Confirm. Your tickets are issued then, and emailed to you.",
     DETAILS_NOTICE,
-    "Didn't ask for this? Ignore this email: no tickets will be issued.",
+    ignore,
     "",
     kitHelpText("customer"),
     "",
     kitFooterText(footer),
   ].join("\n");
 
-  const seated = seatLines.length > 0;
   const html = kitPage({
     title: "Confirm your free tickets",
-    preheader: `${event.title} · ${when}`,
+    preheader: `${title} · ${when}`,
     siteUrl,
     tone: "customer",
+    hero: eventHero(event, siteUrl),
     body: kitStack([
-      kitHeader(),
-      kitIntro("", "Confirm your free tickets"),
-      kitStack(
-        [
-          emailEventCard(event, siteUrl),
-          kitText(`<span style="font-weight:600">${escapeHtml(`Tickets: ${tickets}`)}</span><br>${escapeHtml(when)}`),
-          seated
-            ? kitText(`<span style="font-weight:600">${seatLines.map(escapeHtml).join("<br>")}</span>`) +
-              kitText(escapeHtml(SEATS_NOT_HELD_NOTE), { muted: true })
-            : "",
-        ],
-        16,
-      ),
-      kitButtons([{ label: "Confirm my tickets", href: link, kind: "primary" }]),
-      kitStack(
-        [
-          kitText(`The link works for ${hoursValid} hours. Open it and press Confirm: your tickets are issued then, and emailed to you.`),
-          kitText(escapeHtml(DETAILS_NOTICE)),
-          kitText("Didn&rsquo;t ask for this? Ignore this email: no tickets will be issued.", { muted: true }),
-        ],
-        8,
-      ),
-      kitHelp("customer"),
+      kitIntro("Free event · Action needed", "Confirm your free tickets.", { display }),
+      kitText(escapeHtml(lead)),
+      card.html,
+      seated
+        ? kitStack([kitText(seatLines.map(escapeHtml).join("<br>")), kitText(escapeHtml(SEATS_NOT_HELD_NOTE), { muted: true })], 8)
+        : "",
+      before.html,
+      kitButtons(siteUrl, [{ label: "Confirm my tickets", href: link, kind: "primary", large: true }]),
+      kitStack([kitText(escapeHtml(DETAILS_NOTICE), { muted: true }), kitText(escapeHtml(ignore), { muted: true })], 8),
       kitFooter(footer),
     ]),
   });

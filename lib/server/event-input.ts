@@ -5,6 +5,16 @@ import {
   validateBeforeYouGo,
   type BeforeYouGoItem,
 } from "@/lib/before-you-go";
+import { isAgeRestriction, type AgeRestriction } from "@/lib/age-restriction";
+import {
+  EVENT_SECTIONS_MAX_RAW,
+  EVENT_SECTIONS_TOO_MANY,
+  validateEventSections,
+  type EventSection,
+  type EventSectionInput,
+  type EventSectionType,
+} from "@/lib/event-sections";
+import { LAST_ENTRY_RANGE_MESSAGE } from "@/lib/last-entry";
 import {
   isValidRefundDays,
   MAX_REFUND_DAYS,
@@ -16,6 +26,8 @@ import { isInAustralia } from "@/lib/geo";
 import { didYouMean, findLocality, isPinNearLocality, PIN_REACH_MARGIN_KM } from "@/lib/location";
 import { placeName } from "@/lib/place";
 import type { TicketingMode } from "@/lib/ticketing";
+import { stripDirectionControls } from "@/lib/text-direction";
+import { normaliseTicketNote, validateTicketNote } from "@/lib/ticket-note";
 import {
   PLATFORM_TIME_ZONE,
   STATE_CODES,
@@ -27,8 +39,11 @@ import { PLACE_ID_PATTERN } from "./places";
 import { tooManyMarks } from "./profile-input";
 import { parseTicketing, type Ticketing } from "./ticketing-input";
 import type { EventCategory, TicketTypeInput } from "./types";
+import { HttpError } from "./http";
 import {
+  EXPECTED_UPDATED_AT_MESSAGE,
   fail,
+  parseOptionalExpectedUpdatedAt,
   requireCategory,
   requireLocalDateTime,
   requireString,
@@ -81,6 +96,30 @@ export interface EventInput {
    * kept); null to clear them. Never an empty list.
    */
   beforeYouGo?: BeforeYouGoItem[] | null;
+  /**
+   * The line on the ticket as it's to be saved (parseTicketNote): absent when
+   * the body didn't send the key (create: none; edit: the stored one is
+   * kept); null to clear it. Never blank.
+   */
+  ticketNote?: string | null;
+  /**
+   * Last entry (parseLastEntry), an ISO instant at or after `startsAt` and
+   * before `endsAt`: absent when the body didn't send the key (create: none;
+   * edit: the stored one is kept while the new times still hold it, cleared
+   * otherwise); null to clear it.
+   */
+  lastEntryAt?: string | null;
+  /**
+   * The age restriction (parseAgeRestriction): absent when the body didn't
+   * send the key (create: none; edit: the stored one is kept); null to clear it.
+   */
+  ageRestriction?: AgeRestriction | null;
+  /**
+   * The sections as they're to be saved (parseEventSections): absent when the
+   * body didn't send the key (create: none; edit: the stored ones are kept);
+   * null to clear them. Never an empty list.
+   */
+  sections?: EventSection[] | null;
 }
 
 /** A venue location as the database stores it (events.location_source, venue_place_id, venue_lat / venue_lng). */
@@ -116,6 +155,10 @@ interface RawEventBody {
   refundDays?: unknown;
   location?: unknown;
   beforeYouGo?: unknown;
+  ticketNote?: unknown;
+  lastEntry?: unknown;
+  ageRestriction?: unknown;
+  sections?: unknown;
 }
 
 /** The event's refund policy as parseRefundPolicy returns it: nothing sent, or both fields. */
@@ -199,6 +242,160 @@ export function parseBeforeYouGo(value: unknown, errors: Record<string, string>)
     return undefined;
   }
   return normaliseBeforeYouGo(items);
+}
+
+/**
+ * The body's `ticketNote` (lib/ticket-note.ts), errors under that name:
+ * - absent: undefined (create: none; edit: the stored line is kept, so a
+ *   client that predates the field never clears it);
+ * - null, or text that's blank once cleaned: null (cleared);
+ * - text: cleaned (NFC, whitespace runs to one space, trimmed) and checked by
+ *   validateTicketNote with the stacked-marks check: 1 to 60 code points; no
+ *   control, invisible or text-direction characters; no web or email
+ *   addresses (lib/contact-detail.ts). Plain text: anything HTML-like is kept
+ *   as typed, and every display escapes it.
+ * The database's events_ticket_note_check holds the same limits.
+ */
+export function parseTicketNote(value: unknown, errors: Record<string, string>): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    errors.ticketNote = "Send the line on the ticket as text, or null.";
+    return undefined;
+  }
+  const problem = validateTicketNote(value, { tooManyMarks });
+  if (problem) {
+    errors.ticketNote = problem;
+    return undefined;
+  }
+  return normaliseTicketNote(value);
+}
+
+/**
+ * The body's `lastEntry` (lib/last-entry.ts), a local `{date, time}` read in
+ * `zone` like `start` and `end` (requireLocalDateTime: a time the zone skips
+ * is a 400), errors under `lastEntry`:
+ * - absent: undefined (create: none; edit: the stored one is kept while the
+ *   event's new times still hold it);
+ * - null: null (cleared);
+ * - otherwise at or after `startsAt` and before `endsAt`
+ *   (LAST_ENTRY_RANGE_MESSAGE), checked once both are valid and the end is
+ *   after the start.
+ * `zone` null (the place is in error): not read, as the times aren't.
+ * The database's events_last_entry_check holds the same range.
+ */
+export function parseLastEntry(
+  value: unknown,
+  zone: AustralianTimeZone | null,
+  startsAt: string | undefined,
+  endsAt: string | undefined,
+  errors: Record<string, string>,
+): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!zone) return undefined;
+  const lastEntryAt = requireLocalDateTime(value, "lastEntry", errors, zone);
+  if (!lastEntryAt || !startsAt || !endsAt) return undefined;
+  const at = Date.parse(lastEntryAt);
+  // An end at or before the start has its own error: the range waits for valid times.
+  if (Date.parse(endsAt) <= Date.parse(startsAt)) return undefined;
+  if (at < Date.parse(startsAt) || at >= Date.parse(endsAt)) {
+    errors.lastEntry = LAST_ENTRY_RANGE_MESSAGE;
+    return undefined;
+  }
+  return lastEntryAt;
+}
+
+/** The message for an age restriction that isn't one of the list. */
+export const AGE_RESTRICTION_INVALID = "Choose an age restriction from the list, or none.";
+
+/**
+ * The body's `ageRestriction` (lib/age-restriction.ts), errors under that name:
+ * absent: undefined (create: none; edit: the stored one is kept); null: null
+ * (cleared); otherwise one of AGE_RESTRICTIONS exactly. Whether a change is
+ * allowed (only relaxed once the event has orders) is the database's to
+ * decide, under the event's lock.
+ */
+export function parseAgeRestriction(value: unknown, errors: Record<string, string>): AgeRestriction | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!isAgeRestriction(value)) {
+    errors.ageRestriction = AGE_RESTRICTION_INVALID;
+    return undefined;
+  }
+  return value;
+}
+
+const SECTION_TYPES = new Set<EventSectionType>(["links", "lineup", "playlist", "custom"]);
+
+/** A part as sent: text, or missing (undefined or null). Anything else isn't a part. */
+const isPart = (value: unknown) => value === undefined || value === null || typeof value === "string";
+
+/** One section as sent, in the shape validateEventSections takes, or null when it isn't one (wrong shape or type). */
+function sectionInput(value: unknown): EventSectionInput | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const section = value as Record<string, unknown>;
+  const type = section.type as EventSectionType;
+  if (typeof section.type !== "string" || !SECTION_TYPES.has(type)) return null;
+  if (type === "links" || type === "lineup") {
+    if (!Array.isArray(section.items)) return null;
+    const keys = type === "links" ? (["label", "url"] as const) : (["name", "detail"] as const);
+    const items: Record<string, string | null | undefined>[] = [];
+    for (const item of section.items as unknown[]) {
+      if (item === null || typeof item !== "object" || Array.isArray(item)) return null;
+      const row = item as Record<string, unknown>;
+      if (!keys.every((k) => isPart(row[k]))) return null;
+      items.push(Object.fromEntries(keys.map((k) => [k, row[k] as string | null | undefined])));
+    }
+    return { type, items } as EventSectionInput;
+  }
+  if (type === "playlist") return isPart(section.url) ? { type, url: section.url as string | null | undefined } : null;
+  if (!isPart(section.title) || !isPart(section.body)) return null;
+  return { type, title: section.title as string | null | undefined, body: section.body as string | null | undefined };
+}
+
+/**
+ * The body's `sections` (lib/event-sections.ts), errors under `sections` (the
+ * list's shape and counts) or a part's path (`sections[0].items[1].url`):
+ * - absent: undefined (create: none; edit: the stored sections are kept);
+ * - null, an empty list, or sections that are all blank: null (cleared);
+ * - a list of `{type, ...}` checked by validateEventSections with the
+ *   stacked-marks check and the event's ticketing (no ticketing-site links
+ *   on a Sheltüh-ticketed event). Keys other than a section's own are
+ *   ignored. Plain text: anything HTML-like is kept as typed.
+ * The database's events_sections_check holds the same shape and limits.
+ */
+export function parseEventSections(
+  value: unknown,
+  ticketingMode: TicketingMode,
+  errors: Record<string, string>,
+): EventSection[] | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!Array.isArray(value)) {
+    errors.sections = "Send the sections as a list, or null.";
+    return undefined;
+  }
+  const inputs: EventSectionInput[] = [];
+  // Before any section is looked at.
+  if (value.length > EVENT_SECTIONS_MAX_RAW) {
+    errors.sections = EVENT_SECTIONS_TOO_MANY;
+    return undefined;
+  }
+  for (const [index, raw] of (value as unknown[]).entries()) {
+    const input = sectionInput(raw);
+    if (!input) {
+      errors[`sections[${index}]`] = "This section isn't one Sheltüh knows. Remove it and add it again.";
+      return undefined;
+    }
+    inputs.push(input);
+  }
+  const result = validateEventSections(inputs, { ticketingMode, tooManyMarks });
+  if (Object.keys(result.errors).length > 0) {
+    Object.assign(errors, result.errors);
+    return undefined;
+  }
+  return result.sections;
 }
 
 /** An event's state and the zone its times are entered and shown in, as stored. */
@@ -392,20 +589,32 @@ export interface ParseEventOptions {
 }
 
 /**
+ * A free-text field as sent, without its text-direction control characters
+ * (lib/text-direction.ts), before it's checked and trimmed: removed, not
+ * refused, so text pasted from elsewhere still saves. Anything else as sent.
+ */
+function withoutDirectionControls(value: unknown): unknown {
+  return typeof value === "string" ? stripDirectionControls(value) : value;
+}
+
+/**
  * The event body for POST and PATCH (organiser and admin alike), validated:
- * 400 with fieldErrors for everything wrong at once. `start` and `end` are
- * local {date, time} pairs, read in the event's zone (parsePlace: the one
- * sent, else the stored one on edit, else Melbourne).
+ * 400 with fieldErrors for everything wrong at once. `start`, `end` and
+ * `lastEntry` are local {date, time} pairs, read in the event's zone
+ * (parsePlace: the one sent, else the stored one on edit, else Melbourne).
+ * The title, description, venue name and address, suburb, and each ticket
+ * type's name and description (requireTicketTypes) lose their text-direction
+ * control characters first, so a field of nothing else is blank.
  */
 export function parseEventInput(body: RawEventBody, options: ParseEventOptions = {}): EventInput {
   const errors: Record<string, string> = {};
 
-  const title = requireString(body.title, "title", errors, 150);
-  const description = requireString(body.description, "description", errors, 4000);
+  const title = requireString(withoutDirectionControls(body.title), "title", errors, 150);
+  const description = requireString(withoutDirectionControls(body.description), "description", errors, 4000);
   const category = requireCategory(body.category, "category", errors);
-  const venueName = requireString(body.venueName, "venueName", errors, 150);
-  const venueAddress = requireString(body.venueAddress, "venueAddress", errors, 250);
-  const typedSuburb = requireString(body.suburb, "suburb", errors, 100);
+  const venueName = requireString(withoutDirectionControls(body.venueName), "venueName", errors, 150);
+  const venueAddress = requireString(withoutDirectionControls(body.venueAddress), "venueAddress", errors, 250);
+  const typedSuburb = requireString(withoutDirectionControls(body.suburb), "suburb", errors, 100);
   const { place, suburb, zoneForTimes } = parsePlace(body, typedSuburb, errors, options.storedPlace);
   // With the place in error, the times can't be read yet: their errors wait for a valid zone.
   const startsAt = zoneForTimes ? requireLocalDateTime(body.start, "start", errors, zoneForTimes) : undefined;
@@ -414,6 +623,10 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
   const refund = parseRefundPolicy(body, errors);
   const location = parseLocation(body.location, errors);
   const beforeYouGo = parseBeforeYouGo(body.beforeYouGo, errors);
+  const ticketNote = parseTicketNote(body.ticketNote, errors);
+  const lastEntryAt = parseLastEntry(body.lastEntry, zoneForTimes, startsAt, endsAt, errors);
+  const ageRestriction = parseAgeRestriction(body.ageRestriction, errors);
+  const sections = parseEventSections(body.sections, ticketing.ticketingMode, errors);
   // An empty or unknown suburb already has its own error.
   if (location?.pin && suburb && !errors.suburb && !errors.state && !errors.timeZone) {
     checkPinNearSuburb(location.pin, suburb, place.state, errors);
@@ -452,5 +665,69 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
     ...refund,
     ...(location ? { location } : {}),
     ...(beforeYouGo !== undefined ? { beforeYouGo } : {}),
+    ...(ticketNote !== undefined ? { ticketNote } : {}),
+    ...(lastEntryAt !== undefined ? { lastEntryAt } : {}),
+    ...(ageRestriction !== undefined ? { ageRestriction } : {}),
+    ...(sections !== undefined ? { sections } : {}),
   };
+}
+
+/** What an organiser may change while their event is live (PATCH /api/events/{id}/live). */
+export const LIVE_EDIT_FIELDS = ["description", "category", "beforeYouGo", "ticketNote", "ageRestriction", "sections"] as const;
+export type LiveEditField = (typeof LIVE_EDIT_FIELDS)[number];
+
+/** A live edit: only the fields sent (each optional; absent is kept), validated as on PATCH /api/events/{id}. */
+export type LiveEventFields = Partial<Pick<EventInput, LiveEditField>>;
+
+/** Shown on a field that can't change while the event is live. */
+export const LIVE_EDIT_LOCKED = "This can't be changed while the event is live. Contact Sheltüh to change it.";
+/** Shown when a live edit sends nothing to change. */
+export const LIVE_EDIT_EMPTY = `Send at least one of: ${LIVE_EDIT_FIELDS.join(", ")}.`;
+
+const isLiveEditField = (key: string): key is LiveEditField => (LIVE_EDIT_FIELDS as readonly string[]).includes(key);
+/** A key worth naming back in fieldErrors (any other gets the one `body` error). */
+const NAMEABLE_KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+
+/**
+ * The body of PATCH /api/events/{id}/live: `expectedUpdatedAt` (required: the
+ * EventRecord.updatedAt the client read) and at least one of
+ * LIVE_EDIT_FIELDS, each checked exactly as parseEventInput checks it
+ * (`description` required text of at most 4000 characters, text-direction
+ * controls removed; `category` one of the list; `beforeYouGo`, `ticketNote`,
+ * `ageRestriction`, `sections` with null clearing them, and sections checked
+ * against the event's own `ticketingMode`). Any other key is refused, never
+ * ignored: fieldErrors[key] = LIVE_EDIT_LOCKED (`body` for a key that isn't
+ * a plain name). 400 with every error at once.
+ */
+export function parseLiveEventEdit(
+  body: Record<string, unknown>,
+  ticketingMode: TicketingMode,
+): { fields: LiveEventFields; expectedUpdatedAt: string } {
+  const errors: Record<string, string> = {};
+  for (const key of Object.keys(body)) {
+    if (key === "expectedUpdatedAt" || isLiveEditField(key)) continue;
+    if (NAMEABLE_KEY.test(key)) errors[key] = LIVE_EDIT_LOCKED;
+    else errors.body = "Send only the fields that can change while the event is live.";
+  }
+  const expectedUpdatedAt = parseOptionalExpectedUpdatedAt(body.expectedUpdatedAt, errors);
+  if (expectedUpdatedAt === null && !errors.expectedUpdatedAt) errors.expectedUpdatedAt = EXPECTED_UPDATED_AT_MESSAGE;
+
+  const fields: LiveEventFields = {};
+  if (body.description !== undefined) {
+    fields.description = requireString(withoutDirectionControls(body.description), "description", errors, 4000);
+  }
+  if (body.category !== undefined) fields.category = requireCategory(body.category, "category", errors);
+  const beforeYouGo = parseBeforeYouGo(body.beforeYouGo, errors);
+  if (beforeYouGo !== undefined) fields.beforeYouGo = beforeYouGo;
+  const ticketNote = parseTicketNote(body.ticketNote, errors);
+  if (ticketNote !== undefined) fields.ticketNote = ticketNote;
+  const ageRestriction = parseAgeRestriction(body.ageRestriction, errors);
+  if (ageRestriction !== undefined) fields.ageRestriction = ageRestriction;
+  const sections = parseEventSections(body.sections, ticketingMode, errors);
+  if (sections !== undefined) fields.sections = sections;
+
+  const sent = LIVE_EDIT_FIELDS.some((key) => body[key] !== undefined);
+  if (!sent && Object.keys(errors).length === 0) throw new HttpError(400, LIVE_EDIT_EMPTY);
+  if (Object.keys(errors).length > 0) fail(errors);
+  return { fields, expectedUpdatedAt: expectedUpdatedAt as string };
 }

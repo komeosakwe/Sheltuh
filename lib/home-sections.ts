@@ -1,14 +1,18 @@
 import { isUpcomingEvent } from "@/lib/data";
 import { eventZone } from "@/lib/format";
-import {
-  cachedDateTimeFormat,
-  localToUtcIso,
-  PLATFORM_TIME_ZONE,
-  wallClockParts,
-  ZONES_BY_STATE,
-  type StateCode,
-} from "@/lib/time-zones";
+import { openDuring, weekendWindow, type WeekendWindow } from "@/lib/event-filters";
+import { cachedDateTimeFormat, PLATFORM_TIME_ZONE, type StateCode } from "@/lib/time-zones";
 import type { SheltuhEvent } from "@/lib/types";
+
+// The weekend window and its rules live in lib/event-filters.ts (shared with the native app); re-exported, so
+// callers are unchanged.
+export {
+  isOpenThisWeekend,
+  latestWeekendEnd,
+  openDuring,
+  weekendWindow,
+  type WeekendWindow,
+} from "@/lib/event-filters";
 
 /**
  * The home page's sections (docs/design/mobile-redesign.md §6.3): which
@@ -39,17 +43,6 @@ export type PopularSection =
   /** `acrossAustralia`: a state was chosen and none of these is in it. */
   | { kind: "coming"; items: SheltuhEvent[]; acrossAustralia: boolean };
 
-/**
- * A weekend in one zone's wall clock, as UTC instants (ms): the platform's
- * (Australia/Melbourne) for the heading, or an event's own (weekendWindow).
- */
-export interface WeekendWindow {
-  start: number;
-  end: number;
-  /** It's already the weekend (Fri 17:00 or later): the window starts now. */
-  during: boolean;
-}
-
 export interface HomeSections {
   /** Any event at all hasn't ended (false: the site has nothing upcoming, so the page says so). */
   anyUpcoming: boolean;
@@ -75,72 +68,6 @@ export interface HomeSections {
   popular: PopularSection | null;
 }
 
-const WEEKDAY: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-
-/** The calendar date `days` after a yyyy-mm-dd (calendar arithmetic, no clock involved). */
-function addDays(dateKey: string, days: number): string {
-  const [year, month, day] = dateKey.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
-
-/**
- * The Sunday (yyyy-mm-dd) that ends this weekend in the platform's calendar:
- * today on a Sunday, otherwise the coming one. From Monday 00:00 it's next
- * week's.
- */
-function platformSunday(nowMs: number): string {
-  const weekday = WEEKDAY[cachedDateTimeFormat("en-US", { timeZone: PLATFORM_TIME_ZONE, weekday: "short" }).format(nowMs)] ?? 0;
-  return addDays(wallClockParts(new Date(nowMs), PLATFORM_TIME_ZONE).date, weekday === 0 ? 0 : 7 - weekday);
-}
-
-/**
- * The instant `time` ("HH:mm") on `date` shows in `timeZone`, plus `ms`.
- * DST-safe (localToUtcIso); Fri 17:00 and Sun 23:59 are never in an hour a
- * clock change skips or repeats in an Australian zone (those are 2–3 am).
- */
-function zonedInstant(date: string, time: string, timeZone: string, ms = 0): number {
-  return Date.parse(localToUtcIso(date, time, timeZone)) + ms;
-}
-
-/**
- * "This weekend" (docs/design/home.md §6.3) in `timeZone`'s wall clock
- * (the platform's, Melbourne, by default): the weekend the home's heading
- * names (Melbourne's dates), from that Friday 17:00 to Sunday 23:59:59.999
- * local to the zone. Before Friday 17:00 there: not yet `during`. From
- * then: `during`, starting now. A Perth event's weekend runs to Sunday
- * midnight in Perth, three hours after Melbourne's in summer.
- *
- * The dates are always the platform's, so every zone's window is the same
- * weekend as the heading: where the zone's Sunday ends before now (Norfolk
- * Island, an hour ahead, late on a Melbourne Sunday) the window is empty
- * (`start` after `end`).
- */
-export function weekendWindow(now: Date, timeZone: string = PLATFORM_TIME_ZONE): WeekendWindow {
-  const nowMs = now.getTime();
-  const sunday = platformSunday(nowMs);
-  const end = zonedInstant(sunday, "23:59", timeZone, 59_999);
-  const fridayEvening = zonedInstant(addDays(sunday, -2), "17:00", timeZone);
-  const during = nowMs >= fridayEvening;
-  return { start: during ? nowMs : fridayEvening, end, during };
-}
-
-/** Every zone an Australian event may use (lib/time-zones.ts ZONES_BY_STATE), once each. */
-const ALL_ZONES: readonly string[] = [...new Set<string>(Object.values(ZONES_BY_STATE).flat())];
-
-/**
- * The latest end of this weekend in any zone an event may use: the Cocos
- * (Keeling) Islands' Sunday midnight, 4½ hours after Melbourne's in summer.
- * Loading events up to it reaches every event's own weekend.
- */
-export function latestWeekendEnd(now: Date): number {
-  return Math.max(...ALL_ZONES.map((zone) => weekendWindow(now, zone).end));
-}
-
-/** Whether `event` is open at any time during `window`: never for an empty window (its weekend is over there). */
-export function openDuring(event: SheltuhEvent, window: WeekendWindow): boolean {
-  return window.start <= window.end && startMs(event) <= window.end && endMs(event) >= window.start;
-}
-
 const dayFormatter = cachedDateTimeFormat("en-AU", { timeZone: PLATFORM_TIME_ZONE, weekday: "short", day: "numeric" });
 const monthFormatter = cachedDateTimeFormat("en-AU", { timeZone: PLATFORM_TIME_ZONE, month: "short" });
 const parts = (instant: number) => {
@@ -164,15 +91,6 @@ export function formatWeekendRange(window: WeekendWindow): string {
 }
 
 const startMs = (event: SheltuhEvent) => Date.parse(event.startsAt);
-
-/**
- * Whether `event` is on this weekend, in its own zone's wall clock (Fri 17:00 to Sun 23:59): the
- * home's This weekend section and its "This weekend" date filter share this one rule.
- */
-export function isOpenThisWeekend(event: SheltuhEvent, now: Date): boolean {
-  return openDuring(event, weekendWindow(now, eventZone(event.timeZone)));
-}
-const endMs = (event: SheltuhEvent) => Date.parse(event.endsAt ?? event.startsAt);
 
 /** Soonest start first; ties by id, so the order is stable. The home's one event order. */
 export const bySoonest = (a: SheltuhEvent, b: SheltuhEvent) => startMs(a) - startMs(b) || a.id.localeCompare(b.id);

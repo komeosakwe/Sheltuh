@@ -1,5 +1,6 @@
 import { devices, expect, test, type Page } from "@playwright/test";
 import type { PublicEvent } from "@/lib/api/public-events";
+import { formatEventTime } from "@/lib/format";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
 import { sampleEvents } from "@/lib/sample-events";
 import { focusWithoutScrollLikeIOS, pressFocusLikeWebKit } from "./webkit-focus";
@@ -194,6 +195,43 @@ test.describe("Sheltüh-ticketed event at 390×844", () => {
     await noSidewaysScroll(page);
   });
 });
+
+// Last entry (docs/architecture.md, "Ticket note and last entry"): a line in ink under the times, above the zone line
+// that names both, then Add to calendar, whose 44px target still clears the venue link below.
+for (const vp of [
+  { width: 320, height: 640 },
+  { width: 1440, height: 900 },
+]) {
+  test.describe(`last entry on the event page at ${vp.width}×${vp.height}`, () => {
+    test.use({ viewport: vp });
+
+    test("neon-static: says it under the times in ink, above the time zone, in the event's zone", async ({ page }) => {
+      await mockApi(page);
+      const event = asPublic("neon-static");
+      const lastEntryAt = new Date(Date.parse(event.startsAt) + 2.5 * 3600_000).toISOString();
+      // Registered last, so it answers before mockApi's route.
+      await page.route("**/api/events/slug/neon-static", (route) => route.fulfill({ json: { ...event, lastEntryAt } }));
+      await page.goto("/events/neon-static");
+      const when = page.locator("[data-event-when]");
+      const line = when.locator("[data-event-last-entry]");
+      await expect(line).toHaveText(`Last entry ${formatEventTime(lastEntryAt, "Australia/Melbourne")}`, { timeout: 30_000 });
+      const zone = await when.getByText(/^Melbourne time/).boundingBox();
+      const entry = await line.boundingBox();
+      const calendar = await when.getByRole("button", { name: "Add to calendar" }).boundingBox();
+      const venue = await page.locator("[data-event-facts] [data-directions]").boundingBox();
+      if (!zone || !entry || !calendar || !venue) throw new Error("not laid out");
+      expect(zone.y).toBeGreaterThanOrEqual(entry.y + entry.height - 1);
+      expect(calendar.y + calendar.height).toBeGreaterThan(zone.y + zone.height);
+      // In the times' ink, not the zone's muted grey.
+      const colour = (locator: typeof line) => locator.evaluate((el) => getComputedStyle(el).color);
+      expect(await colour(line)).toBe(await colour(when.locator("dd > p").first()));
+      expect(await colour(line)).not.toBe(await colour(when.getByText(/^Melbourne time/)));
+      expect(calendar.height).toBeGreaterThanOrEqual(44);
+      expect(calendar.y + calendar.height).toBeLessThanOrEqual(venue.y);
+      await noSidewaysScroll(page);
+    });
+  });
+}
 
 // Owner request (21 Oct 2026): the event's name, date and venue are on the first screen, above
 // the phone's sticky buy bar, without scrolling. The longest sample title is checked too.

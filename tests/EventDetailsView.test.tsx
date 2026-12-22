@@ -250,7 +250,8 @@ describe("EventDetailsView key facts under the title (Refinement, 22 Oct 2026)",
   it("keeps each time whole ('8:00 pm', 'midnight'), so a narrow screen never splits one, but lets the rest wrap", () => {
     const { container } = render(<EventDetailsView event={findEvent("neon-static")} demo />);
     const parts = Array.from(container.querySelectorAll("[data-event-facts] .whitespace-nowrap")).map((el) => el.textContent);
-    expect(parts).toEqual(["8:00 pm", "midnight"]);
+    // The last entry's time (10:30 pm) too.
+    expect(parts).toEqual(["8:00 pm", "midnight", "10:30 pm"]);
   });
 
   it("shows a Perth event's times in Perth time and says so ('Perth time (AWST)'), refund deadline included", () => {
@@ -268,7 +269,9 @@ describe("EventDetailsView key facts under the title (Refinement, 22 Oct 2026)",
     expect(within(facts).getByText("Perth time (AWST)")).toBeInTheDocument();
     expect(within(facts).queryByText(/Melbourne time/)).toBeNull();
     const parts = Array.from(facts.querySelectorAll(".whitespace-nowrap")).map((el) => el.textContent);
-    expect(parts).toEqual(["6:00 pm", "10:00 pm"]);
+    // Last entry, 10:30 pm in Melbourne, is 8:30 pm in Perth.
+    expect(parts).toEqual(["6:00 pm", "10:00 pm", "8:30 pm"]);
+    expect(within(facts).getByText(/^Last entry/)).toHaveTextContent(/^Last entry 8:30 pm$/);
     expect(facts.textContent).toContain("Fri 25 Sept, 6:00 pm – 10:00 pm");
     expect(container.querySelector("[data-refund-policy]")?.textContent).toBe(
       "Refunds available until Fri 18 Sept, 6:00 pm (7 days before the event).",
@@ -553,7 +556,7 @@ describe("EventDetailsView brand layout (brand-direction-one.md §6.10)", () => 
     if (!when) throw new Error("When row not rendered");
     // (Node's ICU writes September as "Sep" or "Sept".)
     expect(within(when).getAllByRole("definition")[0]).toHaveTextContent(
-      /^Fri 25 Sept?, 8:00 pm – Sat 26 Sept?, midnightMelbourne time \(AEST\)Add to calendar$/,
+      /^Fri 25 Sept?, 8:00 pm – Sat 26 Sept?, midnightLast entry 10:30 pmMelbourne time \(AEST\)Add to calendar$/,
     );
     expect(document.body).not.toHaveTextContent("12:00 am");
   });
@@ -569,7 +572,9 @@ describe("EventDetailsView brand layout (brand-direction-one.md §6.10)", () => 
     // A 44px target that takes only its 24px line (as the organiser's name does).
     expect(trigger).toHaveClass("min-h-11", "underline");
     expect(when.lastElementChild).toHaveClass("-my-2.5");
+    // Under the zone's line, which is under the last entry's.
     expect(when.lastElementChild?.previousElementSibling).toHaveTextContent(/^Melbourne time/);
+    expect(when.lastElementChild?.previousElementSibling?.previousElementSibling).toHaveTextContent(/^Last entry 10:30 pm$/);
   });
 
   it("has no Add to calendar for a draft without a date (nothing to add)", () => {
@@ -836,5 +841,52 @@ describe("EventDetailsView: Before you go", () => {
     const { container } = render(<EventDetailsView event={{ ...findEvent("neon-static"), beforeYouGo: undefined }} demo />);
     expect(screen.queryByRole("region", { name: "The essentials." })).toBeNull();
     expect(container.querySelector("[data-before-you-go]")).toBeNull();
+  });
+});
+
+describe("EventDetailsView last entry", () => {
+  function lastEntryLine(container: HTMLElement): HTMLElement | null {
+    return container.querySelector<HTMLElement>("[data-event-when] [data-event-last-entry]");
+  }
+
+  it("says it as a 14px line in ink under the times, before the zone line that names both, in the event's zone", () => {
+    const { container } = render(<EventDetailsView event={findEvent("neon-static")} demo />);
+    const line = lastEntryLine(container);
+    expect(line).toHaveTextContent(/^Last entry 10:30 pm$/);
+    expect(line).toHaveClass("body-s", "text-foreground");
+    expect(line).not.toHaveClass("text-muted");
+    expect(line?.previousElementSibling).toHaveTextContent(/^Fri 25 Sept?, 8:00 pm – Sat 26 Sept?, midnight$/);
+    expect(line?.nextElementSibling).toHaveTextContent(/^Melbourne time/);
+    expect(line?.nextElementSibling?.nextElementSibling).toContainElement(screen.getByRole("button", { name: "Add to calendar" }));
+  });
+
+  it("has no line when the event has no last entry", () => {
+    const event: SheltuhEvent = { ...findEvent("neon-static"), lastEntryAt: undefined };
+    const { container } = render(<EventDetailsView event={event} demo />);
+    expect(lastEntryLine(container)).toBeNull();
+    expect(container.querySelector("[data-event-when]")).not.toHaveTextContent("Last entry");
+  });
+
+  it("gives the date for an event that spans days, and says midnight in words", () => {
+    // Neon Static ends at midnight; an overnight version runs to 3 am with last entry at 1 am, then at midnight.
+    const overnight = { ...findEvent("neon-static"), endsAt: "2026-09-25T17:00:00.000Z" };
+    const { container, rerender } = render(<EventDetailsView event={{ ...overnight, lastEntryAt: "2026-09-25T15:00:00.000Z" }} demo />);
+    expect(lastEntryLine(container)).toHaveTextContent(/^Last entry Sat 26 Sept?, 1:00 am$/);
+    rerender(<EventDetailsView event={{ ...overnight, lastEntryAt: "2026-09-25T14:00:00.000Z" }} demo />);
+    expect(lastEntryLine(container)).toHaveTextContent(/^Last entry Sat 26 Sept?, midnight$/);
+    // On the start's own night too, so it isn't read as Saturday's.
+    rerender(<EventDetailsView event={{ ...overnight, lastEntryAt: "2026-09-25T12:30:00.000Z" }} demo />);
+    expect(lastEntryLine(container)).toHaveTextContent(/^Last entry Fri 25 Sept?, 10:30 pm$/);
+    // A festival (to Sun 11:00 pm): its Sunday 9 pm says Sunday.
+    const festival = { ...findEvent("neon-static"), endsAt: "2026-09-27T13:00:00.000Z", lastEntryAt: "2026-09-27T11:00:00.000Z" };
+    rerender(<EventDetailsView event={festival} demo />);
+    expect(lastEntryLine(container)).toHaveTextContent(/^Last entry Sun 27 Sept?, 9:00 pm$/);
+  });
+
+  it("has no line for a draft without a date", () => {
+    const { container } = render(
+      <EventDetailsView event={findEvent("neon-static")} demo preview={{ missing: { title: false, description: false, when: true, where: false } }} />,
+    );
+    expect(lastEntryLine(container)).toBeNull();
   });
 });

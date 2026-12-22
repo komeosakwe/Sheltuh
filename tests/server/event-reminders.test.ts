@@ -442,10 +442,10 @@ describe("the reminder email", () => {
     expect(message.headers).toEqual({ "Auto-Submitted": "auto-generated" });
     expect(message.html).not.toContain("List-Unsubscribe");
     expect(message.text).not.toMatch(/unsubscribe/i);
-    // The shared 1120 layout: the wordmark is the one inline image (the icons are hosted).
+    // The Front page layout: the wordmark is the one inline image (the headline and artwork are hosted).
     expect((message.inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
     expect(message.html).toMatch(/>(Today|Tomorrow) · [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}<\/p>/);
-    expect(message.html).toContain(">Open your ticket&nbsp;&nbsp;");
+    expect(message.html).toMatch(/<a class="kbp" href="[^"]*" style="[^"]*">Open your ticket<\/a>/);
   });
 
   it("is skipped, not retried, when the order was refunded since it was queued", async () => {

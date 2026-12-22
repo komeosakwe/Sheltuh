@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isLow, MAX_PEOPLE_PER_TYPE, MAX_QUANTITY_PER_TYPE, ownLimit, ownLimitHint, remainingUnits } from "../lib/ticket-limits";
+import {
+  FREE_TICKETS_LIMIT_TEXT,
+  isLow,
+  MAX_PEOPLE_PER_TYPE,
+  MAX_QUANTITY_PER_TYPE,
+  ownLimit,
+  ownLimitHint,
+  remainingUnits,
+  stepperLimit,
+} from "../lib/ticket-limits";
 import type { TicketType } from "../lib/types";
 
 const single: TicketType = { id: "ga", name: "General admission", priceCents: 3500, feePolicy: "buyer-pays", quantityAvailable: 100 };
@@ -45,5 +54,29 @@ describe("a group ticket's limits are in groups", () => {
     expect(ownLimitHint(group)).toBe("Up to 5 per booking.");
     expect(isLow({ ...group, remaining: 8 })).toBe(true);
     expect(isLow({ ...group, remaining: 0 })).toBe(false);
+  });
+});
+
+describe("a stepper's limit (the web's ticket selector and the app's)", () => {
+  const free: TicketType = { id: "free", name: "Free entry", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 100 };
+  const kids: TicketType = { id: "kids", name: "Kids", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 100 };
+  const types = [single, free, kids];
+
+  it("is a paid type's own limit, whatever free tickets are chosen", () => {
+    expect(stepperLimit(single, types, { free: 4 })).toEqual({ cap: 8, reason: "Up to 8 per booking." });
+    expect(stepperLimit({ ...single, remaining: 3 }, types, {})).toEqual({ cap: 3, reason: "Only 3 left." });
+  });
+
+  it("caps free types at 4 in all, counting the other free types but not this one's own", () => {
+    expect(FREE_TICKETS_LIMIT_TEXT).toBe("Up to 4 free tickets per booking.");
+    expect(stepperLimit(free, types, {})).toEqual({ cap: 4, reason: FREE_TICKETS_LIMIT_TEXT });
+    expect(stepperLimit(free, types, { free: 3 })).toEqual({ cap: 4, reason: FREE_TICKETS_LIMIT_TEXT });
+    expect(stepperLimit(free, types, { kids: 3, ga: 5 })).toEqual({ cap: 1, reason: FREE_TICKETS_LIMIT_TEXT });
+    expect(stepperLimit(kids, types, { free: 4 })).toEqual({ cap: 0, reason: FREE_TICKETS_LIMIT_TEXT });
+  });
+
+  it("is the free type's own limit when that's lower", () => {
+    expect(stepperLimit({ ...free, remaining: 2 }, types, {})).toEqual({ cap: 2, reason: "Only 2 left." });
+    expect(stepperLimit({ ...free, quantityAvailable: 4 }, types, {})).toEqual({ cap: 4, reason: "Up to 4 per booking." });
   });
 });

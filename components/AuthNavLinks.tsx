@@ -16,13 +16,14 @@ export const navLinkClass =
   "umlaut relative px-2 py-2 text-[0.8125rem] leading-4 font-semibold uppercase tracking-[0.01em] text-foreground";
 
 /**
- * A nav item in the site header (the "Navigation" board): Label/Nav 18/24 in
- * sentence case, 40px tall, the 20×6 orange dots above it on hover and on the current page,
- * which is also underlined 13.5px under the label (globals.css `umlaut-nav`).
+ * A nav item in the site header (the "Nav item" of Latte's 1201 "Site header"): Label/Nav, Instrument Sans Medium
+ * 18 in sentence case (`label-header`), 40px tall with the label centred, the header's two 6px orange squares (20px
+ * across) centred over it on hover and on the current page, on the same row as the buttons' and the avatar's
+ * (globals.css `umlaut-nav`; no underline). The places (components/Nav.tsx) and Sign in.
  */
-export const headerNavClass = "umlaut umlaut-nav flex min-h-10 items-center py-2 label-nav text-foreground";
+export const headerNavClass = "umlaut umlaut-nav flex min-h-10 items-center label-header text-foreground";
 
-/** The header's outlined nav button ("For organisers"): globals.css `nav-button`. */
+/** The header's outlined nav buttons ("Admin" and "For organisers", the 1201 "Nav button"): globals.css `nav-button`. */
 const headerButtonClass = "umlaut nav-button";
 
 /**
@@ -31,25 +32,20 @@ const headerButtonClass = "umlaut nav-button";
  */
 const menuRowClass = "block min-h-16 pt-3 label-nav";
 
-/** "S" for sam@…: the avatar's initial, from the account's email (no extra request). */
-function initialFor(email: string | undefined): string {
-  const first = email?.trim().charAt(0) ?? "";
-  return /\p{L}|\p{N}/u.test(first) ? first.toLocaleUpperCase("en-AU") : "";
-}
-
 const NOT_CONFIGURED = "Accounts aren't configured in this environment yet";
 
 /**
- * The right of the desktop header (the rules' Navigation board; navigation-search.md §5.1).
- * Signed out (and in the demo, where accounts aren't configured): Sign in, then the For
- * organisers nav button. Signed in: the For organisers nav button, Admin with what's waiting
- * (admins only), the Messages chip with its unread count, and the avatar, which opens the
- * avatar menu (components/nav/AccountMenu.tsx; never in the demo). For organisers, here and in the
+ * The right of the desktop header (Latte's 1201 "Site header" 769:12783 and 769:12481, and the admin's "Header"
+ * 807:10904), 32px apart. Signed out (and in the demo, where accounts aren't configured): Sign in, then the For
+ * organisers nav button. Signed in: for admins the outlined Admin nav button first (no count: 807:10904 draws none;
+ * what's waiting is on the admin's own pages), then the For organisers nav button, the outlined Messages button with
+ * its unread count, and the round avatar (the member's photo), which opens the avatar menu
+ * (components/nav/AccountMenu.tsx; never in the demo). For organisers, here and in the
  * drawer, goes straight to /dashboard for an approved organiser (NavAccount's organisersHref), and is then
  * never marked current (organisersCurrent: the avatar marks the dashboard).
  */
 export function HeaderAccount({ account }: { account: NavAccount }) {
-  const { auth, current, unreadCount, adminWaiting, organisersHref, organisersCurrent } = account;
+  const { auth, current, unreadCount, organisersHref, organisersCurrent } = account;
   const organisers = (
     <Link href={organisersHref} aria-current={organisersCurrent} className={headerButtonClass}>
       For organisers
@@ -60,12 +56,12 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
     return (
       <>
         {auth.configured && auth.status === "loading" ? (
-          <span className="label-nav text-muted">…</span>
+          <span className="label-header text-muted">…</span>
         ) : (
           <Link
             href="/login"
             aria-current={current("/login")}
-            className={headerNavClass}
+            className={`${headerNavClass} py-2`}
             title={auth.configured ? undefined : NOT_CONFIGURED}
           >
             Sign in
@@ -78,19 +74,26 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
 
   return (
     <>
-      {organisers}
+      {/* Admin: outlined like For organisers, before it (807:10904); its dots show on the admin's pages. No count, as
+          the frame draws none (the owner's call): what's waiting is on the admin hub and sub-nav. */}
       {auth.isAdmin && (
-        <Link href="/admin" aria-current={current("/admin")} className={headerNavClass}>
+        <Link href="/admin" aria-current={current("/admin")} data-outline-current="" className={headerButtonClass}>
           Admin
-          <CountBadge count={adminWaiting} srText={`, ${adminWaiting} waiting`} dataAttribute="data-admin-badge" />
         </Link>
       )}
-      {/* The Messages chip: 37px, 14px, filled black like the avatar, the count in an orange pill. */}
-      <Link href="/messages" aria-current={current("/messages")} className="umlaut nav-chip">
+      {organisers}
+      {/* Messages: outlined in grey (Latte's 1201 frames; white in the admin's, 807:10904), 42px like For organisers,
+          the count in an orange pill. */}
+      <Link
+        href="/messages"
+        aria-current={current("/messages")}
+        data-admin-area={current("/admin") ? "" : undefined}
+        className="umlaut nav-outline"
+      >
         Messages
         <UnreadBadge count={unreadCount} tone="signal" shape="pill" />
       </Link>
-      <AccountMenu account={account} initial={initialFor(auth.email)} />
+      <AccountMenu account={account} />
     </>
   );
 }
@@ -100,14 +103,13 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
  * Mobile" board), at its foot. Signed out and in the demo: Sign in (orange) and For organisers
  * (outlined), 56px buttons 16px apart. Signed in: who's signed in (the round avatar, the 20px
  * name and "View profile", a link to the profile), then rows with hairlines: My tickets, Saved,
- * Messages (no counts: the board draws none), Your events (organisers) and Admin (admins, with
- * what's waiting), then For organisers. Settings and signing out are on /account.
+ * Messages (no counts: the board draws none), Your events (organisers) and Admin (admins; no
+ * count either, as in the header), then For organisers. Settings and signing out are on /account.
  */
 export function MenuAccount({ account }: { account: NavAccount }) {
   const {
     auth,
     current,
-    adminWaiting,
     profile,
     profileHref,
     profileCurrent,
@@ -185,12 +187,7 @@ export function MenuAccount({ account }: { account: NavAccount }) {
         {row("/saved", "Saved")}
         {row("/messages", "Messages")}
         {showEvents && row("/dashboard", "Your events")}
-        {auth.isAdmin &&
-          row(
-            "/admin",
-            "Admin",
-            <CountBadge count={adminWaiting} srText={`, ${adminWaiting} waiting`} dataAttribute="data-admin-badge" />,
-          )}
+        {auth.isAdmin && row("/admin", "Admin")}
       </ul>
       {organisersButton}
     </div>

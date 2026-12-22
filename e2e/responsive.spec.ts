@@ -7,8 +7,8 @@ import { sampleEvents } from "@/lib/sample-events";
  * The responsive audit (docs/design/mobile-redesign.md §8) in a real
  * browser: no sideways scroll at any width on the home, /events and an event
  * page, with nothing in globals.css hiding it (body has no overflow-x:
- * hidden); nothing on the home hidden at load; the hero's copy and its one
- * orange action; the rails' end gutter; the event page's buy bar settling
+ * hidden); nothing on the home hidden at load; the banner's slogan and the
+ * header's search; the rails' end gutter; the event page's buy bar settling
  * below the tickets. Live mode, with every /api/* request answered here from
  * the demo samples re-timed to the real clock, so the spec never goes stale.
  */
@@ -175,52 +175,58 @@ for (const width of [390, 1024]) {
   });
 }
 
-for (const width of [375, 390, 768, 1024, 1200, 1280, 1440]) {
-  test.describe(`home hero at ${width}px`, () => {
+// The 1203 frames' slogan on the banner: the badge (64 / 88 / 96 / 112 / 120px), FIND YOÜR / NEXT THING. (the page's
+// h1) and the lede, white over the slides; the page's one search is the header's.
+for (const { width, badge } of [
+  { width: 375, badge: 64 },
+  { width: 390, badge: 64 },
+  { width: 768, badge: 88 },
+  { width: 1024, badge: 96 },
+  { width: 1200, badge: 96 },
+  { width: 1280, badge: 112 },
+  { width: 1440, badge: 120 },
+]) {
+  test.describe(`home slogan at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 } });
 
-    test("the h1, the proposal's one-line lede, then the search (beside them from 1024px), the page's only search, and no links", async ({ page }) => {
+    test("the badge, the h1 on two lines and the lede, white on the banner, with no links; the page's only search is the header's", async ({ page }) => {
       await mockApi(page);
       await page.goto("/");
-      const hero = page.getByRole("region", { name: "Find your next thing." });
-      const h1 = hero.getByRole("heading", { level: 1 });
+      // The events loaded (the carousel in the banner), so nothing under the slogan is still swapping in.
+      await expect(page.locator("[data-featured-carousel] [data-slide]").first()).toBeVisible({ timeout: 30_000 });
+      const banner = page.locator("[data-home-banner]");
+      const slogan = banner.locator("[data-banner-slogan]");
+      const h1 = slogan.getByRole("heading", { level: 1 });
       await expect(h1).toHaveAccessibleName("Find your next thing.");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await page.evaluate(() => document.fonts.ready);
-      await expect(hero.getByText("Less scrolling. More going.")).toHaveCount(0);
-      const lede = hero.getByText("Curated creative events. See who’s going.");
+      const lede = slogan.getByText("Curated creative events. See who’s going.");
       await expect(lede).toBeVisible();
-      const h1Box = await h1.boundingBox();
-      const ledeBox = await lede.boundingBox();
-      const searchBox = await hero.getByRole("search", { name: "Search events" }).boundingBox();
-      if (!h1Box || !ledeBox || !searchBox) throw new Error("hero not laid out");
+      const [h1Box, ledeBox, badgeBox, bannerBox] = await Promise.all([
+        h1.boundingBox(),
+        lede.boundingBox(),
+        slogan.locator("[data-hero-badge]").boundingBox(),
+        banner.boundingBox(),
+      ]);
+      if (!h1Box || !ledeBox || !badgeBox || !bannerBox) throw new Error(`slogan not laid out: ${JSON.stringify({ h1Box, ledeBox, badgeBox, bannerBox })}`);
       expect(ledeBox.y).toBeGreaterThan(h1Box.y + h1Box.height - 1);
-      // The lede is one line.
-      expect(await lede.evaluate((p) => Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)))).toBe(1);
-      if (width >= 1024) {
-        // One row from 1024px (Round 2 §1.2): the search beside the headline, no empty band at 1200.
-        expect(searchBox.x).toBeGreaterThan(h1Box.x + h1Box.width);
-        expect(searchBox.y).toBeLessThan(ledeBox.y + ledeBox.height);
-      } else {
-        expect(searchBox.y).toBeGreaterThan(ledeBox.y + ledeBox.height - 1);
-      }
-      // The hero's one orange button is the search submit; below 1024px it's inside the search sheet (Round 2 §1.2).
-      await expect(hero.locator(".btn-signal")).toHaveCount(1);
-      if (width < 1024) {
-        await expect(hero.locator("[data-search-trigger]")).toHaveAccessibleName("Search events");
-        await expect(hero.locator(".btn-signal")).toBeHidden();
-      } else {
-        await expect(hero.locator(".btn-signal")).toHaveAccessibleName("Search");
-      }
-      await expect(hero.getByRole("link")).toHaveCount(0);
-      // One search on the home: no header field (desktop) or search icon (phones).
+      // The badge left of the words, at its size, inside the banner's top-left padding.
+      expect([Math.round(badgeBox.width), Math.round(badgeBox.height)]).toEqual([badge, badge]);
+      expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(h1Box.x);
+      expect(badgeBox.y).toBeGreaterThanOrEqual(bannerBox.y);
+      // White in both themes (the banner is the same in Light and Dark).
+      for (const el of [h1, lede]) expect(await el.evaluate((node) => getComputedStyle(node).color)).toBe("rgb(255, 255, 255)");
+      await expect(slogan.getByRole("link")).toHaveCount(0);
+      await expect(slogan.locator("img")).toHaveCount(0);
+      // One search on the home, the header's: below lg the phone bar's icon (opening the sheet), from lg the icon that
+      // grows into the bar (the owner's call, Dec 2026). No search link either way.
       await expect(page.getByRole("search")).toHaveCount(1);
+      await expect(page.locator("header").getByRole("search", { name: "Search events" })).toHaveCount(1);
+      await expect(page.locator("header").getByRole("button", { name: "Search events" })).toBeVisible();
       await expect(page.locator("header a[href='/search']")).toHaveCount(0);
-      await expect(hero.getByRole("search").locator("svg:visible")).toHaveCount(width >= 1024 ? 4 : 1);
-      // No photos in the hero any more (the collage and the phone tile are gone).
-      await expect(hero.locator("img, [data-hero-collage], [data-hero-thumb]")).toHaveCount(0);
-      // FIND YOÜR / NEXT THING. is two lines at most at 100% text size (one where it fits).
+      // FIND YOÜR / NEXT THING. is two lines at 100% text size.
       const lines = await h1.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
-      expect(lines).toBeLessThanOrEqual(2);
+      expect(lines).toBe(2);
       expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
     });
   });
@@ -280,8 +286,8 @@ for (const width of [375, 640, 768, 1024]) {
 test.describe("home first screen at 390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  // The owner's 390 mock: the hero, the search, then the featured carousel's first slide, whole.
-  test("shows the search, then the carousel's first slide with its title and its ticket action", async ({ page }) => {
+  // The 1203 frames at 390: the header (with its search button), then the banner's first slide, whole.
+  test("shows the header search, then the carousel's first slide with its title and its ticket action", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
     await expect(page.locator("[data-home-section]").first()).toBeVisible({ timeout: 30_000 });
@@ -300,7 +306,7 @@ test.describe("home first screen at 390×844", () => {
     await inView(slide.locator("[data-slide-content] .btn").first());
   });
 
-  test("the category chips scroll inside their own container, 48px tall, and the page doesn't move sideways", async ({ page }) => {
+  test("the category chips scroll inside their own container, 64px tall (the 1203 frames' L chips), and the page doesn't move sideways", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
     const row = page.getByRole("group", { name: "Browse by category" }).getByRole("list");
@@ -309,7 +315,7 @@ test.describe("home first screen at 390×844", () => {
     expect(scroller.overflowX).toBe("auto");
     expect(scroller.scrolls).toBe(true);
     for (const chip of await row.getByRole("button").all()) {
-      expect((await chip.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
+      expect(Math.round((await chip.boundingBox())?.height ?? 0)).toBe(64);
     }
     await row.evaluate((ul) => ul.scrollTo({ left: ul.scrollWidth, behavior: "instant" }));
     expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
@@ -341,17 +347,37 @@ for (const width of [1024, 1200, 1280]) {
 }
 
 /**
- * The footer's link groups (Figma 1120, the mobile footer): below 1024px, Fan support, Explore and Our company sit side
- * by side in one row spread across the width (Fan support flush left, Our company flush right), their links Body/S
- * (14/20) on Latte's 28px rhythm, each a target at least 24px tall (WCAG 2.5.8), long labels wrapping inside their
+ * The footer's link groups (Figma 1201, the mobile footer 769:12591): below 1024px, Fan support, Explore and Our company
+ * sit side by side in one row spread across the width (Fan support flush left, Our company flush right), their links
+ * 14/1.3 with 8px between labels (rows about 26 apart), each a target at least 24px tall (WCAG 2.5.8), long labels wrapping inside their
  * column rather than clipping; Contact Sheltüh's icons on their own row below. From 1024px, one row: the brand block,
- * then four columns as wide as their words, 64 apart, the socials last at the right edge.
+ * then four columns as wide as their words, 64 apart, the socials last at the right edge. At every width the footer
+ * ends with the "© {year} Sheltüh" line on its own, 48 below everything, at the content's left, in Mono/S grey.
  */
+
+/** The © line: this year's, alone at the foot of the footer, 48 below the lowest block above it, at the content's left. */
+async function expectCopyrightLine(page: Page, contentLeft: number) {
+  const footer = page.locator("footer");
+  const line = footer.getByText(`© ${new Date().getFullYear()} Sheltüh`, { exact: true });
+  await expect(line).toBeVisible();
+  const box = await line.boundingBox();
+  if (!box) throw new Error("© line not laid out");
+  const above = await footer.locator("nav").evaluateAll((navs) => Math.max(...navs.map((nav) => nav.getBoundingClientRect().bottom)));
+  // 48 below the lowest nav; its 24px row centres the 16px line.
+  expect(Math.round(box.y - above)).toBe(48);
+  expect(Math.round(box.x)).toBe(contentLeft);
+  expect(
+    await line.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return [/^"IBM Plex Mono", /.test(css.fontFamily), css.fontSize, css.color, el.closest("nav") === null, el.parentElement?.lastElementChild === el];
+    }),
+  ).toEqual([true, "12px", "rgb(163, 163, 163)", true, true]);
+}
 for (const width of [320, 375, 768]) {
   test.describe(`footer at ${width}px`, () => {
     test.use({ viewport: { width, height: 812 } });
 
-    test("three link groups in one row, Contact Sheltüh below, Body/S rows 28 apart with 24px targets, nothing clipped, no sideways scroll", async ({ page }) => {
+    test("three link groups in one row, Contact Sheltüh below, 14/1.3 rows 26 apart with 24px targets, nothing clipped, no sideways scroll", async ({ page }) => {
       await mockApi(page);
       await page.goto("/");
       await expect(page.locator("[data-home-section]").first()).toBeVisible({ timeout: 30_000 });
@@ -377,28 +403,32 @@ for (const width of [320, 375, 768]) {
             inside: box.left >= navBox.left - 0.5 && box.right <= navBox.right + 0.5,
           };
         });
-        expect(style, name).toEqual({ fontSize: "14px", lineHeight: "20px", overflowing: false, inside: true });
+        expect(style, name).toEqual({ fontSize: "14px", lineHeight: "18.2px", overflowing: false, inside: true });
       }
       await expect(footer.getByRole("link", { name: "Email support@sheltuh.com.au" })).toBeVisible();
-      await expect(footer.getByRole("navigation", { name: "Legal" }).getByRole("link", { name: "Privacy Policy" })).toBeVisible();
-      // Latte's rhythm: 8px between one label's last line and the next label (rows 28 apart where a label is one
-      // line). Each link's 24px target overhangs its text by 2px top and bottom, so the boxes sit 4px apart; a label
+      // No legal row in the 1201 footer: the legal pages sit under Our company.
+      await expect(footer.getByRole("navigation", { name: "Legal" })).toHaveCount(0);
+      for (const name of ["Privacy Policy", "Terms of Use", "Purchase Terms"]) {
+        await expect(footer.getByRole("navigation", { name: "Our company" }).getByRole("link", { name, exact: true })).toBeVisible();
+      }
+      // Figma 1201: 8px between one label's last line and the next label (rows 26 apart where a label is one line).
+      // Each link's target overhangs its 18.2px line by 3px top and bottom (24.2px), so the boxes sit about 2px apart; a label
       // that wraps (fonts vary by system, so not at a fixed width) only adds its own line.
       for (const group of [["Help & FAQs", "Request a refund", "Contact support"], ["All events", "Nearby", "For organisers"]]) {
         const boxes = await Promise.all(group.map(async (name) => await footer.getByRole("link", { name, exact: true }).boundingBox()));
         for (let i = 1; i < boxes.length; i++) {
           const [prev, next] = [boxes[i - 1], boxes[i]];
-          expect(Math.round((next?.y ?? NaN) - ((prev?.y ?? NaN) + (prev?.height ?? NaN))), `${group[i - 1]} → ${group[i]}`).toBe(4);
+          expect(Math.round((next?.y ?? NaN) - ((prev?.y ?? NaN) + (prev?.height ?? NaN))), `${group[i - 1]} → ${group[i]}`).toBe(2);
         }
       }
-      // Where every label fits one line (390 and up), that's Latte's 28px rows.
+      // Where every label fits one line (390 and up), that's 26px rows.
       if (width >= 390) {
         const ys = await Promise.all(["All events", "Nearby", "For organisers"].map(async (name) => (await footer.getByRole("link", { name, exact: true }).boundingBox())?.y ?? NaN));
-        expect(Math.round(ys[1] - ys[0])).toBe(28);
-        expect(Math.round(ys[2] - ys[1])).toBe(28);
+        expect(Math.round(ys[1] - ys[0])).toBe(26);
+        expect(Math.round(ys[2] - ys[1])).toBe(26);
       }
-      // Every contact icon and legal link is a target at least 24px each way.
-      for (const name of ["Contact Sheltüh", "Legal"]) {
+      // Every contact icon and company (legal included) link is a target at least 24px each way.
+      for (const name of ["Contact Sheltüh", "Our company"]) {
         for (const link of await footer.getByRole("navigation", { name }).getByRole("link").all()) {
           const b = await link.boundingBox();
           expect(Math.min(b?.width ?? 0, b?.height ?? 0)).toBeGreaterThanOrEqual(24);
@@ -421,6 +451,7 @@ for (const width of [320, 375, 768]) {
       expect(Math.abs(company.x + company.width - (contact.x + contact.width))).toBeLessThanOrEqual(1);
       // Contact Sheltüh on its own row, below the tallest group.
       expect(contact.y).toBeGreaterThanOrEqual(Math.max(...[support, explore, company].map((b) => b.y + b.height)));
+      await expectCopyrightLine(page, 16);
       // A visible focus ring on a footer link.
       const help = footer.getByRole("link", { name: "Help & FAQs" });
       await help.focus();
@@ -436,7 +467,7 @@ for (const width of [320, 375, 768]) {
 test.describe("footer at 1280px", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test("four columns in one row as wide as their words, 64 apart, Contact Sheltüh last at the right edge, the links Body/S", async ({ page }) => {
+  test("four columns in one row as wide as their words, 64 apart, Contact Sheltüh last at the right edge, the links 14/1.3, then the © line", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
     await expect(page.locator("[data-home-section]").first()).toBeVisible({ timeout: 30_000 });
@@ -457,10 +488,11 @@ test.describe("footer at 1280px", () => {
     expect(Math.round(last.x + last.width)).toBe(1280 - 64);
     const help = footer.getByRole("link", { name: "Help & FAQs" });
     expect(await help.evaluate((el) => getComputedStyle(el).fontSize)).toBe("14px");
-    // A 24px target (20px line plus 2px each way) on rows 28 apart.
+    // A 24px target (18.2px line plus 3px each way) on rows 26 apart (Figma 1201).
     expect(Math.round((await help.boundingBox())?.height ?? 0)).toBe(24);
     const refund = await footer.getByRole("link", { name: "Request a refund" }).boundingBox();
-    expect(Math.round((refund?.y ?? NaN) - ((await help.boundingBox())?.y ?? NaN))).toBe(28);
+    expect(Math.round((refund?.y ?? NaN) - ((await help.boundingBox())?.y ?? NaN))).toBe(26);
+    await expectCopyrightLine(page, 64);
   });
 });
 

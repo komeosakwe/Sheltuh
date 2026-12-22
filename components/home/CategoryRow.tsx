@@ -1,12 +1,13 @@
 "use client";
 
-import FilterChip from "@/components/ui/FilterChip";
+import type { ReactNode } from "react";
+import { SelectedDots } from "@/components/ui/FilterChip";
 import ScrollHint from "@/components/ui/ScrollHint";
 import type { HomeFilters } from "@/lib/home-filters";
 import type { EventCategory } from "@/lib/types";
 import CategoryIcon, { type CategoryIconName } from "./CategoryIcon";
 
-/** The proposal's chips between "All" and "Free": each category, in its own words (plural, as drawn). */
+/** The chips between "All events" and "Free": each category, in its own words (plural, as drawn). */
 export const HOME_CATEGORIES: { label: string; category: EventCategory; icon: CategoryIconName }[] = [
   { label: "Live music", category: "live-music", icon: "music" },
   { label: "Art", category: "art", icon: "art" },
@@ -16,15 +17,49 @@ export const HOME_CATEGORIES: { label: string; category: EventCategory; icon: Ca
 ];
 
 /**
- * Browse by category (the proposal, redesign PR 3): a row of filter chips under the featured
- * carousel, "All" first and pressed by default, then each category and Free. They're the
- * quick way to set the home's own filters (the same Category and Price as All events' dropdowns,
- * so the two always agree), and they narrow every event listing below them: This weekend, From
- * organisers you follow and All events. Toggle buttons (`aria-pressed`, FilterChip), so the
- * choice is announced, not shown by colour alone. A category chip pressed again goes back to all
- * categories; "All" clears the category and Free. Below 1280px the row scrolls sideways inside
- * its own container (bleeding to the page's edges, so the page never does; Round 2 §1.2), and from
- * 1280px the seven chips are one row of seven equal columns. A labelled group with no heading: the chips say what they are.
+ * A category chip, the 1203 frames' "Category chip" (L): 64px tall, the 1.5px foreground stroke (border/strong),
+ * radius 8, 24px sides, the 24px icon 8px from its label in Instrument Sans Medium 18, on the page colour, cream on
+ * hover (surface/card-hover: #1A1A1A in Dark), so it turns white on black in Dark. From 1280px the seven share the
+ * row equally, with 12px sides at 1280–1439px so "Live music" and "Workshops" fit as the frames draw them.
+ *
+ * The frames draw no selected state ("Each opens its own What's on page. No selected state on the homepage"), but
+ * the chips still filter the page below (the owner hasn't chosen between filters and separate pages), so a pressed
+ * chip stays a toggle (`aria-pressed`, announced) and shows it quietly: the two 4px orange squares before its icon
+ * (SelectedDots, the brand's selected marker), and nothing else changes, so the default "All events" reads as the
+ * frames draw it.
+ */
+export function categoryChipClass(className = "") {
+  return `inline-flex h-16 shrink-0 items-center justify-center gap-2 rounded-control border-control border-foreground bg-background px-6 text-lg font-medium whitespace-nowrap text-foreground hover:bg-hover motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out xl:w-full xl:px-3 min-[90rem]:px-6 ${className}`.trim();
+}
+
+function CategoryChip({
+  pressed,
+  controls,
+  onClick,
+  children,
+}: {
+  pressed: boolean;
+  controls?: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button type="button" aria-pressed={pressed} aria-controls={controls} onClick={onClick} className={categoryChipClass()}>
+      {pressed && <SelectedDots />}
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Browse by category (the proposal, redesign PR 3; Latte's 1203 frames): a row of category chips 16px under the
+ * banner, "All events" first and pressed by default, then each category and Free, 16px apart. They're the quick way
+ * to set the home's own filters (the same Category and Price as All events' dropdowns, so the two always agree), and
+ * they narrow every event listing below them: This weekend, From organisers you follow and All events. Toggle
+ * buttons (`aria-pressed`), so the choice is announced, not shown by colour alone. A category chip pressed again goes
+ * back to all categories; "All events" clears the category and Free. Below 1280px the row scrolls sideways inside
+ * its own container (bleeding to the page's edges, so the page never does), and from 1280px the seven chips are one
+ * row of seven equal columns. A labelled group with no heading: the chips say what they are.
  */
 export default function CategoryRow({
   filters,
@@ -43,44 +78,37 @@ export default function CategoryRow({
   return (
     <div role="group" aria-label="Browse by category" className={className}>
       <ScrollHint className="-mx-4 md:-mx-8 xl:mx-0" fadeClassName="xl:hidden">
-        <ul className="no-scrollbar flex gap-2 overflow-x-auto overscroll-x-contain px-4 py-1 md:gap-4 md:px-8 xl:flex-wrap xl:overflow-visible xl:px-0 xl:grid xl:grid-cols-7">
+        <ul className="no-scrollbar flex gap-4 overflow-x-auto overscroll-x-contain px-4 py-1 md:px-8 xl:grid xl:grid-cols-7 xl:overflow-visible xl:px-0">
           <li className="flex shrink-0 xl:min-w-0">
-            <FilterChip
+            <CategoryChip
               pressed={all}
-              className="xl:w-full xl:justify-center"
-              aria-controls={controls}
+              controls={controls}
               onClick={() => onChange({ ...filters, category: "all", price: free ? "all" : filters.price })}
             >
-              <CategoryIcon name="all" className="size-5" />
-              All
-            </FilterChip>
+              <CategoryIcon name="all" className="size-6" />
+              All events
+            </CategoryChip>
           </li>
           {HOME_CATEGORIES.map((item) => {
             const pressed = filters.category === item.category;
             return (
               <li key={item.category} className="flex shrink-0 xl:min-w-0">
-                <FilterChip
+                <CategoryChip
                   pressed={pressed}
-                  className="xl:w-full xl:justify-center"
-                  aria-controls={controls}
+                  controls={controls}
                   onClick={() => onChange({ ...filters, category: pressed ? "all" : item.category })}
                 >
-                  <CategoryIcon name={item.icon} className="size-5" />
+                  <CategoryIcon name={item.icon} className="size-6" />
                   {item.label}
-                </FilterChip>
+                </CategoryChip>
               </li>
             );
           })}
           <li className="flex shrink-0 xl:min-w-0">
-            <FilterChip
-              pressed={free}
-              className="xl:w-full xl:justify-center"
-              aria-controls={controls}
-              onClick={() => onChange({ ...filters, price: free ? "all" : "free" })}
-            >
-              <CategoryIcon name="free" className="size-5" />
+            <CategoryChip pressed={free} controls={controls} onClick={() => onChange({ ...filters, price: free ? "all" : "free" })}>
+              <CategoryIcon name="free" className="size-6" />
               Free
-            </FilterChip>
+            </CategoryChip>
           </li>
         </ul>
       </ScrollHint>

@@ -1,9 +1,10 @@
 import { HttpError, okPrivate, okPublic } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
-import { EVENT_DETAIL_SELECT, EVENT_SELECT, toPublicEventDetailFromRow, toPublicEventFromRow } from "../records";
+import { EVENT_DETAIL_SELECT, eventSelectWith, toPublicEventDetailFromRow, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
-import { EVENT_CATEGORIES, type EventCategory } from "../types";
+import { EVENT_CATEGORIES, type EventCategory, type PublicEvent } from "../types";
 import { upcomingPageQuery } from "../upcoming-page";
+import { GOING_COUNT_THRESHOLD, OPEN as WHOS_GOING_OPEN, SUSPENDED_ATTENDEE } from "./going";
 
 /**
  * The feed (GET /api/events): the same for every caller (no handler here
@@ -11,7 +12,9 @@ import { upcomingPageQuery } from "../upcoming-page";
  * stale for up to two more while it revalidates; browsers revalidate every
  * time (max-age=0). So a change (a new, edited, sold-out or unpublished
  * event) can take up to about 3 minutes to show: docs/architecture.md, "CDN
- * windows". Checkout and fulfilment always read the database.
+ * windows". Checkout and fulfilment always read the database. The items'
+ * `goingCount` lags by the same window (the event page's own counts are
+ * fresher: going.ts sets no cache header, external-going 15 seconds).
  */
 export const PUBLIC_EVENTS_CACHE_CONTROL = "public, max-age=0, s-maxage=60, stale-while-revalidate=120";
 
@@ -21,6 +24,45 @@ export const PUBLIC_EVENTS_CACHE_CONTROL = "public, max-age=0, s-maxage=60, stal
  * the quantity. At most about a minute stale.
  */
 export const PUBLIC_EVENT_CACHE_CONTROL = "public, max-age=0, s-maxage=15, stale-while-revalidate=45";
+
+/**
+ * The feed's `going_count` column (SQL over `e`): how many people are going,
+ * counted exactly as the event's own public count is, or null when there is
+ * none to show.
+ * - Who's Going open (going.ts OPEN: Sheltüh-ticketed, switched on, not
+ *   ended): opted-in members who aren't suspended, as GET /events/{id}/going
+ *   (the unique (event_id, user_id) index; social_suspensions by its key).
+ * - External and not ended: the "I'm going" taps, as GET
+ *   /events/{id}/external-going (private.external_going_state; the table's
+ *   (event_id, user_id) primary key).
+ * - Anything else (closed, ended): null, and nothing is counted (a CASE
+ *   evaluates only the branch it takes).
+ * A correlated subquery in the page's one statement, like EVENT_SELECT's own
+ * per-event columns: no extra round trip per event or per page. Below
+ * GOING_COUNT_THRESHOLD it's dropped in feedItemOf, so the feed never says
+ * how few.
+ */
+const FEED_GOING_COUNT = `case
+           when ${WHOS_GOING_OPEN} then (
+             select count(*)::int from public.event_attendees a
+              where a.event_id = e.id and not ${SUSPENDED_ATTENDEE})
+           when e.ticketing_mode = 'external' and e.ends_at > now() then (
+             select count(*)::int from private.external_event_going g where g.event_id = e.id)
+         end as going_count`;
+
+/** The feed's select: EVENT_SELECT plus FEED_GOING_COUNT. */
+const FEED_EVENT_SELECT = eventSelectWith(FEED_GOING_COUNT);
+
+/**
+ * A feed row's public shape: the event plus `goingCount`, only when there is
+ * one to show and it's at least GOING_COUNT_THRESHOLD (absent otherwise:
+ * never 0, never a count below the threshold).
+ */
+function feedItemOf(row: Record<string, unknown>): PublicEvent {
+  const event = toPublicEventFromRow(row);
+  const count = row.going_count;
+  return typeof count === "number" && count >= GOING_COUNT_THRESHOLD ? { ...event, goingCount: count } : event;
+}
 
 /** "YYYY-MM-DD" (already pattern-checked) is a real calendar date: not 2026-02-30. */
 function isCalendarDate(text: string): boolean {
@@ -128,12 +170,13 @@ export const listPublicEvents: Handler = async (req, _params, { db }) => {
   const offsetParam = `$${params.length}`;
   const rows = await db.query(
     upcoming
-      ? upcomingPageQuery(EVENT_SELECT, where, limitParam, offsetParam, { recent })
-      : `${EVENT_SELECT} where ${where.join(" and ")}
+      ? upcomingPageQuery(FEED_EVENT_SELECT, where, limitParam, offsetParam, { recent })
+      : `${FEED_EVENT_SELECT} where ${where.join(" and ")}
          order by e.starts_at, e.id limit ${limitParam} offset ${offsetParam}`,
     params,
   );
-  const page = toPage(rows.map(toPublicEventFromRow), offset, limit);
+  // One statement for the page, its going counts included (FEED_GOING_COUNT).
+  const page = toPage(rows.map(feedItemOf), offset, limit);
   // A search is never shared: a CDN copy under `?q=…` would tell anyone who
   // asks for the same URL (Age, x-vercel-cache) that someone searched for
   // that term a moment ago. Any non-empty `q` counts, blank-after-trim too.

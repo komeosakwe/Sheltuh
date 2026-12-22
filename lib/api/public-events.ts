@@ -1,4 +1,6 @@
+import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventSection } from "@/lib/event-sections";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import type { TicketingMode } from "@/lib/ticketing";
 import type { AustralianTimeZone, StateCode } from "@/lib/time-zones";
@@ -75,6 +77,15 @@ export interface PublicEvent {
    */
   organiserLogoThumbUrl?: string;
   /**
+   * How many people are going, only on the feed (GET /events; never on the
+   * event page, favourites, trending's `event` or other lists) and only when
+   * it's at least GOING_COUNT_THRESHOLD (3): Who's Going's count while it's
+   * open (members who aren't suspended), or for an external event that hasn't
+   * ended, its "I'm going" taps. Absent otherwise (never 0, never a smaller
+   * number). As fresh as the feed's CDN window (about 3 minutes).
+   */
+  goingCount?: number;
+  /**
    * The Organiser card's extras, only on the single-event route (GET
    * /events/slug/{slug}), never in the feed or other lists, and only while the
    * organiser is approved (the visibility of their public profile). Each is
@@ -147,6 +158,22 @@ export interface PublicEvent {
    * description. Absent when there are none.
    */
   beforeYouGo?: BeforeYouGoItem[];
+  /**
+   * Last entry (EventRecord.lastEntryAt): the latest time people can arrive,
+   * an ISO instant at or after `startsAt` and before `endsAt`, shown in
+   * `timeZone`. Absent when there is none. (The event's line on the ticket is
+   * never here: it's for ticket holders only.)
+   */
+  lastEntryAt?: string;
+  /** The age restriction (EventRecord.ageRestriction, a code: ageRestrictionLabel shows it). Absent when there is none. */
+  ageRestriction?: AgeRestriction;
+  /**
+   * The event's sections, in order (EventRecord.sections): only on the single
+   * event (GET /events/slug/{slug}), never in the feed or other lists. Plain
+   * text, show it escaped; links open in a new tab with rel="noopener
+   * noreferrer nofollow ugc". Absent when there are none.
+   */
+  sections?: EventSection[];
   /**
    * Only for an event with a seat map (reserved seating): its version, for
    * GET /events/{id}/seat-map?v={version}. Its seated tiers carry

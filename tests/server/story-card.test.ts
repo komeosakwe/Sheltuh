@@ -15,6 +15,7 @@ import {
   storyCardCacheControl,
   storyCardFormat,
   storyCardHandler,
+  storyCardQuery,
   storyCardRoute,
 } from "@/lib/server/handlers/story-card";
 import { runHandler, type Handler } from "@/lib/server/route";
@@ -165,8 +166,17 @@ describe("GET /events/{slug}/story-card (live)", () => {
     expect(res.status).toBe(200);
     expect(make).toHaveBeenCalledTimes(1);
     const drawn = make.mock.calls[0][0];
-    expect(Object.keys(drawn).sort()).toEqual(["format", "photo", "tag", "text"]);
-    expect(drawn.text).toEqual({ title: "Neon Static", date: "Sat 6 Mar", time: "8–11:30 pm", place: "The Tote, Collingwood" });
+    expect(Object.keys(drawn).sort()).toEqual(["format", "photo", "tag", "template", "text"]);
+    // A story names no template: Photo, the frame's first.
+    expect(drawn.template).toBe("photo");
+    expect(drawn.text).toEqual({
+      title: "Neon Static",
+      date: "Sat 6 Mar",
+      time: "8–11:30 pm",
+      place: "The Tote, Collingwood",
+      kicker: expect.any(String),
+      venue: "The Tote",
+    });
     expect(drawn.tag).toBe("In 3 days");
     expect(Object.keys(drawn.photo ?? {}).sort()).toEqual(["bytes", "focus"]);
     expect(drawn.photo?.focus).toEqual({ x: 30, y: 40 });
@@ -344,6 +354,45 @@ describe("GET /events/{slug}/story-card (live)", () => {
     expect((await res.json()).fieldErrors.format).toMatch(/format=story or \?format=square/);
     expect(queries).not.toHaveBeenCalled();
     expect(make).not.toHaveBeenCalled();
+  });
+
+  it("draws the template asked for, with its own ETag and file name; Statement reads no photo", async () => {
+    const event = await publishedWithPhoto();
+    const make = fakeMake();
+    const handler = storyCardHandler({ make });
+    const photo = await get(handler, event.slug, { query: "?format=story&template=photo" });
+    const statement = await get(handler, event.slug, { query: "?format=story&template=statement" });
+    expect(statement.status).toBe(200);
+    expect(statement.headers.get("content-disposition")).toBe(`inline; filename="sheltuh-${event.slug}-story-statement.jpg"`);
+    expect(statement.headers.get("etag")).not.toBe(photo.headers.get("etag"));
+    expect(make.mock.calls.map((call) => [call[0].template, call[0].photo === null])).toEqual([
+      ["photo", false],
+      ["statement", true],
+    ]);
+  });
+
+  it.each([
+    ["a template for the square", "?format=square&template=photo"],
+    ["an unknown template", "?format=story&template=poster"],
+    ["template twice", "?format=story&template=photo&template=photo"],
+    ["an empty template", "?format=story&template="],
+  ])("refuses %s with a 400 naming template, before any read", async (_name, query) => {
+    const event = await publishedEvent(api, organiser, admin);
+    const make = fakeMake();
+    const queries = vi.spyOn(api.db, "query");
+    const res = await get(storyCardHandler({ make }), event.slug, { query });
+    expect(res.status).toBe(400);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect((await res.json()).fieldErrors.template).toMatch(/template=photo, statement-photo, statement/);
+    expect(queries).not.toHaveBeenCalled();
+    expect(make).not.toHaveBeenCalled();
+  });
+
+  it("reads the query strictly: a story's template defaults to Photo, a square has none", () => {
+    expect(storyCardQuery(`${SITE_URL}/events/x/story-card?format=story`)).toEqual({ format: "story", template: "photo" });
+    expect(storyCardQuery(`${SITE_URL}/events/x/story-card?template=statement-photo&format=story`)).toEqual({ format: "story", template: "statement-photo" });
+    expect(storyCardQuery(`${SITE_URL}/events/x/story-card?format=square`)).toEqual({ format: "square" });
+    expect(() => storyCardQuery(`${SITE_URL}/events/x/story-card?template=photo`)).toThrow();
   });
 
   it("reads the format strictly", () => {

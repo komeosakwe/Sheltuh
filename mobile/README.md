@@ -1,13 +1,18 @@
 # Sheltüh app (Expo)
 
-The native app: for now the organiser door scanner (increments A1 and A2 of the native app plan): sign-in, the
-event picker, the camera scanner with its results, undo, and the Offline door. Expo SDK 58, Expo Router,
-TypeScript strict. Its own package and lockfile: run everything from this folder, never from the repo root.
+The native app. The fan side (B1 of the native app plan) opens on Scene, the event feed, with no sign-in: When,
+Price and Scene filters, Search, event and host pages (Get tickets opens the web's checkout in an in-app browser),
+and sheltuh.com.au links that open in the app (see Links). Behind Me → Door check-in is the
+organiser door scanner (A1 and A2): its own sign-in, the event picker, the camera scanner with its results, undo,
+and the Offline door. Expo SDK 58, Expo Router, TypeScript strict. Its own package and lockfile: run everything
+from this folder, never from the repo root.
 
 Every module is an Expo SDK module that Expo Go includes (camera, secure-store, crypto, sqlite, haptics,
-keep-awake, NetInfo, at the versions in `node_modules/expo/bundledNativeModules.json`), so it still runs in Expo
-Go on an iPhone; `expo-dev-client` is only for the development build (see Builds). Don't add a library with its
-own native code without changing that plan first.
+keep-awake, NetInfo, image, web-browser, clipboard, at the versions in
+`node_modules/expo/bundledNativeModules.json`), so it still runs in Expo Go on an iPhone; `expo-dev-client` is
+only for the development build (see Builds). The exceptions are the two sign-in libraries (see Continue with Apple
+and Google), which only a development or store build has. Don't add another library with its own native code without
+changing that plan first.
 
 ## Run it on an iPhone with Expo Go
 
@@ -56,6 +61,23 @@ Version numbers are remote and auto-incremented by EAS (`appVersionSource: remot
 credentials. The Google Play service-account key for `eas submit` goes into EAS with `eas credentials`, never into
 git (`.gitignore` covers the usual download names): keep no credentials in the repo.
 
+## Icon and splash
+
+`assets/images/` holds the icon, the Android adaptive icon (foreground, monochrome for Android 13 themed icons,
+background `#000000` in `app.config.ts`) and the splash image (`expo-splash-screen`, black, `imageWidth` 144). The
+store app is a signal-orange Ü on black; "Sheltüh Dev" is a black Ü on cream with a DEV band (`-dev` files), so it's
+never taken for the store app. `__tests__/app-icon.test.ts` checks both profiles, and that the store icon is
+1024×1024 with no alpha channel (the App Store refuses one).
+
+They're generated, never hand-edited: `node scripts/make-icons.mjs` redraws them all from `../public/brand/sheltuh-u.svg`; commit the PNGs. Brand rules
+(`docs/design/brand-guidelines.md`): only the supplied artwork, never a retyped Ü or wordmark; black, white, cream
+and signal orange only; never stretched, rotated or recoloured otherwise; and at least the width of the two dots
+of clear space around the mark. Expo Go shows its own icon and splash: these appear only in EAS builds.
+
+The script needs Playwright on the machine, not in the app's packages: `npm i -g playwright` (it finds a global
+install by itself, or one on `NODE_PATH`). The first run without its browser stops and prints the exact
+`node …/playwright/cli.js install chromium` command for the same Playwright it loaded, so the versions always match.
+
 ## Try the door with real tickets
 
 1. On the web, as that organiser, publish a free test event (Sheltüh tickets, starting within 12 hours) and claim
@@ -72,10 +94,27 @@ git (`.gitignore` covers the usual download names): keep no credentials in the r
 
 ## Layout
 
-- `src/app/`: the screens (Expo Router): sign in, reset password, acknowledgements, `door/` (the picker) and
-  `door/[eventId]/` (the event's counters; the scanner is A2).
+- `src/app/`: the screens (Expo Router), in two groups that keep their URLs. `(fan)/` needs no sign-in:
+  `(tabs)/` (Scene `index.tsx`, `search.tsx`, `me.tsx`, with the app's own tab bar), `events/[slug].tsx`, and
+  `account/` (a fan's own sign-in, create an account, confirm the email, reset the password; see Fan accounts).
+  `(host)/` is the door's side: sign in, reset password, `door/` (the picker) and `door/[eventId]/` (the event's
+  counters and the scanner), behind `Stack.Protected` (signed out, `/door` goes to `/sign-in`; signed in,
+  `/sign-in` goes to `/door`). An offline session's retry shows only there, so Scene still works offline.
+  `acknowledgements.tsx` is About and legal (the site's privacy, terms, help and account deletion pages, and the
+  fonts' licence).
+- `src/fan/`: the fan side. `paged-events.ts` (reading the feed page by page; no React), `event-cache.ts` (the
+  in-memory copy an event page shows at once), `filters.ts` (When, Price and Scene: what the API filters and what
+  the phone checks), `useEventFeed`, `useEvent`, `checkout-link.ts` (where Get tickets goes, with a tracking
+  link's `?ref=`), and the components: `EventCard`, `EventRow`, `SceneFilters`, `DayStrip`, `BuyBar`,
+  `EventImage`, `CategoryTag`. `member/`: a signed-in fan's saved events and followed hosts (`MemberProvider`,
+  `useMember`, the sign-in prompt). Prices come only from the web's `lib/pricing` and `lib/fees` (through
+  `src/shared`); `__tests__/event-card.test.tsx` fails on fee maths in this folder.
+- `src/ui/`: shared components: `AppText`, `Button`, `Chip`, `Sheet`, `TabBar`, `Icon`, `StateMessage`, ….
 - `src/auth/`: Supabase auth, the encrypted session storage (AES-GCM, its key in the keychain) and the provider.
-- `src/api/`: the app's own client for Sheltüh's API.
+- `src/api/`: the app's own client for Sheltüh's API (it names itself `Sheltuh-app/<version> (<os>)`),
+  `events.ts`: the fan side's public calls, never with the door's token, and `checkout.ts`: a signed-in fan's
+  checkout (paid with Stripe's PaymentSheet, an Idempotency-Key per attempt from the web's
+  `lib/checkout-attempt-runner.ts`), its payment view and cancel, the order, and Me → Tickets.
 - `src/door/`: the door. `picker.ts` (which events the picker offers); `scan-machine.ts` (the web's scan rules,
   ported: no React, no native module); `door-words.ts` (the web's words, plus the Offline door's);
   `CameraScanner`, `ResultPanel`, `ManualEntry`, `RecentScans`, `UndoSheet`, `Counters`, `DoorSettings`,
@@ -86,10 +125,96 @@ git (`.gitignore` covers the usual download names): keep no credentials in the r
   `offline-door.ts` and `OfflineDoorProvider.tsx` (the account's, bound to the phone), `device.ts` (expo-sqlite,
   SecureStore, expo-crypto).
 - `src/theme/tokens.ts`: the web's design tokens (`__tests__/tokens.test.ts` checks them against
-  `../app/globals.css`).
+  `../app/globals.css`), and `fanLook`: the fan side's look where the spec (`docs/design/app-fan-b1.md` §9)
+  differs from the Figma, each a one-place switch.
 - `src/shared/index.ts`: the only way into the web's code (`../lib`). `shared-modules.json` lists the files that may
   come through; ESLint stops any other file importing `@/…`, and the web's `tests/shared-with-mobile.test.ts` keeps
   those files free of React, Next, Node and server code.
+
+## The fan side
+
+The event page reads the going count and records a view (once per event per run) and an external ticket tap, all
+without a token. Share sends the public page link without `?ref`. Links in hosts' text open in the in-app browser,
+https only. The location sheet copies the address with expo-clipboard. Host pages live at
+`(fan)/organisers/[organiserId]`.
+
+Search: suggestions after a 300 ms pause from 2 characters; recent searches are stored only on the phone, in the
+cache directory, and a sign-out on purpose (Me's or the door's) clears them.
+
+## Fan accounts
+
+The same Sheltüh accounts as the web, by email and password or Continue with Apple or Google (below), all in the app: sign in, create an account (the web's
+rules for the password, then the code Supabase emails to confirm the address, which signs it in), and reset the
+password by emailed code. They live at `(fan)/account/`, never the door's `/sign-in` (whose guard sends a signed-in
+account to the door); signing in closes them and lands back where the fan was. One session for the app: the door and
+the fan side share it, so Me's Sign out signs the door out too, and is the door's own sign-out
+(`useAccountSignOut`, `src/door/sign-out.ts`): it warns with the number when Offline door let-ins haven't synced
+(counted from the phone's door store for this account), then wipes the door's store and recent searches as part of
+sign-out's cleanup. Only a session that ends by itself keeps unsynced let-ins, encrypted, for the same account.
+
+`MemberProvider` (in `(fan)/_layout.tsx`) holds the account's saved event ids and followed host ids (`src/api/member.ts`:
+`/favourites/ids`, `/me/following/ids`), read on sign-in and again on coming back to the app (at most once a minute).
+`useMember()` gives `signedIn`, `status`, `loaded`, `ownOrganiserId`, `refresh`, `isSaved`/`toggleSave`,
+`isFollowing`/`toggleFollow`, `isPending` and `requireMember(reason)`. A toggle shows at once, with one request per
+id; a failure is undone and said in an alert, one at a time (403 "Confirm your email to follow hosts", 409 the limit,
+429 too many tries); a 401 re-checks the session first. Signed out, Save and Follow open the sign-in prompt; with a
+stored session that can't be refreshed (offline) they say so instead, and while the session loads they're busy. A
+follow never sends `notifyNewEvents`: a new follow's emails stay off (Spam Act). Everything clears on sign-out or
+another account.
+
+Tabs: Scene, Search, Post ("+"), Saved and Me. Scene's items are a host row (Follow), the card and an action row (the
+going count only when the API sends it, Save, Share). Saved lists `GET /favourites` (an unsaved row stays until the
+tab is left). Post shows the account's host state from `GET /organisers/me`; the host application and B5's poster
+aren't in the app yet, so their entries are hidden (never a web hand-off).
+
+## Continue with Apple and Google
+
+Native only (`src/auth/social-sign-in.ts`): Apple's sheet (iPhones), Google's account picker (Android) or Google's
+page in the iOS system sign-in sheet, then the ID token goes to Supabase (`signInWithIdToken`). Off unless the build's
+EAS environment sets `EXPO_PUBLIC_AUTH_PROVIDERS` (`google,apple`), with Google's two public client IDs
+(`.env.example`). Neither works in Expo Go: test them on a development build. Design and accepted risks:
+`docs/architecture.md`, "In the app (native ID tokens)"; console setup and smoke tests: `docs/supabase-setup.md`;
+EAS values per environment: `docs/DEPLOYMENT.md`.
+
+**Development uses its own Google Cloud project.** A development build runs whatever project a link opens in it, so
+its Google tokens must be ones only the test Supabase project accepts:
+
+- The `development` environment (and `.env.local`) takes a **test** Google Cloud project's web client (the one the
+  test Supabase project's Google provider lists) and its iOS client for `au.com.sheltuh.app.dev`; Android's client
+  for `au.com.sheltuh.app.dev` (the development keystore's SHA-1) lives in that project too.
+- `preview` and `production` take the production Google Cloud project's web client and its iOS client for
+  `au.com.sheltuh.app`. The production project never registers `au.com.sheltuh.app.dev`, and the production Supabase
+  project lists only production's client IDs.
+- Set `GOOGLE_PRODUCTION_WEB_CLIENT_ID` (production's web client ID; not `EXPO_PUBLIC_`) in the `development`
+  environment and in `.env.local`: `app.config.ts` then refuses a development build whose Google client IDs are from
+  production's project. The check runs only when the config is a development build's: EAS's `development` profile,
+  or locally `APP_PROFILE=development npx expo start` (a plain `npx expo start` builds the store app's config, so
+  it isn't checked).
+
+A build that offers Google declares the name in Apple's privacy manifest (Google's token carries it); the store
+answers are in `docs/app-store-setup.md` §4.
+
+## Links
+
+Store and preview builds (never the development build) claim `https://sheltuh.com.au` links: iOS through
+`associatedDomains`, Android through verified App Links (`app.config.ts`); the site serves the matching files
+(docs/architecture.md, "App links"). Every link, the app's own `au.com.sheltuh.app://` scheme included, goes through
+one allowlist (`src/fan/deep-link.ts`, from `src/app/+native-intent.tsx`):
+
+- `/events/{slug}` opens the event page, keeping only a well-formed `?ref=`, which the page passes on to checkout.
+  On Android an event's subpaths (`/seats`, `/calendar.ics`, `/story-card`) open the event page too: App Links
+  can't leave them out. On iOS they, and `?ref=` tracking links, stay on the web.
+- `/organisers/{uuid}` opens the host page.
+- Anything else lands on Scene: never the door, sign-in, reset password or the fan's `account/` screens, and never
+  another site. A
+  sheltuh.com.au page the app doesn't show that still reaches it also opens in the in-app browser.
+
+Everything else (checkout, tickets, invites, `/organisers/apply`, account, dashboard) stays on the web. Links
+can't be tried in Expo Go or a development build. They need the owner's Apple Team ID and Android signing
+fingerprint on the site (`APPLE_TEAM_ID`, `ANDROID_APP_CERT_SHA256`; docs/DEPLOYMENT.md), then an EAS preview build
+on iOS. Production lists only Play App Signing's fingerprint, so on Android only an install from Play (the internal
+track will do) is verified; a preview APK's links open in the browser. iOS fetches the site's file, through Apple's
+CDN, when the app is installed or updated.
 
 ## The door picker
 
@@ -109,7 +234,10 @@ connection when the stored session needs a refresh gives "Couldn’t reach Shelt
   door phone can reach everything the account can on the website too, the Orders tab with buyers' names and
   emails included. Organisers should sign their door phones in themselves, and an admin account must never be
   used on a phone Sheltüh doesn't control. Per-event staff accounts are the real fix (docs/architecture.md,
-  "Accepted limits (check-in)").
+  "Accepted limits (check-in)"). The door's sign-in is email and password only: an organiser who signed up with
+  Apple or Google sets a password with "Forgot password?" for a shared phone. If they signed in with Google on a
+  shared phone anyway (from Me), they remove their Google account from it after the event (Android: Settings →
+  Accounts; iPhone: sign out of Google in Safari).
 - **A sign-out or a new password on the website signs out every door phone.** Signing out in the app ends only
   that phone's session, but the website's sign-out and a password reset end every session of the account. That's
   also the remedy for a lost phone.
@@ -124,7 +252,7 @@ connection when the stored session needs a refresh gives "Couldn’t reach Shelt
   flagged at sync; the counts leave out unsynced let-ins) are in docs/architecture.md, "Accepted limits
   (check-in)". A 401 at the door is "Check again", as in the picker: let-ins wait for the same account.
 - **The project's CAPTCHA must stay off while the app exists.** The app has no human check, so with Supabase's
-  CAPTCHA protection on, sign-in and password reset from the app fail (it says so, and points to sheltuh.com.au).
+  CAPTCHA protection on, sign-in, sign-up, a new sign-up code and password reset from the app fail (they say so).
   Turning it on needs a human-check bridge in the app first.
 - **A reset code's session can outlive a crash.** Checking a reset code signs in for a moment; the app ends that
   session when the new password is set, on "Send a new code" and when the screen closes, but not if the app is

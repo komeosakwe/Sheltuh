@@ -4,9 +4,12 @@ import appConfig, {
   assertReleaseEnv,
   CAMERA_PERMISSION,
   DEV_APP_ID,
+  INTENT_FILTERS,
   PRIVACY_MANIFEST,
+  privacyManifest,
   PRODUCTION_API_ORIGIN,
   SECRET_PATTERNS,
+  signInPlugins,
 } from "../app.config";
 import SECRET_PATTERN_LIST from "../scripts/secret-patterns.json";
 
@@ -33,6 +36,9 @@ const SAMPLES: Record<string, string> = {
   "PEM block (a private key or certificate)": join("-----", "BEGIN PRIVATE KEY", "-----"),
   "URL with a password": join("postgres", "://admin:", "hunter2@db.example:5432/app"),
   "Google API key": join("AI", "za", "Sy0123456789abcdefghijklmnopqrstuvw"),
+  "Google OAuth client secret": join("GOC", "SPX-", "Abc123def"),
+  "EC private key's base64 body (an Apple .p8 key without its PEM lines)": join("MIGTAgEAMBMG", "ByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg"),
+  "Base64-encoded PEM block": join("LS0tLS1CRUdJ", "TiBQUklWQVRFIEtFWS0tLS0t"),
 };
 
 const SET_NAMES = ["EAS_BUILD_PROFILE", "APP_PROFILE", "EXPO_PUBLIC_API_ORIGIN"] as const;
@@ -66,6 +72,8 @@ describe("app.config.ts", () => {
       ios: { bundleIdentifier: "au.com.sheltuh.app", supportsTablet: false, config: { usesNonExemptEncryption: false } },
       android: { package: "au.com.sheltuh.app", allowBackup: false },
     });
+    // The keyboard is reported to the app, which moves the focused field clear (never "pan", sliding the screen).
+    expect(config.android?.softwareKeyboardLayoutMode).toBe("resize");
     expect(config.android?.blockedPermissions).toEqual(
       expect.arrayContaining([
         "android.permission.RECORD_AUDIO",
@@ -111,6 +119,90 @@ describe("app.config.ts", () => {
     },
   );
 
+  describe("app links (docs/architecture.md, \"App links\")", () => {
+    const EVENTS = { scheme: "https", host: "sheltuh.com.au", pathPrefix: "/events/" };
+    const ORGANISERS = { scheme: "https", host: "sheltuh.com.au", pathPattern: "/organisers/........-....-....-....-............" };
+
+    /** Android's matching of one data entry against a path (pathPattern: `.` is any character, the whole path). */
+    function matches(entry: { pathPrefix?: string; pathPattern?: string }, rawPath: string): boolean {
+      // Android matches the decoded path (Uri.getPath()).
+      const path = decodeURIComponent(rawPath);
+      if (entry.pathPrefix !== undefined) return path.startsWith(entry.pathPrefix);
+      if (entry.pathPattern !== undefined) return new RegExp(`^${entry.pathPattern}$`).test(path);
+      return true;
+    }
+    const opensApp = (path: string) => INTENT_FILTERS.some((filter) => filter.data.some((entry) => matches(entry, path)));
+
+    it.each([[{}], [{ APP_PROFILE: "preview" }], [{ EAS_BUILD_PROFILE: "preview" }], [{ APP_PROFILE: "production" }], [{ EAS_BUILD_PROFILE: "production" }]])(
+      "a store or preview build claims sheltuh.com.au's event and organiser links, exactly (%j)",
+      (profile) => {
+        const config = configFor(profile);
+        expect(config.ios?.associatedDomains).toEqual(["applinks:sheltuh.com.au"]);
+        expect(config.android?.intentFilters).toEqual([
+          { action: "VIEW", autoVerify: true, data: [EVENTS, ORGANISERS], category: ["BROWSABLE", "DEFAULT"] },
+        ]);
+      },
+    );
+
+    it.each([[{ APP_PROFILE: "development" }], [{ EAS_BUILD_PROFILE: "development" }]])("a development build claims no links (%j)", (profile) => {
+      const config = configFor(profile);
+      expect(config.ios?.associatedDomains).toBeUndefined();
+      expect(config.android?.intentFilters).toBeUndefined();
+      expect(config.ios).not.toHaveProperty("associatedDomains");
+      expect(config.android).not.toHaveProperty("intentFilters");
+    });
+
+    it("never takes every /organisers/ path, only a UUID-shaped one, and only https on sheltuh.com.au", () => {
+      const data = INTENT_FILTERS.flatMap((filter) => filter.data);
+      for (const entry of data) {
+        expect(entry).toMatchObject({ scheme: "https", host: "sheltuh.com.au" });
+        if ("pathPrefix" in entry) expect(entry.pathPrefix).not.toMatch(/^\/organisers/);
+      }
+      expect(INTENT_FILTERS.every((filter) => filter.autoVerify === true)).toBe(true);
+      expect(ORGANISERS.pathPattern.slice("/organisers/".length).split("-").map((part) => part.length)).toEqual([8, 4, 4, 4, 12]);
+    });
+
+    it.each([
+      "/events/rooftop-jazz",
+      "/events/rooftop-jazz/seats",
+      "/events/rooftop-jazz/calendar.ics",
+      "/organisers/0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b",
+      // Android decodes before matching.
+      "/%65vents/x",
+      "/organisers/%6Aoin/abc-abcd-abcd-abcd-abcdefghijkl",
+    ])("opens the app for %s (the native intent decides what it shows)", (path) => {
+      expect(opensApp(path)).toBe(true);
+    });
+
+    it.each([
+      "/",
+      "/auth/callback",
+      "/checkout/pay",
+      "/checkout/success",
+      "/tickets/accept",
+      "/invite",
+      "/organisers",
+      "/organisers/join",
+      "/organisers/apply",
+      "/organisers/submit",
+      "/organisers/0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b/events",
+      "/waitlist/abc",
+      "/following/unsubscribe",
+      "/holder-messages/stop",
+      "/account",
+      "/admin",
+      "/dashboard",
+      "/door",
+      "/door/0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b",
+      "/sign-in",
+      "/reset-password",
+      "/api/events",
+      "/events",
+    ])("leaves %s on the web", (path) => {
+      expect(opensApp(path)).toBe(false);
+    });
+  });
+
   it("refuses a build that's both production and development", () => {
     expect(() => assertReleaseEnv({ ...PUBLIC, EAS_BUILD_PROFILE: "development", APP_PROFILE: "production" })).toThrow(/disagree/);
     expect(() => assertReleaseEnv({ ...PUBLIC, EAS_BUILD_PROFILE: "production", APP_PROFILE: "development" })).toThrow(/disagree/);
@@ -127,7 +219,7 @@ describe("app.config.ts", () => {
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults", NSPrivacyAccessedAPITypeReasons: ["CA92.1"] },
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
       ],
-      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent"].map((type) => ({
+      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent", "OtherUsageData"].map((type) => ({
         NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
         NSPrivacyCollectedDataTypeLinked: true,
         NSPrivacyCollectedDataTypeTracking: false,
@@ -268,5 +360,128 @@ describe("app.config.ts", () => {
         EXPO_PUBLIC_NOTE: "Door app (A3) for https://sheltuh.com.au",
       }),
     ).not.toThrow();
+  });
+
+  describe("native Google and Apple sign-in", () => {
+    const WEB_ID = "123456789012-webclient0abc.apps.googleusercontent.com";
+    const IOS_ID = "123456789012-iosclient0def.apps.googleusercontent.com";
+    const SOCIAL = { EXPO_PUBLIC_AUTH_PROVIDERS: "google,apple", EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: WEB_ID, EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: IOS_ID };
+
+    it("always has Apple's plugin (the Sign in with Apple entitlement), and no Google plugin without the iOS client ID", () => {
+      expect(configFor({}).plugins).toContain("expo-apple-authentication");
+      expect(signInPlugins({})).toEqual(["expo-apple-authentication"]);
+      expect(signInPlugins({ EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: WEB_ID })).toEqual(["expo-apple-authentication"]);
+    });
+
+    it("adds Google's plugin with the reversed iOS client ID as its URL scheme when the ID is set", () => {
+      expect(signInPlugins({ EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: IOS_ID })).toEqual([
+        "expo-apple-authentication",
+        ["@react-native-google-signin/google-signin", { iosUrlScheme: "com.googleusercontent.apps.123456789012-iosclient0def" }],
+      ]);
+      const saved = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+      process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = IOS_ID;
+      try {
+        expect(configFor({}).plugins).toContainEqual([
+          "@react-native-google-signin/google-signin",
+          { iosUrlScheme: "com.googleusercontent.apps.123456789012-iosclient0def" },
+        ]);
+      } finally {
+        if (saved === undefined) delete process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+        else process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = saved;
+      }
+    });
+
+    it("builds with both providers in every profile, and with the flag unset", () => {
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, ...SOCIAL })).not.toThrow();
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile })).not.toThrow();
+      }
+    });
+
+    it.each([
+      ["an unknown provider", { EXPO_PUBLIC_AUTH_PROVIDERS: "google,apple,github" }, /EXPO_PUBLIC_AUTH_PROVIDERS lists github/],
+      ["google without the web client ID", { EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: "" }, /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must be set/],
+      ["google without the iOS client ID", { EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: undefined }, /EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID must be set/],
+      ["a malformed client ID", { EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: "com.googleusercontent.apps.123-abc" }, /must be a Google OAuth client ID/],
+    ])("refuses %s in every profile", (_case, change, problem) => {
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, ...SOCIAL, ...change })).toThrow(problem);
+      }
+    });
+
+    it("refuses a production build that offers Google without Apple (App Store guideline 4.8)", () => {
+      const googleOnly = { ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: "google" };
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production", ...googleOnly })).toThrow(/must offer Apple too/);
+      expect(() => assertReleaseEnv({ ...PUBLIC, EAS_BUILD_PROFILE: "production", ...googleOnly })).toThrow(/must offer Apple too/);
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "preview", ...googleOnly })).not.toThrow();
+    });
+
+    it("declares the name in Apple's privacy manifest when Google is offered (Google's token carries it)", () => {
+      const name = {
+        NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeName",
+        NSPrivacyCollectedDataTypeLinked: true,
+        NSPrivacyCollectedDataTypeTracking: false,
+        NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+      };
+      const withGoogle = privacyManifest(SOCIAL);
+      expect(withGoogle.NSPrivacyCollectedDataTypes).toEqual([...PRIVACY_MANIFEST.NSPrivacyCollectedDataTypes, name]);
+      expect(withGoogle.NSPrivacyTracking).toBe(false);
+      expect(privacyManifest({ ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: " Google " }).NSPrivacyCollectedDataTypes).toContainEqual(name);
+      // Apple alone asks for the email only; no flag, nothing new.
+      expect(privacyManifest({ ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: "apple" })).toBe(PRIVACY_MANIFEST);
+      expect(privacyManifest({})).toBe(PRIVACY_MANIFEST);
+
+      // The config itself, built with the three social values set.
+      const saved = Object.entries(SOCIAL).map(([key]) => [key, process.env[key]] as const);
+      Object.assign(process.env, SOCIAL);
+      try {
+        expect(configFor({}).ios?.privacyManifests?.NSPrivacyCollectedDataTypes).toContainEqual(name);
+      } finally {
+        for (const [key, value] of saved) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+
+    describe("a development build never uses production's Google project", () => {
+      const PROD_WEB_ID = "999999999999-prodweb0abc.apps.googleusercontent.com";
+      const PROD_IOS_ID = "999999999999-prodios0def.apps.googleusercontent.com";
+
+      it("refuses a development build with production's client IDs, or any client from its project", () => {
+        const guarded = { ...PUBLIC, APP_PROFILE: "development", GOOGLE_PRODUCTION_WEB_CLIENT_ID: PROD_WEB_ID };
+        expect(() => assertReleaseEnv({ ...guarded, ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: PROD_WEB_ID })).toThrow(
+          /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID is from production's Google project/,
+        );
+        expect(() => assertReleaseEnv({ ...guarded, ...SOCIAL, EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: PROD_IOS_ID })).toThrow(
+          /EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID is from production's Google project/,
+        );
+        expect(() => assertReleaseEnv({ ...guarded, EAS_BUILD_PROFILE: "development", APP_PROFILE: undefined, ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: PROD_WEB_ID })).toThrow(
+          /production's Google project/,
+        );
+        // The test project's own clients build.
+        expect(() => assertReleaseEnv({ ...guarded, ...SOCIAL })).not.toThrow();
+      });
+
+      it("leaves preview and production builds, and a development build without the value, alone", () => {
+        const prodClients = { ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: PROD_WEB_ID, EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: PROD_IOS_ID };
+        for (const profile of ["preview", "production"]) {
+          expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: profile, GOOGLE_PRODUCTION_WEB_CLIENT_ID: PROD_WEB_ID, ...prodClients })).not.toThrow();
+        }
+        expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "development", ...prodClients })).not.toThrow();
+      });
+
+      it("refuses a production web client ID that isn't one (a typo would turn the check off)", () => {
+        expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "development", GOOGLE_PRODUCTION_WEB_CLIENT_ID: "prod-web-id" })).toThrow(
+          /GOOGLE_PRODUCTION_WEB_CLIENT_ID must be a Google OAuth client ID/,
+        );
+      });
+    });
+
+    it("refuses Google's web client secret in a public value", () => {
+      expect(() => assertReleaseEnv({ ...PUBLIC, ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: join("GOC", "SPX-", "Abc123def") })).toThrow(
+        /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID holds a Google OAuth client secret, a server-only secret/,
+      );
+    });
   });
 });

@@ -12,6 +12,8 @@ import UMark from "@/components/brand/UMark";
 import Wordmark from "@/components/brand/Wordmark";
 import HomeLogoLink from "@/components/HomeLogoLink";
 import { useNavAccount } from "@/components/nav/useNavAccount";
+import SearchBar from "@/components/SearchBar";
+import { useSuggestedEvents } from "@/lib/suggested-events";
 
 const MENU_ID = "site-menu";
 
@@ -42,6 +44,17 @@ const PRIMARY_LINKS = [
 ] as const;
 
 /**
+ * Pages with a search bar of their own (/search, and Nearby's search and Where), where the header leaves its out:
+ * one search, one location on the page.
+ */
+function hasOwnSearch(pathname: string): boolean {
+  return pathname === "/search" || pathname === "/map" || pathname.startsWith("/map/");
+}
+
+/** The places' words are centred in their 40px item, on the row's middle with the buttons and the avatar (1201 frames). */
+const PLACE_CLASS = `${headerNavClass} py-2`;
+
+/**
  * While the phone menu is open the page behind it is inert: screen readers'
  * virtual cursor (which ignores focus) can't wander into content the panel
  * covers. The header stays live: it holds the menu and its Close button.
@@ -66,53 +79,55 @@ function MenuIcon({ open }: { open: boolean }) {
       {open ? (
         <path d="M6 6l12 12M18 6 6 18" />
       ) : (
-        <path d="M4 7h16M4 12h16M4 17h16" />
+        // "Icon/Menu" of "Header / Mobile" (66:6962): three square-ended 20 × 2 bars, 6 apart.
+        <path d="M2 6h20M2 12h20M2 18h20" strokeLinecap="butt" />
       )}
     </svg>
   );
 }
 
 /**
- * Site header (the "Navigation" board; navigation-search.md §5.1 and §5.16), 64px below `lg` and
- * 100px from it (--header-h), as the boards draw them. The whole bar is black in both themes, at
- * every width: an ink section, like the footer (the owner's call, 22 Nov 2026, replacing Q1's
- * theme-following desktop row), so everything in it is white on black: the wordmark (the phone
- * bar's stays orange), the places, For organisers' outline, the Messages chip and the avatar. The
- * phone drawer is ink too. The avatar menu, a popover in the bar's DOM, is put back on the page's
- * theme (data-surface="page"), so it looks as it did. In Dark, where the black bar meets the black
- * page, a 1px #333 rule (ink's --surface-border); in Light, none, as the footer.
+ * Site header, as Latte's FINAL 1201 frames draw it: "Site header" (fan pages: 769:12481 signed in, 769:12783 signed
+ * out), the admin's "Header" (807:10904) and "Header / Mobile" (769:12534). One 64px black row at every width
+ * (--header-h: the 1203 dev notes' height; the 1201 instances' extra height is their hidden dots and underline
+ * layers), black in both themes: an ink section, like the footer (the owner's call, 22 Nov 2026), so everything in
+ * it is white on black: the wordmark (the phone bar's stays orange), the places, the outlined buttons and the avatar.
+ * The phone drawer is ink too. The avatar menu, a popover in the bar's DOM, is put back on the page's theme
+ * (data-surface="page"). From lg a 1px rule along its foot, drawn inside it: #a3a3a3 (ink's --muted) on the fan
+ * pages, white in the admin (807:10904); below lg only in Dark (#333); none on the home, where the 1203 frames draw
+ * header, gaps and page as one area.
  *
- * From `lg` it's one row: the wordmark; Discover, Nearby and Community; then the account area
- * (components/AuthNavLinks.tsx), whose avatar opens the avatar menu. No search field (owner
- * decision: search lives in the home's hero, /search and Nearby), no heart and no "Create profile".
+ * From `lg` (1024px): the white wordmark (89px wide); then the Primary navigation landmark: Discover, Nearby and
+ * Community (Label/Nav, 18 Medium; the two 6px orange squares over the current one and on hover), a spacer, and
+ * the account area (components/AuthNavLinks.tsx: Sign in and For organisers, or the signed-in member's: Admin for
+ * admins, For organisers, Messages and the avatar), whose avatar opens the avatar menu. 64px in from 1280px, 32px
+ * at 1024px; 32px between every item. The frames draw only 1440: at 1024–1279px the words are 16px, the buttons
+ * 40px with 16px sides and the gaps 24px (the 1203 frames' row there), so an admin's row fits. Before the account area
+ * the search icon (the owner's call, Dec 2026, over the 1201 frames, which draw no search): it grows into the 1203
+ * frames' search bar (components/SearchBar.tsx `inHeader`), laid over the row so nothing in it moves. Not on Nearby
+ * and /search, which have their own.
  *
- * From 1280px the row tightens by 8px, to 92px, once the page has scrolled (Round 2 §1.2): a sentinel
- * at the document's top (an IntersectionObserver, no scroll listener) sets `data-scrolled` on the
- * header. --header-h stays 100px, so scroll padding and sticky offsets never under-measure it. The
- * header takes an 8px bottom margin as its row loses 8px, so its place in the flow stays 100px: nothing below
- * it moves, and scroll anchoring never nudges the page (back at the top, scrollY is 0, not 8). Both
- * ease together, only for people who don't prefer reduced motion.
- *
- * Below `lg` (phones and tablets): the orange wordmark (19px tall), a search icon link (not on the
- * home, whose hero has the page's search, nor while the drawer is open) and Menu, 40 × 48px targets
- * whose icons sit where the board draws them (centred 28px and 68px in from the right). Menu opens a
- * black drawer under the bar, a native popover (Escape and outside taps close it, focus returns
- * to Menu; while it's open the page behind is inert and Tab cycles through the bar and the drawer):
- * the three places in Label/Menu (40px bold) with the orange dots left of the current one, then
- * the account (navigation-search.md §5.3). The theme switch is in the footer only.
+ * Below `lg` (phones and tablets): the orange wordmark (19px tall), the search icon (the header's SearchBar, which
+ * opens the full-screen search sheet; not on /search and Nearby, which have their own, nor while the drawer is
+ * open) and Menu, 40 × 48px targets. Menu opens a black drawer under the bar, a native popover (Escape and outside
+ * taps close it, focus returns to Menu; while it's open the page behind is inert and Tab cycles through the bar and
+ * the drawer): the three places in Label/Menu (40px bold) with the orange dots left of the current one, then the
+ * account (navigation-search.md §5.3). The theme switch is in the footer only.
  */
 export default function Nav() {
   const pathname = usePathname();
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const compactBarRef = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLSpanElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
   const account = useNavAccount();
+  // The page's loaded events, for the search's suggestions (the home offers its own: HomeSearchSuggestions).
+  const suggestedEvents = useSuggestedEvents();
   const inThread = /^\/messages\/(?!blocked$)[^/]+$/.test(pathname);
   // At the door the header scrolls away at every width, so it doesn't sit lit above the scanner.
   const atDoor = /^\/dashboard\/[^/]+\/check-in$/.test(pathname);
+  // The admin's header draws its foot rule in white (807:10904); the fan pages' in #a3a3a3 (769:12481).
+  const inAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -158,19 +173,6 @@ export default function Nav() {
       menu.removeEventListener("focusout", handleFocusOut);
       setPageInert(false);
     };
-  }, []);
-
-  // Scrolled once the 16px sentinel at the document's top has left the viewport. No observer (old
-  // browsers, jsdom): the header just keeps its full height.
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (!sentinel || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
-      const entry = entries[entries.length - 1];
-      if (entry) setScrolled(!entry.isIntersecting);
-    });
-    observer.observe(sentinel);
-    return () => observer.disconnect();
   }, []);
 
   // A completed navigation always closes the menu. hidePopover() is a no-op
@@ -225,104 +227,71 @@ export default function Nav() {
     }
   }
 
+  const onHome = pathname === "/";
+  const showSearch = !hasOwnSearch(pathname) && !menuOpen;
+
   return (
     // In a conversation on phones the header scrolls away, leaving the screen
     // (and what the keyboard leaves of it) to the messages and the composer.
     // The top padding keeps it below a status bar or notch (viewport-fit=cover);
     // it's 0 on desktop and in iOS's black status-bar style.
-    // Where black meets black (Dark), a 1px #333 rule (ink's --surface-border), drawn inside the
-    // header (after:) so it stays exactly --header-h tall. In Light the black bar needs none.
-    <>
-      {/* The scroll sentinel: 16px at the very top of the document (absolute, so it takes no room). */}
-      <span ref={sentinelRef} aria-hidden="true" data-header-sentinel="" className="pointer-events-none absolute top-0 left-0 h-4 w-px" />
-      <header
-        data-surface="ink"
-        data-scrolled={scrolled ? "" : undefined}
-        onKeyDown={handleHeaderKeyDown}
-        className={`group/header ${atDoor ? "relative" : inThread ? "relative lg:sticky" : "sticky"} top-0 z-30 pt-[env(safe-area-inset-top)] xl:data-scrolled:mb-2 motion-safe:transition-[margin] motion-safe:duration-200 motion-safe:ease-out after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:hidden after:h-px after:bg-surface-border dark:after:block`}
+    // The 1px rule along its foot, drawn inside the header (after:) so it stays exactly --header-h tall. From lg
+    // (the 1201 desktop frames): ink's --muted (#a3a3a3), white in the admin. The phone bar (769:12534) draws none,
+    // so below lg it's only where black meets black (Dark), in ink's --surface-border (#333). Never on the home.
+    <header
+      data-surface="ink"
+      onKeyDown={handleHeaderKeyDown}
+      className={`group/header ${atDoor ? "relative" : inThread ? "relative lg:sticky" : "sticky"} top-0 z-30 pt-[env(safe-area-inset-top)] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:hidden after:h-px after:bg-surface-border ${onHome ? "" : `dark:after:block lg:after:block ${inAdmin ? "lg:after:bg-foreground" : "lg:after:bg-muted"}`}`}
+    >
+      {/* The one row at every width: 16px in on phones, 32px from 768px and at 1024px, 64px from 1280px (the
+          page's margin), full width on any screen (owner, 13 Nov), not stopping at the page column. */}
+      <div
+        ref={compactBarRef}
+        data-header-row=""
+        className="flex h-16 items-center pl-4 pr-2 md:pl-8 md:pr-6 lg:gap-6 lg:px-8 xl:gap-8 xl:px-16"
       >
-        {/* Compact bar (phones and tablets). */}
-        <div
-          ref={compactBarRef}
-          data-compact-header=""
-          className="page-container flex h-16 items-center justify-between lg:hidden"
-        >
-          {/* The orange wordmark, 19px tall, 16px in and 2px above the bar's middle (the "Header / Mobile"
-              and "Menu drawer / Mobile" boards); the link carries the name. */}
-          {COMPACT_LOGO === "wordmark" ? (
-            // min-w-0 / max-w-full: with 200% text at 320px it shrinks to fit beside Search and Menu.
-            <HomeLogoLink className="-ml-2 flex h-12 min-w-0 items-center rounded-control px-2" onActivate={closeMenu}>
-              <Wordmark className="h-4.75 w-auto max-w-full -translate-y-0.5 text-signal" />
-            </HomeLogoLink>
-          ) : (
-            <HomeLogoLink
-              className="-ml-2 flex size-12 items-center justify-center rounded-control"
-              onActivate={closeMenu}
-            >
-              <UMark className="h-8 w-auto" />
-            </HomeLogoLink>
-          )}
-          <div className="-mr-2 flex items-center">
-            {/* Not on the home: its hero holds the page's one search. Not while the drawer is
-                open either (the board draws only the wordmark and Close). */}
-            {pathname !== "/" && !menuOpen && (
-              <Link
-                href="/search"
-                aria-label="Search"
-                aria-current={pathname === "/search" ? "page" : undefined}
-                className="flex h-12 w-10 items-center justify-center rounded-control"
-              >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  className="size-6"
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-3.5-3.5" />
-                </svg>
+        {/* Below lg the orange wordmark, 19px tall (the "Header / Mobile" and "Menu drawer / Mobile" boards); from lg
+            the white one, 89px wide (the 1201 frames' 89 × 26 logo box). The link carries the name. */}
+        {COMPACT_LOGO === "wordmark" ? (
+          // min-w-0 / max-w-full: with 200% text at 320px it shrinks to fit beside Search and Menu.
+          <HomeLogoLink className="-ml-2 flex h-12 min-w-0 shrink items-center rounded-control px-2 lg:ml-0 lg:shrink-0 lg:px-0" onActivate={closeMenu}>
+            <Wordmark className="h-4.75 w-auto max-w-full -translate-y-0.5 text-signal lg:h-auto lg:w-[5.5625rem] lg:translate-y-0 lg:text-foreground" />
+          </HomeLogoLink>
+        ) : (
+          <HomeLogoLink className="-ml-2 flex size-12 shrink-0 items-center justify-center rounded-control" onActivate={closeMenu}>
+            <UMark className="h-8 w-auto lg:hidden" />
+            <Wordmark className="hidden h-auto w-[5.5625rem] lg:block" />
+          </HomeLogoLink>
+        )}
+        {/* The row's navigation landmark: the places, the spacer (holding the phone bar's search icon) and the
+            account area, in visual order. */}
+        <nav aria-label="Primary" className="flex min-w-0 flex-1 items-center lg:gap-6 xl:gap-8">
+          <div data-header-places="" className="hidden shrink-0 items-center gap-6 lg:flex xl:gap-8">
+            {PRIMARY_LINKS.map((link) => (
+              <Link key={link.href} href={link.href} className={PLACE_CLASS} aria-current={current(link.href)}>
+                {link.label}
               </Link>
-            )}
-            {/* No count on Menu or Close: the "Header / Mobile" and "Menu drawer / Mobile" boards draw none. */}
-            <button
-              ref={menuButtonRef}
-              type="button"
-              popoverTarget={MENU_ID}
-              className="flex h-12 w-10 items-center justify-center rounded-control"
-            >
-              <MenuIcon open={menuOpen} />
-              <span className="sr-only">{menuOpen ? "Close" : "Menu"}</span>
-            </button>
+            ))}
           </div>
-        </div>
-
-      {/* Desktop row: 100px (the "Header" board), 92px from 1280px once the page has scrolled. */}
-      {/* Full width (owner, 13 Nov): the logo hugs the left and the actions the right on any screen, 64px in
-          from 1280px (the mock's margin at 1440; the board's avatar ends 66px from the right), rather than
-          stopping at the page column on wide screens. */}
-      <div className="hidden h-25 w-full items-center gap-8 px-8 lg:flex xl:pr-16.5 xl:pl-16 xl:group-data-scrolled/header:h-23 motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out">
-        {/* As measured on the board: the wordmark 2px above the row's middle, the places 34px after it. */}
-        <HomeLogoLink className="mr-0.5 flex items-center py-2" onActivate={closeMenu}>
-          <Wordmark className="h-5 w-auto -translate-y-0.5" />
-        </HomeLogoLink>
-        <nav aria-label="Primary" className="flex flex-1 items-center gap-8">
-          {PRIMARY_LINKS.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className={headerNavClass}
-              aria-current={current(link.href)}
-            >
-              {link.label}
-            </Link>
-          ))}
-          <div className="ml-auto flex items-center gap-8">
+          {/* The spacer, with the search icon at its right edge: below lg it opens the search sheet; from lg it grows
+              into the 1203 frames' bar, laid over the row (centred here when 560px fit, else over the places). */}
+          <div data-header-search-slot="" className="flex min-w-0 flex-1 justify-end">
+            {showSearch && <SearchBar inHeader suggestedEvents={suggestedEvents} />}
+          </div>
+          <div data-header-account="" className="hidden shrink-0 items-center gap-6 lg:flex xl:gap-8">
             <HeaderAccount account={account} />
           </div>
         </nav>
+        {/* No count on Menu or Close: the "Header / Mobile" and "Menu drawer / Mobile" boards draw none. */}
+        <button
+          ref={menuButtonRef}
+          type="button"
+          popoverTarget={MENU_ID}
+          className="flex h-12 w-10 shrink-0 items-center justify-center rounded-control lg:hidden"
+        >
+          <MenuIcon open={menuOpen} />
+          <span className="sr-only">{menuOpen ? "Close" : "Menu"}</span>
+        </button>
       </div>
 
       {/* Phone menu: a black drawer filling the screen under the bar, with no rule between them
@@ -363,6 +332,5 @@ export default function Nav() {
         </nav>
       </div>
     </header>
-    </>
   );
 }

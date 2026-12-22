@@ -63,6 +63,8 @@ function renderQueue() {
   );
 }
 
+/** A card in "Payouts at a glance": its value, label and helper line. */
+const stat = (label: string) => screen.getByText(label, { selector: "dt" }).parentElement!;
 const card = (name: string) => screen.getByRole("heading", { name }).closest("article")!;
 
 describe("the Payouts page", () => {
@@ -106,21 +108,25 @@ describe("TransferQueue", () => {
     adminListTransfers.mockResolvedValue(page([transfer()]));
     renderQueue();
 
-    expect(await screen.findByText("Owed to organisers: A$1234.50")).toBeInTheDocument();
-    expect(screen.getByText(/Last run .*: 3 sent, 1 retrying, 1 failed \(5 picked up\)\./)).toBeInTheDocument();
+    await screen.findByText("Owed to organisers", { selector: "dt" });
+    expect(stat("Owed to organisers")).toHaveTextContent(
+      /^Owed to organisersA\$1234\.50Last run .*: 3 sent, 1 retrying, 1 failed \(5 picked up\)$/,
+    );
+    expect(stat("Failed")).toHaveTextContent(/^Failed1Retry or cancel them below$/);
+    expect(stat("Held")).toHaveTextContent(/^Held2Release or cancel them below$/);
     expect(adminListTransfers).toHaveBeenCalledWith(expect.any(Function), { status: "open" });
 
     const filters = screen.getByRole("group", { name: "Show transfers" });
     expect(within(filters).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Open (4)",
-      "Failed (1)",
-      "Held (2)",
-      "Retrying (0)",
-      "Sending now (1)",
-      "Sent (7)",
-      "Cancelled (3)",
+      "Open · 4",
+      "Failed · 1",
+      "Held · 2",
+      "Retrying · 0",
+      "Sending now · 1",
+      "Sent · 7",
+      "Cancelled · 3",
     ]);
-    expect(within(filters).getByRole("button", { name: "Open (4)" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(filters).getByRole("button", { name: "Open · 4" })).toHaveAttribute("aria-pressed", "true");
 
     const item = card("Order #7C1F2E0A: Neon Static");
     expect(item).toHaveTextContent("Static Collective");
@@ -132,7 +138,8 @@ describe("TransferQueue", () => {
   it("says when no run has been recorded", async () => {
     adminListTransfers.mockResolvedValue(page([], { lastRun: undefined }));
     renderQueue();
-    expect(await screen.findByText("No payouts run yet.")).toBeInTheDocument();
+    await screen.findByText("Owed to organisers", { selector: "dt" });
+    expect(stat("Owed to organisers")).toHaveTextContent(/No payouts run yet$/);
     expect(screen.getByText("Nothing needs you")).toBeInTheDocument();
   });
 
@@ -143,7 +150,7 @@ describe("TransferQueue", () => {
     adminListTransfers.mockResolvedValue(
       page([transfer({ transferId: "12", status: "sent", lastError: undefined, stripeTransferId: "tr_123", sentAt: "2026-11-04T01:00:00.000Z" })]),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Sent (7)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sent · 7" }));
     expect(fakeUrl.replace).toHaveBeenCalledWith("/admin/payouts?status=sent", { scroll: false });
     expect(await screen.findByRole("heading", { name: "Sent transfers" })).toBeInTheDocument();
     expect(adminListTransfers).toHaveBeenLastCalledWith(expect.any(Function), { status: "sent" });
@@ -172,8 +179,8 @@ describe("TransferQueue", () => {
     expect(adminTransferAction).toHaveBeenCalledWith("11", "retry", expect.any(Function));
     expect(screen.getByRole("status")).toHaveTextContent("Retry for order #7C1F2E0A: now retrying.");
     // Counts follow: one fewer failed, one more retrying.
-    expect(screen.getByRole("button", { name: "Failed (0)" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retrying (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Failed · 0" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retrying · 1" })).toBeInTheDocument();
   });
 
   it("Cancel asks first; Keep it does nothing, Cancel transfer cancels, drops owed and moves focus on", async () => {
@@ -198,8 +205,8 @@ describe("TransferQueue", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel transfer" }));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Order #7C1F2E0A: Neon Static" })).toBeNull());
     expect(adminTransferAction).toHaveBeenCalledWith("11", "cancel", expect.any(Function));
-    expect(screen.getByText("Owed to organisers: A$1189")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancelled (4)" })).toBeInTheDocument();
+    expect(stat("Owed to organisers")).toHaveTextContent(/^Owed to organisersA\$1189Last run/);
+    expect(screen.getByRole("button", { name: "Cancelled · 4" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("It’s moved out of this list.");
     await waitFor(() => expect(screen.getByRole("heading", { name: "Order #8D2A3B1C: Late Bloom" })).toHaveFocus());
   });
@@ -302,7 +309,7 @@ describe("TransferQueue", () => {
       await waitFor(() => expect(screen.getByRole("heading", { name: "Order #REF3: Event 3" })).toBeInTheDocument());
       expect(shown()).toEqual(["Order #REF2: Event 2", "Order #REF3: Event 3"]);
       expect(adminListTransfers).toHaveBeenLastCalledWith(expect.any(Function), { status: "open" });
-      expect(screen.getByRole("button", { name: "Cancelled (1)" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Cancelled · 1" })).toBeInTheDocument();
 
       // The server's offset moved up by one: with the old cursor ("2") row 3 would have been skipped.
       fireEvent.click(screen.getByRole("button", { name: "Load more" }));

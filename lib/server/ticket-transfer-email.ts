@@ -1,4 +1,4 @@
-import { BEFORE_YOU_GO_TITLE } from "@/lib/before-you-go";
+import { EMAIL_DISPLAY } from "./email-display";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { formatEventDateShort } from "@/lib/format";
 import { firstName } from "@/lib/person-name";
@@ -13,10 +13,9 @@ import {
   kitDetails,
   kitFooter,
   kitFooterText,
-  kitHeader,
-  kitHelp,
   kitHelpText,
   kitIntro,
+  kitIntroText,
   kitLink,
   kitNotice,
   kitP,
@@ -26,9 +25,20 @@ import {
   KIT,
   type KitButton,
 } from "./email-kit";
-import { TICKET_PHONE_RULES, ticketWordmarkImage } from "./email-ticket-layout";
+import { ticketWordmarkImage } from "./email-ticket-layout";
 import { orderReference } from "./order-reference";
-import { qrImage, ticketCard, ticketCardEvent, ticketDetails, ticketPageLink, ticketQr } from "./ticket-email";
+import {
+  qrImage,
+  ticketBeforeYouGo,
+  ticketCalendarLinks,
+  ticketCard,
+  ticketCardEvent,
+  ticketCardEventText,
+  ticketDetails,
+  ticketPageLink,
+  ticketPhoneRules,
+  ticketQr,
+} from "./ticket-email";
 import { transferReference } from "./transfer-reference";
 import type { EventRecord, TicketGroup, TicketSeat } from "./types";
 
@@ -38,7 +48,7 @@ import type { EventRecord, TicketGroup, TicketSeat } from "./types";
  * "Ticket received (sent by a friend)", "Transfer accepted" and "Transfer
  * declined" (the expired one built like declined; the recipient's own ticket
  * email in the offer's pattern, with its live ticket). The full ticket is the ticket email's own
- * orange-outline card (owner decision): locked (a placeholder that doesn't
+ * poster ticket (ticketCard, Figma "Ticket email v3"): locked (a placeholder that doesn't
  * decode, never any code) in the offer, live with the recipient's issued code
  * in theirs. Transactional, about one ticket (Spam Act): no promotion, no
  * unsubscribe. Every name is the database-checked text a person typed
@@ -86,22 +96,6 @@ export function receivedTicketLink(siteUrl: string, transferId: string): string 
   return `${site(siteUrl)}/tickets/received/${encodeURIComponent(transferId)}`;
 }
 
-/**
- * "Before you go", Latte's box under the details, when the organiser wrote one
- * and the event is listed: one plain line per row, as Latte draws them (no
- * bold label): "Entry: Doors open 5:00 pm". The label stays, as plain text,
- * because a value alone ("7:30 pm – 10:30 pm") doesn't say what it is.
- */
-function beforeYouGo(event: EventRecord): { html: string; text: string[] } {
-  const items = listed(event) ? (event.beforeYouGo ?? []) : [];
-  if (items.length === 0) return { html: "", text: [] };
-  const lines = items.map((i) => `${i.label}: ${i.value}`);
-  return {
-    html: kitNotice(BEFORE_YOU_GO_TITLE, lines.map(escapeHtml)),
-    text: ["", BEFORE_YOU_GO_TITLE.toUpperCase(), ...lines],
-  };
-}
-
 /** The event's details and "Before you go", or the unlisted line. */
 function eventBlocks(event: EventRecord, siteUrl: string): { html: string[]; text: string[] } {
   if (!listed(event)) {
@@ -112,12 +106,13 @@ function eventBlocks(event: EventRecord, siteUrl: string): { html: string[]; tex
     };
   }
   const details = ticketDetails(event, siteUrl);
-  const before = beforeYouGo(event);
+  const before = ticketBeforeYouGo(event);
   return { html: [kitDetails(siteUrl, details.rows), before.html], text: [...details.text, ...before.text] };
 }
 
-function page(title: string, preheader: string, siteUrl: string, blocks: string[]): string {
-  return kitPage({ title, preheader, siteUrl, body: kitStack(blocks), tone: "customer", phoneCss: TICKET_PHONE_RULES });
+/** The page; `ticketTitle`: the event's, when the email carries its ticket (the title's phone size). */
+function page(title: string, preheader: string, siteUrl: string, blocks: string[], ticketTitle = ""): string {
+  return kitPage({ title, preheader, siteUrl, body: kitStack(blocks), tone: "customer", phoneCss: ticketPhoneRules(ticketTitle) });
 }
 
 function buttonsText(buttons: ReadonlyArray<KitButton>): string[] {
@@ -134,6 +129,8 @@ export interface TransferOfferEmailInput {
   /** The link's token (its hash is stored first). Only in the two links; never logged. */
   token: string;
   senderName: string;
+  /** The name the sender typed for the recipient (the ticket's who line). */
+  recipientName?: string;
   event: EventRecord;
   ticket: TransferTicket;
 }
@@ -155,36 +152,35 @@ export function buildTransferOfferEmail(input: TransferOfferEmailInput): EmailMe
     { label: "Accept ticket", href: ticketOfferLink(siteUrl, input.token), kind: "primary" },
     { label: "Decline", href: ticketOfferLink(siteUrl, input.token, true), kind: "secondary" },
   ];
+  // The organiser's ticket note is for holders only: the offer's card leaves it out until the ticket is accepted.
+  const cardEvent = ticketCardEvent(event, siteUrl);
   const card = ticketCard({
     siteUrl,
     title: event.title,
-    event: ticketCardEvent(event, siteUrl),
+    event: cardEvent ? { ...cardEvent, ticketNote: null } : null,
     code: "",
+    ...(input.recipientName ? { holderName: subjectLine(input.recipientName) } : {}),
     typeName: typeLabel(ticket),
     ...(ticket.seat ? { seat: ticket.seat } : {}),
     qr: null,
-    index: 0,
-    total: 1,
     state: "locked",
-    lockedCaption: "Accept the ticket to get your QR code",
+    lockedCaption: "Accept to get your QR",
   });
   const blocks = eventBlocks(event, siteUrl);
   const footer = { siteUrl, tone: "customer" as const, reason: SENT_REASON(from) };
+  const display = { siteUrl, image: EMAIL_DISPLAY.ticketForYou };
   const html = page(subject, "Accept it to get your own QR code", siteUrl, [
-    kitHeader(),
-    kitIntro(eyebrow, heading),
+    kitIntro(eyebrow, heading, { display }),
     card,
-    kitButtons(buttons),
+    kitButtons(siteUrl, buttons),
     kitStack([kitNotice("How it works", how.map(escapeHtml)), kitP(escapeHtml(NOT_FORWARD), kitType("sans", 14, 20, 400, KIT.muted))], 12),
     ...blocks.html,
-    kitHelp("customer"),
     kitFooter(footer),
-  ]);
+  ], event.title);
   const text = [
     "SHELTÜH",
     "",
-    eyebrow,
-    subject,
+    ...kitIntroText(eyebrow, heading, { display }),
     `${from} sent you a ticket to ${subjectLine(event.title)}.`,
     ...(typeLabel(ticket) ? [`Ticket: ${typeLabel(ticket)}`] : []),
     ...(ticket.seat ? [`Seat: ${speakSeatLine(ticket.seat)}`] : []),
@@ -249,15 +245,14 @@ export function buildTransferAcceptedEmail(input: TransferAcceptedEmailInput): E
   const linesHtml = lines.map((l) =>
     escapeHtml(l).replace(escapeHtml(SUPPORT_EMAIL), kitLink(`mailto:${SUPPORT_EMAIL}`, escapeHtml(SUPPORT_EMAIL), KIT.muted)),
   );
+  const display = { siteUrl, image: EMAIL_DISPLAY.ticketSent };
   const html = page(subject, `Your QR code for ${caps} no longer works`, siteUrl, [
-    kitHeader(),
-    kitIntro(eyebrow, heading),
+    kitIntro(eyebrow, heading, { display }),
     kitNotice("What this means", linesHtml),
-    kitButtons(buttons),
-    kitHelp("customer"),
+    kitButtons(siteUrl, buttons),
     kitFooter(footer),
   ]);
-  const text = ["SHELTÜH", "", eyebrow, heading, "", "WHAT THIS MEANS", ...lines, "", ...buttonsText(buttons), "", kitHelpText("customer"), "", kitFooterText(footer)].join("\n");
+  const text = ["SHELTÜH", "", ...kitIntroText(eyebrow, heading, { display }), "", "WHAT THIS MEANS", ...lines, "", ...buttonsText(buttons), "", kitHelpText("customer"), "", kitFooterText(footer)].join("\n");
   return { to: input.to, subject, text: text.replaceAll("’", "'"), html, inlineImages: [ticketWordmarkImage()] };
 }
 
@@ -273,6 +268,10 @@ export interface TransferBackEmailInput {
   fromTransferId?: string | null;
   recipientName: string;
   ticketNumber: number;
+  /** The tickets in the buyer's order ("Ticket 1 of 2"; the buyer's own context only). */
+  ticketCount?: number;
+  /** How long the offer was open, in whole hours (an expired offer's "Sam had 72 hours to accept"). */
+  offerHours?: number;
   event: EventRecord;
   /** Past the cut-off: it can't be sent again. */
   closed: boolean;
@@ -289,34 +288,57 @@ export function buildTransferBackEmail(kind: "transfer_declined" | "transfer_exp
   const preheader = `${declined ? "It’s back with you" : "It’s still yours"}${input.checkedIn === true ? "" : " — your QR code still works"}`;
   const reference = buyer ? `Order ${orderReference(input.orderId)}` : `Ticket ${transferReference(input.fromTransferId ?? "")}`;
   const eyebrow = `${reference} · ${declined ? "Transfer declined" : "Transfer expired"}`;
-  const heading = declined ? `${toFirst} declined, so the ticket is back with you.` : `${toFirst} didn’t accept in time, so the ticket is still yours.`;
+  // Figma "Transfer expired" (769:12435): "Sam didn’t accept in time. Your ticket is back."
+  const heading = declined ? `${toFirst} declined, so the ticket is back with you.` : `${toFirst} didn’t accept in time. Your ticket is back.`;
   const checkedIn = input.checkedIn === true;
   const canResend = buyer && !input.closed && !checkedIn;
+  const which =
+    buyer && input.ticketCount ? `Ticket ${input.ticketNumber} of ${input.ticketCount}` : buyer ? `Ticket ${input.ticketNumber}` : "your ticket";
+  const day = formatEventDateShort(input.event.startsAt, zoneOf(input.event));
+  const hadLine =
+    !declined && input.offerHours && input.offerHours > 0
+      ? [`${toFirst} had ${input.offerHours} ${input.offerHours === 1 ? "hour" : "hours"} to accept ${which} for ${subjectLine(input.event.title)} on ${day}.`]
+      : [];
   const lines = checkedIn
-    ? ["It’s been checked in at the door, so it can’t be sent on."]
-    : [
-        "Your QR code still works.",
-        canResend
-          ? "You can send it to someone else from your ticket."
-          : buyer
-            ? `Tickets can be sent until ${TICKET_TRANSFER_RULES.cutoffBeforeStart} before the event starts.`
-            : "Show it at the door as before.",
-      ];
+    ? [...hadLine, "It’s been checked in at the door, so it can’t be sent on."]
+    : declined
+      ? [
+          "Your QR code still works.",
+          canResend
+            ? "You can send it to someone else from your ticket."
+            : buyer
+              ? `Tickets can be sent until ${TICKET_TRANSFER_RULES.cutoffBeforeStart} before the event starts.`
+              : "Show it at the door as before.",
+        ]
+      : [
+          ...hadLine,
+          canResend
+            ? "Your QR code still works. Nothing else to do — or send it to someone else."
+            : buyer
+              ? `Your QR code still works. Tickets can be sent until ${TICKET_TRANSFER_RULES.cutoffBeforeStart} before the event starts.`
+              : "Your QR code still works. Show it at the door as before.",
+        ];
   const link = buyer ? ticketPageLink(site(siteUrl), input.orderId) : receivedTicketLink(siteUrl, input.fromTransferId ?? "");
-  const buttons: KitButton[] = [
-    { label: "View your ticket", href: link, kind: "primary" },
-    ...(canResend ? [{ label: "Send to a friend", href: `${link}&send=${input.ticketNumber}`, kind: "secondary" as const }] : []),
-  ];
+  // Expired, in Figma's order: "Send it again" first, then "View order".
+  const buttons: KitButton[] =
+    !declined && canResend
+      ? [
+          { label: "Send it again", href: `${link}&send=${input.ticketNumber}`, kind: "primary" },
+          { label: "View order", href: link, kind: "secondary" },
+        ]
+      : [
+          { label: "View your ticket", href: link, kind: "primary" },
+          ...(canResend ? [{ label: "Send to a friend", href: `${link}&send=${input.ticketNumber}`, kind: "secondary" as const }] : []),
+        ];
   const footer = { siteUrl, tone: "customer" as const, reason: buyer ? BUYER_REASON : HOLDER_REASON };
+  const display = { siteUrl, image: EMAIL_DISPLAY.ticketBack };
   const html = page(subject, preheader, siteUrl, [
-    kitHeader(),
-    kitIntro(eyebrow, heading),
+    kitIntro(eyebrow, heading, { display }),
     kitNotice("What this means", lines.map(escapeHtml)),
-    kitButtons(buttons),
-    kitHelp("customer"),
+    kitButtons(siteUrl, buttons),
     kitFooter(footer),
   ]);
-  const text = ["SHELTÜH", "", eyebrow, heading, "", "WHAT THIS MEANS", ...lines, "", ...buttonsText(buttons), "", kitHelpText("customer"), "", kitFooterText(footer)].join("\n");
+  const text = ["SHELTÜH", "", ...kitIntroText(eyebrow, heading, { display }), "", "WHAT THIS MEANS", ...lines, "", ...buttonsText(buttons), "", kitHelpText("customer"), "", kitFooterText(footer)].join("\n");
   return { to: input.to, subject, text: text.replaceAll("’", "'"), html, inlineImages: [ticketWordmarkImage()] };
 }
 
@@ -331,6 +353,8 @@ export interface TransferTicketEmailInput {
   senderName: string;
   /** The recipient's own code (the transfer's issued_code). */
   code: string;
+  /** The name the recipient confirmed when accepting (the transfer's holder_name): the ticket's who line. */
+  holderName?: string;
   event: EventRecord;
   ticket: TransferTicket;
 }
@@ -340,9 +364,11 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
   const from = subjectLine(input.senderName);
   const caps = eventCaps(event.title);
   const subject = subjectLine(`Your ticket to ${caps}`);
-  // The offer frame's intro, in its pattern: the sender, then the event in capitals.
-  const eyebrow = `From ${from}`;
-  const heading = `Your ticket to ${caps}.`;
+  // Figma "Your ticket (sent by a friend)" (769:12378): "From Alex Chen · Accepted", the event's title as typed.
+  const eyebrow = `From ${from} · Accepted`;
+  const heading = `Your ticket to ${subjectLine(event.title)}.`;
+  const holder = input.holderName ? subjectLine(input.holderName) : "";
+  const fromFirst = firstName(from);
   const qr = ticketQr(input.code, 0);
   const cardEvent = ticketCardEvent(event, siteUrl);
   const card = ticketCard({
@@ -350,41 +376,53 @@ export function buildTransferTicketEmail(input: TransferTicketEmailInput): Email
     title: event.title,
     event: cardEvent,
     code: input.code,
+    ...(holder ? { holderName: holder } : {}),
     typeName: typeLabel(ticket),
     ...(ticket.seat ? { seat: ticket.seat } : {}),
     qr,
-    index: 0,
-    total: 1,
-    note: "Show this at the door",
   });
-  const buttons: KitButton[] = [{ label: "View your ticket", href: receivedTicketLink(siteUrl, input.transferId), kind: "primary" }];
+  // "Add to calendar": the event's .ics (Apple's calendar link), while it's listed.
+  const ics = listed(event) ? ticketCalendarLinks(event, siteUrl).apple : null;
+  const buttons: KitButton[] = [
+    { label: "View your ticket", href: receivedTicketLink(siteUrl, input.transferId), kind: "primary", phoneArrow: false },
+    ...(ics ? [{ label: "Add to calendar", href: ics, kind: "secondary" as const }] : []),
+  ];
+  // "Good to know", only what's true here: the frame's "bring ID that matches" is the event's own rule (Before you
+  // go says it when it applies), and sending it on only when the rules allow it.
+  const good = [
+    ...(holder ? [`The ticket is in your name — ${holder}.`] : []),
+    `${fromFirst} paid for it, so there’s no receipt for you. Refunds and changes go through ${fromFirst}.`,
+    ...(TICKET_TRANSFER_RULES.recipientMayResend ? ["Can’t make it? You can send it on from My tickets."] : []),
+  ];
   const blocks = eventBlocks(event, siteUrl);
   const footer = { siteUrl, tone: "customer" as const, reason: SENT_REASON(from) };
   const preheader = [cardEvent?.date ?? "", listed(event) ? (event.venueName?.trim() ?? "") : "", `From ${firstName(from)}`]
     .filter(Boolean)
     .join(" · ");
+  const display = { siteUrl, image: EMAIL_DISPLAY.youreIn };
   const html = page(subject, preheader, siteUrl, [
-    kitHeader(),
-    kitIntro(eyebrow, heading),
+    kitIntro(eyebrow, heading, { display }),
     card,
-    kitButtons(buttons),
+    kitButtons(siteUrl, buttons),
+    kitNotice("Good to know", good.map(escapeHtml)),
     ...blocks.html,
-    kitHelp("customer"),
     kitFooter(footer),
-  ]);
+  ], event.title);
   const text = [
     "SHELTÜH",
     "",
-    eyebrow,
-    heading,
+    ...kitIntroText(eyebrow, heading, { display }),
     "",
     subjectLine(event.title),
-    ...(cardEvent ? [cardEvent.venueLine, `Date: ${cardEvent.date} · Time: ${cardEvent.time}`] : []),
+    ...(cardEvent ? ticketCardEventText(cardEvent) : []),
     ...(typeLabel(ticket) ? [`Ticket: ${typeLabel(ticket)}`] : []),
     ...(ticket.seat ? [`Seat: ${formatSeatLine(ticket.seat)}`] : []),
     `Show this code at the door: ${input.code}${qr ? " (the QR code is in the full email)" : ""}`,
     "",
     ...buttonsText(buttons),
+    "",
+    "GOOD TO KNOW",
+    ...good,
     "",
     ...blocks.text,
     "",

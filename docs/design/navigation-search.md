@@ -533,6 +533,25 @@ the Navigation board), apart from the differences listed at the end.
 | Messages | `nav-chip`: **37px** tall, 14/20 **regular**, 16px sides, the 1.5px `--surface-border` outline; the count is an orange **24 × 16 pill** (`CountBadge shape="pill"`), 8px after the label and 2px above the middle. |
 | Avatar | `nav-avatar`: 40px tall, **51 wide**: 16px sides, the initial (16px semibold), then a **6 × 4 caret** 4px after it (`gap-1`). Black in Light, white in Dark. |
 
+> **Superseded for Messages and the avatar (Dec 2026, Latte's 1201 ticket frames, the signed-in "Header" instance
+> 769:12481; the header is the 64px black row of the 1203 frames):** Messages is `nav-outline`, outlined, not filled:
+> 40px with For organisers' 16/1.3 Medium label, 24px sides, a 1.5px `--muted` stroke (#a3a3a3 in the ink header),
+> radius 8, white label, the count 8px after it as the orange 16px pill in 12px Medium (radius 8, 8px sides), centred.
+> The avatar is `nav-avatar rounded-full`: the member's photo in a 40px circle (`AccountAvatar`, the cream circle
+> with none), no initial or caret; its dots two 6px squares 20px across, 10px above it (the frames' 14px is for
+> their 100px header and would leave the 64px row). The same in Light and Dark.
+
+> **Superseded for every header item's dots (Dec 2026, Latte's FINAL header 912:58917):** each "Selected dots" is the
+> same pair, two 6 × 6 squares 14px apart (20px across; `--umlaut-mask-nav`). Discover, Nearby, Community, Sign in and
+> Admin (`umlaut-nav`), For organisers (`nav-button`), Messages (`nav-outline`) and the avatar (`nav-avatar`) all draw
+> it, centred over the item, on one row 2px under the 64px header's top (10px above each 40px item; from inside the
+> buttons' stroke). The places' and Sign in's 12 × 4 pair is gone.
+>
+> **Superseded for the avatar menu's current row (Dec 2026, Latte):** its dots sit left of the label, not over the
+> middle of the word: the drawer places' pair (`umlaut-side`, two round 8px dots 24px across) at the row's 16px
+> padding, centred on the line, the label 40px in past them, no underline (`aria-current` stays). Only the current
+> row has dots; the other rows' labels stay 16px in.
+
 **Phone bar and drawer** (`components/Nav.tsx`, `MenuAccount`):
 
 | Part | As built (= the board) |

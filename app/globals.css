@@ -27,6 +27,9 @@
   --signal-foreground: #000000; /* 6.18:1, the only small-text pairing on orange */
   --ink: #000000; /* constants, never re-scoped (e.g. .btn-signal:hover) */
   --paper: #ffffff; /* (e.g. the SaveButton's ring gap) */
+  --ticket-paper: #fffae7; /* the ticket's cream paper (Latte's "UI / Ticket · 1201"), in every theme: a ticket is an object, not a surface */
+  --sidebar: #000000; /* the account and organiser sidebars ("User / Sidebar", "Org / Sidebar" · 1201): black in Light, warm near-black in Dark (below) */
+  --brand-cream: #fffae7; /* brand/cream, in every theme: the dashboard's progress tracks and image placeholders (FINAL 816:38020 keeps them cream in Dark) */
   --avatar-placeholder: #fffae7; /* the account's cream circle when it has no photo, in the avatar menu and the drawer, in every theme (the "Navigation" board) */
   --danger: #b3261e;
   --danger-foreground: #ffffff;
@@ -77,11 +80,13 @@
   --display-tracking: 0;
   /* The control stroke (the rules' Shape board): chips, filters, inputs and secondary buttons. */
   --stroke-control: 1.5px;
-  --header-h: 4rem; /* 64px: the phone and tablet bar, as the "Header / Mobile" board draws it; 100px from lg, below */
-  /* The header's nav dots (the rules' Navigation board): two 6px squares, 20px across. */
-  --umlaut-mask-nav: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 6'%3E%3Crect width='6' height='6' rx='1'/%3E%3Crect x='14' width='6' height='6' rx='1'/%3E%3C/svg%3E");
+  --header-h: 4rem; /* 64px at every width: the "Header · 64" and "Header / Mobile" rows of Latte's 1203 homepage frames */
+  /* The header's dots, one size for every item (Latte's FINAL header 912:58917, each "Selected dots"): two 6px
+     squares, 14px apart, 20px across. Discover, Nearby, Community, Sign in, Admin, For organisers, Messages and the
+     avatar all draw this pair (umlaut-nav, nav-button, nav-outline, nav-avatar), on one row 2px under the header's top. */
+  --umlaut-mask-nav: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 6'%3E%3Crect width='6' height='6'/%3E%3Crect x='14' width='6' height='6'/%3E%3C/svg%3E");
   --buybar-h: 4rem; /* 64px sticky event-page buy bar, < lg (before the safe area) */
-  --editbar-h: 4rem; /* 64px sticky save bar on the event editor, before the safe area */
+  --editbar-h: 5rem; /* 80px sticky save bar on the event editor (48px buttons, 16px above and below), before the safe area */
   --seatbar-h: 5.5rem; /* 88px phone summary bar on /events/[slug]/seats (before safe area) */
   /* Continue with Apple (docs/design/social-sign-in.md §2): Apple's own button colours, which
      invert with the page like btn-solid (Apple Black on the White theme). Page backgrounds only,
@@ -100,16 +105,10 @@
   --menu-hover: #fffae7;
   /* The site footer, as Latte's 1120 "Dash / Site footer" frames draw it: black in both themes, so
      these are constants, never re-scoped. Footer only. */
-  --footer-label: #999999; /* column labels, "Theme" and the legal row (Mono/S): 7.36:1 on black */
-  --footer-line: #595959; /* the Light / Dark switch's 1px border */
-  --footer-quiet: #bfbfbf; /* the switch's unchosen option: 11.4:1 on black */
-  --footer-icon: #d9d6cf; /* Contact Sheltüh's line icons */
-}
-
-@media (width >= 64rem) {
-  :root {
-    --header-h: 6.25rem; /* 100px: the desktop header, as the "Header" board draws it (navigation-search.md §5.16). It stays 100 when the XL row shrinks to 92 on scroll, so scroll padding never under-measures. */
-  }
+  --footer-label: #a3a3a3; /* column labels and "Theme" (Mono/S; the 1201 frames' text/disabled): 8.3:1 on black */
+  --footer-line: #5c5c5c; /* the Light / Dark switch's 1px border (the 1201 frames' text/secondary) */
+  --footer-quiet: #a3a3a3; /* the switch's unchosen option (the 1201 frames' text/disabled): 8.3:1 on black */
+  --footer-icon: #e5e3de; /* Contact Sheltüh's line icons (the 1201 frames' border/subtle) */
 }
 
 /* Dark (docs/design/theme-white-dark.md §2.2): set on <html> by the no-flash script
@@ -147,6 +146,7 @@
     --google-stroke: #8e918f;
     --google-text: #e3e3e3;
     --menu: #1c1b17; /* white on it 17.2:1, the muted grey 6.8:1 */
+    --sidebar: #1c1b17; /* the account and organiser sidebars in Dark (1201 sections 05 and 09): white on it 17.2:1 */
     --menu-hover: #2e2b26; /* white on it 14.1:1 */
   }
 }
@@ -164,16 +164,16 @@
 
 /* `col-lg:` is `lg:` for layouts that split the page's own column (the event editor's rail beside its
    form, an event report's two columns): from 1024px, except inside the organiser dashboard's frame
-   (DashFrame, [data-organiser-main]), where the 264px sidebar leaves the page only 608px at 1024, so
-   they split from 1280px (`xl`) there instead. */
+   (DashFrame, [data-organiser-main]) and the admin console's (AdminFrame, [data-admin-main]), where
+   the 264px sidebar leaves the page only about 600px at 1024, so they split from 1280px (`xl`) there instead. */
 @custom-variant col-lg {
   @media (width >= 64rem) {
-    &:not(:where([data-organiser-main] *)) {
+    &:not(:where([data-organiser-main] *, [data-admin-main] *)) {
       @slot;
     }
   }
   @media (width >= 80rem) {
-    &:where([data-organiser-main] *) {
+    &:where([data-organiser-main] *, [data-admin-main] *) {
       @slot;
     }
   }
@@ -241,6 +241,113 @@
   color: var(--foreground);
 }
 
+/* The desktop header's search (components/SearchBar.tsx `inHeader`; Latte's 1203 "Header search", 953:7388), from
+   1024px: an icon that grows into the bar. Pinned to Light in both themes (the dark-mode dev note 953:7908), so it's
+   white with black text on the black header: the Light colour tokens exactly as in :root. Laid over the header row,
+   so nothing in it moves: closed, it's the icon's box (hidden); open, it grows from there to its place
+   (SearchBar.tsx placeHeaderBar sets the --header-search-* lengths), and its contents fade in once there's room.
+   Closing runs it backwards, then hides it, so nothing in it can be focused. No growing for reduced motion. Below
+   1024px it's the full-screen search sheet, which follows the page's theme ([data-surface="page"] on the sheet). */
+@media (width >= 64rem) {
+  [data-header-search] [data-search-bar] {
+    color-scheme: light;
+    --background: #ffffff;
+    --card: #ffffff;
+    --surface: #f2f1ee;
+    --surface-border: #e5e3de;
+    --foreground: #000000;
+    --muted: #5c5c5c;
+    --hover: #fffae7;
+    --disabled: #a3a3a3;
+    --accent: #000000;
+    --accent-strong: #262626;
+    --accent-foreground: #ffffff;
+    --danger: #b3261e;
+    --danger-foreground: #ffffff;
+    --signal-ink: #a02a00;
+    --signal-text: #d03e00;
+    color: var(--foreground);
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    translate: 0 -50%;
+    left: var(--header-search-from-left, calc(100% - 2.5rem));
+    width: var(--header-search-from-width, 2.5rem);
+    visibility: hidden;
+    transition:
+      left 240ms cubic-bezier(0.2, 0, 0, 1),
+      width 240ms cubic-bezier(0.2, 0, 0, 1),
+      visibility 0s linear 240ms;
+  }
+  [data-header-search][data-expanded] [data-search-bar] {
+    left: var(--header-search-left, 0);
+    width: var(--header-search-width, 100%);
+    visibility: visible;
+    transition:
+      left 240ms cubic-bezier(0.2, 0, 0, 1),
+      width 240ms cubic-bezier(0.2, 0, 0, 1),
+      visibility 0s;
+  }
+  [data-header-search] [data-search-bar] > * {
+    opacity: 0;
+    transition: opacity 80ms ease-out;
+  }
+  [data-header-search][data-expanded] [data-search-bar] > * {
+    opacity: 1;
+    transition: opacity 120ms ease-out 120ms;
+  }
+  /* The suggestions appear with the open bar (from display: none, so no transition starts): the same fade, by an
+     animation. */
+  [data-header-search][data-expanded] [data-search-bar] > [data-search-suggestions] {
+    animation: header-search-fade-in 120ms ease-out 120ms backwards;
+  }
+  /* Focus in the field: the bar draws the ring around itself, in the header's white (--header-search-ring, the ink
+     --foreground, taken before the bar's Light tokens), as a card draws its link's; the field's own is dropped. */
+  [data-header-search] {
+    --header-search-ring: var(--foreground);
+  }
+  @supports selector(:has(a)) {
+    [data-header-search] [data-search-bar]:has(input[name="q"]:focus-visible) {
+      outline: 2px solid var(--header-search-ring);
+      outline-offset: 3px;
+    }
+    [data-header-search] [data-search-bar] input[name="q"]:focus-visible {
+      outline: none;
+    }
+  }
+  /* Where it's laid over the places (1024–1279px, or a long account area), they fade out while it's open, so no word
+     shows half covered and none of them is a stop for Tab under it. */
+  [data-header-places] {
+    transition: opacity 150ms ease-out;
+  }
+  [data-header-row]:has([data-header-search][data-expanded][data-overlay]) [data-header-places] {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 150ms ease-out,
+      visibility 0s linear 150ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-header-search][data-expanded] [data-search-bar] > [data-search-suggestions] {
+      animation: none;
+    }
+    [data-header-places],
+    [data-header-row]:has([data-header-search][data-expanded][data-overlay]) [data-header-places],
+    [data-header-search] [data-search-bar],
+    [data-header-search][data-expanded] [data-search-bar],
+    [data-header-search] [data-search-bar] > *,
+    [data-header-search][data-expanded] [data-search-bar] > * {
+      transition: none;
+    }
+  }
+}
+
+@keyframes header-search-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Back to the page's theme inside an ink section: the header's avatar menu (components/nav/AccountMenu.tsx),
    a popover that sits in the black header's DOM. The colour tokens ink re-scopes, as the page has them:
    Light's (as in :root), and Dark's in Dark. Tokens only: the element paints its own background. */
@@ -275,6 +382,178 @@
     --danger: #ff6b5e;
     --danger-foreground: #000000;
   }
+}
+
+/* The account sidebar ("User / Sidebar · 1201") and the organiser's ("Org / Sidebar · 1201", its rail too) are ink
+   surfaces in their own black: #000 in Light, the warm near-black in Dark (the FINAL dark sections 05 and 09). The
+   ink scope paints --background, so their fill is set here (AccountSidebar, OrganiserNav). */
+[data-surface="ink"][data-account-sidebar],
+[data-surface="ink"][data-dash-sidebar] {
+  --background: var(--sidebar);
+}
+
+/* The dashboards' side panel (components/dashboard/ui/DashSideNav.tsx: the organiser's and the admin console's), from
+   768px. Two states, as Latte's "07 · Sidebars" (807:31403) draws them: expanded, the 264px black card; collapsed, its
+   48px black » alone. The card is always there at full size: collapsing clips it down to the »'s square (and back),
+   while the panel's own width eases between 264px and the »'s, so the page beside it widens with it. Below 1024px it
+   is always collapsed (» opens the same card as a drawer), so resizing across 1024px animates between the two too.
+   The motion waits for [data-motion] (set once the page has settled) and is off for prefers-reduced-motion. */
+[data-dash-side] {
+  --side-o: 1.5rem; /* "inside" the white panel: the » 24px in from its corner */
+  --side-gap: 0px;
+  --side-motion: 240ms cubic-bezier(0.2, 0, 0, 1);
+  position: relative;
+  display: none;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: calc(var(--side-o) + 3rem + var(--side-gap));
+}
+[data-dash-side="beside"] {
+  --side-o: 0px; /* beside the panel: the » at its top left, 16px from the page */
+  --side-gap: 1rem;
+}
+@media (width >= 48rem) {
+  [data-dash-side] {
+    display: flex;
+  }
+}
+[data-dash-side-card] {
+  flex: 1 0 auto;
+  display: flex;
+  width: 16.5rem;
+  border-radius: var(--radius-card);
+  clip-path: inset(
+    var(--side-o) calc(100% - var(--side-o) - 3rem) calc(100% - var(--side-o) - 3rem) var(--side-o) round
+      var(--radius-control)
+  );
+}
+[data-dash-side-content] {
+  opacity: 0;
+  visibility: hidden;
+}
+[data-dash-side-toggle] {
+  position: absolute;
+  top: var(--side-o);
+  left: var(--side-o);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radius-control);
+  border: var(--stroke-control) solid transparent;
+  color: var(--color-paper);
+}
+[data-dash-side-toggle]:hover {
+  background-color: var(--color-signal);
+  color: var(--color-ink);
+}
+@media (width >= 64rem) {
+  [data-dash-side]:not([data-collapsed]) {
+    width: 16.5rem;
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-card] {
+    clip-path: inset(0px 0px 0px 0px round var(--radius-card));
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-content] {
+    opacity: 1;
+    visibility: visible;
+  }
+  /* Expanded: the « in the card's top right (16px in, 24px down), outlined in white. */
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle] {
+    translate: calc(12.5rem - var(--side-o)) calc(1.5rem - var(--side-o));
+    border-color: var(--color-paper);
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle] svg {
+    rotate: 180deg;
+  }
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle]:hover,
+  [data-dash-side]:not([data-collapsed]) [data-dash-side-toggle]:focus-visible {
+    background-color: rgb(255 255 255 / 0.1);
+    color: var(--color-paper);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-dash-side][data-motion] {
+    transition: width var(--side-motion);
+  }
+  [data-dash-side][data-motion] [data-dash-side-card] {
+    transition: clip-path var(--side-motion);
+  }
+  /* Closing: the words go first, quickly. Opening: they come in once the card has mostly grown. */
+  [data-dash-side][data-motion] [data-dash-side-content] {
+    transition:
+      opacity 120ms ease-out,
+      visibility 0s linear 120ms;
+  }
+  [data-dash-side][data-motion]:not([data-collapsed]) [data-dash-side-content] {
+    transition:
+      opacity 160ms ease-out 100ms,
+      visibility 0s;
+  }
+  [data-dash-side][data-motion] [data-dash-side-toggle] {
+    transition:
+      translate var(--side-motion),
+      border-color var(--side-motion),
+      background-color 200ms ease-out,
+      color 200ms ease-out;
+  }
+  [data-dash-side][data-motion] [data-dash-side-toggle] svg {
+    transition: rotate var(--side-motion);
+  }
+}
+
+/* The side panel's drawer below 1024px (DashDrawer side="left"): the same card, floating under the site header,
+   sliding in from the left as the scrim fades in, and back out as it fades away (the dialog
+   stays in the top layer until its slide-out ends: `overlay` and `display` transition discretely). Instant for
+   prefers-reduced-motion. */
+.dash-nav-drawer {
+  translate: 0 0;
+  opacity: 1;
+}
+.dash-nav-drawer:not([open]) {
+  translate: calc(-100% - 2rem) 0;
+  opacity: 0;
+}
+.dash-nav-drawer::backdrop {
+  background-color: rgb(0 0 0 / 0.5);
+}
+.dash-nav-drawer:not([open])::backdrop {
+  background-color: rgb(0 0 0 / 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dash-nav-drawer {
+    transition:
+      translate 240ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 240ms cubic-bezier(0.2, 0, 0, 1),
+      overlay 240ms allow-discrete,
+      display 240ms allow-discrete;
+  }
+  .dash-nav-drawer::backdrop {
+    transition:
+      background-color 240ms ease-out,
+      overlay 240ms allow-discrete,
+      display 240ms allow-discrete;
+  }
+  @starting-style {
+    .dash-nav-drawer[open] {
+      translate: calc(-100% - 2rem) 0;
+      opacity: 0;
+    }
+    .dash-nav-drawer[open]::backdrop {
+      background-color: rgb(0 0 0 / 0);
+    }
+  }
+}
+
+/* A ticket's notches and teeth are cut out of its paper: drawn in the colour of whatever it sits on. Read here, on the
+   ticket itself, before its paper pins the Light tokens (FullTicket). */
+[data-ticket] {
+  --ticket-cut: var(--background);
+}
+/* The ticket's paper pins the Light tokens (data-surface="paper") but is cream, not white. */
+[data-surface="paper"][data-ticket-paper] {
+  --background: var(--ticket-paper);
 }
 
 /* Door check-in: an ink surface for dark venues. Every shared component re-skins through these.
@@ -384,6 +663,7 @@
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-hover: var(--hover);
+  --color-brand-cream: var(--brand-cream);
   --color-disabled: var(--disabled);
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
@@ -393,6 +673,8 @@
   --color-ink: var(--ink);
   --color-paper: var(--paper);
   --color-avatar-placeholder: var(--avatar-placeholder);
+  --color-ticket-paper: var(--ticket-paper);
+  --color-ticket-cut: var(--ticket-cut);
   --color-panel: var(--panel);
   --color-tint: var(--tint);
   --color-signal-ink: var(--signal-ink);
@@ -621,9 +903,9 @@ h4 {
     line-height: 2.5rem;
   }
 }
-/* The organiser dashboard's type (Latte's dashboard frames 430:7340, 492:14153, 492:14487), where the frames
-   step differently from heading-h2 / heading-h3: `heading-dash` is the Overview's greeting, "Nice work!" and
-   "Performance" (24/32 on phones, Heading/H2 32/40 from 768); `heading-dash-section` is "Upcoming events"
+/* The organiser dashboard's type (Latte's dashboard frames 807:11407, 492:14153, 492:14487), where the frames
+   step differently from heading-h2 / heading-h3: `heading-dash` is the Overview's greeting and "Nice work!"
+   (24/32 on phones, Heading/H2 32/40 from 768); `heading-dash-section` is "Upcoming events"
    (Heading/H3 24/32 at every width); `figure-dash` is a Dash stat's number (Heading/H2 32/40 at every width). */
 @utility heading-dash {
   font-family: var(--face-sans);
@@ -649,6 +931,89 @@ h4 {
   letter-spacing: -0.015em;
   font-size: 2rem;
   line-height: 2.5rem;
+}
+/* The FINAL dashboard frames' own type (1201 sections 06, 07 and 09: the organiser dashboard and the sidebars), set
+   exactly as Figma's styles are: Bold headings at line-height 1.2, Regular and Medium text at 1.3, -0.75% tracking
+   (-6% for Heading/H1). The 390 frames step the headings down below 768px (Mobile/H1 32, Mobile/H2 28, Mobile/H3 20).
+   The rest of the site keeps its own scale (heading-page, body-s…); these are only for the dashboard's pages. */
+@utility dash-h1 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  font-size: 2rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 2.5rem;
+  }
+}
+@utility dash-h2 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 2rem;
+  }
+}
+@utility dash-h3 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+  }
+}
+@utility dash-h4 {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+@utility dash-body-m {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+@utility dash-body-s {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  letter-spacing: -0.0075em;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+@utility dash-label {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+@utility dash-tag {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+@utility dash-mono-s {
+  font-family: var(--face-mono);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+@utility dash-mono-m {
+  font-family: var(--face-mono);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-size: 0.875rem;
+  line-height: 1.3;
 }
 @utility heading-h3 {
   font-family: var(--face-sans);
@@ -730,14 +1095,51 @@ h4 {
   line-height: 1rem;
 }
 /* The phone drawer's three places (docs/design/navigation-search.md §2, the "Menu drawer / Mobile"
-   board): Instrument Sans Bold 40/48 at every width, as written (sentence case), never Bootzy. */
+   board): Bootzy 40/48 at every width, as written (sentence case), the owner's call (Dec 2026). */
 @utility label-menu {
-  font-family: var(--face-sans);
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
   font-size: 2.5rem;
   line-height: 3rem;
 }
+/* The ticket pages' title (Latte's 1201 ticket pages, "Heading/H1"): Instrument Sans Bold with -6% tracking, 28/34 on
+   phones and 40/48 from 768. */
+@utility heading-ticket {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  @media (width >= 48rem) {
+    font-size: 2.5rem;
+    line-height: 3rem;
+  }
+}
+/* The ticket's closing title (Latte's "UI / Ticket · 1201"): Bootzy 52 / 1.05 in Signal Orange (as every 1201 page frame
+   draws it, on tickets 343 to 558 wide), in the event's own case (not uppercase, unlike the other display styles).
+   FullTicket sets --title-scale (smaller for long titles) and --title-word (its longest word's length), and the box
+   it sits in is an inline-size container, so the longest word always fits the ticket's width. */
+@utility ticket-title {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  line-height: 1.05;
+  font-size: min(calc(3.25rem * var(--title-scale, 1)), calc(100cqi / (var(--title-word, 8) * 0.62)));
+  overflow-wrap: anywhere;
+}
+
+/* The ticket's bottom edge (Latte's "UI / Ticket · 1201"): 16 x 8 notches every 32px, centred, cut out of the paper in
+   the colour of what it sits on (--ticket-cut, FullTicket). */
+@utility ticket-teeth {
+  background-image: linear-gradient(to right, transparent 0.5rem, var(--ticket-cut) 0.5rem 1.5rem, transparent 1.5rem);
+  background-size: 2rem 0.5rem;
+  background-repeat: repeat-x;
+  background-position: center bottom;
+}
+
 /* Mono/M and Mono/S keep the Type board's names, but no longer its face (owner decision,
    13 Nov 2026): Instrument Sans 400 as written, in sentence case and normal tracking, with
    tabular figures so dates, times and counts still line up. Machine codes use font-mono. */
@@ -797,52 +1199,123 @@ h4 {
   }
 }
 
-/* Round 2 (docs/design/round-2-global.md §1). display-hero: the home hero's brand line, Bootzy capitals
-   at 40/48, 48/56 from 768px and 56/64 from 1280px. title-banner: an event's title on the featured
-   banner, Bootzy as entered (never upper-cased: it's data) at 28/32, 32/40 and 40/48.
-   heading-section-l: the home and /community section titles, Instrument Sans 700 at 24/32 and 32/40
-   from 768px. */
-@utility display-hero {
-  font-family: var(--face-display);
-  font-weight: var(--display-weight);
-  letter-spacing: var(--display-tracking);
-  font-synthesis-weight: none;
+/* heading-section-l: the home and /community section titles, Instrument Sans 700 at 24/32 and 32/40 from 768px.
+
+   The home's banner (Latte's final 1203 frames, "A · Slogan on banner · full bleed", 953:7388 at 1440 to 953:7600 at
+   390, and the dev notes 953:7882), as get_design_context reports each style:
+   - banner-slogan, "Find yoür next thing." in capitals: Mobile/H1 (Instrument Sans Bold 32/1.2) below 768px,
+     Mobile/Display L (Instrument Sans Bold 48/1.05) to 1023px, 56/1.05 to 1279px and 72/1.05 from 1280px, all
+     Instrument Sans Bold with the frames' -6% tracking. The frames name Display/M and Display/L, but their render is
+     Instrument Sans (FIND keeps its I); our Bootzy reads "FND" at these sizes, so it isn't used here.
+   - banner-lede, the line under it: Body/M (16/1.3) to 1023px, Body/L (18/1.3) from 1024px, -0.75% tracking.
+   - banner-title, an event's title as entered: Mobile/H3 (Instrument Sans Bold 20/1.2) below 768px, Heading/H3
+     (24/1.2) to 1279px and Heading/H2 (32/1.2) from 1280px, -0.75% tracking.
+   - banner-meta, the category and "date · venue": Mono/S (IBM Plex Mono 12/1.3) below 768px, Mono/M (14/1.3) from
+     768px, as the frames draw them (they're Plex Mono here, unlike mono-m / mono-s). */
+@utility banner-slogan {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.06em;
   text-transform: uppercase;
-  font-size: 2.5rem;
-  line-height: 3rem;
+  font-size: 2rem;
+  line-height: 1.2;
   @media (width >= 48rem) {
     font-size: 3rem;
-    line-height: 3.5rem;
+    line-height: 1.05;
+  }
+  @media (width >= 64rem) {
+    font-size: 3.5rem;
   }
   @media (width >= 80rem) {
-    font-size: 3.5rem;
-    line-height: 4rem;
+    font-size: 4.5rem;
   }
 }
-@utility title-banner {
+@utility banner-lede {
+  font-family: var(--face-sans);
+  font-weight: 400;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+  @media (width >= 64rem) {
+    font-size: 1.125rem;
+  }
+}
+@utility banner-title {
+  font-family: var(--face-sans);
+  font-weight: 700;
+  letter-spacing: -0.0075em;
+  text-transform: none;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+  }
+  @media (width >= 80rem) {
+    font-size: 2rem;
+  }
+}
+/* The home page's event names in the brand's display face (owner, 19 Dec 2026: "the names of the events on the main
+   page in Bootzy"): Bootzy Regular, as entered (never upper-cased by CSS: Round 2 §1.7), a touch larger than the
+   card styles they replace, since Bootzy sets small; the banner keeps Figma's sizes (20/24/32px, 953:7388).
+   Only the home's cards (EventCard titleFace="display") and its featured banner; every other page keeps Instrument
+   Sans. Long names wrap (break-words) and clamp at two lines where the Instrument Sans ones did. */
+@utility event-title-display {
   font-family: var(--face-display);
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);
   font-synthesis-weight: none;
   text-transform: none;
-  font-size: 1.75rem;
-  line-height: 2rem;
+  font-size: 1.25rem;
+  line-height: 1.5rem;
   @media (width >= 48rem) {
-    font-size: 2rem;
-    line-height: 2.5rem;
-  }
-  @media (width >= 80rem) {
-    font-size: 2.5rem;
-    line-height: 3rem;
+    font-size: 1.375rem;
+    line-height: 1.625rem;
   }
 }
-/* banner-scrim (Round 2 Part 2): the featured banner's shade around its words, on the box that wraps
-   them (FeaturedCarousel [data-slide-scrim]). Clear at its top, 60% ink 6rem down (its top padding,
-   pt-24, where the words start), 80% at the bottom. White text on 60% ink over a pure-white pixel is 5.7:1,
-   so every line holds 4.5:1 on any photo, at any title length or text size. Ink is the constant
-   black in both themes. The fade's height is --banner-scrim-fade (6rem); banner-scrim-scaled sets
-   it to the share of the scrim it takes on the home (96px of about 320px), for the editor's small
-   previews of the banner (EventImageField), which draw the same scrim where the words sit. */
+@utility banner-title-display {
+  font-family: var(--face-display);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-synthesis-weight: none;
+  text-transform: none;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+  }
+  @media (width >= 80rem) {
+    font-size: 2rem;
+  }
+}
+@utility banner-meta {
+  font-family: var(--face-mono);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  @media (width >= 48rem) {
+    font-size: 0.875rem;
+  }
+}
+/* banner-shade: the banner's two black gradients over the whole slide, as the frames paint them (no blur, no scrim
+   box): bottom (clear to 30%, 85% ink at the foot) and left (70% ink at the edge, clear at 60% of the width); below
+   768px a third from the top (70% ink, clear at 40%) under the slogan, as the 390 frame. The bottom stop is a little
+   stronger than the frames' (35% / 80%), the manager's readability call pending the owner: white 12–14px text holds
+   4.5:1 there over a bright photo (e2e/banner-contrast.demo.spec.ts). Ink is the constant black in both themes. */
+@utility banner-shade {
+  background-image:
+    linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--ink) 85%, transparent) 100%),
+    linear-gradient(90deg, color-mix(in srgb, var(--ink) 70%, transparent) 0%, transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--ink) 70%, transparent) 0%, transparent 40%);
+  @media (width >= 48rem) {
+    background-image:
+      linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--ink) 85%, transparent) 100%),
+      linear-gradient(90deg, color-mix(in srgb, var(--ink) 70%, transparent) 0%, transparent 60%);
+  }
+}
+/* banner-scrim: the event editor's preview of a banner photo (components/dashboard/EventImageField.tsx, data-preview-scrim),
+   the scrim the home's banner used before the 1203 frames: clear at its top, 60% ink --banner-scrim-fade down, 80% at the
+   bottom. banner-scrim-scaled sets the fade to the share of the preview the words take. */
 @utility banner-scrim {
   background-image: linear-gradient(
     to top,
@@ -990,108 +1463,143 @@ h4 {
   }
 }
 
-/* The header's nav items (the "Header" board), with `umlaut`: the 20×6 pair of dots over the
-   label, and the current page's underline 13.5px under its baseline. As measured on the board,
-   the label sits 1.5px below the 100px row's middle while its dots stay 26px from the top. */
+/* The header's nav items (Discover, Nearby, Community, Sign in, Admin), with `umlaut`: the header's pair
+   (--umlaut-mask-nav: two 6px squares, 20px across) centred over the label, orange on the current place, with no
+   underline (the frames draw none; the pair's shape, and aria-current, carry the state). The items are 40px tall
+   like the buttons and the avatar, so 10px above the item puts the pair on the same row as theirs (2px under the
+   64px header's top). */
 @utility umlaut-nav {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: calc(-0.25rem - 1.5px);
-  --umlaut-offset: 13.5px;
+  --umlaut-top: -0.625rem;
+  --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
-  translate: 0 1.5px;
 }
 
-/* The header's nav button ("For organisers"), with `umlaut`: 43 × 171px as the "Header" board draws
-   it (an 18/24 label, regular as drawn, 8px from the 1.5px stroke, 25px sides), radius 8. Its dots sit 8px above the button, not on the label; hover
-   adds the --hover fill, and the current page fills it in the text colour (no underline: the
-   fill carries the state). In the black (ink) header: a white stroke and label in both themes. */
+/* The header's words (Latte's 1201 "Site header"): Discover, Nearby, Community, Sign in, Admin, For organisers and
+   Messages in Label/Nav, Instrument Sans Medium 18/1.3 with -0.75% tracking, from 1280px. The frames draw only 1440;
+   at 1024–1279px they're 16px (Label/Button, as the 1203 frames' row there), so an admin's row fits. The phone
+   drawer keeps label-nav. */
+@utility label-header {
+  font-family: var(--face-sans);
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+  @media (width >= 80rem) {
+    font-size: 1.125rem;
+  }
+}
+
+/* The header's nav buttons ("Admin" and "For organisers", the 1201 "Nav button"), with `umlaut`: from 1280px 42px
+   tall (an 18/1.3 Medium label, 8px above and below and 24px sides inside the 1.5px stroke); at 1024–1279px 40px (a
+   16px label, 16px sides: the 1203 frames' row there, so an admin's row fits); radius 8. Its dots are the
+   header's pair (two 6px squares, 20px across) 9px above the button's outer edge (10px for the 40px one), not on
+   the label (the ::before is
+   placed from inside the stroke, so the stroke is taken off too), on the avatar's and the nav items' row, 2px under
+   the header's top; hover adds the --hover fill, and the current page fills it in the text colour (no underline: the
+   fill carries the state), except Admin (data-outline-current), which the admin's frames draw outlined with its dots
+   on. In the black (ink) header: a white stroke and label in both themes. */
 @utility nav-button {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: -0.875rem;
+  --umlaut-top: calc(-0.625rem - var(--stroke-control));
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
   min-height: 2.5rem;
-  padding: 0.5rem 1.5625rem;
+  padding: 0.5rem 1rem;
   border: var(--stroke-control) solid var(--foreground);
-  translate: 0 1.5px; /* as the board: 1.5px below the row's middle, like the labels */
   border-radius: var(--radius-control);
   font-family: var(--face-sans);
-  font-weight: 400;
-  font-size: 1.125rem;
-  line-height: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
   color: var(--foreground);
+  @media (width >= 80rem) {
+    --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+    min-height: 2.625rem;
+    padding: 0.5rem 1.5rem;
+    font-size: 1.125rem;
+  }
   @media (hover: hover) {
-    &:hover:not([aria-current="page"]) {
+    &:hover:not([aria-current="page"]:not([data-outline-current])) {
       background: var(--hover);
     }
   }
-  &[aria-current="page"] {
+  &[aria-current="page"]:not([data-outline-current]) {
     background: var(--foreground);
     color: var(--background);
   }
 }
 
-/* The header's Messages chip (the "Header" board, signed in), with `umlaut`: 37px as drawn, 14px
-   regular, filled in the text colour like the avatar beside it (the owner's call, 22 Nov 2026: white
-   with black text in the black header, in both themes), the dots above it, the count's pill 2px above
-   the middle. */
-@utility nav-chip {
+/* The header's Messages button (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`:
+   outlined, not filled. The same height and label as For organisers (nav-button: 42px and 18/1.3 Medium from 1280px,
+   40px and 16px below), 24px sides inside a
+   1.5px stroke in text/secondary (--muted: #a3a3a3 in the black ink header, in both themes), radius 8, the white
+   label and the count 8px apart. Its dots are the header's pair on the same row as For organisers' (from inside the
+   stroke, as there); hover adds the --hover fill. The count is CountBadge's orange 16px pill
+   (shape="pill") at the frames' 12px Medium, radius 8, centred on the label. */
+@utility nav-outline {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: -0.875rem;
+  --umlaut-top: calc(-0.625rem - var(--stroke-control));
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  height: 2.3125rem;
-  padding-inline: 1rem;
-  border: var(--stroke-control) solid var(--foreground);
+  min-height: 2.5rem;
+  padding: 0.5rem 1.5rem;
+  border: var(--stroke-control) solid var(--muted);
   border-radius: var(--radius-control);
+  background: transparent;
   font-family: var(--face-sans);
-  font-weight: 400;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  background: var(--foreground);
-  color: var(--background);
+  font-weight: 500;
+  letter-spacing: -0.0075em;
+  font-size: 1rem;
+  line-height: 1.3;
+  color: var(--foreground);
+  @media (width >= 80rem) {
+    --umlaut-top: calc(-0.5625rem - var(--stroke-control));
+    min-height: 2.625rem;
+    font-size: 1.125rem;
+  }
   @media (hover: hover) {
-    &:hover:not([aria-current="page"]) {
-      opacity: 0.85;
+    &:hover {
+      background: var(--hover);
     }
   }
+  /* The admin's header (807:10904) draws Messages' stroke white, as its foot rule. */
+  &[data-admin-area] {
+    border-color: var(--foreground);
+  }
   & > [data-unread-badge] {
-    translate: 0 -2px;
+    font-weight: 500;
+    border-radius: var(--radius-control);
   }
 }
 
-/* The header's avatar (the "Header" board, signed in), with `umlaut`: a solid block in the text
-   colour (white in the black header, in both themes), 40px tall, the initial and a small caret 4px apart
-   in the page colour, 16px in from each side. */
+/* The header's avatar (Latte's 1201 ticket frames, the signed-in "Header" instance 769:12481), with `umlaut`: the
+   member's photo in a 40px circle (AccountAvatar; the cream placeholder circle with no photo), no caret, no block;
+   the button is rounded-full in the markup (avatars are round: see the radius note above), so its focus ring is too.
+   Its dots are the header's pair (two 6px squares, 20px across; left 10px on the 40px circle). The frames draw them
+   14px above it in their 100px header; in the 64px row that would put them 2px above the top of the screen, so they
+   sit 10px above it (2px under the header's top edge), on one row with every other header item's dots. */
 @utility nav-avatar {
   --umlaut-w: 20px;
   --umlaut-h: 6px;
-  --umlaut-top: -0.875rem;
+  --umlaut-top: -0.625rem;
   --umlaut-line: none;
   --umlaut-mask: var(--umlaut-mask-nav);
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.25rem;
+  flex-shrink: 0;
+  width: 2.5rem;
   height: 2.5rem;
-  min-width: 2.5rem;
-  padding-inline: 1rem;
-  border-radius: var(--radius-control);
-  background: var(--foreground);
-  color: var(--background);
-  font-family: var(--face-sans);
-  font-weight: 600;
-  font-size: 1rem;
-  line-height: 1.5rem;
+  padding: 0;
 }
 
 @utility umlaut-lg {
@@ -1104,10 +1612,12 @@ h4 {
   }
 }
 
-/* The phone drawer's places (navigation-search.md §2, §5.3): the pair left of the word, at the
-   start of the link's 40px left padding (16px from the screen's edge) and centred on the line;
-   no underline, so the dots' shape carries the state (aria-current stays). As the "Menu drawer /
-   Mobile" board draws them: two round 8px dots, 24px across (the header's are 6px squares). */
+/* The phone drawer's places (navigation-search.md §2, §5.3) and the avatar menu's current row
+   (components/nav/AccountMenu.tsx): the pair left of the word, at the start of the element's 40px
+   left padding (`pl-10`: 16px from the screen's edge in the drawer, the row's 16px padding in the
+   menu) and centred on the line; no underline, so the dots' shape carries the state (aria-current
+   stays). As the "Menu drawer / Mobile" board draws them: two round 8px dots, 24px across (the
+   header's are 6px squares). */
 @utility umlaut-side {
   --umlaut-w: 24px;
   --umlaut-h: 8px;
@@ -1879,7 +2389,7 @@ h4 {
     height: 209.5mm;
   }
   /* On a page with a sheet, only the sheet prints: everything that neither is it, holds it nor is inside it
-     (the header, footer, demo strip, the dashboard's sidebar and rail, the page's own controls) is hidden,
+     (the header, footer, demo strip, the dashboard's side panel, the page's own controls) is hidden,
      and what holds it gives up its padding, margins, fill and height. */
   body:has([data-print-sheet]) :not(:has([data-print-sheet]), [data-print-sheet], [data-print-sheet] *) {
     display: none !important;

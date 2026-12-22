@@ -2,10 +2,10 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import BannerSlogan, { BANNER_BADGE_SIZE } from "@/components/home/BannerSlogan";
 import CategoryRow, { HOME_CATEGORIES } from "@/components/home/CategoryRow";
 import CreatorsCard, { CREATORS_LINE } from "@/components/home/CreatorsCard";
 import GuideCard from "@/components/home/GuideCard";
-import HomeHero from "@/components/home/HomeHero";
 import HomeSectionHead from "@/components/home/HomeSectionHead";
 import { HOME_LEDE, HOME_TITLE, HOME_TITLE_LINES } from "@/components/home/home-content";
 import SectionHead from "@/components/ui/SectionHead";
@@ -29,21 +29,22 @@ function stubMotion(ok: boolean) {
   );
 }
 
-describe("HomeHero (the proposal, redesign PR 3)", () => {
-  // The proposal's hero headline: FIND YOÜR / NEXT THING. in Bootzy capitals, the brand's Ü shown
-  // through BrandU (hidden from screen readers) and the plain sentence read instead.
-  it("has one h1, read 'Find your next thing.', shown as FIND YOÜR / NEXT THING. (two lines from 1024px, free to wrap below), in the display face", () => {
-    render(<HomeHero />);
+describe("BannerSlogan (Latte's 1203 frames, the slogan on the banner)", () => {
+  // FIND YOÜR / NEXT THING.: the brand's Ü shown through BrandU (hidden from screen readers) and the plain sentence read instead.
+  it("has one h1, read 'Find your next thing.', shown as FIND YOÜR / NEXT THING. on two lines, in the banner-slogan type", () => {
+    render(<BannerSlogan />);
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1).toHaveAccessibleName("Find your next thing.");
-    // Round 2 §1.3: display-hero (Bootzy capitals, 40/48, 48/56 from 768px, 56/64 from 1280px), no one-off sizes.
-    expect(h1).toHaveClass("display-hero");
-    expect(h1.className).not.toMatch(/text-\[|leading-\[|display-m/);
+    expect(h1).toHaveAttribute("id", "home-title");
+    // The frames' Mobile/Display L → Display/L as one utility (app/globals.css), no one-off sizes.
+    expect(h1).toHaveClass("banner-slogan");
+    expect(h1.className).not.toMatch(/text-\[|leading-\[|display-hero/);
     const shown = h1.querySelector('[aria-hidden="true"]') as HTMLElement;
     expect(Array.from(shown.children).map((line) => line.textContent)).toEqual(["Find yoür", "next thing."]);
-    for (const line of shown.children) expect(line).toHaveClass("lg:block");
+    for (const line of shown.children) expect(line).toHaveClass("block");
+    // The ü is the display face's Ü at every width.
+    expect(shown.querySelector(".font-display")).toHaveTextContent(/^ü$/);
     expect(h1.querySelector(".sr-only")).toHaveTextContent(/^Find your next thing\.$/);
-    expect(h1.innerHTML).not.toMatch(/nowrap/);
     expect(h1.querySelector(".font-dots, [data-dotted-letter]")).toBeNull();
   });
 
@@ -53,70 +54,56 @@ describe("HomeHero (the proposal, redesign PR 3)", () => {
     expect(HOME_LEDE).toBe("Curated creative events. See who’s going.");
   });
 
-  it("has the proposal's one-line lede under the h1, and no eyebrow", () => {
-    const { container } = render(<HomeHero />);
+  it("has the one-line lede under the h1, white like the slogan (banner-lede: Body/L from 1024px, Body/M below), and no eyebrow", () => {
+    const { container } = render(<BannerSlogan />);
     const lede = container.querySelector("[data-home-lede]");
     expect(lede).toHaveTextContent(/^Curated creative events\. See who’s going\.$/);
-    // Round 2 §1.3: body-m (16/24) at every width, Medium through the secondary-text rule (muted body-m).
-    expect(lede).toHaveClass("body-m", "text-muted");
-    expect(lede?.className).not.toMatch(/(^|\s)(md:|lg:)?(body-l|text-lg|font-normal)(\s|$)|text-\[/);
-    // The lede follows the h1 in reading order.
+    expect(lede).toHaveClass("banner-lede");
+    expect(lede?.parentElement).toHaveClass("text-paper");
+    expect(lede?.className).not.toMatch(/text-muted|text-\[/);
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1.compareDocumentPosition(lede as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText("Less scrolling. More going.")).toBeNull();
-    expect(Array.from(container.querySelectorAll("p.eyebrow")).filter((el) => !el.closest("[popover]"))).toEqual([]);
+    expect(container.querySelector(".eyebrow")).toBeNull();
+    // No search, links or buttons of its own beyond the badge.
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(screen.queryAllByRole("link")).toEqual([]);
   });
 
-  // The rules' Search board (redesign PR 2): the field's magnifier, Where with its pin and chevron, and
-  // the orange Search with its own magnifier.
-  it("makes search the main action: an orange submit (the hero's one orange button), with the rules' four icons", () => {
-    const { container } = render(<HomeHero />);
-    const search = screen.getByRole("search", { name: "Search events" });
-    expect(within(search).getByRole("combobox", { name: "Search events" })).toHaveAttribute("placeholder", "Search events");
-    const submit = within(search).getByRole("button", { name: "Search" });
-    expect(submit).toHaveAttribute("type", "submit");
-    expect(within(search).getByRole("button", { name: "Where: Your suburb" })).toBeInTheDocument();
-    const bar = search.querySelector("[data-search-bar]");
-    // Not counting the closed menus' own icons: the location panel's, and the suggestions' categories.
-    expect(
-      Array.from(bar?.querySelectorAll("svg") ?? []).filter((svg) => !svg.closest("[data-location-panel], [data-search-suggestions]")),
-    ).toHaveLength(4);
-    expect(submit.querySelectorAll("svg")).toHaveLength(1);
-    expect(Array.from(container.querySelectorAll(".btn-signal"))).toEqual([submit]);
-    // The hero has no links of its own (the location popover's Privacy link is in the closed popover).
-    expect(screen.queryAllByRole("link").filter((link) => !link.closest("[popover]"))).toEqual([]);
-    expect(screen.queryByRole("navigation")).toBeNull();
-  });
-
-  it("puts the round badge before the h1 from 1024px, with the h1 and lede beside it and the search after them", () => {
+  it("puts the round badge (64 / 88 / 96 / 112 / 120px) before the h1 at every width, and only the badge takes pointer events", () => {
     stubMotion(false);
-    const { container } = render(<HomeHero />);
+    const { container } = render(<BannerSlogan />);
     const badge = container.querySelector("[data-hero-badge]");
-    // Round 2 §1.2: 72px from 1024px, 80px from 1280px; hidden below 1024px (B3).
-    expect(badge).toHaveClass("hidden", "lg:flex", "size-18", "xl:size-20");
+    expect(BANNER_BADGE_SIZE).toBe("size-16 md:size-22 lg:size-24 xl:size-28 min-[90rem]:size-30");
+    expect(badge).toHaveClass(...BANNER_BADGE_SIZE.split(" "), "pointer-events-auto");
+    expect(badge).not.toHaveClass("hidden");
     const h1 = screen.getByRole("heading", { level: 1 });
     expect((badge?.compareDocumentPosition(h1) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const search = screen.getByRole("search", { name: "Search events" });
-    expect(h1.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // One row from 1024px (Round 2 §1.2): the text block and the search side by side, the search 480px (so the lede stays one line at 1024)
-    // wide at 1024–1279px ("Search events" whole beside Where) and 576px from 1280px.
-    expect(container.querySelector("section")).toHaveClass("lg:flex", "lg:items-center", "lg:justify-between", "lg:gap-8");
-    expect(search.parentElement).toHaveClass("lg:mt-0", "lg:w-full", "lg:max-w-120", "xl:max-w-xl");
-    expect(search.parentElement?.className).not.toContain("lg:max-w-2xl");
   });
 
-  it("where motion is fine, the badge is the hero's one Pause control; under reduced motion it holds still and isn't one", () => {
+  it("where motion is fine, the badge is the slogan's one Pause control; under reduced motion it holds still and isn't one", () => {
     stubMotion(true);
-    const { unmount } = render(<HomeHero />);
+    const { unmount } = render(<BannerSlogan />);
     expect(screen.getAllByRole("button", { name: "Pause the badge animation" })).toHaveLength(1);
     unmount();
     stubMotion(false);
-    render(<HomeHero />);
+    render(<BannerSlogan />);
     expect(screen.queryByRole("button", { name: /badge animation/ })).toBeNull();
   });
 
+  it("as a spacer: the same words, invisible and hidden from assistive tech, with no h1, badge or control", () => {
+    stubMotion(true);
+    const { container } = render(<BannerSlogan spacer />);
+    const root = container.querySelector("[data-banner-slogan-spacer]");
+    expect(root).toHaveAttribute("aria-hidden", "true");
+    expect(root).toHaveClass("invisible");
+    expect(container.querySelector("[data-banner-slogan]")).toBeNull();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(container.querySelector("h1, button, [data-hero-badge], [data-home-lede], #home-title")).toBeNull();
+    expect(container.querySelector(".banner-slogan")).toHaveTextContent("Find yoür next thing.");
+  });
+
   it("carries no demo label of its own, nothing animates in, and there are no photos or sticker graphics", () => {
-    const { container } = render(<HomeHero />);
+    const { container } = render(<BannerSlogan />);
     expect(screen.queryByRole("note")).toBeNull();
     expect(container.querySelector(".rise")).toBeNull();
     expect(container.querySelector("img")).toBeNull();
@@ -142,22 +129,27 @@ function Chips({ onChange }: { onChange?: (next: HomeFilters) => void }) {
   );
 }
 
-describe("CategoryRow: the category chips (the proposal, redesign PR 3)", () => {
-  it("is a labelled group of toggle chips: All (pressed by default), each category, then Free", () => {
+describe("CategoryRow: the category chips (the proposal, redesign PR 3; the 1203 frames' L chips)", () => {
+  it("is a labelled group of toggle chips: All events (pressed by default), each category, then Free", () => {
     render(<Chips />);
     const group = screen.getByRole("group", { name: "Browse by category" });
     const chips = within(group).getAllByRole("button");
-    expect(chips.map((chip) => chip.textContent)).toEqual(["All", ...HOME_CATEGORIES.map((c) => c.label), "Free"]);
+    expect(chips.map((chip) => chip.textContent)).toEqual(["All events", ...HOME_CATEGORIES.map((c) => c.label), "Free"]);
     expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false", "false"]);
     for (const chip of chips) {
       expect(chip).toHaveAttribute("aria-controls", "home-all-events");
-      // FilterChip: 48px, radius 8, the 1.5px stroke.
-      expect(chip).toHaveClass("h-12", "rounded-control", "border-control");
-      // Each with its decorative icon.
-      expect(chip.querySelector("svg[aria-hidden='true']")).not.toBeNull();
+      // The frames' Category chip L: 64px, radius 8, the 1.5px foreground stroke, 24px sides, Medium 18, cream (Dark #1A1A1A) on hover.
+      expect(chip).toHaveClass("h-16", "rounded-control", "border-control", "border-foreground", "px-6", "gap-2", "text-lg", "font-medium", "hover:bg-hover");
+      // Each with its decorative 24px icon.
+      expect(chip.querySelector("svg[aria-hidden='true']")).toHaveClass("size-6");
     }
-    // The pressed chip also gains the two orange dots: never colour alone.
+    // The pressed state is quiet: the two orange dots only (the frames draw none), so pressed and unpressed chips share
+    // every class and colour, and the state is announced through aria-pressed, never colour alone.
     expect(chips[0].querySelector("[data-selected-dots]")).not.toBeNull();
+    for (const chip of chips.slice(1)) {
+      expect(chip.querySelector("[data-selected-dots]")).toBeNull();
+      expect(chip.className).toBe(chips[0].className);
+    }
     // Nothing here navigates: they're the page's own filters.
     expect(within(group).queryAllByRole("link")).toEqual([]);
   });
@@ -167,13 +159,13 @@ describe("CategoryRow: the category chips (the proposal, redesign PR 3)", () => 
     const art = screen.getByRole("button", { name: "Art" });
     fireEvent.click(art);
     expect(art).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "false");
     expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual({ ...NO_HOME_FILTERS, category: "art" });
     fireEvent.click(screen.getByRole("button", { name: "Live music" }));
     expect(art).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "Live music" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Live music" }));
-    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("Free sets the price filter alongside a category; All clears both", () => {
@@ -182,19 +174,19 @@ describe("CategoryRow: the category chips (the proposal, redesign PR 3)", () => 
     fireEvent.click(screen.getByRole("button", { name: "Free" }));
     expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual({ category: "workshop", price: "free", date: "all" });
     expect(screen.getByRole("button", { name: "Free" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(screen.getByRole("button", { name: "All events" }));
     expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual(NO_HOME_FILTERS);
-    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("is one row that scrolls sideways inside its own container below 1280px (bleeding to the page edges, Round 2 §1.2), and is seven equal columns from 1280px", () => {
     render(<Chips />);
     const list = screen.getByRole("list");
-    expect(list).toHaveClass("flex", "overflow-x-auto", "px-4", "md:px-8", "xl:flex-wrap", "xl:overflow-visible", "xl:px-0", "xl:grid", "xl:grid-cols-7");
+    expect(list).toHaveClass("flex", "gap-4", "overflow-x-auto", "px-4", "md:px-8", "xl:overflow-visible", "xl:px-0", "xl:grid", "xl:grid-cols-7");
     expect(list.className).not.toMatch(/(?:^|\s)lg:/);
     expect(list.parentElement).toHaveClass("-mx-4", "md:-mx-8", "xl:mx-0");
     expect(list.parentElement?.className).not.toContain("lg:mx-0");
-    for (const chip of screen.getAllByRole("button")) expect(chip).toHaveClass("xl:w-full", "xl:justify-center");
+    for (const chip of screen.getAllByRole("button")) expect(chip).toHaveClass("xl:w-full", "justify-center");
   });
 });
 

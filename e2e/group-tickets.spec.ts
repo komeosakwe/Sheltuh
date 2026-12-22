@@ -150,8 +150,9 @@ for (const vp of [
       for (const position of [1, 2, 3, 4]) {
         if (position > 1) await yours.getByRole("button", { name: "Next ticket" }).click();
         await expect(yours.getByText(`Ticket ${position} of 4`, { exact: true })).toBeVisible();
-        const ticket = page.getByRole("listitem").filter({ hasText: `ticket ${position} of 4` });
-        await expect(ticket.getByText(`Group of 4 (${position} of 4)`, { exact: true })).toBeVisible();
+        // The ticket's line: the person in the group, then its place in the order.
+        const ticket = page.getByRole("listitem").filter({ hasText: `Group of 4 (${position} of 4) · ${position} of 4` });
+        await expect(ticket.getByText(`Group of 4 (${position} of 4) · ${position} of 4`, { exact: true })).toBeVisible();
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow).toBeLessThanOrEqual(0);

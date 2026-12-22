@@ -8,7 +8,7 @@ import { eventCalendarPath, publicEventUrl } from "@/lib/event-url";
 
 /** The page's own origin, for the calendar entries' link back to the event: only known in the browser. */
 const noStore = () => () => {};
-const useOrigin = () => useSyncExternalStore<string | null>(noStore, () => window.location.origin, () => null);
+export const usePageOrigin = () => useSyncExternalStore<string | null>(noStore, () => window.location.origin, () => null);
 
 /** What a ticket's calendar entry is made of: the event as the ticket (or its public page, when loaded) has it. */
 export interface TicketCalendarInput {
@@ -25,7 +25,7 @@ export interface TicketCalendarInput {
 
 /** Google's and Outlook's prefilled pages and the event's .ics, once there's a slug, a start and (in the browser) an origin. */
 export function useTicketCalendar({ slug, id, title, description, venueName, venueAddress, startsAt, endsAt }: TicketCalendarInput): CalendarLinks | null {
-  const origin = useOrigin();
+  const origin = usePageOrigin();
   return useMemo(() => {
     if (!slug || !startsAt || origin === null) return null;
     const entry: CalendarEvent = {
@@ -46,7 +46,7 @@ export function useTicketCalendar({ slug, id, title, description, venueName, ven
   }, [slug, id, title, description, venueName, venueAddress, startsAt, endsAt, origin]);
 }
 
-export const ticketCardClass = "flex flex-col gap-4 rounded-control border border-surface-border bg-card p-6";
+export const ticketCardClass = "flex flex-col gap-4 rounded-control border border-surface-border bg-background p-6";
 export const ticketCardTitleClass = "text-xl leading-7 font-semibold text-foreground";
 const calendarButtonClass = buttonClass("outline", "sm", "min-w-0 flex-1 px-2");
 

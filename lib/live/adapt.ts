@@ -1,4 +1,5 @@
 import type { PublicEvent } from "@/lib/api/public-events";
+import { ageRestrictionLabel } from "@/lib/age-restriction";
 import { DEFAULT_REFUND_POLICY } from "@/lib/refund-policy";
 import type { SheltuhEvent } from "@/lib/types";
 import { assignPoster } from "./assign-poster";
@@ -30,9 +31,13 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     ...(event.timeZone ? { timeZone: event.timeZone } : {}),
     startsAt: event.startsAt,
     endsAt: event.endsAt,
+    // Only when set: an event without it adapts exactly as before.
+    ...(event.lastEntryAt ? { lastEntryAt: event.lastEntryAt } : {}),
     organiserName: event.organiserName,
     // Only while the organiser has a logo (and is approved): absent means initials.
     ...(event.organiserLogoThumbUrl ? { organiserLogoThumbUrl: event.organiserLogoThumbUrl } : {}),
+    // Only on feed events with at least 3 going: absent means no count to show.
+    ...(typeof event.goingCount === "number" ? { goingCount: event.goingCount } : {}),
     // Host card extras, only on the single-event route and only when set.
     ...(event.organiserWebsiteUrl ? { organiserWebsiteUrl: event.organiserWebsiteUrl } : {}),
     ...(event.organiserSocialLinks && Object.keys(event.organiserSocialLinks).length > 0
@@ -47,6 +52,28 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     ...(event.bannerFit === "whole" ? { bannerFit: "whole" as const } : {}),
     // Only with rows: an event without them adapts exactly as before.
     ...(event.beforeYouGo?.length ? { beforeYouGo: event.beforeYouGo.map(({ label, value }) => ({ label, value })) } : {}),
+    // The code as the page shows it ("18+", "All ages"; ageTagLabel reads it): only when set.
+    ...(ageRestrictionLabel(event.ageRestriction) ? { ageRestriction: ageRestrictionLabel(event.ageRestriction) } : {}),
+    // Only on the single event, and only with sections: copied, each section with its own keys only.
+    ...(event.sections?.length
+      ? {
+          sections: event.sections.map((section) => {
+            switch (section.type) {
+              case "links":
+                return { type: "links" as const, items: section.items.map(({ label, url }) => ({ label, url })) };
+              case "lineup":
+                return {
+                  type: "lineup" as const,
+                  items: section.items.map(({ name, detail }) => (detail !== undefined ? { name, detail } : { name })),
+                };
+              case "playlist":
+                return { type: "playlist" as const, url: section.url };
+              case "custom":
+                return { type: "custom" as const, title: section.title, body: section.body };
+            }
+          }),
+        }
+      : {}),
     // Only with a clip: an event without one adapts exactly as before.
     ...(event.clip
       ? {

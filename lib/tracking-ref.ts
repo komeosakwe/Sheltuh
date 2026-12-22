@@ -57,6 +57,16 @@ export function setTrackingRef(eventId: string, raw: unknown): void {
   }
 }
 
+/**
+ * Remembers the well-formed `?ref=` in `search` (a URL's query, as `location.search`) for `eventId`: what a page
+ * someone can land on from a tracking link does (the event page, the seat page). Returns the code, or null.
+ */
+export function rememberTrackingRefFrom(eventId: string, search: string): string | null {
+  const code = parseTrackingRef(new URLSearchParams(search).get("ref"));
+  if (code) setTrackingRef(eventId, code);
+  return code;
+}
+
 /** The code remembered for `eventId` this session, if any. */
 export function getTrackingRef(eventId: string): string | undefined {
   const store = storage();

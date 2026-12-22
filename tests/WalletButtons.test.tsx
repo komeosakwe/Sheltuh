@@ -59,10 +59,11 @@ describe("WalletButtons", () => {
     }
   });
 
-  it("targets are 160px wide (w-40) and at least 44px tall, never a ticket code in the URL, and the id is encoded", () => {
+  it("targets are 48px tall (h-12) in half the row each, never a ticket code in the URL, and the id is encoded", () => {
     render(<WalletButtons sessionId={"ord_x/../y"} wallet={{ google: true, apple: true }} ticketNumber={1} ticketCount={1} />);
     for (const link of screen.getAllByRole("link")) {
-      expect(link.querySelector("img")?.getAttribute("class")).toBe("block h-auto w-40");
+      expect(link.querySelector("img")?.getAttribute("class")).toBe("block h-12 w-auto max-w-full object-contain");
+      expect(link).toHaveClass("flex-1", "justify-center");
       expect(link.getAttribute("href")).toContain("ord_x%2F..%2Fy");
     }
   });
@@ -84,11 +85,13 @@ describe("WalletButtons", () => {
       // Its own proportions: a set width and an automatic height; nothing that crops, dims or recolours it.
       expect([images[0].getAttribute("width"), images[0].getAttribute("height")]).toEqual([width, height]);
     }
-    // The pair is the same width (160px), each as tall as its proportions make it: Google's 44px, Apple's about 51.
-    expect(new Set(screen.getAllByRole("img").map((img) => img.getAttribute("class")))).toEqual(new Set(["block h-auto w-40"]));
-    const tallAt160 = (badge: { width: number; height: number }) => (160 * badge.height) / badge.width;
-    expect(tallAt160(WALLET_BADGES.google)).toBeGreaterThanOrEqual(44);
-    expect(tallAt160(WALLET_BADGES.apple)).toBeCloseTo(50.6, 1);
+    // The pair is the same height (48px, Latte's 1201 frames), each as wide as its proportions make it: both fit
+    // the frames' 176px cells (Apple's about 152, Google's about 174).
+    expect(new Set(screen.getAllByRole("img").map((img) => img.getAttribute("class")))).toEqual(new Set(["block h-12 w-auto max-w-full object-contain"]));
+    const wideAt48 = (badge: { width: number; height: number }) => (48 * badge.width) / badge.height;
+    expect(wideAt48(WALLET_BADGES.apple)).toBeCloseTo(151.8, 1);
+    expect(wideAt48(WALLET_BADGES.google)).toBeCloseTo(173.7, 1);
+    expect(Math.max(wideAt48(WALLET_BADGES.apple), wideAt48(WALLET_BADGES.google))).toBeLessThanOrEqual(176);
   });
 
   it("the committed artwork is the vendors' download: Apple's byte for byte, Google's with only its corners changed", () => {

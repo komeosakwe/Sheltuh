@@ -162,3 +162,42 @@ export async function storyCardPhoto(bytes: Uint8Array, focus: PhotoFocus, forma
     return null;
   }
 }
+
+/** The story templates' photos (components/share/StoryArt.tsx), at the export's 3×. */
+export interface StoryTemplatePhotos {
+  /** Photo: the photo covering the 1080 × 1920 card, cropped around its focus. A JPEG data URL. */
+  cover: string;
+  /** Statement + photo: the 936 × 360 strip (312 × 120 at 1×), cropped around its focus. A JPEG data URL. */
+  strip: string;
+}
+
+const TEMPLATE_STRIP = { width: 936, height: 360 } as const;
+
+/**
+ * The photo cut for the story templates: plain cover crops (the templates draw the photo whole under a 60% black, or
+ * as a strip; no backdrop mode, no tone). Null when the photo can't be used: the card is then a Statement. Never throws.
+ */
+export async function storyTemplatePhotos(bytes: Uint8Array, focus: PhotoFocus): Promise<StoryTemplatePhotos | null> {
+  try {
+    if (!(await loaderFormat(bytes))) return null;
+    const { width = 0, height = 0, orientation = 1 } = await decoder(bytes).metadata();
+    const [w, h] = orientation >= 5 ? [height, width] : [width, height];
+    if (w < 1 || h < 1) return null;
+    const crop = async (size: { width: number; height: number }) => {
+      const region = sourceRegion(w, h, coverCrop(w, h, size, focus));
+      const jpeg = await decoder(bytes)
+        .rotate()
+        .extract(region)
+        .flatten({ background: "#000000" })
+        .resize(size.width, size.height, { fit: "fill" })
+        .toColourspace("srgb")
+        .jpeg({ quality: LAYER_QUALITY })
+        .toBuffer();
+      return jpegUrl(jpeg);
+    };
+    return { cover: await crop(STORY_CARD_SIZES.story), strip: await crop(TEMPLATE_STRIP) };
+  } catch (err) {
+    console.error("Story card photo unavailable:", redactForLog(err instanceof Error ? err.message : "unknown error"));
+    return null;
+  }
+}

@@ -72,6 +72,15 @@ describe("next.config headers", () => {
     ]);
   });
 
+  it("lets any origin read the emails' self-hosted fonts (@font-face is CORS; the admin preview's sandboxed iframe is an opaque origin)", async () => {
+    expect(await headersFor("/fonts/:path*")).toEqual({ "access-control-allow-origin": "*" });
+    // Only the font files send a CORS header.
+    const rules = (await nextConfig.headers?.()) ?? [];
+    expect(rules.filter((r) => r.headers.some((h) => h.key.toLowerCase().startsWith("access-control-"))).map((r) => r.source)).toEqual([
+      "/fonts/:path*",
+    ]);
+  });
+
   it("adds headers to no other path (deliberately: each rule above has a reason)", async () => {
     const rules = await nextConfig.headers?.();
     expect(rules?.map((r) => r.source)).toEqual([
@@ -88,6 +97,7 @@ describe("next.config headers", () => {
       "/auth/:path*",
       "/search",
       "/vendor/zxing-wasm/:path*",
+      "/fonts/:path*",
     ]);
   });
 });
@@ -277,7 +287,7 @@ describe("usage analytics' first-party proxy (/ingest)", () => {
   it("is absent without NEXT_PUBLIC_POSTHOG_KEY: no redirect rule, no headers, the trailing-slash redirect left alone", async () => {
     const off = await loadWith("");
     expect(off.skipTrailingSlashRedirect).toBeUndefined();
-    expect(await off.redirects?.()).toEqual([]);
+    expect(await off.redirects?.()).toEqual([{ source: "/organisers", destination: "/organisers/apply", permanent: true }]);
     expect((await off.headers?.())?.some((rule) => rule.source.startsWith("/ingest"))).toBe(false);
   });
 
@@ -285,7 +295,7 @@ describe("usage analytics' first-party proxy (/ingest)", () => {
     const on = await loadWith("phc_abc123", "https://eu.i.posthog.com");
     expect(on.skipTrailingSlashRedirect).toBe(true);
     const rules = (await on.redirects?.()) ?? [];
-    expect(rules).toEqual([{ source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }]);
+    expect(rules).toEqual([{ source: "/organisers", destination: "/organisers/apply", permanent: true }, { source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }]);
   });
 
   it("with a key, hardens the responses it relays", async () => {

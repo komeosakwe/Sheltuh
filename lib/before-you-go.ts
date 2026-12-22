@@ -25,8 +25,11 @@ export const BEFORE_YOU_GO_MAX_ITEMS = 5;
 export const BEFORE_YOU_GO_LABEL_MAX_LENGTH = 20;
 /** Most characters in a value (code points after NFC), once cleaned. */
 export const BEFORE_YOU_GO_VALUE_MAX_LENGTH = 80;
-/** The labels the editor offers (the owner's reference); any label is accepted. */
-export const BEFORE_YOU_GO_SUGGESTED_LABELS = ["Entry", "Age", "Extras"] as const;
+/**
+ * The labels the editor offers (the owner's reference); any label is accepted. No "Age": an event's age
+ * restriction is its own field (lib/age-restriction.ts), shown on the event page's facts.
+ */
+export const BEFORE_YOU_GO_SUGGESTED_LABELS = ["Entry", "Access", "Extras"] as const;
 
 /**
  * Longer raw lists than this are refused before any row is looked at, and a
@@ -93,15 +96,26 @@ const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 /**
  * One label or value as the API stores it: Unicode NFC, every run of
  * whitespace (line breaks and tabs included) collapsed to one space, trimmed.
- * Linear in the length of `text`.
+ * Linear in the length of `text`. (cleanShortText: the same for any short
+ * one-line text, lib/ticket-note.ts's line on the ticket included.)
  */
 export function cleanBeforeYouGoText(text: string): string {
+  return cleanShortText(text);
+}
+
+/** A short one-line text as the API stores it: NFC, whitespace runs collapsed to one space, trimmed. */
+export function cleanShortText(text: string): string {
   return text.normalize("NFC").replace(/\s+/gu, " ").trim();
 }
 
 /** Blank once cleaned: nothing visible (only spaces, joiners or lone marks). */
 function isBlank(cleaned: string): boolean {
   return !VISIBLE.test(cleaned);
+}
+
+/** Whether `text` is blank once cleaned (cleanShortText): nothing visible, only spaces, joiners or lone marks. */
+export function isBlankShortText(text: string): boolean {
+  return isBlank(cleanShortText(text));
 }
 
 /**
@@ -139,31 +153,109 @@ export interface BeforeYouGoCheckOptions {
   tooManyMarks?: (text: string) => boolean;
 }
 
-/** One part as checked: its cleaned text (null when refused before cleaning) and its error. */
+/** Extra checks only the API runs, for checkShortText (the same as BeforeYouGoCheckOptions). */
+export type ShortTextCheckOptions = BeforeYouGoCheckOptions;
+
+/**
+ * What checkShortText finds wrong with a text, first problem only:
+ * - `too_long`: more than `max` code points once cleaned (or a raw text
+ *   longer than 4 × `max` UTF-16 units, refused before anything else runs);
+ * - `ill_formed`: a lone surrogate;
+ * - `hidden`: a control, invisible or text-direction character (DISALLOWED);
+ * - `blank`: nothing visible once cleaned (the caller decides: a blank
+ *   "Before you go" part is half a row, a blank line on the ticket a clear);
+ * - `stacked_marks`: options.tooManyMarks said so (the API's check);
+ * - `link`, `email`: a web or email address (lib/contact-detail.ts).
+ */
+export type ShortTextProblem = "too_long" | "ill_formed" | "hidden" | "blank" | "stacked_marks" | "link" | "email";
+
+/**
+ * Checks one short, one-line plain text as typed (a "Before you go" label
+ * or value, the line on the ticket), in this order: the raw length cap,
+ * ill-formed text, hidden characters (all on the raw text, so a text made
+ * only of them is refused, not blank), blank, the length after cleaning
+ * (code points after NFC, as the database's char_length counts the stored
+ * text), stacked marks (API only), web addresses, email addresses. Null
+ * when it's fine. The database holds the same (private.before_you_go_text_ok
+ * with the same `max`).
+ */
+export function checkShortText(raw: string, max: number, options: ShortTextCheckOptions = {}): ShortTextProblem | null {
+  // Before any cleaning or pattern runs on it.
+  if (raw.length > max * RAW_FACTOR) return "too_long";
+  // Ill-formed text: refused before anything else looks at it (and before the blank check).
+  if (LONE_SURROGATE.test(raw)) return "ill_formed";
+  // Refused even in a text that would otherwise be blank ("\u200B").
+  if (DISALLOWED.test(raw.replace(EMOJI_TAG_SEQUENCE, TAG_SEQUENCE_STAND_IN))) return "hidden";
+  const text = cleanShortText(raw);
+  if (isBlank(text)) return "blank";
+  // Code points after NFC, as char_length counts the stored text (NFC can lengthen it: U+0958 is two).
+  if (Array.from(text).length > max) return "too_long";
+  if (options.tooManyMarks?.(text)) return "stacked_marks";
+  // lib/contact-detail.ts folds the text itself (NFKC: fullwidth letters and dots, ideographic full stops,
+  // invisible characters) and undoes the usual disguises ("[.]", " dot ", "(at)"); only for checking.
+  if (containsWebAddress(text)) return "link";
+  if (containsEmailAddress(text)) return "email";
+  return null;
+}
+
+/**
+ * A longer text that may run over several lines (an event section's body,
+ * lib/event-sections.ts) as the API stores it: NFC; line breaks as "\n";
+ * within each line, every run of other whitespace one space, the line
+ * trimmed; at most one empty line in a row; no empty line first or last.
+ */
+export function cleanLongText(text: string): string {
+  return text
+    .normalize("NFC")
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/\s+/gu, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\n+|\n+$/g, "");
+}
+
+/**
+ * checkShortText for a text that may run over several lines (cleanLongText):
+ * the same checks and order (line breaks, tabs and carriage returns are
+ * whitespace here, not refused), except that only email addresses are
+ * refused, not web addresses (like an event's description). The database
+ * checks each line with private.before_you_go_text_ok
+ * (private.event_section_body_ok).
+ */
+export function checkLongText(raw: string, max: number, options: ShortTextCheckOptions = {}): ShortTextProblem | null {
+  if (raw.length > max * RAW_FACTOR) return "too_long";
+  if (LONE_SURROGATE.test(raw)) return "ill_formed";
+  if (DISALLOWED.test(raw.replace(EMOJI_TAG_SEQUENCE, TAG_SEQUENCE_STAND_IN))) return "hidden";
+  const text = cleanLongText(raw);
+  if (isBlank(text)) return "blank";
+  if (Array.from(text).length > max) return "too_long";
+  if (options.tooManyMarks?.(text)) return "stacked_marks";
+  if (containsEmailAddress(text)) return "email";
+  return null;
+}
+
+/** A row's part's message for each problem but `blank` (a half-filled row has its own). */
+const PART_MESSAGE: Record<Exclude<ShortTextProblem, "blank">, (row: number, part: BeforeYouGoPart) => string> = {
+  too_long: (row, part) => beforeYouGoTooLong(row, part),
+  ill_formed: (row, part) => beforeYouGoIllFormed(row, part),
+  hidden: (row, part) => beforeYouGoHidden(row, part),
+  stacked_marks: (row, part) => beforeYouGoStackedMarks(row, part),
+  link: (row, part) => beforeYouGoNoLinks(row, part),
+  email: (row, part) => beforeYouGoNoEmails(row, part),
+};
+
+/** One part as checked: whether it's blank, and its error. */
 function checkPart(
   raw: string,
   row: number,
   part: BeforeYouGoPart,
   options: BeforeYouGoCheckOptions,
 ): { blank: boolean; error: string | null } {
-  // Before any cleaning or pattern runs on it.
-  if (raw.length > MAX_LENGTH[part] * RAW_FACTOR) return { blank: false, error: beforeYouGoTooLong(row, part) };
-  // Ill-formed text: refused before anything else looks at it (and before the blank check).
-  if (LONE_SURROGATE.test(raw)) return { blank: false, error: beforeYouGoIllFormed(row, part) };
-  // Refused even in a part that would otherwise be blank ("\u200B").
-  if (DISALLOWED.test(raw.replace(EMOJI_TAG_SEQUENCE, TAG_SEQUENCE_STAND_IN))) {
-    return { blank: false, error: beforeYouGoHidden(row, part) };
-  }
-  const text = cleanBeforeYouGoText(raw);
-  if (isBlank(text)) return { blank: true, error: null };
-  // Code points after NFC, as char_length counts the stored text (NFC can lengthen it: U+0958 is two).
-  if (Array.from(text).length > MAX_LENGTH[part]) return { blank: false, error: beforeYouGoTooLong(row, part) };
-  if (options.tooManyMarks?.(text)) return { blank: false, error: beforeYouGoStackedMarks(row, part) };
-  // lib/contact-detail.ts folds the text itself (NFKC: fullwidth letters and dots, ideographic full stops,
-  // invisible characters) and undoes the usual disguises ("[.]", " dot ", "(at)"); only for checking.
-  if (containsWebAddress(text)) return { blank: false, error: beforeYouGoNoLinks(row, part) };
-  if (containsEmailAddress(text)) return { blank: false, error: beforeYouGoNoEmails(row, part) };
-  return { blank: false, error: null };
+  const problem = checkShortText(raw, MAX_LENGTH[part], options);
+  if (problem === null) return { blank: false, error: null };
+  if (problem === "blank") return { blank: true, error: null };
+  return { blank: false, error: PART_MESSAGE[problem](row, part) };
 }
 
 /**

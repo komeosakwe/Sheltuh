@@ -4,10 +4,15 @@ import Wordmark from "@/components/brand/Wordmark";
 import Strap from "@/components/ui/Strap";
 
 /**
- * A licensed photo (public/events/README.md: hands in a record crate, no face, no logo). Never the
- * proposal's people-with-smileys photos, which have no model release.
+ * Sheltüh's own brand photos (people with the orange Ü smiley over their faces), supplied by the owner on
+ * 12 Dec 2026 for the account pages (public/events/README.md, "Brand photos"), street left and party right as in
+ * Latte's 1201 "2 Sign in (from Accept)" (769:12819). Below 1024px the first one is
+ * the band; from 1024px the two sit side by side behind the card (the owner's sign-in mock).
  */
-export const AUTH_PHOTO = "/events/dj-crate-digging.jpg";
+export const AUTH_PHOTO_PAIR = ["/brand/auth-smileys-street.jpg", "/brand/auth-smileys-party.jpg"] as const;
+
+/** The band's photo below 1024px: the pair's first. */
+export const AUTH_PHOTO = AUTH_PHOTO_PAIR[0];
 
 /**
  * The account pages' frame (redesign PR 6; the owner's sign-in mock): from 1024px a full-bleed
@@ -32,17 +37,36 @@ export default function AuthShell({
   eyebrow = "Account",
   title,
   intro,
+  backdrop = "single",
   children,
 }: {
   eyebrow?: string;
   title: ReactNode;
   intro?: ReactNode;
+  /** "pair" (Sign in to accept): the photo band shows on phones too; "single": from 640px only. */
+  backdrop?: "single" | "pair";
   children: ReactNode;
 }) {
   return (
     <div className="relative lg:py-16">
-      <div className="relative hidden h-24 bg-surface sm:block md:h-80 lg:absolute lg:inset-0 lg:h-auto">
-        <Image src={AUTH_PHOTO} alt="" fill preload sizes="100vw" className="object-cover" />
+      {/* "pair" shows on phones too (the frame's 200px strip, its first photo); "single" from 640. Both photos from 1024. */}
+      <div
+        className={`relative bg-surface md:h-80 lg:absolute lg:inset-0 lg:h-auto ${backdrop === "pair" ? "h-50" : "hidden h-24 sm:block"}`}
+      >
+        <div data-auth-backdrop={backdrop} className="absolute inset-0 grid grid-cols-1 lg:grid-cols-2">
+          {AUTH_PHOTO_PAIR.map((src, i) => (
+            <div key={src} className={i === 0 ? "relative" : "relative max-lg:hidden"}>
+              <Image
+                src={src}
+                alt=""
+                fill
+                preload={i === 0}
+                sizes="(min-width: 1024px) 50vw, 100vw"
+                className="object-cover object-[50%_32%]"
+              />
+            </div>
+          ))}
+        </div>
       </div>
       <div className="relative px-4 md:px-8">
         <div data-auth-card="" className="mx-auto w-full max-w-120 bg-background py-6 sm:py-8 lg:rounded-card lg:p-10">

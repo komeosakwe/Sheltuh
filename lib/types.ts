@@ -1,4 +1,5 @@
 import type { BeforeYouGoItem } from "./before-you-go";
+import type { EventSection } from "./event-sections";
 import type { OrganiserSocialLinks } from "./api/types";
 import type { RefundPolicy } from "./refund-policy";
 import type { TicketingMode } from "./ticketing";
@@ -9,7 +10,8 @@ export type EventCategory =
   | "art"
   | "workshop"
   | "pop-up"
-  | "theatre";
+  | "theatre"
+  | "fashion";
 
 export const EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [
   { value: "live-music", label: "Live music" },
@@ -17,6 +19,7 @@ export const EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [
   { value: "workshop", label: "Workshop" },
   { value: "pop-up", label: "Pop-up" },
   { value: "theatre", label: "Theatre" },
+  { value: "fashion", label: "Fashion" },
 ];
 
 /**
@@ -187,6 +190,12 @@ export interface SheltuhEvent {
   startsAt: string;
   /** ISO 8601 instant, as `startsAt`. */
   endsAt?: string;
+  /**
+   * Last entry (lib/last-entry.ts): the latest time people can arrive, an ISO
+   * instant at or after `startsAt` and before `endsAt`, shown in `timeZone`.
+   * Absent when there is none.
+   */
+  lastEntryAt?: string;
   organiserName: string;
   /**
    * The organiser's logo thumbnail (96 px square, public, versioned), only on
@@ -194,6 +203,12 @@ export interface SheltuhEvent {
    * demo and otherwise: the event page shows their initials instead.
    */
   organiserLogoThumbUrl?: string;
+  /**
+   * How many people are going (PublicEvent.goingCount): only on a live feed
+   * event with at least 3 going, absent in the demo and otherwise. The web
+   * doesn't show it.
+   */
+  goingCount?: number;
   /**
    * The Host card's extras (live event pages only, from GET /events/slug/{slug};
    * never on list events): the organiser's website, their social links (https
@@ -259,6 +274,12 @@ export interface SheltuhEvent {
    */
   beforeYouGo?: BeforeYouGoItem[];
   /**
+   * The organiser's sections (lib/event-sections.ts), in order: live single
+   * events only (PublicEvent.sections), absent otherwise. Plain text, show it
+   * escaped; links open with rel="noopener noreferrer nofollow ugc".
+   */
+  sections?: EventSection[];
+  /**
    * Optional organiser-supplied context — shown on the details page only
    * when present. Never inferred or invented: the live API doesn't collect
    * these yet, so live events simply omit them rather than getting guessed
@@ -266,6 +287,11 @@ export interface SheltuhEvent {
    */
   audience?: string;
   whatToExpect?: string;
+  /**
+   * The age restriction as shown: for a live event the label of its code
+   * (lib/age-restriction.ts: "18+", "All ages"; lib/live/adapt.ts), for a demo
+   * sample event its free text. Absent when there is none.
+   */
   ageRestriction?: string;
   accessibility?: string;
 }

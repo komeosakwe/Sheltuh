@@ -33,9 +33,9 @@ function renderSubNav() {
 }
 
 describe("AdminSubNav", () => {
-  it("lists every area in a fixed order, the count in each link's name, and New event last", () => {
+  it("lists every area in a fixed order (the Figma sidebar's, no New event: that's a button on Events), the count in each link's name", () => {
     const nav = renderSubNav();
-    expect(within(nav).getAllByRole("link").map((l) => [l.textContent?.replace(/\d+,.*$/, "").trim(), l.getAttribute("href")])).toEqual([
+    expect(within(nav).getAllByRole("link").map((l) => [l.textContent?.replace(/,.*$/, "").trim(), l.getAttribute("href")])).toEqual([
       ["Overview", "/admin"],
       ["Reports", "/admin/reports"],
       ["Events", "/admin/events"],
@@ -44,7 +44,6 @@ describe("AdminSubNav", () => {
       ["Payouts", "/admin/payouts"],
       ["Trending", "/admin/trending"],
       ["Invites", "/admin/invites"],
-      ["New event", "/admin/events/new"],
     ]);
     expect(within(nav).getByRole("link", { name: "Reports, 3 open" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Events, 2 waiting" })).toBeInTheDocument();
@@ -69,9 +68,10 @@ describe("AdminSubNav", () => {
     cleanup();
     pathname = "/admin/events/new";
     const onNew = renderSubNav();
-    expect(within(onNew).getByRole("link", { name: "New event" })).toHaveAttribute("aria-current", "page");
-    expect(within(onNew).getByRole("link", { name: "Events, 2 waiting" })).not.toHaveAttribute("aria-current");
-    expect(adminSectionFor("/admin/events/new")).toBe("/admin/events/new");
+    // New event is a page inside Events.
+    expect(within(onNew).getByRole("link", { name: "Events, 2 waiting" })).toHaveAttribute("aria-current", "true");
+    expect(within(onNew).queryByRole("link", { name: "New event" })).toBeNull();
+    expect(adminSectionFor("/admin/events/new")).toBe("/admin/events");
     expect(adminSectionFor("/admin")).toBe("/admin");
     expect(adminSectionFor("/admin/trending")).toBe("/admin/trending");
     expect(adminSectionFor("/admin/payouts")).toBe("/admin/payouts");
@@ -80,6 +80,8 @@ describe("AdminSubNav", () => {
     expect(adminSectionFor("/admin/event-messages")).toBe("/admin/emails");
     // So is the ticket transfers' log (from "Find an order").
     expect(adminSectionFor("/admin/ticket-transfers")).toBe("/admin/emails");
+    // And sending an email by hand.
+    expect(adminSectionFor("/admin/emails/send")).toBe("/admin/emails");
   });
 
   it("each area's page is titled with its sub-nav label", async () => {

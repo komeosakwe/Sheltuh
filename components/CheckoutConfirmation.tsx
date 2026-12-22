@@ -66,15 +66,19 @@ export type LoadState =
 
 /**
  * The tab's title for each answer (the route's own, "Your order — Sheltüh", stays while it's loading):
- * what happened, never "Order confirmed" for an order that wasn't.
+ * what happened, never "Order confirmed" for an order that wasn't. A confirmed order's names its event first, so a
+ * tab among many says which ticket it holds ("Neon Static · Your ticket — Sheltüh").
  */
 export function confirmationTitle(state: LoadState): string | null {
   switch (state.status) {
     case "loading":
     case "confirming":
       return null;
-    case "ready":
-      return "Order confirmed — Sheltüh";
+    case "ready": {
+      const { eventTitle, tickets, transferredTickets } = state.order;
+      const several = tickets.length + (transferredTickets?.length ?? 0) > 1;
+      return eventTitle.trim() ? `${eventTitle.trim()} · Your ${several ? "tickets" : "ticket"} — Sheltüh` : "Order confirmed — Sheltüh";
+    }
     case "oversold":
       return state.order.refundReason === "refunded" ? "Order refunded — Sheltüh" : "Tickets not reserved — Sheltüh";
     case "not-found":

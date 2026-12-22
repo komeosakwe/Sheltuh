@@ -1,12 +1,15 @@
 import { generatedSampleEvents } from "./sample-events-more";
 import { withSamplePhoto } from "./sample-photos";
+import { sampleEventWeeksLater, sampleScheduleWeeks } from "./sample-schedule";
 import type { SheltuhEvent } from "./types";
 
 /**
  * Fictional demo events. `startsAt` / `endsAt` are real UTC instants (the
  * same shape the live API returns) computed from each event's intended
  * Australia/Melbourne wall-clock time, accounting for AEST/AEDT — see
- * lib/format.ts for how they're rendered back to Melbourne local time.
+ * lib/format.ts for how they're rendered back to Melbourne local time. The
+ * dates below are the schedule as written; `sampleEvents` moves it on by
+ * whole weeks so it's always upcoming (lib/sample-schedule.ts).
  */
 const coreSampleEvents: SheltuhEvent[] = [
   {
@@ -22,6 +25,8 @@ const coreSampleEvents: SheltuhEvent[] = [
     coordinates: { lat: -37.8025, lng: 144.988 },
     startsAt: "2026-09-25T10:00:00.000Z",
     endsAt: "2026-09-25T14:00:00.000Z",
+    // 10:30 pm in Melbourne (AEST), matching its "Entry" row below.
+    lastEntryAt: "2026-09-25T12:30:00.000Z",
     organiserName: "Static Collective",
     audience: "Fans of loud, DIY live music. Mixed-age crowd, skews 20s–30s.",
     whatToExpect: "Standing room only, no seating. Sound levels are loud — earplugs available for free at the door.",
@@ -333,5 +338,15 @@ const coreSampleEvents: SheltuhEvent[] = [
   },
 ];
 
+/**
+ * Whole weeks the written dates move on, so the schedule starts in the current
+ * week (lib/sample-schedule.ts). SAMPLE_EVENTS_AS_WRITTEN keeps the dates as
+ * written: the unit tests set it (vitest.config.mts), as they pin their clocks
+ * to these dates. Only the server can read it; the browser always moves them.
+ */
+const weeksLater = process.env.SAMPLE_EVENTS_AS_WRITTEN ? 0 : sampleScheduleWeeks(Date.now());
+
 /** The hand-written showcase events followed by the compact, generated ones. */
-export const sampleEvents: SheltuhEvent[] = [...coreSampleEvents, ...generatedSampleEvents].map(withSamplePhoto);
+export const sampleEvents: SheltuhEvent[] = [...coreSampleEvents, ...generatedSampleEvents].map((event) =>
+  withSamplePhoto(sampleEventWeeksLater(event, weeksLater)),
+);

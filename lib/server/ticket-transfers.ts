@@ -29,21 +29,45 @@ export interface OrderFacts {
   status: string;
   /** Its email has been changed at all (by the buyer or support): the masked address is then shown to no one but the paying browser. */
   emailChanged: boolean;
-  /** Support has changed its email: the paying browser's token no longer controls it. */
+  /** Support has changed its email: the paying browser's token no longer controls it, and no one gets `buyerName`. */
   changedBySupport: boolean;
+  /** The name the buyer gave at checkout (null: none, or cleared), for the ticket page's holder line only (withBuyerName). */
+  buyerName: string | null;
+  /** Its event has ended (or is gone), the test withOrderEmail (./order-email-view.ts) uses. */
+  eventEnded: boolean;
 }
 
-/** The order's buyer email, status and email-change history (order_email_changes_order_idx), or null for an unknown order. */
+/**
+ * The order's buyer email, status, email-change history
+ * (order_email_changes_order_idx), buyer name and whether its event has
+ * ended (events_pkey), or null for an unknown order. One query.
+ */
 export async function orderFacts(deps: Deps, orderId: string): Promise<OrderFacts | null> {
-  const [row] = await deps.db.query<{ buyer_email: string | null; status: string; changed: boolean; by_support: boolean }>(
+  const [row] = await deps.db.query<{
+    buyer_email: string | null;
+    status: string;
+    changed: boolean;
+    by_support: boolean;
+    buyer_name: string | null;
+    ended: boolean;
+  }>(
     `select o.buyer_email, o.status::text as status,
             exists (select 1 from private.order_email_changes c where c.order_id = o.id) as changed,
-            exists (select 1 from private.order_email_changes c where c.order_id = o.id and c.changed_by = 'admin') as by_support
+            exists (select 1 from private.order_email_changes c where c.order_id = o.id and c.changed_by = 'admin') as by_support,
+            o.buyer_name,
+            coalesce((select e.ends_at <= now() from public.events e where e.id = o.event_id), true) as ended
        from public.orders o where o.id = $1`,
     [orderId],
   );
   if (!row) return null;
-  return { buyerEmail: row.buyer_email, status: row.status, emailChanged: row.changed, changedBySupport: row.by_support };
+  return {
+    buyerEmail: row.buyer_email,
+    status: row.status,
+    emailChanged: row.changed,
+    changedBySupport: row.by_support,
+    buyerName: row.buyer_name,
+    eventEnded: row.ended,
+  };
 }
 
 /**
@@ -67,9 +91,23 @@ export async function orderControl(
   const known = facts === undefined ? await orderFacts(deps, orderId) : facts;
   if (!known) return null;
   if (!known.changedBySupport && hasOrderAccess(req, deps, orderId)) return { kind: "paying_browser" };
+  return accountControl(req, deps, known);
+}
+
+/**
+ * orderControl's account branch alone: `req`'s signed-in account, when its
+ * verified email is the order's buyer_email (ignoring case), else null. For
+ * a caller that needs to know whether the account controls the order even
+ * when the paying browser's token does too (withBuyerName, after the event).
+ */
+export async function accountControl(
+  req: Request,
+  deps: Deps,
+  facts: Pick<OrderFacts, "buyerEmail">,
+): Promise<Extract<OrderControl, { kind: "account" }> | null> {
   const caller = await optionalCaller(req, deps);
   if (!caller || caller.emailVerified !== true || !caller.email) return null;
-  const email = known.buyerEmail;
+  const email = facts.buyerEmail;
   const callerEmail = caller.email.trim().toLowerCase();
   if (!email || callerEmail !== email.trim().toLowerCase()) return null;
   return { kind: "account", userId: caller.userId, email: callerEmail };

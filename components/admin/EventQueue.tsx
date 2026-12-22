@@ -3,16 +3,15 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Button, buttonClass } from "@/components/ui/Button";
-import { fieldClass } from "@/components/ui/Field";
-import { SelectedDots } from "@/components/ui/FilterChip";
+import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
-import { EmptyState, Notice } from "@/components/ui/Section";
+import { Notice } from "@/components/ui/Section";
 import { countText, hoursText } from "@/lib/admin-summary";
 import { adminListEvents } from "@/lib/api/admin";
 import type { AdminEventRecord } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { SessionExpiredError } from "@/lib/auth/session-token";
+import { AdminChip, AdminChips, AdminEmpty, AdminSearch, AdminSectionHead, adminFieldButtonClass } from "./admin-ui";
 import AdminSessionExpired from "./AdminSessionExpired";
 import { useAdminSummary } from "./AdminSummaryProvider";
 import {
@@ -230,7 +229,7 @@ export default function EventQueue() {
   const doorView = filters.status === "published" && filters.view === "door";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8 md:gap-12">
       {doorSoon && doorSoon.count > 0 && !doorView && (
         <Notice>
           {countText(doorSoon.count, "Sheltüh-run event starts", "Sheltüh-run events start")} in the next{" "}
@@ -245,98 +244,62 @@ export default function EventQueue() {
       )}
 
       <div className="flex flex-col gap-3">
-        <div role="group" aria-label="Show events" className="flex flex-wrap gap-2">
+        <AdminChips label="Show events">
           {EVENT_STATUSES.map((s) => (
-            <Button
+            <AdminChip
               key={s.value}
-              variant={filters.status === s.value ? "solid" : "outline"}
-              size="sm"
-              className="min-h-11"
-              aria-pressed={filters.status === s.value}
+              pressed={filters.status === s.value}
+              count={s.value === "pending_review" ? (adminSummary?.summary?.eventsPending.count ?? null) : null}
               onClick={() => show({ status: s.value, view: "upcoming", q: filters.q })}
             >
-              {filters.status === s.value && <SelectedDots />}
               {s.label}
-            </Button>
+            </AdminChip>
           ))}
-        </div>
+        </AdminChips>
         {filters.status === "published" && (
-          <div role="group" aria-label="Show published events" className="flex flex-wrap gap-2">
+          <AdminChips label="Show published events">
             {PUBLISHED_VIEWS.map((v) => (
-              <Button
-                key={v.value}
-                variant={filters.view === v.value ? "solid" : "outline"}
-                size="sm"
-                className="min-h-11"
-                aria-pressed={filters.view === v.value}
-                onClick={() => show({ ...filters, view: v.value })}
-              >
-                {filters.view === v.value && <SelectedDots />}
+              <AdminChip key={v.value} pressed={filters.view === v.value} onClick={() => show({ ...filters, view: v.value })}>
                 {v.label}
-              </Button>
+              </AdminChip>
             ))}
-          </div>
+          </AdminChips>
         )}
-
-        {/* Not remounted when the search changes (focus stays put); the box shows the URL's search until typed in. */}
-        <form
-          role="search"
-          aria-label="Events"
-          onSubmit={search}
-          className="flex flex-wrap items-end gap-2"
-        >
-          <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
-            <label htmlFor={SEARCH_ID} className="eyebrow text-muted">
-              Search by title or organiser
-            </label>
-            <input
-              id={SEARCH_ID}
-              name="q"
-              type="search"
-              value={searchValue}
-              onChange={(e) => setTyped({ q: filters.q, value: e.target.value })}
-              maxLength={EVENT_SEARCH_MAX}
-              autoComplete="off"
-              className={fieldClass}
-            />
-          </div>
-          <Button type="submit" variant="solid" size="sm" className="min-h-11">
-            Search
-          </Button>
-          {filters.q && (
-            <Button variant="outline" size="sm" className="min-h-11" onClick={() => showSearch("")}>
-              Clear search
-            </Button>
-          )}
-        </form>
       </div>
 
-      {/* Always rendered so each result is announced; empty, it takes no space. */}
-      <p role="status" className="border-l-2 border-foreground py-1 pl-4 text-sm empty:sr-only">
-        {announcement}
-      </p>
-      <p role="status" className="sr-only">
-        {loadAnnouncement}
-      </p>
+      {/* Not remounted when the search changes (focus stays put); the box shows the URL's search until typed in. */}
+      <AdminSearch
+        formLabel="Events"
+        inputId={SEARCH_ID}
+        label="Search by title or organiser"
+        value={searchValue}
+        onChange={(value) => setTyped({ q: filters.q, value })}
+        onSubmit={search}
+        maxLength={EVENT_SEARCH_MAX}
+        trailing={
+          filters.q ? (
+            <button type="button" className={adminFieldButtonClass} onClick={() => showSearch("")}>
+              Clear search
+            </button>
+          ) : null
+        }
+      />
 
       <section aria-labelledby={HEADING_ID} aria-busy={state.status === "loading" ? true : undefined}>
-        <h2
+        {/* Always rendered so each result is announced; empty, it takes no space. */}
+        <p role="status" className="mb-6 border-l-2 border-foreground py-1 pl-4 text-sm empty:sr-only">
+          {announcement}
+        </p>
+        <p role="status" className="sr-only">
+          {loadAnnouncement}
+        </p>
+        <AdminSectionHead
           id={HEADING_ID}
-          ref={headingRef}
-          tabIndex={-1}
-          className="display-md !text-2xl outline-offset-2"
-        >
-          {words.heading}
-          {shown !== null && (
-            <>
-              {" "}
-              <span className="text-muted">
-                ({shown.toLocaleString("en-AU")}
-                {state.status === "ready" && state.nextCursor ? "+" : ""})
-              </span>
-            </>
-          )}
-        </h2>
+          headingRef={headingRef}
+          title={words.heading}
+          count={shown}
+          more={state.status === "ready" && Boolean(state.nextCursor)}
+        />
         {doorView && (
           <p className="mt-2 text-sm text-muted">
             Door check-in is only for events ticketed on Sheltüh.
@@ -370,7 +333,7 @@ export default function EventQueue() {
           {state.status === "ready" &&
             state.items.length === 0 &&
             (filters.q ? (
-              <EmptyState
+              <AdminEmpty
                 title={`Nothing matches “${filters.q}”`}
                 action={
                   <Button variant="outline" size="sm" className="min-h-11" onClick={() => showSearch("")}>
@@ -379,20 +342,15 @@ export default function EventQueue() {
                 }
               />
             ) : (
-              <EmptyState
+              <AdminEmpty
                 title={words.emptyTitle}
-                action={
-                  filters.status === "pending_review" ? (
-                    <Link href="/admin/events/new" className={buttonClass("outline", "sm", "min-h-11")}>
-                      Create an event
-                    </Link>
-                  ) : undefined
-                }
-              />
+              >
+                {filters.status === "pending_review" ? "New submissions show up here, oldest first. We’ll also email you." : null}
+              </AdminEmpty>
             ))}
 
           {state.status === "ready" && state.items.length > 0 && (
-            <ul className="flex flex-col border-b border-foreground">
+            <ul className="flex flex-col gap-4">
               {state.items.map((item) => (
                 <EventQueueItem
                   key={item.eventId}

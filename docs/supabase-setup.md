@@ -298,11 +298,13 @@ checked.
    anyone can create a Vercel project with a matching URL and collect
    sign-in codes through it. So Google and Apple stay off on previews.
 2. **Sign In / Providers → Google:** enable; Client IDs = the web client ID;
-   Client Secret; leave "Skip nonce check" **off**; "Allow users without an
-   email" **off** (if shown).
+   Client Secret; leave "Skip nonce check" **off** for the website alone
+   (the app's Google sign-in needs it on: next section); "Allow users
+   without an email" **off** (if shown).
 3. **Sign In / Providers → Apple:** enable; Client IDs = `au.com.sheltuh.web`
-   (first, if you ever add more); Secret Key (for OAuth) = the JWT from
-   step 5; "Allow users without an email" **off** (if shown).
+   (always first; the app adds its bundle ID after it: next section);
+   Secret Key (for OAuth) = the JWT from step 5; "Allow users without an
+   email" **off** (if shown).
 4. Keep **"Confirm email" on** (Email provider). Supabase links a Google or
    Apple sign-in to an existing account with the same email automatically,
    and trusts only verified emails for that while confirmation is on. Keep
@@ -312,6 +314,100 @@ checked.
    for **Production only**, then redeploy. List only providers enabled in
    steps 2 and 3, or the button leads to Supabase's raw error page. Then the
    smoke tests in `DEPLOYMENT.md`.
+
+### Sign in with Google and Apple in the app (optional)
+
+"Continue with Apple" and "Continue with Google" in the native app (design
+in `docs/architecture.md`, "In the app (native ID tokens)"). They stay
+hidden until the app's EAS flag lists them (`DEPLOYMENT.md`), so do this
+first. Do the website's setup above first too: the app adds client IDs to
+the same providers. Work on the **test** Supabase project with a
+development build, then production.
+
+**Owner decisions, still pending.** Settle these before turning it on:
+
+- Google on iPhones shows Google's page in the system sign-in sheet (there's
+  no native Google picker on iOS). Accept that, or offer no Google on iOS.
+- The two sign-in libraries, the free edition of Google's (no nonce), and
+  so "Skip nonce check" on for Google (step 9). The paid edition would let
+  it stay off.
+- "Name" (and perhaps the profile photo URL) in the store privacy answers
+  (`app-store-setup.md` §4).
+- The Apple revocation secret for account deletion: a pre-minted JWT in
+  Vercel (recommended) or the `.p8` key there.
+
+**Apple** (developer.apple.com)
+
+1. App ID `au.com.sheltuh.app`: Sign in with Apple is already on (step 2
+   above). Confirm it.
+2. App ID `au.com.sheltuh.app.dev` (the development build): turn on Sign in
+   with Apple, grouped with the primary App ID. EAS may do it on the first
+   build; check the portal after.
+3. Email sources: as step 6 above, so codes reach Hide My Email addresses.
+
+**Google** (console.cloud.google.com). Two projects: "Sheltuh" is
+**production only**, and a separate test project serves the development
+build and the test Supabase project. A development build must never get
+Google tokens that production's Supabase accepts.
+
+4. Production project: add an **iOS** client for bundle
+   `au.com.sheltuh.app`. Never register `au.com.sheltuh.app.dev` here.
+5. Production project: add **Android** clients for package
+   `au.com.sheltuh.app`: one with the Play App Signing key's SHA-1 (Play
+   Console → App integrity), one with the EAS keystore's SHA-1
+   (`eas credentials`; preview APKs use it).
+6. Test project (new, e.g. "Sheltuh Test"): its own consent screen
+   (Testing is fine, with the testers' Google accounts listed), its own
+   **web** client (its secret goes only into the test Supabase project), an
+   **iOS** client for `au.com.sheltuh.app.dev`, and an **Android** client
+   for `au.com.sheltuh.app.dev` with the development keystore's SHA-1.
+7. Both consent screens: scopes `openid`, `email` and `profile` only.
+
+**Supabase** (Authentication → Sign In / Providers), on each project
+
+8. **Google → Client IDs**, web client first:
+   - production: `<production web client ID>,<production iOS client ID>`,
+     with the production web client's secret. Never a `.dev` client or
+     anything from the test Google project.
+   - test: `<test web client ID>,<test iOS client ID>`, with the test web
+     client's secret. Nothing from the production Google project.
+
+   Android needs no entry: its tokens are made for the web client.
+9. **Google → "Skip nonce check": on.** Google only. The free library
+   can't send a nonce and Google's iOS SDK puts its own in the token, so
+   without this Supabase refuses the app's Google tokens. Only the ID-token
+   sign-in reads it, so the website's flow doesn't change (the risk:
+   `architecture.md`, "Accepted risks in the app").
+10. **Apple → Client IDs:** production `au.com.sheltuh.web,au.com.sheltuh.app`
+    (the Services ID first); test `au.com.sheltuh.app.dev`. "Skip nonce
+    check" stays **off**: the app sends a nonce and Supabase checks it.
+11. Both providers: "Allow users without an email" **off**. Keep **"Confirm
+    email" on** and **manual linking off** (step 4 above): automatic linking
+    is safe only while confirmation is on. Keep CAPTCHA off: the app's email
+    forms can't pass it (`mobile/README.md`).
+
+Then set the EAS environment variables (`DEPLOYMENT.md`, "Continue with
+Apple and Google in the app"), build, and run these on real phones, on the
+test project with a development build first, then a preview or TestFlight
+build on production:
+
+- [ ] iPhone: Continue with Apple, and Continue with Google. Android:
+      Continue with Google (no Apple button). Each lands signed in, and Me
+      shows the email.
+- [ ] Cancel on each sheet: back where you were, nothing said, signed out.
+- [ ] An existing email-and-password account, then Google with the same
+      email: the same account, and the password still works.
+- [ ] Apple with Hide My Email: a separate account with the relay address.
+- [ ] Save an event while signed out, then Apple or Google in the sign-in
+      sheet: signed in, and the event is saved once.
+- [ ] Sign out, then Continue with Google: Google asks which account.
+- [ ] Android, an Apple account: "Forgot password?" sends a code to its
+      email (a relay address too), and the new password signs in.
+- [ ] The door's sign-in shows no buttons, only the "Forgot password?"
+      pointer line.
+- [ ] Once account deletion is in the app: delete an Apple account on an
+      iPhone, and Sheltüh leaves Settings → Apple ID → Sign in with Apple.
+      Delete a Google-only account on each platform.
 
 ### Make yourself an admin
 
@@ -383,10 +479,21 @@ order by s.suspended_at desc;
 
 Switch Who's Going off for one event. The count becomes 0, the list empties
 and nobody can opt in. Opt-ins are kept, so switching it back on restores
-them:
+them. Set both columns: `whos_going_locked` stops the organiser turning it
+back on from their dashboard (since
+`20261219000200_event_whos_going_setting.sql`; the database refuses it
+locked and on at once):
 
 ```sql
-update events set whos_going_enabled = false where slug = 'the-event-slug';
+update events set whos_going_enabled = false, whos_going_locked = true where slug = 'the-event-slug';
+```
+
+To lift it, unlock it (the organiser can then turn it on themselves), or turn
+it back on as well:
+
+```sql
+update events set whos_going_locked = false where slug = 'the-event-slug';
+update events set whos_going_locked = false, whos_going_enabled = true where slug = 'the-event-slug';
 ```
 
 A suspension also stops them sending messages, and hides their conversations
@@ -1332,8 +1439,21 @@ behaviours aren't covered by the automated tests):
    - Events: `checkout.session.completed`,
      `checkout.session.async_payment_succeeded`,
      `checkout.session.async_payment_failed`, `checkout.session.expired`,
+     `payment_intent.succeeded`, `payment_intent.canceled`,
      `refund.updated`, `refund.failed`, `charge.refunded`,
      `charge.refund.updated`
+   - The two `payment_intent.*` events are how the native app's checkouts
+     (Stripe's PaymentSheet; `architecture.md`, "App checkout") are
+     fulfilled: without them an app payment is taken but no tickets are
+     issued (the checkout sweeper logs `stale_complete`). Add them in test
+     **and** live mode, after the server that handles them is deployed and
+     before `APP_PAYMENT_SHEET=1` is set (paying in the app is off until
+     then; `DEPLOYMENT.md`) and any app build that sends `paymentUi` is
+     released. Don't add
+     `payment_intent.payment_failed` (ignored: the buyer retries in the
+     sheet, and a payment intent still payable at the pay deadline is
+     cancelled). Web checkouts' own payment intents also send these
+     events; the webhook ignores them.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`
@@ -1345,7 +1465,9 @@ behaviours aren't covered by the automated tests):
    white as the icon (`docs/design/checkout-pay.md` §2). Test and live mode
    may each need it set; check both.
 5. **Payment methods, wallets and Link** (no code: the Checkout Sessions
-   never send `payment_method_types`, so these Dashboard settings apply).
+   never send `payment_method_types`, so these Dashboard settings apply;
+   the native app's payment intents are pinned to cards, Apple Pay and
+   Google Pay included, whatever is switched on here).
    - Settings → Payment methods (the platform's default configuration):
      **on**: Cards, Apple Pay, Google Pay, Link. **Off**: Afterpay/Clearpay,
      Klarna, Zip, PayPal and other buy-now-pay-later or redirect methods

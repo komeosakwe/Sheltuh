@@ -130,19 +130,23 @@ test.describe("the home's ways on, at 390px", () => {
     await mockApi(page);
     await page.goto("/");
     const row = page.getByRole("group", { name: "Browse by category" });
-    await expect(row.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+    await expect(row.getByRole("button", { name: "All events", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
     const art = row.getByRole("button", { name: "Art" });
     // The dev server may still be hydrating the page: press until the chip responds (never twice once it has).
     await expect(async () => {
       if ((await art.getAttribute("aria-pressed")) !== "true") await art.click();
       await expect(art).toHaveAttribute("aria-pressed", "true", { timeout: 1_000 });
     }).toPass({ timeout: 30_000 });
-    await expect(row.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect(row.getByRole("button", { name: "All events", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expect(page).toHaveURL(/\/$/);
-    // Selected: black with white words and the two orange dots, never colour alone.
-    // (Polled: the fill eases in over 200ms.)
-    await expect.poll(() => art.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(0, 0, 0)");
+    // Selected, quietly (the 1203 frames draw no selected state): the two orange dots before its icon, and otherwise
+    // as the others (no fill), so the state is aria-pressed and the dots, never colour alone.
     await expect(art.locator("[data-selected-dots]")).toHaveCount(1);
+    await expect(row.locator("[data-selected-dots]")).toHaveCount(1);
+    const free = row.getByRole("button", { name: "Free" });
+    expect(await art.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).borderTopColor])).toEqual(
+      await free.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).borderTopColor]),
+    );
     const arts = sampleEvents.filter((e) => e.category === "art").map((e) => e.title);
     const list = page.getByRole("list", { name: "All events", exact: true });
     const titles = await list.locator("[data-event-card] h3").allTextContents();
@@ -150,7 +154,7 @@ test.describe("the home's ways on, at 390px", () => {
     for (const title of titles) expect(arts).toContain(title.trim());
   });
 
-  test("the hero's search submits to /search with the words", async ({ page }) => {
+  test("the header search submits to /search with the words", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
     const search = page.getByRole("search", { name: "Search events" });

@@ -139,9 +139,10 @@ for (const theme of ["light", "dark"] as const) {
       test("an orange Search with a black icon, radius 8, 48px targets, and a ring that's never orange", async ({ page }) => {
         if (theme === "dark") await page.addInitScript(() => localStorage.setItem("sheltuh:theme", "dark"));
         await mockApi(page);
-        await page.goto("/");
-        // Phones and tablets (below lg): the sheet.
+        // Phones and tablets (below lg): the home's, the phone bar's search icon opening the sheet. From lg the desktop
+        // header has no search (Latte's 1201 frames), so the bar is /search's own, inline.
         const phone = viewport.width < 1024;
+        await page.goto(phone ? "/" : "/search");
         // Below lg: one field that opens the full-screen sheet with the form in it.
         const search = await openSheet(page);
         const submit = search.getByRole("button", { name: "Search", exact: true });
@@ -163,8 +164,9 @@ for (const theme of ["light", "dark"] as const) {
         // Never a white icon or label on orange; radius 8, no circle. In the sheet it's the L button.
         expect(look).toEqual({ bg: "rgb(255, 72, 0)", text: "rgb(0, 0, 0)", icon: "rgb(0, 0, 0)", radius: "8px", height: phone ? 56 : 48 });
         // 48px targets: the field and Where (and the submit).
-        expect((await search.getByRole("button", { name: /^Where: / }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
-        expect((await search.getByRole("combobox", { name: "Search events" }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
+        const target = 48;
+        expect((await search.getByRole("button", { name: /^Where: / }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(target);
+        expect((await search.getByRole("combobox", { name: "Search events" }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(target);
         const bar = search.locator("[data-search-bar]");
         if (phone) {
           // The sheet fills the screen; everything in it is full width.
@@ -549,49 +551,58 @@ test.describe("near you at 320px", () => {
   });
 });
 
-test.describe("the hero's bar at 1440px", () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
+// From lg the header's search is an icon that grows into the 1203 frames' bar (the owner's call, Dec 2026). On /search
+// and Nearby the header leaves it out: they have their own bars.
+for (const width of [1024, 1440]) {
+  test.describe(`header search at ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 } });
 
-  test("no bar in the header on /events; on the home the menu is 360px, under Where, within the bar's edges", async ({ page }) => {
-    await mockApi(page);
-    await page.goto("/events");
-    await expect(page.locator("header").getByRole("link", { name: "Sign in" }).first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("search")).toHaveCount(0);
-
-    await page.goto("/");
-    const { search, location, panel } = await openPanel(page);
-    const segment = await location.boundingBox();
-    const bar = await search.locator("[data-search-bar]").boundingBox();
-    const box = await panel.boundingBox();
-    if (!segment || !bar || !box) throw new Error("not laid out");
-    expect(Math.round(box.width)).toBe(360);
-    expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height + 7);
-    expect(box.x).toBeGreaterThanOrEqual(bar.x - 1);
-    expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
-    expect(Math.round(box.x)).toBe(Math.round(Math.max(bar.x, Math.min(segment.x, bar.x + bar.width - 360))));
-    // Open: Where is cream with the black stroke (the rules' Search board), no orange ring.
-    const open = await location.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, border: getComputedStyle(el).borderTopColor }));
-    expect(open).toEqual({ bg: "rgb(255, 250, 231)", border: "rgb(0, 0, 0)" });
+    test("the icon grows into the bar on the home and /events, which searches as the bar does; /search has only its own", async ({ page }) => {
+      await page.addInitScript(([key]) => localStorage.setItem(key, JSON.stringify({ suburb: "Fitzroy", state: "VIC" })), [NEAR_STORAGE_KEY]);
+      await mockApi(page);
+      for (const path of ["/", "/events"]) {
+        await page.goto(path);
+        const header = page.locator("header");
+        await expect(header.getByRole("link", { name: "Sign in" }).first()).toBeVisible({ timeout: 30_000 });
+        const toggle = header.getByRole("button", { name: "Search events" });
+        const field = header.getByRole("combobox", { name: "Search events" });
+        // Closed: the icon only; the bar and everything in it hidden, so none of it is a stop for Tab.
+        await expect(toggle).toBeVisible();
+        await expect(field).toBeHidden();
+        await expect(header.getByRole("button", { name: "Where: Fitzroy" })).toBeHidden();
+        await toggle.click();
+        await expect(field).toBeFocused();
+        await expect(header.getByRole("button", { name: "Where: Fitzroy" })).toBeVisible();
+        // Never the phone's sheet.
+        await expect(page.getByRole("dialog", { name: "Search events" })).toHaveCount(0);
+        // Tab moves through the bar: the field, Where, Search.
+        await page.keyboard.press("Tab");
+        await expect(header.getByRole("button", { name: "Where: Fitzroy" })).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(header.getByRole("button", { name: "Search", exact: true })).toBeFocused();
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Shift+Tab");
+        await expect(field).toBeFocused();
+        if (path === "/events") {
+          await field.fill("jazz");
+          await field.press("Enter");
+          await expect(page).toHaveURL(/\/search\?q=jazz&near=Fitzroy/);
+        } else {
+          // A press outside with nothing typed closes it.
+          await page.mouse.click(width / 2, 600);
+          await expect(toggle).toHaveAttribute("aria-expanded", "false");
+          await expect(field).toBeHidden();
+        }
+      }
+      await page.goto("/search");
+      await expect(page.locator("header").getByRole("search")).toHaveCount(0);
+      const search = page.getByRole("search", { name: "Search events" });
+      await expect(search).toHaveCount(1);
+      await expect(search.locator("[data-search-bar]")).toBeVisible({ timeout: 30_000 });
+      await expect(search.getByRole("combobox", { name: "Search events" })).toBeVisible();
+    });
   });
-});
-
-test.describe("the hero's bar at 1024px", () => {
-  test.use({ viewport: { width: 1024, height: 900 } });
-
-  test("the panel sits under the segment, inside the bar's edges", async ({ page }) => {
-    await mockApi(page);
-    await page.goto("/");
-    const { search, location, panel } = await openPanel(page);
-    const segment = await location.boundingBox();
-    const bar = await search.locator("[data-search-bar]").boundingBox();
-    const box = await panel.boundingBox();
-    if (!segment || !bar || !box) throw new Error("not laid out");
-    expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height + 7);
-    expect(box.x).toBeGreaterThanOrEqual(bar.x - 1);
-    expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
-    expect(Math.round(box.x)).toBe(Math.round(Math.max(bar.x, Math.min(segment.x, bar.x + bar.width - 360))));
-  });
-});
+}
 
 test.describe("near you on an iPhone-sized touch screen, as WebKit moves focus", () => {
   const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["iPhone 13"];
@@ -608,10 +619,11 @@ test.describe("near you on an iPhone-sized touch screen, as WebKit moves focus",
     await mockApi(page);
     await page.goto("/");
     const { search, panel } = await tapOpen(page);
-    // A tap on the panel's own words leaves it open.
+    // A tap on the panel's own words leaves it open (focus goes where WebKit puts it, off the panel's controls: the
+    // header search's panel has no focusable ancestor).
     await panel.getByText("Suggested", { exact: true }).tap();
     await expect(panel).toBeVisible();
-    await expect(page.locator("main")).toBeFocused();
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest("[data-location-panel] :is(button, a, input)")))).toBe(false);
     await panel.getByRole("button", { name: "Use my location" }).tap();
     await expect(search.getByRole("button", { name: "Where: Fitzroy" })).toBeVisible({ timeout: 10_000 });
     await expect(panel).toBeHidden();

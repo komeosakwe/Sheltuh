@@ -361,15 +361,24 @@ test.describe("the editor's clip upload", () => {
     });
 
     await page.goto("/dashboard/evt-1");
-    await expect(page.getByText("Event clip (optional)")).toBeVisible({ timeout: 30_000 });
+    // The Manage page: the cover's panel holds the photo and the clip, the clip behind its button
+    // ("Add a short clip (optional)", frame 807:11955).
+    await page.getByRole("button", { name: "Add cover photo" }).click({ timeout: 30_000 });
+    const panel = page.getByRole("dialog", { name: "Photo and clip" });
+    await panel.getByRole("button", { name: "Add a short clip (optional)" }).click();
+    await expect(panel.getByText("Event clip (optional)")).toBeVisible();
     await page.locator("#event-clip").setInputFiles({ name: "crowd.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(4096) });
-    await expect(page.getByText("Ready to upload when you save.")).toBeVisible();
-    await page.getByLabel("Describe the clip (required)").fill("A crowd sings along.");
-    await page.getByRole("checkbox", { name: /I own this clip/ }).check();
-    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(panel.getByText("Ready to upload when you save.")).toBeVisible();
+    await panel.getByLabel("Describe the clip (required)").fill("A crowd sings along.");
+    await panel.getByRole("checkbox", { name: /I own this clip/ }).check();
+    await panel.getByRole("button", { name: "Done" }).click();
+    // Saved from More ⋯ (the Manage page's Save changes).
+    await page.getByRole("button", { name: "More ⋯" }).click();
+    await page.getByRole("menuitem", { name: "Save changes" }).click();
 
-    await expect(page.getByText("Clip saved.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Remove clip" })).toBeVisible();
+    await page.getByRole("button", { name: /^(Add cover photo|Edit cover)$/ }).click();
+    await expect(panel.getByText("Clip saved.")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Remove clip" })).toBeVisible();
     expect(steps.slice(0, 4)).toEqual(["save draft", "upload URL", "storage PUT", "attach"]);
     expect(storagePut).not.toBeNull();
     const put = storagePut as unknown as { headers: Record<string, string>; size: number };
@@ -383,8 +392,10 @@ test.describe("the editor's clip upload", () => {
     expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 
     // A new description alone: no upload, and the rights aren't sent again.
-    await page.getByLabel("Describe the clip (required)").fill("A crowd sings along, then confetti.");
-    await page.getByRole("button", { name: "Save draft" }).click();
+    await panel.getByLabel("Describe the clip (required)").fill("A crowd sings along, then confetti.");
+    await panel.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: "More ⋯" }).click();
+    await page.getByRole("menuitem", { name: "Save changes" }).click();
     await expect.poll(() => attachBodies.length).toBe(2);
     expect(attachBodies[1]).toEqual({ description: "A crowd sings along, then confetti." });
     expect(steps.filter((step) => step === "upload URL")).toHaveLength(1);

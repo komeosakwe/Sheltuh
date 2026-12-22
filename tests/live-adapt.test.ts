@@ -32,6 +32,16 @@ describe("adaptPublicEvent: the event's state and time zone", () => {
   });
 });
 
+describe("adaptPublicEvent: last entry", () => {
+  it("carries it when sent", () => {
+    expect(adaptPublicEvent({ ...base, lastEntryAt: "2027-03-06T11:30:00.000Z" }).lastEntryAt).toBe("2027-03-06T11:30:00.000Z");
+  });
+
+  it("leaves it out when there is none", () => {
+    expect(adaptPublicEvent(base)).not.toHaveProperty("lastEntryAt");
+  });
+});
+
 describe("adaptPublicEvent: external ticketing fields", () => {
   it("carries an external event's link, free flag and provider name", () => {
     const adapted = adaptPublicEvent({
@@ -158,6 +168,16 @@ describe("adaptPublicEvent: organiser logo", () => {
   it("has no logo field without one (the event page shows initials)", () => {
     expect(adaptPublicEvent(base)).not.toHaveProperty("organiserLogoThumbUrl");
     expect(adaptPublicEvent({ ...base, organiserLogoThumbUrl: "" })).not.toHaveProperty("organiserLogoThumbUrl");
+  });
+});
+
+describe("adaptPublicEvent: going count (feed only)", () => {
+  it("carries it when the API sends one", () => {
+    expect(adaptPublicEvent({ ...base, goingCount: 12 }).goingCount).toBe(12);
+  });
+
+  it("has no going field without one", () => {
+    expect(adaptPublicEvent(base)).not.toHaveProperty("goingCount");
   });
 });
 

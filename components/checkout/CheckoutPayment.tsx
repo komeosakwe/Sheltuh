@@ -13,6 +13,8 @@ import type { CheckoutClosedReason, OrderPaymentLookup } from "@/lib/api/types";
 import { clockOffsetMs, localDeadline } from "@/lib/checkout-countdown";
 import {
   CHECKOUT_CLOSED_LABEL,
+  CHECKOUT_IN_APP_BODY,
+  CHECKOUT_IN_APP_TITLE,
   CHECKOUT_TIME_UP_TITLE,
   CHECKOUT_UNAVAILABLE_BODY,
   CHECKOUT_UNCONFIRMED_BODY,
@@ -52,6 +54,8 @@ type State =
   // Closed for another reason: `unavailable` has its own words; `ended` (or none) the general ones.
   | { kind: "closed"; context: CheckoutOrderContext; reason?: Exclude<CheckoutClosedReason, "time_up" | "unconfirmed"> }
   | { kind: "sold-out"; context: CheckoutOrderContext }
+  // Open, but started in the native app (`paymentSheet`): its payment intent is for the app's sheet, not this form.
+  | { kind: "in-app"; context: CheckoutOrderContext }
   | { kind: "redirecting" }
   | { kind: "not-found" }
   | { kind: "not-configured"; context: CheckoutOrderContext }
@@ -158,6 +162,10 @@ function PaymentFlow({ orderId }: { orderId: string }) {
           return;
         }
         if (result.status === "open") {
+          if (result.paymentSheet) {
+            setState({ kind: "in-app", context: next });
+            return;
+          }
           if (!isStripeConfigured) {
             setState({ kind: "not-configured", context: next });
             return;
@@ -317,6 +325,15 @@ function PaymentFlow({ orderId }: { orderId: string }) {
         return (
           <Terminal headingRef={headingRef} title="This checkout has closed" action={target}>
             {state.reason === "unavailable" ? CHECKOUT_UNAVAILABLE_BODY : checkoutClosedBody(state.context.seated)}
+          </Terminal>
+        );
+      }
+      case "in-app": {
+        // The event's page either way (seated or not), as for a closed checkout: nothing here can pay for it.
+        const target = checkoutEndedAction({ ...state.context, seated: false }, CHECKOUT_CLOSED_LABEL);
+        return (
+          <Terminal headingRef={headingRef} title={CHECKOUT_IN_APP_TITLE} action={target}>
+            {CHECKOUT_IN_APP_BODY}
           </Terminal>
         );
       }

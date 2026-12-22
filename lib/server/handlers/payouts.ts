@@ -1,7 +1,8 @@
 import { requireAdmin, requireCaller } from "../auth";
 import type { Deps } from "../deps";
 import { requireCronSecret } from "../cron-auth";
-import { HttpError, okPrivate, readJson } from "../http";
+import { csvResponse, type CsvCell } from "../csv";
+import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import { sendOpsAlertsSoon } from "../email-outbox";
 import { lookupOrderTransfer, runOrderTransfers, TRANSFER_DELAY, TRANSFER_DELAY_HOURS } from "../order-transfers";
@@ -54,49 +55,119 @@ export const runPayoutsCron: Handler = async (req, _params, deps) => {
 const SHARE = "(o.total_cents - o.support_cents - o.application_fee_cents)";
 /** A transfer order whose share the organiser hasn't been sent: no row yet, or one not sent or cancelled. */
 const PENDING = "o.payout_method = 'transfer' and (t.id is null or t.status not in ('sent', 'cancelled'))";
+/**
+ * An order that was paid by card: paid now, or refunded in full after it was
+ * paid (it has tickets: an order refunded before fulfilment, or our own
+ * refund of an oversold order, never issued any). tickets_order_idx.
+ */
+const EVER_PAID = `o.total_cents > 0 and (o.status = 'paid'
+  or (o.status = 'refunded' and exists (select 1 from public.tickets k where k.order_id = o.id)))`;
+/** One of those refunded in full. */
+const REFUNDED = "o.status = 'refunded'";
+/** The year an event belongs to in the payouts report and statements: the calendar year of its end, in its own zone. */
+export const EVENT_YEAR = "extract(year from e.ends_at at time zone e.time_zone)::int";
+
+/**
+ * Each event's money, as sums over `o` (public.orders, ever paid: EVER_PAID)
+ * left-joined to `t` (private.order_transfers):
+ * - before_refunds: the share of every order ever paid;
+ * - refunded: the share of the orders refunded in full since;
+ * - paid_out / pending / sent: the share of the orders still paid, by how it
+ *   reaches the organiser (with the payment; waiting for its transfer;
+ *   transferred), so before_refunds - refunded = paid_out + pending + sent,
+ *   except for a transfer an admin cancelled to pay the organiser by hand
+ *   (no Stripe transfer), which is in none of the three;
+ * - absorbed_fees: the booking fee the organiser absorbed on paid orders
+ *   (application fee less what the buyer paid of it: lib/server/handlers/orders.ts orderTotals);
+ * - paid_at: the last transfer sent.
+ * A partial refund leaves an order paid: it isn't subtracted anywhere.
+ */
+export const PAYOUT_SUMS = `coalesce(sum(${SHARE}), 0)::text as before_refunds,
+                coalesce(sum(${SHARE}) filter (where ${REFUNDED}), 0)::text as refunded,
+                coalesce(sum(${SHARE}) filter (where o.status = 'paid' and o.payout_method = 'destination'), 0)::text as paid_out,
+                coalesce(sum(${SHARE}) filter (where o.status = 'paid' and ${PENDING}), 0)::text as pending,
+                coalesce(sum(${SHARE}) filter (where o.status = 'paid' and o.payout_method = 'transfer'
+                                                 and t.stripe_transfer_id is not null), 0)::text as sent,
+                coalesce(sum(o.application_fee_cents - o.buyer_fee_cents) filter (where o.status = 'paid'), 0)::text as absorbed_fees,
+                max(t.sent_at) filter (where t.stripe_transfer_id is not null) as paid_at`;
+
+/** The join every payouts read sums over: the organiser's events ($1) and their orders ever paid. */
+export const PAYOUT_FROM = `
+       from public.events e
+       join public.orders o on o.event_id = e.id and ${EVER_PAID}
+       left join private.order_transfers t on t.order_id = o.id
+      where e.organiser_id = $1`;
+
+/** A row of PAYOUT_SUMS. */
+export interface PayoutSumsRow {
+  before_refunds: string;
+  refunded: string;
+  paid_out: string;
+  pending: string;
+  sent: string;
+  absorbed_fees: string;
+  paid_at: string | Date | null;
+}
+
+/** Per organiser account (take_rate_limit), as the dashboard summaries. */
+export const PAYOUTS_LIMIT = { bucket: "organiser_payouts", hits: 60, window: "1 minute" } as const;
+
+/** The calendar year now in the platform's zone (Melbourne): the payouts report's "this year". */
+export async function currentYear(deps: Deps): Promise<number> {
+  const [row] = await deps.db.query<{ year: number }>(`select extract(year from now() at time zone 'Australia/Melbourne')::int as year`);
+  return row.year;
+}
 
 /**
  * GET /api/organisers/me/payouts?limit&cursor — the caller's own money, per
- * event with paid orders, newest end first, and totals over all of them.
- * `paidOutCents`: orders paid out with their payment (destination charges);
- * `pendingCents`: orders waiting for their transfer (due 48 hours after the
- * event ends); `sentCents`: transferred (a transfer that reached Stripe after an admin cancelled the row counts: the organiser has it). 404 without an organiser
- * application (a pending or rejected one has no orders: empty). Amounts are
- * the organiser's share only. `private, no-store`.
+ * event with orders ever paid by card, newest end first, and totals over all
+ * of them. `paidOutCents`: orders paid out with their payment (destination
+ * charges); `pendingCents`: orders waiting for their transfer (due 48 hours
+ * after the event ends); `sentCents`: transferred (a transfer that reached
+ * Stripe after an admin cancelled the row counts: the organiser has it);
+ * `beforeRefundsCents`, `refundedCents`, `absorbedFeesCents`, `paidAt`
+ * (PAYOUT_SUMS). `year`: this calendar year's events (by their end, in their
+ * own zone: EVENT_YEAR), paid out (with the payment or transferred), fees
+ * absorbed and refunded; `statementYears`: every year with such an event,
+ * newest first (GET …/payouts/statement.csv?year). 404 without an organiser
+ * application (a pending or rejected one has no orders: empty). 429 past 60
+ * requests a minute. Amounts are the organiser's share only. `private, no-store`.
  */
 export const getMyPayouts: Handler = async (req, _params, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
   const organiser = await findOrganiserByOwner(deps.db, caller.userId);
   if (!organiser) throw new HttpError(404, "No organiser application found.");
+  const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
+    `select private.take_rate_limit($1, $2, $3, $4::interval) as allowed`,
+    [caller.userId, PAYOUTS_LIMIT.bucket, PAYOUTS_LIMIT.hits, PAYOUTS_LIMIT.window],
+  );
+  if (!allowed) {
+    throw tooManyRequests("Too many requests. Wait a moment, then try again.", windowSeconds(PAYOUTS_LIMIT.window), undefined, {
+      code: "rate_limited",
+    });
+  }
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
+  const year = await currentYear(deps);
 
-  const sums = `coalesce(sum(${SHARE}) filter (where o.payout_method = 'destination'), 0)::text as paid_out,
-                coalesce(sum(${SHARE}) filter (where ${PENDING}), 0)::text as pending,
-                coalesce(sum(${SHARE}) filter (where o.payout_method = 'transfer' and t.stripe_transfer_id is not null), 0)::text as sent`;
-  const [totals] = await deps.db.query<{ paid_out: string; pending: string; sent: string }>(
-    `select ${sums}
-       from public.events e
-       join public.orders o on o.event_id = e.id and o.status = 'paid' and o.total_cents > 0
-       left join private.order_transfers t on t.order_id = o.id
-      where e.organiser_id = $1`,
-    [organiser.organiserId],
+  // One pass over the organiser's events: the totals, this year's and the years with a statement.
+  const [totals] = await deps.db.query<
+    PayoutSumsRow & { year_paid_out: string; year_absorbed_fees: string; year_refunded: string; years: number[] | null }
+  >(
+    `select ${PAYOUT_SUMS},
+            coalesce(sum(${SHARE}) filter (where ${EVENT_YEAR} = $2 and o.status = 'paid'
+              and (o.payout_method = 'destination' or t.stripe_transfer_id is not null)), 0)::text as year_paid_out,
+            coalesce(sum(o.application_fee_cents - o.buyer_fee_cents)
+              filter (where ${EVENT_YEAR} = $2 and o.status = 'paid'), 0)::text as year_absorbed_fees,
+            coalesce(sum(${SHARE}) filter (where ${EVENT_YEAR} = $2 and ${REFUNDED}), 0)::text as year_refunded,
+            array_agg(distinct ${EVENT_YEAR} order by ${EVENT_YEAR} desc) as years
+     ${PAYOUT_FROM}`,
+    [organiser.organiserId, year],
   );
-  const rows = await deps.db.query<{
-    id: string;
-    title: string;
-    ends_at: string | Date;
-    paid_out: string;
-    pending: string;
-    sent: string;
-    due_at: string | Date;
-  }>(
-    `select e.id, e.title, e.ends_at, ${sums}, e.ends_at + $4::interval as due_at
-       from public.events e
-       join public.orders o on o.event_id = e.id and o.status = 'paid' and o.total_cents > 0
-       left join private.order_transfers t on t.order_id = o.id
-      where e.organiser_id = $1
+  const rows = await deps.db.query<PayoutSumsRow & { id: string; title: string; ends_at: string | Date; due_at: string | Date }>(
+    `select e.id, e.title, e.ends_at, ${PAYOUT_SUMS}, e.ends_at + $4::interval as due_at
+     ${PAYOUT_FROM}
       group by e.id
       order by e.ends_at desc, e.id
       limit $2 offset $3`,
@@ -107,6 +178,13 @@ export const getMyPayouts: Handler = async (req, _params, deps) => {
     delayedPayouts: deps.delayedPayouts(),
     payoutDelayHours: TRANSFER_DELAY_HOURS,
     totals: { paidOutCents: Number(totals.paid_out), pendingCents: Number(totals.pending), sentCents: Number(totals.sent) },
+    year: {
+      year,
+      paidOutCents: Number(totals.year_paid_out),
+      absorbedFeesCents: Number(totals.year_absorbed_fees),
+      refundedCents: Number(totals.year_refunded),
+    },
+    statementYears: (totals.years ?? []).map(Number),
     items: page.items.map((row) => ({
       eventId: row.id,
       title: row.title,
@@ -114,11 +192,93 @@ export const getMyPayouts: Handler = async (req, _params, deps) => {
       paidOutCents: Number(row.paid_out),
       pendingCents: Number(row.pending),
       sentCents: Number(row.sent),
+      beforeRefundsCents: Number(row.before_refunds),
+      refundedCents: Number(row.refunded),
+      absorbedFeesCents: Number(row.absorbed_fees),
       ...(Number(row.pending) > 0 ? { dueAt: new Date(row.due_at).toISOString() } : {}),
+      ...(row.paid_at ? { paidAt: new Date(row.paid_at).toISOString() } : {}),
     })),
     ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
   };
   return okPrivate(body);
+};
+
+/** Per organiser account (take_rate_limit): each statement reads every event of a year. */
+export const STATEMENT_LIMIT = { bucket: "payout_statements", hits: 20, window: "1 hour" } as const;
+
+/** The statement's columns, in order. */
+export const STATEMENT_HEADER = ["Event", "Ended", "Status", "Gross", "Refunds", "Fees absorbed", "Amount", "Paid/Due date"];
+
+/**
+ * GET /api/organisers/me/payouts/statement.csv?year=YYYY — the caller's
+ * statement for one calendar year (events by their end date in their own
+ * zone, EVENT_YEAR), oldest end first, one row per event with orders ever
+ * paid by card, then a Total row: the event's title, the local date it ended,
+ * Status (`Due` while a share is waiting for its transfer, with its due date;
+ * `Refunded` when every order was refunded in full; otherwise `Paid`, dated by
+ * the last transfer if there was one: shares paid with the payment, and ones
+ * an admin paid by hand, have no date), Gross
+ * (beforeRefundsCents), Refunds (refunded in full; partial refunds aren't
+ * subtracted), Fees absorbed, Amount (paid out + sent + pending) and the date,
+ * in dollars. Money and dates only, never buyer data. 400 fieldErrors.year
+ * (not a year from 2000 to 2100); 401; 404 without an organiser application;
+ * 429 past 20 an hour per account. `private, no-store`, as an attachment.
+ */
+export const getMyPayoutStatement: Handler = async (req, _params, deps) => {
+  const caller = await requireCaller(req, deps.verifyAccessToken);
+  const organiser = await findOrganiserByOwner(deps.db, caller.userId);
+  if (!organiser) throw new HttpError(404, "No organiser application found.");
+  const raw = new URL(req.url).searchParams.get("year") ?? "";
+  const year = /^\d{4}$/.test(raw) ? Number(raw) : NaN;
+  if (!(year >= 2000 && year <= 2100)) fail({ year: "Choose a year, as four digits." });
+  const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
+    `select private.take_rate_limit($1, $2, $3, $4::interval) as allowed`,
+    [caller.userId, STATEMENT_LIMIT.bucket, STATEMENT_LIMIT.hits, STATEMENT_LIMIT.window],
+  );
+  if (!allowed) {
+    throw tooManyRequests("Too many statements downloaded. Try again later.", windowSeconds(STATEMENT_LIMIT.window), undefined, {
+      code: "rate_limited",
+    });
+  }
+
+  const rows = await deps.db.query<PayoutSumsRow & { title: string; ended: string; due_on: string; paid_on: string | null }>(
+    `select e.title, to_char(e.ends_at at time zone e.time_zone, 'YYYY-MM-DD') as ended,
+            to_char((e.ends_at + $3::interval) at time zone e.time_zone, 'YYYY-MM-DD') as due_on,
+            to_char(max(t.sent_at) filter (where t.stripe_transfer_id is not null) at time zone e.time_zone, 'YYYY-MM-DD') as paid_on,
+            ${PAYOUT_SUMS}
+     ${PAYOUT_FROM}
+        and ${EVENT_YEAR} = $2
+      group by e.id
+      order by e.ends_at, e.id`,
+    [organiser.organiserId, year, TRANSFER_DELAY],
+  );
+  const total = { gross: 0, refunded: 0, absorbed: 0, amount: 0 };
+  const lines: CsvCell[][] = rows.map((row) => {
+    const pending = Number(row.pending);
+    const settled = Number(row.paid_out) + Number(row.sent);
+    const amount = settled + pending;
+    total.gross += Number(row.before_refunds);
+    total.refunded += Number(row.refunded);
+    total.absorbed += Number(row.absorbed_fees);
+    total.amount += amount;
+    const refundedInFull = Number(row.refunded) >= Number(row.before_refunds);
+    const [status, date] = pending > 0 ? ["Due", row.due_on] : refundedInFull ? ["Refunded", null] : ["Paid", row.paid_on];
+    return [
+      row.title,
+      row.ended,
+      status,
+      { cents: Number(row.before_refunds) },
+      { cents: Number(row.refunded) },
+      { cents: Number(row.absorbed_fees) },
+      { cents: amount },
+      date,
+    ];
+  });
+  return csvResponse(`sheltuh-statement_${year}.csv`, [
+    STATEMENT_HEADER,
+    ...lines,
+    ["Total", null, null, { cents: total.gross }, { cents: total.refunded }, { cents: total.absorbed }, { cents: total.amount }, null],
+  ]);
 };
 
 /** The default view of the admin list: what still needs sending or deciding. */

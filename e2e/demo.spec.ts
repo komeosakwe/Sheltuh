@@ -86,13 +86,15 @@ for (const vp of [
     }) => {
       const checkNoApiCalls = noApiCalls(page);
       // A sample event that hasn't ended (its list closes once it has, as in live: V4), with a sample
-      // member among the six names shown before "Show more". The samples have fixed dates, so pick one
-      // that's still a day away rather than a fixed slug.
+      // member among the six names shown before "Show more". The samples' schedule starts in the current week
+      // (lib/sample-schedule.ts), so the page's clock starts an hour before the first one begins and every
+      // sample is upcoming whatever the real day.
+      await page.clock.install({ time: SAMPLES_UPCOMING_AT });
       const firstMember = (eventId: string) => getSampleGoing(eventId).attendees.slice(0, 6).find((a) => a.profileId);
       const event = sampleEvents.find(
         (e) =>
           e.ticketingMode !== "external" &&
-          Date.parse(e.endsAt ?? e.startsAt) > Date.now() + 24 * 3600_000 &&
+          Date.parse(e.endsAt ?? e.startsAt) > SAMPLES_UPCOMING_AT + 24 * 3600_000 &&
           firstMember(e.id) !== undefined,
       );
       if (!event) throw new Error("no upcoming sample event with a sample member in its first six names");
@@ -187,8 +189,8 @@ for (const vp of [
 
     test("/community is built from the sample events and calls no API", async ({ page }) => {
       const checkNoApiCalls = noApiCalls(page);
-      // The sample events have fixed dates: the page's clock starts an hour before the first one
-      // begins, so every sample is upcoming whatever the real date.
+      // The samples' schedule starts in the current week (lib/sample-schedule.ts): the page's clock starts
+      // an hour before the first one begins, so every sample is upcoming whatever the real day.
       await page.clock.install({ time: SAMPLES_UPCOMING_AT });
       await page.goto("/community");
       await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("Find your people.", { timeout: 60_000 });
@@ -217,7 +219,10 @@ for (const vp of [
       const ics = await res.text();
       expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
       expect(ics).toContain("UID:evt-thornbury-dub-session@sheltuh.com.au\r\n");
-      expect(ics).toContain("DTSTART:20261107T083000Z\r\n");
+      // The sample's start as the demo has it (moved on to the current week: lib/sample-schedule.ts), in UTC to the second.
+      const startsAt = sampleEvents.find((e) => e.slug === "thornbury-dub-session")?.startsAt ?? "";
+      expect(startsAt).not.toBe("");
+      expect(ics).toContain(`DTSTART:${startsAt.replace(/\.\d{3}Z$/, "Z").replace(/[-:]/g, "")}\r\n`);
 
       const missing = await page.request.get("/events/never-existed/calendar.ics");
       expect(missing.status()).toBe(404);

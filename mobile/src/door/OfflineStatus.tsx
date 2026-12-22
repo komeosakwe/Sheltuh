@@ -5,7 +5,7 @@ import { Button } from "~/ui/Button";
 import { TextLink } from "~/ui/TextLink";
 import { DoorIcon } from "./DoorIcon";
 import type { OfflineDoorSnapshot } from "./offline/offline-door";
-import { useNow } from "./useDoorEvents";
+import { useNow } from "~/ui/useNow";
 
 /**
  * The web's offline banner (§5.A5), from NetInfo: amber, with the alert icon and words. NetInfo can be wrong, so

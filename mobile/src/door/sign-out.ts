@@ -1,6 +1,15 @@
 import { useCallback } from "react";
-import { PLAIN_SIGN_OUT, useSignOutPrompt, type SignOutWarning } from "~/auth/useSignOutPrompt";
+import { useAuth } from "~/auth/AuthProvider";
+import { PLAIN_SIGN_OUT, useSignOutPrompt, type SignOutPrompt, type SignOutWarning } from "~/auth/useSignOutPrompt";
+import { deviceRecentSearches } from "~/fan/recent-searches-file";
+import { deviceDoorStore } from "./offline/device";
 import { useOfflineDoor } from "./offline/OfflineDoorProvider";
+import type { DoorStore } from "./offline/store";
+
+/** The phone's own data a deliberate sign-out wipes beyond the session: the Offline door and recent searches. */
+async function wipeAccountData(door: Pick<DoorStore, "wipe"> | null): Promise<void> {
+  await Promise.all([door?.wipe(), deviceRecentSearches().clear()]);
+}
 
 /** The sign-out question: plain when nothing would be lost, a warning with the number when let-ins haven't synced. */
 export function signOutWarning(unsynced: number | null): SignOutWarning {
@@ -30,7 +39,7 @@ export function signOutWarning(unsynced: number | null): SignOutWarning {
  * Signing out on purpose (the picker's Sign out), through A1's prompt: warns first when let-ins haven't synced,
  * and wipes this phone's Offline door (rows, settings and key) as part of sign-out's own cleanup, so only once the
  * session is really gone, with the next sign-in waiting for it; a failed wipe is said as A1's "couldn't clear its
- * saved data". A session that ends by itself (a 401 the session check confirms, or one found expired at launch)
+ * saved data". Recent searches go too. A session that ends by itself (a 401 the session check confirms, or one found expired at launch)
  * doesn't wipe it: its let-ins wait, encrypted, for the same account, and are wiped if another account signs in.
  */
 export function useDoorSignOut(): { signOut: () => void; ready: boolean } {
@@ -48,9 +57,32 @@ export function useDoorSignOut(): { signOut: () => void; ready: boolean } {
       return signOutWarning(null);
     }
   }, [door]);
-  const alsoWipe = useCallback(async () => {
-    await door?.wipe();
-  }, [door]);
-  const signOut = useSignOutPrompt({ warning, alsoWipe });
-  return { signOut, ready };
+  const alsoWipe = useCallback(() => wipeAccountData(door), [door]);
+  const { ask } = useSignOutPrompt({ warning, alsoWipe });
+  return { signOut: ask, ready };
+}
+
+/**
+ * Me's Sign out (the same account and session as the door's): the same warning when let-ins haven't synced, read
+ * from the phone's Offline door store without opening the door (its rows are counted for this account only), and
+ * the same wipe (the door's store and recent searches), so Me never leaves unsynced let-ins behind for the next
+ * account's sign-in to delete without a word. With a stored session that can't be refreshed (offline), the account
+ * isn't known, so its let-ins can't be counted: it warns as if some might be lost. `onSignedOut`: signed out and
+ * cleared.
+ */
+export function useAccountSignOut(onSignedOut?: () => void): SignOutPrompt {
+  const { state } = useAuth();
+  const account = state.status === "signed-in" ? state.userId : null;
+  const offline = state.status === "offline";
+  const warning = useCallback(async () => {
+    if (!account) return offline ? signOutWarning(null) : PLAIN_SIGN_OUT;
+    try {
+      return signOutWarning(await deviceDoorStore().pendingCount(account));
+    } catch {
+      // Can't tell: warn as if something might be lost.
+      return signOutWarning(null);
+    }
+  }, [account, offline]);
+  const alsoWipe = useCallback(() => wipeAccountData(deviceDoorStore()), []);
+  return useSignOutPrompt({ warning, alsoWipe, onSignedOut });
 }

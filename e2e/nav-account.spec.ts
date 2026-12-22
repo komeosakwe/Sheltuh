@@ -73,7 +73,7 @@ async function openDrawer(page: Page) {
 test.describe("phone drawer at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("signed out: 40px bold places on a 72px pitch, 56px in, dots left of the current one; Sign in orange; Escape returns to Menu", async ({ page }) => {
+  test("signed out: 40px Bootzy places on a 72px pitch, 56px in, dots left of the current one; Sign in orange; Escape returns to Menu", async ({ page }) => {
     await as(page, "signed-out");
     await page.goto("/events");
     await expect(page.locator("#site-menu a[href='/login']")).toBeAttached({ timeout: 30_000 });
@@ -82,10 +82,10 @@ test.describe("phone drawer at 390px", () => {
     // Black under a black 64px bar (the board's), no rule between them; only the wordmark and Close in the bar,
     // Close's icon centred 28px in from the right and the bar's middle.
     expect(await drawer.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).borderTopWidth])).toEqual(["rgb(0, 0, 0)", "0px"]);
-    const bar = page.locator("[data-compact-header]");
+    const bar = page.locator("[data-header-row]");
     expect(Math.round((await bar.boundingBox())?.height ?? 0)).toBe(64);
     expect(Math.round((await drawer.boundingBox())?.y ?? 0)).toBe(64);
-    await expect(bar.getByRole("link", { name: "Search" })).toHaveCount(0);
+    await expect(bar.getByRole("search")).toHaveCount(0);
     const closeIcon = await bar.getByRole("button", { name: "Close" }).locator("svg").boundingBox();
     expect(Math.round((closeIcon?.x ?? 0) + (closeIcon?.width ?? 0) / 2)).toBe(390 - 28);
     expect(Math.round((closeIcon?.y ?? 0) + (closeIcon?.height ?? 0) / 2)).toBe(32);
@@ -96,9 +96,11 @@ test.describe("phone drawer at 390px", () => {
     const places = ["Discover", "Nearby", "Community"].map((name) => site.getByRole("link", { name }));
     const boxes = await Promise.all(places.map((place) => place.boundingBox()));
     for (const [i, place] of places.entries()) {
-      expect(await place.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight, getComputedStyle(el).textTransform])).toEqual([
+      // Bootzy (the owner's call, Dec 2026), Regular only and as written.
+      expect(await place.evaluate((el) => [getComputedStyle(el).fontSize, /Bootzy/i.test(getComputedStyle(el).fontFamily), getComputedStyle(el).fontWeight, getComputedStyle(el).textTransform])).toEqual([
         "40px",
-        "700",
+        true,
+        "400",
         "none",
       ]);
       expect(Math.round(boxes[i]?.height ?? 0)).toBe(72);
@@ -152,7 +154,7 @@ test.describe("phone drawer at 390px", () => {
     // Tab stays in the bar and the drawer: past For organisers to the logo, with the drawer still open.
     await site.getByRole("link", { name: "For organisers" }).focus();
     await page.keyboard.press("Tab");
-    await expect(page.locator("[data-compact-header]").getByRole("link", { name: "Sheltüh home" })).toBeFocused();
+    await expect(page.locator("[data-header-row]").getByRole("link", { name: "Sheltüh home" })).toBeFocused();
     await expect(page.locator("#site-menu")).toBeVisible();
     await page.keyboard.press("Shift+Tab");
     await expect(site.getByRole("link", { name: "For organisers" })).toBeFocused();
@@ -172,7 +174,7 @@ test.describe("phone drawer at 320px", () => {
     const overflow = () =>
       drawer.evaluate((el) => {
         const width = document.documentElement.clientWidth;
-        const scopes = [el, document.querySelector("[data-compact-header]")];
+        const scopes = [el, document.querySelector("[data-header-row]")];
         const rights = scopes.flatMap((scope) => [...(scope?.querySelectorAll("*") ?? [])].map((child) => child.getBoundingClientRect().right));
         return Math.max(el.scrollWidth - el.clientWidth, Math.round(Math.max(...rights) - width));
       });
@@ -229,10 +231,69 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+// Latte (Dec 2026): the current row's dots sit left of its label, not over the middle of the word: the phone
+// drawer's pair (umlaut-side, two round 8px dots 24px across) at the row's 16px padding, centred on the line, with
+// the label 40px in past them. The other rows' labels stay 16px in.
+for (const width of [1024, 1440]) {
+  test.describe(`avatar menu at ${width}px, on My tickets`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test("My tickets is current, its dots left of the word and clear of it", async ({ page }) => {
+      await as(page, "member");
+      await page.goto("/tickets");
+      const avatar = page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Account" });
+      await expect(avatar).toBeVisible({ timeout: 30_000 });
+      await avatar.click();
+      // The avatar menu's own nav (the /tickets page's account sidebar is a nav named Account too).
+      const menu = page.locator("#account-menu").getByRole("navigation", { name: "Account" });
+      const tickets = menu.getByRole("link", { name: "My tickets" });
+      await expect(tickets).toHaveAttribute("aria-current", "page");
+      const geometry = await tickets.evaluate((row) => {
+        const label = row.querySelector<HTMLElement>(".umlaut");
+        if (!label) return null;
+        const before = getComputedStyle(label, "::before");
+        const rowBox = row.getBoundingClientRect();
+        const labelBox = label.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const text = range.getBoundingClientRect();
+        const dotsLeft = labelBox.left + parseFloat(before.left);
+        const dotsTop = labelBox.top + parseFloat(before.top);
+        return {
+          opacity: before.opacity,
+          colour: before.backgroundColor,
+          size: [before.width, before.height],
+          underline: getComputedStyle(label).textDecorationLine,
+          dotsFromRow: Math.round(dotsLeft - rowBox.left),
+          gapToWord: Math.round(text.left - (dotsLeft + parseFloat(before.width))),
+          offMiddle: Math.abs(dotsTop + parseFloat(before.height) / 2 - (text.top + text.height / 2)),
+        };
+      });
+      expect(geometry).not.toBeNull();
+      expect(geometry?.opacity).toBe("1");
+      expect(geometry?.colour).toBe("rgb(255, 72, 0)");
+      expect(geometry?.size).toEqual(["24px", "8px"]);
+      expect(geometry?.underline).toBe("none");
+      expect(geometry?.dotsFromRow).toBe(16);
+      expect(geometry?.gapToWord).toBe(16);
+      expect(geometry?.offMiddle ?? Infinity).toBeLessThanOrEqual(1);
+      // The other rows: no dots, the label 16px in.
+      const profile = menu.getByRole("link", { name: "Profile" });
+      await expect(profile.locator(".umlaut")).toHaveCount(0);
+      const profileLabel = await profile.evaluate((row) => {
+        const range = document.createRange();
+        range.selectNodeContents(row.querySelector("span") ?? row);
+        return Math.round(range.getBoundingClientRect().left - row.getBoundingClientRect().left);
+      });
+      expect(profileLabel).toBe(16);
+    });
+  });
+}
+
 test.describe("avatar menu at 1280px, scrolled", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test("sits 8px under the header (100, then 92 once scrolled), its right edge on the avatar's; Log out goes home", async ({ page }) => {
+  test("sits 8px under the 64px header (scrolled too), its right edge on the avatar's; Log out goes home", async ({ page }) => {
     await as(page, "member");
     await page.goto("/events");
     const avatar = page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Account" });
@@ -248,7 +309,8 @@ test.describe("avatar menu at 1280px, scrolled", () => {
     await page.keyboard.press("Escape");
     await page.evaluate(() => document.querySelector("main")?.style.setProperty("min-height", "300vh"));
     await page.evaluate(() => window.scrollTo(0, 400));
-    await expect.poll(async () => Math.round((await page.locator("header").first().boundingBox())?.height ?? 0)).toBe(92);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400);
+    expect(Math.round((await page.locator("header").first().boundingBox())?.height ?? 0)).toBe(64);
     await avatar.click();
     await expect(panel).toBeVisible();
     await expect.poll(place).toEqual({ top: 8, right: 0, width: 280 });

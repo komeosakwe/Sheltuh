@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Button, ButtonLink } from "@/components/ui/Button";
-import { EmptyState, Notice, PageHeader, Panel } from "@/components/ui/Section";
+import { useCallback, useMemo, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import DashEmptyState from "@/components/dashboard/ui/DashEmptyState";
+import { TicketIcon } from "@/components/dashboard/ui/icons";
+import { Notice, Panel } from "@/components/ui/Section";
 import { viewsCoverage, isViewsUnreliable, unreliableDays } from "@/lib/analytics-data";
 import { daysInRange, formatAudExact, formatCount } from "@/lib/analytics-format";
 import { rangeLabel, rangeSearch, toQuery } from "@/lib/analytics-range";
@@ -17,6 +19,7 @@ import ExportCsvButton from "./ExportCsvButton";
 import { ValueOrNoData } from "./NoData";
 import OutboundClicks from "./OutboundClicks";
 import { AnalyticsPrivacyNote, LaterStagesNote, ViewsFootnote } from "./Notes";
+import AnalyticsTopBar from "./AnalyticsTopBar";
 import RangeControls from "./RangeControls";
 import { STATUS_LABEL, buildStats, failureKind, rangeErrorMessage, rowConversion, useKeyedLoad } from "./shared";
 import StatGrid from "./StatGrid";
@@ -36,14 +39,17 @@ export default function AnalyticsOverview() {
   );
 }
 
-function header(action?: ReactNode) {
+/**
+ * The page's head (Latte's FINAL 807:11685): "Analytics" (Heading/H1, 40, -6%) and, 24px under it, its line (Body/M,
+ * text/secondary). The frame draws the H1 in text/secondary; the owner flagged that as looking faded, so it's in
+ * text/primary like every other dashboard page's H1 (Events, Payouts, Settings 434:7610).
+ */
+function header() {
   return (
-    <PageHeader
-      size="md"
-      eyebrow="Organiser"
-      title="Analytics"
-      action={action}
-    />
+    <div data-analytics-head="" className="flex min-w-0 flex-col gap-6">
+      <h1 className="dash-h1 break-words">Analytics</h1>
+      <p className="dash-body-m text-muted">Orders, sales and page views across your events.</p>
+    </div>
   );
 }
 
@@ -57,6 +63,10 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
   const { loading, error, data, stale } = useKeyedLoad<Overview>(key, load);
   const label = rangeLabel(range);
   const failure = error ? failureKind(error) : null;
+  // The top bar's search (807:11697): narrows the By event table by title.
+  const [search, setSearch] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [dismissedRangeError, setDismissedRangeError] = useState<string | null>(null);
 
   if (failure === "forbidden") {
     return (
@@ -67,6 +77,7 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
     );
   }
 
+  const rangeError = rangeErrorMessage(error);
   const controls = (
     <RangeControls
       value={range}
@@ -74,11 +85,12 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
       allowAllTime={false}
       busy={loading}
       today={today}
-      rangeError={rangeErrorMessage(error)}
+      rangeError={rangeError}
+      stacked
     />
   );
 
-  const exportButton = data && !error && (
+  const exportButton = data && !error && data.events.length > 0 && (
     <ExportCsvButton
       rangeLabel={label}
       filename={`sheltuh-analytics_${data.range.from}_${data.range.to}.csv`}
@@ -86,17 +98,34 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
     />
   );
 
+  // A range the API refused opens ••• so its message on To is seen; closing it puts that message away.
+  const menuShown = menuOpen || (rangeError !== null && rangeError !== dismissedRangeError);
+  function setMenuShown(open: boolean) {
+    setMenuOpen(open);
+    if (!open) setDismissedRangeError(rangeError);
+  }
+
+  // 24px between the head, the top bar and what follows, as the FINAL Analytics frame (807:11685) spaces them.
   return (
-    <>
-      {header(exportButton || undefined)}
-      <div className="flex flex-col gap-12 sm:gap-16">
-        {controls}
-        {renderResults()}
-      </div>
+    <div className="flex flex-col gap-6">
+      {header()}
+      <AnalyticsTopBar
+        query={search}
+        onQueryChange={setSearch}
+        menuOpen={menuShown}
+        onMenuOpenChange={setMenuShown}
+        menu={
+          <>
+            {controls}
+            {exportButton}
+          </>
+        }
+      />
+      {renderResults()}
       <p role="status" className="sr-only">
         {data && !loading && !error ? `Showing ${label}.` : ""}
       </p>
-    </>
+    </div>
   );
 
   function renderResults() {
@@ -121,23 +150,34 @@ function OverviewReport({ getToken }: { getToken: GetToken }) {
     }
     if (data.events.length === 0) {
       return (
-        <EmptyState
-          title="Nothing to show yet"
-          action={
-            <ButtonLink size="lg" href="/dashboard/new">
-              New event
-            </ButtonLink>
-          }
+        <DashEmptyState
+          name="analytics"
+          icon={TicketIcon}
+          title="No orders yet"
+          headingLevel={2}
         >
-          Analytics start when your first event is published.
-        </EmptyState>
+          When people buy tickets, each order shows up here with the buyer, tickets and money in. You can export it as a
+          CSV.
+        </DashEmptyState>
       );
     }
-    return <OverviewBody data={data} busy={loading || stale} />;
+    return <OverviewBody data={data} busy={loading || stale} search={search} />;
   }
 }
 
-function OverviewBody({ data, busy }: { data: Overview; busy: boolean }) {
+/** The events whose title has every word of `search` (any case); all of them for an empty search. */
+export function eventsMatching<T extends { title: string }>(events: T[], search: string): T[] {
+  const words = search.toLocaleLowerCase("en-AU").split(/\s+/).filter(Boolean);
+  if (words.length === 0) return events;
+  return events.filter((event) => {
+    const title = (event.title || "Untitled event").toLocaleLowerCase("en-AU");
+    return words.every((word) => title.includes(word));
+  });
+}
+
+function OverviewBody({ data, busy, search }: { data: Overview; busy: boolean; search: string }) {
+  const shown = eventsMatching(data.events, search);
+  const searching = shown.length !== data.events.length;
   const coverage = viewsCoverage(data.range, data.viewsTrackedSince);
   const counted = coverage !== "none";
   const previousCounted = data.previous ? viewsCoverage(data.previous.range, data.viewsTrackedSince) !== "none" : false;
@@ -188,7 +228,7 @@ function OverviewBody({ data, busy }: { data: Overview; busy: boolean }) {
             { key: "conversion", label: "Conversion", numeric: true },
             ...(clicks ? [{ key: "clicks", label: "Ticket link clicks", numeric: true }] : []),
           ]}
-          rows={data.events.map((event) => ({
+          rows={shown.map((event) => ({
             key: event.eventId,
             header: (
               <span className="flex flex-col">
@@ -216,7 +256,8 @@ function OverviewBody({ data, busy }: { data: Overview; busy: boolean }) {
                 : []),
             ],
           }))}
-          totals={[
+          // The totals are every event's, so they're shown only while the table lists every event.
+          totals={searching ? undefined : [
             <ValueOrNoData key="v" value={counted ? formatCount(data.totals.views) : null} />,
             formatCount(data.totals.orders),
             formatCount(data.totals.ticketsSold),
@@ -226,6 +267,17 @@ function OverviewBody({ data, busy }: { data: Overview; busy: boolean }) {
             ...(clicks ? [formatCount(clicks.total)] : []),
           ]}
         />
+        {shown.length === 0 && (
+          <p role="status" className="mt-4 dash-body-s text-muted">
+            No events match &ldquo;{search.trim()}&rdquo;.
+          </p>
+        )}
+        {searching && shown.length > 0 && (
+          <p className="mt-4 dash-body-s text-muted">
+            Showing {formatCount(shown.length)} of {formatCount(data.events.length)} events. The numbers above are for
+            every event.
+          </p>
+        )}
         {data.eventsTruncated && (
           <p className="mt-4 text-xs text-muted">
             Only your first 500 events are listed. The totals include every event.

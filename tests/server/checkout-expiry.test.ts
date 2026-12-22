@@ -52,6 +52,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these tests.
+  vi.stubEnv("APP_PAYMENT_SHEET", "1");
   admin = await signUpAdmin(api);
   organiser = await approvedOrganiser(api, admin);
   // One session per order, named after it, so each Stripe call can be traced to its order.
@@ -63,6 +65,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const PAID = [{ id: "ga", name: "GA", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 }];
@@ -521,6 +524,33 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
     expect(await seatStates(api, seated.eventId)).toMatchObject({ A1: "free" });
     // Released orders leave no bookkeeping behind.
     expect(await api.db.query(`select order_id from private.checkout_expiry_checks`)).toEqual([]);
+  });
+
+  it("web sessions and the app's payment intents in one run: each closed its own way (expired, or cancelled)", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const event = await paidEvent();
+    const web = (await gaOrder(event, 1)).orderId;
+    const app = await checkout(event.eventId, {
+      lineItems: [{ ticketTypeId: "ga", quantity: 1 }],
+      paymentUi: "payment_sheet",
+      buyerEmail: "fan@example.com",
+      buyerName: "Zoë Smith",
+    });
+    expect(app.status).toBe(201);
+    const appId = app.body.orderId as string;
+    const pi = await sessionOf(appId);
+    expect(pi).toMatch(/^pi_/);
+    await age(web, CHECKOUT_PAY_MINUTES + 1);
+    await age(appId, CHECKOUT_PAY_MINUTES + 1);
+
+    expect(await runCheckoutExpiry(api.deps)).toMatchObject({ claimed: 2, released: 2, complete: 0, failed: 0 });
+    expect(expireCalls()).toEqual([await sessionOf(web)]);
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledTimes(1);
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledWith(pi, { cancellation_reason: "abandoned" }, CHECKOUT_EXPIRY_STRIPE_REQUEST);
+    expect((await order(web)).status).toBe("failed");
+    expect((await order(appId)).status).toBe("failed");
+    // Cleaned up, nothing left for a second run.
+    expect((await runCheckoutExpiry(api.deps)).claimed).toBe(0);
   });
 
   it("idempotent: a second run finds nothing and asks Stripe nothing", async () => {

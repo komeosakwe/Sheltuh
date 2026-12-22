@@ -1,5 +1,6 @@
 import { MIN_PAID_TICKET_CENTS } from "@/lib/fees";
 import { groupTicketsEnabled } from "@/lib/group-tickets-flag";
+import { stripDirectionControls } from "@/lib/text-direction";
 import { MAX_GROUP_SIZE } from "@/lib/ticket-groups";
 import { URL_DISALLOWED } from "@/lib/ticketing";
 import { localToUtcIso, PLATFORM_TIME_ZONE } from "@/lib/time-zones";
@@ -177,7 +178,7 @@ export function requireMelbourneDateTime(
   return requireLocalDateTime(value, field, errors, PLATFORM_TIME_ZONE);
 }
 
-/** The editor's limit (components/dashboard/editor/draft.ts), enforced here too. */
+/** The editor's limit (lib/event-draft.ts), enforced here too. */
 export const MAX_TICKET_DESCRIPTION_LENGTH = 300;
 /** Ticket types per event: an event's moderation log and records carry the whole list, so it's bounded. */
 export const MAX_TICKET_TYPES = 20;
@@ -225,11 +226,13 @@ export function requireTicketTypes(
       return;
     }
     const t = raw as Record<string, unknown>;
-    const name = typeof t.name === "string" ? t.name.trim() : "";
+    // Text-direction control characters removed first (lib/text-direction.ts), as for the event's own text.
+    const name = typeof t.name === "string" ? stripDirectionControls(t.name).trim() : "";
+    const description = typeof t.description === "string" ? stripDirectionControls(t.description).trim() : "";
     if (!name) errors[`${prefix}.name`] = "Enter a ticket name.";
     else if (name.length > 150) errors[`${prefix}.name`] = "Must be 150 characters or fewer.";
 
-    if (typeof t.description === "string" && t.description.trim().length > MAX_TICKET_DESCRIPTION_LENGTH) {
+    if (description.length > MAX_TICKET_DESCRIPTION_LENGTH) {
       errors[`${prefix}.description`] = `Must be ${MAX_TICKET_DESCRIPTION_LENGTH} characters or fewer.`;
     }
 
@@ -294,7 +297,7 @@ export function requireTicketTypes(
     result.push({
       id,
       name,
-      description: typeof t.description === "string" && t.description.trim() ? t.description.trim() : undefined,
+      description: description || undefined,
       priceCents: priceCents as number,
       feePolicy: feePolicy as FeePolicy,
       quantityAvailable: quantityAvailable as number,
@@ -395,4 +398,43 @@ export function parseFocusQuery(url: string): { x: number; y: number } | null {
     return raw === null ? undefined : /^\d{1,3}$/.test(raw) ? Number(raw) : Number.NaN;
   };
   return parseImageFocus(digits("fx"), digits("fy"));
+}
+
+/** An ISO 8601 instant with a zone, as EventRecord.updatedAt is sent (`2026-12-12T01:02:03.456Z`). */
+const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+export const EXPECTED_UPDATED_AT_MESSAGE = "Send the updatedAt of the version you're editing.";
+
+/**
+ * An optional `expectedUpdatedAt`: absent or null, none (null); otherwise an
+ * ISO 8601 instant with a zone (EventRecord.updatedAt as it was read), with
+ * every part in range so the database reads it too (a 30 February or an hour
+ * of 24 is refused here, not a 500 there). Anything else sets
+ * errors.expectedUpdatedAt.
+ */
+export function parseOptionalExpectedUpdatedAt(value: unknown, errors: Record<string, string>): string | null {
+  if (value === undefined || value === null) return null;
+  const match = typeof value === "string" ? ISO_INSTANT.exec(value) : null;
+  if (!match) {
+    errors.expectedUpdatedAt = EXPECTED_UPDATED_AT_MESSAGE;
+    return null;
+  }
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
+  const [offsetHours, offsetMinutes] = [Number(match[7] ?? 0), Number(match[8] ?? 0)];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const valid =
+    year >= 1 &&
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day &&
+    hour <= 23 &&
+    minute <= 59 &&
+    second <= 59 &&
+    offsetHours <= 14 &&
+    offsetMinutes <= 59;
+  if (!valid) {
+    errors.expectedUpdatedAt = EXPECTED_UPDATED_AT_MESSAGE;
+    return null;
+  }
+  return match[0];
 }

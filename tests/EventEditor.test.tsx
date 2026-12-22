@@ -132,14 +132,14 @@ describe("EventEditor — Melbourne-local date/time inputs, independent of the b
   it("renders start/end inputs in Melbourne time when the runtime's local timezone is UTC", async () => {
     process.env.TZ = "UTC";
     renderEditor();
-    expect(screen.getByLabelText("Start date")).toHaveValue("2026-09-25");
+    expect(screen.getByLabelText("Starts · date")).toHaveValue("2026-09-25");
     expect(screen.getByLabelText("Start time")).toHaveValue("20:00");
   });
 
   it("renders start/end inputs in Melbourne time when the runtime's local timezone is a non-Melbourne zone (America/New_York)", async () => {
     process.env.TZ = "America/New_York";
     renderEditor();
-    expect(screen.getByLabelText("Start date")).toHaveValue("2026-09-25");
+    expect(screen.getByLabelText("Starts · date")).toHaveValue("2026-09-25");
     expect(screen.getByLabelText("Start time")).toHaveValue("20:00");
   });
 
@@ -168,7 +168,7 @@ describe("EventEditor — an event outside Victoria: inputs in its own zone (own
     // 10:00Z is 6:00 pm AWST, 13:00Z 9:00 pm AWST (8:00 pm and 11:00 pm in Melbourne).
     updateEventDraft.mockResolvedValue({ ...BASE_EVENT, suburb: "Perth", state: "WA", timeZone: "Australia/Perth" });
     renderEditor({ suburb: "Perth", state: "WA", timeZone: "Australia/Perth" });
-    expect(screen.getByLabelText("Start date")).toHaveValue("2026-09-25");
+    expect(screen.getByLabelText("Starts · date")).toHaveValue("2026-09-25");
     expect(screen.getByLabelText("Start time")).toHaveValue("18:00");
     expect(screen.getByLabelText("End time")).toHaveValue("21:00");
     expect(screen.getByText("Starts (Perth time)")).toBeInTheDocument();
@@ -186,7 +186,7 @@ describe("EventEditor — an event outside Victoria: inputs in its own zone (own
 
   it("a late Perth start is on Perth's date (11:30 pm Thursday, though Friday in Melbourne)", () => {
     renderEditor({ state: "WA", timeZone: "Australia/Perth", startsAt: "2026-09-24T15:30:00.000Z" });
-    expect(screen.getByLabelText("Start date")).toHaveValue("2026-09-24");
+    expect(screen.getByLabelText("Starts · date")).toHaveValue("2026-09-24");
     expect(screen.getByLabelText("Start time")).toHaveValue("23:30");
   });
 
@@ -214,19 +214,19 @@ describe("EventEditor — session-expiry recovery preserves the form", () => {
     );
 
     // Change a field so we can prove it survives the expiry + recovery round-trip.
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Updated title" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Updated title" } });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(sessionError.message));
     // The field edited above is still there — the expired save never cleared it.
-    expect(screen.getByLabelText("Title")).toHaveValue("Updated title");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Updated title");
 
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "hunter2" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(signIn).toHaveBeenCalledWith("owner@example.com", "hunter2", undefined));
     // Recovery never navigated away — the field is still there after sign-in.
-    expect(screen.getByLabelText("Title")).toHaveValue("Updated title");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Updated title");
     // Said politely, with focus on the button to try again (the sign-in form has gone).
     expect(screen.getByRole("status")).toHaveTextContent("Signed in again. Your changes are still here — save when you’re ready.");
     expect(screen.getByRole("button", { name: "Save draft" })).toHaveFocus();
@@ -247,7 +247,7 @@ describe("EventEditor — never saves as another account", () => {
         <EventEditor getToken={getToken} initial={BASE_EVENT} onSaved={vi.fn()} />
       </FakeAuthProvider>,
     );
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Updated title" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Updated title" } });
     view.rerender(
       <FakeAuthProvider value={auth({ userId: "user-other", email: "other@example.com" })}>
         <EventEditor getToken={getToken} initial={BASE_EVENT} onSaved={vi.fn()} />
@@ -259,7 +259,7 @@ describe("EventEditor — never saves as another account", () => {
     expect(updateEventDraft).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Email")).toHaveValue("owner@example.com");
     expect(screen.getByText(/^You're signed in as a different account/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Title")).toHaveValue("Updated title");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Updated title");
   });
 });
 
@@ -276,7 +276,7 @@ describe("EventEditor — publishing", () => {
     publishEvent.mockResolvedValue({ ...BASE_EVENT, title: "Edited title", status: "published" });
     const { onSaved } = renderEditor({ location: CONFIRMED_PIN_LOCATION });
 
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Edited title" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Edited title" } });
     publish();
 
     await waitFor(() => expect(publishEvent).toHaveBeenCalledTimes(1));
@@ -288,11 +288,11 @@ describe("EventEditor — publishing", () => {
 
   it("publishes nothing while the form has errors (the question closes, the field is focused)", async () => {
     renderEditor({ location: CONFIRMED_PIN_LOCATION });
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "" } });
     publish();
 
     await waitFor(() => expect(screen.getByText("Enter an event title.")).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("Event name")).toHaveFocus());
     expect(screen.queryByRole("button", { name: "Publish now" })).toBeNull();
     expect(updateEventDraft).not.toHaveBeenCalled();
     expect(publishEvent).not.toHaveBeenCalled();
@@ -316,14 +316,14 @@ const OTHER = { userId: "user-other", email: "other@example.com" };
 
 /** Fills a new event's required fields (its default ticket is a free one, already valid once named). */
 function fillNewEvent() {
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Night Market" } });
-  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Stalls and music." } });
+  fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
+  fireEvent.change(screen.getByLabelText("Short description"), { target: { value: "Stalls and music." } });
   fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Venue" } });
-  fireEvent.change(screen.getByLabelText("Venue address"), { target: { value: "1 Test St" } });
-  fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Fitzroy" } });
-  fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
+  fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Fitzroy" } });
+  fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-  fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General Admission" } });
 }
@@ -347,13 +347,13 @@ async function expectRecoveryForOwner() {
 describe("EventEditor — the other-account check on every action", () => {
   it("Publish: someone else signed in by now: nothing is saved or published", async () => {
     const { become } = renderAs(PINNED_EVENT);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Edited title" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Edited title" } });
     become(OTHER);
     publish();
     await expectRecoveryForOwner();
     expect(updateEventDraft).not.toHaveBeenCalled();
     expect(publishEvent).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Title")).toHaveValue("Edited title");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Edited title");
   });
 
   it("a new event: someone else signed in by now: it isn't created", async () => {
@@ -363,7 +363,7 @@ describe("EventEditor — the other-account check on every action", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await expectRecoveryForOwner();
     expect(createEventDraft).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Title")).toHaveValue("Night Market");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Night Market");
   });
 });
 
@@ -403,7 +403,7 @@ describe("EventEditor — an account change mid-save (after the check, before th
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     session.become(OTHER);
     await expectRecoveryForOwner();
-    expect(screen.getByLabelText("Title")).toHaveValue("Night Market");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Night Market");
   });
 
   it("with no change, the save goes through with the owner's token", async () => {
@@ -492,6 +492,8 @@ describe("EventEditor — sequential release (opens when the ticket above sells 
     updateEventDraft.mockResolvedValue({ ...BASE_EVENT });
     renderEditor({ ticketTypes: [TIER("a", "First"), TIER("b", "Second", { opensAfterPrevious: true })] });
     showStep(2);
+    // A saved ticket type is a summary row: Edit opens its fields.
+    fireEvent.click(screen.getByRole("button", { name: "Edit First" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Remove this ticket type" })[0]);
     expect(screen.queryByLabelText(LABEL)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
@@ -523,9 +525,9 @@ describe("EventEditor — bold, italic and underline in the description", () => 
   it("formats the selected words from the toolbar or the keyboard, says how in the hint, and saves the markers", async () => {
     updateEventDraft.mockResolvedValue({ ...BASE_EVENT });
     renderEditor({ description: "Doors at seven. Bring ID." });
-    const description = screen.getByLabelText("Description") as HTMLTextAreaElement;
+    const description = screen.getByLabelText("Short description") as HTMLTextAreaElement;
     expect(description).toHaveAccessibleDescription(
-      "Shown in About this event. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+      "Shown under the title. 2–3 sentences. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
     );
     expect(screen.getByRole("group", { name: "Format text" })).toBeInTheDocument();
 
@@ -545,7 +547,7 @@ describe("EventEditor — bold, italic and underline in the description", () => 
   it("keeps the hint with the field's error", async () => {
     renderEditor({ description: "" });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    const description = screen.getByLabelText("Description");
+    const description = screen.getByLabelText("Short description");
     await waitFor(() => expect(description).toHaveAttribute("aria-invalid", "true"));
     expect(description.getAttribute("aria-describedby")).toBe("description-hint description-error");
   });

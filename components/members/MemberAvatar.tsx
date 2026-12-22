@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import InitialsAvatar from "@/components/ui/InitialsAvatar";
 import type { GetToken } from "@/lib/api/client";
 import { useAvatarObjectUrl } from "./useAvatarObjectUrl";
@@ -16,7 +16,11 @@ const SIZE_CLASS = { md: "size-8", face: "size-9", nav: "size-10", card: "size-1
  * list fetches only the rows people see).
  *
  * `fallback="placeholder"`: a plain cream circle instead of the initials (the account's own avatar in
- * the avatar menu and the phone drawer, as the "Navigation" board draws it).
+ * the avatar menu and the phone drawer, as the "Navigation" board draws it). An element: that, filling
+ * the avatar's box (the account sidebar's orange initial).
+ *
+ * `shape="rounded"`: the photo in a rounded square (radius 8) rather than the circle (the account
+ * sidebar, Latte's 1201 frames).
  */
 export default function MemberAvatar({
   name,
@@ -26,6 +30,7 @@ export default function MemberAvatar({
   index = 0,
   lazy = false,
   fallback = "initials",
+  shape = "circle",
 }: {
   name: string;
   /** `avatarUrl` / `avatarThumbUrl` from the API; unset: initials. */
@@ -35,7 +40,8 @@ export default function MemberAvatar({
   /** The row's place in its list, for the initials' fill. */
   index?: number;
   lazy?: boolean;
-  fallback?: "initials" | "placeholder";
+  fallback?: "initials" | "placeholder" | ReactElement;
+  shape?: "circle" | "rounded";
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(!lazy);
@@ -67,7 +73,9 @@ export default function MemberAvatar({
     <span ref={ref} aria-hidden="true" className={`flex shrink-0 ${SIZE_CLASS[size]}`}>
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element -- a local object URL (the photo needs the bearer token)
-        <img src={src} alt="" data-member-photo="" className="size-full rounded-full object-cover" />
+        <img src={src} alt="" data-member-photo="" className={`size-full object-cover ${shape === "rounded" ? "rounded-control" : "rounded-full"}`} />
+      ) : typeof fallback !== "string" ? (
+        fallback
       ) : fallback === "placeholder" ? (
         <span data-avatar-placeholder="" className="size-full rounded-full bg-avatar-placeholder" />
       ) : (

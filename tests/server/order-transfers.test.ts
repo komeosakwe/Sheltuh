@@ -1,11 +1,18 @@
 import Stripe from "stripe";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { calculateBookingFeeCents } from "@/lib/fees";
+import { centsToDecimal } from "@/lib/server/csv";
 import { drainEmailOutbox } from "@/lib/server/email-outbox";
 import { runEmailOutboxCron } from "@/lib/server/handlers/email-outbox";
 import { createCheckout, stripeWebhook } from "@/lib/server/handlers/orders";
 import { adminListPaymentExceptions } from "@/lib/server/handlers/payment-exceptions";
-import { adminListTransfers, adminTransferAction, getMyPayouts, runPayoutsCron } from "@/lib/server/handlers/payouts";
+import {
+  adminListTransfers,
+  adminTransferAction,
+  getMyPayoutStatement,
+  getMyPayouts,
+  runPayoutsCron,
+} from "@/lib/server/handlers/payouts";
 import {
   classifyTransferError,
   MAX_TRANSFER_ATTEMPTS,
@@ -75,6 +82,8 @@ beforeEach(async () => {
   paymentSeq = 0;
   // Support Sheltüh is paused unless the switch is on (lib/support.ts).
   vi.stubEnv("NEXT_PUBLIC_SUPPORT_SHELTUH", "1");
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these tests.
+  vi.stubEnv("APP_PAYMENT_SHEET", "1");
 });
 
 afterEach(() => {
@@ -584,6 +593,75 @@ describe("the transfer", () => {
     expect(logged).not.toContain(order.orderId);
     expect(logged).not.toContain(ACCOUNT);
     expect(logged).not.toContain(order.pi);
+  });
+});
+
+describe("an app checkout (the native app's payment intent, paymentUi payment_sheet)", () => {
+  /** An app checkout paid through payment_intent.succeeded, as Stripe would send it for the fake's own intent. */
+  async function paidAppOrder(options: { delayed: boolean; support?: number }) {
+    api.delayedPayouts = options.delayed;
+    const res = await api.call(createCheckout, {
+      params: { eventId: event.eventId },
+      body: {
+        lineItems: [{ ticketTypeId: "ga", quantity: 2 }],
+        ...(options.support ? { supportCents: options.support } : {}),
+        paymentUi: "payment_sheet",
+        buyerEmail: "buyer@example.com",
+        buyerName: "Ada Buyer",
+      },
+    });
+    expect(res.status).toBe(201);
+    const orderId = res.body.orderId as string;
+    const [{ pi }] = await api.db.query<{ pi: string }>(`select stripe_checkout_session_id as pi from public.orders where id = $1`, [orderId]);
+    const intent = api.stripe.payments.intents.get(pi)!;
+    intent.status = "succeeded";
+    intent.amount_received = intent.amount;
+    const paid = await api.send(
+      stripeWebhook,
+      stripeWebhookRequest({
+        id: `evt_paid_${pi}`,
+        type: "payment_intent.succeeded",
+        data: { object: { ...intent, latest_charge: intent.latest_charge.id } },
+      }),
+    );
+    expect({ status: paid.status, body: paid.body }).toEqual({ status: 200, body: { received: true } });
+    api.deferred.length = 0;
+    const row = await orderRow(orderId);
+    expect(row.status).toBe("paid");
+    return { orderId, pi, intent, row };
+  }
+
+  it("a transfer order (DELAYED_PAYOUTS) paid in the app passes checkCharge against its own payment intent and is sent", async () => {
+    const { orderId, pi, intent, row } = await paidAppOrder({ delayed: true, support: 700 });
+    expect(row.payout_method).toBe("transfer");
+    // What Stripe's charge for it carries: a plain platform charge in the order's group, naming the order.
+    expect(intent).toMatchObject({ transfer_group: orderId, transfer_data: null, application_fee_amount: null, metadata: { orderId } });
+    expect(intent.latest_charge).toMatchObject({ transfer_data: null, on_behalf_of: null, amount: row.total_cents });
+    await endedHoursAgo(49);
+
+    expect(await run()).toEqual({ claimed: 1, sent: 1, retrying: 0, held: 0, failed: 0, leaseLost: 0 });
+    expect(api.stripe.paymentIntents.retrieve).toHaveBeenCalledWith(pi, { expand: ["latest_charge"] }, { timeout: 10_000, maxNetworkRetries: 0 });
+    const [params] = api.stripe.transfers.create.mock.calls[0];
+    expect(params).toStrictEqual({
+      amount: row.total_cents - row.support_cents - row.application_fee_cents,
+      currency: "aud",
+      destination: ACCOUNT,
+      source_transaction: `ch_${pi}`,
+      transfer_group: orderId,
+      metadata: { orderId, eventId: event.eventId },
+    });
+    expect(await transferOf(orderId)).toMatchObject({ status: "sent", stripe_transfer_id: "tr_test_1" });
+  });
+
+  it("a destination order paid in the app carries its organiser's transfer on the charge, and is never queued for a transfer", async () => {
+    const { orderId, intent, row } = await paidAppOrder({ delayed: false });
+    expect(row.payout_method).toBe("destination");
+    expect(intent).toMatchObject({ application_fee_amount: row.application_fee_cents, transfer_data: { destination: ACCOUNT } });
+    expect(intent.latest_charge).toMatchObject({ transfer_data: { destination: ACCOUNT }, application_fee_amount: row.application_fee_cents });
+    await endedHoursAgo(49);
+    expect(await run()).toMatchObject({ claimed: 0, sent: 0 });
+    expect(await transferOf(orderId)).toBeUndefined();
+    expect(api.stripe.transfers.create).not.toHaveBeenCalled();
   });
 });
 
@@ -1924,6 +2002,7 @@ describe("GET /api/organisers/me/payouts", () => {
     const theirs = await api.call(getMyPayouts, { token: otherOrganiser.token });
     expect(theirs.body.items).toEqual([]);
     expect(theirs.body.totals).toEqual({ paidOutCents: 0, pendingCents: 0, sentCents: 0 });
+    expect(theirs.body.statementYears).toEqual([]);
   });
 
   it("says whether payouts are delayed, and pages", async () => {
@@ -1941,6 +2020,211 @@ describe("GET /api/organisers/me/payouts", () => {
     // Totals cover every event, not the page.
     expect(first.body.totals.pendingCents).toBe(second.body.totals.pendingCents);
     expect(first.body.totals.pendingCents).toBeGreaterThan(0);
+  });
+});
+
+describe("GET /api/organisers/me/payouts: gross, refunds, absorbed fees, paid at and this year", () => {
+  /** The invariant every row keeps (no admin-cancelled transfers here). */
+  const balances = (i: OrganiserPayoutEvent) =>
+    expect((i.beforeRefundsCents ?? 0) - (i.refundedCents ?? 0)).toBe(i.paidOutCents + i.pendingCents + i.sentCents);
+
+  it("adds every order ever paid, takes off full refunds only, counts absorbed fees on paid orders, and dates the last transfer", async () => {
+    const sent = await makeOrder();
+    const absorbed = await makeOrder({ lines: [{ ticketTypeId: "vip", quantity: 1 }] });
+    const refunded = await makeOrder({ delayed: false });
+    const partial = await makeOrder({ delayed: false });
+    await refund(refunded, refunded.total);
+    await refund(partial, 500);
+    // Never paid: not counted anywhere.
+    await makeOrder({ paid: false });
+    await endedHoursAgo(49);
+    await run();
+
+    const res = await api.call(getMyPayouts, { token: organiser.token });
+    expect(res.status).toBe(200);
+    const [item] = res.body.items as OrganiserPayoutEvent[];
+    expect(item).toMatchObject({
+      eventId: event.eventId,
+      beforeRefundsCents: sent.share + absorbed.share + refunded.share + partial.share,
+      refundedCents: refunded.share,
+      paidOutCents: partial.share,
+      sentCents: sent.share + absorbed.share,
+      pendingCents: 0,
+      // The VIP ticket's whole booking fee came out of the organiser's share; GA's buyers paid theirs.
+      absorbedFeesCents: calculateBookingFeeCents(8000),
+      paidAt: expect.any(String),
+    });
+    balances(item);
+    const [last] = await api.db.query<{ sent_at: Date }>(`select max(sent_at) as sent_at from private.order_transfers`);
+    expect(item.paidAt).toBe(new Date(last.sent_at).toISOString());
+  });
+
+  it("an event whose every order was refunded is still listed; one with only unpaid orders isn't", async () => {
+    const order = await makeOrder({ delayed: false });
+    await refund(order, order.total);
+    const other = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS });
+    await makeOrder({ on: other, paid: false });
+    const res = await api.call(getMyPayouts, { token: organiser.token });
+    expect(res.body.items).toEqual([
+      expect.objectContaining({ eventId: event.eventId, beforeRefundsCents: order.share, refundedCents: order.share, paidOutCents: 0, absorbedFeesCents: 0 }),
+    ]);
+    expect(res.body.items[0]).not.toHaveProperty("paidAt");
+    balances(res.body.items[0]);
+  });
+
+  it("sums this year by each event's end in its own zone, and lists the years with a statement", async () => {
+    const [{ year }] = await api.db.query<{ year: number }>(`select extract(year from now() at time zone 'Australia/Melbourne')::int as year`);
+    const thisYear = await makeOrder({ delayed: false, lines: [{ ticketTypeId: "vip", quantity: 1 }] });
+    const lastYearEvent = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS, title: "Last year" });
+    await makeOrder({ on: lastYearEvent, delayed: false });
+    const refunded = await makeOrder({ delayed: false });
+    await refund(refunded, refunded.total);
+    // This event's end in its own zone: mid-year now, so no time zone moves it.
+    await api.db.query(`update public.events set starts_at = make_timestamptz($2, 6, 1, 20, 0, 0, 'Australia/Perth'),
+                          ends_at = make_timestamptz($2, 6, 1, 23, 0, 0, 'Australia/Perth'), state = 'WA', time_zone = 'Australia/Perth'
+                         where id = $1`, [event.eventId, year]);
+    // 11:30 pm on 31 December last year in Perth: 2:30 am on 1 January in Melbourne, still last year for the event.
+    await api.db.query(`update public.events set starts_at = make_timestamptz($2, 12, 31, 20, 0, 0, 'Australia/Perth'),
+                          ends_at = make_timestamptz($2, 12, 31, 23, 30, 0, 'Australia/Perth'), state = 'WA', time_zone = 'Australia/Perth'
+                         where id = $1`, [lastYearEvent.eventId, year - 1]);
+
+    const res = await api.call(getMyPayouts, { token: organiser.token });
+    expect(res.body.year).toEqual({
+      year,
+      paidOutCents: thisYear.share,
+      absorbedFeesCents: calculateBookingFeeCents(8000),
+      refundedCents: refunded.share,
+    });
+    expect(res.body.statementYears).toEqual([year, year - 1]);
+  });
+
+  it("is rate limited per account (60 a minute)", async () => {
+    await api.db.query(
+      `insert into private.rate_limits (user_id, bucket, window_started_at, hits) values ($1, 'organiser_payouts', now(), 60)`,
+      [organiser.userId],
+    );
+    const res = await api.call(getMyPayouts, { token: organiser.token });
+    expect(res.status).toBe(429);
+    expect(res.body.code).toBe("rate_limited");
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+});
+
+describe("GET /api/organisers/me/payouts/statement.csv", () => {
+  /** The statement as text (keeping the byte-order mark), with the caller's token. */
+  async function statement(token: string | null, year: string | null) {
+    const res = await api.callRaw(getMyPayoutStatement, {
+      query: year === null ? {} : { year },
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    });
+    return { status: res.status, headers: res.headers, text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(await res.arrayBuffer()) };
+  }
+  const money = (cents: number) => `"${centsToDecimal(cents)}"`;
+  async function melbourneYear() {
+    const [{ year }] = await api.db.query<{ year: number }>(`select extract(year from now() at time zone 'Australia/Melbourne')::int as year`);
+    return year;
+  }
+  /** Moves an event to a fixed end on 1 June (Melbourne) of a year; returns its local date. */
+  async function endsOn(eventId: string, year: number, month = 6, day = 1) {
+    await api.db.query(
+      `update public.events set starts_at = make_timestamptz($2, $3, $4, 18, 0, 0, 'Australia/Melbourne'),
+                                ends_at = make_timestamptz($2, $3, $4, 22, 0, 0, 'Australia/Melbourne'), time_zone = 'Australia/Melbourne'
+        where id = $1`,
+      [eventId, year, month, day],
+    );
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  it("needs an organiser, and a year", async () => {
+    expect((await statement(null, "2026")).status).toBe(401);
+    const member = await api.signUp();
+    expect((await statement(member.token, "2026")).status).toBe(404);
+    for (const year of [null, "", "26", "1999", "2101", "2026.5", "abcd", "02026"]) {
+      const res = await statement(organiser.token, year);
+      expect(res.status).toBe(400);
+      expect(JSON.parse(res.text).fieldErrors).toEqual({ year: "Choose a year, as four digits." });
+    }
+  });
+
+  it("lists the year's events with their money and dates, a total, and nothing about buyers or other organisers", async () => {
+    const year = await melbourneYear();
+    const paidOut = await makeOrder({ delayed: false, support: 200 });
+    const absorbed = await makeOrder({ lines: [{ ticketTypeId: "vip", quantity: 1 }] });
+    const refunded = await makeOrder({ delayed: false });
+    await refund(refunded, refunded.total);
+    const partial = await makeOrder({ delayed: false });
+    await refund(partial, 500);
+    await endedHoursAgo(49);
+    await run();
+    const firstEnded = await endsOn(event.eventId, year, 1, 15);
+
+    const waiting = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS, title: "=Waiting, \"quoted\"" });
+    const pending = await makeOrder({ on: waiting });
+    const waitingEnded = await endsOn(waiting.eventId, year, 12, 30);
+
+    const allRefunded = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS, title: "All refunded" });
+    const gone = await makeOrder({ on: allRefunded, delayed: false });
+    await refund(gone, gone.total);
+    const goneEnded = await endsOn(allRefunded.eventId, year, 6, 1);
+
+    const lastYear = await publishedEvent(api, organiser, admin, { ticketTypes: TICKETS, title: "Last year's" });
+    await makeOrder({ on: lastYear, delayed: false });
+    await endsOn(lastYear.eventId, year - 1);
+
+    const other = await approvedOrganiser(api, admin, { contactEmail: "other-org@example.com" });
+    await api.db.query(`update public.organisers set stripe_account_id = 'acct_test_rival', payouts_enabled = true where id = $1`, [
+      other.organiserId,
+    ]);
+    const rival = await publishedEvent(api, other, admin, { ticketTypes: TICKETS, title: "Rival" });
+    await makeOrder({ on: rival, delayed: false });
+    await endsOn(rival.eventId, year);
+
+    const res = await statement(organiser.token, String(year));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(res.headers.get("content-disposition")).toBe(`attachment; filename="sheltuh-statement_${year}.csv"`);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.text.startsWith("\uFEFF")).toBe(true);
+
+    const [{ sent_on }] = await api.db.query<{ sent_on: string }>(
+      `select to_char(max(sent_at) at time zone 'Australia/Melbourne', 'YYYY-MM-DD') as sent_on from private.order_transfers where stripe_transfer_id is not null`,
+    );
+    const [{ due_on }] = await api.db.query<{ due_on: string }>(
+      `select to_char((ends_at + interval '48 hours') at time zone 'Australia/Melbourne', 'YYYY-MM-DD') as due_on from public.events where id = $1`,
+      [waiting.eventId],
+    );
+    const gross = paidOut.share + absorbed.share + refunded.share + partial.share;
+    const kept = paidOut.share + absorbed.share + partial.share;
+    const fee = calculateBookingFeeCents(8000);
+    const lines = res.text.slice(1).split("\r\n").filter(Boolean);
+    expect(lines).toEqual([
+      `"Event","Ended","Status","Gross","Refunds","Fees absorbed","Amount","Paid/Due date"`,
+      // Partial refunds aren't subtracted: the partially refunded order counts in full.
+      `"${event.title}","${firstEnded}","Paid",${money(gross)},${money(refunded.share)},${money(fee)},${money(kept)},"${sent_on}"`,
+      `"All refunded","${goneEnded}","Refunded",${money(gone.share)},${money(gone.share)},"0.00","0.00",""`,
+      // Organiser text that looks like a formula is defused, and quotes are escaped.
+      `"'=Waiting, ""quoted""","${waitingEnded}","Due",${money(pending.share)},"0.00","0.00",${money(pending.share)},"${due_on}"`,
+      `"Total","","",${money(gross + gone.share + pending.share)},${money(refunded.share + gone.share)},${money(fee)},${money(kept + pending.share)},""`,
+    ]);
+    expect(res.text).not.toMatch(/@example\.com|pi_t|cs_test|acct_|Rival|Last year/);
+
+    // A year without events: the header and a zero total.
+    const empty = await statement(organiser.token, String(year - 5));
+    expect(empty.text.slice(1).split("\r\n").filter(Boolean)).toEqual([
+      `"Event","Ended","Status","Gross","Refunds","Fees absorbed","Amount","Paid/Due date"`,
+      `"Total","","","0.00","0.00","0.00","0.00",""`,
+    ]);
+  });
+
+  it("is rate limited per account (20 an hour)", async () => {
+    await api.db.query(
+      `insert into private.rate_limits (user_id, bucket, window_started_at, hits) values ($1, 'payout_statements', now(), 20)`,
+      [organiser.userId],
+    );
+    const res = await statement(organiser.token, "2026");
+    expect(res.status).toBe(429);
+    expect(JSON.parse(res.text).code).toBe("rate_limited");
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 });
 

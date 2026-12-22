@@ -296,6 +296,18 @@ test.describe("Who's going? on the event page at 390×844", () => {
     expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
   });
 
+  // The owner's report (5 Dec): the ticket page's "Add yourself to Who's Going" opened the event at its top. The page
+  // loads the event after it opens, so the section wasn't there when the browser looked for #whos-going.
+  test("a link to #whos-going lands on the section once the event has loaded, focused", async ({ page }) => {
+    await signedIn(page);
+    await mockApi(page);
+    await page.goto("/events/here-and-now#whos-going");
+    const section = page.locator("#whos-going");
+    await expect(section).toBeFocused({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "Who's going" })).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
+
   test("signed out: the count alone, no faces or +N; hidden when fewer than three are going", async ({ page }) => {
     await mockApi(page);
     await page.goto("/events/here-and-now");

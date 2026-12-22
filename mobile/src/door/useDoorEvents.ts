@@ -141,13 +141,3 @@ export function useDoorEvents(api: ApiClient | null, isAdmin: boolean, now: numb
 
   return { state: api ? state : NO_API, reload, refreshIfStale, loadMore };
 }
-
-/** The time now, moving on every `everyMs`, so On now / Today / Later and the door's window stay current. */
-export function useNow(everyMs = 60_000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(timer);
-  }, [everyMs]);
-  return now;
-}

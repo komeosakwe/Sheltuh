@@ -2,7 +2,7 @@
 
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { useLocationModule } from "@/components/search/useLocationModule";
-import { fieldClass } from "@/components/ui/Field";
+import type { VenuePlace, VenueResolution } from "@/lib/event-draft";
 import { loadLocation, type LocationModule } from "@/lib/location-loader";
 import { bareSuburb, placeName, placeQuery, STATE_NAMES } from "@/lib/place";
 import {
@@ -13,6 +13,7 @@ import {
   type AustralianTimeZone,
   type StateCode,
 } from "@/lib/time-zones";
+import { FORM_LABEL, FORM_INPUT } from "@/components/dashboard/editor/form-styles";
 
 /**
  * The event editor's venue suburb (owner plan S8): one "Suburb or town"
@@ -32,25 +33,8 @@ import {
  * its saved state once the table is there.
  */
 
-/** Where the event is, as the editor sends it: the suburb's display name, its state and the zone its times are in. */
-export interface VenuePlace {
-  /** lib/location.ts `Locality.name` ("Fitzroy", "Richmond NSW"): what the API stores. */
-  name: string;
-  state: StateCode;
-  timeZone: AustralianTimeZone;
-}
-
-/** What the suburb as typed comes to when saving. */
-export type VenueResolution =
-  | { kind: "empty" }
-  | { kind: "found"; place: VenuePlace }
-  /**
-   * Not a suburb the table knows (or a city centre without its city): `message` says so;
-   * `suggestion`, a place to fill the field with ("Fremantle, WA"), when there's a near one.
-   */
-  | { kind: "unknown"; message: string; suggestion?: string }
-  /** The table couldn't load, so the suburb couldn't be checked. */
-  | { kind: "unavailable"; message: string };
+/** The suburb as saved and resolved: defined in lib/event-draft.ts, so the editor's rules can be shared with the native app. */
+export type { VenuePlace, VenueResolution } from "@/lib/event-draft";
 
 /** The editor's starting place: a saved event's suburb, state and zone. */
 export interface VenueInitial {
@@ -280,9 +264,9 @@ export default function VenueSuburbField({ venue, suburbError, timeZoneError, st
   }
 
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={VENUE_SUBURB_ID} className="eyebrow text-muted">
-        Suburb or town
+    <div className="flex flex-col gap-2">
+      <label htmlFor={VENUE_SUBURB_ID} className={FORM_LABEL}>
+        Suburb
       </label>
       <input
         ref={inputRef}
@@ -296,7 +280,7 @@ export default function VenueSuburbField({ venue, suburbError, timeZoneError, st
         aria-invalid={fieldError ? true : undefined}
         aria-describedby={[hint ? hintId : null, fieldError ? errorId : null].filter(Boolean).join(" ") || undefined}
         // Chrome draws a black arrow for the suggestions that no other field has.
-        className={`${fieldClass} [&::-webkit-calendar-picker-indicator]:opacity-0`}
+        className={`${FORM_INPUT} [&::-webkit-calendar-picker-indicator]:opacity-0`}
       />
       <datalist id={listId}>
         {suggestions.map((name) => (
@@ -372,7 +356,7 @@ export function VenueZoneField({ venue, timeZoneError, onZoneEdit }: VenueZoneFi
   const errorId = `${VENUE_TIME_ZONE_ID}-error`;
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={VENUE_TIME_ZONE_ID} className="eyebrow text-muted">
+      <label htmlFor={VENUE_TIME_ZONE_ID} className={FORM_LABEL}>
         Time zone
       </label>
       <select
@@ -385,7 +369,7 @@ export function VenueZoneField({ venue, timeZoneError, onZoneEdit }: VenueZoneFi
         }}
         aria-invalid={timeZoneError ? true : undefined}
         aria-describedby={timeZoneError ? `${errorId} ${helpId}` : helpId}
-        className={`${fieldClass} sm:max-w-sm`}
+        className={`${FORM_INPUT} sm:max-w-sm`}
       >
         {zones.map((zone) => (
           <option key={zone} value={zone}>

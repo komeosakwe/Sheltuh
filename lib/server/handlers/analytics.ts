@@ -283,7 +283,8 @@ async function buildEventAnalytics(db: Db, event: EventRecord, qs: URLSearchPara
       timeZone: event.timeZone ?? PLATFORM_TIME_ZONE,
       state: event.state ?? "VIC",
       venueName: event.venueName,
-      everPublished: event.moderationLog.some((entry) => entry.action === "approved"),
+      // An approval in its log (EVER_APPROVED_COLUMN, lib/server/records.ts), however long the log is.
+      everPublished: event.ticketingLocked === true,
       ticketingMode: event.ticketingMode ?? "sheltuh",
     },
     range,

@@ -6,7 +6,7 @@ import HelpPage from "@/app/help/page";
 import LoginPage from "@/app/login/page";
 import SignupPage from "@/app/signup/page";
 import VerifyPage from "@/app/verify/page";
-import { AUTH_PHOTO } from "@/components/auth/AuthShell";
+import { AUTH_PHOTO, AUTH_PHOTO_PAIR } from "@/components/auth/AuthShell";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
 
@@ -30,9 +30,9 @@ afterEach(() => {
 
 const signedOut: Partial<AuthContextValue> = { status: "signed-out", email: undefined, accessToken: undefined };
 
-async function renderLogin({ flag = "google,apple", auth = {} }: { flag?: string; auth?: Partial<AuthContextValue> } = {}) {
+async function renderLogin({ flag = "google,apple", auth = {}, next }: { flag?: string; auth?: Partial<AuthContextValue>; next?: string } = {}) {
   vi.stubEnv("NEXT_PUBLIC_AUTH_PROVIDERS", flag);
-  const element = await LoginPage({ searchParams: Promise.resolve({}) } as PageProps<"/login">);
+  const element = await LoginPage({ searchParams: Promise.resolve(next ? { next } : {}) } as PageProps<"/login">);
   return render(<FakeAuthProvider value={fakeAuthValue({ ...signedOut, ...auth })}>{element}</FakeAuthProvider>);
 }
 
@@ -40,6 +40,29 @@ const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b)
 
 /** The backdrop photo's path (next/image wraps it in /_next/image?url=…). */
 const photoSrc = (container: HTMLElement) => decodeURIComponent(container.querySelector("img")?.getAttribute("src") ?? "");
+
+describe("/login on the way to accept a ticket (Latte's 1201 \"2 Sign in (from Accept)\")", () => {
+  it("says so (Accept your ticket, Sign in to accept), over two photos, and keeps every way in: email and password, Apple, Google", async () => {
+    const { container } = await renderLogin({ next: "/tickets/accept" });
+    expect(screen.getByRole("heading", { level: 1, name: "Sign in to accept" })).toBeInTheDocument();
+    expect(screen.getByText("Accept your ticket")).toBeInTheDocument();
+    expect(screen.getByText("Sign in or create an account, then accept the ticket to get your own QR code.")).toBeInTheDocument();
+    const backdrop = container.querySelector("[data-auth-backdrop='pair']") as HTMLElement;
+    expect(backdrop.querySelectorAll("img")).toHaveLength(2);
+    // On phones, the first photo as a strip (the frame's); the pair from 1024.
+    expect(backdrop).toHaveClass("grid-cols-1", "lg:grid-cols-2");
+    expect(backdrop.children[1]).toHaveClass("max-lg:hidden");
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Apple/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Google/ })).toBeInTheDocument();
+  });
+
+  it("any other next: the usual page", async () => {
+    await renderLogin({ next: "/tickets" });
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome to Sheltüh" })).toBeInTheDocument();
+    expect(screen.queryByText("Accept your ticket")).toBeNull();
+  });
+});
 
 describe("/login (the sign-in mock)", () => {
   it("the mock's copy: the wordmark, Account, Welcome to Sheltüh and its line", async () => {
@@ -113,11 +136,18 @@ describe("/login (the sign-in mock)", () => {
     expect(container.querySelectorAll(".btn-signal")).toHaveLength(1);
   });
 
-  it("the backdrop is the licensed photo, decorative, never the proposal's people photos", async () => {
+  it("the backdrop is the two Sheltüh brand photos, decorative, the second from 1024px only", async () => {
     const { container } = await renderLogin();
     expect(photoSrc(container)).toContain(AUTH_PHOTO);
-    expect(AUTH_PHOTO).toMatch(/^\/events\//);
-    expect(container.querySelector("img")).toHaveAttribute("alt", "");
+    expect(AUTH_PHOTO).toMatch(/^\/brand\//);
+    const backdrop = container.querySelector("[data-auth-backdrop='single']") as HTMLElement;
+    const imgs = backdrop.querySelectorAll("img");
+    expect(Array.from(imgs, (img) => decodeURIComponent(img.getAttribute("src") ?? ""))).toEqual([
+      expect.stringContaining(AUTH_PHOTO_PAIR[0]),
+      expect.stringContaining(AUTH_PHOTO_PAIR[1]),
+    ]);
+    imgs.forEach((img) => expect(img).toHaveAttribute("alt", ""));
+    expect(backdrop.children[1]).toHaveClass("max-lg:hidden");
   });
 
   it("in the demo: no buttons, the email form's own notice and privacy line, Find my tickets but no Create an account", async () => {

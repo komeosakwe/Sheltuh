@@ -71,9 +71,9 @@ test("choosing Light in the footer applies at once and survives a reload", async
   expect(await page.locator("header").first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(BLACK);
   await page.setViewportSize({ width: 390, height: 844 });
   // The phone bar sits on the header's own black (the header is the ink section; the bar paints nothing over it).
-  await expect(page.locator("[data-compact-header]")).toBeVisible();
+  await expect(page.locator("[data-header-row]")).toBeVisible();
   expect(await page.locator("header").first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(BLACK);
-  expect(await page.locator("[data-compact-header]").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+  expect(await page.locator("[data-header-row]").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.reload();
@@ -82,7 +82,7 @@ test("choosing Light in the footer applies at once and survives a reload", async
   expect(await page.evaluate((key) => localStorage.getItem(key), KEY)).toBe("light");
 });
 
-test("at 375px, the phone menu has no theme switch; the footer's works, with 40px options (Latte 1120) and no sideways scroll", async ({ page }) => {
+test("at 375px, the phone menu has no theme switch; the footer's works, with 37px options (Figma 1201: Medium 16/1.3, 8px each way) and no sideways scroll", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.goto("/events");
   await page.getByRole("button", { name: "Menu" }).click();
@@ -95,7 +95,7 @@ test("at 375px, the phone menu has no theme switch; the footer's works, with 40p
   const dark = page.locator("footer").getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" });
   await dark.scrollIntoViewIfNeeded();
   const box = await dark.boundingBox();
-  expect(Math.round(box?.height ?? 0)).toBe(40);
+  expect(Math.round(box?.height ?? 0)).toBe(37);
   expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
   await dark.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");

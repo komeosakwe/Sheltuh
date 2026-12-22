@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { adminListEvents, adminListOrganisers, adminSummary } from "@/lib/server/handlers/admin";
+import { adminListEmailTemplates } from "@/lib/server/handlers/admin-email-templates";
 import { adminGetEvent } from "@/lib/server/handlers/admin-authoring";
 import {
   getAnalyticsOverview,
@@ -18,7 +19,7 @@ import { getEventOrders, getEventOrdersCsv } from "@/lib/server/handlers/event-o
 import { getMyEvent, listMyEvents } from "@/lib/server/handlers/events";
 import { adminListHolderMessages, getHolderMessages } from "@/lib/server/handlers/holder-messages";
 import { listFavouriteIds, listFavourites } from "@/lib/server/handlers/favourites";
-import { getFollow, listFollowingEvents, listMyFollowing } from "@/lib/server/handlers/follows";
+import { getFollow, listFollowingEvents, listMyFollowing, listMyFollowingIds } from "@/lib/server/handlers/follows";
 import { getMyExternalGoing } from "@/lib/server/handlers/external-going";
 import { getGoingSummary, getMyGoing, listGoingAttendees } from "@/lib/server/handlers/going";
 import { adminListInvites } from "@/lib/server/handlers/invites";
@@ -31,6 +32,7 @@ import { getMyOrganiser } from "@/lib/server/handlers/organisers";
 import { getMyEventsSummary, getMyOverview } from "@/lib/server/handlers/organiser-summary";
 import { adminListPaymentExceptions } from "@/lib/server/handlers/payment-exceptions";
 import { runCheckoutExpiryCron } from "@/lib/server/handlers/checkout-expiry";
+import { getPayoutAccount } from "@/lib/server/handlers/payout-account";
 import { adminListTransfers, getMyPayouts, runPayoutsCron } from "@/lib/server/handlers/payouts";
 import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
 import { adminListReports } from "@/lib/server/handlers/reports";
@@ -90,6 +92,7 @@ const h = <P extends Record<string, string>>(handler: Handler<P>) => handler as 
 const PRIVATE_GETS: Case[] = [
   // Admin
   { name: "adminListEmailJobs", handler: h(adminListEmailJobs), as: asAdmin },
+  { name: "adminListEmailTemplates", handler: h(adminListEmailTemplates), as: asAdmin },
   { name: "adminEmailOutboxHealth", handler: h(adminEmailOutboxHealth), as: asAdmin },
   { name: "adminListEvents", handler: h(adminListEvents), as: asAdmin },
   { name: "adminGetEvent", handler: h(adminGetEvent), as: asAdmin, params: event },
@@ -115,6 +118,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "listFavouriteIds", handler: h(listFavouriteIds), as: asMember },
   { name: "listMyFollowing", handler: h(listMyFollowing), as: asMember },
   { name: "listFollowingEvents", handler: h(listFollowingEvents), as: asMember },
+  { name: "listMyFollowingIds", handler: h(listMyFollowingIds), as: asMember },
   { name: "getFollow", handler: h(getFollow), as: asMember, params: () => ({ organiserId: organiser.organiserId }) },
   { name: "getMe", handler: h(getMe), as: asMember },
   { name: "listMyTickets", handler: h(listMyTickets), as: asMember },
@@ -126,6 +130,7 @@ const PRIVATE_GETS: Case[] = [
   // An organiser's own records
   { name: "getMyOrganiser", handler: h(getMyOrganiser), as: asOrganiser },
   { name: "getMyPayouts", handler: h(getMyPayouts), as: asOrganiser },
+  { name: "getPayoutAccount", handler: h(getPayoutAccount), as: asOrganiser },
   { name: "listMyEvents", handler: h(listMyEvents), as: asOrganiser },
   { name: "getMyEvent", handler: h(getMyEvent), as: asOrganiser, params: event },
   { name: "getAnalyticsOverview", handler: h(getAnalyticsOverview), as: asOrganiser },
@@ -193,6 +198,7 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getAppleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getGoogleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getReceivedTicket: "ticket-transfers.test.ts (a ticket the caller accepted)",
+  getMyPayoutStatement: "order-transfers.test.ts (needs ?year; a `private, no-store` CSV attachment)",
 };
 
 describe("authenticated GETs are private", () => {

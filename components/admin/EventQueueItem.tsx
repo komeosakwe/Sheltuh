@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useClipViewer } from "@/components/events/ClipViewer";
 import MessageField from "@/components/messages/MessageField";
-import { Button, buttonClass } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import FormattedText from "@/components/ui/FormattedText";
 import { Notice } from "@/components/ui/Section";
 import { adminApproveEvent, adminRejectEvent, adminUnpublishEvent } from "@/lib/api/admin";
@@ -14,10 +14,22 @@ import { isPayoutsRequiredError } from "@/lib/api/events";
 import type { AdminEventRecord, EventStatus } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/session-token";
 import { clipPlayName, clipTimeLabel } from "@/lib/clip-display";
-import { formatDayTime, formatEventWhen, formatTimeAgo } from "@/lib/format";
+import {
+  eventSpansDays,
+  eventZone,
+  formatDayTime,
+  formatEventDateShort,
+  formatEventPageLastEntry,
+  formatEventTime,
+  formatEventWhen,
+  formatTimeAgo,
+  zoneSuffix,
+} from "@/lib/format";
+import { TICKET_NOTE_LABEL } from "@/lib/ticket-note";
 import { validateMessage } from "@/lib/message-text";
 import { externalPriceFromLabel, formatTicketBreakdown, formatTicketHeadline } from "@/lib/pricing";
 import { ticketProviderName } from "@/lib/ticketing";
+import { T, adminButtonClass, adminCardClass, adminTagClass, adminTextButtonClass } from "./admin-ui";
 import AdminSessionExpired from "./AdminSessionExpired";
 import { actionErrorText } from "./OrganiserItem";
 import PrivateEventImage from "./PrivateEventImage";
@@ -61,17 +73,67 @@ export function hasAdminDoor(item: AdminEventRecord) {
   return item.organiserPlatformManaged && item.ticketingMode !== "external";
 }
 
-type Action = "approve" | "reject" | "unpublish";
+type Action = "approve" | "reject" | "changes" | "unpublish";
+
+/** "6 pm", "6:30 pm": a time without ":00", in the zone. */
+function clock(iso: string, zone: string) {
+  return formatEventTime(iso, zone).replace(":00", "");
+}
 
 /**
- * One event in the admin queue: what it is, who it's for, when and where,
- * its tickets with the all-inclusive prices buyers will see (lib/pricing.ts),
- * its seat map, who published it and when (published events), and the
- * actions for its status. Approve and Unpublish ask first, saying what will
- * happen (Unpublish with an optional note the organiser sees); Reject asks
- * for the reason the organiser will see. An event that has ended can't be unpublished from here (there's
- * nothing left to take offline). `onRemoved` is called when it leaves the
- * list (or turns out to have left it already), with what to announce.
+ * When and where, as the review row's Mono/M line says it: "Sat 12 Dec · 6–10 pm · Interconnect
+ * Studio" (one meridiem when both times share it), "Fri 5 Dec · 11 am–2 pm", or across days
+ * "Sat 12 Dec, 10 pm – Sun 13 Dec, 2 am". In the event's zone.
+ */
+export function reviewWhenWhere(item: Pick<AdminEventRecord, "startsAt" | "endsAt" | "timeZone" | "venueName">): string {
+  const zone = eventZone(item.timeZone);
+  const day = formatEventDateShort(item.startsAt, zone);
+  const from = clock(item.startsAt, zone);
+  const to = clock(item.endsAt, zone);
+  let when: string;
+  if (eventSpansDays(item.startsAt, item.endsAt, zone)) {
+    when = `${day}, ${from} – ${formatEventDateShort(item.endsAt, zone)}, ${to}`;
+  } else {
+    const fromMeridiem = from.slice(-2);
+    const sameMeridiem = fromMeridiem === to.slice(-2);
+    when = `${day} · ${sameMeridiem ? from.slice(0, -3) : from}–${to}`;
+  }
+  return item.venueName ? `${when} · ${item.venueName}` : when;
+}
+
+const ORDINALS = ["", "1st", "2nd", "3rd"];
+
+/**
+ * The review row's Mono/S line: how long it has waited ("Submitted 3 h ago"), or, sent in again after
+ * changes, "Resubmitted 1 h ago · 2nd try" (counted from the event's own log); for the other lists,
+ * when it last changed. `resubmitted`: the "Resubmitted" tag shows beside the title.
+ */
+export function reviewStatusLine(
+  item: Pick<AdminEventRecord, "moderationLog" | "updatedAt">,
+  listStatus: EventStatus,
+  now: number,
+): { text: string; resubmitted: boolean } {
+  if (listStatus !== "pending_review") return { text: `Updated ${formatTimeAgo(item.updatedAt, now)}`, resubmitted: false };
+  const submits = item.moderationLog.filter((entry) => entry.action === "submitted");
+  const last = submits.reduce<string | null>((latest, entry) => (!latest || entry.at > latest ? entry.at : latest), null);
+  const ago = formatTimeAgo(last ?? item.updatedAt, now);
+  if (submits.length < 2) return { text: `Submitted ${ago}`, resubmitted: false };
+  const tries = ORDINALS[submits.length] ?? `${submits.length}th`;
+  return { text: `Resubmitted ${ago} · ${tries} try`, resubmitted: true };
+}
+
+/**
+ * One event in the admin queue, as the Events frame's "Review item" draws it (807:11018): a card
+ * (1px border/subtle, radius 16, 24px in) with the 144 by 96 photo, the title (Heading/H4; a
+ * "Resubmitted" tag when it came back after changes), the organiser (Body/S Strong), when and where
+ * (Mono/M) and how long it has waited (Mono/S), and at its right Reject, Ask for changes and Review.
+ * Review opens the rest under the row: the description, tickets with the all-inclusive prices buyers
+ * will see (lib/pricing.ts), the seat map, the clip, the location, and Approve… and Edit. Approve and
+ * Unpublish ask first, saying what will happen (Unpublish with an optional note the organiser sees);
+ * Reject and Ask for changes ask for the note the organiser will see (the API has one way back to
+ * the organiser for both: the event returns to them with the note). Published, draft and rejected
+ * events show the same row with Details, Door check-in, Edit and Unpublish… for their status.
+ * `onRemoved` is called when it leaves the list (or turns out to have left it already).
  */
 export default function EventQueueItem({
   item,
@@ -95,36 +157,39 @@ export default function EventQueueItem({
 }) {
   const id = item.eventId;
   const headingId = eventHeadingId(id);
+  const detailsId = `event-details-${id}`;
   const ended = Date.parse(item.endsAt) <= now;
   const editHref = `/admin/events/${encodeURIComponent(id)}/edit`;
+  const [expanded, setExpanded] = useState(false);
+  const status = reviewStatusLine(item, listStatus, now);
 
   return (
-    <li className="border-t border-foreground py-4">
-      <article aria-labelledby={headingId} className="flex flex-col gap-3">
-        {item.imageUrl && <PrivateEventImage imageUrl={item.imageUrl} getToken={getToken} />}
-        <header className="flex flex-col gap-1">
-          <h3
-            id={headingId}
-            tabIndex={-1}
-            className="font-sans text-base font-semibold normal-case tracking-normal break-words outline-offset-2"
-          >
-            {item.title}
-          </h3>
-          <p className="text-sm text-muted">
+    <li>
+      <article
+        aria-labelledby={headingId}
+        className={`${adminCardClass} grid grid-cols-1 gap-4 p-4 md:grid-cols-[9rem_minmax(0,1fr)] md:gap-x-6 md:gap-y-0 md:p-6 xl:grid-cols-[9rem_minmax(0,1fr)_auto] xl:items-center`}
+      >
+        <div className="h-24 w-36 overflow-hidden rounded-control bg-surface md:row-span-1">
+          {item.imageUrl && <PrivateEventImage imageUrl={item.imageUrl} getToken={getToken} className="size-full object-cover" />}
+        </div>
+        <header className="flex min-w-0 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id={headingId} tabIndex={-1} className={`min-w-0 break-words outline-offset-2 ${T.h4}`}>
+              {item.title}
+            </h3>
+            {status.resubmitted && <span className={adminTagClass}>Resubmitted</span>}
+          </div>
+          <p className={`${T.bodySStrong} text-foreground`}>
             {item.organiserName}
-            {item.organiserPlatformManaged && <> &middot; Sheltüh-run organiser (no account of its own)</>}
+            {item.organiserPlatformManaged && <span className="font-normal text-muted"> · Sheltüh-run organiser (no account of its own)</span>}
           </p>
-          <p className="text-sm text-muted">
-            {formatEventWhen(item.startsAt, item.endsAt, item.timeZone, item.state)}
-            {ended && (
-              <>
-                {" "}
-                &middot; <span className="font-semibold text-foreground">Ended</span>
-              </>
-            )}
+          <p className={`${T.monoM} text-muted`}>
+            {reviewWhenWhere(item)}
+            {ended && <span className="text-foreground"> · Ended</span>}
           </p>
+          <p className={`${T.monoS} text-muted`}>{status.text}</p>
           {item.publishedAt && item.publishedBy && (
-            <p className="text-sm text-foreground" data-published-by={item.publishedBy}>
+            <p className={`${T.bodyS} text-foreground`} data-published-by={item.publishedBy}>
               <span className={item.publishedBy === "organiser" ? "font-semibold" : undefined}>
                 {item.publishedBy === "organiser" ? "Published by the organiser" : "Published by Sheltüh"}
               </span>{" "}
@@ -135,58 +200,14 @@ export default function EventQueueItem({
             </p>
           )}
           {(item.curation.excluded || item.curation.boost !== 1) && (
-            <p className="text-sm text-foreground" data-curation>
+            <p className={`${T.bodyS} text-foreground`} data-curation>
               Trending:{" "}
               <span className="font-semibold">
                 {item.curation.excluded ? "Kept out of Trending" : `Boost ×${item.curation.boost}`}
               </span>
             </p>
           )}
-          <p className="meta text-muted">
-            {[item.venueName, eventPlaceName(item)].filter(Boolean).join(", ")}
-          </p>
-          <VenueLocationLine item={item} />
         </header>
-
-        {/* As the public sees it (bold, italic, underline): components/ui/FormattedText.tsx. */}
-        <p className="text-sm break-words whitespace-pre-wrap text-foreground">
-          <FormattedText text={item.description} />
-        </p>
-
-        <Tickets item={item} />
-
-        {item.seating && (
-          // Reserved seating (docs/design/seating.md §5.14).
-          <div className="flex flex-wrap items-center gap-x-3 border-t border-surface-border pt-2">
-            <span className="eyebrow text-muted">Seat map</span>
-            <span className="meta">{item.seating.seatCount} seats</span>
-            <Link
-              href={`/admin/events/${encodeURIComponent(id)}/seat-map`}
-              aria-label={`Preview and view in editor: ${item.title} seat map`}
-              className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
-            >
-              Preview and view in editor
-            </Link>
-          </div>
-        )}
-
-        {item.rejectionReason && (
-          <p className="text-sm text-muted">
-            <span className="font-semibold text-foreground">Reason given to the organiser:</span> {item.rejectionReason}
-          </p>
-        )}
-
-        {/* Before the actions, so a reviewer reaches the clip before Approve… (docs/design/event-clips.md §5.5).
-            Whenever there's a clip: the upload flag never hides one that exists from review. */}
-        {item.clip && (
-          <ClipRow
-            item={item}
-            clip={item.clip}
-            getToken={getToken}
-            reauthOwner={reauthOwner}
-            onClaimReauth={onClaimReauth}
-          />
-        )}
 
         <Actions
           item={item}
@@ -197,6 +218,73 @@ export default function EventQueueItem({
           onRemoved={onRemoved}
           reauthOwner={reauthOwner}
           onClaimReauth={onClaimReauth}
+          expanded={expanded}
+          detailsId={detailsId}
+          onToggle={() => setExpanded((open) => !open)}
+          details={
+            <div id={detailsId} className="flex flex-col gap-3 border-t border-surface-border pt-4">
+              {item.lastEntryAt && (
+                // As the event page says it, in the event's zone (named, as above, unless it's Melbourne's).
+                <p className={`${T.bodyS} text-muted`} data-last-entry="">
+                  Last entry {formatEventPageLastEntry(item.lastEntryAt, item.startsAt, item.endsAt, eventZone(item.timeZone))}
+                  {zoneSuffix(item.timeZone, item.state)}
+                </p>
+              )}
+              <p className={`${T.bodyS} text-muted`}>
+                {formatEventWhen(item.startsAt, item.endsAt, item.timeZone, item.state)}
+                {" · "}
+                {[item.venueName, eventPlaceName(item)].filter(Boolean).join(", ")}
+              </p>
+              <VenueLocationLine item={item} />
+
+              {/* As the public sees it (bold, italic, underline): components/ui/FormattedText.tsx. */}
+              <p className={`${T.bodyS} break-words whitespace-pre-wrap text-foreground`}>
+                <FormattedText text={item.description} />
+              </p>
+
+              {item.ticketNote && (
+                // Only ticket holders see it (never the public page), so this is where a reviewer reads it. Plain text.
+                <p className={`${T.bodyS} break-words text-foreground`} data-ticket-note="">
+                  <span className="font-semibold">{TICKET_NOTE_LABEL}:</span> {item.ticketNote}
+                </p>
+              )}
+
+              <Tickets item={item} />
+
+              {item.seating && (
+                // Reserved seating (docs/design/seating.md §5.14).
+                <div className="flex flex-wrap items-center gap-x-3 border-t border-surface-border pt-2">
+                  <span className={`${T.monoS} text-muted`}>Seat map</span>
+                  <span className={T.bodyS}>{item.seating.seatCount} seats</span>
+                  <Link
+                    href={`/admin/events/${encodeURIComponent(id)}/seat-map`}
+                    aria-label={`Preview and view in editor: ${item.title} seat map`}
+                    className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                  >
+                    Preview and view in editor
+                  </Link>
+                </div>
+              )}
+
+              {item.rejectionReason && (
+                <p className={`${T.bodyS} text-muted`}>
+                  <span className="font-semibold text-foreground">Note given to the organiser:</span> {item.rejectionReason}
+                </p>
+              )}
+
+              {/* Before Approve…, so a reviewer reaches the clip first (docs/design/event-clips.md §5.5).
+                  Whenever there's a clip: the upload flag never hides one that exists from review. */}
+              {item.clip && (
+                <ClipRow
+                  item={item}
+                  clip={item.clip}
+                  getToken={getToken}
+                  reauthOwner={reauthOwner}
+                  onClaimReauth={onClaimReauth}
+                />
+              )}
+            </div>
+          }
         />
       </article>
     </li>
@@ -364,6 +452,10 @@ function Actions({
   onRemoved,
   reauthOwner,
   onClaimReauth,
+  expanded,
+  detailsId,
+  onToggle,
+  details,
 }: {
   item: AdminEventRecord;
   listStatus: EventStatus;
@@ -373,12 +465,19 @@ function Actions({
   onRemoved: (item: AdminEventRecord, message: string) => void;
   reauthOwner: string | null;
   onClaimReauth: (owner: string | null) => void;
+  /** Review (or Details) is open: the rest of the event shows under the row. */
+  expanded: boolean;
+  detailsId: string;
+  onToggle: () => void;
+  details: ReactNode;
 }) {
   const id = item.eventId;
   const ids = {
     approve: `approve-${id}`,
     rejectOpen: `reject-open-${id}`,
     rejectConfirm: `reject-confirm-${id}`,
+    changesOpen: `changes-open-${id}`,
+    review: `review-${id}`,
     reason: `reject-reason-${id}`,
     unpublish: `unpublish-${id}`,
     unpublishReason: `unpublish-reason-${id}`,
@@ -423,12 +522,20 @@ function Actions({
     setUnpublishReasonError(null);
     // The safe choice first: Cancel for Approve, the reason box for a rejection, and the optional
     // note for Unpublish (the question describes it, so it's read on arriving).
-    pendingFocus.current = action === "reject" ? ids.reason : action === "unpublish" ? ids.unpublishReason : ids.cancel;
+    pendingFocus.current =
+      action === "reject" || action === "changes" ? ids.reason : action === "unpublish" ? ids.unpublishReason : ids.cancel;
     setOpen(action);
   }
 
   function closeQuestion() {
-    const opener = open === "approve" ? ids.approve : open === "reject" ? ids.rejectOpen : ids.unpublish;
+    const opener =
+      open === "approve"
+        ? ids.approve
+        : open === "reject"
+          ? ids.rejectOpen
+          : open === "changes"
+            ? ids.changesOpen
+            : ids.unpublish;
     clearErrors();
     setReasonError(null);
     setUnpublishReasonError(null);
@@ -475,12 +582,14 @@ function Actions({
     }
   }
 
+  /** Reject, or Ask for changes: both send the event back to the organiser with the note (one API call). */
   async function reject() {
     if (busy) return;
+    const asking = open === "changes";
     clearErrors();
     const invalid = validateMessage(reason, {
-      label: "Reasons",
-      empty: "Enter a reason.",
+      label: asking ? "Notes" : "Reasons",
+      empty: asking ? "Say what to change." : "Enter a reason.",
       max: EVENT_REJECT_REASON_MAX,
     });
     setReasonError(invalid);
@@ -488,17 +597,22 @@ function Actions({
       document.getElementById(ids.reason)?.focus();
       return;
     }
-    setBusy("reject");
+    setBusy(asking ? "changes" : "reject");
     try {
       await adminRejectEvent(id, reason.trim(), getToken);
-      onRemoved(item, `Rejected ${item.title}. The organiser can see your reason.`);
+      onRemoved(
+        item,
+        asking
+          ? `Sent ${item.title} back to the organiser with what to change.`
+          : `Rejected ${item.title}. The organiser can see your reason.`,
+      );
     } catch (err) {
       if (err instanceof ApiError && err.fieldErrors?.reason) {
         setReasonError(err.fieldErrors.reason);
         document.getElementById(ids.reason)?.focus();
         setBusy(null);
       } else {
-        failed(err, "reject", "Couldn’t reject this event. Try again.");
+        failed(err, asking ? "changes" : "reject", asking ? "Couldn’t send this back. Try again." : "Couldn’t reject this event. Try again.");
       }
     }
   }
@@ -543,160 +657,73 @@ function Actions({
   const door = published && !ended && hasAdminDoor(item);
   /** A Sheltüh-run event sold elsewhere: listed with the Sheltüh-run events, but there's no door here to run. */
   const noDoor = published && !ended && item.organiserPlatformManaged && item.ticketingMode === "external";
+  const noting = open === "reject" || open === "changes";
 
   return (
-    <div className="flex flex-col gap-3 border-t border-surface-border pt-3">
-      {noDoor && !open && (
-        <p className="text-sm text-muted">No door check-in here: tickets are sold on another site.</p>
-      )}
-      {open === "reject" && (
-        <MessageField
-          id={ids.reason}
-          label="Reason (the organiser sees this: say what to change)"
-          value={reason}
-          onChange={(value) => {
-            setReason(value);
-            if (reasonError) setReasonError(null);
-          }}
-          error={reasonError}
-          rows={3}
-          max={EVENT_REJECT_REASON_MAX}
-        />
-      )}
-
-      {(open === "approve" || open === "unpublish") && (
-        <p id={ids.question} className="text-sm font-semibold">
-          {open === "approve"
-            ? `Publish ${item.title} now? It goes live on Sheltüh straight away, and the first time an event goes live its organiser’s followers are emailed (emails can’t be unsent).`
-            : `Unpublish ${item.title}? Its page and checkout go offline straight away, and it goes back to the organiser as a draft. If they publish it again it comes to you for review. Tickets already sold stay valid; refunds are a separate decision in Stripe.`}
-        </p>
-      )}
-      {open === "unpublish" && (
-        <MessageField
-          id={ids.unpublishReason}
-          label="Reason (optional; the organiser sees this)"
-          describedBy={ids.question}
-          value={unpublishReason}
-          onChange={(value) => {
-            setUnpublishReason(value);
-            if (unpublishReasonError) setUnpublishReasonError(null);
-          }}
-          error={unpublishReasonError}
-          rows={2}
-          max={EVENT_UNPUBLISH_REASON_MAX}
-        />
-      )}
-      {open === "unpublish" && !item.organiserPlatformManaged && (
-        <label htmlFor={ids.reviewFuture} className="flex min-h-11 items-center gap-3 text-sm font-medium">
-          <input
-            id={ids.reviewFuture}
-            type="checkbox"
-            checked={reviewFuture}
-            onChange={(event) => setReviewFuture(event.target.checked)}
-            className="size-5 shrink-0"
-          />
-          Also review this organiser&rsquo;s next events
-        </label>
-      )}
-
-      {error && (
-        <Notice tone="danger" role="alert">
-          {error}
-        </Notice>
-      )}
-      {expired && (
-        <AdminSessionExpired
-          then={expired === "approve" ? "publish it" : expired === "reject" ? "confirm the rejection" : "unpublish it"}
-          withForm={reauthOwner === id}
-          onSignedIn={() => {
-            pendingFocus.current =
-              expired === "approve" ? ids.approve : expired === "reject" ? ids.rejectConfirm : ids.unpublish;
-            setExpired(null);
-            onClaimReauth(null);
-          }}
-        />
-      )}
-
-      <div
-        role={open ? "group" : undefined}
-        aria-labelledby={open === "approve" || open === "unpublish" ? ids.question : undefined}
-        aria-label={open === "reject" ? `Reject ${item.title}` : undefined}
-        className="flex flex-wrap gap-2"
-      >
-        {open === "approve" && (
-          <Button id={ids.approve} variant="solid" size="sm" className="min-h-11" busy={busy !== null} onClick={approve}>
-            {busy === "approve" ? "Publishing…" : "Publish and email followers"}
-          </Button>
-        )}
-        {open === "reject" && (
-          <Button
-            id={ids.rejectConfirm}
-            variant="danger"
-            size="sm"
-            className="min-h-11"
-            busy={busy !== null}
-            onClick={reject}
-          >
-            {busy === "reject" ? "Rejecting…" : "Confirm rejection"}
-          </Button>
-        )}
-        {open === "unpublish" && (
-          <Button id={ids.unpublish} variant="danger" size="sm" className="min-h-11" busy={busy !== null} onClick={unpublish}>
-            {busy === "unpublish" ? "Unpublishing…" : "Yes, unpublish"}
-          </Button>
-        )}
-        {open && (
-          <Button id={ids.cancel} variant="outline" size="sm" className="min-h-11" busy={busy !== null} onClick={closeQuestion}>
-            Cancel
-          </Button>
-        )}
-
-        {!open && (
+    <>
+      <div className="flex flex-wrap items-center gap-2 md:col-start-2 md:mt-4 xl:col-start-3 xl:mt-0 xl:justify-end">
+        {reviewing ? (
           <>
-            {reviewing && (
-              <>
-                <Button
-                  id={ids.approve}
-                  variant="solid"
-                  size="sm"
-                  className="min-h-11"
-                  aria-label={`Approve ${item.title}…`}
-                  onClick={() => openQuestion("approve")}
-                >
-                  Approve…
-                </Button>
-                <Button
-                  id={ids.rejectOpen}
-                  variant="danger"
-                  size="sm"
-                  className="min-h-11"
-                  aria-label={`Reject ${item.title}…`}
-                  onClick={() => openQuestion("reject")}
-                >
-                  Reject…
-                </Button>
-              </>
-            )}
+            <button
+              id={ids.rejectOpen}
+              type="button"
+              className={adminTextButtonClass}
+              aria-label={`Reject ${item.title}…`}
+              aria-expanded={open === "reject"}
+              onClick={() => (open === "reject" ? closeQuestion() : openQuestion("reject"))}
+            >
+              Reject
+            </button>
+            <Button
+              id={ids.changesOpen}
+              className={adminButtonClass("outline", "w-42")}
+              aria-label={`Ask for changes: ${item.title}`}
+              aria-expanded={open === "changes"}
+              onClick={() => (open === "changes" ? closeQuestion() : openQuestion("changes"))}
+            >
+              Ask for changes
+            </Button>
+            <Button
+              id={ids.review}
+              className={adminButtonClass("primary", "w-30")}
+              aria-label={`Review ${item.title}`}
+              aria-expanded={expanded}
+              aria-controls={expanded ? detailsId : undefined}
+              onClick={onToggle}
+            >
+              Review
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              className={adminButtonClass("outline")}
+              aria-label={`Details: ${item.title}`}
+              aria-expanded={expanded}
+              aria-controls={expanded ? detailsId : undefined}
+              onClick={onToggle}
+            >
+              Details
+            </Button>
             {door && (
               <Link
                 href={`/dashboard/${encodeURIComponent(item.eventId)}/check-in`}
                 aria-label={`Door check-in: ${item.title}`}
-                className={buttonClass("solid", "sm", "min-h-11")}
+                className={adminButtonClass("primary")}
               >
                 Door check-in
               </Link>
             )}
-            <Link href={editHref} aria-label={`Edit ${item.title}`} className={buttonClass("outline", "sm", "min-h-11")}>
+            <Link href={editHref} aria-label={`Edit ${item.title}`} className={adminButtonClass("outline")}>
               Edit
             </Link>
             {published && !ended && (
               <Button
                 id={ids.unpublish}
-                variant="outline"
-                size="sm"
-                className="min-h-11"
+                className={adminButtonClass("outline")}
                 aria-label={`Unpublish ${item.title}…`}
-                onClick={() => openQuestion("unpublish")}
+                aria-expanded={open === "unpublish"}
+                onClick={() => (open === "unpublish" ? closeQuestion() : openQuestion("unpublish"))}
               >
                 Unpublish…
               </Button>
@@ -704,7 +731,168 @@ function Actions({
           </>
         )}
       </div>
-    </div>
+
+      {expanded && (
+        <div className="flex flex-col gap-4 md:col-span-full md:mt-6">
+          {details}
+          {reviewing && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                id={ids.approve}
+                className={adminButtonClass("primary")}
+                aria-label={`Approve ${item.title}…`}
+                aria-expanded={open === "approve"}
+                onClick={() => (open === "approve" ? closeQuestion() : openQuestion("approve"))}
+              >
+                Approve…
+              </Button>
+              <Link href={editHref} aria-label={`Edit ${item.title}`} className={adminButtonClass("outline")}>
+                Edit
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+
+      {(open || error || expired || noDoor) && (
+        <div className="flex flex-col gap-3 md:col-span-full md:mt-6">
+          {noDoor && !open && <p className={`${T.bodyS} text-muted`}>No door check-in here: tickets are sold on another site.</p>}
+          {noting && (
+            <MessageField
+              id={ids.reason}
+              label={
+                open === "changes"
+                  ? "What should they change? (the organiser sees this)"
+                  : "Reason (the organiser sees this: say what to change)"
+              }
+              value={reason}
+              onChange={(value) => {
+                setReason(value);
+                if (reasonError) setReasonError(null);
+              }}
+              error={reasonError}
+              rows={3}
+              max={EVENT_REJECT_REASON_MAX}
+            />
+          )}
+
+          {(open === "approve" || open === "unpublish") && (
+            <p id={ids.question} className={`${T.bodySStrong}`}>
+              {open === "approve"
+                ? `Publish ${item.title} now? It goes live on Sheltüh straight away, and the first time an event goes live its organiser’s followers are emailed (emails can’t be unsent).`
+                : `Unpublish ${item.title}? Its page and checkout go offline straight away, and it goes back to the organiser as a draft. If they publish it again it comes to you for review. Tickets already sold stay valid; refunds are a separate decision in Stripe.`}
+            </p>
+          )}
+          {open === "unpublish" && (
+            <MessageField
+              id={ids.unpublishReason}
+              label="Reason (optional; the organiser sees this)"
+              describedBy={ids.question}
+              value={unpublishReason}
+              onChange={(value) => {
+                setUnpublishReason(value);
+                if (unpublishReasonError) setUnpublishReasonError(null);
+              }}
+              error={unpublishReasonError}
+              rows={2}
+              max={EVENT_UNPUBLISH_REASON_MAX}
+            />
+          )}
+          {open === "unpublish" && !item.organiserPlatformManaged && (
+            <label htmlFor={ids.reviewFuture} className="flex min-h-11 items-center gap-3 text-sm font-medium">
+              <input
+                id={ids.reviewFuture}
+                type="checkbox"
+                checked={reviewFuture}
+                onChange={(event) => setReviewFuture(event.target.checked)}
+                className="size-5 shrink-0"
+              />
+              Also review this organiser&rsquo;s next events
+            </label>
+          )}
+
+          {error && (
+            <Notice tone="danger" role="alert">
+              {error}
+            </Notice>
+          )}
+          {expired && (
+            <AdminSessionExpired
+              then={
+                expired === "approve"
+                  ? "publish it"
+                  : expired === "reject"
+                    ? "confirm the rejection"
+                    : expired === "changes"
+                      ? "send it back"
+                      : "unpublish it"
+              }
+              withForm={reauthOwner === id}
+              onSignedIn={() => {
+                pendingFocus.current =
+                  expired === "approve"
+                    ? ids.approve
+                    : expired === "unpublish"
+                      ? ids.unpublish
+                      : ids.rejectConfirm;
+                setExpired(null);
+                onClaimReauth(null);
+              }}
+            />
+          )}
+
+          {open && (
+            <div
+              role="group"
+              aria-labelledby={open === "approve" || open === "unpublish" ? ids.question : undefined}
+              aria-label={open === "reject" ? `Reject ${item.title}` : open === "changes" ? `Ask for changes: ${item.title}` : undefined}
+              className="flex flex-wrap gap-2"
+            >
+              {open === "approve" && (
+                <Button id={ids.approve} className={adminButtonClass("primary")} busy={busy !== null} onClick={approve}>
+                  {busy === "approve" ? "Publishing…" : "Publish and email followers"}
+                </Button>
+              )}
+              {noting && (
+                <Button
+                  id={ids.rejectConfirm}
+                  variant={open === "reject" ? "danger" : "signal"}
+                  className={
+                    open === "reject"
+                      ? "min-h-12 px-4 py-0 font-medium leading-[1.3] tracking-[-0.0075em] border"
+                      : adminButtonClass("primary")
+                  }
+                  busy={busy !== null}
+                  onClick={reject}
+                >
+                  {open === "reject"
+                    ? busy === "reject"
+                      ? "Rejecting…"
+                      : "Confirm rejection"
+                    : busy === "changes"
+                      ? "Sending…"
+                      : "Send to the organiser"}
+                </Button>
+              )}
+              {open === "unpublish" && (
+                <Button
+                  id={ids.unpublish}
+                  variant="danger"
+                  className="min-h-12 border px-4 py-0 font-medium leading-[1.3] tracking-[-0.0075em]"
+                  busy={busy !== null}
+                  onClick={unpublish}
+                >
+                  {busy === "unpublish" ? "Unpublishing…" : "Yes, unpublish"}
+                </Button>
+              )}
+              <Button id={ids.cancel} className={adminButtonClass("outline")} busy={busy !== null} onClick={closeQuestion}>
+                Cancel
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 

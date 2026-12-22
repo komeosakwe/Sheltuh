@@ -6,6 +6,10 @@ import type {
   AdminCreateOrganiserInput,
   AdminChangeOrderEmailInput,
   AdminEmailJob,
+  AdminEmailPreview,
+  AdminEmailSendResult,
+  AdminEmailTemplate,
+  AdminEmailTemplateInput,
   AdminOrderEmailChangeResult,
   AdminInviteRecord,
   AdminInviteSendResult,
@@ -153,6 +157,14 @@ export interface AdminListEventsQuery {
    * unless `upcoming: true`.
    */
   recent?: boolean;
+  /**
+   * `published` only, not with `recent` (ApiError 400 otherwise): "Recently
+   * edited", events their organiser changed themselves (a live edit or a
+   * Who's Going change) in the last 14 days, newest edit first, with
+   * AdminEventRecord.organiserEditedAt; ended ones included unless
+   * `upcoming: true`.
+   */
+  edited?: boolean;
   /** Page size: 20 by default, at most 50. */
   limit?: number;
   cursor?: string;
@@ -174,12 +186,13 @@ export function adminListEvents(
 export async function adminListEvents(query: EventStatus | AdminListEventsQuery, getToken: GetToken, cursor?: string) {
   const token = await getToken();
   const options: AdminListEventsQuery = typeof query === "string" ? { status: query, cursor } : query;
-  const { status, q, upcoming, platformManaged, recent, limit, cursor: pageCursor } = options;
+  const { status, q, upcoming, platformManaged, recent, edited, limit, cursor: pageCursor } = options;
   const qs = new URLSearchParams({ status });
   if (q?.trim()) qs.set("q", q.trim());
   if (upcoming !== undefined) qs.set("upcoming", upcoming ? "1" : "0");
   if (platformManaged !== undefined) qs.set("platformManaged", platformManaged ? "1" : "0");
   if (recent) qs.set("recent", "1");
+  if (edited) qs.set("edited", "1");
   if (limit !== undefined) qs.set("limit", String(limit));
   if (pageCursor) qs.set("cursor", pageCursor);
   return apiFetch<Paginated<AdminEventRecord>>(`/admin/events?${qs}`, { token });
@@ -639,4 +652,22 @@ export async function adminCancelOrganiserLink(linkId: string, getToken: GetToke
     method: "POST",
     token,
   });
+}
+
+/** The emails an admin can send by hand (/admin/emails/send), with their fields. */
+export async function adminListEmailTemplates(getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<{ items: AdminEmailTemplate[] }>("/admin/email-templates", { token });
+}
+
+/** The email as it would be sent; nothing is sent. ApiError 400 with fieldErrors (`templateId`, `to`, `fields.<name>`). */
+export async function adminPreviewEmailTemplate(input: AdminEmailTemplateInput, getToken: GetToken, signal?: AbortSignal) {
+  const token = await getToken();
+  return apiFetch<AdminEmailPreview>("/admin/email-templates/preview", { method: "POST", body: input, token, signal });
+}
+
+/** Sends it once, now. ApiError 400 fieldErrors, 429 over the hourly allowance, 503 not sent (no email set up, or refused). */
+export async function adminSendEmailTemplate(input: AdminEmailTemplateInput, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<AdminEmailSendResult>("/admin/email-templates/send", { method: "POST", body: input, token });
 }

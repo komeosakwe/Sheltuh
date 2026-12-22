@@ -28,7 +28,8 @@ The header and footer are specified in `navigation-search.md`. The QR rules are 
   (`/tickets`, `components/tickets/MyTicketsList.tsx`; `docs/design/account-dashboard.md`, "My tickets") lists
   them, with generic words for orders (the list has counts, not names or dates: §5.14).
 - **Sheets and dialogs** on one component, `components/ui/Sheet.tsx` (a bottom sheet below 768, a 480 dialog from
-  768): Add to calendar, Directions, Order receipt and Manage order (`components/tickets/TicketSheets.tsx`).
+  768): Add to calendar, Directions and Manage order (`components/tickets/TicketSheets.tsx`). The Order receipt
+  sheet is retired: the page shows the order summary itself (below).
 - **The full-screen ticket** on phones, with the Wake Lock and pager of §5.12: `components/tickets/TicketFullScreen.tsx`.
 - **Several tickets show one at a time on the page too, at every width** (owner request, 22 Nov 2026): Previous /
   Next (the full-screen pager's 44px arrows, `components/tickets/TicketPagerButton.tsx`) round "TICKET 1 of 2",
@@ -39,6 +40,29 @@ The header and footer are specified in `navigation-search.md`. The QR rules are 
   order's send, rename, resend and contact rows, "Send" on the full-screen ticket, and the desktop "Add to your
   phone's wallet" QR dialog (§5.8 needs its handoff route).
 Where this section and the sections below disagree, the 1120 frames and the owner rule win.
+
+**The final Figma (Dec 2026, page 762:12571 "03 · Ticket pages" and its dark section 771:15302; page 784:7059 for
+the share box).** The owner's final frames, built one-to-one. They replace the "ticket email" layout (intro
+headline, event rows, order summary, Going with friends?) for the buyer's page and the friend's received ticket:
+- **The ticket first, at every width**, then the details: under it on phones, beside it from 768 (296 wide, 360 from
+  1024; 412 while an offer waits, 558 once sent, as the Waiting and Sent frames draw them). The pager, the ticket,
+  the offer's controls or the sent note, then the wallet badges.
+- **The ticket's QR opens it full screen** (a button named "Show ticket" / "Show ticket 2 of 2"): the frames have no
+  Show ticket button. The QR stays the plain symbol (no ü), as the frames draw it.
+- **The title block** (`TicketTitleBlock`): the order line in orange Mono ("Order #A90133C9 Confirmed", "· Waiting
+  for Sam", "· Sent to Sam"), the event's name as the h1, then its date and venue in Mono.
+- **Tell people you’re going** (`components/share/ShareStoryBox.tsx`, 805:9140 / 805:9073): before the event, for a
+  ticket the buyer still holds. Share to story opens the share dialog (`components/share/StoryShare.tsx`); More ways
+  opens WhatsApp, Messages (touch screens), Email and Copy link (`lib/tell-a-friend.ts`).
+- **Add to calendar**, **Getting there** (`TicketCalendarCard`, `TicketGettingThere`), for tickets still held.
+- **Before you go** (`TicketBeforeYouGo`), when the event has rows. Not in the frames; kept (the event's own rows).
+- **Ticket details** (`TicketDetailsCard`): TICKET, ORDER and TOTAL PAID ("A$24.88 incl. fees", or "Free"), then View
+  event page and Manage order; once sent, View receipt. Manage order adds a View receipt row (not in the frames) so
+  the order's lines, fee and Support Sheltüh line stay one tap away.
+- **Help line:** "Need a hand? support@sheltuh.com.au · {refund policy} — you’re still covered by Australian
+  Consumer Law."
+- Left out until their data exists: PURCHASED, the sent time on the received page, Copy accept link, Send to someone
+  else on the received ticket, and the recipient's wallet passes.
 
 **What it replaces.** Today a buyer's tickets live on `/checkout/success?session_id={orderId}`
 (`components/CheckoutConfirmation.tsx`, `components/tickets/TicketStub.tsx`, `TicketQr.tsx`, `WalletButtons.tsx`).
