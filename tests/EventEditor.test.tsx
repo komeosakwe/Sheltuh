@@ -123,6 +123,22 @@ describe("EventEditor — ticket id collisions after reopening a draft", () => {
     const [, input] = updateEventDraft.mock.calls[0];
     expect(input.ticketTypes.map((t: { feePolicy: string }) => t.feePolicy)).toEqual(["buyer-pays", "organiser-absorbs"]);
   });
+
+  // Owner's decision: the organiser absorbs the booking fee on a new event until they choose otherwise.
+  it("starts a new event on I absorb it, for its first ticket and one added after", () => {
+    render(
+      <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
+        <EventEditor getToken={vi.fn().mockResolvedValue("token")} onSaved={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    showStep(2);
+    expect(screen.getByRole("radio", { name: "I absorb it" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Buyer pays" })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add ticket type" }));
+    const selects = screen.getAllByLabelText("Who pays the booking fee?") as HTMLSelectElement[];
+    expect(selects.map((s) => s.value)).toEqual(["organiser-absorbs", "organiser-absorbs"]);
+  });
 });
 
 describe("EventEditor — Melbourne-local date/time inputs, independent of the browser's own timezone", () => {

@@ -640,7 +640,8 @@ export default function EventEditor(props: Props) {
     initial?.ticketTypes && initial.ticketTypes.length > 0 ? initial.ticketTypes : [newTicketType(DEFAULT_FEE_POLICY)],
   );
   // The organiser's Booking fee choice, kept apart from the tickets so it holds while every ticket is free (or there are
-  // none): new tickets take it, and it's the one shown until a paid ticket says otherwise. Buyer pays to start, as drawn.
+  // none): new tickets take it, and it's the one shown until a paid ticket says otherwise. The organiser absorbs it to start
+  // (owner's decision, over the frames' "Buyer pays").
   const [feePolicyChoice, setFeePolicyChoice] = useState<FeePolicy>(
     () => bookingFeeControlValue(initial?.ticketTypes ?? [], DEFAULT_FEE_POLICY) ?? DEFAULT_FEE_POLICY,
   );

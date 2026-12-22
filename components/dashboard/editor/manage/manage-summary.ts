@@ -78,8 +78,11 @@ export function bookingFeeChoice(ticketTypes: readonly Pick<TicketTypeInput, "pr
   return [...policies][0];
 }
 
-/** Who pays the booking fee on a new event's tickets until the organiser says otherwise (the frames' "Buyer pays"). */
-export const DEFAULT_FEE_POLICY: FeePolicy = "buyer-pays";
+/**
+ * Who pays the booking fee on a new event's tickets until the organiser says otherwise: the organiser absorbs it, so
+ * buyers see the ticket price as is (owner's decision, over the frames' "Buyer pays").
+ */
+export const DEFAULT_FEE_POLICY: FeePolicy = "organiser-absorbs";
 
 /**
  * The New event steps' Booking fee choice: the paid tickets' policy; with no paid ticket, the one the free tickets
