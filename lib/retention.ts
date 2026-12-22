@@ -30,9 +30,15 @@ export const USERNAME_HOLD_DAYS = 30;
 export const UNACCEPTED_TRANSFER_DAYS = 30;
 
 /**
+ * An invite to make an account (the email it was sent to) is deleted this many days after it was accepted, cancelled
+ * or ran out: private.purge_operational_data, last defined in supabase/migrations/20261221000100_ga_ticket_holds.sql.
+ */
+export const ACCOUNT_INVITE_DAYS = 90;
+
+/**
  * The account deletion log (an account's id and when it was deleted; nothing else about the person) is deleted this
  * many days after the deletion: private.purge_account_deletions,
- * supabase/migrations/20261222000000_account_deletion.sql. Long enough for the owner's weekly PostHog erase and to
+ * supabase/migrations/20261222000200_account_deletion.sql. Long enough for the owner's weekly PostHog erase and to
  * re-apply deletions after a backup restore (docs/supabase-setup.md, "Account deletion").
  */
 export const ACCOUNT_DELETION_LOG_DAYS = 35;

@@ -53,7 +53,7 @@ export default function HelpPage() {
       <ContentSection id="delete-account" title="How do I delete my account?">
         <p>
           Go to <Link href="/account/delete">Delete your account</Link> (Settings, then Delete your
-          account), or in the Sheltüh app open Me, then Delete account. It says what&rsquo;s deleted and
+          account), or in the Sheltüh app open Me, then the menu (⋯), Account and Delete account. It says what&rsquo;s deleted and
           what&rsquo;s kept before you confirm. Tickets you&rsquo;ve bought still work from your emails.
         </p>
       </ContentSection>

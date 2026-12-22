@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import postgres from "postgres";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DELETE_ACCOUNT_CONFIRM, HOST_DELETION_DAYS } from "@/lib/account-deletion";
@@ -19,7 +21,7 @@ import { member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
 // Host account deletion requests (docs/architecture.md, "Account deletion", "Host requests";
-// supabase/migrations/20261222000100_account_deletion_requests.sql).
+// supabase/migrations/20261222000300_account_deletion_requests.sql).
 
 let api: TestApi;
 let reset: () => Promise<void>;
@@ -521,6 +523,23 @@ describe("the requests table", () => {
     expect(row).toMatchObject({ user_id: null, status: "completed" });
     expect(row.resolved_at).not.toBeNull();
     expect(await jobs()).toEqual([]);
+  });
+
+  it("the runbook's closing script (docs/supabase-setup.md) fails unless the account was deleted", async () => {
+    const docs = readFileSync(path.resolve(import.meta.dirname, "../../docs/supabase-setup.md"), "utf8");
+    const closing = docs.split("do $$").find((block) => block.includes("from private.complete_account_deletion("));
+    if (!closing) throw new Error("The closing script isn't in docs/supabase-setup.md");
+    const run = (userId: string) => api.db.query(`do $$${closing.slice(0, closing.indexOf("end $$;"))}end $$`.replaceAll("<user_id>", userId));
+    const h = await stripeOnlyHost();
+    // Nobody asked, then still a host: an error each time, and nothing deleted.
+    await expect(run(h.userId)).rejects.toThrow("Not deleted (not_requested)");
+    await request(h.token);
+    await expect(run(h.userId)).rejects.toThrow("Not deleted (host)");
+    expect(await accountExists(h.userId)).toBe(true);
+    await api.db.query(`update public.organisers set stripe_account_id = null where id = $1`, [h.organiserId]);
+    await run(h.userId);
+    expect(await accountExists(h.userId)).toBe(false);
+    await expect(run(h.userId)).rejects.toThrow("Not deleted (gone)");
   });
 
   it("DELETE /api/me of an account with an open request (no longer a host) is a 204 and completes it", async () => {

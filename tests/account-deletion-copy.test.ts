@@ -11,7 +11,7 @@ import {
   PROFILE_VS_ACCOUNT,
   RECENT_SIGN_IN_MINUTES,
 } from "@/lib/account-deletion";
-import { ACCOUNT_DELETION_LOG_DAYS, RESOLVED_REPORT_YEARS, USERNAME_HOLD_DAYS } from "@/lib/retention";
+import { ACCOUNT_DELETION_LOG_DAYS, ACCOUNT_INVITE_DAYS, RESOLVED_REPORT_YEARS, USERNAME_HOLD_DAYS } from "@/lib/retention";
 
 /**
  * lib/account-deletion.ts can't import lib/retention.ts (the app shares it with no imports), so the periods its
@@ -26,6 +26,9 @@ describe("account deletion copy", () => {
       expect(text).toContain(`held for ${USERNAME_HOLD_DAYS} days`);
       expect(text).toContain(`until ${RESOLVED_REPORT_YEARS} years after`);
       expect(text).toContain(`for ${ACCOUNT_DELETION_LOG_DAYS} days`);
+      expect(text).toMatch(new RegExp(`email we invited is kept for up to ${ACCOUNT_INVITE_DAYS} days`));
+      // Accepted transfers have no purge: said with no period, as kept with the order.
+      expect(text).toMatch(/passed on that were accepted.*names and emails with the order/);
     }
   });
 

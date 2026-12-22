@@ -308,7 +308,8 @@ export default function PrivacyPage() {
       </ContentSection>
       <ContentSection title="Deleting your account" id="account-deletion">
         <p>
-          You can delete your account yourself: in the Sheltüh app, open Me, then Delete account; on
+          You can delete your account yourself: in the Sheltüh app, open Me, then the menu (⋯),
+          Account and Delete account; on
           the web, go to <Link href="/account/delete">Delete your account</Link> (Settings, then
           Delete your account). You&rsquo;ll sign in again to confirm it&rsquo;s you. If you host
           events, you can&rsquo;t delete it yourself, because ticket buyers and payouts come first:

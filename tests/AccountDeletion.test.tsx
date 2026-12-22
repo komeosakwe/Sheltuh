@@ -112,7 +112,7 @@ describe("/account/delete signed out (State A) and in the demo", () => {
     const how = screen.getByRole("heading", { name: "How to delete it" }).closest("section");
     if (!how) throw new Error("no How section");
     expect(within(how).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "In the Sheltüh app: sign in, open Me, then Delete account.",
+      "In the Sheltüh app: sign in, open Me, then the menu (⋯), Account and Delete account.",
       "On the web: sign in, then go to Settings and choose Delete your account. It brings you back here.",
       "You’ll sign in again to confirm it’s you, then confirm the deletion.",
     ]);

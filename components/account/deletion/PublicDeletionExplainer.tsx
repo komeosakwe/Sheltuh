@@ -34,7 +34,7 @@ export default function PublicDeletionExplainer({ demo = false }: { demo?: boole
         {demo && <DemoNotice>Accounts aren&rsquo;t available in this demo.</DemoNotice>}
         <DeletionSection id="deletion-how-title" title="How to delete it">
           <ol className="body-m flex list-decimal flex-col gap-2 pl-5">
-            <li>In the Sheltüh app: sign in, open Me, then Delete account.</li>
+            <li>In the Sheltüh app: sign in, open Me, then the menu (⋯), Account and Delete account.</li>
             <li>On the web: sign in, then go to Settings and choose Delete your account. It brings you back here.</li>
             <li>You&rsquo;ll sign in again to confirm it&rsquo;s you, then confirm the deletion.</li>
           </ol>

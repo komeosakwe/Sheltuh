@@ -71,8 +71,10 @@
 --     to DELETE from auth.users (docs/DEPLOYMENT.md, the pre-deploy check).
 --   * Indexes (plain `create index`, like
 --     20261205000000_member_refunded_orders_index.sql: each holds a SHARE
---     lock on its table while it builds; pre-launch that is immediate, past
---     launch run it outside peak sales):
+--     lock on its table while it builds, and until this file's transaction
+--     ends, so orders, transfers and check-ins wait. The site is live: run
+--     it outside peak sales, never while an event is on sale or its door is
+--     open):
 --       - orders_named_email_idx on orders (lower(buyer_email)) where
 --         buyer_name is not null: withdraw_buyer_details's first statement,
 --         on every deletion. Nothing indexes pending or failed orders by
@@ -102,6 +104,12 @@
 -- Reversible, not destructive: drop the three functions, the purge, the
 -- table (the log: account ids and times only) and the four indexes.
 -- Deletions already made can't be undone by reverting it.
+
+-- The site is live: every lock this file needs is waited for at most 5
+-- seconds, so it never queues checkouts behind it. Past that it fails with
+-- 55P03 and, run as one query (one transaction), changes nothing: run it
+-- again. Reset at the end of the file.
+set lock_timeout = '5s';
 
 -- ---------------------------------------------------------------------------
 -- The deletion log
@@ -254,3 +262,5 @@ create index event_moderation_log_actor_idx on public.event_moderation_log (acto
 revoke all on function private.purge_account_deletions() from public, anon, authenticated;
 revoke all on function private.withdraw_buyer_details(text) from public, anon, authenticated;
 revoke all on function private.delete_account(uuid) from public, anon, authenticated;
+
+reset lock_timeout;

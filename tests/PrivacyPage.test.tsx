@@ -226,7 +226,7 @@ describe("/privacy — Deleting your account", () => {
     if (!section) throw new Error("Deleting your account section not rendered");
     expect(section).toHaveAttribute("id", "account-deletion");
     expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
-    expect(section).toHaveTextContent("in the Sheltüh app, open Me, then Delete account");
+    expect(section).toHaveTextContent("in the Sheltüh app, open Me, then the menu (⋯), Account and Delete account");
     expect(section).toHaveTextContent("we’ll close your host page and delete your account within 30 days");
     const items = within(section)
       .getAllByRole("listitem")

@@ -46,7 +46,7 @@ import { createTestDb } from "./helpers/test-db";
 import { accept, checkIn, codesOf, mintToken, offer, paidOrder, send, transferRow, transferWorld, type TransferWorld } from "./helpers/ticket-transfers";
 
 // Account deletion (docs/architecture.md, "Account deletion";
-// supabase/migrations/20261222000000_account_deletion.sql).
+// supabase/migrations/20261222000200_account_deletion.sql).
 
 let api: TestApi;
 let reset: () => Promise<void>;

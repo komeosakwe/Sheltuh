@@ -217,6 +217,6 @@ describe("Find my tickets' destination", () => {
     if (!section) throw new Error("no #delete-account");
     expect(within(section).getByRole("heading", { level: 2 })).toHaveTextContent("How do I delete my account?");
     expect(within(section).getByRole("link", { name: "Delete your account" })).toHaveAttribute("href", "/account/delete");
-    expect(section).toHaveTextContent("in the Sheltüh app open Me, then Delete account");
+    expect(section).toHaveTextContent("in the Sheltüh app open Me, then the menu (⋯), Account and Delete account");
   });
 });

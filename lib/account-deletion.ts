@@ -83,6 +83,8 @@ export function keptAfterDeletion(withdrawsBuyerDetails: boolean): readonly stri
           "Your orders, with the email and the amounts, as financial records.",
           "Your email isn’t confirmed, so organisers still see your name and email on orders bought with it. Confirm your email before deleting your account, or ask our support team to withdraw them.",
         ]),
+    "Tickets passed on that were accepted, by you or from you, keep both people’s names and emails with the order.",
+    "If we invited you to make an account, the email we invited is kept for up to 90 days after the invite was used or ran out.",
     "Your tickets still work: their QR codes are in your email.",
     "Your username is held for 30 days so no one else can take it straight away.",
     "Reports by or about you are kept for safety until 2 years after they’re resolved, without your account.",

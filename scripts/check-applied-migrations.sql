@@ -46,7 +46,7 @@ cron_command as (
 ),
 -- The jobs a file's data needs, by the function each runs (the name a job was scheduled under doesn't matter).
 needs_cron(version, fn) as (
-  values ('20261222000000', 'private.purge_account_deletions')
+  values ('20261222000200', 'private.purge_account_deletions')
 )
 select version, file, coalesce(applied, false) as applied,
        case when applied then
@@ -397,7 +397,7 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from fn where proname = 'watch_ticket_holds')
       and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
       and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
-    ('20261222000000', 'account_deletion',
+    ('20261222000200', 'account_deletion',
       to_regclass('private.account_deletions') is not null
       and exists (select 1 from fn where proname = 'delete_account')
       and exists (select 1 from fn where proname = 'withdraw_buyer_details')
@@ -406,7 +406,7 @@ select version, file, coalesce(applied, false) as applied,
       and to_regclass('private.ticket_transfers_withdrawable_email_idx') is not null
       and to_regclass('public.ticket_check_ins_actor_idx') is not null
       and to_regclass('public.event_moderation_log_actor_idx') is not null),
-    ('20261222000100', 'account_deletion_requests',
+    ('20261222000300', 'account_deletion_requests',
       to_regclass('private.account_deletion_requests') is not null
       and to_regclass('private.account_deletion_requests_open_key') is not null
       and exists (select 1 from fn where proname = 'request_account_deletion')

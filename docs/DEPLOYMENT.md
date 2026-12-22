@@ -70,9 +70,23 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         `private.purge_account_deletions`, file 72): schedule it
         (`docs/supabase-setup.md`).
 
+      **Run them before you merge.** Merging deploys the app, and this app
+      needs four files that aren't on the live database yet. Merging before
+      all four are applied breaks event pages and checkout on the live site:
+      - `20261221000000_event_interest.sql` and
+        `20261221000100_ga_ticket_holds.sql`: every event page and every
+        checkout reads what they add (the "I'm going" count, held tickets),
+        so both answer 500 without them.
+      - `20261222000200_account_deletion.sql` and
+        `20261222000300_account_deletion_requests.sql`: deleting an account
+        and the delete page answer 500 without them.
+
+      The app that's live now works with all four applied, so apply them
+      first, run the check above, then merge.
+
       Then run every file that's missing, in filename order, one SQL Editor
       query per file (or `npx supabase db push`), up to and including the
-      newest, currently `20261222000100_account_deletion_requests.sql`. Never
+      newest, currently `20261222000300_account_deletion_requests.sql`. Never
       skip one or change the order: later files rely on earlier ones
       (`20261023000100_review_hardening.sql` stops with a list of event ids
       if a stored ticket link breaks a newer rule; fix those and re-run it).
@@ -694,7 +708,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       71. `20261221000100_ga_ticket_holds.sql` (docs/architecture.md
           "General admission holds"). **Apply it before deploying the app**;
           the previous app's calls still work.
-      72. `20261222000000_account_deletion.sql` (members deleting their own
+      72. `20261222000200_account_deletion.sql` (members deleting their own
           account, docs/architecture.md "Account deletion": table
           `private.account_deletions` (the deletion log, 35 days); functions
           `private.delete_account`, `private.withdraw_buyer_details` (support's
@@ -703,8 +717,11 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `ticket_transfers_withdrawable_email_idx`,
           `ticket_check_ins_actor_idx` and `event_moderation_log_actor_idx`).
           Dated after every other file (files 72 and 73 were written as
-          `20261209000000` and `20261210000000` and renamed, unchanged, so
-          they don't sort before files already applied); needs
+          `20261209000000` and `20261210000000` and renamed so they don't
+          sort before files already applied, then again to leave
+          `20261222000000` to the event groups branch's
+          `20261222000000_event_groups.sql`; neither was ever applied under
+          an older name); needs
           file 62 (`ticket_transfers`) before it. RLS on, no grants,
           search_path pinned, execute revoked from clients, not security
           definer. Additive: the previous app calls none of it, so it can be
@@ -712,9 +729,11 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `DELETE /api/me` and `GET /api/me/account-deletion` call the
           functions). Then schedule the log's purge (`docs/supabase-setup.md`,
           "Account deletion"). The four plain `create index` statements hold
-          a SHARE lock on their tables while they build: immediate
-          pre-launch, outside peak sales after. Reversible, not destructive
-          to anything that existed before: drop the three functions, the
+          a SHARE lock on their tables until the file finishes, so orders,
+          transfers and check-ins wait: the site is live, so run it outside
+          peak sales. It waits at most 5 seconds for any lock (`lock_timeout`);
+          a 55P03 error means nothing changed, so run it again. Reversible,
+          not destructive to anything that existed before: drop the three functions, the
           purge's cron job, the table and the four indexes (deletions already
           made stay made).
 
@@ -762,7 +781,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           account, then Supabase Auth's admin API deletes it) needs a new
           plan. It also needs the UPDATE privilege on `auth.users`, as files
           59 and 62 do (the same check, already done).
-      73. `20261222000100_account_deletion_requests.sql` (a host's request
+      73. `20261222000300_account_deletion_requests.sql` (a host's request
           for support to delete their account, docs/architecture.md
           "Account deletion", "Host requests": table
           `private.account_deletion_requests` with its guard trigger
@@ -786,8 +805,9 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           privilege on `auth.users` (the request key-share-locks the
           account), as files 62 and 72 do: the same check, already done.
           The outbox constraint swap takes ACCESS EXCLUSIVE on
-          `private.email_outbox` and checks every row: immediate pre-launch,
-          off-peak later. Reversible, not destructive before the first
+          `private.email_outbox` and checks every row: the site is live, so
+          run it off-peak. It waits at most 5 seconds for any lock, as file
+          72 does. Reversible, not destructive before the first
           request: restore the two outbox checks from file 62 (once no job
           is of the new kind), then drop the column, the two functions, the
           trigger and its function, and the table. After that, dropping the

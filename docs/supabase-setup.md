@@ -784,7 +784,7 @@ to organisers: verify the request comes from that address, then run the one
 call below with their address. The same person can be a buyer on some
 orders and, on others, the holder of a ticket someone sent them ("Ticket
 transfers" below), so `private.withdraw_buyer_details` does both, in one
-transaction (`20261222000000_account_deletion.sql`): it clears the name and
+transaction (`20261222000200_account_deletion.sql`): it clears the name and
 the notice stamp on every order bought with the address that has them (the
 Orders view then shows "—", as for an order made before the feature), then
 stamps every ticket they accepted with it (the order keeps the entry as "1
@@ -1498,17 +1498,27 @@ For each:
      end if;
    end $$;
    -- The database part of closing the host page goes here (its events, the organiser's Stripe account id).
-   select * from private.complete_account_deletion('<user_id>');
+   do $$
+   declare
+     v_result text;
+   begin
+     select c.result into v_result from private.complete_account_deletion('<user_id>') c;
+     if v_result is distinct from 'deleted' then
+       raise exception 'Not deleted (%): nothing in this script was changed.', coalesce(v_result, 'no result');
+     end if;
+   end $$;
    ```
 
    `complete_account_deletion` locks the account, then checks the request
-   is still open, and only then runs `delete_account`. `deleted` closes
-   the request (`completed`: the deletion nulls its `user_id`, and a
-   trigger completes it) and removes everything the member deletion does.
-   `not_requested` means there's no open request (they cancelled): nothing
-   was deleted. `host` means something is still behind the organiser
-   (nothing was deleted; the script's earlier statements still commit, so
-   check what's left); `gone` that the account is already deleted. A host
+   is still open, and only then runs `delete_account`. The script succeeds
+   only when the account was `deleted`: that closes the request
+   (`completed`: the deletion nulls its `user_id`, and a trigger completes
+   it) and removes everything the member deletion does. Anything else is an
+   error that undoes the whole script, the closing statements before it
+   included (what you did in Stripe stays done), and names what it got:
+   `not_requested`, there's no open request (they cancelled); `host`,
+   something is still behind the organiser; `admin`, an admin's account;
+   `gone`, the account is already deleted. A host
    cancelling while the script runs waits for it, then is told to try
    again (5 seconds) and finds nothing to cancel if it was deleted.
    Never run `delete_account` directly for a request: it doesn't check

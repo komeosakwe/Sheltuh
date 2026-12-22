@@ -204,7 +204,7 @@ and what happens to your information."
 Then, 32 below, sections 40 apart:
 
 1. h2 "How to delete it". An `ol` (`list-decimal pl-5 body-m flex flex-col gap-2`, numbers in `--foreground`):
-   1. "In the Sheltüh app: sign in, open Me, then Delete account."
+   1. "In the Sheltüh app: sign in, open Me, then the menu (⋯), Account and Delete account."
    2. "On the web: sign in, then go to Settings and choose Delete your account. It brings you back here."
    3. "You'll sign in again to confirm it's you, then confirm the deletion."
 

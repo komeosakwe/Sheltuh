@@ -98,20 +98,27 @@
 -- and has execute revoked from PUBLIC, anon and authenticated. Only the API
 -- (lib/server/handlers/account-deletion.ts) and support (the SQL editor) use
 -- them. Needs the UPDATE privilege on auth.users (the key share lock), as
--- 20261203000000_ticket_transfers.sql and 20261222000000_account_deletion.sql
+-- 20261203000000_ticket_transfers.sql and 20261222000200_account_deletion.sql
 -- already do.
 --
 -- Additive: a new table, four functions, a trigger, a new outbox column and
 -- kind; no existing data changes. The previous app calls none of it. Apply
 -- it before deploying the app (the delete page's GET reads the table, and the
 -- request routes call the functions). The outbox constraint swap takes
--- ACCESS EXCLUSIVE on private.email_outbox and checks every row: immediate
--- pre-launch, off-peak later.
+-- ACCESS EXCLUSIVE on private.email_outbox and checks every row, so ticket
+-- emails (and the orders that queue them) wait. The site is live: run it
+-- off-peak.
 -- Reversible, not destructive before the first request: restore the two
 -- outbox checks from 20261203000000_ticket_transfers.sql (once no job is of
 -- the new kind), drop the column, the three functions, the trigger and its
 -- function, and the table. After that, dropping the table loses the
 -- requests: work the open ones first.
+
+-- The site is live: every lock this file needs is waited for at most 5
+-- seconds, so it never queues checkouts behind it. Past that it fails with
+-- 55P03 and, run as one query (one transaction), changes nothing: run it
+-- again. Reset at the end of the file.
+set lock_timeout = '5s';
 
 -- ---------------------------------------------------------------------------
 -- The requests
@@ -452,3 +459,5 @@ revoke all on function private.account_deletion_requests_guard() from public, an
 revoke all on function private.request_account_deletion(uuid, integer, interval) from public, anon, authenticated;
 revoke all on function private.withdraw_account_deletion(uuid) from public, anon, authenticated;
 revoke all on function private.complete_account_deletion(uuid) from public, anon, authenticated;
+
+reset lock_timeout;
