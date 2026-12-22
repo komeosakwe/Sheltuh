@@ -1,15 +1,16 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { AccessibilityInfo, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import { ApiError } from "~/api/client";
 import { reportMember } from "~/api/people";
 import { useApiClient } from "~/api/useApiClient";
 import { SettingsScreen } from "~/fan/account/SettingsScreen";
 import type { ReportReason } from "~/shared";
-import { space } from "~/theme/tokens";
+import { usePalette } from "~/theme/palette";
+import { brand, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { Chip } from "~/ui/Chip";
+import { Dots } from "~/ui/Dots";
 import { openSitePage, privacyUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 import { TextField } from "~/ui/TextField";
@@ -32,6 +33,7 @@ const REPORT_FAILED = "Couldn’t send your report. Try again.";
 export function ReportScreen() {
   const api = useApiClient();
   const router = useRouter();
+  const palette = usePalette();
   const [subject] = useState(() => peopleStore.subject());
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState("");
@@ -64,33 +66,52 @@ export function ReportScreen() {
   };
 
   return (
-    <SettingsScreen title={subject ? `Report ${subject.name}` : "Report someone"} onBack={back}>
+    <SettingsScreen title={subject ? `Report ${subject.name}` : "Report someone"} onBack={back} bare={state === "sent"}>
       {!subject ? (
         // Restored here after the app was closed: who it was about isn't kept.
         <StateMessage title="Start again from their profile" action={{ label: "Back", onPress: back }} />
       ) : state === "sent" ? (
-        <StateMessage title="Report sent" body="Thanks. Our team will take a look." action={{ label: "Done", onPress: back }} />
+        <View style={styles.sent}>
+          <View style={styles.dots}>
+            <Dots />
+          </View>
+          <AppText variant="fH3" accessibilityRole="header" style={styles.centre}>
+            Thanks for telling us
+          </AppText>
+          <AppText variant="fBodyS" tone="muted" style={styles.centre}>
+            Our team will take a look.
+          </AppText>
+          <View style={styles.done}>
+            <Button hug size="m" variant="signal" label="Done" onPress={back} />
+          </View>
+        </View>
       ) : (
         <View style={styles.form}>
           <AppText variant="fBodyS" tone="muted">
             {`We keep a copy of ${subject.name}’s profile with your report so our team can review it. We won’t tell them. If someone is in danger right now, call 000.`}
           </AppText>
-          <View style={styles.reasons} accessibilityRole="radiogroup" accessibilityLabel="What’s the problem?">
-            <AppText variant="fH4">What’s the problem?</AppText>
+          <View style={styles.reasons} accessibilityRole="radiogroup" accessibilityLabel="What’s wrong?">
+            <AppText variant="fH4">What’s wrong?</AppText>
             {REPORT_REASONS.map((option) => (
-              <Chip
+              <Pressable
                 key={option.value}
-                kind="option"
-                label={option.label}
-                selected={reason === option.value}
+                accessibilityRole="radio"
+                accessibilityLabel={option.label}
+                accessibilityState={{ checked: reason === option.value }}
                 onPress={() => {
                   setReason(option.value);
                   setFailed(null);
                 }}
-              />
+                style={[styles.reason, { borderColor: reason === option.value ? brand.signal : palette.surfaceBorder }]}
+              >
+                <AppText variant="fBodyS" style={styles.reasonLabel}>
+                  {option.label}
+                </AppText>
+                {reason === option.value ? <View style={styles.picked} /> : null}
+              </Pressable>
             ))}
           </View>
-          <TextField label="Details (optional)" value={details} onChangeText={setDetails} multiline minHeight={81} help={over > 0 ? `${over} over` : undefined} />
+          <TextField label="Tell us more (optional)" value={details} onChangeText={setDetails} multiline minHeight={81} help={over > 0 ? `${over} over` : undefined} />
           {failed ? (
             <AppText variant="fBodyS" tone="danger">
               {failed}
@@ -106,5 +127,12 @@ export function ReportScreen() {
 
 const styles = StyleSheet.create({
   form: { rowGap: space(2) },
-  reasons: { alignItems: "flex-start", rowGap: space(1) },
+  reasons: { rowGap: space(1) },
+  reason: { minHeight: 48, flexDirection: "row", alignItems: "center", columnGap: space(1), paddingHorizontal: space(1.5), borderWidth: 1, borderRadius: radius.control },
+  reasonLabel: { flex: 1 },
+  picked: { width: 10, height: 10, borderRadius: 5, backgroundColor: brand.signal },
+  sent: { alignItems: "center", rowGap: space(1), paddingTop: space(12) },
+  dots: { transform: [{ scale: 2.5 }], marginBottom: space(2) },
+  centre: { textAlign: "center" },
+  done: { marginTop: space(30) },
 });

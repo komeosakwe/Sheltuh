@@ -41,6 +41,8 @@ export function MemberMenu({
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // App v8 U3 and U4 use the first name.
+  const first = name.split(" ")[0] || name;
   const close = () => {
     if (busy) return;
     setAsking(false);
@@ -68,7 +70,7 @@ export function MemberMenu({
     );
   };
   return (
-    <Sheet visible={visible} title={asking ? `Block ${name}?` : name} onClose={close} returnFocusTo={returnFocusTo}>
+    <Sheet visible={visible} title={asking ? `Block ${first}?` : name} onClose={close} returnFocusTo={returnFocusTo}>
       {asking ? (
         <View style={styles.block}>
           <AppText variant="fBodyS" tone="muted">
@@ -81,14 +83,14 @@ export function MemberMenu({
           ) : null}
           <ButtonPair gap={space(1)}>
             <Button paired variant="outline" label="Cancel" disabled={busy} onPress={close} />
-            <Button paired variant="danger" label="Block" accessibilityLabel={`Block ${name}`} busy={busy} busyLabel="Blocking…" onPress={block} />
+            <Button paired variant="signal" label="Block" accessibilityLabel={`Block ${name}`} busy={busy} busyLabel="Blocking…" onPress={block} />
           </ButtonPair>
         </View>
       ) : (
         <View>
           <MenuRow
-            title="Report"
-            detail="Tell us what’s wrong. They won’t know."
+            title={`Report ${first}`}
+            icon="help"
             onPress={() => {
               peopleStore.reportOn({ target, name });
               close();
@@ -96,13 +98,13 @@ export function MemberMenu({
             }}
           />
           <MenuRow
-            title="Block"
-            detail="Stop seeing each other"
+            title={`Block ${first}`}
+            icon="privacy"
             role="button"
             last
             onPress={() => {
               setAsking(true);
-              AccessibilityInfo.announceForAccessibility(`Block ${name}? ${BLOCK_BODY}`);
+              AccessibilityInfo.announceForAccessibility(`Block ${first}? ${BLOCK_BODY}`);
             }}
           />
         </View>

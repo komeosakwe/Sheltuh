@@ -2,13 +2,15 @@ import type { Href } from "expo-router";
 import type { RefObject } from "react";
 import { View, type HostInstance } from "react-native";
 import { MenuRow } from "~/fan/MenuRow";
+import type { IconName } from "~/ui/Icon";
 import { Sheet } from "~/ui/Sheet";
 
-const ROWS: readonly { title: string; href: Href }[] = [
-  { title: "Edit profile", href: "/settings/profile" },
-  { title: "Account", href: "/settings/account" },
-  { title: "Privacy", href: "/settings/privacy" },
-  { title: "Help", href: "/settings/help" },
+const ROWS: readonly { title: string; href: Href; icon: IconName }[] = [
+  { title: "Edit profile", href: "/settings/profile", icon: "edit" },
+  { title: "Host on Sheltüh", href: "/post", icon: "host" },
+  { title: "Account", href: "/settings/account", icon: "account" },
+  { title: "Privacy", href: "/settings/privacy", icon: "privacy" },
+  { title: "Help", href: "/settings/help", icon: "help" },
 ];
 
 /**
@@ -33,6 +35,7 @@ export function MeMenu({
           <MenuRow
             key={row.title}
             title={row.title}
+            icon={row.icon}
             last={index === ROWS.length - 1}
             onPress={() => {
               // The page opens under this sheet's Modal: the sheet closes first.

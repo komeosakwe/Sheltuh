@@ -15,17 +15,25 @@ import { StateMessage } from "~/ui/StateMessage";
  * A page off Me's ⋯ menu (App v8 F2, F5, F6, F8): Back, the page's name, then its content. For the signed-in account
  * only: while the sign-in is read, can't be refreshed or has ended, it says that instead of its content.
  */
-export function SettingsScreen({ title, onBack, children }: { title: string; onBack?: () => void; children: ReactNode }) {
+export function SettingsScreen({
+  title,
+  onBack,
+  bare = false,
+  children,
+}: {
+  title: string;
+  onBack?: () => void;
+  /** No title in the bar: the content is its own page (Report sent). */
+  bare?: boolean;
+  children: ReactNode;
+}) {
   const router = useRouter();
   const { state, retrySession } = useAuth();
   const back = onBack ?? (() => (router.canGoBack() ? router.back() : router.replace("/me")));
   return (
     <>
-      <FanHeader onBack={back} />
+      <FanHeader onBack={back} title={bare ? undefined : title} />
       <Screen>
-        <AppText variant="fH2" accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.title}>
-          {title}
-        </AppText>
         {state.status === "signed-in" ? (
           children
         ) : state.status === "offline" ? (
@@ -63,6 +71,5 @@ export function SettingsSection({ title, body, children }: { title: string; body
 }
 
 const styles = StyleSheet.create({
-  title: { marginBottom: space(1) },
   section: { rowGap: space(1), marginTop: space(2) },
 });

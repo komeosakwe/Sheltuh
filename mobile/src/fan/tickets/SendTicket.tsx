@@ -6,6 +6,7 @@ import { formatDayTime, type CustomerOrder, type CustomerTicketOffer } from "~/s
 import { space } from "~/theme/tokens";
 import { announceQueued } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
+import { Dots } from "~/ui/Dots";
 import { Button } from "~/ui/Button";
 import { openSitePage, privacyUrl } from "~/ui/legal";
 import { TextField } from "~/ui/TextField";
@@ -152,7 +153,7 @@ export function SendTicketForm({
           {failed}
         </AppText>
       ) : null}
-      <Button variant="signal" label="Send ticket" busy={busy} busyLabel="Sending…" onPress={() => void send()} />
+      <Button hug size="m" variant="signal" label="Send ticket" busy={busy} busyLabel="Sending…" onPress={() => void send()} />
       <TextLink label="How we use their details" hint="Opens our privacy policy in your browser" onPress={() => openSitePage(privacyUrl())} />
     </View>
   );
@@ -198,15 +199,23 @@ export function TicketOnOffer({
   };
   return (
     <View style={styles.page}>
-      <AppText variant="fBodyM">{`Waiting for ${name} to accept.`}</AppText>
-      <AppText variant="fBodyS" tone="muted">
-        {[
-          offer.toMaskedEmail ? `We emailed ${offer.toMaskedEmail}.` : null,
-          `They have until ${formatDayTime(offer.expiresAt, now)}. Until they accept, your copy still works.`,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      </AppText>
+      <View style={styles.sent}>
+        <View style={styles.sentDots}>
+          <Dots />
+        </View>
+        <AppText variant="fH3" accessibilityRole="header" style={styles.centre}>
+          {`Ticket sent to ${offer.toName?.split(" ")[0] || name}`}
+        </AppText>
+        <AppText variant="fBodyM" style={styles.centre}>{`Waiting for ${name} to accept.`}</AppText>
+        <AppText variant="fBodyS" tone="muted" style={styles.centre}>
+          {[
+            offer.toMaskedEmail ? `We emailed ${offer.toMaskedEmail}.` : null,
+            `They have until ${formatDayTime(offer.expiresAt, now)}. Until they accept, your copy still works.`,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </AppText>
+      </View>
       {failed ? (
         <AppText variant="fBodyS" tone="danger">
           {failed}
@@ -219,4 +228,7 @@ export function TicketOnOffer({
   );
 }
 
-const styles = StyleSheet.create({ page: { rowGap: space(2) } });
+const styles = StyleSheet.create({
+  sent: { alignItems: "center", rowGap: space(1), paddingTop: space(8), paddingBottom: space(2) },
+  sentDots: { transform: [{ scale: 2.5 }], marginBottom: space(2) },
+  centre: { textAlign: "center" }, page: { rowGap: space(2) } });

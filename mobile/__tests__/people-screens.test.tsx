@@ -102,7 +102,7 @@ describe("Who's going", () => {
     });
     await list();
     await fireEvent.press(await screen.findByRole("button", { name: "Kim" }));
-    await fireEvent.press(await screen.findByRole("button", { name: /^Block, / }));
+    await fireEvent.press(await screen.findByRole("button", { name: /^Block (?!.*\?)/ }));
     expect(screen.getByRole("header", { name: "Block Kim?" })).toBeTruthy();
     expect(screen.getByText(BLOCK_BODY)).toBeTruthy();
     expect(sent()).toEqual([]);
@@ -120,7 +120,7 @@ describe("Who's going", () => {
     });
     await list();
     await fireEvent.press(await screen.findByRole("button", { name: "Kim" }));
-    await fireEvent.press(await screen.findByRole("button", { name: /^Block, / }));
+    await fireEvent.press(await screen.findByRole("button", { name: /^Block (?!.*\?)/ }));
     await fireEvent.press(screen.getByRole("button", { name: "Block Kim" }));
     expect(await screen.findByText("Couldn’t block them. Try again.")).toBeTruthy();
     expect(announce).toHaveBeenCalledWith("Couldn’t block them. Try again.");
@@ -195,7 +195,7 @@ describe("a member's profile", () => {
     expect(mockPush).toHaveBeenCalledWith("/people/report");
     expect(peopleStore.subject()).toEqual({ target: { profileId: SAM_ID }, name: "Sam Lee" });
     await fireEvent.press(more);
-    await fireEvent.press(await screen.findByRole("button", { name: /^Block, / }));
+    await fireEvent.press(await screen.findByRole("button", { name: /^Block (?!.*\?)/ }));
     await fireEvent.press(screen.getByRole("button", { name: "Block Sam Lee" }));
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
     expect(sent()).toEqual([["POST", "/blocks", { profileId: SAM_ID }]]);
@@ -239,9 +239,9 @@ describe("reporting someone", () => {
     expect(screen.getByText(REASON_ERROR)).toBeTruthy();
     expect(sent()).toEqual([]);
     await fireEvent.press(screen.getByRole("radio", { name: "Spam or a scam" }));
-    await fireEvent.changeText(screen.getByLabelText(/^Details/), "  Selling fake tickets.  ");
+    await fireEvent.changeText(screen.getByLabelText(/^Tell us more/), "  Selling fake tickets.  ");
     await fireEvent.press(screen.getByRole("button", { name: "Send report" }));
-    expect(await screen.findByRole("header", { name: "Report sent" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Thanks for telling us" })).toBeTruthy();
     expect(sent()).toEqual([["POST", "/reports", { attendeeId: kim.attendeeId, reason: "spam", details: "Selling fake tickets." }]]);
     await fireEvent.press(screen.getByRole("button", { name: "Done" }));
     expect(mockBack).toHaveBeenCalledTimes(1);

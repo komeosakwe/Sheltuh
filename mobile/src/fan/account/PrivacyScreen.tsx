@@ -73,7 +73,7 @@ export function PrivacyScreen() {
         </>
       ) : null}
       <View>
-        <MenuRow title="Blocked people" onPress={() => router.push("/settings/blocked")} />
+        <MenuRow title="Blocked people" icon="privacy" onPress={() => router.push("/settings/blocked")} />
         <MenuRow title="Privacy policy" detail="Opens in your browser" onPress={() => openSitePage(privacyUrl())} last />
       </View>
     </SettingsScreen>

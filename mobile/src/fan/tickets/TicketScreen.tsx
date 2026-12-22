@@ -21,7 +21,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { accountOf, useAuth } from "~/auth/AuthProvider";
-import { eventZone, formatAud, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, ticketNameWithGroup } from "~/shared";
+import { eventZone, formatAud, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, reportEventHref, ticketNameWithGroup } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
 import { figma, radius, space } from "~/theme/tokens";
@@ -377,8 +377,9 @@ function TicketBody({
 }
 
 /**
- * App v8's ticket menu (H1), as far as the app can act: Send this ticket (H11, or who it's waiting for, H12), Order
- * details (H2), Ticket information (H3), the event page, and Sheltüh support by email. The Figma's Contact the host, Refunds, Cancel order and Report this event (H4–H10) have
+ * App v8's ticket menu (H1), as far as the app can act: Order details (H2), Ticket
+ * information (H3), Send this ticket (H11, or who it's waiting for, H12), the event page, Sheltüh support by email,
+ * and Report this event (an email, as the event page's menu has). The Figma's Contact the host, Refunds and Cancel order (H4–H8) have
  * no API yet, so a refund's terms are under Order details and support takes the rest.
  */
 function TicketMenu({
@@ -402,24 +403,36 @@ function TicketMenu({
   return (
     <View style={styles.menu}>
       <View>
-        {send === "send" || send === "offer" ? (
-          <MenuRow title={send === "send" ? "Send this ticket" : "Ticket on offer"} detail={sendDetail} onPress={() => onOpen("send")} />
-        ) : null}
         <MenuRow
-          title="Order details"
+          title="Order details" icon="wallet"
           detail={view.kind === "order" ? `${view.reference} · ${paidLine(view.totalCents, formatAud)}` : view.reference}
           onPress={() => onOpen("order")}
         />
-        {passes.length > 0 ? <MenuRow title="Ticket information" onPress={() => onOpen("tickets")} /> : null}
-        {view.eventListed && view.eventSlug ? <MenuRow title="Event page" onPress={() => onEventPage(view.eventSlug ?? "")} /> : null}
+        {passes.length > 0 ? <MenuRow title="Ticket information" icon="ticket" onPress={() => onOpen("tickets")} /> : null}
+        {send === "send" || send === "offer" ? (
+          <MenuRow title={send === "send" ? "Send this ticket" : "Ticket on offer"} icon="share" detail={sendDetail} onPress={() => onOpen("send")} />
+        ) : null}
+        {view.eventListed && view.eventSlug ? <MenuRow title="Event page" icon="calendar" onPress={() => onEventPage(view.eventSlug ?? "")} /> : null}
         <MenuRow
-          title="Contact Sheltüh support"
-          last
+          title="Contact Sheltüh support" icon="mail"
+          last={!(view.eventListed && view.eventSlug)}
           onPress={() => {
             setNoMail(false);
             Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => setNoMail(true));
           }}
         />
+        {view.eventListed && view.eventSlug ? (
+          <MenuRow
+            title="Report this event" icon="alert"
+            danger
+            role="button"
+            last
+            onPress={() => {
+              setNoMail(false);
+              Linking.openURL(reportEventHref(view.eventTitle, view.eventSlug ?? "", siteUrl(""), SUPPORT_EMAIL)).catch(() => setNoMail(true));
+            }}
+          />
+        ) : null}
       </View>
       {send === "closed" ? (
         <AppText variant="fBodyS" tone="muted">

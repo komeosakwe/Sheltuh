@@ -128,7 +128,7 @@ const APP = {
 async function openDeletion() {
   await fireEvent.press(await screen.findByRole("button", { name: "Account menu" }));
   await fireEvent.press(await screen.findByRole("link", { name: "Account" }));
-  await fireEvent.press(await screen.findByRole("link", { name: "Delete account, What’s deleted and what’s kept" }));
+  await fireEvent.press(await screen.findByRole("link", { name: "Delete account" }));
 }
 
 function api() {

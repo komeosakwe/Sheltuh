@@ -114,14 +114,12 @@ describe("every page off Me's menu", () => {
 });
 
 describe("Account", () => {
-  it("shows the email, and leads to the profile, privacy and the account's deletion", async () => {
+  it("shows the email, and leads to the account's deletion", async () => {
     mockApi = api(() => undefined);
     await show(<AccountRoute />);
     expect(screen.getByText("fan@example.com")).toBeTruthy();
-    await press("link", /^Edit profile/);
-    await press("link", /^Privacy/);
     await press("link", /^Delete account/);
-    expect(mockPush.mock.calls.map(([path]) => path)).toEqual(["/settings/profile", "/settings/privacy", "/delete-account"]);
+    expect(mockPush.mock.calls.map(([path]) => path)).toEqual(["/delete-account"]);
   });
 });
 
@@ -130,9 +128,9 @@ describe("Help", () => {
     mockApi = api(() => undefined);
     const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue();
     await show(<HelpRoute />);
-    await press("link", /^Help centre/);
+    await press("link", /^Questions people ask/);
     expect(mockOpenBrowser).toHaveBeenCalledWith(siteUrl("/help"));
-    await press("link", /^Email us/);
+    await press("link", /^Contact Sheltüh/);
     expect(openURL).toHaveBeenCalledWith(expect.stringMatching(/^mailto:/));
   });
 
@@ -140,7 +138,7 @@ describe("Help", () => {
     mockApi = api(() => undefined);
     jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no mail app"));
     await show(<HelpRoute />);
-    await press("link", /^Email us/);
+    await press("link", /^Contact Sheltüh/);
     expect(await screen.findByText(NO_MAIL_APP)).toBeTruthy();
     expect(announce).toHaveBeenCalledWith(NO_MAIL_APP);
   });

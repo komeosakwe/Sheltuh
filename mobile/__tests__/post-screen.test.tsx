@@ -116,7 +116,7 @@ describe("Post, the + tab", () => {
     expect(screen.queryByLabelText("Loading your host account")).toBeNull();
   });
 
-  it("with no application, invites them to become a host: Apply to host opens the form on the website", async () => {
+  it("with no application, invites them to become a host: Apply opens the form on the website", async () => {
     mockApi = api(() => {
       throw new ApiError(404, "Not found.");
     });
@@ -126,7 +126,7 @@ describe("Post, the + tab", () => {
     expect(screen.getByRole("header", { name: "Tickets, sorted" })).toBeTruthy();
     expect(screen.queryByText(/soon/)).toBeNull();
     expect(screen.getByText(APPLY_ON_WEB)).toBeTruthy();
-    const apply = screen.getByRole("button", { name: "Apply to host" });
+    const apply = screen.getByRole("button", { name: "Apply" });
     expect(apply.props.accessibilityHint).toBe("Opens our website");
     await fireEvent.press(apply);
     expect(openBrowser).toHaveBeenCalledWith(siteUrl("/organisers/apply"));
@@ -143,7 +143,7 @@ describe("Post, the + tab", () => {
       return { type: "cancel" };
     });
     await openPost();
-    await fireEvent.press(await screen.findByRole("button", { name: "Apply to host" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Apply" }));
     expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
   });
 
@@ -169,7 +169,7 @@ describe("Post, the + tab", () => {
       throw new ApiError(404, "Not found.");
     });
     await openPost();
-    await fireEvent.press(await screen.findByRole("button", { name: "Apply to host" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Apply" }));
     expect(await screen.findByText(LINK_FAILED_MESSAGE)).toBeTruthy();
   });
 

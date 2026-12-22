@@ -29,7 +29,7 @@ import { useSavedEvents, type SavedState } from "./useSavedEvents";
 type Shelf = "upcoming" | "past" | "hosts";
 
 /**
- * Saved (App v8 S1): "Saved" over "Only you see this", the Coming up and Past chips (each with its count once every
+ * Saved (App v8 S1): "Saved" over "Only you see this", the Coming up, Hosts and Past chips (each with its count once every
  * page is read), then the saved events as a two-column grid of event tiles (24 between rows, 16 between columns),
  * newest saved first; the Hosts chip lists the hosts followed instead (FollowedHosts, read when it's chosen, and
  * there even when the saved events couldn't be read). Each tile has its Save on the photo. Unsaving here flips the bookmark but keeps the row until the tab is left (it's read again on coming
@@ -112,8 +112,8 @@ export function SavedTab() {
             selected={shelf === "upcoming"}
             onPress={() => setShelf("upcoming")}
           />
-          <Chip kind="option" label={counted && past.length > 0 ? `Past · ${past.length}` : "Past"} selected={shelf === "past"} onPress={() => setShelf("past")} />
           <Chip kind="option" label={hosts > 0 ? `Hosts · ${hosts}` : "Hosts"} selected={shelf === "hosts"} onPress={() => setShelf("hosts")} />
+          <Chip kind="option" label={counted && past.length > 0 ? `Past · ${past.length}` : "Past"} selected={shelf === "past"} onPress={() => setShelf("past")} />
         </View>
       ) : null}
       {ready?.refreshError && shelf !== "hosts" ? <RefreshNotice onRetry={refresh} /> : null}

@@ -138,7 +138,7 @@ function HostBody({
       return (
         <HostPitch
           lead="For anyone who puts on nights in Melbourne: gigs, openings, workshops, pop-ups."
-          actions={<ApplyOnWeb label="Apply to host" onApply={onApply} error={applyError} />}
+          actions={<ApplyOnWeb label="Apply" onApply={onApply} error={applyError} />}
         />
       );
     case "host": {

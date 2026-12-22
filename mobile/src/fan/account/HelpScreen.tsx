@@ -27,9 +27,9 @@ export function HelpScreen() {
   return (
     <SettingsScreen title="Help">
       <View>
-        <MenuRow title="Help centre" detail="Tickets, refunds and your account" onPress={() => open(siteUrl("/help"))} />
-        <MenuRow title="Email us" detail={SUPPORT_EMAIL} onPress={email} />
-        <MenuRow title="About and legal" onPress={() => router.push("/acknowledgements")} last />
+        <MenuRow title="Questions people ask" icon="help" onPress={() => open(siteUrl("/help"))} />
+        <MenuRow title="Contact Sheltüh" icon="mail" onPress={email} />
+        <MenuRow title="Terms and privacy policy" icon="privacy" onPress={() => router.push("/acknowledgements")} last />
       </View>
       {failed ? (
         <AppText variant="fBodyS" tone="danger" selectable>

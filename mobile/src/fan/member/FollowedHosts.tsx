@@ -39,9 +39,9 @@ export function FollowedHosts({ api, onBrowse }: { api: ApiClient; onBrowse: () 
     return (
       <TabState
         icon="host"
-        title="No hosts yet"
-        body="Follow a host from their page or one of their events, and they’ll show up here."
-        actions={<Button hug size="m" variant="outline" label="Explore events" onPress={onBrowse} />}
+        title="No hosts saved"
+        body="Follow a host from their page to see their next events here."
+        actions={<Button hug size="m" variant="signal" label="Explore events" onPress={onBrowse} />}
       />
     );
   }

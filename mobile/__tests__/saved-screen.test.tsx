@@ -111,7 +111,7 @@ describe("Saved", () => {
     expect(await screen.findByRole("header", { name: "Couldn’t load the hosts you follow" })).toBeTruthy();
     fail = false;
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("header", { name: "No hosts yet" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "No hosts saved" })).toBeTruthy();
   });
 
   it("signed out, asks to sign in, with the orange Sign in and an outline Create an account, and reads nothing", async () => {

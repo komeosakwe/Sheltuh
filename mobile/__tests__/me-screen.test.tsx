@@ -286,7 +286,7 @@ describe("Me", () => {
     expect(mockPush).toHaveBeenCalledWith("/door");
   });
 
-  it("signed in, has a ⋯ menu to Edit profile, Account, Privacy and Help, and no deletion on the page itself", async () => {
+  it("signed in, has a ⋯ menu to Edit profile, hosting, Account, Privacy and Help, and no deletion on the page itself", async () => {
     await renderMe(fakeAuth(SIGNED_IN));
     expect(screen.queryByRole("link", { name: /Delete account/ })).toBeNull();
     for (const [name, path] of [
