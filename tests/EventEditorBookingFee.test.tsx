@@ -88,10 +88,17 @@ const drawnChosen = (group: HTMLElement) =>
 const perTicket = () => (screen.getAllByLabelText("Who pays the booking fee?") as HTMLSelectElement[]).map((select) => select.value);
 
 describe("Booking fee (New event steps)", () => {
-  it("a new event starts on Buyer pays, as drawn, and its free ticket follows a click", () => {
+  it("a new event starts on I absorb it (owner's decision), and its free ticket follows a click either way", () => {
     renderEditor(null);
     showStep(2);
+    expect(absorbs()).toBeChecked();
+    expect(buyerPays()).not.toBeChecked();
+    expect(drawnChosen(feeGroup())).toEqual(["I absorb it"]);
+    expect(perTicket()).toEqual(["organiser-absorbs"]);
+
+    fireEvent.click(buyerPays());
     expect(buyerPays()).toBeChecked();
+    expect(absorbs()).not.toBeChecked();
     expect(drawnChosen(feeGroup())).toEqual(["Buyer pays"]);
     expect(perTicket()).toEqual(["buyer-pays"]);
 

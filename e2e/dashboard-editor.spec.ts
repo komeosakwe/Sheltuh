@@ -1423,28 +1423,34 @@ for (const vp of [
     const fill = (name: string) => option(name).locator("span").first().evaluate((el) => getComputedStyle(el).backgroundColor);
     const BLACK = "rgb(0, 0, 0)";
 
-    // The new event's ticket is free, and Buyer pays is chosen to start, as drawn.
+    // The new event's ticket is free, and I absorb it is chosen to start (owner's decision, over the frames' Buyer pays).
     await expect(page.locator("#ticket-0-price")).toHaveValue("0");
-    await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
-    expect(await fill("Buyer pays")).toBe(BLACK);
-    expect(await fill("I absorb it")).not.toBe(BLACK);
-
-    await option("I absorb it").click();
     await expect(fee.getByRole("radio", { name: "I absorb it" })).toBeChecked();
     await expect(fee.getByRole("radio", { name: "Buyer pays" })).not.toBeChecked();
     expect(await fill("I absorb it")).toBe(BLACK);
     expect(await fill("Buyer pays")).not.toBe(BLACK);
-    // The ticket's own select follows.
     await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("organiser-absorbs");
 
     await option("Buyer pays").click();
     await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
+    await expect(fee.getByRole("radio", { name: "I absorb it" })).not.toBeChecked();
     expect(await fill("Buyer pays")).toBe(BLACK);
+    expect(await fill("I absorb it")).not.toBe(BLACK);
+    // The ticket's own select follows.
     await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("buyer-pays");
 
-    // Given a price, it keeps the choice: the all-inclusive price includes the fee.
+    await option("I absorb it").click();
+    await expect(fee.getByRole("radio", { name: "I absorb it" })).toBeChecked();
+    expect(await fill("I absorb it")).toBe(BLACK);
+    await expect(page.locator("#ticket-0-fee-policy")).toHaveValue("organiser-absorbs");
+
+    // Given a price, it keeps the choice: absorbed, buyers see the ticket price as is.
     await page.locator("#ticket-0-name").fill("Early bird");
     await page.locator("#ticket-0-price").fill("15");
+    await expect(fee.getByRole("radio", { name: "I absorb it" })).toBeChecked();
+    await expect(page.getByText("Buyers see one all-inclusive price: A$15 for Early bird.")).toBeVisible();
+    // Buyer pays: the all-inclusive price includes the fee.
+    await option("Buyer pays").click();
     await expect(fee.getByRole("radio", { name: "Buyer pays" })).toBeChecked();
     await expect(page.getByText("Buyers see one all-inclusive price: A$16.40 for Early bird.")).toBeVisible();
 
