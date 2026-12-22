@@ -588,12 +588,14 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      recorded on the order, which stays `failed`, so a redelivery asks
      nothing more. A refund call that errors returns 500 (Stripe redelivers);
      a refund that fails later is logged by `refund.updated` / `refund.failed`.
-   - `payment_intent.succeeded` / `payment_intent.canceled`: the native
-     app's checkout only, acted on only for the payment intent recorded on
-     the order its `metadata.orderId` names (see "App checkout"); every web
-     Checkout Session's own payment intent is ignored there.
-     `payment_intent.payment_failed` isn't subscribed to (ignored if sent): a
-     payment intent left payable is cancelled at the pay deadline.
+   - `payment_intent.succeeded` / `payment_intent.canceled` /
+     `payment_intent.payment_failed`: the native app's checkout only, acted
+     on only for the payment intent recorded on the order its
+     `metadata.orderId` names (see "App checkout"); every web Checkout
+     Session's own payment intent is ignored there. `payment_failed` (a
+     decline) counts towards the app's decline limits, which close the
+     checkout once reached; a payment intent left payable is cancelled at
+     the pay deadline.
    - `charge.refunded` → `record_payment_refund` (see "Refunds made in
      Stripe").
    - `refund.updated`, `refund.failed`, `charge.refund.updated` →
@@ -1995,15 +1997,16 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
   sweeper and the webhook, so switching it off never strands a buyer
   part way through 3D Secure or a retried card; the payment intent is
   cancelled at the order's pay deadline as ever, so the exposure after
-  switching it off ends within `CHECKOUT_PAY_MINUTES`. **Keep it off until
-  both** (1) the webhook endpoints (test and live) subscribe to
-  `payment_intent.succeeded` and `payment_intent.canceled` (below), and
-  (2) card-testing protection is in place for this path (a signed-in
-  requirement, a per-order or per-client decline limit, or Stripe Radar
-  rules): whoever holds the order id gets a raw client secret and the
-  publishable key and can confirm the payment intent again and again until
-  the pay deadline, which an anonymous caller could use to test stolen
-  cards.
+  switching it off ends within `CHECKOUT_PAY_MINUTES`. **Keep it off
+  until** the webhook endpoints (test and live) subscribe to
+  `payment_intent.succeeded`, `payment_intent.canceled` and
+  `payment_intent.payment_failed` (below): without the first two app
+  payments are never fulfilled, and the third drives the decline limits
+  (card-testing protection, below). Whoever holds the order id gets a raw
+  client secret and the publishable key and can confirm the payment intent
+  again and again until the pay deadline, which could be used to test
+  stolen cards: hence a verified member's own checkout and the decline
+  limits.
 
 - **The request.** `POST /api/events/[eventId]/checkout` takes an optional
   `paymentUi: "payment_sheet"` (`CheckoutPaymentUi`, `lib/api/types.ts`;
@@ -2019,6 +2022,111 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
   the limits, the 503 without a matching publishable key, holds, the
   response (`{url, orderId, orderAccess?, holdExpiresAt?}`; the app uses
   `orderId`).
+- **Card-testing protection: a verified member's own checkout**
+  (`requireAppBuyer`, `lib/server/handlers/orders.ts`). A paid checkout
+  with `paymentUi` needs the caller's bearer token (401 "Sign in
+  required." without a valid one), an email Supabase Auth has confirmed
+  (403 "Verify your email address first.", `requireVerifiedCaller`), and
+  `buyerEmail` equal to that email, trimmed and compared
+  case-insensitively (400 `fieldErrors.buyerEmail`, "Use the email address
+  you're signed in with."). Order: the 400 for an invalid `paymentUi` and
+  the switch-off 503 first (`parsePaymentUi`), then the 400s of
+  `requirePaymentSheetDetails`, then this, all before anything is written
+  or Stripe is called (no order, hold, attempt, rate-limit hit, DNS lookup
+  or Stripe object). General admission checks it before the attempt is
+  even looked up; seated, before any answer about an existing attempt
+  (only paid checkouts make one) and before a new order's checks, so a
+  replay with the same `Idempotency-Key` needs the token too. A free
+  order ignores `paymentUi` and keeps its own rule (tickets at once for a
+  member's own verified email, an emailed link otherwise); the web's
+  checkout (no `paymentUi`) stays a guest checkout. So every new app
+  order's buyer is a verified account (the app always sends its token and
+  the account's email: `mobile/src/api/checkout.ts`), which the decline
+  limits count on.
+- **Card-testing protection: one open checkout, and few new ones, per
+  account.** Without these, a tester could open many app checkouts before
+  any decline landed, read each one's client secret from the
+  unauthenticated `GET …/payment`, and try cards on all of them at once.
+  - **At most one open app checkout per account**
+    (`closeOtherAppCheckouts`). Once a new app checkout is open (its
+    payment intent recorded: `runPaidCheckout`'s `afterOpen`, never for a
+    replay or a refusal), every other pending order with the same
+    `lower(buyer_email)` that records a payment intent (`pi_…`) is closed
+    as Back closes one (`closePendingCheckout`: the payment intent
+    cancelled first, then the order failed and any seats released; one
+    Stripe already has a payment for is left to the webhook). Web
+    checkouts (`cs_…`) and other accounts' are never touched. Of several
+    made at the same moment, each closes every other one recorded before
+    its own look, so at most one is left open (two can close each other;
+    the buyer starts again). The read uses
+    `orders_pending_card_created_idx` (pending card orders by
+    `created_at`, a small set: the sweeper closes each at its pay
+    deadline), a day back. A close Stripe can't be asked about is logged
+    (a count and the new order's short reference) and left to the pay
+    deadline; the new checkout is made all the same.
+  - **5 new app checkouts an hour per account**
+    (`APP_CHECKOUT_LIMITS.perAccount`, bucket `app_checkouts:account`,
+    keyed `accountKey`; `takeAppCheckout`), taken in the attempt's
+    `createOrder`, so only when a new order is about to be made (never for
+    a replay or a reused order). Over it: 429 `code:
+    "account_rate_limited"`, `Retry-After` 3600, before the order is
+    written.
+  - **No new app checkout while the account is over its decline limit.**
+    `requireAppBuyer` reads (`keyedLimitOver`, a primary-key read of
+    `private.client_rate_limits`, no hit) the account's
+    `app_payment_declines:account` counter: once its 10th decline in the
+    day has landed, a new app checkout is a 429 `code:
+    "account_declines_limited"` ("Too many card payments have been
+    declined on your account. Try again later.", `Retry-After` the rest of
+    the window), before anything is written. The web's checkout (a guest
+    checkout on Stripe's own form) is unaffected.
+  - **A platform-wide breaker** (`APP_DECLINE_LIMITS.platform`, bucket
+    `app_payment_declines:platform` on the fixed `PLATFORM_KEY`, which
+    needs no secret). Every counted decline, all accounts together, hits
+    it; the 50th within 10 minutes of the window's first trips it. Until
+    the window ends, every new app checkout gets the 503 `PAYMENT_SHEET_OFF`
+    (as with `APP_PAYMENT_SHEET` unset; checked first in `requireAppBuyer`,
+    before the token, so the app falls back to the web checkout for
+    everyone), and the logs get one warning per window starting `OPS: app
+    payment breaker tripped` (bucket `app_payment_breaker_log`). Checkouts
+    already open keep their own limits. It bounds an attack spread over
+    many verified accounts, each within its own limits.
+  Order in a paid app checkout: the 400 / switch-off 503 of
+  `parsePaymentUi`, `requirePaymentSheetDetails`'s 400s, the breaker's
+  503, the 401 / 403 / 400 of the verified buyer, the account's decline
+  429, then (new orders only) the per-client limits in the attempt, the
+  account's checkout 429, the order, Stripe, and closing the account's
+  other app checkouts. All the counters are fixed windows on
+  `private.take_client_rate_limit` (no migration); without
+  `STRIPE_WEBHOOK_SECRET` the per-account ones fail open, logged.
+- **Card-testing protection: decline limits** (`APP_DECLINE_LIMITS`,
+  `limitAppDeclines`). Each `payment_intent.payment_failed` for the payment
+  intent recorded on a **pending** order (as for the other events: only
+  when it's the one its `metadata.orderId` names) takes one hit on the
+  order's counter (`app_payment_declines:order`, keyed `orderKey`) and one
+  on its buyer's (`app_payment_declines:account`, keyed `accountKey`: a
+  keyed HMAC of the lower-cased `buyer_email`, never the email itself), on
+  `private.take_client_rate_limit` (no migration: new bucket names in
+  `private.client_rate_limits`, salted from `STRIPE_WEBHOOK_SECRET`, purged
+  a day after their window starts), and one on the platform's breaker
+  (above). The 5th decline within an hour of the order's first, or the
+  10th within a day of the account's first (across its orders; from then
+  until the day's window ends the account can't start an app checkout at
+  all, above, and any still open closes on its next decline), closes the
+  checkout with
+  `closePendingCheckout`, as Back does: the payment intent is cancelled
+  first, so it can't be confirmed again, then the order fails and any seats
+  are released; `GET …/payment` then answers `closed` (`ended`) and the app
+  starts again. When Stripe refuses the cancel because it has the payment
+  (`processing` or `succeeded`), nothing is released and the webhook
+  settles it; when Stripe can't be asked, or refuses with a payment under
+  way, it's logged and left to the pay deadline. Declines below the limits
+  change nothing (the buyer tries again on the same screen). A decline on an
+  order that isn't pending, an order recording a web Checkout Session
+  (`cs_…`), an unknown order or a payment intent that isn't the order's is
+  ignored and counts for nothing. The webhook answers 200 either way; logs
+  name the order by short reference only (never its id, the payment intent
+  or the email).
 - **The payment intent** (`paymentIntentParams`,
   `lib/server/checkout-attempts.ts`), made after the order, from the stored
   order, so a retry for the same order sends the same parameters:
@@ -2105,11 +2213,12 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
   `fail_mismatched_order` and a full refund. The order's own email is
   used (the app always sends one). `canceled` fails a pending order and
   releases a seated order's holds (`failPendingOrder`, shared with
-  `checkout.session.expired`). `payment_intent.payment_failed` isn't
-  subscribed to (and is ignored if sent): the buyer can try again on the
-  same screen, and a payment intent that is still payable at the pay
-  deadline is cancelled by the deadline read, Back or the sweeper (which
-  rechecks one it found `processing`, above). `charge.refunded` and the
+  `checkout.session.expired`). `payment_intent.payment_failed` counts
+  towards the decline limits (above) and otherwise changes nothing: the
+  buyer can try again on the same screen, and a payment intent that is
+  still payable at the pay deadline is cancelled by the deadline read, Back
+  or the sweeper (which rechecks one it found `processing`, above).
+  `charge.refunded` and the
   refund events need nothing new: fulfilment records the payment intent on
   the order as for a session.
   - **An outer bound.** A payment intent has no expiry of its own, so a
@@ -2133,19 +2242,29 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
     or refunded automatically. An order that records a Checkout Session
     (`cs_…`) is the web's: its payment intent is ignored silently.
 - **Deploy order:** the server with `APP_PAYMENT_SHEET` unset, then the
-  Stripe webhook endpoint's `payment_intent.succeeded` and
-  `payment_intent.canceled` events (test and live mode,
-  `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`), then card-testing
-  protection for the path (above), then `APP_PAYMENT_SHEET=1` (tried on a
-  Preview deployment in test mode first), and only then an app build that
-  sends `paymentUi`. Without the events, app payments are taken but never
+  Stripe webhook endpoint's `payment_intent.succeeded`,
+  `payment_intent.canceled` and `payment_intent.payment_failed` events
+  (test and live mode, `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`;
+  checked read-only by `npm run webhook-events -- --mode test|live`,
+  `scripts/webhook-events.ts`), then `APP_PAYMENT_SHEET=1` (tried on a Preview deployment in test mode
+  first), and only then an app build that sends `paymentUi` (with the
+  account's token and email, as `mobile/src/api/checkout.ts` does). Without the events, app payments are taken but never
   fulfilled; the sweeper's `stale_complete` warning is the signal (the
   payment page and the sweeper find the payment intent `succeeded` and
   leave the order pending).
 - **Tests:** `tests/server/app-checkout.test.ts` (the switch off: the
   503 for general admission, seated and free with nothing written or
   asked of Stripe, the 400 kept, the web's checkout unaffected, an
-  existing app order still payable; the parameters,
+  existing app order still payable; card-testing protection: the 401s,
+  403 and email-mismatch 400 for general admission and seated with nothing
+  written or asked of Stripe, the email in any case, a replay needing the
+  token, the 503 still first, web and free checkouts unaffected, 4 declines
+  changing nothing and the 5th closing the order (`…/payment` then
+  `closed`; seated releasing its seats), the per-account limit across
+  orders and accounts, the close refused while the payment is processing
+  or succeeded, Stripe unreachable, declines ignored for web sessions,
+  unknown orders, other payment intents and settled orders, the logs; the
+  parameters,
   destination, transfer, support and seated orders; the 400s, the
   cross-mode 422, the 503s; Stripe errors, the kept order's retry and the
   fee guard; each payment intent status on `…/payment`; the deadline, Back
@@ -2157,7 +2276,19 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
   bound; a payment intent that isn't the order's; logs; and, with
   `TEST_DATABASE_URL`, the webhook
   racing the sweeper, the payment page and Back, a double press, two
-  deliveries at once, and a seated release race), plus cases in
+  deliveries at once, a seated release race, and the decline limit's close
+  racing `payment_intent.succeeded`, general admission and seated; one
+  account's checkouts started at once leaving at most one open, and past
+  its hourly limit making no more than the limit). Also: a new app
+  checkout closing the account's older one (general admission and seated;
+  any email case; web checkouts and other accounts untouched; one Stripe
+  has a payment for left to the webhook; Stripe unreachable logged), the
+  hourly limit (a replay not counted, seated too, another account
+  unaffected), the account's decline 429 (a read: no hit; the window's
+  end), the breaker (the 50th decline, the 503 for everyone, one warning,
+  open checkouts and the web unaffected, counted without the secret), and
+  the webhook's mode check, plus
+  cases in
   `checkout-attempts`, `checkout-expiry`, `payment-refunds` and
   `order-transfers` (an app transfer order through the payouts job's
   charge check).
@@ -2178,6 +2309,50 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
   sandbox run on an EAS build covers it.
 - **The order id is the credential**, as on the web: whoever holds it can
   read the payment (never a saved card) and pay for the order, nothing more.
+  Making an app order needs a verified account, but paying one doesn't:
+  `GET …/payment` stays the order id's alone (the web's payment page and
+  the app share it). The decline limits bound what that holder can do
+  with it: at most 4 declines before the 5th closes the order.
+- **Card testing, what's left.** One account has at most one open app
+  checkout and starts at most 5 an hour, and none once it's over its
+  decline limit, so one account tests at most a handful of cards an hour
+  however it parallelises. What's left:
+  - The decline limits act on Stripe's `payment_intent.payment_failed`,
+    so after the event arrives: declines confirmed faster than webhooks
+    are delivered can overshoot a limit by however many were in flight on
+    the one open checkout (Stripe's own per-payment-intent attempt limits
+    and Radar bound that burst).
+  - Closing the account's other checkouts happens just after the new one
+    is open: for that moment (a Stripe cancel call) two can be payable.
+    A close Stripe can't be asked about leaves the older one open until
+    its pay deadline (15 minutes, the sweeper). Both are logged.
+  - A tester with many verified email addresses (one account each) gets
+    each account's allowance; the platform breaker (50 declines in 10
+    minutes, all accounts) bounds that in all by sending every app buyer
+    to the web checkout while it's tripped. That is also its cost: a
+    tester can trip it on purpose and push everyone to the web checkout
+    for 10 minutes at a time (never a refusal; the web checkout is Stripe
+    Checkout, with Stripe's own card-testing defences). Ops see the
+    `OPS: app payment breaker tripped` warning in the logs; it isn't
+    emailed.
+  - The breaker counts only declines on the app's payment intents; the
+    web checkout's are Stripe Checkout's to handle, as before.
+  - Stripe Radar's own card-testing defences apply on top (on by default;
+    any custom Radar rules are the owner's call in the Dashboard).
+- **Per-account limits fail open without the secret.** Without
+  `STRIPE_WEBHOOK_SECRET` (which also stops the webhook) the per-order and
+  per-account counters, the hourly checkout limit and the account's
+  decline 429 are skipped, logged; one open checkout per account and the
+  platform breaker still apply.
+- **Events of the other mode are ignored.** The webhook ignores, with a
+  200 and a warning naming the event id and type, any event whose
+  `livemode` isn't the mode of `STRIPE_SECRET_KEY` (`sk_live_` /
+  `rk_live_`: live; `Deps.stripeKeyMode`). With a secret key whose mode
+  can't be told, nothing is checked (the deploy can't call Stripe anyway).
+- **Decline counts aren't deduplicated.** Stripe can deliver one event
+  twice (and redelivers after a non-2xx; we answer 200): a duplicate counts
+  as a second decline. It errs towards closing a checkout early, and the
+  buyer starts another.
 - **Orphan payment intents whose id we never learnt.** When Stripe didn't
   answer the create call (timeout, connection error, 409, rate limit), it
   may still have made the payment intent. A general admission order is
@@ -6691,7 +6866,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /events/{eventId}/waitlist` `{email?}` · `DELETE /events/{eventId}/waitlist` | POST: public (a member's token is read, optionally). 201/200 `{status: "joined", maskedEmail, alreadyJoined}` for a member's own verified email; 202 `{status: "confirmation_sent", expiresInHours}` for anyone else, whatever the address's history; 400 email; 404 not published; 409 external, ended or not sold out; 503 busy (the platform caps; the link is emailed after the response, so a failed send isn't reported). DELETE: signed in, leaves (204, idempotent) |
 | `GET /events/{eventId}/waitlist/status` | signed in: `{joined, maskedEmail?}`; 404 not published |
 | `POST /waitlist/confirm` `{token}` · `POST /waitlist/leave` `{token}` | public (the emailed token is the credential). Confirm: 200 `{status: "joined", eventTitle, eventSlug, ticketsAvailable}` (also when already on the list); 400; 404; 410 expired or used; 409 closed. Leave: 200 `{status: "left", eventTitle?}` (the title only while the event is published; idempotent); 400; 404 |
-| `POST /events/{eventId}/checkout` | public (a member's token is read, optionally, for free orders). Optional `buyerName` (here and for seated checkouts; see "Organiser orders"): 400 `fieldErrors.buyerName` if invalid; part of the basket for the key (a replay with another name is 422). Optional `Idempotency-Key` header (a random v4 UUID; see "Checkout idempotency"). 409 for an external event, before anything else is read; 409 for a paid order from a platform-managed organiser. 201 `{url}` (a paid order: `{url, orderId, orderAccess?}`, `private, no-store`, `url` being the payment page `/checkout/pay?order={orderId}`, `orderAccess` the order access token, left out without a signing secret or in a replay bound to no client; see "Payment flow", "Buyer email checks" and "Reserved seating", "Back from the payment page"); a paid order's key again: 200 the same `{url, orderId, orderAccess?}` while its session is open, 409 `checkout_in_progress` (Retry-After) / `checkout_expired` / `checkout_completed` (worded for a paid, refunded or being-refunded order) / `checkout_other_client` (the key is another client's: no URL or order id), 422 `idempotency_key_reused`; 400 `invalid_idempotency_key`; 503 `payment_provider_unavailable` (Stripe didn't answer: retry with the same key); 202 free order waiting on its emailed link; 400 (incl. over 4 free tickets in any order, paid or free; `buyerEmail` refused by the typo list or DNS: `code: "email_typo"` / `"email_no_mail"`, `suggestion`, see "Buyer email checks"); 404; 409 sold out or the person's free allowance for the event; 429 member's daily free allowance, or this client's paid checkouts used up (10 a minute, and 20 per event and 60 in all per 10 minutes; `code: "client_rate_limited"`, nothing written; past 600 per event per 10 minutes only an ops alert is queued, nobody is refused); 503 free bookings busy (the guest's link is emailed after the response), or card payments not configured (a paid order, before anything is written: the publishable key is missing or isn't the secret key's mode). Optional `supportCents` (see "Support Sheltüh"): 400 `fieldErrors.supportCents` while it's paused (the default) for anything but none. 409 for too many of a ticket type names the number left only when it's 10 or fewer. Optional `paymentUi: "payment_sheet"` (the native app; see "App checkout"): 400 `fieldErrors.paymentUi` if invalid, 503 "Paying in the app isn't available yet." while `APP_PAYMENT_SHEET` isn't `1` (before anything is written) |
+| `POST /events/{eventId}/checkout` | public (a member's token is read, optionally, for free orders). Optional `buyerName` (here and for seated checkouts; see "Organiser orders"): 400 `fieldErrors.buyerName` if invalid; part of the basket for the key (a replay with another name is 422). Optional `Idempotency-Key` header (a random v4 UUID; see "Checkout idempotency"). 409 for an external event, before anything else is read; 409 for a paid order from a platform-managed organiser. 201 `{url}` (a paid order: `{url, orderId, orderAccess?}`, `private, no-store`, `url` being the payment page `/checkout/pay?order={orderId}`, `orderAccess` the order access token, left out without a signing secret or in a replay bound to no client; see "Payment flow", "Buyer email checks" and "Reserved seating", "Back from the payment page"); a paid order's key again: 200 the same `{url, orderId, orderAccess?}` while its session is open, 409 `checkout_in_progress` (Retry-After) / `checkout_expired` / `checkout_completed` (worded for a paid, refunded or being-refunded order) / `checkout_other_client` (the key is another client's: no URL or order id), 422 `idempotency_key_reused`; 400 `invalid_idempotency_key`; 503 `payment_provider_unavailable` (Stripe didn't answer: retry with the same key); 202 free order waiting on its emailed link; 400 (incl. over 4 free tickets in any order, paid or free; `buyerEmail` refused by the typo list or DNS: `code: "email_typo"` / `"email_no_mail"`, `suggestion`, see "Buyer email checks"); 404; 409 sold out or the person's free allowance for the event; 429 member's daily free allowance, or this client's paid checkouts used up (10 a minute, and 20 per event and 60 in all per 10 minutes; `code: "client_rate_limited"`, nothing written; past 600 per event per 10 minutes only an ops alert is queued, nobody is refused); 503 free bookings busy (the guest's link is emailed after the response), or card payments not configured (a paid order, before anything is written: the publishable key is missing or isn't the secret key's mode). Optional `supportCents` (see "Support Sheltüh"): 400 `fieldErrors.supportCents` while it's paused (the default) for anything but none. 409 for too many of a ticket type names the number left only when it's 10 or fewer. Optional `paymentUi: "payment_sheet"` (the native app; see "App checkout"): 400 `fieldErrors.paymentUi` if invalid, 503 "Paying in the app isn't available yet." while `APP_PAYMENT_SHEET` isn't `1` (before anything is written); then, for a paid order, the member's own checkout only: 401 without a valid token, 403 an unverified email, 400 `fieldErrors.buyerEmail` for an email that isn't the account's (a replay too; nothing written) |
 | `POST /events/{eventId}/checkout` with `seats: {mapVersion, seatIds}` | public: a seated checkout (see "Reserved seating"). Paid: 201 `{url, holdExpiresAt, orderId, orderAccess?}` (private, no-store; `url` and `orderAccess` as above), or 503 when card payments aren't configured (before any hold or hold attempt). Free: as above (201 member, 202 guest). 400 (bad seats, over 10, a seated tier in `lineItems`, no map); 404; 409 `seats` taken (body `code`, `seatIds`) or `seatMapVersion` changed; 429 too many seats held or hold attempts for the event, or this client's hold attempts used up (`code: "client_rate_limited"`; body `seatIds`); the `Idempotency-Key` answers as above (200 replay with `holdExpiresAt`) |
 | `GET /events/{eventId}/seat-map?v=` | public once published (`public, max-age=31536000, s-maxage=3600, immutable`, only at the current `v`; any other `v` or none is a `307` to `?v={current}`, `no-store`, no body); before that the owning organiser or an admin (bearer), private. `SeatMapRecord`. 404 no map or not visible |
 | `GET /events/{eventId}/seat-availability` | as above: `SeatAvailability` (the bitmap), `public, max-age=0, s-maxage=5` once published |

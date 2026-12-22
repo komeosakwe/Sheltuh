@@ -530,12 +530,13 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
     vi.spyOn(console, "info").mockImplementation(() => {});
     const event = await paidEvent();
     const web = (await gaOrder(event, 1)).orderId;
-    const app = await checkout(event.eventId, {
-      lineItems: [{ ticketTypeId: "ga", quantity: 1 }],
-      paymentUi: "payment_sheet",
-      buyerEmail: "fan@example.com",
-      buyerName: "Zoë Smith",
-    });
+    // The app's checkout is a verified member's own (requireAppBuyer).
+    const fan = await api.signUp({ email: "fan@example.com" });
+    const app = await checkout(
+      event.eventId,
+      { lineItems: [{ ticketTypeId: "ga", quantity: 1 }], paymentUi: "payment_sheet", buyerEmail: "fan@example.com", buyerName: "Zoë Smith" },
+      { authorization: `Bearer ${fan.token}` },
+    );
     expect(app.status).toBe(201);
     const appId = app.body.orderId as string;
     const pi = await sessionOf(appId);

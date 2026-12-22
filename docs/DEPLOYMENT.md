@@ -890,20 +890,54 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 - [ ] **Stripe webhook `charge.refund.updated`** too (with `refund.updated`
       and `refund.failed`): how a dashboard refund that fails after its order
       was voided becomes a payment exception and an ops alert.
-- [ ] **Stripe webhook `payment_intent.succeeded` and
-      `payment_intent.canceled`** on the endpoint, in test **and** live mode,
-      for the native app's checkout (`architecture.md`, "App checkout").
-      Order matters: (1) deploy this server with `APP_PAYMENT_SHEET`
-      unset (below), (2) add the two events, (3) put card-testing
-      protection in place for the app path, (4) set `APP_PAYMENT_SHEET=1`,
-      (5) only then release an app build that pays in the app
-      (`paymentUi`). Without the events, app payments are taken but never
-      fulfilled (the checkout sweeper's `stale_complete` warning). Web
-      checkouts don't depend on them (their own payment intents' events
+- [ ] **Stripe webhook `payment_intent.succeeded`,
+      `payment_intent.canceled` and `payment_intent.payment_failed`** on
+      the endpoint, in test **and** live mode, for the native app's
+      checkout (`architecture.md`, "App checkout"). Order matters: (1)
+      deploy this server with `APP_PAYMENT_SHEET` unset (below), (2) add
+      the three events, and check them read-only with
+      `npm run webhook-events -- --mode test` and again with a live key and
+      `--mode live` (it only lists webhook endpoints; exit 0 means every
+      enabled endpoint for `/api/stripe/webhook` gets all three), (3) put
+      card-testing protection in place for the app path and confirm it on
+      a Preview deployment (below), (4) set `APP_PAYMENT_SHEET=1`, (5) only
+      then release an app build that pays in the app (`paymentUi`, sent
+      with the account's token and its own email). Without `succeeded` and
+      `canceled`, app payments are taken but never fulfilled (the checkout
+      sweeper's `stale_complete` warning); without `payment_failed`, the
+      app path's decline limits (its card-testing protection, with the
+      verified sign-in the server already requires) never count anything.
+      Web checkouts don't depend on them (their own payment intents' events
       are ignored). Check in test mode, on a Preview deployment with
-      `APP_PAYMENT_SHEET=1`: pay in a dev build with card
-      `4242 4242 4242 4242`; the order turns paid and the ticket email
-      arrives; `4000 0025 0000 3155` (3D Secure) too.
+      `APP_PAYMENT_SHEET=1`, signed in to a dev build with a verified
+      account: pay with card `4242 4242 4242 4242`; the order turns paid and
+      the ticket email arrives; `4000 0025 0000 3155` (3D Secure) too; then
+      decline `4000 0000 0000 0002` five times on one checkout: the fifth
+      closes it (the payment intent is cancelled in the Dashboard, the
+      order failed) and the app has to start a new checkout.
+- [ ] **Card-testing protection in place for the app path** before
+      `APP_PAYMENT_SHEET=1` (`architecture.md`, "App checkout": the
+      payment sheet hands out a payment intent's client secret that can be
+      confirmed again and again until the pay deadline). All of these are
+      in the server; confirm each on a Preview deployment in test mode,
+      signed in to a dev build with a verified account:
+      - a paid app checkout without a token is a 401, with an unverified
+        account a 403, for another email a 400;
+      - starting a second app checkout closes the first (its payment
+        intent shows cancelled in the Dashboard, its order failed);
+      - a sixth new app checkout within the hour is a 429
+        `account_rate_limited`;
+      - after ten declines on the account in a day (`4000 0000 0000 0002`
+        across two checkouts), a new app checkout is a 429
+        `account_declines_limited`;
+      - the platform breaker: 50 declined app payments within 10 minutes
+        (all accounts) send every new app checkout to the web checkout
+        (503) until the window ends, with an `OPS: app payment breaker
+        tripped` warning in the Vercel logs. Set up a log alert on that
+        text (Vercel → Logs, or your log drain) so it reaches someone;
+        it isn't emailed.
+      Also decide on any custom Stripe Radar rules (Dashboard → Radar;
+      Stripe's default card-testing defences are on by default).
 - [ ] **`APP_PAYMENT_SHEET`: leave it unset** in Vercel (Production) for
       this deploy (server-only, never `NEXT_PUBLIC_`;
       `lib/server/payment-sheet-flag.ts`). Unset (or anything but `1`), a
@@ -911,12 +945,17 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       refused with a 503 ("Paying in the app isn't available yet.") before
       any order or Stripe object is made; the web's checkout and the app's
       web checkout are unaffected. Set it to `1` (then redeploy, as for any
-      environment variable) only once **both**: the `payment_intent.*`
-      webhook events above are subscribed in test **and** live mode, and
-      card-testing protection is in place for the app path (a signed-in
-      requirement, a decline limit, or Stripe Radar rules): the payment
-      sheet hands its caller a payment intent's client secret that can be
-      confirmed again and again until the pay deadline. Unsetting it later
+      environment variable) only once **both**: the three
+      `payment_intent.*` webhook events above are subscribed in test
+      **and** live mode (`npm run webhook-events -- --mode test`, then
+      `--mode live` with a live key: both exit 0), and the card-testing
+      protection above is confirmed: the payment sheet hands its caller a
+      payment intent's client secret that can be confirmed again and again
+      until the pay deadline, and its protection (a verified member's own
+      checkout, one open per account, 5 an hour, the decline limits and
+      the platform breaker, all counted from
+      `payment_intent.payment_failed`) is only complete with the events.
+      Unsetting it later
       stops new app checkouts only; app orders already paying keep working
       until their pay deadline.
 - [ ] **`OPS_ALERT_EMAIL`** (optional) in Vercel (Production): where ops

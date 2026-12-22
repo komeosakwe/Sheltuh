@@ -950,7 +950,15 @@ export { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/checkout-window";
  * orders, general admission or seated): `"payment_sheet"` is the native app,
  * paying with Stripe's PaymentSheet on a payment intent the server makes from
  * the stored order. It then needs `buyerEmail` and `buyerName` (400
- * `fieldErrors.buyerEmail` / `buyerName` without them). Left out, the order is
+ * `fieldErrors.buyerEmail` / `buyerName` without them) and, for a paid
+ * order, the signed-in member's bearer token with a verified email equal to
+ * `buyerEmail` (401 / 403; 400 `fieldErrors.buyerEmail` for another email:
+ * card-testing protection, docs/architecture.md "App checkout"). The
+ * account then has one open app checkout at a time (a new one closes its
+ * others), starts at most 5 an hour (429 `account_rate_limited`) and none
+ * while over its decline limit (429 `account_declines_limited`); while the
+ * platform's decline breaker is tripped it's the same 503 as paying in the
+ * app being off (fall back to the web checkout). Left out, the order is
  * paid on the web's payment page (an embedded Checkout Session), as before.
  * Any other value is a 400 `fieldErrors.paymentUi`; a free order ignores it.
  * It's part of the basket for Idempotency-Key purposes: a replay in the other
@@ -3638,6 +3646,10 @@ export interface CheckoutSeatsInput {
  *   many seat holds for the event (a seated checkout also has `hold_cap`). General admission has no event-wide
  *   refusal: past its threshold the server only alerts.
  * - `payment_provider_unavailable` (503): Stripe didn't answer; retry with the same key.
+ * - `account_rate_limited` (429, app checkouts only: `paymentUi`): the signed-in account started too many app
+ *   checkouts this hour; wait for Retry-After.
+ * - `account_declines_limited` (429, app checkouts only): too many card payments were declined on the account
+ *   today; no new app checkout until Retry-After.
  */
 export type CheckoutErrorCode =
   | "checkout_in_progress"
@@ -3648,7 +3660,9 @@ export type CheckoutErrorCode =
   | "invalid_idempotency_key"
   | "client_rate_limited"
   | "rate_limited"
-  | "payment_provider_unavailable";
+  | "payment_provider_unavailable"
+  | "account_rate_limited"
+  | "account_declines_limited";
 
 export interface SeatErrorDetails {
   /** A seat code, or (seated paid checkout) one of the attempt's own CheckoutErrorCode values. */

@@ -410,8 +410,11 @@ describe("the oversold refund path is unchanged", () => {
 describe("an order paid in the native app (a payment intent, payment_intent.succeeded)", () => {
   /** An app checkout, fulfilled by its payment intent's webhook: the order and the payment intent. */
   async function appPaidOrder(quantity: number): Promise<{ orderId: string; pi: string }> {
+    // The app's checkout is a verified member's own (requireAppBuyer).
+    const buyer = await api.signUp({ email: "buyer@example.com" });
     const res = await api.call(createCheckout, {
       params: { eventId: event.eventId },
+      token: buyer.token,
       body: { lineItems: [{ ticketTypeId: "ga", quantity }], paymentUi: "payment_sheet", buyerEmail: "buyer@example.com", buyerName: "Ada Buyer" },
     });
     expect(res.status).toBe(201);
