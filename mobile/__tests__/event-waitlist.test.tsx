@@ -24,6 +24,11 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => mockParams,
   useNavigation: () => ({ getState: () => undefined }),
+  // The event page reads itself again on a return to it (from the checkout).
+  useFocusEffect: (effect: () => void) => {
+    const { useEffect } = jest.requireActual<typeof import("react")>("react");
+    useEffect(() => effect(), [effect]);
+  },
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 
@@ -107,7 +112,15 @@ async function openSoldOut(initial: AuthState, answers: WaitlistAnswers = {}) {
       <Harness />
     </SafeAreaProvider>,
   );
+  // App v8: the action bar's button (Join waitlist, for a sold-out event) opens the Tickets sheet with the panel.
+  await fireEvent.press(await screen.findByRole("button", { name: "Join waitlist" }));
   return within(await screen.findByTestId("buy-panel"));
+}
+
+/** The Tickets sheet's panel, opened from the action bar if it isn't open (another event's page starts with it closed). */
+async function tickets() {
+  if (!screen.queryByTestId("buy-panel")) await fireEvent.press(screen.getAllByRole("button", { name: "Join waitlist" })[0]!);
+  return within(screen.getByTestId("buy-panel"));
 }
 
 const calls = (path: string, method?: string) => mockApi.calls.filter((call) => call.path === path && call.options.method === method);
@@ -197,17 +210,10 @@ describe("the event page's waitlist", () => {
     expect(saidQueued(WAITLIST_LEFT)).toBe(true);
   });
 
-  it("joined from the collapsed panel (no title), focus goes to Leave the waitlist, and the title and line are said", async () => {
+  it("in the Tickets sheet the panel is always expanded: no chevron to collapse it", async () => {
     const panel = await openSoldOut(SIGNED_IN);
-    await fireEvent.press(await panel.findByRole("button", { name: DETAILS_TOGGLE_LABEL }));
-    await nextFrame();
-    focused.mockClear();
-    await fireEvent.press(panel.getByRole("button", { name: "Join waitlist" }));
-    expect(await panel.findByRole("button", { name: "Leave the waitlist" })).toBeTruthy();
-    expect(panel.queryByText("You’re on the waitlist")).toBeNull();
-    await nextFrame();
-    expect(focusedOn()).toBe("Leave the waitlist");
-    expect(saidQueued(`You’re on the waitlist. ${line}`)).toBe(true);
+    expect(panel.queryByRole("button", { name: DETAILS_TOGGLE_LABEL })).toBeNull();
+    expect(screen.getByRole("header", { name: "Tickets" })).toBeTruthy();
   });
 
   it("says when the account was already on the list", async () => {
@@ -387,7 +393,7 @@ describe("the event page's waitlist", () => {
     await fireEvent.press(await panel.findByRole("button", { name: "Join waitlist" }));
     await moveTo(2, SIGNED_IN);
     expect(await screen.findByRole("header", { name: "Event 2" })).toBeTruthy();
-    const second = within(screen.getByTestId("buy-panel"));
+    const second = await tickets();
     await fireEvent.press(second.getByRole("button", { name: "Join waitlist" }));
     expect(calls(`/events/${eventId(2)}/waitlist`, "POST")).toHaveLength(1);
     expect(await second.findByText("You’re on the waitlist")).toBeTruthy();
@@ -405,7 +411,7 @@ describe("the event page's waitlist", () => {
     await act(async () => setAuth(SIGNED_IN));
     await act(async () => undefined);
     expect(mockApi.calls.filter((call) => call.path.endsWith("/waitlist"))).toHaveLength(0);
-    expect(within(screen.getByTestId("buy-panel")).getByRole("button", { name: "Join waitlist" })).toBeTruthy();
+    expect((await tickets()).getByRole("button", { name: "Join waitlist" })).toBeTruthy();
   });
 
   it("while the account is still loading, Join shows busy and goes on once it's known", async () => {

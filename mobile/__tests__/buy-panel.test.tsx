@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 import type { ReactElement } from "react";
 import { AccessibilityInfo, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { BuyBar, CHECKOUT_UNAVAILABLE, DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE } from "~/fan/BuyBar";
+import { BuyBar, CHECKOUT_UNAVAILABLE, DETAILS_TOGGLE_LABEL, OPEN_FAILED_MESSAGE, SEAT_PICKER_HINT } from "~/fan/BuyBar";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
 import { QuantityStepper } from "~/fan/checkout/QuantityStepper";
 import type { CheckoutSelection } from "~/fan/checkout/selection";
@@ -47,6 +47,8 @@ interface Handlers {
   onJoinWaitlist?: () => void;
   onLeaveWaitlist?: () => void;
   waitlist?: WaitlistView;
+  onOpen?: () => Promise<void>;
+  onChooseSeats?: () => void;
 }
 
 /** The panel for `raw`, as the event page shows it. */
@@ -60,8 +62,9 @@ async function showPanel(raw: PublicEvent, handlers: Handlers = {}) {
         event={event}
         target={target}
         panel={ticketPanel(event, target)}
-        onOpen={async () => undefined}
+        onOpen={handlers.onOpen ?? (async () => undefined)}
         onCheckout={handlers.onCheckout}
+        onChooseSeats={handlers.onChooseSeats}
         onJoinWaitlist={handlers.onJoinWaitlist}
         onLeaveWaitlist={handlers.onLeaveWaitlist}
         waitlist={handlers.waitlist}
@@ -70,6 +73,39 @@ async function showPanel(raw: PublicEvent, handlers: Handlers = {}) {
   );
   return within(screen.getByTestId("buy-panel"));
 }
+
+describe("the buy panel's Choose seats", () => {
+  const seated = () => publicEvent(1, { slug: "here-and-now", seating: { version: 1 }, ticketTypes: [ticket({ id: "a", name: "Stalls", seated: true })] });
+
+  it("opens the app's seat picker when there is one, not the web", async () => {
+    const onOpen = jest.fn(async () => undefined);
+    const onChooseSeats = jest.fn();
+    const panel = await showPanel(seated(), { onOpen, onChooseSeats });
+    const button = panel.getByRole("button", { name: "Choose seats · From A$24.88" });
+    expect(button).toHaveProp("accessibilityHint", SEAT_PICKER_HINT);
+    await fireEvent.press(button);
+    expect(onChooseSeats).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("opens the web's seat page without one", async () => {
+    const onOpen = jest.fn(async () => undefined);
+    const panel = await showPanel(seated(), { onOpen });
+    const button = panel.getByRole("button", { name: "Choose seats · From A$24.88" });
+    expect(button).toHaveProp("accessibilityHint", "Opens checkout in a browser");
+    await fireEvent.press(button);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends an external event's button to the seat picker", async () => {
+    const onOpen = jest.fn(async () => undefined);
+    const onChooseSeats = jest.fn();
+    const panel = await showPanel(publicEvent(1, { ticketingMode: "external", ticketTypes: [], externalTicketUrl: "https://tickets.example/x" }), { onOpen, onChooseSeats });
+    await fireEvent.press(panel.getByRole("button", { name: "Buy tickets" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onChooseSeats).not.toHaveBeenCalled();
+  });
+});
 
 describe("the buy panel's checkout", () => {
   beforeEach(() => {
@@ -86,17 +122,18 @@ describe("the buy panel's checkout", () => {
     const panel = await showPanel(raw, { onCheckout });
     await fireEvent.press(panel.getByRole("button", { name: "Add one Door" }));
     await fireEvent.press(panel.getByRole("button", { name: "Add one Door" }));
-    await fireEvent.press(panel.getByRole("button", { name: "Checkout" }));
+    // The total is the button (the app's own checkout keeps the selection): "Checkout · A$49.76".
+    await fireEvent.press(panel.getByRole("button", { name: "Checkout · A$49.76" }));
     expect(onCheckout).toHaveBeenCalledWith({ eventId: raw.eventId, quantities: { b: 2 } });
   });
 
   it("shows and says a failure to open, each time", async () => {
     const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
     const panel = await showPanel(publicEvent(1), { onCheckout: async () => Promise.reject(new Error("no browser")) });
-    await fireEvent.press(panel.getByRole("button", { name: "Checkout" }));
+    await fireEvent.press(panel.getByRole("button", { name: /^Checkout · / }));
     await act(async () => undefined);
     expect(panel.getByText(OPEN_FAILED_MESSAGE)).toBeTruthy();
-    await fireEvent.press(panel.getByRole("button", { name: "Checkout" }));
+    await fireEvent.press(panel.getByRole("button", { name: /^Checkout · / }));
     await act(async () => undefined);
     expect(announce.mock.calls.filter(([message]) => message === OPEN_FAILED_MESSAGE)).toHaveLength(2);
   });

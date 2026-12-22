@@ -11,6 +11,7 @@ import {
 } from "~/shared";
 import type { TicketTarget } from "./checkout-link";
 import { tierPrice, ticketLine } from "./TicketList";
+import { TICKETS_IN_BASKETS, ticketsHeld } from "./tickets-held";
 
 /** Under a seated event's panel heading when it has several ticket types: they're chosen on the seat page. */
 export const CHOOSE_AT_CHECKOUT = "Choose yours at checkout";
@@ -65,10 +66,13 @@ export interface PanelRow {
   group: string | null;
   /** The host's description (2 lines, 4 at large text; the page has it in full). */
   description: string | null;
-  /** "Only 3 left." or "Opens after Early" (in the foreground), or null. */
+  /** "Only 3 left.", "Opens after Early" or the rest being in other people's baskets (in the foreground), or null. */
   status: string | null;
-  /** On sale (a stepper), sold out (the tag), or waiting for the tier above (its "Opens after …" says so). */
-  availability: "on-sale" | "sold-out" | "waiting";
+  /**
+   * On sale (a stepper), sold out (the tag), waiting for the tier above (its "Opens after …" says so), or held: none
+   * left right now but not sold out, the rest in other people's checkouts (TICKETS_IN_BASKETS says so; no stepper).
+   */
+  availability: "on-sale" | "sold-out" | "waiting" | "held";
   /** The row's text as one element: "Early, A$24.88, Only 3 left." */
   label: string;
 }
@@ -76,11 +80,12 @@ export interface PanelRow {
 export function panelRow(ticket: TicketType, ticketTypes: readonly TicketType[]): PanelRow {
   const soldOut = ticket.soldOut === true;
   const waiting = soldOut ? null : opensWhenText(ticket);
-  const availability = soldOut ? "sold-out" : waiting ? "waiting" : "on-sale";
+  const held = !soldOut && !waiting && ticketsHeld(ticket);
+  const availability = soldOut ? "sold-out" : waiting ? "waiting" : held ? "held" : "on-sale";
   const admits = admitsOf(ticket);
   const group = admits > 1 ? [`Admits ${admits}`, groupSavingLabel(ticket, ticketTypes)].filter(Boolean).join(" · ") : null;
   const description = ticket.description?.trim() || null;
-  const status = waiting ?? (availability === "on-sale" && isLow(ticket) ? ownLimitHint(ticket) : null);
+  const status = waiting ?? (held ? TICKETS_IN_BASKETS : availability === "on-sale" && isLow(ticket) ? ownLimitHint(ticket) : null);
   const price = tierPrice(ticket);
   const label = [ticket.name, price, group, description, status, soldOut ? SOLD_OUT : null].filter(Boolean).join(", ");
   return { ticket, price, group, description, status, availability, label };

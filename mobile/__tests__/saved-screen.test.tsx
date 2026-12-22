@@ -108,10 +108,11 @@ describe("Saved", () => {
     expect(screen.getByRole("link", { name: /^Here & Now, / })).toBeTruthy();
   });
 
-  it("lists saved events as rows, each opening its event, with its Save beside it as a sibling", async () => {
+  it("lists saved events as App v8 tiles, each opening its event, with its Save on the photo as a sibling", async () => {
     mockApi = api({ favourites: () => ({ items: [saved(publicEvent(1, { title: "Here & Now" })), saved(publicEvent(2, { title: "Spring" }))] }), ids: [eventId(1), eventId(2)] });
     await openSaved();
-    const row = await screen.findByRole("link", { name: /^Here & Now, Sat 14 Nov · 5pm, .*, A\$24\.88$/ });
+    // Title, the date and suburb, the host.
+    const row = await screen.findByRole("link", { name: /^Here & Now, Sat 14 Nov · [^,]+, .+$/ });
     const save = await screen.findByRole("button", { name: "Save Here & Now" });
     await waitFor(() => expect(save.props.accessibilityState).toMatchObject({ selected: true, busy: false }));
     // The Save isn't inside the row's link: two controls, side by side.
@@ -232,11 +233,23 @@ describe("Saved", () => {
     mockApi = api({});
     await openSaved();
     expect(await screen.findByRole("header", { name: "Nothing saved yet" })).toBeTruthy();
-    expect(screen.getByText("Tap the bookmark on any event to keep it here.")).toBeTruthy();
-    // A single action hugs the start of the column, never a full-width bar.
-    expect(screen.getByRole("button", { name: "Browse Scene" })).toHaveStyle({ alignSelf: "flex-start" });
-    await fireEvent.press(screen.getByRole("button", { name: "Browse Scene" }));
+    expect(screen.getByText("Tap the heart on any event to keep it here. Only you can see this list.")).toBeTruthy();
+    // App v8's empty state: centred, its one next step hugging its label.
+    expect(screen.getByRole("button", { name: "Explore events" })).toHaveStyle({ alignSelf: "center" });
+    await fireEvent.press(screen.getByRole("button", { name: "Explore events" }));
     expect(mockNavigate).toHaveBeenCalledWith("/");
+  });
+
+  it("splits the saved events into Coming up and Past, counted once every page is read", async () => {
+    const past = publicEvent(2, { title: "Last Month", startsAt: "2026-10-10T06:00:00.000Z", endsAt: "2026-10-10T10:00:00.000Z" });
+    mockApi = api({ favourites: () => ({ items: [saved(publicEvent(1, { title: "Here & Now" })), saved(past)] }), ids: [eventId(1), eventId(2)] });
+    await openSaved();
+    expect(await screen.findByRole("link", { name: /^Here & Now, / })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Last Month, / })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Coming up · 1" }).props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(screen.getByRole("radio", { name: "Past · 1" }));
+    expect(await screen.findByRole("link", { name: /^Last Month, / })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Here & Now, / })).toBeNull();
   });
 
   it("says why it couldn't load, and Try again reads it", async () => {
@@ -318,7 +331,7 @@ describe("Saved", () => {
     const { auth } = await openSaved(fakeAuth({ status: "offline" }));
     expect(screen.getByRole("header", { name: "Couldn’t load what you’ve saved" })).toBeTruthy();
     expect(announce).toHaveBeenCalledWith(`Couldn’t load what you’ve saved. ${OFFLINE_MESSAGE}`);
-    expect(screen.getByRole("button", { name: "Try again" })).toHaveStyle({ alignSelf: "flex-start" });
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveStyle({ alignSelf: "center" });
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(auth.retrySession).toHaveBeenCalled();
   });

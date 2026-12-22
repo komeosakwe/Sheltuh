@@ -1,5 +1,7 @@
 import { checkoutAttempts } from "~/api/checkout";
 import { deviceAccountData } from "~/auth/account-data";
+import { checkoutDraft } from "~/fan/checkout/checkout-draft";
+import { seatCheckout } from "~/fan/seats/handoff";
 import { chooseTicket, chosenTicket } from "~/fan/tickets/tickets-store";
 import type { MyTicketItem } from "~/shared";
 
@@ -28,5 +30,16 @@ describe("the account's data on the phone", () => {
     expect(chosenTicket("acct-1")).toBeNull();
     expect(reset).toHaveBeenCalledWith();
     expect(mockCache.wipe).toHaveBeenCalled();
+  });
+
+  it("a wipe drops the checkout's draft and the seat picker's hand-off (held seats, how a checkout ended)", async () => {
+    const clearDraft = jest.spyOn(checkoutDraft, "clear");
+    seatCheckout.keep("event-1", { mapVersion: 1, selectedIds: ["B1"], gaQuantities: {} });
+    seatCheckout.finish("event-2", { kind: "released" });
+    await deviceAccountData().wipe();
+    expect(clearDraft).toHaveBeenCalled();
+    expect(checkoutDraft.get()).toBeNull();
+    expect(seatCheckout.kept("event-1")).toBeUndefined();
+    expect(seatCheckout.takeReturn("event-2")).toBeUndefined();
   });
 });

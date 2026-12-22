@@ -1,13 +1,15 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
 import {
+  applePayMerchantId,
+  applePayMerchantIdProblem,
   googleIosUrlScheme,
   googleProjectNumber,
-  listedAuthProviders,
   parseApiOrigin,
   parseSupabaseUrl,
   publishableKeyProblem,
   socialSignInProblem,
+  stripePublishableKeyProblem,
 } from "./src/config/env.ts";
 import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
 
@@ -16,8 +18,9 @@ import SECRET_PATTERN_LIST from "./scripts/secret-patterns.json";
  * EXPO_PUBLIC_API_ORIGIN, EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY (EAS environment
  * variables), plus APP_PROFILE from eas.json; and, for native Google and Apple sign-in (off when unset),
  * EXPO_PUBLIC_AUTH_PROVIDERS, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID and EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID (with, in the
- * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem). Every EXPO_PUBLIC_ value is
- * baked into the JavaScript bundle, so none may be a secret.
+ * development environment only, GOOGLE_PRODUCTION_WEB_CLIENT_ID: see googleProjectProblem); and, for the checkout's
+ * card fields and wallets, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY and EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID (both optional).
+ * Every EXPO_PUBLIC_ value is baked into the JavaScript bundle, so none may be a secret.
  */
 
 /** The only API origin a production build may talk to. */
@@ -106,6 +109,10 @@ export function assertReleaseEnv(env: Env): void {
   if (socialProblem) throw new Error(socialProblem);
   const projectProblem = googleProjectProblem(env);
   if (projectProblem) throw new Error(projectProblem);
+  const merchantProblem = applePayMerchantIdProblem(env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID);
+  if (merchantProblem) throw new Error(merchantProblem);
+  const stripeKeyProblem = stripePublishableKeyProblem(env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY, production);
+  if (stripeKeyProblem) throw new Error(stripeKeyProblem);
   if (production && parseApiOrigin(env.EXPO_PUBLIC_API_ORIGIN, false) !== PRODUCTION_API_ORIGIN) {
     throw new Error(`A production build must use EXPO_PUBLIC_API_ORIGIN=${PRODUCTION_API_ORIGIN}.`);
   }
@@ -154,6 +161,34 @@ export function signInPlugins(env: Env): NonNullable<ExpoConfig["plugins"]> {
   ];
 }
 
+/** Stripe's config plugin's options (node_modules/@stripe/stripe-react-native/src/plugin/withStripe.ts). */
+export interface StripePluginOptions {
+  merchantIdentifier?: string;
+  enableGooglePay: boolean;
+  disableSPM: boolean;
+}
+
+/**
+ * Stripe's native module for the app checkout (src/fan/checkout/native-pay.ts): its card fields, Apple Pay and Google
+ * Pay.
+ * - `merchantIdentifier` only when EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID is set (and well formed: assertReleaseEnv): it
+ *   adds the Apple Pay entitlement (`com.apple.developer.in-app-payments`), which a build can only be signed with once
+ *   the merchant ID exists in the Apple Developer account. Unset, there's no entitlement and no Apple Pay, and builds
+ *   stay green before the Apple set-up is done.
+ * - `enableGooglePay`: the Android manifest's `com.google.android.gms.wallet.api.enabled` (Google Pay).
+ * - `disableSPM`: Stripe's iOS SDK from CocoaPods, as every other pod here, rather than Swift Package Manager, which
+ *   needs the whole app built with dynamic frameworks (expo-build-properties `useFrameworks: "dynamic"`, a change to
+ *   every native module's linking). Stripe calls the CocoaPods route deprecated: moving to SPM is a planned change
+ *   with its own development build, not a side effect of adding checkout.
+ */
+export function stripePlugin(env: Env): [string, StripePluginOptions] {
+  const merchantIdentifier = applePayMerchantId(env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID);
+  return [
+    "@stripe/stripe-react-native",
+    { ...(merchantIdentifier ? { merchantIdentifier } : {}), enableGooglePay: true, disableSPM: true },
+  ];
+}
+
 /** The brand's colours the icon and splash use (docs/design/brand-guidelines.md). */
 const BLACK = "#000000";
 const CREAM = "#FFFAE7";
@@ -177,6 +212,11 @@ export function brandAssets(development: boolean) {
 }
 
 export const CAMERA_PERMISSION = "Sheltüh uses the camera to scan ticket QR codes at your event’s door.";
+/**
+ * The map's locate-me button (While Using only, asked on its first tap): the position stays on the phone, to centre
+ * the map; it's never sent or stored.
+ */
+export const LOCATION_PERMISSION = "Sheltüh shows where you are on the map. It stays on your phone.";
 
 /** Data the app collects: linked to the account, for the app's own function only, never tracking. */
 const collected = (type: string) => ({
@@ -191,8 +231,10 @@ const collected = (type: string) => ({
  * Expo modules use: file timestamps of the app's own files (C617.1), the app's own user defaults (CA92.1), time
  * since boot to measure elapsed time (35F9.1). Disk space isn't declared here: the app's own code never reads it, and
  * expo-file-system declares its own use in its bundled PrivacyInfo.xcprivacy. Collected: the account's email and user id (sign-in), what organisers enter at the door
- * (ticket codes, undo reasons), and each check-in's acting account and time (other usage data). A build that offers
- * Google adds the name (privacyManifest).
+ * (ticket codes, undo reasons), each check-in's acting account and time (other usage data), and from the app checkout
+ * the buyer's name (shared with the event's host) and the orders it makes (purchase history: Me → Tickets). Card and
+ * wallet details go to Stripe's own SDK and servers, never to Sheltüh: Stripe's SDK declares its own collection in its
+ * bundled privacy manifest.
  */
 export const PRIVACY_MANIFEST = {
   NSPrivacyTracking: false,
@@ -207,20 +249,10 @@ export const PRIVACY_MANIFEST = {
     collected("NSPrivacyCollectedDataTypeUserID"),
     collected("NSPrivacyCollectedDataTypeOtherUserContent"),
     collected("NSPrivacyCollectedDataTypeOtherUsageData"),
+    collected("NSPrivacyCollectedDataTypeName"),
+    collected("NSPrivacyCollectedDataTypePurchaseHistory"),
   ],
 } satisfies NonNullable<NonNullable<ExpoConfig["ios"]>["privacyManifests"]>;
-
-/**
- * The manifest for this build: with Google sign-in listed, the name too. Google's ID token carries the account's name
- * (and photo URL), and Supabase keeps what the token carries; Apple is asked for the email only.
- */
-export function privacyManifest(env: Env) {
-  if (!listedAuthProviders(env.EXPO_PUBLIC_AUTH_PROVIDERS).includes("google")) return PRIVACY_MANIFEST;
-  return {
-    ...PRIVACY_MANIFEST,
-    NSPrivacyCollectedDataTypes: [...PRIVACY_MANIFEST.NSPrivacyCollectedDataTypes, collected("NSPrivacyCollectedDataTypeName")],
-  } satisfies NonNullable<NonNullable<ExpoConfig["ios"]>["privacyManifests"]>;
-}
 
 /** The site whose links the store app opens itself (the web serves the matching files: docs/architecture.md, "App links"). */
 export const APP_LINK_HOST = "sheltuh.com.au";
@@ -267,7 +299,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       bundleIdentifier: id,
       supportsTablet: false,
       config: { usesNonExemptEncryption: false },
-      privacyManifests: privacyManifest(process.env),
+      // The checkout's name is declared for every build, which covers Google sign-in's name too (its ID token carries it).
+      privacyManifests: PRIVACY_MANIFEST,
       // Store and preview builds only: the site lists only the store id, so a development build never claims links.
       ...(development ? {} : { associatedDomains: ASSOCIATED_DOMAINS }),
     },
@@ -288,6 +321,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.ACCESS_WIFI_STATE",
+        // The map's locate-me button needs the position only while the app is open.
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
       ],
       ...(development ? {} : { intentFilters: INTENT_FILTERS }),
     },
@@ -297,6 +332,18 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       "expo-font",
       // The camera is A2; the permission is declared now so the config is final. Never the microphone.
       ["expo-camera", { cameraPermission: CAMERA_PERMISSION, microphonePermission: false, recordAudioAndroid: false }],
+      // The map's locate-me button: While Using only, never in the background.
+      [
+        "expo-location",
+        {
+          locationWhenInUsePermission: LOCATION_PERMISSION,
+          locationAlwaysAndWhenInUsePermission: false,
+          locationAlwaysPermission: false,
+          isIosBackgroundLocationEnabled: false,
+          isAndroidBackgroundLocationEnabled: false,
+          isAndroidForegroundServiceEnabled: false,
+        },
+      ],
       // No Face ID prompt, and no Android backup of the keychain-held key (allowBackup is off anyway).
       ["expo-secure-store", { faceIDPermission: false, configureAndroidBackup: false }],
       // No extra exp+sheltuh:// scheme: a development build opens projects only through its own scheme.
@@ -304,6 +351,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // The launch screen, the same in light and dark mode (the store app's is black anyway).
       ["expo-splash-screen", brand.splash],
       ...signInPlugins(process.env),
+      stripePlugin(process.env),
     ],
     experiments: { typedRoutes: true },
   };

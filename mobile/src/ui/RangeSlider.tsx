@@ -8,16 +8,16 @@ import {
   type ViewProps,
 } from "react-native";
 import { usePalette } from "~/theme/palette";
-import { TARGET_MIN } from "~/theme/tokens";
+import { brand, TARGET_MIN } from "~/theme/tokens";
 
-/** A thumb's drawn size; its touch target is TARGET_MIN square around it. */
-const THUMB = 24;
+/** A thumb's drawn size (App v8's 12pt rounded-square handle); its touch target is TARGET_MIN square around it. */
+const THUMB = 12;
 /** The track's thickness. */
-const TRACK = 4;
-/** From the slider's edge to a thumb's centre at either end: the whole 48pt target stays inside the slider. */
-const INSET = TARGET_MIN / 2;
-/** From the slider's edge to the track's (and an end thumb's outer edge): where end labels under it line up. */
-export const RANGE_SLIDER_END_INSET = INSET - THUMB / 2;
+const TRACK = 2;
+/** From the slider's edge to a thumb's centre at either end, and to the track's ends (App v8: 12). */
+const INSET = 12;
+/** From the slider's edge to the track's ends: where stop labels under it line up. */
+export const RANGE_SLIDER_END_INSET = INSET;
 
 export type Thumb = "low" | "high";
 
@@ -151,7 +151,7 @@ export function RangeSlider({ count, low, high, onChange, mayMeet = never, names
       onAccessibilityAction={step(which)}
       // Touches fall through to the slider, which picks the thumb (and gets its own coordinates).
       pointerEvents="box-none"
-      style={[styles.target, { left: x - INSET }]}
+      style={[styles.target, { left: x - TARGET_MIN / 2 }]}
     >
       <View testID={`range-thumb-dot-${which}`} pointerEvents="none" style={[styles.thumb, { backgroundColor: palette.foreground }]} />
     </View>
@@ -168,7 +168,7 @@ export function RangeSlider({ count, low, high, onChange, mayMeet = never, names
       <View
         testID="range-chosen"
         pointerEvents="none"
-        style={[styles.track, { left: lowX, width: Math.max(0, highX - lowX), backgroundColor: palette.foreground }]}
+        style={[styles.track, { left: lowX, width: Math.max(0, highX - lowX), backgroundColor: brand.signal }]}
       />
       {/* The high thumb last, so it's on top where they meet (at the left end, only it can move). */}
       {thumb("low", low, lowX)}
@@ -182,5 +182,5 @@ const styles = StyleSheet.create({
   track: { position: "absolute", top: (TARGET_MIN - TRACK) / 2, height: TRACK, borderRadius: TRACK / 2 },
   fullTrack: { left: RANGE_SLIDER_END_INSET, right: RANGE_SLIDER_END_INSET },
   target: { position: "absolute", top: 0, width: TARGET_MIN, height: TARGET_MIN, alignItems: "center", justifyContent: "center" },
-  thumb: { width: THUMB, height: THUMB, borderRadius: THUMB / 2 },
+  thumb: { width: THUMB, height: THUMB, borderRadius: 4, boxShadow: "0px 2px 6px rgba(0, 0, 0, 0.35)" },
 });

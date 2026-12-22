@@ -1,0 +1,217 @@
+import {
+  CHECKOUT_CLOSED_LABEL,
+  CHECKOUT_TIME_UP_TITLE,
+  CHECKOUT_UNAVAILABLE_BODY,
+  CHECKOUT_UNCONFIRMED_TITLE,
+  checkoutClosedBody,
+  checkoutSoldOutBody,
+  checkoutSoldOutLabel,
+  checkoutTimeUpBody,
+} from "~/shared";
+import { TICKETS_IN_BASKETS } from "../tickets-held";
+
+/**
+ * The native checkout's words (docs/design/app-fan-b4.md §6.2 to §6.4). The web's shared lib/checkout-pay.ts words
+ * wherever they fit, so the two never disagree; the app's own where the web's name a page or a Stripe receipt the app
+ * doesn't have. Every state that ends a checkout says whether the buyer was charged, and never says "you haven't been
+ * charged" where that isn't known (confirming, processing, unconfirmed).
+ */
+
+export const NOT_CHARGED = "You haven’t been charged.";
+
+export const CHECKOUT_TITLE = "Checkout";
+/** The header's Back (App v8 E4): what it's called, and what it does once tickets are held (the X1 question first). */
+export const BACK_LABEL = "Back";
+export const YOUR_ORDER = "Your order";
+export const FEE_ROW_LABEL = "Booking fee";
+export const TOTAL = "Total";
+export const YOUR_DETAILS = "Your details";
+export const NAME_LABEL = "Name";
+export const EMAIL_LABEL = "Email";
+export const EMAIL_HINT = "Tickets and the receipt go to this email.";
+/** Organisers see buyers' names and emails (docs/PROJECT_CONTEXT.md): buyers are told at checkout, with the policy. */
+export const HOST_DETAILS_LEAD = "Your name and email are shared with the host of this event.";
+export const PRIVACY_POLICY = "Privacy Policy";
+
+/**
+ * App v8 E4's opt-in to Who's Going, done once the tickets are issued (PUT /events/{id}/going/me). Off for every
+ * purchase until the buyer turns it on (Privacy Act, APP 6: their name and photo go to other ticket holders).
+ */
+export const SHOW_GOING_TITLE = "Show me as going";
+export const SHOW_GOING_HELP = "Your name and photo appear to other ticket holders, who can send you a message request.";
+
+export const PAYMENT = "Payment";
+export const CARD = "Card";
+/** The card box's label: Stripe's one field takes the number, expiry and CVC together. */
+export const CARD_DETAILS_LABEL = "Card details";
+export const CARD_INCOMPLETE = "Enter your card number, expiry and CVC.";
+
+/** The footer's Pay while the order is made and the payment goes through (App v8 C2). */
+export const PAY_BUSY = "Paying…";
+export const FREE_LABEL = "Get free tickets";
+export const FREE_BUSY = "Booking…";
+export const CHANGE_TICKETS = "Change tickets";
+export const INCL_FEE_LINE = "incl. booking fee";
+export const NO_FEE_LINE = "no booking fee";
+
+/** "2 tickets": the footer's count (the people a paid order admits). */
+export function ticketCount(people: number): string {
+  return `${people} ${people === 1 ? "ticket" : "tickets"}`;
+}
+
+/** App v8 E4's terms line: the terms, then what the event's refund policy means for the buyer. */
+export const PAID_LEGAL_LEAD = "By paying you agree to the";
+export const FREE_LEGAL_LEAD = "By booking you agree to the";
+export const TERMS_OF_USE = "Terms of use";
+export const PURCHASE_TERMS = "Purchase terms";
+
+/** App v8 X1: Back with tickets held. Leaving cancels the order, so the tickets go back on sale at once. */
+export const LEAVE_TITLE = "Leave checkout?";
+export const LEAVE = "Leave";
+export const KEEP_BUYING = "Keep buying";
+export function leaveBody(people: number, timeLeft: string): string {
+  return `We’re holding your ${ticketCount(people)} for ${timeLeft} more. If you leave, they go back on sale.`;
+}
+
+/** App v8 AP3: the wallet refused the payment. */
+export function walletFailedTitle(wallet: string): string {
+  return `${wallet} didn’t go through`;
+}
+export function walletFailedBody(stripeMessage: string | null): string {
+  const lead = stripeMessage?.trim();
+  return `${lead ? `${/[.!?]$/.test(lead) ? lead : `${lead}.`} ` : ""}${NOT_CHARGED} Try again, or pay by card.`;
+}
+export const PAY_BY_CARD = "Pay by card";
+
+/** App v8 C3: the bank's own check (3-D Secure), shown by Stripe while the payment waits on it. */
+export const BANK_TITLE = "Check with your bank";
+export function bankBody(total: string): string {
+  return `Your bank wants to confirm this ${total} payment. Approve it in your banking app, or enter the code they sent you.`;
+}
+export const YOUR_BANK = "YOUR BANK";
+export const BANK_WAITING = "Waiting for your bank…";
+
+/** Said on the event page once an open order was cancelled by closing (§6.1). */
+export const CHECKOUT_CLOSED_ANNOUNCEMENT = `Checkout closed. ${NOT_CHARGED}`;
+
+/** The footer's notices (§6.3). */
+export const CANCELLED_NOTICE = `Payment not completed. ${NOT_CHARGED}`;
+export const FAILED_FALLBACK = "Payment didn’t go through.";
+export const OFFLINE_NOTICE = `You’re offline. Check your connection, then try again. ${NOT_CHARGED}`;
+export const RATE_LIMITED_NOTICE = `Too many tries. Wait a minute, then try again. ${NOT_CHARGED}`;
+export const GENERIC_NOTICE = `Couldn’t start checkout. Try again. ${NOT_CHARGED}`;
+export const SIGN_IN_NOTICE = `Sign in, then try again. ${NOT_CHARGED}`;
+export const CONFIRM_EMAIL_NOTICE = `Confirm your email, then try again. ${NOT_CHARGED}`;
+
+/** 409 `tickets_held` (general admission holds): the rest are in other people's checkouts, back if they don't buy. */
+export const TICKETS_HELD_NOTICE = TICKETS_IN_BASKETS;
+/** 503 `payment_provider_unavailable` on the payment read: nothing changed, and the screen asks again by itself. */
+export const PAYMENT_BUSY_NOTICE = `Our payment provider’s busy. Trying again in a moment. ${NOT_CHARGED}`;
+/** Still busy after the screen's own tries (the footer adds NOT_CHARGED). */
+export const PAYMENT_STILL_BUSY = "Our payment provider’s still busy. Try again in a few minutes.";
+
+/** Back after Stripe was busy, with the wallet chosen: the wallet's sheet waits for the buyer's own press. */
+export function paymentBackNotice(wallet: string): string {
+  return `Our payment provider’s back. Press ${wallet} to pay. ${NOT_CHARGED}`;
+}
+
+/**
+ * Stripe's SDK threw, or couldn't say how the payment went: it may have gone through, so never "not charged". The
+ * next press reads the payment again before anything else.
+ */
+export const PAYMENT_UNKNOWN_NOTICE = "We couldn’t confirm your payment. Check Tickets before trying again.";
+
+/** A declined card or a failed check: Stripe's own words, then the money. */
+export function failedNotice(stripeMessage: string | null): string {
+  const lead = stripeMessage?.trim() || FAILED_FALLBACK;
+  return `${/[.!?]$/.test(lead) ? lead : `${lead}.`} ${NOT_CHARGED}`;
+}
+
+/** The server refused the tickets (stock, seats): its words, then what to do. */
+export function stockNotice(serverMessage: string): string {
+  const lead = serverMessage.trim();
+  return `${/[.!?]$/.test(lead) ? lead : `${lead}.`} Change your tickets and try again.`;
+}
+
+/** The server's total differs from the one shown: the summary swaps, and the next Pay press presents the sheet. */
+export function totalChangedNotice(total: string): string {
+  return `The total is now ${total}.`;
+}
+
+/** Shown while paying in the app is switched off and the web's checkout opens instead. */
+export const OPENING_WEB_TITLE = "Opening checkout on sheltuh.com.au";
+export const OPENING_WEB_BODY = `Paying in the app isn’t available right now, so checkout opens on the website. ${NOT_CHARGED}`;
+
+export interface OutcomeCopy {
+  title: string;
+  body: string;
+}
+
+export const CONFIRMING: OutcomeCopy = { title: "Confirming your payment…", body: "This usually takes a few seconds." };
+export const CONFIRMING_OFFLINE = "You’re offline. We’ll keep checking when you’re back.";
+export const TRY_AGAIN = "Try again";
+
+/**
+ * App v8 E5: "You’re going." and "2 tickets are in Tickets. Tell people — that’s how they find the night." (n counts
+ * people). The Figma's "and your Wallet" waits for wallet passes in the app (the app can't sign one).
+ */
+export function doneCopy(people: number): OutcomeCopy {
+  const tickets = people === 1 ? "1 ticket is" : `${people} tickets are`;
+  return { title: "You’re going.", body: `${tickets} in Tickets. Tell people — that’s how they find the night.` };
+}
+
+/** E5's actions. */
+export const SHARE_TO_STORY = "Share to story";
+export const SHARE_EVENT = "Share event";
+export const ADD_TO_CALENDAR = "Add to calendar";
+export const CLOSE = "Close";
+
+export const PROCESSING: OutcomeCopy = {
+  title: "Your payment is processing",
+  body: "We’ll email your tickets once it clears, and they’ll show in Tickets. You won’t be charged twice.",
+};
+export const TIME_UP: OutcomeCopy = { title: CHECKOUT_TIME_UP_TITLE, body: checkoutTimeUpBody(false) };
+/** The app's wording of CHECKOUT_UNCONFIRMED_BODY: there's no Stripe receipt, so Tickets and the email. Never "not charged". */
+export const UNCONFIRMED: OutcomeCopy = { title: CHECKOUT_UNCONFIRMED_TITLE, body: "Check Tickets and your email before trying again." };
+export function soldOutCopy(seated: boolean): OutcomeCopy {
+  return { title: "These tickets have just sold out", body: checkoutSoldOutBody(seated) };
+}
+export const UNAVAILABLE: OutcomeCopy = { title: "This checkout has closed", body: CHECKOUT_UNAVAILABLE_BODY };
+export function closedCopy(seated: boolean): OutcomeCopy {
+  return { title: "This checkout has closed", body: checkoutClosedBody(seated) };
+}
+export function couldntReserveCopy(eventTitle: string): OutcomeCopy {
+  return {
+    title: "We couldn’t reserve your tickets",
+    body: `${eventTitle} sold out or stopped taking bookings before your payment was confirmed. You’re being refunded in full. No tickets were issued.`,
+  };
+}
+export const ORDER_FAILED: OutcomeCopy = {
+  title: "Something went wrong",
+  body: "This order couldn’t be completed. If you were charged, you’ll be refunded in full.",
+};
+export const NOT_FOUND: OutcomeCopy = { title: "We couldn’t find that order", body: "If you were charged, check Tickets and your email." };
+export const CARD_PAYMENTS_OFF: OutcomeCopy = { title: "Card payments aren’t available right now", body: `${NOT_CHARGED} Try again later.` };
+/** This build can't load Stripe's module (an Expo Go without it, the web): said instead of crashing. */
+export const CARD_PAYMENTS_UNAVAILABLE: OutcomeCopy = {
+  title: "Card payments aren’t available",
+  body: `This version of the app can’t take payments. ${NOT_CHARGED}`,
+};
+export function checkInboxCopy(email: string | undefined, hours: number): OutcomeCopy {
+  const to = email ? `to ${email}` : "to your email";
+  return {
+    title: "Check your inbox",
+    body: `We sent a link ${to}. Press Confirm in the email within ${hours} ${hours === 1 ? "hour" : "hours"}. Tickets aren’t held until you confirm.`,
+  };
+}
+
+export const BACK_TO_EVENT = CHECKOUT_CLOSED_LABEL;
+export const START_AGAIN = "Start again";
+export const VIEW_IN_TICKETS = "View in Tickets";
+export const VIEW_TICKETS = "View tickets";
+export const DONE = "Done";
+export { checkoutSoldOutLabel };
+
+/** The alert when closing found the order already paid (§6.2). */
+export const PAID_WHILE_CLOSING_TITLE = "Your payment went through";
+export const PAID_WHILE_CLOSING_BODY = "Your tickets are in Tickets.";

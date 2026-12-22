@@ -2,7 +2,8 @@ import { useState, type Ref } from "react";
 import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, space, strokeControl, TARGET_MIN, type } from "~/theme/tokens";
+import { figma, radius, space, strokeControl, type } from "~/theme/tokens";
+import { SEARCH_PLACEHOLDER } from "./FeedParts";
 import { fieldStroke } from "~/ui/fan-look";
 import { Icon } from "~/ui/Icon";
 import { MAX_QUERY_LENGTH } from "./useSearch";
@@ -20,10 +21,13 @@ interface Props {
   ref?: Ref<TextInputInstance>;
 }
 
+/** App v8's search bar (C6): 40pt tall, radius 8, the glass fill; its stroke per fieldStroke (1.5pt white at rest, focused 2pt orange). */
+const FIELD_HEIGHT = 40;
+
 /**
- * Search's field (docs/design/app-fan-b1.md §5.9): 48pt, radius 8, the `card` fill with its stroke per fieldStroke
- * (the 1.5 white stroke at rest; focused, 2pt in the Figma's orange, §9 #5), a search mark, and a Clear search button
- * once there's text.
+ * Search's field: App v8's search bar (`App / Top bar`, C6): 40pt, radius 8, glass fill, padding 16, a 20pt search
+ * mark 8 from "Events, artists, venues", and a Clear search button once there's text. The field is 40 tall as drawn;
+ * the clear button's slop takes it to 48.
  */
 export function SearchField({ value, onChangeText, onSubmit, onFocus, onBlur, ref }: Props) {
   const palette = usePalette();
@@ -36,10 +40,10 @@ export function SearchField({ value, onChangeText, onSubmit, onFocus, onBlur, re
       style={[
         styles.field,
         {
-          backgroundColor: palette.card,
+          backgroundColor: figma.glass,
           ...stroke,
           // The text stays put when the stroke's width changes.
-          paddingLeft: space(1.5) - (stroke.borderWidth - strokeControl),
+          paddingLeft: space(2) - stroke.borderWidth,
         },
       ]}
     >
@@ -57,7 +61,7 @@ export function SearchField({ value, onChangeText, onSubmit, onFocus, onBlur, re
           setFocused(false);
           onBlur?.();
         }}
-        placeholder="Events, hosts, venues"
+        placeholder={SEARCH_PLACEHOLDER}
         placeholderTextColor={palette.muted}
         selectionColor={palette.foreground}
         accessibilityLabel="Search events"
@@ -65,14 +69,14 @@ export function SearchField({ value, onChangeText, onSubmit, onFocus, onBlur, re
         autoCorrect={false}
         autoCapitalize="none"
         maxLength={MAX_QUERY_LENGTH}
-        style={[type.body, styles.input, { color: palette.foreground }]}
+        style={[type.fBodyS, styles.input, { color: palette.foreground }]}
       />
       {value ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Clear search"
-          // Inside the field's stroke it's 48 wide; the slop makes it 48 tall too.
-          hitSlop={FOCUSED_STROKE}
+          // 40 wide inside the field; the slop makes it 48 by 48.
+          hitSlop={4 + FOCUSED_STROKE}
           onPress={() => onChangeText("")}
           style={({ pressed }) => [styles.clear, pressed && { backgroundColor: palette.hover }]}
         >
@@ -86,12 +90,12 @@ export function SearchField({ value, onChangeText, onSubmit, onFocus, onBlur, re
 const styles = StyleSheet.create({
   field: {
     flex: 1,
-    minHeight: TARGET_MIN,
+    minHeight: FIELD_HEIGHT,
     borderRadius: radius.control,
     flexDirection: "row",
     alignItems: "center",
     columnGap: space(1),
   },
-  input: { flex: 1, minHeight: TARGET_MIN - 2 * strokeControl, paddingVertical: space(1) },
-  clear: { width: TARGET_MIN, minHeight: TARGET_MIN - 2 * FOCUSED_STROKE, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
+  input: { flex: 1, minHeight: FIELD_HEIGHT - 2 * strokeControl, paddingVertical: space(1) },
+  clear: { width: FIELD_HEIGHT, minHeight: FIELD_HEIGHT - 2 * FOCUSED_STROKE, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
 });

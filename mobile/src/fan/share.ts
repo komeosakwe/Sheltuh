@@ -18,19 +18,22 @@ export type ShareContent = { message: string; url: string } | { message: string 
 
 export type ShareOs = typeof Platform.OS;
 
+/** The event fields a share needs (the checkout's draft has these, not the whole event). */
+export type SharedEvent = Pick<SheltuhEvent, "slug" | "title" | "startsAt" | "timeZone" | "state" | "venueName">;
+
 function content(message: string, url: string, os: ShareOs): ShareContent {
   return os === "ios" ? { message, url } : { message: `${message}\n${url}` };
 }
 
 /** "{title} · {date}, {time}{zone} · {venue}", as the web's ShareButton says it. */
-export function eventShareMessage(event: SheltuhEvent): string {
+export function eventShareMessage(event: SharedEvent): string {
   const zone = eventZone(event.timeZone);
   const when = `${formatEventDateShort(event.startsAt, zone)}, ${formatEventTime(event.startsAt, zone)}${zoneSuffix(event.timeZone, event.state)}`;
   return [event.title, when, event.venueName.trim()].filter(Boolean).join(" · ");
 }
 
 /** An event's share sheet: `origin` is the site's (https://sheltuh.com.au). */
-export function eventShareContent(event: SheltuhEvent, origin: string, os: ShareOs = Platform.OS): ShareContent {
+export function eventShareContent(event: SharedEvent, origin: string, os: ShareOs = Platform.OS): ShareContent {
   return content(eventShareMessage(event), publicEventUrl(event.slug, origin), os);
 }
 

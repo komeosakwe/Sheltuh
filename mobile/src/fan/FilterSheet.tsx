@@ -21,8 +21,8 @@ interface Props {
 }
 
 /**
- * Search's Filters sheet (G2, docs/design/app-fan-b1.md §6.5): When (with the 14-day strip), Price (Scene's range
- * slider, PriceRange) and Scenes, as a draft. Show events applies it and closes; closing any other way (the scrim,
+ * App v8's Filters sheet (D1), from the filter button on Scene and Search: Date, Price and Type, as a draft. (D1's
+ * Area and Sort by aren't here: the API filters by neither.) Show events applies it and closes; closing any other way (the scrim,
  * the close button, Android's back, VoiceOver's escape) applies it too, as Scene's sheets apply each pick at once. The draft's clearing action, which
  * says so: the Figma's outline "Clear" beside an orange Show events (FanLook.sheetFooter `pair`), or "Reset" in the
  * header over one centred Show events (`single`). Either only clears the draft: the sheet stays open. No counts on
@@ -52,16 +52,21 @@ export function FilterSheet({ visible, filters, now, onApply, onClose, returnFoc
           AccessibilityInfo.announceForAccessibility(clear.said);
         },
       }}
-      primary={{ label: "Show events", onPress: () => onApply(draft) }}
+      primary={{ label: "Done", accessibilityLabel: "Done, show events", onPress: () => onApply(draft) }}
     >
-      <Section label="When">
+      <Section label="Date">
         <WhenOptions when={draft.when} now={now} onSelect={(when) => setDraft({ ...draft, when })} />
       </Section>
       <Section label="Price">
         <PriceRange value={draft.price} onChange={(price) => setDraft({ ...draft, price })} />
       </Section>
-      <Section label="Scenes">
-        <SceneOptions name="Scenes" category={draft.category} onSelect={(category) => setDraft({ ...draft, category })} />
+      <Section label="Type">
+        <SceneOptions
+          name="Type"
+          includeAny={false}
+          category={draft.category}
+          onSelect={(category) => setDraft({ ...draft, category: category === draft.category ? null : category })}
+        />
       </Section>
     </Sheet>
   );
@@ -77,7 +82,7 @@ const CLEAR = {
 function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <View style={styles.section}>
-      <AppText variant="label" tone="muted" accessibilityRole="header">
+      <AppText variant="fBodySStrong" accessibilityRole="header">
         {label}
       </AppText>
       {children}

@@ -81,7 +81,12 @@ Non-text: control boundaries use `foreground` (21:1). The filled bookmark (Save 
 the shape change (outline to filled) plus the announced state carry it, and the feed item already has orange in
 "Follow" and the price. `surfaceBorder` #333 is for 1pt dividers only, never as the only edge of something tappable.
 
-### 2.2 Type (Instrument Sans only; no Bootzy in the app)
+### 2.2 Type
+
+> **Owner decision, 19 Dec 2026: Bootzy is licensed for the app.** App v8's Bootzy styles are Bootzy in the app too:
+> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (30/32, -2.5%: an event's name on its feed card's photo, the owner's
+> pick of the editorial card on 21 Dec 2026 in App v8's 342 × 184 photo, then a tad smaller than its first 34/36; it replaces App/Display 20 and the 24/29 of 19 Dec). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
+> macrons) are set in Instrument Sans Bold (`mobile/src/ui/display-runs.ts`). This supersedes "no Bootzy" below.
 
 Existing styles stay. RN `letterSpacing` is in pt.
 
@@ -290,7 +295,13 @@ the screen. Items are 24 apart (the action row's bottom to the next host row's t
 At large text the row wraps (`flexWrap: "wrap"`): the host link takes the full width and "Follow" goes under it,
 `marginLeft` 32 so the word (not its target) lines up with the name.
 
-**`EventCard`** (`mobile/src/fan/EventCard.tsx`). Anatomy, top to bottom, inside one Pressable:
+**`EventCard`** (`mobile/src/fan/EventCard.tsx`). **Owner decision, 21 Dec 2026: the editorial card.** One
+Pressable: App v8's photo frame (342 × 184 at 390, radius 8; the owner: "the size of Latte's") with a light shade at
+its top and, at its foot, the words over a black shade (0 to 0.6 over the 48 above them, then 0.6 to 0.9 under them, so white and cream text keep 4.5:1 even on a white
+photo): when in mono capitals ("TUE 22 DEC · 8 PM", cream), the name (`fDisplayS`, white, 2 lines), then "venue,
+suburb" in mono (cream). The price (or Free, Sold out, Ended) sits in a black tag 12 in from the top right, orange
+mono. At large text the words move under the photo in the page's colours. The rest of the feed item (host row,
+actions) is as below. The older anatomy that follows is kept for its states and label rules:
 1. `EventImage` 2:1, radius 16.
 2. 12 gap. Tags row: category (always), then "Sold out" / "Ended" / "Reserved seating" from `cardState`.
 3. 8 gap. Title row: title (`heading` 20/26, `numberOfLines` 2; 4 at large text) with `flex: 1`; price on the
@@ -315,7 +326,9 @@ At large text the row wraps (`flexWrap: "wrap"`): the host link takes the full w
   /events`, and only at 3 or more): `metaM` 14/20 `foreground`, "{n} going" with `toLocaleString("en-AU")` ("1,204
   going"). Never names, faces or the going check (B6). Hidden from screen readers here
   (`accessibilityElementsHidden`, `importantForAccessibility="no-hide-descendants"`), because the card's label says
-  it. With no count the left is empty and the buttons stay right-aligned.
+  it. With no count (none sent: fewer than 3 going, or Who's going off) the row keeps its shape: the avatar stack's
+  three squares empty (white-16, `figma.selected`) and "Who’s going?" in `muted`, never "0 going". Save and Share are
+  always on this same row, to its right, never on a row of their own.
 - Right: `SaveButton` (5.12), then the Share button, each 48 × 48 with no gap (the 24 icons sit 24 apart), the last
   overhanging by 12 (`marginRight: -12`) so the icon's edge lines up with the image's.
 - **Share**: `share` 24 `foreground`; pressed `hover`, radius 8; role "button", label "Share {title}" ("Share Neon
@@ -795,7 +808,9 @@ below the page on a `background` strip (padding 8 top, 16 sides, `insets.bottom 
 - A 1pt `surfaceBorder` line across the panel, then the one centred `signal` button: "{quickBuyLabel} ·
   {startingPrice}" when a price applies ("Buy tickets · From A$24.88", "Choose seats · From A$31.80"), the label
   alone for "Free tickets", "Join waitlist" and a free tier on sale. No quantity stepper, so no "Get 2 tickets ·
-  A$51.88" (#16). Hint "Opens checkout in a browser" (external: "Opens the ticket site"). Busy while opening:
+  A$51.88" (#16). Hint "Opens checkout in a browser". External: the button carries the `external` icon, its hint is "Opens {site} in
+  a browser", and `metaS` muted "Tickets are sold on {site}." sits over it ({site}: "Ticketmaster", or "the host’s
+  site"; never on the button itself, as the web's "Buy tickets ↗"). Busy while opening:
   spinner, `busyLabel` "Opening…". If opening fails: `bodyS` `danger` "Couldn't open checkout. Try again." above the
   button, `accessibilityRole="alert"`.
 
@@ -1214,6 +1229,6 @@ everywhere. Rows marked **Spec** keep the brand rule or the law, and aren't swit
 | 22 | F1 | "Alone?" row in Good to know | Only if the host wrote it | Content comes from the event's data | **Spec**: content from the data |
 | 23 | A6 | "Pick dates on a calendar" | 14-day strip only | Plan 2.3 | **Spec**: out of scope |
 | 24 | A3, A8 | Area chip ("Melbourne"), distances ("Coburg North · 2 km"), bell | Hidden; the suburb without a distance | B3, B7 | **Spec**: the host row shows the suburb only; distance and the area chip wait for B3, the bell for B7 |
-| 25 | B1 | Event title styled as Bootzy | Instrument Sans Bold 32/40 | Bootzy is web-licensed only | **Spec**: the font's licence |
+| 25 | B1 | Event title styled as Bootzy | Bootzy (App/Display 32) | Superseded 19 Dec 2026: Bootzy is licensed for the app | **Figma** |
 | 26 | B1 | Share and Save in the header, on grey circles | Share then Save as plain 48pt icon buttons | No decorative fills | **Figma** for Save in the header and the order (Share, Save); **Spec** for the circles (the header is black; nothing sits on the photo). Not a switch |
 | 27 | A3, crop 44 | "+" drawn as a plus in a rounded square | `post` icon, `rx` 4 | The icon set's hard corners | **Figma**: the rounded square is the icon's drawing, the set's one rounded icon. Not a switch |

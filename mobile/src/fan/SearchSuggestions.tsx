@@ -8,15 +8,14 @@ import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { announceQueued, focusOn, useAnnouncement } from "~/ui/announce";
+import { focusOn, useAnnouncement } from "~/ui/announce";
 import { textActionLook, thumbRadius } from "~/ui/fan-look";
+import { IMAGE_CACHE } from "~/ui/image-cache";
 import { Icon } from "~/ui/Icon";
 import { EventImage } from "./EventImage";
-import { EventRow } from "./EventRow";
 import { SceneOptions } from "./FilterOptions";
 import { useLargeText } from "./large-text";
 import { eventSuggestionLine, type HostSuggestion, type SuggestionGroups } from "./search-groups";
-import type { ComingUp } from "./useSearch";
 
 /**
  * What Search shows before results (docs/design/app-fan-b1.md §6.5): with the field empty (or one character), Recent,
@@ -152,7 +151,7 @@ function HostLogo({ host, api }: { host: HostSuggestion; api: ApiClient | null }
       style={[styles.logo, { borderRadius: thumbRadius(look, LOGO_SIZE), backgroundColor: palette.surface }]}
     >
       {uri && !failed ? (
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="disk" onError={() => setFailed(true)} />
+        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy={IMAGE_CACHE} onError={() => setFailed(true)} />
       ) : (
         <AppText variant="label">{initialsFor(host.name)}</AppText>
       )}
@@ -277,98 +276,65 @@ export function TypingSuggestions({ term, answered, groups, busy, error, filters
 
 interface StartProps {
   recent: readonly string[];
-  clearFailed: boolean;
   category: EventCategory | null;
-  comingUp: ComingUp;
-  api: ApiClient | null;
-  now: Date;
   onRecent: (query: string) => void;
-  /** Clears the recent searches: resolves true once they're gone from the phone. */
-  onClearRecent: () => Promise<boolean>;
+  /** Takes one search off the list. */
+  onRemoveRecent: (query: string) => void;
   onScene: (category: EventCategory) => void;
-  onEvent: (event: SheltuhEvent) => void;
-  onRetryComingUp: () => void;
 }
 
-const CLEAR_FAILED = "Couldn’t clear recent searches from this phone. Try again.";
-const CLEARED = "Recent searches cleared";
-
-/** The empty field: Recent (if any, clearable), the Scenes as chips, and Coming up. */
-export function StartSuggestions({
-  recent,
-  clearFailed,
-  category,
-  comingUp,
-  api,
-  now,
-  onRecent,
-  onClearRecent,
-  onScene,
-  onEvent,
-  onRetryComingUp,
-}: StartProps) {
+/**
+ * App v8's empty field (C6): Recent searches (each a row to search again, with Remove at its right), then Browse by
+ * type, the categories as chips (each opens its results).
+ */
+export function StartSuggestions({ recent, category, onRecent, onRemoveRecent, onScene }: StartProps) {
   const palette = usePalette();
-  const comingUpError = comingUp.status === "error" ? `Couldn’t load what’s coming up. ${comingUp.message}` : null;
-  // iOS has no live regions: VoiceOver hears these only as announcements.
-  useAnnouncement(clearFailed ? CLEAR_FAILED : null);
-  useAnnouncement(comingUpError);
-  const scenesHeading = useRef<TextInstance>(null);
-  // Clear goes with the group: VoiceOver's focus moves on to Scenes, then hears that it worked.
-  const clearRecent = () => {
-    const cleared = onClearRecent();
-    focusOn(scenesHeading, () => {
-      void cleared.then((done) => {
-        if (done) announceQueued(CLEARED);
-      });
-    });
-  };
+  const typeHeading = useRef<TextInstance>(null);
   return (
-    <View style={styles.groups}>
+    <View style={styles.startGroups}>
       {recent.length > 0 ? (
-        <Group label="Recent" action={{ label: "Clear", accessibilityLabel: "Clear recent searches", onPress: clearRecent }}>
-          <RecentRows recent={recent} onRecent={onRecent} />
-        </Group>
-      ) : null}
-      {clearFailed ? (
-        <AppText variant="bodyS" tone="muted" accessibilityRole="alert" accessibilityLiveRegion="assertive">
-          {CLEAR_FAILED}
-        </AppText>
-      ) : null}
-      <View style={styles.group}>
-        <GroupLabel ref={scenesHeading} label="Scenes" />
-        <SceneOptions name="Scenes" includeAny={false} category={category} onSelect={onScene} />
-      </View>
-      <View style={styles.group}>
-        <GroupLabel label="Coming up" />
-        {comingUp.status === "loading" ? (
-          <View accessible accessibilityLabel="Loading events" accessibilityState={{ busy: true }} style={styles.placeholderRow}>
-            <View style={[styles.placeholderBox, { backgroundColor: palette.surface }]} />
-          </View>
-        ) : comingUp.status === "error" ? (
-          <View style={styles.withRetry} accessibilityLiveRegion="polite">
-            <AppText variant="bodyS" tone="muted">
-              {comingUpError}
-            </AppText>
-            <Button hug variant="outline" label="Try again" accessibilityLabel="Try loading what’s coming up again" onPress={onRetryComingUp} />
-          </View>
-        ) : comingUp.events.length === 0 ? (
-          <AppText variant="bodyS" tone="muted">
-            Nothing on yet.
+        <View style={styles.group}>
+          <AppText variant="fMonoRegular" tone="muted" accessibilityRole="header">
+            Recent searches
           </AppText>
-        ) : (
           <View>
-            {comingUp.events.map((event, index) => (
-              <EventRow
-                key={event.id}
-                event={event}
-                imageUri={api?.assetUrl(event.imageUrl)}
-                now={now}
-                last={index === comingUp.events.length - 1}
-                onPress={() => onEvent(event)}
-              />
+            {recent.map((query, index) => (
+              <View key={query} style={styles.recentRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Search again: ${query}`}
+                  onPress={() => onRecent(query)}
+                  style={({ pressed }) => [styles.recentWords, pressed && { opacity: 0.7 }]}
+                >
+                  <AppText variant="fBodyM" numberOfLines={1}>
+                    {query}
+                  </AppText>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${query} from recent searches`}
+                  hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+                  onPress={() => {
+                    onRemoveRecent(query);
+                    // The row goes: VoiceOver's focus moves on to the next group's heading when it was the last.
+                    if (recent.length === 1 || index === recent.length - 1) focusOn(typeHeading);
+                  }}
+                  style={({ pressed }) => pressed && { opacity: 0.7 }}
+                >
+                  <AppText variant="fBodyS" style={[styles.underline, { color: palette.muted }]}>
+                    Remove
+                  </AppText>
+                </Pressable>
+              </View>
             ))}
           </View>
-        )}
+        </View>
+      ) : null}
+      <View style={styles.group}>
+        <AppText ref={typeHeading} variant="fMonoRegular" tone="muted" accessibilityRole="header">
+          Browse by type
+        </AppText>
+        <SceneOptions name="Browse by type" includeAny={false} category={category} onSelect={onScene} />
       </View>
     </View>
   );
@@ -376,6 +342,10 @@ export function StartSuggestions({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  // C6 as measured: Browse by type's label 17 under the last recent search's 37pt row; a label 8 over its rows or chips.
+  startGroups: { rowGap: 17 },
+  recentRow: { minHeight: 37, flexDirection: "row", alignItems: "center", columnGap: space(2) },
+  recentWords: { flex: 1, minHeight: 37, justifyContent: "center" },
   groups: { rowGap: space(3) },
   group: { rowGap: space(1) },
   groupLabel: { flexDirection: "row", alignItems: "center", minHeight: 20, columnGap: space(1) },

@@ -4,18 +4,21 @@ import { focusOn } from "./announce";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFanLook } from "~/theme/fan-look";
 import { PaletteScope } from "~/theme/palette";
-import { dark, light, radius, space, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
+import { dark, figma, light, radius, space, TARGET_MIN, type FanLook, type Palette } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { textActionLook } from "./fan-look";
-import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 import { useReducedMotion } from "./useReducedMotion";
 
-/** Behind the sheet: the web dialog's backdrop (black at 80%). */
-const SCRIM = "rgba(0, 0, 0, 0.8)";
+/** Behind the sheet: App v8's `overlay/dim`. */
+const SCRIM = figma.dim;
 
-/** The sheet's colours in `look`: the Figma's white sheet, or the fan side's dark `card` (tokens.ts FanLook.sheet). */
-export const sheetPalette = (look: FanLook): Palette => (look.sheet === "light" ? light : dark);
+/** App v8's grey sheet: Dark's colours on the raised `#303030`. */
+const raisedSheet: Palette = { ...dark, card: figma.raised };
+
+/** The sheet's colours in `look`: the earlier Figma's white sheet, or App v8's grey one (tokens.ts FanLook.sheet). */
+export const sheetPalette = (look: FanLook): Palette => (look.sheet === "light" ? light : raisedSheet);
 
 interface SheetAction {
   label: string;
@@ -63,8 +66,8 @@ interface Props {
  * A bottom sheet (docs/design/app-fan-b1.md §5.7) on RN's Modal, as the door's UndoSheet builds it: a scrim that
  * closes it, a panel anchored to the bottom that scrolls inside at 90% of the screen, modal to screen readers,
  * with focus moved to its title on open and back to the opener on close. Its look is the one in scope
- * (`useFanLook()`, which reaches inside the Modal): the Figma's light sheet has a grabber (FanLook.sheet); the dark
- * one has none, as there's no drag gesture.
+ * (`useFanLook()`, which reaches inside the Modal): App v8's raised dark sheet (FanLook.sheet), or the earlier light
+ * one, each with the Figma's grabber (drawn only: the scrim, the close button, back and escape close it).
  */
 export function Sheet({
   visible,
@@ -123,11 +126,19 @@ export function Sheet({
               { backgroundColor: palette.card, borderColor: palette.surfaceBorder, paddingBottom: insets.bottom + space(2) },
             ]}
           >
-            {look.sheet === "light" ? <View testID="sheet-grabber" style={[styles.grabber, { backgroundColor: palette.surfaceBorder }]} /> : null}
+            <View testID="sheet-grabber" style={[styles.grabber, { backgroundColor: look.sheet === "light" ? palette.surfaceBorder : figma.handle }]} />
+            {/* App v8's sheet header: the title, its line under it (mono, muted), and the close button centred beside both. */}
             <View style={styles.header}>
-              <AppText ref={titleRef} variant="heading" accessibilityRole="header" style={styles.title}>
-                {title}
-              </AppText>
+              <View style={styles.title}>
+                <AppText ref={titleRef} variant="fH3" accessibilityRole="header">
+                  {title}
+                </AppText>
+                {subtitle ? (
+                  <AppText variant="fMono" tone="muted" style={styles.subtitle}>
+                    {subtitle}
+                  </AppText>
+                ) : null}
+              </View>
               {headerAction ? (
                 <Pressable
                   accessibilityRole="button"
@@ -135,26 +146,14 @@ export function Sheet({
                   onPress={headerAction.onPress}
                   style={({ pressed }) => [styles.target, pressed && { backgroundColor: palette.hover }]}
                 >
-                  <AppText variant="button" style={[{ color: actionLook.color }, actionLook.underline && styles.underline]}>
+                  <AppText variant="fBodySStrong" style={[{ color: look.sheet === "light" ? actionLook.color : palette.foreground }, (actionLook.underline || look.sheet !== "light") && styles.underline]}>
                     {headerAction.label}
                   </AppText>
                 </Pressable>
               ) : headerClose ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Close"
-                  onPress={onClose}
-                  style={({ pressed }) => [styles.target, styles.iconTarget, pressed && { backgroundColor: palette.hover }]}
-                >
-                  <Icon name="close" color={palette.foreground} />
-                </Pressable>
+                <IconButton glass={32} icon="close" label="Close" onPress={onClose} />
               ) : null}
             </View>
-            {subtitle ? (
-              <AppText variant="metaM" tone="muted" style={styles.subtitle}>
-                {subtitle}
-              </AppText>
-            ) : null}
             <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
               {children}
               {primary ? (
@@ -169,7 +168,7 @@ export function Sheet({
                       <Button variant="signal" label={primary.label} accessibilityLabel={primary.accessibilityLabel} onPress={primary.onPress} />
                     </View>
                   </View>
-                ) : (
+                ) : look.sheet === "light" ? (
                   <View style={[styles.footer, oneButton && figmaFooter && styles.wide]}>
                     <Button
                       hug={!(oneButton && figmaFooter)}
@@ -178,10 +177,16 @@ export function Sheet({
                       onPress={primary.onPress}
                     />
                   </View>
-                )
+                ) : null
               ) : null}
               {footer ? <View style={styles.footer}>{footer}</View> : null}
             </ScrollView>
+            {primary && !pair && look.sheet !== "light" ? (
+              // App v8's bottom bar: a hairline, then the one orange button, centred.
+              <View style={[styles.bottomBar, { borderTopColor: palette.surfaceBorder }]}>
+                <Button hug variant="signal" label={primary.label} accessibilityLabel={primary.accessibilityLabel} onPress={primary.onPress} />
+              </View>
+            ) : null}
           </View>
         </View>
       </PaletteScope>
@@ -196,21 +201,19 @@ const styles = StyleSheet.create({
     maxHeight: "90%",
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    paddingTop: space(3),
+    paddingTop: space(1),
     paddingHorizontal: space(2),
   },
-  grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginTop: -space(1.5), marginBottom: space(1.5) },
+  // App v8 (E3): the handle 8 from the top, the header 20 under it.
+  grabber: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginBottom: space(2) },
+  bottomBar: { borderTopWidth: 1, alignItems: "center", paddingTop: space(1), marginHorizontal: -space(2), marginTop: space(1) },
   header: { minHeight: TARGET_MIN, flexDirection: "row", alignItems: "center", columnGap: space(1) },
   title: { flex: 1 },
-  subtitle: { marginTop: space(0.5) },
+  subtitle: { marginTop: space(1) },
   target: { minHeight: TARGET_MIN, minWidth: TARGET_MIN, justifyContent: "center", alignItems: "center", borderRadius: radius.control, paddingHorizontal: space(1) },
-  iconTarget: { paddingHorizontal: 0 },
   underline: { textDecorationLine: "underline" },
   scroll: { flexGrow: 0 },
-  content: { paddingTop: space(2), rowGap: space(3) },
+  content: { paddingTop: space(1), paddingBottom: space(3), rowGap: space(3) },
   footer: { alignItems: "center", paddingTop: space(3) },
   wide: { alignItems: "stretch" },
   // Half each, side by side (a 320pt phone's column fits two 136s); stacked only on a narrower column. Labels wrap.

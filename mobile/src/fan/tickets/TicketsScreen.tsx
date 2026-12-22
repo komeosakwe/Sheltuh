@@ -155,15 +155,13 @@ export function TicketsScreen({ cache = deviceTicketsCache() }: { cache?: Ticket
         renderItem={({ item: row }) =>
           row.kind === "heading" ? (
             <View
-              style={[styles.section, { marginTop: row.first ? space(3) : space(4) }]}
+              style={[styles.section, { marginTop: row.first ? space(3) : space(1) }]}
               accessible
               accessibilityRole="header"
               accessibilityLabel={`${row.section === "upcoming" ? "Upcoming" : "Past"}, ${row.count}`}
             >
-              <AppText variant="heading">{row.section === "upcoming" ? "Upcoming" : "Past"}</AppText>
-              <AppText variant="metaM" tone="muted">
-                {String(row.count)}
-              </AppText>
+              {/* F1's section labels ("This week", "Later"): mono, muted, 16 over the first row. */}
+              <AppText variant="fMonoRegular" tone="muted">{`${row.section === "upcoming" ? "Upcoming" : "Past"} · ${row.count}`}</AppText>
             </View>
           ) : (
             <TicketRow item={row.item} imageUri={api?.assetUrl(row.item.imageUrl)} last={row.last} onPress={() => open(row.item)} />
@@ -192,5 +190,5 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { width: "100%", maxWidth: 560 + space(4), alignSelf: "center" },
   header: { paddingTop: space(3), rowGap: space(1) },
-  section: { flexDirection: "row", alignItems: "baseline", columnGap: space(1) },
+  section: { paddingTop: space(1), marginBottom: space(2) },
 });

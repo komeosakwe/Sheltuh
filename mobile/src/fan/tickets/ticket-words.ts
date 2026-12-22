@@ -1,4 +1,4 @@
-import { formatEventWhen, type MyTicketItem, type MyTicketsPage } from "~/shared";
+import { eventZone, formatEventDateShort, formatEventTime, formatEventWhen, zoneSuffix, type MyTicketItem, type MyTicketsPage } from "~/shared";
 
 /**
  * Me → Tickets' words (docs/design/app-fan-b4.md §5.10, §6.7, §6.8), pure so they're tested on their own.
@@ -10,7 +10,8 @@ export const LOAD_TICKETS_FAILED = "Couldn’t load your tickets";
 export const LOAD_TICKET_FAILED = "Couldn’t load your ticket";
 export const NOT_LISTED_WHEN = "No longer listed";
 export const ROW_HINT = "Opens your tickets";
-export const AT_THE_DOOR = "Show this at the door. Your screen stays on while it’s open.";
+/** Under the full-screen QR: the app can't turn the brightness up itself (no brightness module). */
+export const AT_THE_DOOR = "Turn your brightness up for the door. Your screen stays on while this is open.";
 export const SUPPORT_EMAIL = "support@sheltuh.com.au";
 
 /** A row's status line and its tone. */
@@ -52,6 +53,36 @@ export function rowStatus(item: MyTicketItem): RowStatus {
 export function whenLine(item: Pick<MyTicketItem, "eventListed" | "eventStartsAt" | "eventEndsAt" | "eventTimeZone" | "eventState">): string {
   if (!item.eventListed || !item.eventStartsAt) return NOT_LISTED_WHEN;
   return formatEventWhen(item.eventStartsAt, item.eventEndsAt, item.eventTimeZone, item.eventState);
+}
+
+/**
+ * The wallet card's date line, as App v8 F3 writes it: the start's date and time, "Sat 14 Nov · 5 pm" (":00" left
+ * off, the zone's city where it isn't Melbourne's clock), or "No longer listed".
+ */
+export function cardWhenLine(item: Pick<MyTicketItem, "eventListed" | "eventStartsAt" | "eventTimeZone" | "eventState">): string {
+  if (!item.eventListed || !item.eventStartsAt) return NOT_LISTED_WHEN;
+  const zone = eventZone(item.eventTimeZone);
+  const time = formatEventTime(item.eventStartsAt, zone).replace(/:00(?=\s*[ap]m$)/, "");
+  return `${formatEventDateShort(item.eventStartsAt, zone)} · ${time}${zoneSuffix(item.eventTimeZone, item.eventState, item.eventStartsAt)}`;
+}
+
+/**
+ * Order details' date line, as App v8 H2 writes it: the date and the start to the end, "Sat 14 Nov · 5–9 pm" (":00"
+ * left off, "am"/"pm" said once when both share it). An end on another day, or none, gives the start alone.
+ */
+export function orderWhenLine(item: Pick<MyTicketItem, "eventListed" | "eventStartsAt" | "eventEndsAt" | "eventTimeZone" | "eventState">): string {
+  if (!item.eventListed || !item.eventStartsAt) return NOT_LISTED_WHEN;
+  const zone = eventZone(item.eventTimeZone);
+  const short = (iso: string) => formatEventTime(iso, zone).replace(/:00(?=\s*[ap]m$)/, "");
+  const day = formatEventDateShort(item.eventStartsAt, zone);
+  let time = short(item.eventStartsAt);
+  if (item.eventEndsAt && formatEventDateShort(item.eventEndsAt, zone) === day) {
+    const end = short(item.eventEndsAt);
+    const half = /\s*([ap]m)$/;
+    const startHalf = time.match(half)?.[1];
+    time = `${startHalf && startHalf === end.match(half)?.[1] ? time.replace(half, "") : time}–${end}`;
+  }
+  return `${day} · ${time}${zoneSuffix(item.eventTimeZone, item.eventState, item.eventStartsAt)}`;
 }
 
 /** The venue and suburb, or null when neither is sent. */

@@ -14,6 +14,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 
+/**
+ * Where a tab screen's top bar starts (App v8: 48 at 390, under a 42 status bar): 6 under the status bar, never
+ * less than 48 from the top.
+ */
+export function topBarTop(insetTop: number): number {
+  return Math.max(insetTop + 6, 48);
+}
+
 /** Where the column starts in the scrolling content: a child's layout `y` plus this is its scroll offset. */
 export const SCREEN_CONTENT_TOP = space(3);
 
@@ -39,13 +47,15 @@ interface Props {
   scrollRef?: Ref<ScrollViewInstance>;
   /** The scroll position as it changes (every 50ms at most). */
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  /** The column fills the screen's height (at least), so a foot line can sit at the bottom (App v8 A2, A3). */
+  grow?: boolean;
 }
 
 /**
  * A screen's scrolling content under its header, 16pt margins, clear of the home indicator and the keyboard. A tap
  * outside a field (not on a button) or a drag puts the keyboard away; a button works on the first tap.
  */
-export function Screen({ children, refreshControl, scrollRef, onScroll }: Props) {
+export function Screen({ children, refreshControl, scrollRef, onScroll, grow = false }: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   return (
@@ -53,7 +63,12 @@ export function Screen({ children, refreshControl, scrollRef, onScroll }: Props)
       <ScrollView
         ref={scrollRef}
         style={styles.fill}
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space(6) }]}
+        contentContainerStyle={[
+          styles.content,
+          grow ? styles.grow : null,
+          // A foot line sits 48 from the bottom edge at 390 (App v8 A2: the home indicator's 34 and 14).
+          { paddingBottom: grow ? Math.max(insets.bottom, space(2)) + space(2) : insets.bottom + space(6) },
+        ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={KEYBOARD_DISMISS_MODE}
         automaticallyAdjustKeyboardInsets
@@ -61,7 +76,7 @@ export function Screen({ children, refreshControl, scrollRef, onScroll }: Props)
         onScroll={onScroll}
         scrollEventThrottle={onScroll ? 50 : undefined}
       >
-        <View style={styles.column}>{children}</View>
+        <View style={[styles.column, grow ? styles.grow : null]}>{children}</View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -71,4 +86,5 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { paddingHorizontal: space(2), paddingTop: SCREEN_CONTENT_TOP },
   column: { width: "100%", maxWidth: 560, alignSelf: "center", rowGap: space(2) },
+  grow: { flexGrow: 1 },
 });

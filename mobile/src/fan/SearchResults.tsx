@@ -1,15 +1,13 @@
-import { useEffect, useRef, type Ref, type RefObject } from "react";
-import { AccessibilityInfo, FlatList, RefreshControl, StyleSheet, View, type HostInstance } from "react-native";
+import { useEffect, useRef, type Ref } from "react";
+import { AccessibilityInfo, FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import type { ApiClient } from "~/api/client";
 import type { SheltuhEvent } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
-import { focusOn } from "~/ui/announce";
 import { StateMessage } from "~/ui/StateMessage";
 import { EventRow } from "./EventRow";
 import { FeedFooter, RefreshNotice, RowPlaceholders } from "./FeedParts";
-import { FilterChips } from "./FilterChips";
-import { filtersKey, hasFilters, NO_FILTERS, type EventFilters } from "./filters";
+import { filtersKey, hasFilters, type EventFilters } from "./filters";
 import { useEventFeed, type FeedState } from "./useEventFeed";
 
 interface Props {
@@ -18,14 +16,15 @@ interface Props {
   q: string;
   filters: EventFilters;
   now: Date;
-  onFiltersChange: (filters: EventFilters) => void;
+  /** The empty state's Clear filters. */
+  onClearFilters: () => void;
   onOpen: (event: SheltuhEvent) => void;
   /** Side padding on top of the column's 16 (landscape's safe areas). */
   insetLeft: number;
   insetRight: number;
   listRef?: Ref<FlatList<SheltuhEvent>>;
-  /** The Filters button: VoiceOver's focus goes there when the last filter chip, or Clear filters, goes. */
-  filtersButton?: RefObject<HostInstance | null>;
+  /** Room under the list for the floating tab bar (useTabBarSpace). */
+  bottomSpace: number;
 }
 
 /** The empty state's heading: "Nothing matches “zine”", "… with these filters", or "Nothing matches these filters". */
@@ -48,7 +47,7 @@ function settledMessage(state: FeedState, q: string, filtered: boolean): string 
  * G3 (docs/design/app-fan-b1.md §6.5): the active filters as removable chips, then the matching events as rows,
  * read on as the list scrolls (Load more after the read cap; the end line). No result counts (API gap 5).
  */
-export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, insetLeft, insetRight, listRef, filtersButton }: Props) {
+export function SearchResults({ api, q, filters, now, onClearFilters, onOpen, insetLeft, insetRight, listRef, bottomSpace }: Props) {
   const palette = usePalette();
   const { state, reload, loadMore } = useEventFeed(api, filters, q);
   const events = state.status === "ready" ? state.events : [];
@@ -66,18 +65,12 @@ export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, i
     AccessibilityInfo.announceForAccessibility(message);
   }, [message, searchKey]);
 
-  const clearFilters = () => {
-    onFiltersChange(NO_FILTERS);
-    // Clear filters goes with them.
-    if (filtersButton) focusOn(filtersButton);
-  };
-
   return (
     <FlatList
       ref={listRef}
       testID="search-results"
       style={{ backgroundColor: palette.background }}
-      contentContainerStyle={[styles.content, { paddingLeft: space(2) + insetLeft, paddingRight: space(2) + insetRight }]}
+      contentContainerStyle={[styles.content, { paddingLeft: space(2) + insetLeft, paddingRight: space(2) + insetRight, paddingBottom: bottomSpace }]}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       data={events}
@@ -91,20 +84,10 @@ export function SearchResults({ api, q, filters, now, onFiltersChange, onOpen, i
           onPress={() => onOpen(item)}
         />
       )}
-      ListHeaderComponent={
-        filtered || refreshError ? (
-          <View style={styles.header}>
-            {filtered ? (
-              <View style={styles.chips}>
-                <FilterChips filters={filters} onChange={onFiltersChange} afterLast={filtersButton} />
-              </View>
-            ) : null}
-            {refreshError ? <RefreshNotice /> : null}
-          </View>
-        ) : undefined
-      }
+      // The filters show as the top bar's chips (Search's SceneFilters), so the list starts with the events.
+      ListHeaderComponent={refreshError ? <View style={styles.header}><RefreshNotice /></View> : undefined}
       ListEmptyComponent={
-        <Body state={state} q={q} filtered={filtered} onRetry={reload} onClear={clearFilters} onLoadMore={loadMore} />
+        <Body state={state} q={q} filtered={filtered} onRetry={reload} onClear={onClearFilters} onLoadMore={loadMore} />
       }
       ListFooterComponent={
         state.status === "ready" && state.events.length > 0 ? (

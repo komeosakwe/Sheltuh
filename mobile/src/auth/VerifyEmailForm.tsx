@@ -158,7 +158,7 @@ export function VerifyEmailForm({ initialEmail = "", onBack, onConfirmed, backLa
       ) : null}
       {/* Said by useAnnouncement above (iOS has no live regions): not a live region too, or Android says it twice. */}
       {sent ? <AppText variant="bodyS">{sent}</AppText> : null}
-      <Button label="Confirm email" busyLabel="Confirming…" variant="signal" busy={busy} onPress={() => void confirm()} />
+      <Button label="Confirm email" busyLabel="Confirming…" variant="signal" hug busy={busy} onPress={() => void confirm()} />
       <TextLink label={resending ? "Sending…" : "Send a new code"} role="button" busy={resending} onPress={() => void resend()} />
       <TextLink label={backLabel} onPress={onBack} />
     </View>

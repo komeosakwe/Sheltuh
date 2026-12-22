@@ -80,6 +80,9 @@ describe("Post, the + tab", () => {
     expect(screen.getByRole("header", { name: "Post" })).toBeTruthy();
     expect(screen.getByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
     expect(screen.getByText("Post your events, sell tickets and check people in at the door.")).toBeTruthy();
+    // App v8 HO2's three reasons, each a heading.
+    for (const reason of ["New faces for your room", "Tickets, sorted", "See who’s coming"]) expect(screen.getByRole("header", { name: reason })).toBeTruthy();
+    expect(screen.getByText("Sell in the app. Prices always include fees. Payouts go to your bank through Stripe.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Become a host" })).toBeNull();
     const create = screen.getByRole("button", { name: "Create an account" });
     // 189 keeps "Create an account" on one line: the pair stacks on phones.
@@ -115,7 +118,9 @@ describe("Post, the + tab", () => {
       throw new ApiError(404, "Not found.");
     });
     await openPost();
-    expect(await screen.findByRole("header", { name: "Become a host" })).toBeTruthy();
+    expect(await screen.findByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
+    expect(screen.getByText("For anyone who puts on nights in Melbourne: gigs, openings, workshops, pop-ups.")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Tickets, sorted" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Apply to host" })).toBeNull();
     // True without the form: no "takes about five minutes" for a form that isn't here.
     expect(screen.getByText("Applying from the app opens soon. We’ll show the form here.")).toBeTruthy();
@@ -179,7 +184,8 @@ describe("Post, the + tab", () => {
     await openPost();
     expect(await screen.findByRole("header", { name: "Couldn’t load your host account" })).toBeTruthy();
     expect(screen.getByText(OFFLINE_MESSAGE)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Try again" })).toHaveStyle({ alignSelf: "flex-start" });
+    // App v8's empty state: centred, the one next step hugging its label.
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveStyle({ alignSelf: "center" });
     fail = false;
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();

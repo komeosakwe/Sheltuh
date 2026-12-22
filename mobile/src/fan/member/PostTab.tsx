@@ -51,9 +51,8 @@ export function PostTab() {
   let body: ReactNode;
   if (auth.status === "signed-out") {
     body = (
-      <TabState
-        title="Host on Sheltüh"
-        body="Post your events, sell tickets and check people in at the door."
+      <HostPitch
+        lead="Post your events, sell tickets and check people in at the door."
         actions={
           // "Create an account" needs 189 to stay on one line: the pair stacks on phones.
           <ButtonPair>
@@ -69,7 +68,7 @@ export function PostTab() {
         alert
         title="Couldn’t load your host account"
         body={OFFLINE_MESSAGE}
-        actions={<Button hug="start" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />}
+        actions={<Button hug size="m" variant="outline" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />}
       />
     );
   } else if (!account) {
@@ -101,12 +100,21 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
       return <ConfirmEmailState purpose="to apply" />;
     case "error":
       return (
-        <TabState alert title="Couldn’t load your host account" body={state.message} actions={<Button hug="start" label="Try again" onPress={onRetry} />} />
+        <TabState alert title="Couldn’t load your host account" body={state.message} actions={<Button hug size="m" variant="outline" label="Try again" onPress={onRetry} />} />
       );
     case "none":
       // "Apply to host" opens the native application (§6.13), which ships next: hidden until then, and the line
       // says so rather than promise a form that isn't here.
-      return <TabState title="Become a host" body={APPLY_SOON} />;
+      return (
+        <HostPitch
+          lead="For anyone who puts on nights in Melbourne: gigs, openings, workshops, pop-ups."
+          actions={
+            <AppText tone="muted" style={styles.centred}>
+              {APPLY_SOON}
+            </AppText>
+          }
+        />
+      );
     case "host": {
       const { host } = state;
       if (host.status === "pending") {
@@ -162,7 +170,48 @@ function HostBody({ state, onRetry, onDoor }: { state: MyHostState; onRetry: () 
   }
 }
 
+/** App v8 HO2's reasons to host here: each a heading and its line. */
+const HOST_REASONS = [
+  { title: "New faces for your room", body: "People nearby who like your kind of night find you in the feed and in search." },
+  { title: "Tickets, sorted", body: "Sell in the app. Prices always include fees. Payouts go to your bank through Stripe." },
+  { title: "See who’s coming", body: "A going count on your event. Followers hear about your next one." },
+] as const;
+
+/**
+ * App v8 HO2, "Host on Sheltüh · why host here": the heading, a line on who it's for, the three reasons, then what
+ * to do next (an account first, or, signed in, the application, which the app doesn't have yet: APPLY_SOON).
+ */
+function HostPitch({ lead, actions }: { lead: string; actions: ReactNode }) {
+  return (
+    <View style={styles.pitch}>
+      <View style={styles.reason}>
+        <AppText variant="fH2" accessibilityRole="header">
+          Host on Sheltüh
+        </AppText>
+        <AppText variant="fBodyM" tone="muted">
+          {lead}
+        </AppText>
+      </View>
+      {HOST_REASONS.map((reason) => (
+        <View key={reason.title} style={styles.reason}>
+          <AppText variant="fBodyMStrong" accessibilityRole="header">
+            {reason.title}
+          </AppText>
+          <AppText variant="fBodyM" tone="muted">
+            {reason.body}
+          </AppText>
+        </View>
+      ))}
+      <View style={styles.next}>{actions}</View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  pitch: { rowGap: space(3) },
+  reason: { rowGap: space(1) },
+  next: { marginTop: space(1) },
+  centred: { textAlign: "center" },
   extra: { marginTop: space(1) },
   rows: { marginTop: space(3) },
 });

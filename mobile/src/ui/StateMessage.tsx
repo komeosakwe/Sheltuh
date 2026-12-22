@@ -1,8 +1,6 @@
-import { StyleSheet, View } from "react-native";
-import { space } from "~/theme/tokens";
-import { useAnnouncement } from "./announce";
-import { AppText } from "./AppText";
 import { Button } from "./Button";
+import { EmptyState } from "./EmptyState";
+import type { IconName } from "./Icon";
 
 interface Props {
   title: string;
@@ -10,26 +8,22 @@ interface Props {
   action?: { label: string; onPress: () => void };
   /** An error: VoiceOver says it as soon as it shows. */
   alert?: boolean;
+  /** The icon in its box (an error's is the alert mark). */
+  icon?: IconName;
 }
 
-/** An empty, error or not-allowed state: a heading, a line and at most one action. */
-export function StateMessage({ title, body, action, alert = false }: Props) {
-  useAnnouncement(alert ? [title, body].filter(Boolean).join(". ") : null);
+/**
+ * An empty, error or not-allowed state: App v8's empty state (EmptyState: an optional icon, a heading, a line and
+ * at most one action, a 40 outline button).
+ */
+export function StateMessage({ title, body, action, alert = false, icon }: Props) {
   return (
-    <View
-      style={styles.box}
-      accessibilityLiveRegion={alert ? "assertive" : "polite"}
-      accessibilityRole={alert ? "alert" : undefined}
-    >
-      <AppText variant="heading" accessibilityRole="header">
-        {title}
-      </AppText>
-      {body ? <AppText tone="muted">{body}</AppText> : null}
-      {action ? <Button label={action.label} onPress={action.onPress} variant="solid" /> : null}
-    </View>
+    <EmptyState
+      icon={icon ?? (alert ? "alert" : undefined)}
+      title={title}
+      body={body}
+      alert={alert}
+      actions={action ? <Button hug size="m" variant="outline" label={action.label} onPress={action.onPress} /> : undefined}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  box: { rowGap: space(2), paddingVertical: space(2) },
-});

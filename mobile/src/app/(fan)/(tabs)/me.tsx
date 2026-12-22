@@ -1,17 +1,19 @@
 import Constants from "expo-constants";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, View, type TextInstance } from "react-native";
 import { OFFLINE_MESSAGE } from "~/api/client";
+import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { useAccountSignOut } from "~/door/sign-out";
 import { useLargeText } from "~/fan/large-text";
 import { MenuRow } from "~/fan/MenuRow";
-import { FAN_SIGN_IN, FAN_SIGN_UP } from "~/fan/member/MemberProvider";
+import { FAN_SIGN_IN, FAN_SIGN_UP, useMemberCounts } from "~/fan/member/MemberProvider";
 import { TabPlaceholder, TabState } from "~/fan/member/TabState";
+import { useMyHost, type MyHostState } from "~/fan/member/useMyHost";
 import { TabScreen } from "~/fan/TabScreen";
 import { useTicketsRow } from "~/fan/tickets/useTicketsRow";
-import { space } from "~/theme/tokens";
+import { figma, space } from "~/theme/tokens";
 import { announceQueued, focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
@@ -31,7 +33,7 @@ export const SIGNED_OUT_ANNOUNCEMENT = "Signed out";
  */
 export default function MeScreen() {
   const router = useRouter();
-  const { state, retrySession } = useAuth();
+  const { state, retrySession, recheckSession } = useAuth();
   const [justSignedOut, setJustSignedOut] = useState(false);
   const signedOut = useCallback(() => setJustSignedOut(true), []);
   const { ask: signOut, signingOut } = useAccountSignOut(signedOut);
@@ -41,6 +43,15 @@ export default function MeScreen() {
   // "Create an account" needs 189 to stay on one line: the pairs stack on phones, and full width at large text.
   const paired = large ? "full" : 189;
   const tickets = useTicketsRow();
+  const counts = useMemberCounts();
+  // The account's host application, for Host on Sheltüh's status (App v8 HO5, PE0): read each time Me opens.
+  const api = useApiClient();
+  const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);
+  const { state: host, reload: reloadHost } = useMyHost(api, state.status === "signed-in" ? state.userId : null, onSignedOut);
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused && state.status === "signed-in") reloadHost();
+  }, [focused, state.status, reloadHost]);
 
   useEffect(() => {
     if (!justSignedOut || state.status !== "signed-out") return;
@@ -59,13 +70,23 @@ export default function MeScreen() {
   return (
     <TabScreen title="Me">
       {state.status === "signed-in" ? (
+        // App v8's profile block (F1), as far as the account has it: the avatar (the email's first letter), who's
+        // signed in, and the counts. Fans have no name, photo, bio, links or followers yet, so nor does this.
         <View>
-          <AppText variant="label" tone="muted">
+          <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <AppText variant="fH2">{(state.email ?? "S").slice(0, 1).toUpperCase()}</AppText>
+          </View>
+          <AppText variant="label" tone="muted" style={styles.signedInAs}>
             Signed in as
           </AppText>
-          <AppText selectable style={styles.email}>
+          <AppText variant="fH3" selectable style={styles.email}>
             {state.email ?? "your Sheltüh account"}
           </AppText>
+          {counts ? (
+            <AppText variant="fMonoRegular" tone="muted" style={styles.counts}>
+              {`${counts.saved} saved · ${counts.following} following`}
+            </AppText>
+          ) : null}
           {signOutButton}
         </View>
       ) : state.status === "signed-out" ? (
@@ -107,6 +128,8 @@ export default function MeScreen() {
       ) : null}
       <View style={styles.rows}>
         {tickets.shown ? <MenuRow title="Tickets" detail={tickets.detail} onPress={() => router.push("/tickets")} /> : null}
+        {/* App v8 has no Post tab: hosting starts from Me (HO1, "Host on Sheltüh"), the Post screen as it was. */}
+        <MenuRow title="Host on Sheltüh" detail="Put your events on Sheltüh" badge={hostBadge(host)} onPress={() => router.push("/post")} />
         <MenuRow title="Door check-in" detail="For hosts and their door staff" onPress={() => router.push("/door")} />
         <MenuRow title="About and legal" onPress={() => router.push("/acknowledgements")} last />
       </View>
@@ -119,8 +142,29 @@ export default function MeScreen() {
   );
 }
 
+/** Host on Sheltüh's status on Me (App v8 HO5): where the account's application stands, once read. */
+function hostBadge(host: MyHostState): string | undefined {
+  if (host.status !== "host") return undefined;
+  if (host.host.status === "pending") return "Under review";
+  if (host.host.status === "rejected") return "Not approved";
+  return "Approved";
+}
+
 const styles = StyleSheet.create({
+  // F1's avatar: 88, its corners 16, on the raised grey.
+  avatar: {
+    width: 88,
+    height: 88,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: figma.raised,
+    borderWidth: 1,
+    borderColor: figma.glassStroke,
+  },
+  signedInAs: { marginTop: space(2) },
   email: { marginTop: space(0.5) },
+  counts: { marginTop: space(1) },
   signOut: { marginTop: space(2) },
   // TabScreen's column puts 24 between blocks; the rows and the version line sit 32 below what's above them.
   rows: { marginTop: space(1) },

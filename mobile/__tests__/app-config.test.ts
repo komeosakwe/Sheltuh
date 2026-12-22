@@ -3,13 +3,14 @@ import appConfig, {
   APP_ID,
   assertReleaseEnv,
   CAMERA_PERMISSION,
+  LOCATION_PERMISSION,
   DEV_APP_ID,
   INTENT_FILTERS,
   PRIVACY_MANIFEST,
-  privacyManifest,
   PRODUCTION_API_ORIGIN,
   SECRET_PATTERNS,
   signInPlugins,
+  stripePlugin,
 } from "../app.config";
 import SECRET_PATTERN_LIST from "../scripts/secret-patterns.json";
 
@@ -91,6 +92,23 @@ describe("app.config.ts", () => {
       { cameraPermission: CAMERA_PERMISSION, microphonePermission: false, recordAudioAndroid: false },
     ]);
     expect(CAMERA_PERMISSION).toBe("Sheltüh uses the camera to scan ticket QR codes at your event’s door.");
+  });
+
+  it("asks for the location only While Using (the map's locate-me button), never in the background", () => {
+    const config = configFor({});
+    expect(config.plugins).toContainEqual([
+      "expo-location",
+      {
+        locationWhenInUsePermission: LOCATION_PERMISSION,
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
+        isIosBackgroundLocationEnabled: false,
+        isAndroidBackgroundLocationEnabled: false,
+        isAndroidForegroundServiceEnabled: false,
+      },
+    ]);
+    expect(config.android?.blockedPermissions).toContain("android.permission.ACCESS_BACKGROUND_LOCATION");
+    expect(LOCATION_PERMISSION).toBe("Sheltüh shows where you are on the map. It stays on your phone.");
   });
 
   it.each([
@@ -219,7 +237,8 @@ describe("app.config.ts", () => {
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults", NSPrivacyAccessedAPITypeReasons: ["CA92.1"] },
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
       ],
-      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent", "OtherUsageData"].map((type) => ({
+      // Name and PurchaseHistory: the app checkout's buyer name and the orders it makes (Me → Tickets).
+      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent", "OtherUsageData", "Name", "PurchaseHistory"].map((type) => ({
         NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
         NSPrivacyCollectedDataTypeLinked: true,
         NSPrivacyCollectedDataTypeTracking: false,
@@ -423,13 +442,8 @@ describe("app.config.ts", () => {
         NSPrivacyCollectedDataTypeTracking: false,
         NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
       };
-      const withGoogle = privacyManifest(SOCIAL);
-      expect(withGoogle.NSPrivacyCollectedDataTypes).toEqual([...PRIVACY_MANIFEST.NSPrivacyCollectedDataTypes, name]);
-      expect(withGoogle.NSPrivacyTracking).toBe(false);
-      expect(privacyManifest({ ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: " Google " }).NSPrivacyCollectedDataTypes).toContainEqual(name);
-      // Apple alone asks for the email only; no flag, nothing new.
-      expect(privacyManifest({ ...SOCIAL, EXPO_PUBLIC_AUTH_PROVIDERS: "apple" })).toBe(PRIVACY_MANIFEST);
-      expect(privacyManifest({})).toBe(PRIVACY_MANIFEST);
+      // Every build declares it now (the checkout's buyer name), once only.
+      expect(PRIVACY_MANIFEST.NSPrivacyCollectedDataTypes.filter((type) => type.NSPrivacyCollectedDataType === name.NSPrivacyCollectedDataType)).toEqual([name]);
 
       // The config itself, built with the three social values set.
       const saved = Object.entries(SOCIAL).map(([key]) => [key, process.env[key]] as const);
@@ -482,6 +496,75 @@ describe("app.config.ts", () => {
       expect(() => assertReleaseEnv({ ...PUBLIC, ...SOCIAL, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: join("GOC", "SPX-", "Abc123def") })).toThrow(
         /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID holds a Google OAuth client secret, a server-only secret/,
       );
+    });
+  });
+
+  describe("Stripe in the app checkout (card fields, Apple Pay, Google Pay)", () => {
+    const MERCHANT = "merchant.au.com.sheltuh";
+
+    it("always has Stripe's plugin with Google Pay, CocoaPods for its iOS SDK, and no Apple Pay without a merchant ID", () => {
+      expect(stripePlugin({})).toEqual(["@stripe/stripe-react-native", { enableGooglePay: true, disableSPM: true }]);
+      expect(stripePlugin({ EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: "" })).toEqual(["@stripe/stripe-react-native", { enableGooglePay: true, disableSPM: true }]);
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+        expect(configFor(profile).plugins).toContainEqual(["@stripe/stripe-react-native", { enableGooglePay: true, disableSPM: true }]);
+      }
+    });
+
+    it("passes the merchant ID (trimmed) when it's set, which adds the Apple Pay entitlement", () => {
+      expect(stripePlugin({ EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: ` ${MERCHANT} ` })).toEqual([
+        "@stripe/stripe-react-native",
+        { merchantIdentifier: MERCHANT, enableGooglePay: true, disableSPM: true },
+      ]);
+      const saved = process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID;
+      process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID = MERCHANT;
+      try {
+        expect(configFor({ APP_PROFILE: "production" }).plugins).toContainEqual([
+          "@stripe/stripe-react-native",
+          { merchantIdentifier: MERCHANT, enableGooglePay: true, disableSPM: true },
+        ]);
+      } finally {
+        if (saved === undefined) delete process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID;
+        else process.env.EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID = saved;
+      }
+    });
+
+    it.each(["au.com.sheltuh", "merchant.", "Merchant.au.com.sheltuh", "merchant.AU.com", "merchant.au com", "merchant.au/com", "merchant_au"])(
+      "refuses a merchant ID that isn't one (%s) in every profile, and never passes it on",
+      (bad) => {
+        for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "production" }]) {
+          expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: bad })).toThrow(
+            /EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID must be an Apple merchant ID/,
+          );
+        }
+        expect(stripePlugin({ EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: bad })[1]).not.toHaveProperty("merchantIdentifier");
+      },
+    );
+
+    it("takes the app's own publishable key when it's one, and only a live one in production", () => {
+      const test = ["pk", "test", "Abc123"].join("_");
+      const live = ["pk", "live", "Abc123"].join("_");
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: test })).not.toThrow();
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: live })).not.toThrow();
+      }
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production", EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: live })).not.toThrow();
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production", EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: test })).toThrow(/must be a live key/);
+      // A secret key is refused as one; anything else that isn't a publishable key too, in any profile.
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "production" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: ["sk", "live", "Abc123"].join("_") })).toThrow(/server-only secret/);
+        for (const bad of ["pk_test_", "pk_test_ab c", "pk_prod_Abc123", "Abc123"]) {
+          expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY: bad })).toThrow(/must be a Stripe publishable key/);
+        }
+      }
+      // Unset is fine: Stripe is set up with the order's key, at Pay.
+      expect(() => assertReleaseEnv({ ...PUBLIC, APP_PROFILE: "production" })).not.toThrow();
+    });
+
+    it("builds with a well-formed merchant ID, and with none", () => {
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "preview" }, { APP_PROFILE: "production" }]) {
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID: MERCHANT })).not.toThrow();
+        expect(() => assertReleaseEnv({ ...PUBLIC, ...profile })).not.toThrow();
+      }
     });
   });
 });

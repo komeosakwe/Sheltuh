@@ -36,6 +36,8 @@ export type {
   JoinWaitlistResult,
   MAX_UNDO_REASON_LENGTH,
   MIN_UNDO_REASON_LENGTH,
+  MyExternalGoing,
+  MyGoingStatus,
   MyTicketItem,
   MyTicketOrderItem,
   MyTicketReceivedItem,
@@ -117,7 +119,7 @@ export {
   zoneSuffix,
 } from "@/lib/format";
 export { localToUtcIso, PLATFORM_TIME_ZONE, zoneLabel } from "@/lib/time-zones";
-export { EVENT_CATEGORIES, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
+export { EVENT_CATEGORIES, type Coordinates, type EventCategory, type EventPoster, type PosterPattern, type SheltuhEvent, type TicketType } from "@/lib/types";
 export { adaptPublicEvent } from "@/lib/live/adapt";
 export { assignPoster } from "@/lib/live/assign-poster";
 export {
@@ -214,10 +216,12 @@ export {
 } from "@/lib/ticket-qr";
 export { eventPlaceName, venueLines } from "@/lib/place";
 export { appleMapsHref, directionsHref, googlePlaceHref } from "@/lib/maps";
+export { MELBOURNE_DEFAULT_CENTER, resolveMapCoordinates } from "@/lib/geo";
 export { formatRuns, type TextRun } from "@/lib/formatted-text";
 export { initialsFor } from "@/lib/initials";
 export {
   cardState,
+  cardDateLabel,
   cardWhenParts,
   cardWhereLabel,
   categoryLabel,
@@ -306,3 +310,29 @@ export {
   type Locality,
 } from "@/lib/location";
 export { isOAuthProvider, OAUTH_PROVIDERS, parseAuthProviders, type OAuthProvider } from "@/lib/auth/oauth-providers";
+// Reserved seating (the app's seat picker, src/fan/seats): the map's shape and seat order, the availability bitmap, and
+// the seat page's tier patterns, totals and seat sorting, exactly as the web's seat page and the API use them.
+export type { SeatAvailability, SeatErrorDetails, SeatMapRecord } from "@/lib/api/types";
+export {
+  flattenSeats,
+  MAX_SEATS_PER_ORDER,
+  SEAT_PITCH,
+  SEAT_SIZE,
+  type FlatSeat,
+  type SeatKind,
+  type SeatMapStage,
+  type SeatMapTemplate,
+} from "@/lib/seating/template";
+export { unavailablePositions } from "@/lib/seating/availability";
+export {
+  findBestSeats,
+  generalAdmissionTiers,
+  seatBounds,
+  seatedTiers,
+  seatOrderSummary,
+  sortSeats,
+  tierTreatments,
+  type Bounds,
+  type GeneralAdmissionLine,
+  type SeatTreatment,
+} from "@/lib/seating/selection";

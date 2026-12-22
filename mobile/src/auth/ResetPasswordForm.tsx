@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View, type TextInputInstance } from "react-native";
-import { emailError, passwordError } from "~/shared";
+import { emailError } from "~/shared";
 import { space } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
@@ -8,8 +8,9 @@ import { Button } from "~/ui/Button";
 import { LegalNote } from "~/ui/LegalNote";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
-import { PASSWORD_RULES_LINE, resetConfirmErrorCopy, resetRequestErrorCopy, type AuthField } from "./auth-errors";
+import { resetConfirmErrorCopy, resetRequestErrorCopy, type AuthField } from "./auth-errors";
 import { useAuth } from "./AuthProvider";
+import { passwordMissing } from "./password-hint";
 
 type Field = "email" | "code" | "newPassword";
 
@@ -19,8 +20,6 @@ interface Props {
   onBack: () => void;
 }
 
-/** The web's rules (lib/auth/password-rules.ts, which checks them here too). */
-const RULES_HELP = `Needs ${PASSWORD_RULES_LINE}.`;
 
 /** The reset form's fields among an error's (a sign-in "password" isn't one of them). */
 const formFields = (fields: readonly AuthField[]): Field[] => fields.filter((field): field is Field => field !== "password");
@@ -64,7 +63,9 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
    */
   const edit = (field: Field, set: (value: string) => void) => (value: string) => {
     set(value);
-    if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    // After a failed try, the new password's line keeps saying what's still missing (the rules aren't shown before).
+    if (field === "newPassword" && fieldErrors.newPassword && value) setFieldErrors((current) => ({ ...current, newPassword: passwordMissing(value) }));
+    else if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
     if (error && errorFields.includes(field)) clear();
   };
 
@@ -107,7 +108,7 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
     clear();
     const invalid: Partial<Record<Field, string>> = {
       code: code.trim() ? undefined : "Enter the reset code",
-      newPassword: passwordError(newPassword, "Enter your new password"),
+      newPassword: newPassword ? passwordMissing(newPassword) : "Enter your new password",
     };
     setFieldErrors(invalid);
     const marked = (["code", "newPassword"] as const).filter((field) => invalid[field]);
@@ -155,7 +156,7 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
           formError={inForm("email")}
         />
         {formError}
-        <Button label="Send reset code" busyLabel="Sending…" variant="signal" busy={busy} onPress={() => void requestCode()} />
+        <Button label="Send reset code" busyLabel="Sending…" variant="signal" hug busy={busy} onPress={() => void requestCode()} />
         <TextLink label="Back to sign in" onPress={onBack} />
         <LegalNote lead="How we handle your details:" />
       </View>
@@ -191,12 +192,11 @@ export function ResetPasswordForm({ onDone, onBack }: Props) {
         returnKeyType="go"
         submitBehavior="blurAndSubmit"
         onSubmitEditing={() => void confirm()}
-        help={RULES_HELP}
         error={fieldErrors.newPassword}
         formError={inForm("newPassword")}
       />
       {formError}
-      <Button label="Reset password" busyLabel="Resetting…" variant="signal" busy={busy} onPress={() => void confirm()} />
+      <Button label="Reset password" busyLabel="Resetting…" variant="signal" hug busy={busy} onPress={() => void confirm()} />
       <TextLink
         label="Send a new code"
         role="button"

@@ -1,8 +1,10 @@
-import { forwardRef } from "react";
-import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
+import { forwardRef, useRef, useState } from "react";
+import { Pressable, StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
+import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, space, strokeControl, TARGET_MIN, type } from "~/theme/tokens";
+import { radius, space, strokeControl, type } from "~/theme/tokens";
 import { AppText } from "./AppText";
+import { fieldStroke } from "./fan-look";
 
 interface Props extends Omit<TextInputProps, "style"> {
   label: string;
@@ -15,38 +17,60 @@ interface Props extends Omit<TextInputProps, "style"> {
   formError?: string;
   /** A line under the field (e.g. the password rules), kept above an error. */
   help?: string;
+  /** The box's least height, when a frame draws it taller than A2–A6's 58 (E4's are 60). */
+  minHeight?: number;
 }
 
+/** App v8's field (A2–A6): 58 tall, its mono label inside the stroke, over the text. */
+const FIELD_HEIGHT = 58;
+
 /**
- * A labelled field: its label 8pt above (the web's AuthShell), 48pt tall at least, the 1.5pt stroke (red with
- * an error, which is also in words). VoiceOver reads the label, then the error.
+ * A labelled field (App v8 A2–A6): the label in mono inside the box, over the text; the 1.5pt `foreground` stroke at
+ * rest (WCAG 1.4.11, docs/design/app-fan-b1.md #19), 2pt in orange while focused, red with an error (also in words).
+ * A tap anywhere on the box focuses the text. VoiceOver reads the label, then the error.
  */
-export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, error, formError, help, ...input }, ref) {
+export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, error, formError, help, minHeight, onFocus, onBlur, ...input }, ref) {
   const palette = usePalette();
+  const look = useFanLook();
   const said = error ?? formError;
+  const [focused, setFocused] = useState(false);
+  const inputRef = useRef<TextInputInstance>(null);
+  // The form's ref (to focus a field with an error) and the box's own (a tap on the box focuses the text).
+  const setRef = (node: TextInputInstance | null) => {
+    inputRef.current = node;
+    if (typeof ref === "function") ref(node);
+    else if (ref) ref.current = node;
+  };
+  const stroke = said ? { borderColor: palette.danger, borderWidth: focused ? 2 : strokeControl } : fieldStroke(look, palette, focused);
   return (
     <View style={styles.field}>
-      {/* The input says its own name (with any error), so VoiceOver doesn't read the label twice. */}
-      <AppText variant="label" accessibilityElementsHidden importantForAccessibility="no">
-        {label}
-      </AppText>
-      <TextInput
-        ref={ref}
-        {...input}
-        accessibilityLabel={said ? `${label}. ${said}` : label}
-        aria-invalid={said ? true : undefined}
-        placeholderTextColor={palette.muted}
-        selectionColor={palette.foreground}
-        style={[
-          type.body,
-          styles.input,
-          {
-            color: palette.foreground,
-            backgroundColor: palette.card,
-            borderColor: said ? palette.danger : palette.foreground,
-          },
-        ]}
-      />
+      {/* The box is for the pointer only: the input says its own name (with any error), so the label is hidden. */}
+      <Pressable
+        accessible={false}
+        onPress={() => inputRef.current?.focus()}
+        style={[styles.box, stroke, { paddingHorizontal: space(2) - stroke.borderWidth, paddingVertical: space(1) - stroke.borderWidth }, minHeight ? { minHeight } : null]}
+      >
+        <AppText variant="fMonoRegular" tone="muted" accessibilityElementsHidden importantForAccessibility="no">
+          {label}
+        </AppText>
+        <TextInput
+          ref={setRef}
+          {...input}
+          onFocus={(event) => {
+            setFocused(true);
+            onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            onBlur?.(event);
+          }}
+          accessibilityLabel={said ? `${label}. ${said}` : label}
+          aria-invalid={said ? true : undefined}
+          placeholderTextColor={palette.muted}
+          selectionColor={palette.foreground}
+          style={[type.fBodyM, styles.input, { color: palette.foreground }]}
+        />
+      </Pressable>
       {help ? (
         <AppText variant="bodyS" tone="muted">
           {help}
@@ -63,11 +87,7 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
 
 const styles = StyleSheet.create({
   field: { rowGap: space(1) },
-  input: {
-    minHeight: TARGET_MIN,
-    borderWidth: strokeControl,
-    borderRadius: radius.control,
-    paddingHorizontal: space(2),
-    paddingVertical: space(1.5),
-  },
+  box: { minHeight: FIELD_HEIGHT, justifyContent: "center", rowGap: 2, borderRadius: radius.control + 2 },
+  // The box has the height and the padding; the text has none of its own (Android adds some).
+  input: { minHeight: 24, padding: 0 },
 });

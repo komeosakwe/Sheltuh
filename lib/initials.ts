@@ -1,7 +1,12 @@
-const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+// Hermes (the app's engine in Expo Go) has no Intl.Segmenter, so the app
+// falls back to the first character plus any combining marks after it.
+const segmenter =
+  typeof Intl.Segmenter === "function" ? new Intl.Segmenter("en", { granularity: "grapheme" }) : null;
 const LETTER_OR_NUMBER = /^[\p{L}\p{N}]/u;
+const FIRST_CHAR_WITH_MARKS = /^[\s\S]\p{M}*/u;
 
 function firstGrapheme(word: string): string {
+  if (!segmenter) return FIRST_CHAR_WITH_MARKS.exec(word)?.[0] ?? "";
   for (const { segment } of segmenter.segment(word)) return segment;
   return "";
 }

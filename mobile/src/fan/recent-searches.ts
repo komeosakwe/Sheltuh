@@ -53,6 +53,8 @@ export interface RecentSearches {
   list(): Promise<string[]>;
   /** Puts `query` first and saves; resolves to the new list. */
   add(query: string): Promise<string[]>;
+  /** Takes `query` out and saves; resolves to the new list. */
+  remove(query: string): Promise<string[]>;
   /** Empties the list and removes the saved copy. */
   clear(): Promise<void>;
   /** Tells `listener` each time the list is cleared (a sign-out clears it under a Search screen that's open). */
@@ -87,6 +89,16 @@ export function createRecentSearches(store: TextStore): RecentSearches {
         await store.write(JSON.stringify(next));
       } catch {
         // Kept for this run only (see above).
+      }
+      return next;
+    },
+    async remove(query) {
+      const next = (await load()).filter((entry) => entry !== query);
+      memory = next;
+      try {
+        await store.write(JSON.stringify(next));
+      } catch {
+        // Kept for this run only (see add).
       }
       return next;
     },

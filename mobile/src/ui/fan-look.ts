@@ -1,8 +1,8 @@
-import { brand, radius, strokeControl, type FanLook, type Palette } from "~/theme/tokens";
+import { brand, figma, radius, strokeControl, type FanLook, type Palette } from "~/theme/tokens";
 
 /*
  * The look switches' shared rules. Each takes the look in scope (`useFanLook()`, theme/fan-look.tsx), never the
- * app's default directly, so a screen under its own FanLookProvider (Search: `brandGuideLook`) gets its own.
+ * app's default directly, so a screen under its own FanLookProvider gets its own.
  */
 
 /** WCAG 2's relative luminance of a `#rrggbb` colour. */
@@ -56,6 +56,6 @@ export function thumbRadius(look: FanLook, size: number): number {
 export function fieldStroke(look: FanLook, palette: Palette, focused: boolean): { borderColor: string; borderWidth: number } {
   if (focused) return { borderColor: look.focusStroke === "signal" ? brand.signal : palette.foreground, borderWidth: 2 };
   return look.fieldStroke === "hairline"
-    ? { borderColor: palette.surfaceBorder, borderWidth: 1 }
+    ? { borderColor: figma.glassStroke, borderWidth: 1 }
     : { borderColor: palette.foreground, borderWidth: strokeControl };
 }

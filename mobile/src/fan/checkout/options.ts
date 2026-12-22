@@ -10,10 +10,10 @@
 export const PRESELECT_SINGLE = true;
 
 /**
- * Where Checkout goes for now (not an owner choice: a build stage). `opensWeb: true` until the app's own checkout
- * screen plugs into BuyBar's onCheckout: Checkout opens the web's checkout in a browser, where the buyer chooses
- * again, so the button says plain "Checkout" (no total it can't carry over) with "You’ll choose tickets again on
- * sheltuh.com.au." under it. `false`: the total is the button ("Checkout · A$51.88", §5.3). An object, so tests
- * can switch it.
+ * Where Checkout goes (not an owner choice: a build stage). `opensWeb: false`: the app's own checkout screen
+ * (src/app/(fan)/checkout.tsx) is plugged into BuyBar's onCheckout and keeps the selection, so the total is the button
+ * ("Checkout · A$51.88", §5.3). `true` (an earlier stage, kept for its tests): Checkout opened the web's checkout in a
+ * browser, where the buyer chose again, so the button said plain "Checkout" with "You’ll choose tickets again on
+ * sheltuh.com.au." under it. An object, so tests can switch it.
  */
-export const checkoutLook = { opensWeb: true };
+export const checkoutLook = { opensWeb: false };

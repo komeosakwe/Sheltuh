@@ -28,7 +28,18 @@ import type { PagedQuery } from "./paged-events";
  * from this one model.
  */
 
-export type WhenFilter = { kind: "any" } | { kind: "tonight" } | { kind: "weekend" } | { kind: "day"; date: string };
+export type WhenFilter =
+  | { kind: "any" }
+  | { kind: "tonight" }
+  | { kind: "weekend" }
+  /** App v8's This week: today and the six days after it (`from`, the platform zone's today when chosen). */
+  | { kind: "week"; from: string }
+  | { kind: "day"; date: string };
+
+/** The seven dates This week covers, from `from`. */
+export function weekDates(from: string): string[] {
+  return Array.from({ length: 7 }, (_, offset) => dateKeyPlusDays(from, offset));
+}
 
 /**
  * A price range on the buyer's all-inclusive total (the event's "From" price, booking fee included: lib/pricing.ts
@@ -60,7 +71,8 @@ export function hasFilters(filters: EventFilters): boolean {
 
 /** A key that changes exactly when the filters do. */
 export function filtersKey(filters: EventFilters): string {
-  const when = filters.when.kind === "day" ? `day:${filters.when.date}` : filters.when.kind;
+  const when =
+    filters.when.kind === "day" ? `day:${filters.when.date}` : filters.when.kind === "week" ? `week:${filters.when.from}` : filters.when.kind;
   return `${when}|${filters.price.minCents}-${filters.price.maxCents ?? ""}|${filters.category ?? ""}`;
 }
 
@@ -69,21 +81,28 @@ function latestEndOfDay(dateKeyIn: (zone: string) => string): number {
   return Math.max(...ALL_ZONES.map((zone) => zonedEndOfDay(dateKeyIn(zone), zone)));
 }
 
-/** The price slider's step, its last priced stop, and its stops (Free, A$5 … A$100, then "A$100+": no upper end). */
-export const PRICE_STEP_CENTS = 500;
+/**
+ * The price slider's stops (App v8's stepped `Price range`): Free, A$20, A$50, A$100, then "A$100+" (no upper end).
+ * `PRICE_TOP_CENTS` is the last priced stop.
+ */
+export const PRICE_STOPS_CENTS: readonly number[] = [0, 2000, 5000, 10000];
 export const PRICE_TOP_CENTS = 10000;
 /** The index of "A$100+", the last stop. */
-export const PRICE_OPEN_STOP = PRICE_TOP_CENTS / PRICE_STEP_CENTS + 1;
+export const PRICE_OPEN_STOP = PRICE_STOPS_CENTS.length;
 
 /** A stop's price: index 0 is Free, the last is null ("A$100+", no upper end). */
 export function priceAtStop(index: number): number | null {
-  return index >= PRICE_OPEN_STOP ? null : Math.max(0, index) * PRICE_STEP_CENTS;
+  return index >= PRICE_OPEN_STOP ? null : (PRICE_STOPS_CENTS[Math.max(0, index)] ?? 0);
 }
 
 /** The stop a price sits on (prices between stops round down; none can come from the slider). */
 export function stopOfPrice(cents: number | null): number {
   if (cents === null) return PRICE_OPEN_STOP;
-  return Math.min(PRICE_OPEN_STOP - 1, Math.max(0, Math.floor(cents / PRICE_STEP_CENTS)));
+  let stop = 0;
+  PRICE_STOPS_CENTS.forEach((value, index) => {
+    if (cents >= value) stop = index;
+  });
+  return stop;
 }
 
 /** A stop's words on the slider: "Free", "A$30", "A$100+". */
@@ -135,6 +154,10 @@ export function filterQuery(filters: EventFilters, now: Date, q = ""): PagedQuer
   } else if (when.kind === "weekend") {
     checks.push((event) => isOpenThisWeekend(event, now));
     windowEnd = latestWeekendEnd(now);
+  } else if (when.kind === "week") {
+    const dates = weekDates(when.from);
+    checks.push((event) => dates.some((date) => isOnDate(event, date)));
+    windowEnd = latestEndOfDay(() => dates[dates.length - 1] ?? when.from);
   } else if (when.kind === "day") {
     params.onOrAfter = when.date;
     checks.push((event) => isOnDate(event, when.date));
@@ -168,6 +191,7 @@ export function daySpoken(dateKey: string): string {
 export function whenLabel(when: WhenFilter): string | null {
   if (when.kind === "tonight") return "Tonight";
   if (when.kind === "weekend") return "This weekend";
+  if (when.kind === "week") return "This week";
   if (when.kind === "day") return dayLabel(when.date);
   return null;
 }
@@ -214,6 +238,7 @@ export function feedHeading(filters: EventFilters): string {
   const { when } = filters;
   if (when.kind === "tonight") return "For you tonight";
   if (when.kind === "weekend") return "For you this weekend";
+  if (when.kind === "week") return "For you this week";
   if (when.kind === "day") return `For you on ${dayLabel(when.date)}`;
   return "For you";
 }

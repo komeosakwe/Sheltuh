@@ -29,6 +29,12 @@ interface Props {
   providers?: readonly OAuthProvider[];
   /** Sign in was tapped (or the keyboard's go): the provider buttons above clear their error. */
   onSubmit?: () => void;
+  /**
+   * The fan side's App v8 A3 wording: "Log in" on the button, and no privacy line under it (A3 has none: a log-in
+   * collects nothing new, and A2's sign-up, where the account and its details are made, carries the Terms and
+   * Privacy links). Without it (the door): "Sign in", with the privacy line.
+   */
+  fanLogIn?: boolean;
 }
 
 /**
@@ -36,7 +42,7 @@ interface Props {
  * fields are caught before Supabase is called; on any error, focus goes to the first marked field and the
  * error is said.
  */
-export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers = [], onSubmit }: Props) {
+export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers = [], onSubmit, fanLogIn = false }: Props) {
   const auth = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -139,8 +145,15 @@ export function SignInForm({ onForgotPassword, notice, onConfirmEmail, providers
         </AppText>
       ) : null}
       {unconfirmed !== null && onConfirmEmail ? <TextLink label="Enter your code" onPress={() => onConfirmEmail(unconfirmed)} /> : null}
-      <Button label="Sign in" busyLabel="Signing in…" variant="signal" busy={busy} onPress={() => void submit()} />
-      <LegalNote />
+      <Button
+        label={fanLogIn ? "Log in" : "Sign in"}
+        busyLabel={fanLogIn ? "Logging in…" : "Signing in…"}
+        variant="signal"
+        hug
+        busy={busy}
+        onPress={() => void submit()}
+      />
+      {fanLogIn ? null : <LegalNote />}
     </View>
   );
 }

@@ -61,6 +61,8 @@ export interface MemberContextValue {
   readFailed: boolean;
   /** The account's own host's id (GET /organisers/me, any status), once read; null signed out, unread or none. */
   ownOrganiserId: string | null;
+  /** How many events are saved and hosts followed (Me's profile line, App v8 F1); null until the ids are read. */
+  counts: { saved: number; following: number } | null;
   /** Reads the saved and followed ids again (a pull to refresh, Saved coming into view). Never rejects. */
   refresh(): void;
   isSaved(eventId: string): boolean;
@@ -94,6 +96,14 @@ export function useMember(): MemberContextValue {
   const value = useContext(MemberContext);
   if (!value) throw new Error("useMember is used outside MemberProvider.");
   return value;
+}
+
+/**
+ * Me's profile line (App v8 F1): the saved and followed counts once read; null until then, signed out, or outside
+ * the fan side (no provider: nothing to count).
+ */
+export function useMemberCounts(): { saved: number; following: number } | null {
+  return useContext(MemberContext)?.counts ?? null;
 }
 
 /** The fan side's account screens tell the provider they're open (src/fan/member/AccountScreen.tsx). */
@@ -423,6 +433,7 @@ export function MemberProvider({ children, calls: givenCalls }: { children: Reac
       loaded: snapshot.loaded,
       readFailed: snapshot.readFailed,
       ownOrganiserId,
+      counts: signedIn && snapshot.loaded ? { saved: snapshot.saved.size, following: snapshot.following.size } : null,
       refresh,
       isSaved: (eventId) => snapshot.saved.has(eventId),
       markSaved,

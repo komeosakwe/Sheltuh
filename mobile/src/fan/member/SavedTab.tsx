@@ -1,6 +1,6 @@
 import { useIsFocused, useRouter, useScrollToTop } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FlatList, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { OFFLINE_MESSAGE } from "~/api/client";
 import type { SavedEvent } from "~/api/member";
@@ -8,23 +8,30 @@ import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
+import { hasEnded } from "~/shared";
+import { Chip } from "~/ui/Chip";
+import { topBarTop } from "~/ui/Screen";
+import { useTabBarSpace } from "~/ui/TabBar";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
 import { useNow } from "~/ui/useNow";
 import { useReducedMotion } from "~/ui/useReducedMotion";
-import { EventRow } from "../EventRow";
+import { EventTile } from "../EventTile";
 import { useLargeText } from "../large-text";
 import { FeedFooter, RefreshNotice, RowPlaceholders } from "../FeedParts";
-import { SaveButton } from "../SaveButton";
 import { ConfirmEmailState } from "./ConfirmEmailState";
 import { FAN_SIGN_IN, FAN_SIGN_UP, useMember } from "./MemberProvider";
 import { TabState } from "./TabState";
 import { useSavedEvents, type SavedState } from "./useSavedEvents";
 
+type Shelf = "upcoming" | "past";
+
 /**
- * Saved (docs/design/app-fan-b1.md §6.8): the account's saved events, newest saved first, each row with its Save
- * beside it. Unsaving here flips the bookmark but keeps the row until the tab is left (it's read again on coming
+ * Saved (App v8 S1): "Saved" over "Only you see this", the Coming up and Past chips (each with its count once every
+ * page is read), then the saved events as a two-column grid of event tiles (24 between rows, 16 between columns),
+ * newest saved first. The Figma's Hosts chip (followed hosts) isn't here: the API has no list of them to show. Each
+ * tile has its Save on the photo. Unsaving here flips the bookmark but keeps the row until the tab is left (it's read again on coming
  * back) or refreshed, so a mis-tap is undone by tapping again. Each page's events are marked saved (the saved ids
  * may be older, or not read yet), and the ids are read again each time the tab comes into view, so a row's
  * bookmark shows what's saved. Signed out: sign in or create an account.
@@ -65,19 +72,45 @@ export function SavedTab() {
   });
   useScrollToTop(scrollTarget);
 
+  const tabBarSpace = useTabBarSpace();
+  // Two columns 16 apart in the 16-padded column (171 each at a 390 width); an odd last tile keeps its width.
+  const { width: windowWidth } = useWindowDimensions();
+  const tileWidth = (Math.min(windowWidth - insets.left - insets.right, 560 + space(4)) - space(4) - space(2)) / 2;
+  const [shelf, setShelf] = useState<Shelf>("upcoming");
   const ready = account && state.status === "ready" ? state : null;
-  const items = ready ? ready.items : [];
+  const all = ready ? ready.items : [];
+  const past = all.filter((item) => hasEnded(item.event, now));
+  const upcoming = all.filter((item) => !hasEnded(item.event, now));
+  const items = shelf === "past" ? past : upcoming;
+  // The counts are only sure once there's no page left to read.
+  const counted = ready !== null && ready.nextCursor === null;
   const refresh = () => {
     reload();
     member.refresh();
   };
 
   const header = (
-    // 24 to a state's heading; 8 to the first row, whose own 16 of padding makes it 24 to the photo.
-    <View style={[styles.header, { paddingTop: insets.top + space(1), paddingBottom: items.length > 0 ? space(1) : space(3) }]}>
-      <AppText variant="title" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
-        Saved
-      </AppText>
+    // S1: the header 8 under a 42 status bar: 2 under the top bar line (topBarTop).
+    <View style={[styles.header, { paddingTop: topBarTop(insets.top) + 2 }]}>
+      <View style={styles.title}>
+        <AppText variant="fH2" accessibilityRole="header" maxFontSizeMultiplier={1.6}>
+          Saved
+        </AppText>
+        <AppText variant="fMono" tone="muted">
+          Only you see this
+        </AppText>
+      </View>
+      {ready ? (
+        <View style={styles.shelves} accessibilityRole="radiogroup" accessibilityLabel="Show">
+          <Chip
+            kind="option"
+            label={counted && upcoming.length > 0 ? `Coming up · ${upcoming.length}` : "Coming up"}
+            selected={shelf === "upcoming"}
+            onPress={() => setShelf("upcoming")}
+          />
+          <Chip kind="option" label={counted && past.length > 0 ? `Past · ${past.length}` : "Past"} selected={shelf === "past"} onPress={() => setShelf("past")} />
+        </View>
+      ) : null}
       {ready?.refreshError ? <RefreshNotice onRetry={refresh} /> : null}
     </View>
   );
@@ -103,13 +136,13 @@ export function SavedTab() {
         alert
         title="Couldn’t load what you’ve saved"
         body={OFFLINE_MESSAGE}
-        actions={<Button hug="start" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />}
+        actions={<Button hug size="m" variant="outline" label="Try again" onPress={() => void retrySession().catch(() => undefined)} />}
       />
     );
   } else if (!account) {
     body = <RowPlaceholders label="Loading saved events" />;
   } else {
-    body = <Body state={state} onRetry={reload} onBrowse={() => router.navigate("/")} />;
+    body = <Body state={state} shelf={shelf} onRetry={reload} onBrowse={() => router.navigate("/")} />;
   }
 
   return (
@@ -117,21 +150,25 @@ export function SavedTab() {
       ref={list}
       testID="saved-list"
       style={{ backgroundColor: palette.background }}
-      contentContainerStyle={[styles.content, { paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right }]}
+      contentContainerStyle={[styles.content, { paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right, paddingBottom: tabBarSpace }]}
       data={items}
+      numColumns={2}
+      columnWrapperStyle={styles.gridRow}
       keyExtractor={(item) => item.event.id}
-      renderItem={({ item, index }) => (
-        <EventRow
-          event={item.event}
-          imageUri={api?.assetUrl(item.event.imageUrl)}
-          now={now}
-          last={index === items.length - 1}
-          onPress={() => router.push({ pathname: "/events/[slug]", params: { slug: item.event.slug } })}
-          trailing={<SaveButton eventId={item.event.id} title={item.event.title} />}
-        />
+      renderItem={({ item }) => (
+        <View style={{ width: tileWidth }}>
+          <EventTile
+            event={item.event}
+            imageUri={api?.assetUrl(item.event.imageUrl)}
+            logoUri={api?.assetUrl(item.event.organiserLogoThumbUrl)}
+            now={now}
+            onPress={() => router.push({ pathname: "/events/[slug]", params: { slug: item.event.slug } })}
+          />
+        </View>
       )}
       ListHeaderComponent={header}
-      ListEmptyComponent={body}
+      // M3: a state sits 68 under the header (the Figma's empty state at 240 from the top).
+      ListEmptyComponent={<View style={styles.state}>{body}</View>}
       ListFooterComponent={
         ready && items.length > 0 ? (
           <FeedFooter next={ready.nextCursor ? "auto" : "end"} loadingMore={ready.loadingMore} moreError={ready.moreError} onLoadMore={loadMore} />
@@ -149,24 +186,32 @@ export function SavedTab() {
 }
 
 /** A signed-in account's list when it has no rows: loading, an error, an unconfirmed email, or nothing saved. */
-function Body({ state, onRetry, onBrowse }: { state: SavedState; onRetry: () => void; onBrowse: () => void }) {
+function Body({ state, shelf, onRetry, onBrowse }: { state: SavedState; shelf: Shelf; onRetry: () => void; onBrowse: () => void }) {
   if (state.status === "loading") return <RowPlaceholders label="Loading saved events" />;
   if (state.status === "error") {
     if (state.unverified) return <ConfirmEmailState purpose="to see your saved events" />;
     return (
-      <TabState alert title="Couldn’t load what you’ve saved" body={state.message} actions={<Button hug="start" label="Try again" onPress={onRetry} />} />
+      <TabState alert title="Couldn’t load what you’ve saved" body={state.message} actions={<Button hug size="m" variant="outline" label="Try again" onPress={onRetry} />} />
     );
+  }
+  if (shelf === "past" && state.status === "ready" && state.items.length > 0) {
+    return <TabState icon="saved" title="Nothing past yet" body="Saved events that have happened show up here." />;
   }
   return (
     <TabState
+      icon="saved"
       title="Nothing saved yet"
-      body="Tap the bookmark on any event to keep it here."
-      actions={<Button hug="start" label="Browse Scene" onPress={onBrowse} />}
+      body="Tap the heart on any event to keep it here. Only you can see this list."
+      actions={<Button hug size="m" variant="outline" label="Explore events" onPress={onBrowse} />}
     />
-  );
-}
+  );}
 
 const styles = StyleSheet.create({
-  content: { width: "100%", maxWidth: 560 + space(4), alignSelf: "center", paddingBottom: space(4) },
-  header: { rowGap: space(1) },
+  content: { width: "100%", maxWidth: 560 + space(4), alignSelf: "center" },
+  // S1: the title block (8 between "Saved" and its line), 16 to the chips, 16 to the grid.
+  header: { rowGap: space(2), paddingBottom: space(2) },
+  title: { rowGap: space(1) },
+  shelves: { flexDirection: "row", columnGap: space(1) },
+  state: { paddingTop: 68 },
+  gridRow: { columnGap: space(2), marginBottom: space(3) },
 });

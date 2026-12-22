@@ -10,7 +10,7 @@ import { useMember, type MemberContextValue } from "./member/MemberProvider";
  * if it fails); MemberProvider says "Saved" or "Removed from Saved" once the server agrees, once however many
  * Saves for the event are on screen. Busy until the saved ids are read, unless that read failed.
  */
-export function SaveButton({ eventId, title, onPress }: { eventId: string; title: string; onPress?: () => void }) {
+export function SaveButton({ eventId, title, onPress, compact = false, glass }: { eventId: string; title: string; onPress?: () => void; compact?: boolean; glass?: 32 | 40 }) {
   const member = useMember();
   const self = useRef<PressableInstance>(null);
   const saved = member.isSaved(eventId);
@@ -21,6 +21,8 @@ export function SaveButton({ eventId, title, onPress }: { eventId: string; title
       icon={saved ? "savedFilled" : "saved"}
       label={`Save ${title}`}
       selected={saved}
+      compact={compact}
+      glass={glass}
       busy={pending || waitingOnIds(member)}
       onPress={() => {
         onPress?.();

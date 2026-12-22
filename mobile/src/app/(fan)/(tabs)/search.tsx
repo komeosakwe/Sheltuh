@@ -5,42 +5,32 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
 import { activeFilterChips } from "~/fan/FilterChips";
-import { FilterButton } from "~/fan/FilterButton";
 import { filtersKey, hasFilters, NO_FILTERS, type EventFilters } from "~/fan/filters";
-import { FilterSheet } from "~/fan/FilterSheet";
+import { SceneFilters } from "~/fan/SceneFilters";
 import { takeSearchFocusRequest } from "~/fan/search-focus";
 import { suggestionGroups, type HostSuggestion } from "~/fan/search-groups";
 import { SearchField } from "~/fan/SearchField";
 import { SearchResults } from "~/fan/SearchResults";
 import { StartSuggestions, TypingSuggestions } from "~/fan/SearchSuggestions";
 import { useRecentSearches } from "~/fan/useRecentSearches";
-import { MIN_QUERY_LENGTH, searchTerm, useComingUp, useSearchSuggestions } from "~/fan/useSearch";
+import { MIN_QUERY_LENGTH, searchTerm, useSearchSuggestions } from "~/fan/useSearch";
 import type { EventCategory, SheltuhEvent } from "~/shared";
-import { FanLookProvider } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { brandGuideLook, radius, space, TARGET_MIN } from "~/theme/tokens";
+import { radius, space } from "~/theme/tokens";
 import { focusOn } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
+import { topBarTop } from "~/ui/Screen";
+import { useTabBarSpace } from "~/ui/TabBar";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 
 /**
- * Search (docs/design/app-fan-b1.md §6.5, frames G1 to G3): the field and the Filters button on top; below, with the
- * field empty, Recent, Scenes and Coming up; while typing, suggestions; after Search on the keyboard, a scene, a
- * recent search or applied filters, the results. The results stay while the field holds the words searched for,
- * focused or not; once the words are edited, suggestions take their place until the new words are searched for.
- *
- * The whole screen (field, suggestions, results and its Filters sheet) is in the brand guide's look, the owner's pick
- * for Search (tokens.ts brandGuideLook, §9); the tab bar is outside it and stays the Figma's floating bar.
+ * Search (App v8 C6): the search bar (Cancel beside it while focused) over the same chips as the feed's top bar
+ * (filters, Date, Price); below, with the field empty, Recent searches and Browse by type; while typing,
+ * suggestions; after Search on the keyboard, a type, a recent search or applied filters, the results. The results
+ * stay while the field holds the words searched for, focused or not; once the words are edited, suggestions take
+ * their place until the new words are searched for.
  */
 export default function SearchScreen() {
-  return (
-    <FanLookProvider value={brandGuideLook}>
-      <SearchContent />
-    </FanLookProvider>
-  );
-}
-
-function SearchContent() {
   const router = useRouter();
   const api = useApiClient();
   const palette = usePalette();
@@ -50,7 +40,8 @@ function SearchContent() {
   const now = useMemo(() => new Date(nowMs), [nowMs]);
 
   const input = useRef<TextInputInstance>(null);
-  const filterButton = useRef<PressableInstance>(null);
+  const filtersButton = useRef<PressableInstance>(null);
+  const tabBarSpace = useTabBarSpace();
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
   const [filters, setFilters] = useState<EventFilters>(NO_FILTERS);
@@ -58,9 +49,7 @@ function SearchContent() {
   const [searched, setSearched] = useState<string | null>(null);
   /** The words have been edited since they were searched for: suggestions, not the results. */
   const [edited, setEdited] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
   const recent = useRecentSearches();
-  const comingUp = useComingUp(api);
 
   const term = searchTerm(text);
   const mode = !edited && searched !== null && term === searched ? "results" : term.length >= MIN_QUERY_LENGTH ? "typing" : "start";
@@ -136,8 +125,8 @@ function SearchContent() {
     setSearched(hasFilters(filters) ? "" : null);
     setEdited(false);
     leaveField();
-    // Cancel goes as the field is left: the Filters button takes its place, and VoiceOver's focus.
-    focusOn(filterButton);
+    // Cancel goes as the field is left: VoiceOver's focus moves on to the filter button under the field.
+    focusOn(filtersButton);
   };
 
   /** New filters only if they differ: the same ones again would read the results again. */
@@ -168,23 +157,22 @@ function SearchContent() {
     setEdited(false);
   };
 
-  const applySheet = (next: EventFilters) => {
-    setSheetOpen(false);
-    const applied = changeFilters(next);
-    if (term) recent.add(term);
-    showResults(term, applied);
+  /** The results' Clear filters: it goes with the filters, so VoiceOver's focus moves to the filter button. */
+  const clearFilters = () => {
+    onFiltersChange(NO_FILTERS);
+    focusOn(filtersButton);
   };
 
   const side = { paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right };
 
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
-      <View style={[styles.bar, side, { paddingTop: insets.top + space(1) }]}>
+      <View style={[styles.bar, { paddingTop: topBarTop(insets.top) }]}>
         {/* The tab's heading, for VoiceOver's headings rotor: the field says what the screen is to the eye. */}
         <AppText accessibilityRole="header" style={styles.hiddenHeading}>
           Search
         </AppText>
-        <View style={styles.barRow}>
+        <View style={[styles.barRow, side]}>
           <SearchField
             ref={input}
             value={text}
@@ -198,15 +186,15 @@ function SearchContent() {
               accessibilityRole="button"
               accessibilityLabel="Cancel"
               accessibilityHint="Clears the search"
+              hitSlop={4}
               onPress={onCancel}
               style={({ pressed }) => [styles.cancel, pressed && { backgroundColor: palette.hover }]}
             >
-              <AppText variant="button">Cancel</AppText>
+              <AppText variant="fBodySStrong">Cancel</AppText>
             </Pressable>
-          ) : (
-            <FilterButton ref={filterButton} count={activeFilterChips(filters).length} onPress={() => setSheetOpen(true)} />
-          )}
+          ) : null}
         </View>
+        <SceneFilters filters={filters} onChange={onFiltersChange} now={now} filtersButton={filtersButton} />
       </View>
 
       {mode === "results" ? (
@@ -216,18 +204,18 @@ function SearchContent() {
           q={searched ?? ""}
           filters={filters}
           now={now}
-          onFiltersChange={onFiltersChange}
+          onClearFilters={clearFilters}
           onOpen={onEvent}
           insetLeft={insets.left}
           insetRight={insets.right}
-          filtersButton={filterButton}
+          bottomSpace={tabBarSpace}
         />
       ) : (
         <ScrollView
           ref={start}
           testID="search-start"
           style={styles.screen}
-          contentContainerStyle={[styles.body, side]}
+          contentContainerStyle={[styles.body, side, { paddingBottom: tabBarSpace }]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
@@ -251,41 +239,28 @@ function SearchContent() {
             ) : (
               <StartSuggestions
                 recent={recent.recent}
-                clearFailed={recent.clearFailed}
                 category={filters.category}
-                comingUp={comingUp.state}
-                api={api}
-                now={now}
                 onRecent={searchFor}
-                onClearRecent={recent.clear}
+                onRemoveRecent={recent.remove}
                 onScene={onScene}
-                onEvent={onEvent}
-                onRetryComingUp={comingUp.retry}
               />
             )}
           </View>
         </ScrollView>
       )}
 
-      <FilterSheet
-        visible={sheetOpen}
-        filters={filters}
-        now={now}
-        onApply={applySheet}
-        onClose={() => setSheetOpen(false)}
-        returnFocusTo={filterButton}
-      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  bar: { paddingBottom: space(2) },
+  // C6: the bar at y48, the chips 8 under it, the first group 24 under them.
+  bar: { paddingBottom: space(1), rowGap: space(1) },
   // Kept for screen readers, out of sight: 1pt, clipped, and see-through (not opacity 0, which hides it from them).
   hiddenHeading: { position: "absolute", width: 1, height: 1, overflow: "hidden", color: "transparent" },
   barRow: { width: "100%", maxWidth: 560, alignSelf: "center", flexDirection: "row", alignItems: "center", columnGap: space(1) },
-  cancel: { minHeight: TARGET_MIN, minWidth: TARGET_MIN, justifyContent: "center", alignItems: "center", borderRadius: radius.control, paddingHorizontal: space(1) },
-  body: { paddingTop: space(1), paddingBottom: space(4) },
+  cancel: { minHeight: 40, minWidth: 40, justifyContent: "center", alignItems: "center", borderRadius: radius.control, paddingHorizontal: space(1) },
+  body: { paddingTop: space(2) },
   column: { width: "100%", maxWidth: 560, alignSelf: "center" },
 });

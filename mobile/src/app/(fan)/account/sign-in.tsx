@@ -24,8 +24,18 @@ export default function FanSignInScreen() {
   const cleanupFailed = state.status === "signed-out" && state.cleanupFailed === true;
   const resetSessionKept = state.status === "signed-out" && state.resetSessionKept === true;
   return (
-    <AccountScreen title="Sign in">
-      <AppText tone="muted">Save events and follow hosts with your Sheltüh account.</AppText>
+    <AccountScreen
+      title="Welcome back"
+      subtitle="Log in to see your tickets and saves."
+      footer={
+        <>
+          <AppText variant="fBodyS" tone="muted">
+            New here?
+          </AppText>
+          <TextLink label="Create an account" onPress={() => router.push("/account/sign-up")} />
+        </>
+      }
+    >
       {cleanupFailed ? (
         <AppText tone="danger" variant="bodyS" accessibilityRole="alert">
           {CLEANUP_FAILED_MESSAGE}
@@ -38,13 +48,13 @@ export default function FanSignInScreen() {
       ) : null}
       <ProviderButtons providers={providers} placement="screen" formSubmits={formSubmits} />
       <SignInForm
+        fanLogIn
         providers={providers}
         onSubmit={() => setFormSubmits((count) => count + 1)}
         notice={reset === "1" ? "Your password has been changed. Sign in with your new password." : undefined}
         onForgotPassword={() => router.push("/account/reset-password")}
         onConfirmEmail={(email) => router.push({ pathname: "/account/verify-email", params: { email } })}
       />
-      <TextLink label="New to Sheltüh? Create an account" onPress={() => router.push("/account/sign-up")} />
     </AccountScreen>
   );
 }

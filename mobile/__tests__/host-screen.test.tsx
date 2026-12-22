@@ -6,12 +6,12 @@ import { ApiError, OFFLINE_MESSAGE, type ApiClient } from "~/api/client";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
 import type { AuthContextValue } from "~/auth/AuthProvider";
 import { eventCache } from "~/fan/event-cache";
-import { hostFacts, hostLinks, memberSinceLabel } from "~/fan/HostProfile";
+import { hostFacts, hostLinks, hostScenes, memberSinceLabel } from "~/fan/HostProfile";
 import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import type { PublicOrganiserProfile } from "~/shared";
 import { FanLookProvider } from "~/theme/fan-look";
-import { brand, brandGuideLook, dark, fanLook, radius, TARGET_MIN, type FanLook } from "~/theme/tokens";
+import { brand, dark, fanLook, radius, TARGET_MIN, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { fakeApi, HOST_ID, publicEvent, type Call } from "./fan-fixtures";
 import { fakeAuth } from "./fake-auth";
@@ -158,7 +158,7 @@ describe("the host page", () => {
       await screen.findByRole("header", { name: "Here & Now Collective" });
       await waitFor(() => expect(screen.queryByRole("button", { name: /^Follow/ })).toBeNull());
       const share = screen.getByRole("button", { name: "Share Here & Now Collective" });
-      expect(StyleSheet.flatten(share.props.style)).toMatchObject({ alignSelf: "flex-start", minWidth: 160 });
+      expect(StyleSheet.flatten(share.props.style)).toMatchObject({ alignSelf: "flex-start" });
     });
 
     it("isn't there while loading or for a host that isn't available", async () => {
@@ -182,6 +182,9 @@ describe("the host page", () => {
     expect(hostFacts({ eventCount: 24, followerCount: 1200, memberSince: "2026-03" })).toBe("24 events · 1,200 followers · Member since Mar\u00a02026");
     expect(hostFacts({ eventCount: 1, followerCount: null, memberSince: "2026-03" })).toBe("1 event · Member since Mar\u00a02026");
     expect(hostFacts({ eventCount: undefined, followerCount: undefined, memberSince: "2026-03" })).toBe("Member since Mar\u00a02026");
+    // App v8 HP1's scenes line, by label.
+    expect(hostScenes(["live-music"])).toBe("Live music");
+    expect(hostScenes([])).toBe("");
     expect(memberSinceLabel("2026-13")).toBe("2026-13");
     await openHost(profile({ followerCount: 1200 }));
     expect(await screen.findByText("24 events · 1,200 followers · Member since Mar\u00a02026")).toBeTruthy();
@@ -392,7 +395,8 @@ describe("the host page", () => {
   describe("the logo (fanLook.thumbShape)", () => {
     const withCover = () => profile({ logoUrl: "/assets/logo.png", coverSmallUrl: "/assets/cover.png" });
 
-    it("is a circle by default (the Figma), its black ring round too over the cover", async () => {
+    it("is a circle the earlier Figma's way (thumbShape round), its black ring round too over the cover", async () => {
+      fanLook.thumbShape = "round";
       await openHost(withCover());
       await screen.findByRole("header", { name: "Here & Now Collective" });
       const logo = screen.getByTestId("host-logo", { includeHiddenElements: true });
@@ -400,8 +404,8 @@ describe("the host page", () => {
       expect(logo.parent).toHaveStyle({ borderRadius: 52, borderWidth: 4, borderColor: dark.background });
     });
 
-    it("is radius 8 the brand's way (thumbShape control)", async () => {
-      fanLook.thumbShape = "control";
+    it("is radius 8 by default (App v8: avatars are rounded squares, never circles)", async () => {
+      expect(fanLook.thumbShape).toBe("control");
       await openHost(withCover());
       await screen.findByRole("header", { name: "Here & Now Collective" });
       const logo = screen.getByTestId("host-logo", { includeHiddenElements: true });
@@ -409,8 +413,8 @@ describe("the host page", () => {
       expect(logo.parent).toHaveStyle({ borderRadius: radius.control + 4 });
     });
 
-    it("follows the look in scope: under brandGuideLook, stacked sections and a radius-8 logo", async () => {
-      await openHost(profile({ logoUrl: "/assets/logo.png", websiteUrl: "https://herenow.example" }), HOST_ID, brandGuideLook);
+    it("follows the look in scope: under a stacked look, stacked sections and a radius-8 logo", async () => {
+      await openHost(profile({ logoUrl: "/assets/logo.png", websiteUrl: "https://herenow.example" }), HOST_ID, { ...fanLook, hostSections: "stacked" });
       expect(await screen.findByRole("header", { name: "Upcoming, 2 events" })).toBeTruthy();
       expect(screen.queryAllByRole("tab")).toHaveLength(0);
       expect(screen.getByRole("link", { name: "Website: herenow.example" })).toBeTruthy();

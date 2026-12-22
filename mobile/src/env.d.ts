@@ -8,6 +8,7 @@ declare namespace NodeJS {
     EXPO_PUBLIC_AUTH_PROVIDERS?: string;
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?: string;
     EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?: string;
+    EXPO_PUBLIC_APPLE_PAY_MERCHANT_ID?: string;
     EAS_BUILD_PROFILE?: string;
     APP_PROFILE?: string;
   }

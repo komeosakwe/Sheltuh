@@ -24,6 +24,8 @@ interface Props {
   onStep: ((ticket: TicketType, delta: 1 | -1) => void) | null;
   /** The first on-sale row's +, for "Choose a ticket first." */
   firstPlusRef?: Ref<PressableInstance>;
+  /** Where each row's hairline is: above it (the event page's panel), or below it (App v8 E3, the Tickets sheet). */
+  rules?: "above" | "below";
 }
 
 /**
@@ -31,7 +33,7 @@ interface Props {
  * the all-inclusive price and the notes as one element, then the stepper (or "Sold out"; nothing for a type waiting
  * on the one above, whose "Opens after …" says so). Types not on sale are muted. Stacked at large text.
  */
-export function TicketRows({ rows, ticketTypes, quantities, onStep, firstPlusRef }: Props) {
+export function TicketRows({ rows, ticketTypes, quantities, onStep, firstPlusRef, rules = "above" }: Props) {
   const palette = usePalette();
   const large = useLargeText();
   const { height } = useWindowDimensions();
@@ -60,13 +62,14 @@ export function TicketRows({ rows, ticketTypes, quantities, onStep, firstPlusRef
           );
         }
         return (
-          <View key={ticket.id} testID={`ticket-row-${ticket.id}`} style={[styles.row, large && styles.stacked, { borderTopColor: palette.surfaceBorder }]}>
+          <View key={ticket.id} testID={`ticket-row-${ticket.id}`} style={[styles.row, large && styles.stacked, rules === "below" ? { borderTopWidth: 0, borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder } : { borderTopColor: palette.surfaceBorder }]}>
             <View accessible accessibilityLabel={row.label} style={[styles.text, !large && styles.textBeside]}>
-              <AppText variant="itemTitle" tone={tone}>
+              <AppText variant="fBodyMStrong" tone={tone}>
                 {ticket.name}
               </AppText>
-              <AppText variant="metaM" tone={tone}>
-                {row.price}
+              {/* App v8 E3: "A$25.94 incl. fee" in mono (a paid type's price includes the booking fee). */}
+              <AppText variant="fMono" tone="muted">
+                {ticket.priceCents > 0 ? `${row.price} incl. fee` : row.price}
               </AppText>
               {row.group ? (
                 <AppText variant="bodyS" tone={tone}>

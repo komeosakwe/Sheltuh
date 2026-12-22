@@ -202,12 +202,47 @@ export function space(steps: number): number {
 /** The least height and width of anything tappable. */
 export const TARGET_MIN = 48;
 
-/** Instrument Sans, one family name per weight (the TTFs in assets/fonts, from app/fonts/og). No Bootzy. */
+/** Instrument Sans, one family name per weight (the TTFs in assets/fonts, from app/fonts/og). */
 export const fonts = {
   regular: "InstrumentSans-Regular",
   medium: "InstrumentSans-Medium",
   semibold: "InstrumentSans-SemiBold",
   bold: "InstrumentSans-Bold",
+} as const;
+
+/**
+ * Bootzy TM, the brand's display face (the owner's licence; assets/fonts/BOOTZY.md): Regular only, so a style in it
+ * never sets a weight (nothing synthesised). It lacks "·", "…", "→", "×" and macrons, so AppText sets those in
+ * Instrument Sans (ui/display-runs.ts).
+ */
+export const displayFont = "Bootzy-Regular";
+
+/** IBM Plex Mono (OFL), the brand's face for functional details: dates, places, prices and counts. */
+export const monoFonts = {
+  regular: "IBMPlexMono-Regular",
+  medium: "IBMPlexMono-Medium",
+} as const;
+
+/**
+ * Latte's final app Figma (App v8): its colour variables that aren't palette colours. `glass` fills the search bar
+ * and chips over the map and feed; `nav` and `navStroke` the floating tab bar; `selected` a selected tab's square and
+ * an icon button's fill; `cream` the ticket's paper and a second avatar fill.
+ */
+export const figma = {
+  glass: "rgba(31,31,31,0.72)",
+  glassStroke: "rgba(255,255,255,0.16)",
+  nav: "rgba(41,41,41,0.55)",
+  navStroke: "rgba(255,255,255,0.18)",
+  selected: "rgba(255,255,255,0.16)",
+  cream: "#fffae7",
+  /** A raised surface: bottom sheets, cards on black (`surface/raised`). */
+  raised: "#303030",
+  /** A sheet's drag handle on `raised` (`surface/inverse`). */
+  handle: "#1c1b17",
+  /** Behind a sheet or dialog (`overlay/dim`). */
+  dim: "rgba(0,0,0,0.72)",
+  /** The tab bar's width at 390 (358) sits 16 from each edge; its radius. */
+  barRadius: 16,
 } as const;
 
 /**
@@ -230,7 +265,7 @@ export const type = {
   button: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 20 },
   /** Counter numerals. */
   numeral: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 44 },
-  /** heading-h1's tracking (-0.015em): the event's title and a host's name. Instrument Sans, never Bootzy. */
+  /** heading-h1's tracking (-0.015em): a host's name. */
   display: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 40, letterSpacing: -0.5 },
   /** A list row's title: an event row, a ticket, a venue. */
   itemTitle: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 22 },
@@ -240,15 +275,44 @@ export const type = {
   metaS: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] },
   /** A category tag's label. */
   tag: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 },
+  // Latte's App v8 styles: line height 1.3 (1.2 for headings) and -0.75% tracking, as the Figma's text styles.
+  /** Body/S. */
+  fBodyS: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 18, letterSpacing: -0.1 },
+  /** Body/S Strong. */
+  fBodySStrong: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 18, letterSpacing: -0.1 },
+  /** Body/M. */
+  fBodyM: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 21, letterSpacing: -0.12 },
+  /** Body/M Strong and Label/Button. */
+  fBodyMStrong: { fontFamily: fonts.medium, fontSize: 16, lineHeight: 21, letterSpacing: -0.12 },
+  /** Label/Tag: chips, tags and the tab labels. */
+  fLabel: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, letterSpacing: -0.09 },
+  /** Mobile/H4. */
+  fH4: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 22, letterSpacing: -0.14 },
+  /** Mobile/H3. */
+  fH3: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 24, letterSpacing: -0.15 },
+  /** Mobile/H2: a screen's title ("Saved", "Your tickets"). */
+  fH2: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 34, letterSpacing: -0.21 },
+  /**
+   * Bootzy: an event's name on a feed card, set on its photo (the owner's pick of the editorial card, 21 Dec 2026, in
+   * App v8's 342 × 184 photo): 30 on a 32 line (a tad under the 34 of 21 Dec, the owner's ask), -2.5% tracking, so
+   * two lines still clear the price tag. It replaces App v8's App/Display 20 and the 24 of 19 Dec.
+   */
+  fDisplayS: { fontFamily: displayFont, fontSize: 30, lineHeight: 32, letterSpacing: -0.75 },
+  /** App/Display 32 · Bootzy (36pt in App v8): the event page's title. 120% line height, -6% tracking. */
+  fDisplay: { fontFamily: displayFont, fontSize: 36, lineHeight: 43, letterSpacing: -2.16 },
+  /** Mono/S Medium · app: dates, places, prices and counts. */
+  fMono: { fontFamily: monoFonts.medium, fontSize: 12, lineHeight: 16 },
+  /** Mono/S Regular: section labels ("Recent searches"). */
+  fMonoRegular: { fontFamily: monoFonts.regular, fontSize: 12, lineHeight: 16 },
 } as const;
 
 /**
  * The fan side's looks where docs/design/app-fan-b1.md §9 and designer Latte's Figma (App v5) differ. The owner
  * chose the Figma: each default below is the Figma's value, and the other value is the brand rule's alternative.
  * Each difference is one switch here, so the owner can flip any one back and every screen follows; a screen can also
- * take a whole other look (`FanLookProvider`, theme/fan-look.tsx: Search uses `brandGuideLook`). Not switches
+ * take a whole other look (`FanLookProvider`, theme/fan-look.tsx). Not switches
  * (the brand or the law decides them): all-inclusive prices with no fee figure or stepper, the Instrument Sans
- * tabular "mono", no Bootzy, no facet counts, and the features B1 leaves out.
+ * tabular "mono", no facet counts, and the features B1 leaves out.
  */
 export interface FanLook {
   /**
@@ -300,39 +364,20 @@ export interface FanLook {
 }
 
 /**
- * The app's default look: Latte's Figma, except the search field's resting stroke (§9 #19). Screens read the look
+ * The app's default look: Latte's final Figma (App v8): radius-8 chips and rounded-square avatars, dark sheets with
+ * one Done button, and the search bar's 1pt glass edge. Screens read the look
  * in scope through `useFanLook()` (theme/fan-look.tsx); this is its value wherever no `FanLookProvider` sets another.
  */
 export const fanLook: FanLook = {
   selectedChip: "signal",
-  chipShape: "pill",
-  tabBar: "floating",
-  factTone: "signal",
-  sheet: "light",
-  textLink: "signal",
-  focusStroke: "signal",
-  thumbShape: "round",
-  hostSections: "tabs",
-  sheetFooter: "pair",
-  fieldStroke: "foreground",
-};
-
-/**
- * The brand guide's look (every switch's alternative), which the owner chose for the whole Search screen: its
- * field, suggestions, results and filter sheet (§9). Wrap a screen in `<FanLookProvider value={brandGuideLook}>`.
- * The tab bar stays the Figma's floating bar everywhere (the owner's pick; it also sits outside any screen's
- * scope), so `tabBar` keeps the default.
- */
-export const brandGuideLook: FanLook = {
-  selectedChip: "mark",
   chipShape: "control",
   tabBar: "floating",
-  factTone: "foreground",
+  factTone: "signal",
   sheet: "dark",
-  textLink: "underline",
-  focusStroke: "foreground",
+  textLink: "signal",
+  focusStroke: "signal",
   thumbShape: "control",
-  hostSections: "stacked",
+  hostSections: "tabs",
   sheetFooter: "single",
   fieldStroke: "foreground",
 };

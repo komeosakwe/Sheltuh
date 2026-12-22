@@ -1,5 +1,5 @@
 import { qrSide } from "~/fan/tickets/TicketQr";
-import { listAnnouncement, pagerLine, rowLabel, rowStatus, upcomingDetail, whenLine } from "~/fan/tickets/ticket-words";
+import { cardWhenLine, listAnnouncement, orderWhenLine, pagerLine, rowLabel, rowStatus, upcomingDetail, whenLine } from "~/fan/tickets/ticket-words";
 import { orderView, passesOf, receivedView } from "~/fan/tickets/ticket-view";
 import type { CustomerOrder, MyTicketOrderItem, MyTicketReceivedItem, ReceivedTicket } from "~/shared";
 
@@ -61,6 +61,23 @@ describe("Tickets words", () => {
     expect(rowLabel(order)).toBe(`Neon Static, ${whenLine(order)}, The Tote, Collingwood, 2 tickets · General`);
     expect(whenLine({ ...order, eventListed: false })).toBe("No longer listed");
     expect(rowLabel(received)).toBe("Neon Static, No longer listed, From Sam");
+  });
+
+  it("writes the wallet card's date line as F3 does: the start's date and time, ':00' left off", () => {
+    expect(cardWhenLine({ ...order, eventStartsAt: "2026-12-19T09:00:00Z", eventTimeZone: undefined })).toBe("Sat 19 Dec · 8 pm");
+    expect(cardWhenLine({ ...order, eventStartsAt: "2026-12-19T09:30:00Z", eventTimeZone: undefined })).toBe("Sat 19 Dec · 8:30 pm");
+    expect(cardWhenLine({ ...order, eventStartsAt: "2026-12-19T12:00:00Z", eventTimeZone: "Australia/Perth", eventState: "WA" })).toBe("Sat 19 Dec · 8 pm Perth time");
+    expect(cardWhenLine({ ...order, eventListed: false })).toBe("No longer listed");
+  });
+
+  it("writes Order details' date line as H2 does: the day, then start to end with am/pm said once", () => {
+    const base = { ...order, eventTimeZone: undefined };
+    expect(orderWhenLine({ ...base, eventStartsAt: "2026-11-14T06:00:00Z", eventEndsAt: "2026-11-14T10:00:00Z" })).toBe("Sat 14 Nov · 5–9 pm");
+    expect(orderWhenLine({ ...base, eventStartsAt: "2026-11-13T23:30:00Z", eventEndsAt: "2026-11-14T03:00:00Z" })).toBe("Sat 14 Nov · 10:30 am–2 pm");
+    // Past midnight: the start alone.
+    expect(orderWhenLine({ ...base, eventStartsAt: "2026-11-14T10:00:00Z", eventEndsAt: "2026-11-14T15:00:00Z" })).toBe("Sat 14 Nov · 9 pm");
+    expect(orderWhenLine({ ...base, eventStartsAt: "2026-11-14T06:00:00Z", eventEndsAt: undefined })).toBe("Sat 14 Nov · 5 pm");
+    expect(orderWhenLine({ ...order, eventListed: false })).toBe("No longer listed");
   });
 
   it("says each load once, the pager's place, and Me's detail", () => {

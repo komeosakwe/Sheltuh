@@ -7,7 +7,7 @@ import type { AuthContextValue } from "~/auth/AuthProvider";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import { eventCache } from "~/fan/event-cache";
 import { PRICE_OPEN_STOP } from "~/fan/filters";
-import { brand, dark, light } from "~/theme/tokens";
+import { brand, dark, figma } from "~/theme/tokens";
 import { SHARE_FAILED_MESSAGE } from "~/fan/share";
 import type { PublicEvent } from "~/shared";
 import { fakeApi, publicEvent, queryOf, ticket } from "./fan-fixtures";
@@ -22,6 +22,11 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParams,
   useScrollToTop: jest.fn(),
   useNavigation: () => ({ getState: () => undefined }),
+  // The event page reads itself again on a return to it (from the checkout).
+  useFocusEffect: (effect: () => void) => {
+    const { useEffect } = jest.requireActual<typeof import("react")>("react");
+    useEffect(() => effect(), [effect]);
+  },
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
 
@@ -47,7 +52,7 @@ async function slide(name: "Minimum price" | "Maximum price", actionName: "incre
 /** On the open Price sheet: the maximum all the way down to Free, then the button. */
 async function applyFreeOnly() {
   await slide("Maximum price", "decrement", PRICE_OPEN_STOP);
-  await fireEvent.press(screen.getByRole("button", { name: "Show events, Free" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Done, Free" }));
 }
 
 describe("Scene", () => {
@@ -157,24 +162,42 @@ describe("Scene", () => {
     expect(queryOf(mockApi.calls[3]?.path ?? "").cursor).toBe("20");
   });
 
-  it("keeps Latte's look (Search alone takes the brand guide's): orange pills and prices, the white sheet", async () => {
+  it("has App v8's look: orange prices, the dark raised sheet, orange square-cornered chips", async () => {
     mockApi = fakeApi(() => ({ items: [publicEvent(1, { title: "Here & Now" })] }));
     await show(<SceneScreen />);
     await screen.findByRole("link", { name: /^Here & Now, / });
     // The card's all-inclusive price in orange (factTone "signal").
     expect(screen.getByText("A$24.88")).toHaveStyle({ color: brand.signal });
 
-    await fireEvent.press(screen.getByRole("button", { name: "When, any" }));
-    // The white sheet with its grabber, and the selected chip an orange pill with no dots.
-    expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: light.card });
-    expect(screen.getByTestId("sheet-grabber")).toBeTruthy();
-    expect(screen.getByRole("radio", { name: "Any" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 999 });
+    await fireEvent.press(screen.getByRole("button", { name: "Date, any" }));
+    // The raised dark sheet with its grabber; nothing chosen yet, and no dots anywhere.
+    expect(screen.getByTestId("sheet-panel")).toHaveStyle({ backgroundColor: figma.raised });
+    expect(screen.getByTestId("sheet-grabber")).toHaveStyle({ backgroundColor: figma.handle });
+    expect(screen.getByRole("radio", { name: "Tonight" }).props.accessibilityState).toMatchObject({ checked: false });
     expect(screen.queryAllByTestId("dots", { includeHiddenElements: true })).toHaveLength(0);
     await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
-    expect(await screen.findByRole("button", { name: "When, Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 999 });
+    expect(await screen.findByRole("button", { name: "Date, Tonight" })).toHaveStyle({ backgroundColor: brand.signal, borderRadius: 8 });
   });
 
-  it("filters by When, Price and Scene through their sheets, and reloads from the top each time", async () => {
+  it("has App v8's Melbourne chip between Date and Price: its sheet says the feed is Melbourne's, and filters nothing", async () => {
+    mockApi = fakeApi(() => ({ items: [publicEvent(1, { title: "Here & Now" })] }));
+    await show(<SceneScreen />);
+    await screen.findByRole("link", { name: /^Here & Now, / });
+    const chips = screen.getAllByRole("button", { name: /^(Date|Area|Price), / }).map((chip) => chip.props.accessibilityLabel);
+    expect(chips).toEqual(["Date, any", "Area, Melbourne", "Price, any"]);
+    expect(screen.getByText("Melbourne")).toBeTruthy();
+    const calls = mockApi.calls.length;
+    await fireEvent.press(screen.getByRole("button", { name: "Area, Melbourne" }));
+    expect(screen.getByRole("header", { name: "Area" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Melbourne" }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByText("Sheltüh is in Melbourne for now.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: "Melbourne" }));
+    await waitFor(() => expect(screen.queryByRole("header", { name: "Area" })).toBeNull());
+    // Nothing to filter by: the feed isn't read again.
+    expect(mockApi.calls).toHaveLength(calls);
+  });
+
+  it("filters by Date, Price and Type through their sheets, and reloads from the top each time", async () => {
     mockApi = fakeApi((path) => {
       const query = queryOf(path);
       if (query.pricing === "free") return { items: [publicEvent(2, { title: "Zine Fair", ticketTypes: [ticket({ priceCents: 0 })] })] };
@@ -183,26 +206,29 @@ describe("Scene", () => {
     await show(<SceneScreen />);
     await screen.findByRole("link", { name: /^Tonight's gig, / });
 
-    await fireEvent.press(screen.getByRole("button", { name: "When, any" }));
-    expect(screen.getByRole("header", { name: "When" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Date, any" }));
+    expect(screen.getByRole("header", { name: "Date" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
     expect(await screen.findByRole("header", { name: "For you tonight" })).toBeTruthy();
     expect(queryOf(mockApi.calls[1]?.path ?? "").limit).toBe("50");
     // Tonight is checked on the phone: the Saturday event isn't shown.
     expect(screen.getByRole("link", { name: /^Tonight's gig, / })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /^Event 4, / })).toBeNull();
-    expect(screen.getByRole("button", { name: "When, Tonight" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Date, Tonight" })).toBeTruthy();
 
-    await fireEvent.press(screen.getByRole("button", { name: "When, Tonight" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Any" }));
+    // Choosing the chosen option again goes back to any date.
+    await fireEvent.press(screen.getByRole("button", { name: "Date, Tonight" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Tonight" }));
     await fireEvent.press(await screen.findByRole("button", { name: "Price, any" }));
     await applyFreeOnly();
     expect(await screen.findByRole("link", { name: /^Zine Fair, / })).toBeTruthy();
     expect(queryOf(mockApi.calls.at(-1)?.path ?? "").pricing).toBe("free");
     expect(screen.getByRole("button", { name: "Price, Free" })).toBeTruthy();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Scene, any" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Art" }));
+    // Type lives in the Filters sheet: a draft, applied by Done.
+    await fireEvent.press(screen.getByRole("button", { name: /^Filters/ }));
+    await fireEvent.press(screen.getByRole("button", { name: "Art" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Done, show events" }));
     expect(queryOf(mockApi.calls.at(-1)?.path ?? "")).toMatchObject({ pricing: "free", category: "art" });
     expect(await screen.findByText("Free · Art")).toBeTruthy();
 
@@ -221,34 +247,34 @@ describe("Scene", () => {
     const reads = mockApi.calls.length;
     await fireEvent.press(screen.getByRole("button", { name: "Price, Free" }));
     expect(screen.getByRole("header", { name: "Price" })).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Show events, Free" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Done, Free" }));
     expect(screen.queryByRole("header", { name: "Price" })).toBeNull();
     expect(mockApi.calls).toHaveLength(reads);
     expect(screen.getByRole("link", { name: /^Event 1, / })).toBeTruthy();
   });
 
   it("filters by a price range from the Price sheet's slider, on the all-inclusive price", async () => {
-    // A$23 is A$24.88 all in; A$40 is A$42.90.
-    mockApi = fakeApi(() => ({ items: [publicEvent(1), publicEvent(2, { title: "Big Night", ticketTypes: [ticket({ priceCents: 4000 })] })] }));
+    // A$23 is A$24.88 all in; A$60 is A$64.10.
+    mockApi = fakeApi(() => ({ items: [publicEvent(1), publicEvent(2, { title: "Big Night", ticketTypes: [ticket({ priceCents: 6000 })] })] }));
     await show(<SceneScreen />);
     await screen.findByRole("link", { name: /^Big Night, / });
     await fireEvent.press(screen.getByRole("button", { name: "Price, any" }));
     expect(screen.getByRole("header", { name: "Price" })).toBeTruthy();
     expect(screen.getByRole("adjustable", { name: "Minimum price" }).props.accessibilityValue).toEqual({ text: "Free" });
     expect(screen.getByRole("adjustable", { name: "Maximum price" }).props.accessibilityValue).toEqual({ text: "A$100+" });
-    expect(screen.getByText("Any price")).toBeTruthy();
+    expect(screen.getByText("Any price", { includeHiddenElements: true })).toBeTruthy();
 
-    // Down to A$30: the button says the chosen range, and applying it reloads from the top.
-    await slide("Maximum price", "decrement", PRICE_OPEN_STOP - 6);
-    expect(screen.getByRole("adjustable", { name: "Maximum price" }).props.accessibilityValue).toEqual({ text: "A$30" });
-    expect(screen.getByText("Free → A$30")).toBeTruthy();
+    // Down to A$50: the range is written above the slider, and Done applies it and reloads from the top.
+    await slide("Maximum price", "decrement", 2);
+    expect(screen.getByRole("adjustable", { name: "Maximum price" }).props.accessibilityValue).toEqual({ text: "A$50" });
+    expect(screen.getByText("Free – A$50", { includeHiddenElements: true })).toBeTruthy();
     const reads = mockApi.calls.length;
-    await fireEvent.press(screen.getByRole("button", { name: "Show events, Free to A$30" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Done, Free to A$50" }));
     expect(screen.queryByRole("header", { name: "Price" })).toBeNull();
-    expect(await screen.findByRole("button", { name: "Price, Free to A$30" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Price, Free to A$50" })).toBeTruthy();
     // The chip and the line under the heading.
-    expect(screen.getAllByText("Free – A$30")).toHaveLength(2);
-    // Checked on the phone: no pricing param, the checked page size, and A$42.90 is out.
+    expect(screen.getAllByText("Free – A$50")).toHaveLength(2);
+    // Checked on the phone: no pricing param, the checked page size, and A$64.10 is out.
     const query = queryOf(mockApi.calls[reads]?.path ?? "");
     expect(query.pricing).toBeUndefined();
     expect(query.limit).toBe("50");
@@ -256,22 +282,21 @@ describe("Scene", () => {
     expect(screen.queryByRole("link", { name: /^Big Night, / })).toBeNull();
 
     // Reset puts the draft back to any price; closing without applying keeps what was applied.
-    await fireEvent.press(screen.getByRole("button", { name: "Price, Free to A$30" }));
-    expect(screen.getByText("Free → A$30")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Price, Free to A$50" }));
+    expect(screen.getAllByText("Free – A$50", { includeHiddenElements: true }).length).toBeGreaterThan(2);
     await fireEvent.press(screen.getByRole("button", { name: "Reset price" }));
-    expect(screen.getByText("Any price")).toBeTruthy();
+    expect(screen.getByText("Any price", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByRole("adjustable", { name: "Maximum price" }).props.accessibilityValue).toEqual({ text: "A$100+" });
     // VoiceOver's escape (the scrim and Android's back close it the same way).
     await fireEvent(screen.getByTestId("sheet-panel"), "accessibilityEscape");
-    expect(screen.getByRole("button", { name: "Price, Free to A$30" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Price, Free to A$50" })).toBeTruthy();
     expect(mockApi.calls.length).toBe(reads + 1);
 
     // Above Free: the API is asked for paid events only.
-    await fireEvent.press(screen.getByRole("button", { name: "Price, Free to A$30" }));
-    expect(screen.getByText("Free → A$30")).toBeTruthy();
-    await slide("Minimum price", "increment", 2);
-    await fireEvent.press(screen.getByRole("button", { name: "Show events, A$10 to A$30" }));
-    expect(await screen.findByRole("button", { name: "Price, A$10 to A$30" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Price, Free to A$50" }));
+    await slide("Minimum price", "increment", 1);
+    await fireEvent.press(screen.getByRole("button", { name: "Done, A$20 to A$50" }));
+    expect(await screen.findByRole("button", { name: "Price, A$20 to A$50" })).toBeTruthy();
     expect(queryOf(mockApi.calls.at(-1)?.path ?? "").pricing).toBe("paid");
   });
 
@@ -307,7 +332,9 @@ describe("Scene", () => {
     mockParams = { slug: "here-and-now" };
     await show(<EventScreen />);
     expect(screen.getByRole("header", { name: "Here & Now" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Checkout" })).toBeTruthy();
+    // The action bar's button opens the Tickets sheet, with its Checkout (the lone type at 1, its total the button).
+    await fireEvent.press(screen.getByRole("button", { name: /^Buy tickets/ }));
+    expect(screen.getByRole("button", { name: "Checkout · A$24.88" })).toBeTruthy();
     // ...and reads it again (alongside the page's going count and view beacon).
     expect(mockApi.calls.map((call) => call.path)).toContain("/events/slug/here-and-now");
   });
@@ -361,14 +388,14 @@ describe("the feed item: host row, card, actions", () => {
     expect(within(host).queryAllByRole("button")).toHaveLength(0);
   });
 
-  it("names the host with its 32pt round logo and the suburb (no distance), and opens their page", async () => {
+  it("names the host with its 32pt logo (App v8: 8pt corners) and the suburb (no distance), and opens their page", async () => {
     mockApi = feedOf([publicEvent(1, { title: "Here & Now", organiserLogoThumbUrl: "/api/organisers/x/logo-thumb?v=1" })]);
     await show(<SceneScreen />);
     const host = await screen.findByRole("link", { name: "Here & Now Collective" });
     expect(host.props.accessibilityHint).toBe("Opens their host page");
     expect(within(host).getByText("Coburg North")).toBeTruthy();
     const logo = within(host).getByTestId("host-logo", { includeHiddenElements: true });
-    expect(StyleSheet.flatten(logo.props.style)).toMatchObject({ width: 32, height: 32, borderRadius: 16 });
+    expect(StyleSheet.flatten(logo.props.style)).toMatchObject({ width: 32, height: 32, borderRadius: 8 });
     await fireEvent.press(host);
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/organisers/[organiserId]", params: { organiserId: HOST } });
   });
@@ -383,12 +410,26 @@ describe("the feed item: host row, card, actions", () => {
   });
 
   describe("the going count", () => {
-    it("shows nothing when the API sends no count: no text, nothing in the card's name", async () => {
+    it("keeps the row's shape with no count: three empty squares and “Who’s going?”, never a number, Save and Share beside them", async () => {
       mockApi = feedOf([publicEvent(1, { title: "Here & Now" })]);
       await show(<SceneScreen />);
       const card = await screen.findByRole("link", { name: /^Here & Now, / });
       expect(card.props.accessibilityLabel).not.toMatch(/going/);
       expect(screen.queryByText(/going$/, { includeHiddenElements: true })).toBeNull();
+      const words = screen.getByText("Who’s going?", { includeHiddenElements: true });
+      expect(words).toHaveStyle({ color: dark.muted });
+      const stack = screen.getByTestId("avatar-stack-empty", { includeHiddenElements: true });
+      expect(stack.children).toHaveLength(3);
+      for (const square of stack.children) {
+        expect(StyleSheet.flatten((square as typeof stack).props.style)).toMatchObject({ width: 24, height: 24, borderRadius: 6, backgroundColor: figma.selected });
+      }
+      // One row: the going side and the heart and Share in it, side by side.
+      const save = screen.getByRole("button", { name: "Save Here & Now" });
+      const row = screen.getByTestId("going-row");
+      expect(within(row).getByRole("button", { name: "Save Here & Now" })).toBe(save);
+      expect(within(row).getByRole("button", { name: "Share Here & Now" })).toBeTruthy();
+      expect(within(row).getByTestId("avatar-stack-empty", { includeHiddenElements: true })).toBe(stack);
+      expect(StyleSheet.flatten(row.props.style)).toMatchObject({ flexDirection: "row", alignItems: "center" });
     });
 
     it("shows “{n} going” when sent, said once through the card's name (the row's text is hidden)", async () => {
@@ -397,6 +438,8 @@ describe("the feed item: host row, card, actions", () => {
       await screen.findByRole("link", { name: /, 1,204 going$/ });
       expect(screen.queryByText("1,204 going")).toBeNull();
       expect(screen.getByText("1,204 going", { includeHiddenElements: true })).toBeTruthy();
+      expect(screen.queryByText("Who’s going?", { includeHiddenElements: true })).toBeNull();
+      expect(screen.getByTestId("avatar-stack", { includeHiddenElements: true })).toBeTruthy();
     });
 
     it("never shows a count under 3, even if one is sent", async () => {
@@ -405,6 +448,7 @@ describe("the feed item: host row, card, actions", () => {
       const card = await screen.findByRole("link", { name: /^Here & Now, / });
       expect(card.props.accessibilityLabel).not.toMatch(/going/);
       expect(screen.queryByText("2 going", { includeHiddenElements: true })).toBeNull();
+      expect(screen.getByText("Who’s going?", { includeHiddenElements: true })).toBeTruthy();
     });
   });
 
@@ -414,7 +458,9 @@ describe("the feed item: host row, card, actions", () => {
       await show(<SceneScreen />);
       const follow = await screen.findByRole("button", { name: "Follow Here & Now Collective" });
       expect(StyleSheet.flatten(within(follow).getByText("Follow").props.style)).toMatchObject({ color: brand.signal });
-      expect(StyleSheet.flatten(follow.props.style)).toMatchObject({ minHeight: 48, minWidth: 48 });
+      // Flush with the row (App v8), its touch area grown to 48 tall by the hit slop.
+      expect(StyleSheet.flatten(follow.props.style)).toMatchObject({ minHeight: 20 });
+      expect(follow.props.hitSlop).toMatchObject({ top: 14, bottom: 14 });
       await fireEvent.press(follow);
       expect(await screen.findByRole("header", { name: "Sign in to follow hosts" })).toBeTruthy();
       expect(mockApi.calls.some((call) => call.path.endsWith("/follow"))).toBe(false);

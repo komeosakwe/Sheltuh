@@ -6,6 +6,8 @@ export interface RecentSearchesState {
   /** Newest first; empty until read. */
   recent: string[];
   add: (query: string) => void;
+  /** Takes one search off the list (App v8's Remove). */
+  remove: (query: string) => void;
   /** Resolves true once the list is gone from the phone, false if it's still saved. */
   clear: () => Promise<boolean>;
   /**
@@ -45,6 +47,14 @@ export function useRecentSearches(store: RecentSearches = deviceRecentSearches()
     [store],
   );
 
+  const remove = useCallback(
+    (query: string) => {
+      setRecent((list) => list.filter((entry) => entry !== query));
+      void store.remove(query).then(setRecent);
+    },
+    [store],
+  );
+
   const clear = useCallback(() => {
     const previous = recent;
     setRecent([]);
@@ -60,5 +70,5 @@ export function useRecentSearches(store: RecentSearches = deviceRecentSearches()
     );
   }, [store, recent]);
 
-  return { recent, add, clear, clearFailed };
+  return { recent, add, remove, clear, clearFailed };
 }

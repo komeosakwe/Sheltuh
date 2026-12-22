@@ -1,41 +1,48 @@
 import { StyleSheet, View } from "react-native";
 import { space } from "~/theme/tokens";
+import { usePalette } from "~/theme/palette";
 import { AppText } from "~/ui/AppText";
-import { RANGE_SLIDER_END_INSET, RangeSlider } from "~/ui/RangeSlider";
-import { PRICE_OPEN_STOP, priceAtStop, pricesMayMeetAt, stopLabel, stopOfPrice, type PriceFilter } from "./filters";
+import { RangeSlider } from "~/ui/RangeSlider";
+import { PRICE_OPEN_STOP, priceAtStop, priceLabel, pricesMayMeetAt, stopLabel, stopOfPrice, type PriceFilter } from "./filters";
 
 const NAMES = { low: "Minimum price", high: "Maximum price" } as const;
 
 /**
- * The Price sheet's range (Figma A7, docs/design/app-fan-b1.md §6.2): a two-thumb slider from Free to "A$100+" in
- * A$5 stops, on the buyer's all-inclusive price, with its two ends written under it. The thumbs say their own
- * values to screen readers, so the end words are hidden from them.
+ * App v8's stepped `Price range`: the chosen range written above ("A$20 – A$50", "Any price"), a two-handle slider
+ * on Free, A$20, A$50, A$100 and A$100+ (the buyer's all-inclusive price), and each stop's words under its place,
+ * white inside the chosen range. The handles say their own values to screen readers, so the words are hidden from
+ * them.
  */
 export function PriceRange({ value, onChange }: { value: PriceFilter; onChange: (price: PriceFilter) => void }) {
+  const palette = usePalette();
+  const low = stopOfPrice(value.minCents);
+  const high = stopOfPrice(value.maxCents);
+  const stops = Array.from({ length: PRICE_OPEN_STOP + 1 }, (_, index) => index);
   return (
-    <View style={styles.range}>
+    <View>
+      <AppText variant="fBodySStrong" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {priceLabel(value) ?? "Any price"}
+      </AppText>
       <RangeSlider
         count={PRICE_OPEN_STOP + 1}
-        low={stopOfPrice(value.minCents)}
-        high={stopOfPrice(value.maxCents)}
+        low={low}
+        high={high}
         mayMeet={pricesMayMeetAt}
         names={NAMES}
         valueText={stopLabel}
-        onChange={({ low, high }) => onChange({ minCents: priceAtStop(low) ?? 0, maxCents: priceAtStop(high) })}
+        onChange={(range) => onChange({ minCents: priceAtStop(range.low) ?? 0, maxCents: priceAtStop(range.high) })}
       />
-      <View style={styles.ends} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <AppText variant="metaM" tone="muted">
-          {stopLabel(0)}
-        </AppText>
-        <AppText variant="metaM" tone="muted">
-          {stopLabel(PRICE_OPEN_STOP)}
-        </AppText>
+      <View style={styles.stops} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {stops.map((stop) => (
+          <AppText key={stop} variant="fMono" style={{ color: stop >= low && stop <= high && !(low === 0 && high === PRICE_OPEN_STOP) ? palette.foreground : palette.muted }}>
+            {stopLabel(stop)}
+          </AppText>
+        ))}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  range: { rowGap: space(1) },
-  ends: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", columnGap: space(2), paddingHorizontal: RANGE_SLIDER_END_INSET },
+  stops: { flexDirection: "row", justifyContent: "space-between", marginTop: -space(0.5) },
 });

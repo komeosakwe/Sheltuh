@@ -1,0 +1,1309 @@
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
+import { File } from "expo-file-system";
+import * as WebBrowser from "expo-web-browser";
+import { useImperativeHandle, type ReactNode, type Ref } from "react";
+import { AccessibilityInfo, Alert, BackHandler, Linking, Pressable, Share, TextInput } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { cancelCheckout, getCheckoutPayment, getOrder, startCheckout } from "~/api/checkout";
+import { ApiError, type ApiClient } from "~/api/client";
+import { AuthContext, type AuthState } from "~/auth/AuthProvider";
+import { applePayEnv, stripeEnv } from "~/config/env";
+import { checkoutDraft, openNativeCheckout } from "~/fan/checkout/checkout-draft";
+import { CheckoutScreen, SEAT_RELEASE_WAIT_MS } from "~/fan/checkout/CheckoutScreen";
+import { checkoutSelections } from "~/fan/checkout/checkout-store";
+import { loadStripeModule, type CardFieldInput, type StripeModule } from "~/fan/checkout/stripe-module";
+import { useStripeRedirects } from "~/fan/checkout/stripe-redirect";
+import { seatCheckout } from "~/fan/seats/handoff";
+import type { TicketsCache } from "~/fan/tickets/tickets-cache";
+import { chosenTicket, clearTicketsStore } from "~/fan/tickets/tickets-store";
+import { adaptPublicEvent, type CustomerOrder, type OrderPaymentLookup, type SheltuhEvent } from "~/shared";
+import { PaletteScope } from "~/theme/palette";
+import { dark } from "~/theme/tokens";
+import { siteUrl } from "~/ui/legal";
+import { fakeAuth } from "./fake-auth";
+import { publicEvent, ticket } from "./fan-fixtures";
+
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) };
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, Stack: { Screen: () => null } }));
+jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({ type: "dismiss" })) }));
+// Jest has no app manifest for expo-linking's scheme: as a store build's would answer.
+jest.mock("expo-linking", () => ({ ...jest.requireActual("expo-linking"), createURL: jest.fn((path: string) => `au.com.sheltuh.app://${path}`) }));
+// E5's story card: downloaded into the cache (no file system in Jest).
+jest.mock("expo-file-system", () => {
+  class MockFile {
+    uri: string;
+    constructor(dir: string, name: string) {
+      this.uri = `file:///${dir}/${name}`;
+    }
+    static downloadFileAsync = jest.fn(async (_url: string, destination: MockFile) => destination);
+  }
+  return { File: MockFile, Paths: { cache: "cache" } };
+});
+
+const mockApi: ApiClient = { origin: "https://sheltuh.example", request: jest.fn(), assetUrl: (path) => (path ? `https://sheltuh.example${path}` : undefined) };
+jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+jest.mock("~/api/checkout", () => ({
+  ...jest.requireActual("~/api/checkout"),
+  startCheckout: jest.fn(),
+  getCheckoutPayment: jest.fn(),
+  cancelCheckout: jest.fn(async () => ({ status: "released", eventTitle: "Neon Static" })),
+  getOrder: jest.fn(),
+}));
+jest.mock("~/fan/checkout/stripe-module", () => ({ loadStripeModule: jest.fn() }));
+const mockMember = { askToConfirmEmail: jest.fn() };
+jest.mock("~/fan/member/MemberProvider", () => ({ FAN_SIGN_IN: "/account/sign-in", useMember: () => mockMember }));
+const mockCache = { epoch: jest.fn(() => 3), writeView: jest.fn(async () => undefined) } as unknown as TicketsCache & { writeView: jest.Mock };
+jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockCache }));
+
+const start = jest.mocked(startCheckout);
+const payment = jest.mocked(getCheckoutPayment);
+const order = jest.mocked(getOrder);
+const cancel = jest.mocked(cancelCheckout);
+const loadStripe = jest.mocked(loadStripeModule);
+const openBrowser = jest.mocked(WebBrowser.openBrowserAsync);
+
+const ORDER_ID = `ord_${"c".repeat(32)}`;
+const FREE_ORDER_ID = `ord_${"f".repeat(32)}`;
+/** Key-like values are put together at run time, so none sits in the source as a literal. */
+const PK = ["pk", "test", "Abc123"].join("_");
+const SECRET = ["pi", "3Abc", "secret", "Xyz"].join("_");
+const SIGNED_IN: AuthState = { status: "signed-in", userId: "acct-1", email: "fan@example.com", isAdmin: false, emailConfirmed: true };
+
+/** A$23 buyer-pays: A$24.88 each all-inclusive (6% + A$0.50), two of them A$49.76. */
+const EVENT: SheltuhEvent = adaptPublicEvent(publicEvent(1, { title: "Neon Static", ticketTypes: [ticket({ id: "t1", name: "Early", priceCents: 2300 })] }));
+const FREE_EVENT: SheltuhEvent = adaptPublicEvent(
+  publicEvent(2, { title: "Open Studio", ticketTypes: [ticket({ id: "f1", name: "Free entry", priceCents: 0, feePolicy: "buyer-pays" })] }),
+);
+
+function openLookup(overrides: Partial<Extract<OrderPaymentLookup, { status: "open" }>> = {}): OrderPaymentLookup {
+  const now = Date.now();
+  return {
+    status: "open",
+    clientSecret: SECRET,
+    expiresAt: new Date(now + 15 * 60_000).toISOString(),
+    serverTime: new Date(now).toISOString(),
+    paymentSheet: { publishableKey: PK },
+    eventTitle: "Neon Static",
+    seated: false,
+    lines: [{ ticketTypeName: "Early", quantity: 2, unitTotalCents: 2488, lineTotalCents: 4976, buyerPaysFee: true }],
+    subtotalCents: 4600,
+    buyerFeeCents: 376,
+    totalCents: 4976,
+    ...overrides,
+  };
+}
+
+const PAID: CustomerOrder = {
+  status: "paid",
+  reference: "#7C1F2E0A",
+  eventTitle: "Neon Static",
+  eventListed: true,
+  eventSlug: "event-1",
+  buyerName: "Alex Example",
+  subtotalCents: 4600,
+  buyerFeeCents: 376,
+  totalCents: 4976,
+  tickets: [
+    { ticketCode: "7KQM-2HXD", ticketTypeName: "Early", ticketNumber: 1 },
+    { ticketCode: "8LRN-3JYE", ticketTypeName: "Early", ticketNumber: 2 },
+  ],
+};
+
+type Fn = jest.Mock<Promise<unknown>, unknown[]>;
+interface FakeStripe {
+  initStripe: Fn;
+  isPlatformPaySupported: Fn;
+  confirmPayment: Fn;
+  confirmPlatformPayPayment: Fn;
+  retrievePaymentIntent: Fn;
+  handleURLCallback: Fn;
+}
+
+/** What the fake card field takes as a card that's filled in (any other text: not complete). */
+const A_CARD = "4242 complete";
+
+type FakeCardFieldProps = {
+  ref?: Ref<CardFieldInput.Methods>;
+  testID?: string;
+  accessibilityLabel?: string;
+  disabled?: boolean;
+  postalCodeEnabled?: boolean;
+  onCardChange?: (card: { complete: boolean }) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+};
+
+const cardFocus = jest.fn();
+/** Stripe's CardField, as a text input (the real one is native; its card number never reaches JavaScript). */
+function FakeCardField({ ref, testID, accessibilityLabel, disabled, postalCodeEnabled, onCardChange, onFocus, onBlur }: FakeCardFieldProps) {
+  useImperativeHandle(ref, () => ({ focus: cardFocus, blur: jest.fn(), clear: jest.fn() }));
+  return (
+    <TextInput
+      testID={testID}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={postalCodeEnabled === false ? "no postcode" : "postcode"}
+      editable={!disabled}
+      onChangeText={(text) => onCardChange?.({ complete: text === A_CARD })}
+      onFocus={onFocus}
+      onBlur={onBlur}
+    />
+  );
+}
+
+/** Stripe's PlatformPayButton (Apple's own button, on iOS: Buy with Apple Pay). */
+function FakeWalletButton({ testID, onPress, disabled, type, appearance }: { testID?: string; onPress: () => void; disabled?: boolean; type?: number; appearance?: number }) {
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel="Buy with Apple Pay" accessibilityHint={`${type}/${appearance}`} disabled={disabled} onPress={onPress} />;
+}
+
+function fakeStripe(): StripeModule & FakeStripe {
+  return {
+    PlatformPay: { PaymentType: { Immediate: "Immediate" }, ButtonType: { Buy: 1, Pay: 2 }, ButtonStyle: { White: 3 } },
+    PaymentIntent: { Status: { RequiresAction: "RequiresAction", Succeeded: "Succeeded" } },
+    CardField: FakeCardField,
+    PlatformPayButton: FakeWalletButton,
+    initStripe: jest.fn(async () => undefined),
+    isPlatformPaySupported: jest.fn(async () => false),
+    confirmPayment: jest.fn(async () => ({})),
+    confirmPlatformPayPayment: jest.fn(async () => ({})),
+    retrievePaymentIntent: jest.fn(async () => ({ paymentIntent: { status: "RequiresPaymentMethod" } })),
+    handleURLCallback: jest.fn(async () => true),
+  } as unknown as StripeModule & FakeStripe;
+}
+
+let stripe: ReturnType<typeof fakeStripe>;
+
+async function openWith(event: SheltuhEvent, quantities: Record<string, number>, extra: { seats?: Parameters<typeof openNativeCheckout>[2]["seats"]; ref?: string } = {}) {
+  await openNativeCheckout({ push: jest.fn() }, event, { eventId: event.id, quantities, ...(extra.seats ? { seats: extra.seats } : {}) }, extra.ref);
+}
+
+async function show(auth: AuthState = SIGNED_IN) {
+  const value = fakeAuth(auth);
+  const tree = (children: ReactNode) => (
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+      <AuthContext.Provider value={value}>
+        <PaletteScope palette={dark}>{children}</PaletteScope>
+      </AuthContext.Provider>
+    </SafeAreaProvider>
+  );
+  await render(tree(<CheckoutScreen />));
+}
+
+async function typeName(name = "Alex Example") {
+  await fireEvent.changeText(screen.getByTestId("buyer-name"), name);
+}
+
+/** The name, and a card in Stripe's field (which is there once Stripe is set up with the app's key). */
+async function fillIn(name = "Alex Example") {
+  await typeName(name);
+  await waitFor(() => expect(screen.getByTestId("card-field")).toBeTruthy());
+  await fireEvent.changeText(screen.getByTestId("card-field"), A_CARD);
+}
+
+/** Back with an order open, then X1's Leave. */
+async function leaveCheckout() {
+  await press("Back");
+  await press("Leave");
+}
+
+async function press(label: string | RegExp) {
+  await fireEvent.press(screen.getByRole("button", { name: label }));
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockRouter.canGoBack.mockReturnValue(true);
+  checkoutDraft.clear();
+  checkoutSelections.clearAll();
+  clearTicketsStore();
+  stripe = fakeStripe();
+  loadStripe.mockResolvedValue(stripe);
+  // The build's own key (EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY), and no Apple Pay merchant unless a test sets one.
+  stripeEnv.publishableKey = PK;
+  applePayEnv.merchantId = undefined;
+  start.mockResolvedValue({ url: `/checkout/pay?order=${ORDER_ID}`, orderId: ORDER_ID });
+  payment.mockResolvedValue(openLookup());
+  order.mockResolvedValue(PAID);
+  cancel.mockResolvedValue({ status: "released", eventTitle: "Neon Static" });
+});
+
+describe("a seated checkout (the seat picker's Continue) hands how it ended back to the picker", () => {
+  /** Two Stalls seats at A$30 buyer-pays: A$32.30 each, A$64.60 in all. */
+  const SEATED: SheltuhEvent = adaptPublicEvent(
+    publicEvent(3, { title: "Quartet", seating: { version: 4 }, ticketTypes: [ticket({ id: "s1", name: "Stalls", priceCents: 3000, seated: true } as Parameters<typeof ticket>[0])] }),
+  );
+  const SEATS = { mapVersion: 4, seats: [{ seatId: "B1", ticketTypeId: "s1", label: "Stalls · Row B · Seat 1" }, { seatId: "B2", ticketTypeId: "s1", label: "Stalls · Row B · Seat 2" }] };
+  const SEATED_PRICES = { seated: true, totalCents: 6460, buyerFeeCents: 460, subtotalCents: 6000, lines: [{ ticketTypeName: "Stalls", quantity: 2, unitTotalCents: 3230, lineTotalCents: 6460, buyerPaysFee: true }] };
+  const seatedLookup = () => openLookup(SEATED_PRICES);
+
+  async function payForSeats() {
+    await openWith(SEATED, {}, { seats: SEATS });
+    await show();
+    await fillIn();
+    await fireEvent.press(screen.getByRole("button", { name: /^Pay A\$/ }));
+  }
+
+  beforeEach(() => {
+    seatCheckout.clearAll();
+    payment.mockResolvedValue(seatedLookup());
+  });
+
+  it.each([
+    ["409 seats_unavailable", new ApiError(409, "Some seats were taken.", { seats: "x" }, { code: "seats_unavailable", seatIds: ["B2"] }), { kind: "seats_taken", seatIds: ["B2"] }],
+    ["409 seat_map_changed", new ApiError(409, "The seat map has changed.", { seatMapVersion: "x" }, { code: "seat_map_changed" }), { kind: "map_changed" }],
+    ["429 hold_cap", new ApiError(429, "Busy.", undefined, { code: "hold_cap", seatIds: ["B1", "B2"] }), { kind: "busy", code: "hold_cap" }],
+    ["429 client_rate_limited", new ApiError(429, "Busy.", undefined, { code: "client_rate_limited" }), { kind: "busy", code: "client_rate_limited" }],
+  ])("%s: straight back to the picker, which says it", async (_, error, expected) => {
+    start.mockRejectedValueOnce(error);
+    await payForSeats();
+    await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual(expected);
+    expect(checkoutDraft.get()).toBeNull();
+    expect(payment).not.toHaveBeenCalled();
+  });
+
+  it("a refusal that isn't the picker's (a 409 without a seat code) stays on the checkout", async () => {
+    start.mockRejectedValueOnce(new ApiError(409, "Only 1 of these tickets is left."));
+    await payForSeats();
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    expect(seatCheckout.takeReturn(SEATED.id)).toBeUndefined();
+  });
+
+  it("Back, then Leave, after the order: waits for the cancel, then the picker hears the seats were released", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    let answer: (value: { status: "released"; eventTitle: string }) => void = () => undefined;
+    cancel.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await payForSeats();
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    await leaveCheckout();
+    expect(cancel).toHaveBeenCalledWith(mockApi, ORDER_ID);
+    // Not back yet: the picker would read nothing as it came into view.
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    // A second Back (or Android back) while it waits does nothing more.
+    await press("Back");
+    expect(screen.queryByText("Leave checkout?")).toBeNull();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ status: "released", eventTitle: "Quartet" }));
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "released" });
+  });
+
+  it("Leave whose cancel fails: release_failed (the hold lapses by itself)", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    cancel.mockRejectedValueOnce(new ApiError(0, "offline"));
+    await payForSeats();
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    await leaveCheckout();
+    await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "release_failed" });
+  });
+
+  it("Leave whose cancel doesn't answer in time: back anyway, release_failed", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    cancel.mockImplementationOnce(() => new Promise(() => undefined));
+    await payForSeats();
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    await press("Back");
+    jest.useFakeTimers();
+    try {
+      await press("Leave");
+      expect(mockRouter.back).not.toHaveBeenCalled();
+      await act(async () => jest.advanceTimersByTime(SEAT_RELEASE_WAIT_MS));
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+      expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "release_failed" });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("the time to pay runs out: expired", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    const now = Date.now();
+    payment
+      .mockResolvedValueOnce(openLookup({ ...SEATED_PRICES, expiresAt: new Date(now + 1200).toISOString(), serverTime: new Date(now).toISOString() }))
+      .mockResolvedValueOnce({ status: "closed", reason: "time_up", eventTitle: "Quartet", seated: true });
+    await payForSeats();
+    await waitFor(() => expect(screen.getByRole("header", { name: "Time’s up" })).toBeTruthy(), { timeout: 6000 });
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "expired" });
+  });
+
+  it("paid: done (the picker forgets the seats)", async () => {
+    seatCheckout.keep(SEATED.id, { mapVersion: 4, selectedIds: ["B1", "B2"], gaQuantities: {} });
+    order.mockResolvedValue({ ...PAID, eventTitle: "Quartet" });
+    await payForSeats();
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(seatCheckout.takeReturn(SEATED.id)).toEqual({ kind: "done" });
+    expect(seatCheckout.kept(SEATED.id)).toBeUndefined();
+  });
+
+  it("a general admission checkout hands nothing back", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    await leaveCheckout();
+    // Not waited on: back at once, as before.
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(seatCheckout.takeReturn(EVENT.id)).toBeUndefined();
+  });
+});
+
+describe("the checkout screen", () => {
+  it("closes at once with no draft (a restored route)", async () => {
+    await show();
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Checkout")).toBeNull();
+  });
+
+  it("shows E4: Back, the event, the order (the panel's figures, the fee on its own row), the details, Show me as going, Card, the terms and Pay", async () => {
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    expect(screen.getByRole("header", { name: "Checkout" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+    expect(screen.getByText("Neon Static")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Your order" })).toBeTruthy();
+    expect(screen.getByLabelText("2 × Early, A$46.00")).toBeTruthy();
+    expect(screen.getByTestId("order-fee")).toHaveTextContent("A$3.76");
+    expect(screen.getByTestId("order-total")).toHaveTextContent("A$49.76");
+    expect(screen.getByRole("header", { name: "Your details" })).toBeTruthy();
+    expect(screen.getByTestId("buyer-name").props.accessibilityLabel).toBe("Name");
+    // The account's email, shown and never changed (Me → Tickets finds the tickets by it).
+    expect(screen.getByTestId("buyer-email").props.value).toBe("fan@example.com");
+    expect(screen.getByTestId("buyer-email").props.editable).toBe(false);
+    expect(screen.getByText("Tickets and the receipt go to this email.")).toBeTruthy();
+    expect(screen.getByText(/Your name and email are shared with the host of this event\./)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toBeTruthy();
+    // On by default, and says plainly what it does.
+    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityHint).toBe(
+      "Your name and photo appear to other ticket holders, who can send you a message request.",
+    );
+    expect(screen.getByRole("header", { name: "Payment" })).toBeTruthy();
+    // No Apple Pay merchant in this build: Card only, chosen, with Stripe's field (no postcode: Australia).
+    expect(screen.queryByRole("radio", { name: "Apple Pay" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Card" }).props.accessibilityState).toMatchObject({ checked: true });
+    await waitFor(() => expect(screen.getByTestId("card-field")).toBeTruthy());
+    expect(screen.getByTestId("card-field").props.accessibilityHint).toBe("no postcode");
+    expect(stripe.initStripe).toHaveBeenCalledWith(expect.objectContaining({ publishableKey: PK, urlScheme: "au.com.sheltuh.app" }));
+    expect(stripe.initStripe.mock.calls[0]?.[0]).not.toHaveProperty("merchantIdentifier");
+    expect(screen.getByRole("link", { name: "Terms of use" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Purchase terms" })).toBeTruthy();
+    expect(screen.getByLabelText("2 tickets, incl. booking fee")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pay A$49.76" })).toBeTruthy();
+    // No tickets held yet: no hold bar.
+    expect(screen.queryByTestId("checkout-countdown")).toBeNull();
+  });
+
+  it("Pay with the card not filled in says so, and nothing is held or charged", async () => {
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await typeName();
+    await waitFor(() => expect(screen.getByTestId("card-field")).toBeTruthy());
+    await press("Pay A$49.76");
+    expect(screen.getByTestId("card-error")).toHaveTextContent("Enter your card number, expiry and CVC.");
+    expect(cardFocus).toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("card-field"), A_CARD);
+    expect(screen.queryByTestId("card-error")).toBeNull();
+  });
+
+  it("asks for a name before anything is sent", async () => {
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await press("Pay A$49.76");
+    // The input says its own error (the visible line is hidden from screen readers so it isn't read twice).
+    expect(screen.getByTestId("buyer-name").props.accessibilityLabel).toBe("Name. Enter your name.");
+    expect(screen.getByText("Enter your name.", { includeHiddenElements: true })).toBeTruthy();
+    expect(start).not.toHaveBeenCalled();
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it("pays by card: the order, the server's payment, Stripe's confirmPayment, then You're going., kept on the phone, and Who's Going", async () => {
+    order.mockResolvedValueOnce({ status: "pending" }).mockResolvedValue(PAID);
+    await openWith(EVENT, { t1: 2 }, { ref: "k7m2qx" });
+    checkoutSelections.set(EVENT.id, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy(), { timeout: 5000 });
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(mockApi, EVENT.id, {
+      lineItems: [{ ticketTypeId: "t1", quantity: 2 }],
+      buyerEmail: "fan@example.com",
+      buyerName: "Alex Example",
+      trackingCode: "k7m2qx",
+    });
+    expect(payment).toHaveBeenCalledWith(mockApi, ORDER_ID);
+    // Set up once (the build's key is the order's): no second initStripe.
+    expect(stripe.initStripe).toHaveBeenCalledTimes(1);
+    expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+    expect(stripe.confirmPayment).toHaveBeenCalledWith(SECRET, {
+      paymentMethodType: "Card",
+      paymentMethodData: { billingDetails: { name: "Alex Example", email: "fan@example.com" } },
+    });
+    expect(stripe.confirmPlatformPayPayment).not.toHaveBeenCalled();
+    expect(order).toHaveBeenCalledWith(mockApi, ORDER_ID);
+    expect(screen.getByText("2 tickets are in Tickets. Tell people — that’s how they find the night.")).toBeTruthy();
+    // The selection starts again, and the tickets are written to the encrypted cache (with the epoch from the start).
+    expect(checkoutSelections.get(EVENT.id)).toBeUndefined();
+    expect(mockCache.writeView).toHaveBeenCalledWith("acct-1", `order:${ORDER_ID}`, expect.objectContaining({ kind: "order", reference: "#7C1F2E0A" }), 3);
+    // "Show me as going" turned on: the buyer joins Who's Going (PUT …/going/me).
+    expect(mockApi.request).toHaveBeenCalledWith(`/events/${EVENT.id}/going/me`, { method: "PUT" });
+    // Once on Who's Going, any ticketless "I'm going" is withdrawn, so the app's added-up count holds them once.
+    await waitFor(() => expect(mockApi.request).toHaveBeenCalledWith(`/events/${EVENT.id}/interested/me`, { method: "DELETE" }));
+
+    await press("View tickets");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).toHaveBeenNthCalledWith(1, "/tickets");
+    expect(mockRouter.push).toHaveBeenNthCalledWith(2, "/tickets/view");
+    expect(chosenTicket("acct-1")).toMatchObject({ kind: "order", orderId: ORDER_ID, heldCount: 2, ticketTypeName: "Early", eventTitle: "Neon Static" });
+    expect(checkoutDraft.get()).toBeNull();
+  });
+
+  it("Show me as going is on by default; unticked by the buyer, Done doesn't join Who's Going", async () => {
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await act(async () => undefined);
+    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(screen.getByRole("switch", { name: "Show me as going" }));
+    expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false });
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    // Only the reads of whether it could work (before Pay); never the join.
+    expect(mockApi.request).not.toHaveBeenCalledWith(expect.stringContaining("/going/me"), expect.objectContaining({ method: "PUT" }));
+  });
+
+  describe("Show me as going never fails silently", () => {
+    const requests = jest.mocked(mockApi.request);
+    const joined = () => requests.mock.calls.some(([path, options]) => path === `/events/${EVENT.id}/going/me` && (options as { method?: string } | undefined)?.method === "PUT");
+    /** The account's Who's Going (GET …/going/me), the public summary (GET …/going), and the join's answer. */
+    function answers({ hasProfile = true, closed = false, join }: { hasProfile?: boolean; closed?: boolean; join?: () => unknown } = {}) {
+      requests.mockImplementation(async (path: string, options?: { method?: string }) => {
+        if (path === `/events/${EVENT.id}/going`) return { count: 0, closed, countHidden: !closed };
+        if (path === `/events/${EVENT.id}/going/me` && options?.method === "PUT") return join ? join() : { going: true, eligible: true, hasProfile };
+        if (path === `/events/${EVENT.id}/going/me`) return { going: false, eligible: false, hasProfile };
+        throw new Error(`unexpected ${path}`);
+      });
+    }
+
+    it("no Who's going profile: off, can't be turned on, says why; Done joins nothing and links to make one", async () => {
+      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+      answers({ hasProfile: false });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("show-going-reason")).toHaveTextContent("You’ll need a Who’s going profile first. Make one on sheltuh.com.au."));
+      const toggle = screen.getByRole("switch", { name: "Show me as going" });
+      expect(toggle.props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(joined()).toBe(false);
+      await fireEvent.press(screen.getByRole("link", { name: "Set up your profile to appear in Who’s going" }));
+      expect(openURL).toHaveBeenCalledWith(siteUrl("/profile"));
+      openURL.mockRestore();
+    });
+
+    it("Who's going off for the event: off, says so, and E5 has nothing to add", async () => {
+      answers({ closed: true });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("show-going-reason")).toHaveTextContent("Who’s going is off for this event."));
+      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(joined()).toBe(false);
+      expect(screen.queryByTestId("going-profile-link")).toBeNull();
+      expect(screen.queryByTestId("going-not-shown")).toBeNull();
+    });
+
+    it("with a profile it's on by default, joins, and E5 says nothing more", async () => {
+      answers();
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await act(async () => undefined);
+      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: true, disabled: false });
+      expect(screen.queryByTestId("show-going-reason")).toBeNull();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await waitFor(() => expect(joined()).toBe(true));
+      expect(screen.queryByTestId("going-profile-link")).toBeNull();
+      expect(screen.queryByTestId("going-not-shown")).toBeNull();
+    });
+
+    it("the join's 409 (no profile after all): E5 links to make one", async () => {
+      answers({
+        join: () => {
+          throw new ApiError(409, "Create a profile before you show that you're going.");
+        },
+      });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await act(async () => undefined);
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("going-profile-link")).toBeTruthy());
+    });
+
+    it("any other refusal of the join (a suspended profile's 403): E5 says it didn't work", async () => {
+      answers({
+        join: () => {
+          throw new ApiError(403, "Your profile can't be shown on events right now.");
+        },
+      });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await act(async () => undefined);
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("going-not-shown")).toHaveTextContent("Couldn’t add you to Who’s going. Try again from the event page."));
+      expect(screen.queryByTestId("going-profile-link")).toBeNull();
+    });
+  });
+
+  describe("general admission holds and a busy payment provider", () => {
+    it("tickets_held: the rest are in other people's baskets, and Change tickets", async () => {
+      start.mockRejectedValueOnce(
+        new ApiError(409, "The rest of the \"Early\" tickets are in other people's baskets right now.", undefined, { code: "tickets_held" }),
+      );
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("The rest are in other people’s baskets. Try again in a few minutes."));
+      await press("Change tickets");
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    });
+
+    it("Stripe busy on the payment read: says so, keeps Pay, and tries again by itself after Retry-After", async () => {
+      payment.mockRejectedValueOnce(new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 1_000));
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Our payment provider’s busy. Trying again in a moment. You haven’t been charged."));
+      expect(screen.getByRole("button", { name: "Pay A$49.76" })).toBeEnabled();
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+      // No second press: the screen reads the payment again after the server's 1 s, then pays.
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy(), { timeout: 4000 });
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(payment).toHaveBeenCalledTimes(2);
+      expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+    });
+
+    it("Stripe still busy after the screen's own tries: says to try later, and Pay stays", async () => {
+      const busy = () => new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 1_000);
+      payment.mockRejectedValue(busy());
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(
+        () => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Our payment provider’s still busy. Try again in a few minutes. You haven’t been charged."),
+        { timeout: 6000 },
+      );
+      // The buyer's press, then three of the screen's own: no more.
+      expect(payment).toHaveBeenCalledTimes(4);
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 1_500)));
+      expect(payment).toHaveBeenCalledTimes(4);
+      expect(screen.getByRole("button", { name: "Pay A$49.76" })).toBeEnabled();
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    }, 12_000);
+
+    it("Stripe busy on the cancel: Leave asks again after Retry-After", async () => {
+      stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+      cancel.mockRejectedValueOnce(new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 1_000));
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/Payment not completed/));
+      await leaveCheckout();
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2), { timeout: 4000 });
+      expect(cancel).toHaveBeenLastCalledWith(mockApi, ORDER_ID);
+    });
+
+    const providerBusy = () => new ApiError(503, "We couldn't reach our payment provider.", undefined, { code: "payment_provider_unavailable" }, 1_000);
+    const pause = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+
+    it("Stripe busy, then Back: nothing is pressed by itself under Leave checkout?; Keep buying waits again, then pays", async () => {
+      payment.mockRejectedValueOnce(providerBusy());
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/payment provider’s busy/));
+      await press("Back");
+      expect(screen.getByText("Leave checkout?")).toBeTruthy();
+      await pause(1_500);
+      expect(payment).toHaveBeenCalledTimes(1);
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+      await press("Keep buying");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy(), { timeout: 4000 });
+      expect(payment).toHaveBeenCalledTimes(2);
+      expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+    });
+
+    it("Stripe busy, then Leave: the checkout's gone, and Pay is never pressed by itself after", async () => {
+      payment.mockRejectedValueOnce(providerBusy());
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/payment provider’s busy/));
+      await leaveCheckout();
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+      await pause(1_500);
+      expect(payment).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    });
+
+    it("Stripe busy with Apple Pay chosen: only the payment is read again; Apple Pay's sheet waits for the buyer's press", async () => {
+      applePayEnv.merchantId = "merchant.au.com.sheltuh";
+      stripe.isPlatformPaySupported.mockResolvedValue(true);
+      payment.mockRejectedValueOnce(providerBusy());
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("wallet-button")).toBeTruthy());
+      await typeName();
+      await fireEvent.press(screen.getByTestId("wallet-button"));
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/payment provider’s busy/));
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Our payment provider’s back. Press Apple Pay to pay. You haven’t been charged."), {
+        timeout: 4000,
+      });
+      expect(payment).toHaveBeenCalledTimes(2);
+      expect(stripe.confirmPlatformPayPayment).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByTestId("wallet-button"));
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(stripe.confirmPlatformPayPayment).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("Stripe's SDK throws: never says the buyer wasn't charged, and the next press reads the payment first", async () => {
+    stripe.confirmPayment.mockRejectedValueOnce(new Error("native"));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("We couldn’t confirm your payment. Check Tickets before trying again."));
+    expect(screen.getByTestId("checkout-notice")).not.toHaveTextContent(/haven’t been charged/);
+    expect(payment).toHaveBeenCalledTimes(1);
+    // Paid after all: the read says so, and nothing is confirmed again.
+    payment.mockResolvedValueOnce({ status: "done" });
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(payment).toHaveBeenCalledTimes(2);
+    expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("You're going.: Share event, Share to story (the story card, as an image), Add to calendar", async () => {
+    const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction", activityType: undefined });
+    try {
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await press("Share event");
+      expect(share).toHaveBeenLastCalledWith(expect.objectContaining({ url: `${siteUrl("")}/events/event-1` }));
+      await press("Share to story");
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(2));
+      expect(File.downloadFileAsync).toHaveBeenCalledWith(`${siteUrl("")}/events/event-1/story-card?format=story`, expect.anything(), { idempotent: true });
+      expect(share).toHaveBeenLastCalledWith({ url: "file:///cache/story-card-event-1.jpg" });
+      await press("Add to calendar");
+      expect(openBrowser).toHaveBeenCalledWith(`${siteUrl("")}/events/event-1/calendar.ics`);
+      // Sharing that won't open says so.
+      share.mockRejectedValueOnce(new Error("no sheet"));
+      await press("Share event");
+      await waitFor(() => expect(screen.getByText("Couldn’t open sharing. Try again.")).toBeTruthy());
+    } finally {
+      share.mockRestore();
+    }
+  });
+
+  it("You're going.'s Close goes back to the event page", async () => {
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeTruthy());
+    await press("Close");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it("a declined card says so; Pay again reads the payment again first and presents the same order", async () => {
+    stripe.confirmPayment
+      .mockResolvedValueOnce({ error: { code: "Failed", message: "declined", localizedMessage: "Your card was declined." } })
+      .mockResolvedValueOnce({});
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Your card was declined. You haven’t been charged."));
+    expect(screen.getByTestId("checkout-notice").props.accessibilityRole).toBe("alert");
+    // The order is open: the hold bar, the name kept but no longer editable, Back still there.
+    expect(screen.getByTestId("checkout-countdown")).toHaveTextContent(/Tickets held for you\s*1[45]:\d\d/);
+    expect(screen.getByTestId("buyer-name").props.value).toBe("Alex Example");
+    expect(screen.getByTestId("buyer-name").props.editable).toBe(false);
+    expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+    expect(payment).toHaveBeenCalledTimes(1);
+
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(payment).toHaveBeenCalledTimes(2);
+    expect(stripe.confirmPayment).toHaveBeenCalledTimes(2);
+  });
+
+  it("a cancelled payment says the buyer wasn't charged; Back asks first (X1), Keep buying stays, Leave cancels the order and says so", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions");
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Payment not completed. You haven’t been charged."));
+    expect(screen.getByTestId("checkout-notice").props.accessibilityRole).toBeUndefined();
+
+    await press("Back");
+    expect(screen.getByRole("header", { name: "Leave checkout?" })).toBeTruthy();
+    expect(screen.getByText(/^We’re holding your 2 tickets for 1[45]:\d\d more\. If you leave, they go back on sale\.$/)).toBeTruthy();
+    await press("Keep buying");
+    expect(screen.queryByText("Leave checkout?")).toBeNull();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(mockRouter.back).not.toHaveBeenCalled();
+
+    await leaveCheckout();
+    expect(cancel).toHaveBeenCalledWith(mockApi, ORDER_ID);
+    expect(announce).toHaveBeenCalledWith("Checkout closed. You haven’t been charged.", { queue: true });
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(checkoutDraft.get()).toBeNull();
+  });
+
+  it("closing finds the order paid meanwhile: says it went through, with a way to the tickets", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    cancel.mockResolvedValueOnce({ status: "paid", eventTitle: "Neon Static" });
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+    await leaveCheckout();
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Your payment went through", "Your tickets are in Tickets.", expect.any(Array)));
+    const buttons = alert.mock.calls[0]?.[2] as { text: string; onPress?: () => void }[];
+    buttons.find((button) => button.text === "View tickets")?.onPress?.();
+    expect(mockRouter.push).toHaveBeenCalledWith("/tickets");
+  });
+
+  it("Back before an order just goes back, asking nothing and cancelling nothing", async () => {
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await press("Back");
+    expect(screen.queryByText("Leave checkout?")).toBeNull();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("Android back goes back, is swallowed while the order is being made, and asks first (X1) with tickets held", async () => {
+    type BackListener = Parameters<typeof BackHandler.addEventListener>[1];
+    const handlers: BackListener[] = [];
+    const listen = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_type, handler) => {
+      handlers.push(handler);
+      return { remove: () => handlers.splice(handlers.indexOf(handler), 1) };
+    });
+    const pressBack = () => handlers.at(-1)?.({ type: "hardwareBackPress", timeStamp: Date.now() });
+    try {
+      let finish: (value: { url: string; orderId: string }) => void = () => undefined;
+      start.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      // Not awaited: the press's own promise waits on the order, which this test holds open.
+      const pressing = fireEvent.press(screen.getByRole("button", { name: "Pay A$49.76" }));
+      await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+      expect(screen.getByRole("button", { name: "Paying…" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+      let swallowed: boolean | null | undefined;
+      await act(async () => {
+        swallowed = pressBack();
+      });
+      expect(swallowed).toBe(true);
+      expect(mockRouter.back).not.toHaveBeenCalled();
+      await act(async () => {
+        finish({ url: `/checkout/pay?order=${ORDER_ID}`, orderId: ORDER_ID });
+        await pressing;
+      });
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await act(async () => {
+        pressBack();
+      });
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    } finally {
+      listen.mockRestore();
+    }
+  });
+
+  it("Android back with tickets held: X1 first; back again puts it away; Leave cancels", async () => {
+    type BackListener = Parameters<typeof BackHandler.addEventListener>[1];
+    const handlers: BackListener[] = [];
+    const listen = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_type, handler) => {
+      handlers.push(handler);
+      return { remove: () => handlers.splice(handlers.indexOf(handler), 1) };
+    });
+    const pressBack = () => act(async () => void handlers.at(-1)?.({ type: "hardwareBackPress", timeStamp: Date.now() }));
+    try {
+      stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+      await pressBack();
+      expect(screen.getByRole("header", { name: "Leave checkout?" })).toBeTruthy();
+      await pressBack();
+      expect(screen.queryByText("Leave checkout?")).toBeNull();
+      expect(cancel).not.toHaveBeenCalled();
+      await pressBack();
+      await press("Leave");
+      expect(cancel).toHaveBeenCalledWith(mockApi, ORDER_ID);
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    } finally {
+      listen.mockRestore();
+    }
+  });
+
+  it("a 401 opens sign-in and keeps the name; signed out, Pay goes straight to sign-in", async () => {
+    start.mockRejectedValueOnce(new ApiError(401, "You’ve been signed out. Sign in again."));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith("/account/sign-in"));
+    expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Sign in, then try again. You haven’t been charged.");
+    expect(screen.getByTestId("buyer-name").props.value).toBe("Alex Example");
+  });
+
+  it("signed out, Pay opens sign-in without a call", async () => {
+    await openWith(EVENT, { t1: 2 });
+    await show({ status: "signed-out" });
+    await fillIn();
+    await press("Pay A$49.76");
+    expect(mockRouter.push).toHaveBeenCalledWith("/account/sign-in");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("an unconfirmed email gets the confirm alert, not the call; the server's 403 too", async () => {
+    await openWith(EVENT, { t1: 2 });
+    await show({ ...SIGNED_IN, emailConfirmed: false });
+    await fillIn();
+    await press("Pay A$49.76");
+    expect(mockMember.askToConfirmEmail).toHaveBeenCalledWith("Confirm your email to get tickets");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("the server's 403 (a stale session flag) gets the confirm alert too", async () => {
+    start.mockRejectedValueOnce(new ApiError(403, "Verify your email address first."));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(mockMember.askToConfirmEmail).toHaveBeenCalledWith("Confirm your email to get tickets"));
+    expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Confirm your email, then try again. You haven’t been charged.");
+  });
+
+  it("paying in the app switched off (503 PAYMENT_SHEET_OFF): the web's checkout opens instead", async () => {
+    const off = "Paying in the app isn't available yet.";
+    start.mockRejectedValueOnce(new ApiError(503, off, { paymentUi: off }, { error: off, fieldErrors: { paymentUi: off } }));
+    await openWith(EVENT, { t1: 2 }, { ref: "k7m2qx" });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(openBrowser).toHaveBeenCalledWith(`${siteUrl("")}/events/event-1?ref=k7m2qx#tickets`));
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it("card payments off (503 without the switch's field): says so, and goes back to the event", async () => {
+    start.mockRejectedValueOnce(new ApiError(503, "Card payments aren't available."));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "Card payments aren’t available right now" })).toBeTruthy());
+    expect(openBrowser).not.toHaveBeenCalled();
+    await press("Back to the event");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 429 says to wait; offline says to check the connection; both keep Pay", async () => {
+    start.mockRejectedValueOnce(new ApiError(429, "You've started a lot of checkouts.", undefined, { code: "client_rate_limited" }));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Too many tries. Wait a minute, then try again. You haven’t been charged."));
+    start.mockRejectedValueOnce(new ApiError(0, "Couldn’t reach Sheltüh."));
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("You’re offline. Check your connection, then try again. You haven’t been charged."));
+    expect(screen.getByRole("button", { name: "Pay A$49.76" })).toBeTruthy();
+  });
+
+  it("offline on the payment read, with the order made: says so, and Pay reads it again", async () => {
+    payment.mockRejectedValueOnce(new ApiError(0, "Couldn’t reach Sheltüh."));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/You’re offline/));
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(payment).toHaveBeenCalledTimes(2);
+  });
+
+  it("the deadline passes with the order open: the server's time's up, and Start again goes back", async () => {
+    stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+    const now = Date.now();
+    payment
+      .mockResolvedValueOnce(openLookup({ expiresAt: new Date(now + 1200).toISOString(), serverTime: new Date(now).toISOString() }))
+      .mockResolvedValueOnce({ status: "closed", reason: "time_up", eventTitle: "Neon Static", seated: false });
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "Time’s up" })).toBeTruthy(), { timeout: 6000 });
+    expect(screen.getByText("Your order wasn’t placed and you haven’t been charged.")).toBeTruthy();
+    expect(payment).toHaveBeenCalledTimes(2);
+    expect(checkoutSelections.get(EVENT.id)).toBeUndefined();
+    await press("Start again");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("a total the server prices differently is shown first; the next Pay presents", async () => {
+    payment.mockResolvedValue(openLookup({ totalCents: 5240, lines: [{ ticketTypeName: "Early", quantity: 2, unitTotalCents: 2620, lineTotalCents: 5240, buyerPaysFee: true }] }));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("The total is now A$52.40."));
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    expect(screen.getByTestId("order-total")).toHaveTextContent("A$52.40");
+    // The server's line isn't the draft's: as the order's only line, it's the total less the order's own booking fee.
+    expect(screen.getByLabelText("2 × Early, A$48.64")).toBeTruthy();
+    expect(screen.getByTestId("order-fee")).toHaveTextContent("A$3.76");
+    await press("Pay A$52.40");
+    await waitFor(() => expect(stripe.confirmPayment).toHaveBeenCalledTimes(1));
+  });
+
+  it("a build without Stripe's module says card payments aren't available, and makes no order", async () => {
+    loadStripe.mockResolvedValue(null);
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await typeName();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "Card payments aren’t available" })).toBeTruthy());
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("refused tickets say why, and Change tickets goes back to the panel", async () => {
+    start.mockRejectedValueOnce(new ApiError(409, "Only 1 of these tickets is left."));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Only 1 of these tickets is left. Change your tickets and try again."));
+    await press("Change tickets");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("free tickets: Get free tickets, no sheet, straight to You're going", async () => {
+    start.mockResolvedValueOnce({ url: `/checkout/success?session_id=${FREE_ORDER_ID}` });
+    order.mockResolvedValueOnce({ ...PAID, totalCents: 0, subtotalCents: 0, buyerFeeCents: 0, eventTitle: "Open Studio", tickets: [{ ticketCode: "9MSP-4KZF", ticketTypeName: "Free entry" }] });
+    await openWith(FREE_EVENT, { f1: 1 });
+    await show();
+    expect(screen.getByLabelText("1 ticket, no booking fee")).toBeTruthy();
+    // Nothing to pay: no Payment section, no card field, Stripe never loaded.
+    expect(screen.queryByRole("header", { name: "Payment" })).toBeNull();
+    expect(screen.queryByTestId("card-field")).toBeNull();
+    expect(screen.getByRole("link", { name: "Terms of use" })).toBeTruthy();
+    await typeName();
+    await press("Get free tickets");
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(screen.getByText("1 ticket is in Tickets. Tell people — that’s how they find the night.")).toBeTruthy();
+    expect(order).toHaveBeenCalledWith(mockApi, FREE_ORDER_ID);
+    expect(loadStripe).not.toHaveBeenCalled();
+    expect(payment).not.toHaveBeenCalled();
+  });
+
+  it("a free order waiting on its emailed link says to check the inbox", async () => {
+    start.mockResolvedValueOnce({ status: "confirmation_sent", expiresInHours: 24 });
+    await openWith(FREE_EVENT, { f1: 1 });
+    await show();
+    await typeName();
+    await press("Get free tickets");
+    await waitFor(() => expect(screen.getByRole("header", { name: "Check your inbox" })).toBeTruthy());
+    expect(screen.getByText(/We sent a link to fan@example.com\. Press Confirm in the email within 24 hours\./)).toBeTruthy();
+  });
+
+  it("hands chosen seats over as the seated checkout's `seats`, with their labels in the summary", async () => {
+    const seated = adaptPublicEvent(
+      publicEvent(3, { title: "Quartet", ticketTypes: [ticket({ id: "s1", name: "Stalls", priceCents: 3000, seated: true } as Parameters<typeof ticket>[0])] }),
+    );
+    await openWith(seated, {}, { seats: { mapVersion: 4, seats: [{ seatId: "seat-a", ticketTypeId: "s1", label: "Stalls · Row F · Seat 12" }, { seatId: "seat-b", ticketTypeId: "s1" }] } });
+    await show();
+    expect(screen.getByText("Stalls · Row F · Seat 12")).toBeTruthy();
+    expect(screen.getByLabelText(/^2 × Stalls, Stalls · Row F · Seat 12, A\$/)).toBeTruthy();
+    await fillIn();
+    const pay = screen.getByRole("button", { name: /^Pay A\$/ });
+    await fireEvent.press(pay);
+    await waitFor(() => expect(start).toHaveBeenCalled());
+    expect(start.mock.calls[0]?.[2]).toEqual({
+      lineItems: [],
+      seats: { mapVersion: 4, seatIds: ["seat-a", "seat-b"] },
+      buyerEmail: "fan@example.com",
+      buyerName: "Alex Example",
+    });
+  });
+
+  it("confirming that stays pending, then processing, ends as Your payment is processing", async () => {
+    jest.useFakeTimers();
+    try {
+      order.mockResolvedValue({ status: "pending" });
+      payment.mockResolvedValueOnce(openLookup()).mockResolvedValueOnce({ status: "processing", delayed: false });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await act(async () => undefined);
+      expect(screen.getByRole("header", { name: "Confirming your payment…" })).toBeTruthy();
+      for (let i = 0; i < 12; i += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(2000);
+        });
+      }
+      await act(async () => undefined);
+      expect(order).toHaveBeenCalledTimes(12);
+      expect(screen.getByRole("header", { name: "Your payment is processing" })).toBeTruthy();
+      // Never "you haven't been charged" here.
+      expect(screen.queryByText(/haven’t been charged/)).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("confirming offline says so after 3 unanswered reads, and Try again reads again", async () => {
+    order
+      .mockRejectedValueOnce(new ApiError(0, "x"))
+      .mockRejectedValueOnce(new ApiError(0, "x"))
+      .mockRejectedValueOnce(new ApiError(0, "x"))
+      .mockResolvedValue(PAID);
+    jest.useFakeTimers();
+    try {
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      for (let i = 0; i < 3; i += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(2000);
+        });
+      }
+      expect(screen.getByText("You’re offline. We’ll keep checking when you’re back.")).toBeTruthy();
+      await press("Try again");
+      await act(async () => undefined);
+      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("an order the server doesn't know (404 while confirming) says to check Tickets", async () => {
+    order.mockRejectedValueOnce(new ApiError(404, "Order not found."));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "We couldn’t find that order" })).toBeTruthy());
+    await press("View tickets");
+    expect(mockRouter.push).toHaveBeenCalledWith("/tickets");
+  });
+
+  describe("Apple Pay (the wallet), with a merchant ID and a phone that can pay with it", () => {
+    beforeEach(() => {
+      applePayEnv.merchantId = "merchant.au.com.sheltuh";
+      stripe.isPlatformPaySupported.mockResolvedValue(true);
+    });
+
+    it("is offered first and chosen; Apple's own button pays with the server's total; Card is still there", async () => {
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Apple Pay" }).props.accessibilityState).toMatchObject({ checked: true }));
+      expect(stripe.initStripe).toHaveBeenCalledWith(expect.objectContaining({ publishableKey: PK, merchantIdentifier: "merchant.au.com.sheltuh" }));
+      // The wallet chosen: no card field, and the footer's button is Apple's (Buy, white), not a "Pay A$…" of ours.
+      expect(screen.queryByTestId("card-field")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Pay A$49.76" })).toBeNull();
+      expect(screen.getByTestId("wallet-button").props.accessibilityHint).toBe("1/3");
+      await typeName();
+      await fireEvent.press(screen.getByTestId("wallet-button"));
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(stripe.confirmPlatformPayPayment).toHaveBeenCalledWith(SECRET, {
+        applePay: { cartItems: [{ paymentType: "Immediate", label: "Sheltüh", amount: "49.76" }], merchantCountryCode: "AU", currencyCode: "AUD" },
+        googlePay: { testEnv: true, merchantName: "Sheltüh", merchantCountryCode: "AU", currencyCode: "AUD" },
+      });
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    });
+
+    it("choosing Card shows Stripe's card field and the orange Pay", async () => {
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Apple Pay" })).toBeTruthy());
+      await fireEvent.press(screen.getByRole("radio", { name: "Card" }));
+      expect(screen.getByRole("radio", { name: "Card" }).props.accessibilityState).toMatchObject({ checked: true });
+      expect(screen.getByTestId("card-field")).toBeTruthy();
+      expect(screen.queryByTestId("wallet-button")).toBeNull();
+      expect(screen.getByRole("button", { name: "Pay A$49.76" })).toBeTruthy();
+    });
+
+    it("refused (AP3): says so, Try again opens Apple Pay again, Pay by card switches to the card", async () => {
+      stripe.confirmPlatformPayPayment
+        .mockResolvedValueOnce({ error: { code: "Failed", message: "x", localizedMessage: "Apple Pay couldn’t take the payment." } })
+        .mockResolvedValueOnce({ error: { code: "Failed", message: "x" } });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("wallet-button")).toBeTruthy());
+      await typeName();
+      await fireEvent.press(screen.getByTestId("wallet-button"));
+      await waitFor(() => expect(screen.getByRole("header", { name: "Apple Pay didn’t go through" })).toBeTruthy());
+      expect(screen.getByText("Apple Pay couldn’t take the payment. You haven’t been charged. Try again, or pay by card.")).toBeTruthy();
+      // The dialog, not the footer, says it.
+      expect(screen.queryByTestId("checkout-notice")).toBeNull();
+      await press("Try again");
+      await waitFor(() => expect(stripe.confirmPlatformPayPayment).toHaveBeenCalledTimes(2));
+      expect(start).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.getByRole("header", { name: "Apple Pay didn’t go through" })).toBeTruthy());
+      await press("Pay by card");
+      expect(screen.queryByText("Apple Pay didn’t go through")).toBeNull();
+      expect(screen.getByRole("radio", { name: "Card" }).props.accessibilityState).toMatchObject({ checked: true });
+      expect(screen.getByTestId("card-field")).toBeTruthy();
+    });
+
+    it("a closed Apple Pay sheet is no refusal: the polite notice, no dialog", async () => {
+      stripe.confirmPlatformPayPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("wallet-button")).toBeTruthy());
+      await typeName();
+      await fireEvent.press(screen.getByTestId("wallet-button"));
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Payment not completed. You haven’t been charged."));
+      expect(screen.queryByText("Apple Pay didn’t go through")).toBeNull();
+    });
+
+    it("a phone that can't pay with Apple Pay gets Card only", async () => {
+      stripe.isPlatformPaySupported.mockResolvedValue(false);
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("card-field")).toBeTruthy());
+      expect(screen.queryByRole("radio", { name: "Apple Pay" })).toBeNull();
+    });
+  });
+
+  it("the bank's check (3-D Secure): Check with your bank while Stripe has it up, gone once it answers", async () => {
+    let answer: (value: object) => void = () => undefined;
+    stripe.confirmPayment.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    stripe.retrievePaymentIntent.mockResolvedValue({ paymentIntent: { status: "RequiresAction" } });
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    // Not awaited: the press's own promise waits on the payment, which this test holds open.
+    const pressing = fireEvent.press(screen.getByRole("button", { name: "Pay A$49.76" }));
+    await waitFor(() => expect(screen.getByTestId("bank-check")).toBeTruthy(), { timeout: 4000 });
+    expect(screen.getByRole("header", { name: "Check with your bank" })).toBeTruthy();
+    expect(stripe.retrievePaymentIntent).toHaveBeenCalledWith(SECRET);
+    // Paying (C2): the Pay button says so, and there's no Back.
+    expect(screen.getByRole("button", { name: "Paying…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    await act(async () => {
+      answer({});
+      await pressing;
+    });
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(screen.queryByTestId("bank-check")).toBeNull();
+  });
+
+  it("with no publishable key in the build: the card field comes with the order's key, then Pay pays", async () => {
+    stripeEnv.publishableKey = undefined;
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await typeName();
+    expect(screen.queryByTestId("card-field")).toBeNull();
+    expect(stripe.initStripe).not.toHaveBeenCalled();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByTestId("card-error")).toHaveTextContent("Enter your card number, expiry and CVC."));
+    expect(stripe.initStripe).toHaveBeenCalledWith(expect.objectContaining({ publishableKey: PK }));
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByTestId("card-field"), A_CARD);
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("the order's key differs from the build's: Stripe is set up again with the order's before paying", async () => {
+    const other = ["pk", "test", "Other456"].join("_");
+    payment.mockResolvedValue(openLookup({ paymentSheet: { publishableKey: other } }));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    await press("Pay A$49.76");
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(stripe.initStripe).toHaveBeenNthCalledWith(1, expect.objectContaining({ publishableKey: PK }));
+    expect(stripe.initStripe).toHaveBeenNthCalledWith(2, expect.objectContaining({ publishableKey: other }));
+    expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+  });
+
+  // Last: its spy on Linking isn't put back as it was (the listener after it would get no subscription).
+  it("once Stripe is set up, its return from a bank's page (iOS's safepay) reaches Stripe through the root layout, even with the checkout gone", async () => {
+    const { Linking } = jest.requireActual<typeof import("react-native")>("react-native");
+    const listeners: ((event: { url: string }) => void)[] = [];
+    const add = jest.spyOn(Linking, "addEventListener").mockImplementation((_type, listener) => {
+      listeners.push(listener as (event: { url: string }) => void);
+      return { remove: jest.fn() } as unknown as ReturnType<typeof Linking.addEventListener>;
+    });
+    const SAFEPAY = `au.com.sheltuh.app://safepay?payment_intent_client_secret=${SECRET}`;
+    try {
+      // The root layout's listener (src/app/_layout.tsx), mounted for the whole run of the app.
+      await renderHook(() => useStripeRedirects());
+      stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+      // The checkout screen adds no listener of its own.
+      expect(listeners).toHaveLength(1);
+      await act(async () => listeners.forEach((listener) => listener({ url: SAFEPAY })));
+      expect(stripe.handleURLCallback).toHaveBeenCalledWith(SAFEPAY);
+      await act(async () => listeners.forEach((listener) => listener({ url: "au.com.sheltuh.app://stripe-redirect?x=1" })));
+      expect(stripe.handleURLCallback).toHaveBeenLastCalledWith("au.com.sheltuh.app://stripe-redirect?x=1");
+      await act(async () => listeners.forEach((listener) => listener({ url: "https://sheltuh.com.au/events/x" })));
+      expect(stripe.handleURLCallback).toHaveBeenCalledTimes(2);
+      // The checkout gone: still handed on.
+      await screen.unmount();
+      await act(async () => listeners.forEach((listener) => listener({ url: SAFEPAY })));
+      expect(stripe.handleURLCallback).toHaveBeenCalledTimes(3);
+    } finally {
+      add.mockRestore();
+    }
+  });
+});

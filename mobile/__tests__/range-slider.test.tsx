@@ -1,13 +1,16 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
 import { PaletteScope } from "~/theme/palette";
-import { light } from "~/theme/tokens";
+import { brand, light } from "~/theme/tokens";
 import { moveThumb, RangeSlider, stopAt, type RangeStops } from "~/ui/RangeSlider";
 
 /** 22 stops (Free, A$5 … A$100, A$100+), as the Price sheet's. */
 const COUNT = 22;
 const LAST = COUNT - 1;
 const meetAtStart = (stop: number) => stop === 0;
+/** App v8's slider: its end stops 12pt in, so a 342 slider has 318 between them. */
+const INSET = 12;
+const STEP = (342 - 2 * INSET) / LAST;
 const words = (stop: number) => (stop === 0 ? "Free" : stop === LAST ? "A$100+" : `A$${stop * 5}`);
 
 function Harness({ initial, onChange = jest.fn() }: { initial: RangeStops; onChange?: (range: RangeStops) => void }) {
@@ -44,12 +47,11 @@ describe("RangeSlider", () => {
     expect(moveThumb({ low: 3, high: 6 }, "low", -4, LAST, meetAtStart)).toEqual({ low: 0, high: 6 });
   });
 
-  it("maps a point on the slider to its nearest stop, its ends 24pt in (half a 48pt target)", () => {
-    // 342 wide: 294 between the end stops, 14 a stop.
-    expect(stopAt(24, 342, COUNT)).toBe(0);
+  it("maps a point on the slider to its nearest stop, its ends 12pt in (App v8's track inset)", () => {
+    expect(stopAt(INSET, 342, COUNT)).toBe(0);
     expect(stopAt(0, 342, COUNT)).toBe(0);
-    expect(stopAt(24 + 14 * 6, 342, COUNT)).toBe(6);
-    expect(stopAt(318, 342, COUNT)).toBe(LAST);
+    expect(stopAt(INSET + STEP * 6, 342, COUNT)).toBe(6);
+    expect(stopAt(342 - INSET, 342, COUNT)).toBe(LAST);
     expect(stopAt(400, 342, COUNT)).toBe(LAST);
   });
 
@@ -73,11 +75,11 @@ describe("RangeSlider", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("is drawn in the palette in scope: a grey track, the chosen part and the thumbs black on the light sheet", async () => {
+  it("is drawn as App v8's: the palette's grey track, the chosen part orange, 12pt rounded-square thumbs", async () => {
     await render(<Harness initial={{ low: 0, high: 6 }} />);
     expect(screen.getByTestId("range-track")).toHaveStyle({ backgroundColor: light.surfaceBorder });
-    expect(screen.getByTestId("range-chosen")).toHaveStyle({ backgroundColor: light.foreground });
-    expect(screen.getByTestId("range-thumb-dot-high")).toHaveStyle({ backgroundColor: light.foreground, width: 24, borderRadius: 12 });
+    expect(screen.getByTestId("range-chosen")).toHaveStyle({ backgroundColor: brand.signal });
+    expect(screen.getByTestId("range-thumb-dot-high")).toHaveStyle({ backgroundColor: light.foreground, width: 12, borderRadius: 4 });
   });
 
   it("moves the nearer thumb to a tap, and drags it stop by stop", async () => {
@@ -88,21 +90,21 @@ describe("RangeSlider", () => {
 
     // A tap at stop 15 (A$75) is nearer the right thumb: it moves there.
     await act(async () => {
-      slider.props.onResponderGrant({ nativeEvent: { locationX: 24 + 14 * 15, pageX: 250 } });
-      slider.props.onResponderRelease({ nativeEvent: { locationX: 24 + 14 * 15, pageX: 250 } });
+      slider.props.onResponderGrant({ nativeEvent: { locationX: INSET + STEP * 15, pageX: 250 } });
+      slider.props.onResponderRelease({ nativeEvent: { locationX: INSET + STEP * 15, pageX: 250 } });
     });
     expect(thumb("Maximum price").props.accessibilityValue).toEqual({ text: "A$75" });
 
-    // Grab the left thumb at Free and drag it 28pt right: two stops. The move is measured on the page (locationX
+    // Grab the left thumb at Free and drag it two stops' width right. The move is measured on the page (locationX
     // there is relative to whatever is under the finger: here, nonsense).
     await act(async () => {
-      slider.props.onResponderGrant({ nativeEvent: { locationX: 24, pageX: 40 } });
+      slider.props.onResponderGrant({ nativeEvent: { locationX: INSET, pageX: 40 } });
     });
     await act(async () => {
-      slider.props.onResponderMove({ nativeEvent: { locationX: 3, pageX: 68 } });
+      slider.props.onResponderMove({ nativeEvent: { locationX: 3, pageX: 40 + 2 * STEP } });
     });
     await act(async () => {
-      slider.props.onResponderRelease({ nativeEvent: { locationX: 3, pageX: 68 } });
+      slider.props.onResponderRelease({ nativeEvent: { locationX: 3, pageX: 40 + 2 * STEP } });
     });
     expect(thumb("Minimum price").props.accessibilityValue).toEqual({ text: "A$10" });
     expect(onChange).toHaveBeenLastCalledWith({ low: 2, high: 15 });

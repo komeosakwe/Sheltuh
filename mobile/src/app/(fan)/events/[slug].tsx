@@ -1,18 +1,21 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useMemo, useState } from "react";
-import { AppState, Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { AppState, Platform, RefreshControl, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { recordOutbound } from "~/api/events";
 import { useApiClient } from "~/api/useApiClient";
 import { useNow } from "~/ui/useNow";
 import { viewBeacons } from "~/fan/beacons";
 import { useBackTo } from "~/fan/back-to";
-import { BuyBar } from "~/fan/BuyBar";
+import { EndedBar, EventActionBar, type EventActionBarHandle } from "~/fan/EventActionBar";
 import { ticketTarget, type TicketTarget } from "~/fan/checkout-link";
+import { openNativeCheckout } from "~/fan/checkout/checkout-draft";
 import { useWaitlist } from "~/fan/checkout/useWaitlist";
 import { EventDetails } from "~/fan/EventDetails";
 import { FanHeader } from "~/fan/FanHeader";
+import { GoingPrompt } from "~/fan/GoingPrompt";
+import { useMember } from "~/fan/member/MemberProvider";
 import { RefreshNotice } from "~/fan/FeedParts";
 import { SaveButton } from "~/fan/SaveButton";
 import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
@@ -20,7 +23,8 @@ import { trackingRefs } from "~/fan/tracking-refs";
 import { useEvent } from "~/fan/useEvent";
 import { ticketPanel } from "~/fan/ticket-panel";
 import { useGoing } from "~/fan/useGoing";
-import { parseTrackingRef } from "~/shared";
+import { useImGoing } from "~/fan/useImGoing";
+import { goesToSeatPage, hasEnded, parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { IconButton } from "~/ui/IconButton";
@@ -29,8 +33,8 @@ import { StateMessage } from "~/ui/StateMessage";
 
 /**
  * An event (docs/design/app-fan-b1.md §6.3, frames B1 and F1): shown at once from the feed's copy, then read again.
- * The buy panel chooses tickets (docs/design/app-fan-b4.md §5.3); its Checkout opens the web's checkout in an
- * in-app browser until the app's own checkout plugs in (B4), as Choose seats does. A sold-out event's Join waitlist is
+ * The buy panel chooses tickets (docs/design/app-fan-b4.md §5.3); its Checkout opens the app's own checkout, and a
+ * seated event's Choose seats the app's seat picker, whose Continue opens the same checkout. A sold-out event's Join waitlist is
  * the app's own (§5.4: useWaitlist, with the sign-in prompt first when signed out); Share sends the page's
  * public address; Save keeps it in Saved. A view is counted once per event per run of the app, crediting a
  * tracking link's code.
@@ -52,8 +56,19 @@ export default function EventScreen() {
   const [shareFailedFor, setShareFailedFor] = useState<string | null>(null);
   const shareFailed = shareFailedFor === slug;
   const event = state.status === "ready" ? state.event : null;
-  const going = useGoing(api, event);
+  const imGoing = useImGoing(api, event, now);
+  const going = useGoing(api, event, imGoing.changes);
   const backTo = useBackTo();
+  const member = useMember();
+  // The going row's "Are you going too?", and the bar whose tickets it can lead to.
+  const [asking, setAsking] = useState(false);
+  const goingRow = useRef<HostInstance | null>(null);
+  const bar = useRef<EventActionBarHandle>(null);
+  const askGoing = (opener: RefObject<HostInstance | null>) => {
+    // Signed out (a session that ended here): sign in first, then the question, on this event.
+    if (!member.requireMember("going", opener, () => setAsking(true))) return;
+    setAsking(true);
+  };
 
   // Back from checkout on Android (Custom Tabs put the app in the background): read the event again, quietly.
   useEffect(() => {
@@ -62,6 +77,16 @@ export default function EventScreen() {
     });
     return () => subscription.remove();
   }, [reload]);
+
+  // Back on this page from the checkout (a modal over it, so no AppState change): read the event again, quietly, for
+  // what's left and the going row. Not on the first focus, which the load itself covers.
+  const focusedBefore = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedBefore.current) reload({ silent: true });
+      focusedBefore.current = true;
+    }, [reload]),
+  );
 
   // The view, once per event per run of the app (beacons.ts), credited to the link it was opened from.
   const eventId = event?.id ?? null;
@@ -96,6 +121,7 @@ export default function EventScreen() {
   const actions = event ? (
     <>
       <IconButton
+        glass={40}
         icon="share"
         label={`Share ${event.title}`}
         onPress={() => {
@@ -103,7 +129,7 @@ export default function EventScreen() {
           openShareSheet(eventShareContent(event, siteUrl(""))).catch(() => setShareFailedFor(slug));
         }}
       />
-      <SaveButton eventId={event.id} title={event.title} onPress={() => setShareFailedFor(null)} />
+      <SaveButton glass={40} eventId={event.id} title={event.title} onPress={() => setShareFailedFor(null)} />
     </>
   ) : undefined;
 
@@ -117,7 +143,7 @@ export default function EventScreen() {
             contentContainerStyle={[
               styles.content,
               // The buy panel sits below the scroll view (not over it, whatever its height) and keeps the bottom inset itself.
-              { paddingBottom: target ? space(3) : insets.bottom + space(6) },
+              { paddingBottom: target ? space(4) : insets.bottom + space(6) },
             ]}
             onScroll={(scroll) => setScrolled(scroll.nativeEvent.contentOffset.y > 8)}
             scrollEventThrottle={50}
@@ -133,6 +159,10 @@ export default function EventScreen() {
                 assetUrl={(path) => api?.assetUrl(path)}
                 now={now}
                 going={going}
+                imGoing={imGoing}
+                // Signed in, only once there's something to offer (what this account can do is read).
+                onGoingRow={!member.signedIn || imGoing.ask ? askGoing : undefined}
+                goingRowRef={goingRow}
                 // Opened from this host's page: back to it, rather than another copy on top.
                 onHost={(organiserId) => {
                   if (!backTo("organisers/[organiserId]", { organiserId })) router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } });
@@ -141,17 +171,39 @@ export default function EventScreen() {
             </View>
           </ScrollView>
           {target ? (
-            <BuyBar
+            <EventActionBar
+              ref={bar}
               event={event}
+              now={now}
               target={target}
               panel={panel}
               onOpen={open}
-              // The chosen tickets' checkout. Until the app's own checkout screen plugs in here, it opens the web's,
-              // where the buyer chooses again (the web's checkout can't be opened with a selection).
-              onCheckout={api ? () => open(target) : undefined}
+              // The chosen tickets' checkout: the app's own (src/app/(fan)/checkout.tsx, Stripe's card field and wallets), with
+              // the tracking code. Switched off on the server, it opens the web's checkout itself.
+              onCheckout={api ? (selection) => openNativeCheckout(router, event, selection, ref) : undefined}
+              // A seated event on sale: the app's seat picker (src/app/(fan)/seats/[slug].tsx), behind the same
+              // sign-in as this page; its Continue opens the same native checkout. No API: the web's seat page.
+              onChooseSeats={api && goesToSeatPage(event) ? () => router.push({ pathname: "/seats/[slug]", params: { slug: event.slug } }) : undefined}
               waitlist={waitlist.view}
               onJoinWaitlist={waitlist.join}
               onLeaveWaitlist={waitlist.leave}
+            />
+          ) : hasEnded(event, now) ? (
+            <EndedBar event={event} />
+          ) : null}
+          {imGoing.ask ? (
+            <GoingPrompt
+              visible={asking}
+              ask={imGoing.ask}
+              external={event.ticketingMode === "external"}
+              ticketsOnSale={Boolean(target)}
+              title={event.title}
+              via={imGoing.via}
+              blocked={imGoing.blocked}
+              onClose={() => setAsking(false)}
+              onGoing={() => imGoing.press(goingRow)}
+              onTickets={() => bar.current?.openTickets()}
+              returnFocusTo={goingRow}
             />
           ) : null}
         </>
@@ -201,7 +253,7 @@ function Status({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  content: { paddingHorizontal: space(2), paddingTop: space(1) },
+  content: { paddingHorizontal: space(2) },
   column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   placeholder: { rowGap: space(1.5) },
 });

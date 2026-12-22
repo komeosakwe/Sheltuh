@@ -1,14 +1,12 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { assignPoster, type MyTicketItem } from "~/shared";
-import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, space } from "~/theme/tokens";
+import { brand, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 import { EventImage } from "../EventImage";
-import { factColor } from "../fact-tone";
 import { useLargeText } from "../large-text";
-import { ROW_HINT, rowLabel, rowStatus, venueLine, whenLine } from "./ticket-words";
+import { cardWhenLine, ROW_HINT, rowLabel, rowStatus, venueLine } from "./ticket-words";
 
 interface Props {
   item: MyTicketItem;
@@ -18,68 +16,66 @@ interface Props {
 }
 
 /**
- * A Tickets row (docs/design/app-fan-b4.md §5.10): fan 5.6's EventRow anatomy as one link, an 80pt photo (dimmed
- * when past), when, the title, the venue and the ticket's status, and a chevron.
+ * A Tickets row, as App v8's `App / Row / 4` (F1's tickets list): one link on a #1A1A1A card (radius 8, 16 in), a
+ * 72 cover, then in mono the date (orange), the title, the venue and the tickets' status (orange; muted when past),
+ * and a chevron. Past events dim their cover.
  */
 export function TicketRow({ item, imageUri, onPress, last = false }: Props) {
   const palette = usePalette();
-  const fanLook = useFanLook();
   const large = useLargeText();
   const past = item.section === "past";
   const status = rowStatus(item);
   const venue = venueLine(item);
   const listed = item.eventListed && Boolean(item.eventStartsAt);
   const poster = assignPoster(item.eventSlug ?? item.eventTitle);
+  const live = listed && !past;
   return (
-    <View style={!last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder }}>
+    <View style={!last && styles.gap}>
       <Pressable
         accessibilityRole="link"
         accessibilityLabel={rowLabel(item)}
         accessibilityHint={ROW_HINT}
         onPress={onPress}
-        style={({ pressed }) => [styles.row, pressed && { backgroundColor: palette.hover }]}
+        style={({ pressed }) => [styles.row, { backgroundColor: pressed ? palette.surfaceBorder : palette.surface }]}
       >
         <EventImage
           event={{ poster, imageFocus: item.imageFocus }}
           uri={item.eventListed ? imageUri : undefined}
-          size={80}
+          size={72}
           radius={radius.control}
           dimmed={past || !item.eventListed}
         />
         <View style={styles.text}>
-          <AppText variant="metaM" style={{ color: listed && !past ? factColor(fanLook, palette) : palette.muted }}>
-            {whenLine(item)}
+          <AppText variant="fMono" style={{ color: live ? brand.signal : palette.muted }}>
+            {cardWhenLine(item)}
           </AppText>
-          <AppText variant="itemTitle" numberOfLines={large ? 4 : 2}>
+          <AppText variant="fBodySStrong" numberOfLines={large ? 4 : 2}>
             {item.eventTitle}
           </AppText>
           {venue ? (
-            <AppText variant="metaM" tone="muted" numberOfLines={large ? 2 : 1}>
+            <AppText variant="fMono" tone="muted" numberOfLines={large ? 3 : 2}>
               {venue}
             </AppText>
           ) : null}
-          <AppText variant="metaS" tone={status.tone}>
+          <AppText variant="fMono" style={{ color: status.tone === "foreground" ? palette.foreground : live ? brand.signal : palette.muted }}>
             {status.text}
           </AppText>
         </View>
-        <View style={styles.chevron}>
-          <Icon name="chevronRight" color={palette.muted} />
-        </View>
+        <Icon name="chevronRight" color={palette.muted} />
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  gap: { marginBottom: space(2) },
   row: {
-    minHeight: 112,
+    minHeight: 104,
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     columnGap: space(2),
-    paddingVertical: space(2),
-    marginHorizontal: -space(1),
-    paddingHorizontal: space(1),
+    padding: space(2),
+    borderRadius: radius.control,
   },
-  text: { flex: 1, rowGap: 2 },
-  chevron: { alignSelf: "center" },
+  text: { flex: 1 },
 });

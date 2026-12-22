@@ -1,5 +1,7 @@
 import { GOOGLE_IOS_SCHEME_PREFIX } from "~/config/env";
+import { isStripeRedirect } from "~/fan/checkout/stripe-redirect";
 import { resolveDeepLink } from "~/fan/deep-link";
+import { notePendingLink } from "~/fan/sign-in-first";
 import { openSiteLinkSoon } from "~/fan/site-link";
 
 /**
@@ -22,9 +24,14 @@ function isGoogleSignInReturn(path: string): boolean {
 export function redirectSystemPath(event: { path: string; initial: boolean }): string | null {
   try {
     if (!event.initial && typeof event.path === "string" && isGoogleSignInReturn(event.path)) return null;
+    // Stripe's return from a bank's page (`stripe-redirect`, iOS's `safepay`) is Stripe's: the root layout hands it on
+    // (stripe-redirect.ts useStripeRedirects). At launch, Scene.
+    if (isStripeRedirect(event.path)) return event.initial ? "/" : null;
     // The same rules at launch and while running: `initial` changes only when a browser page can open (site-link.ts).
     const target = resolveDeepLink(event.path);
     if (target.openInBrowser) openSiteLinkSoon(target.openInBrowser);
+    // Signed out, the page waits for the sign-in (src/fan/sign-in-first.ts).
+    notePendingLink(target.path);
     return target.path;
   } catch {
     return "/";

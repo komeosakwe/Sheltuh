@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { Pressable, StyleSheet, type PressableInstance } from "react-native";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, space, TARGET_MIN } from "~/theme/tokens";
+import { radius } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { textActionLook } from "~/ui/fan-look";
@@ -14,7 +14,9 @@ interface Props {
   /** The host's name, in its accessible name ("Follow Here & Now Collective"). */
   hostName: string;
   /** "text": the feed's host row (orange words where they read at 4.5:1); "button": the host page's pair. */
-  variant: "text" | "button";
+  /** `small`: App v8's S (32) outline button, in the event page's host row. */
+  /** "bar": the ended event's bar (App v8 G1): "Follow host" in orange, hugging its label. */
+  variant: "text" | "button" | "small" | "bar";
   /** Before the toggle (an item clears its last error). */
   onPress?: () => void;
   /** "button" only: its pair stacked full width (large text, §5.8). */
@@ -46,6 +48,39 @@ export function FollowButton({ organiserId, hostName, variant, onPress, stacked 
     member.toggleFollow(organiserId, self, hostName);
   };
 
+  if (variant === "small") {
+    return (
+      <Button
+        ref={self}
+        size="s"
+        hug
+        variant="outline"
+        icon={following ? "check" : undefined}
+        label={following ? "Following" : "Follow"}
+        accessibilityLabel={label}
+        hint={hint}
+        pending={busy}
+        onPress={press}
+      />
+    );
+  }
+
+  if (variant === "bar") {
+    return (
+      <Button
+        ref={self}
+        hug
+        variant={following ? "outline" : "signal"}
+        icon={following ? "check" : undefined}
+        label={following ? "Following" : "Follow host"}
+        accessibilityLabel={label}
+        hint={hint}
+        pending={busy}
+        onPress={press}
+      />
+    );
+  }
+
   if (variant === "button") {
     return (
       <Button
@@ -71,10 +106,11 @@ export function FollowButton({ organiserId, hostName, variant, onPress, stacked 
       accessibilityHint={hint}
       accessibilityState={{ busy }}
       onPress={press}
+      hitSlop={TEXT_SLOP}
       style={({ pressed }) => [styles.text, pressed && { backgroundColor: palette.hover }]}
     >
       <AppText
-        variant="button"
+        variant="fBodySStrong"
         style={
           following
             ? { color: palette.muted }
@@ -87,11 +123,12 @@ export function FollowButton({ organiserId, hostName, variant, onPress, stacked 
   );
 }
 
+/** The text Follow sits flush (App v8), its touch area grown to 48. */
+const TEXT_SLOP = { top: 14, bottom: 14, left: 12, right: 12 };
+
 const styles = StyleSheet.create({
   text: {
-    minHeight: TARGET_MIN,
-    minWidth: TARGET_MIN,
-    paddingHorizontal: space(1.5),
+    minHeight: 20,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.control,

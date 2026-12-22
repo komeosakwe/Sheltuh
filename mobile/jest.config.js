@@ -1,7 +1,8 @@
 /** @type {import('jest').Config} */
 module.exports = {
   preset: "jest-expo",
-  setupFiles: ["<rootDir>/jest.setup.ts"],
+  // Gesture Handler's own Jest set-up (its native module and detectors as stand-ins), then ours.
+  setupFiles: ["react-native-gesture-handler/jestSetup.js", "<rootDir>/jest.setup.ts"],
   testMatch: ["<rootDir>/__tests__/**/*.test.ts?(x)"],
   moduleNameMapper: {
     // As tsconfig.json's paths: the web's files (through src/shared only), and the app's own.

@@ -528,7 +528,7 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
 
   const promptOpen = () => screen.queryByRole("header", { name: "Sign in to save events" }) !== null;
 
-  it("offers Apple and Google above Sign in and Create an account, with the sheet's privacy line, in the sheet's light look", async () => {
+  it("offers Apple and Google above Sign in and Create an account, with the sheet's privacy line, in App v8's dark sheet", async () => {
     await renderPrompt(jest.fn(async () => "cancelled" as const));
     const names = buttonNames();
     const order = ["Continue with Apple", "Continue with Google", "Sign in", "Create an account"].map((name) => names.indexOf(name));
@@ -536,7 +536,8 @@ describe("from the sign-in prompt (§5.10, increment D)", () => {
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(screen.getByText("Apple or Google signs you in, or creates your account if you’re new. By continuing you agree to Sheltüh’s")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Privacy Policy" })).toBeTruthy();
-    expect(screen.getByTestId("apple-button").props.buttonStyle).toBe(AppleAuthentication.AppleAuthenticationButtonStyle.BLACK);
+    // On the dark sheet, Apple's white button (Apple's rule: contrast with what's behind it).
+    expect(screen.getByTestId("apple-button").props.buttonStyle).toBe(AppleAuthentication.AppleAuthenticationButtonStyle.WHITE);
   });
 
   it("signed in: the sheet closes with focus back on Save, it's said, then the save is done once and said", async () => {
