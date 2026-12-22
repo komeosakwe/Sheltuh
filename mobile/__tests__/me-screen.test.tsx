@@ -308,12 +308,12 @@ describe("Me", () => {
     expect(screen.queryByRole("button", { name: "Account menu" })).toBeNull();
   });
 
-  it("shows the profile's name over the email once there is one", async () => {
+  it("shows the profile's name and initials over the email once there is one", async () => {
     mockProfile = () => ({ displayName: "Alex Chen", hasAvatar: false });
     await renderMe(fakeAuth(SIGNED_IN));
+    expect(await screen.findByText("AC", { includeHiddenElements: true })).toBeTruthy();
     expect(await screen.findByText("Alex Chen")).toBeTruthy();
     expect(screen.getByText("fan@example.com")).toBeTruthy();
-    expect(screen.getByText("A", { includeHiddenElements: true })).toBeTruthy();
   });
 
   it("opens About and legal", async () => {

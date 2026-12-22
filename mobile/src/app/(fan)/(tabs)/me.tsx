@@ -9,6 +9,7 @@ import { useAccountSignOut } from "~/door/sign-out";
 import { useLargeText } from "~/fan/large-text";
 import { useMyProfile } from "~/fan/account/useMyProfile";
 import { MenuRow } from "~/fan/MenuRow";
+import { MemberPhoto } from "~/fan/people/MemberPhoto";
 import { MeMenu } from "~/fan/member/MeMenu";
 import { FAN_SIGN_IN, FAN_SIGN_UP, useMemberCounts } from "~/fan/member/MemberProvider";
 import { TabPlaceholder, TabState } from "~/fan/member/TabState";
@@ -52,9 +53,10 @@ export default function MeScreen() {
   const api = useApiClient();
   const onSignedOut = useCallback(() => void recheckSession().catch(() => undefined), [recheckSession]);
   const { state: host, reload: reloadHost } = useMyHost(api, state.status === "signed-in" ? state.userId : null, onSignedOut);
-  // The member profile's name, once there is one (an extra: without it, or if it can't be read, the email stands alone).
+  // The member profile's name and photo, once there is one (an extra: without it, or if it can't be read, the email stands alone).
   const { state: mine, refresh: refreshProfile } = useMyProfile(api);
-  const name = mine.status === "ready" ? mine.profile?.displayName : undefined;
+  const profile = mine.status === "ready" ? mine.profile : null;
+  const name = profile?.displayName;
   const focused = useIsFocused();
   const wasFocused = useRef(focused);
   useEffect(() => {
@@ -88,12 +90,16 @@ export default function MeScreen() {
     >
       <MeMenu visible={menu && state.status === "signed-in"} onClose={() => setMenu(false)} onOpen={(href) => router.push(href)} returnFocusTo={menuButton} />
       {state.status === "signed-in" ? (
-        // App v8's profile block (F1), as far as the account has it: the avatar (the email's first letter), who's
+        // App v8's profile block (F1), as far as the account has it: the profile's photo or initials (without one, the email's first letter), who's
         // signed in, and the counts. (No Been to or followers: the API has neither for a member.)
         <View>
-          <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <AppText variant="fH2">{(name ?? state.email ?? "S").slice(0, 1).toUpperCase()}</AppText>
-          </View>
+          {profile ? (
+            <MemberPhoto name={profile.displayName} path={profile.hasAvatar ? profile.avatarUrl : undefined} size={88} />
+          ) : (
+            <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <AppText variant="fH2">{(state.email ?? "S").slice(0, 1).toUpperCase()}</AppText>
+            </View>
+          )}
           {name ? (
             <AppText variant="fH3" style={styles.name}>
               {name}
