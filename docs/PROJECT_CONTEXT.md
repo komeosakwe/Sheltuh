@@ -41,7 +41,7 @@ before the feature are never shared. No self-serve withdrawal yet: support
 clears a buyer's details on request (`docs/supabase-setup.md`). See
 `docs/architecture.md`, "Organiser orders".
 
-## Production stack (built, not yet deployed)
+## Production stack (live, with paying customers)
 
 | Concern     | Choice                  | Note |
 | ----------- | ----------------------- | ---- |
@@ -53,6 +53,44 @@ clears a buyer's details on request (`docs/supabase-setup.md`). See
 | Hosting     | Vercel                  | Pro plan needed once selling tickets (Hobby is non-commercial) |
 
 Go-live steps: `docs/supabase-setup.md`. Design: `docs/architecture.md`.
+
+## Current state (22 Dec 2026)
+
+Verify against git and GitHub before relying on this; it goes stale fast.
+
+**Built, not merged or live** (merge only when the owner says so; database
+changes are applied by the owner before the code that needs them):
+
+| Branch (`claude/...`) | What it adds |
+| --- | --- |
+| `app-native-checkout` | Card, Apple Pay and Google Pay inside the app; "Show me as going" ticked by default |
+| `app-seat-map` | Seat picker inside the app |
+| `app-payment-sheet-gate` | Server switch and limits for in-app payment |
+| `ga-ticket-holds` | 20-minute holds on general admission tickets while a buyer pays |
+| `interested-going` | "I'm going" count for people without tickets |
+| `organiser-picture-required` | Organisers need a profile picture to publish |
+| `event-photo-sizes` | Smaller photos sized to where they show |
+| `editor-choice-fix` | Clearer editor choices; new events default to **organiser pays** the booking fee (owner's decision) |
+| `web-going-squares`, `home-spacing`, `ops-basics`, `beehiiv-newsletter`, `stripe-standin` | Website polish, operations, newsletter, load-test stand-in |
+
+`ops-basics` and `stripe-standin` both change `instrumentation.ts`, so merging
+the second needs a manual resolve.
+
+## Load testing (k6, 21 Dec 2026)
+
+- **Browsing the live site, read-only:** up to 800 virtual users, about
+  500 requests a second, no failed requests, median about 0.1 s, 95th
+  percentile about 0.75 s.
+- **Checkout rush** (300 tickets, against a Stripe stand-in on a scratch
+  database, never production): without holds, up to 1,000 buyers meant up to
+  379 charged and then refunded. With holds (`ga-ticket-holds`) the final
+  1,000-buyer run had 0 refunds, no overselling and 285 of 300 sold; the rest
+  were held by abandoned checkouts and free up within 20 minutes.
+- **Capping how much of an event can be held brought the refunds back**
+  (259 to 365 in the same test), so there is deliberately no such cap.
+- **Not tested:** real Stripe in test mode, and the native app on a real build.
+- The scripts are on `claude/stripe-standin`. Never load-test checkout against
+  production.
 
 ## Compliance in code
 
