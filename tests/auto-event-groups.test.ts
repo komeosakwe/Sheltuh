@@ -124,4 +124,33 @@ describe("the group", () => {
     expect(sharedTitle([ev("JME"), ev("jme!")])).toBeUndefined();
     expect(sharedTitle([ev("Fest Melbourne"), ev("Fest Sydney", "Newtown", "NSW")])).toBe("Fest");
   });
+
+  it("isn't named after a place by one wrongly located date, wherever that one comes", () => {
+    const wrong = ev("Fest Perth");
+    const right = [ev("Fest Perth", "Claremont", "WA"), ev("Fest Canberra", "Mitchell", "ACT")];
+    for (const list of [[wrong, ...right], [right[0], wrong, right[1]], [...right, wrong]]) {
+      expect(autoGroups(list)).toHaveLength(1);
+      expect(sharedTitle(list)).toBe("Fest");
+    }
+  });
+
+  it("has no name when leaving the place off leaves half a sentence, and is still one group", () => {
+    const pairs = [
+      ["We Love Melbourne", "We Love Sydney"],
+      ["This Is Melbourne", "This Is Sydney"],
+      ["THIS IS MELBOURNE", "THIS IS SYDNEY"],
+      ["I \u2764 Melbourne", "I \u2764 Sydney"],
+      ["Hello, Melbourne!", "Hello, Sydney!"],
+      ["Let\u2019s Go Melbourne", "Let\u2019s Go Sydney"],
+      ["Discover Melbourne", "Discover Sydney"],
+    ];
+    for (const [melbourne, sydney] of pairs) {
+      const tour = [ev(melbourne), ev(sydney, "Newtown", "NSW")];
+      expect(titles(tour), melbourne).toEqual([[melbourne, sydney]]);
+      expect(sharedTitle(tour), melbourne).toBeUndefined();
+    }
+    for (const name of ["Fashion Thrift Society", "Kendrick Lamar live", "Laneway", "Love", "Summer of Love", "Fest 2027"]) {
+      expect(sharedTitle([ev(`${name} Melbourne`), ev(`${name} Sydney`, "Newtown", "NSW")]), name).toBe(name);
+    }
+  });
 });

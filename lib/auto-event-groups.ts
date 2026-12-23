@@ -139,11 +139,30 @@ function groupsOfOne<T extends GroupableEvent>(events: readonly T[]): AutoGroup<
   return [...groups].filter(([, members]) => members.length > 1).map(([key, members]) => ({ key, members }));
 }
 
+/** A name left ending in one of these is half a sentence: "This Is", "Hello", "Let's Go". */
+const DANGLING = new Set(
+  "is are was were am be it's that's here's let's go goes hello hi hey goodbye bye meet meets visit visits discover explore experience see do does this these those my our your their its only just about around across through near inside outside into onto over under".split(" "),
+);
+/** "We Love", "I ❤": the pronoun's verb has lost what it was about. */
+const PRONOUNS = new Set("i we you they".split(" "));
+
+function readsUnfinished(name: string): boolean {
+  const words = fold(name).replaceAll("’", "'").split(" ");
+  const last = words[words.length - 1];
+  return DANGLING.has(last) || PRONOUNS.has(last) || PRONOUNS.has(words[words.length - 2]);
+}
+
 /**
- * What to call the group on one card, when its dates' titles differ ("Fashion Thrift Society"), from its first event's
- * title; undefined when they're all the same title, which the card already shows.
+ * What to call the group on one card, when its dates' titles differ ("Fashion Thrift Society"): the first title that
+ * ends in its own place, without it, so a date listed in the wrong place can't name the group after itself. Undefined
+ * when the titles are all the same, or when what's left isn't a name ("We Love Perth"): the card then shows its own
+ * date's full title.
  */
 export function sharedTitle(members: readonly GroupableEvent[]): string | undefined {
   if (new Set(members.map((event) => titleKey(event.title))).size < 2) return undefined;
-  return titleWithoutPlace(members[0]) ?? tidy(members[0].title);
+  for (const event of members) {
+    const name = titleWithoutPlace(event);
+    if (name !== null) return readsUnfinished(name) ? undefined : name;
+  }
+  return undefined;
 }

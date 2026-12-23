@@ -391,5 +391,12 @@ describe("/map results and controls", () => {
       const rows = await rowsAt("within=all&sel=fest-second");
       expect(rows[0]).toHaveTextContent("Selected");
     });
+
+    it("marks the shared row when another of its places is the one picked", async () => {
+      const rows = await rowsAt("within=all&sel=fest-brisbane");
+      expect(rows[0].querySelector("a")).toHaveAttribute("href", "/events/fest-first");
+      expect(rows[0]).toHaveTextContent("Selected");
+      expect(rows[1]).not.toHaveTextContent("Selected");
+    });
   });
 });

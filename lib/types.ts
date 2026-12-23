@@ -70,7 +70,7 @@ export interface EventGroup {
   moreDates: number;
   /**
    * What one card for them all is called, only when their own titles differ: "Fashion Thrift Society" for
-   * "Fashion Thrift Society Perth" and "Fashion Thrift Society Canberra".
+   * "Fashion Thrift Society Perth" and "Fashion Thrift Society Canberra". Never with `moreDates` 0.
    */
   title?: string;
   /** How many cities the dates to come are in, only when each one is in a different state. Lists say "2 cities" with it. */

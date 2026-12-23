@@ -927,7 +927,7 @@ function SceneMapView({
                     >
                       <SceneEventRow
                         event={event}
-                        selected={event.id === selectedEventId}
+                        selected={event.id === selectedEventId || (selectedEvent !== null && sameGroup(event, selectedEvent))}
                         onLocate={handleLocate}
                         hasLocation={resolveMapCoordinates(event, findSuburb) !== null}
                         distance={km === null ? null : formatDistanceKm(km)}

@@ -193,6 +193,17 @@ describe("what the public sees", () => {
     expect((await feed({ recent: "1" }))[0]).not.toHaveProperty("group");
   });
 
+  it("leaves the last date of a tour its own name, city and all", async () => {
+    const melbourne = await live(1, { title: "Fest Melbourne" });
+    const perth = await live(2, { title: "Fest Perth", ...PERTH });
+    await ended(melbourne.eventId, 1);
+    const recent = await feed({ recent: "1" });
+    expect(recent.map((e) => [e.eventId, e.group])).toEqual([
+      [perth.eventId, { id: expect.any(String), moreDates: 0 }],
+      [melbourne.eventId, { id: expect.any(String), moreDates: 1, title: "Fest" }],
+    ]);
+  });
+
   it("says which dates are sold out by the event page's own rule, external dates included", async () => {
     const two = [...FREE, { ...FREE[0], id: "late", name: "Late" }];
     const [a, gone, half] = [await live(1), await live(2), await live(3, { ticketTypes: two })];

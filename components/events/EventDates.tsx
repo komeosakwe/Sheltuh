@@ -41,12 +41,14 @@ export default function EventDates({ event, now = new Date() }: { event: Sheltuh
   );
 }
 
-/** One date: when, then where (IBM Plex Mono, the brand's face for dates and places), and "Sold out" or "This date". */
+/** One date: when, then where (IBM Plex Mono, the brand's face for dates and places), and "This date", "Ended" or "Sold out". */
 function DateRow({ date, current, now }: { date: EventGroupDate; current: boolean; now: Date }) {
   const when = `${formatDayWithYear(date.startsAt, now, date.timeZone)}, ${formatEventTime(date.startsAt, date.timeZone)}`;
   // "Perth time", only where the clock differs from Melbourne's; kept whole when the line wraps.
   const zone = zoneSuffix(date.timeZone, date.state, date.startsAt).trim();
   const where = [date.venueName.trim(), placeName(date.suburb, date.state)].filter(Boolean).join(", ");
+  // Only the date on screen is listed once it's over, unless the page has been open since before another ended.
+  const ended = Date.parse(date.endsAt) <= now.getTime();
   return (
     <li className="border-b border-surface-border">
       <Link
@@ -70,7 +72,7 @@ function DateRow({ date, current, now }: { date: EventGroupDate; current: boolea
         </span>{" "}
         <span className="flex shrink-0 flex-col items-end gap-1">
           {current && <span className="body-s font-semibold text-foreground">This date</span>}{" "}
-          {date.soldOut && <CategoryTag tone="neutral">Sold out</CategoryTag>}
+          {(ended || date.soldOut) && <CategoryTag tone="neutral">{ended ? "Ended" : "Sold out"}</CategoryTag>}
         </span>
       </Link>
     </li>

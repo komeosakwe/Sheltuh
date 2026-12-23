@@ -183,8 +183,9 @@ export const listMyFollowingIds: Handler = async (req, _params, { db, verifyAcce
  * soonest first, up to 50 a page, in the feed's public shape (the home's
  * "From organisers you follow").
  */
-export const listFollowingEvents: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const listFollowingEvents: Handler = async (req, _params, deps) => {
+  const { db } = deps;
+  const caller = await requireCaller(req, deps.verifyAccessToken);
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
@@ -197,7 +198,7 @@ export const listFollowingEvents: Handler = async (req, _params, { db, verifyAcc
     [caller.userId, limit + 1, offset],
   );
   const page = toPage(rows.map(toPublicEventFromRow), offset, limit);
-  return okPrivate({ ...page, items: await withEventGroups(db, page.items) });
+  return okPrivate({ ...page, items: await withEventGroups(page.items, req, deps) });
 };
 
 /**

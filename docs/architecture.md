@@ -3902,13 +3902,18 @@ feed, trending, an organiser profile's upcoming events and followed
 organisers' events; the single event also has `dates`, soonest first.
 `moreDates` counts the other dates that are published and haven't ended, so a
 draft is never revealed. `title` is the shared name, only when the dates'
-titles differ. `cities` is there only when every date is in a different
+titles differ, there's another date to come, and what's left is a name ("We
+Love Perth" keeps its full title on the card, though its dates still share
+one). `cities` is there only when every date is in a different
 state, when the number is certain. An event with no other date has no `group`.
 **Lists stay one item per event** (the phone app and paging rely on it): a
 client that shows one card per `group.id` folds what it has loaded. The group
 always comes from all the organiser's dates, in one more query for the page
 (`events_organiser_created_idx`), never from the page itself, so `id` and the
 counts are the same on every page and filter. Same CDN windows as before.
+**Grouping is optional**: if that query fails or takes over 2 seconds
+(`EVENT_GROUPS_TIMEOUT_MS`, which cancels it), the events are still answered,
+without `group`, and the error is logged and reported to error tracking.
 Favourites and member profiles don't carry `group`. In lists, an event
 whose other dates all ended in the last `RECENT_EVENT_DAYS` has `moreDates` 0,
 so /events, which lists those too, still shows one card.

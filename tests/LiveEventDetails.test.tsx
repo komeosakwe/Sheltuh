@@ -247,6 +247,17 @@ describe("LiveEventDetails — an event with several dates", () => {
     expect(links[2]).toHaveTextContent("Sold out");
   });
 
+  it("says an ended date has ended on its own page, not that it's sold out", async () => {
+    const past = { startsAt: "2026-01-09T09:00:00.000Z", endsAt: "2026-01-09T12:00:00.000Z" };
+    getPublicEventBySlug.mockResolvedValue(withDates({ ...first, ...past }, [dateOf(first, past.startsAt, { ...past, soldOut: true }), ...dates.slice(1)]));
+    render(<LiveEventDetails slug="neon-static" />);
+    await screen.findByRole("heading", { level: 1 });
+    const links = within(picker()).getAllByRole("link");
+    expect(links[0]).toHaveTextContent(/This date\s*Ended$/);
+    expect(links[0]).not.toHaveTextContent("Sold out");
+    expect(links[1]).not.toHaveTextContent("Ended");
+  });
+
   it("has no picker for an event with one date", async () => {
     getPublicEventBySlug.mockResolvedValue(first);
     render(<LiveEventDetails slug="neon-static" />);

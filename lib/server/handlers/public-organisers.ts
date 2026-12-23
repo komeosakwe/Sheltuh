@@ -23,7 +23,8 @@ const NOT_FOUND = "Organiser not found.";
  * like the feed (PUBLIC_EVENTS_CACHE_CONTROL: up to about 3 minutes stale,
  * an organiser's own edits included). Errors are `private, no-store`.
  */
-export const getPublicOrganiserProfile: Handler<{ organiserId: string }> = async (_req, { organiserId }, { db }) => {
+export const getPublicOrganiserProfile: Handler<{ organiserId: string }> = async (req, { organiserId }, deps) => {
+  const { db } = deps;
   if (!isUuid(organiserId)) throw new HttpError(404, NOT_FOUND);
 
   const row = await findPublicOrganiserRow(db, organiserId);
@@ -47,7 +48,7 @@ export const getPublicOrganiserProfile: Handler<{ organiserId: string }> = async
     toPublicOrganiserProfile(
       row,
       // Only the upcoming ones say they have other dates: a past one is a record of that night.
-      await withEventGroups(db, upcoming.map(toPublicEventFromRow)),
+      await withEventGroups(upcoming.map(toPublicEventFromRow), req, deps),
       recent.map(toPublicEventFromRow),
     ),
     PUBLIC_EVENTS_CACHE_CONTROL,
