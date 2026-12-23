@@ -2462,8 +2462,10 @@ once it has gone.
     until a refund in Stripe settles it or a person does. So does one that
     still can't be checked or settled a day after the order
     (`payment_unchecked`), unless it's flagged already. A `payment_unchecked`
-    exception closes by itself (`closeUncheckedPayments`) once the order
-    settles, by its event or by this.
+    exception closes by itself (`closeUncheckedPayments`) once the order's
+    tickets are issued or its refund is made, by its event or by this. It
+    never replaces an open one about another payment of the order
+    (`unrecorded_payment_intent`), nor closes when it's about one.
   The charge is read again just before the order is settled. The alert leaves
   out orders already flagged, and is waited for at most 5 seconds. A run stops
   starting work at its time limit (15 seconds), but always settles one order
@@ -2609,7 +2611,14 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
   order's short reference, amounts, statuses and Stripe's event id: never the
   buyer, the order id or the payment intent). Unset: logged with
   `console.error` and skipped; the exception is still listed. Sent straight
-  after the response and by the outbox cron.
+  after the response and by the outbox cron. Known limit: a long outage with
+  many paid orders can use up the day's 20. The exceptions past them aren't
+  emailed, so after an outage read the list, not only the emails.
+- **Known limit: a host whose Stripe account has changed.** A refund that
+  arrives before its order's payment is recorded is held only when the payment
+  went to an organiser's current account. For an older one it isn't matched:
+  the webhook logs and ignores it, and the check for payments that never
+  settled leaves the order to a person (`payment_unchecked`).
 - **Idempotent.** Stripe redelivers: a delivery for an order already
   `refunded`, or a partial one that doesn't raise the recorded amount, is
   `unchanged`. Two deliveries at once serialise on the order row, so
