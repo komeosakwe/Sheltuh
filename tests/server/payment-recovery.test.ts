@@ -85,6 +85,9 @@ const exceptions = () =>
     `select kind, status, order_id, details ->> 'reason' as reason from private.payment_exceptions order by created_at, id`,
   );
 
+const resolutions = async () =>
+  (await api.db.query<{ resolution: string }>(`select resolution from private.payment_exceptions where status = 'resolved'`)).map((row) => row.resolution);
+
 const alertEmails = () => api.sendEmail.mock.calls.map(([message]) => message).filter((message) => message.to === OPS_ALERT_EMAIL);
 
 const age = (orderId: string, interval: string) =>
@@ -164,10 +167,15 @@ describe("an automatic refund Stripe refuses", () => {
     expect(await exceptions()).toHaveLength(1);
   });
 
-  it("refunded by a person in Stripe: the order ends refunded, whether the exception is resolved before or after", async () => {
+  it.each(["still open", "resolved already"])("refunded by a person in Stripe: the order ends refunded, whether the exception is %s", async (state) => {
     const second = await lastTicketTwice();
     api.stripe.refunds.create.mockRejectedValue(refused());
     await deliver(second, "pi_second");
+    if (state === "resolved already") {
+      const [{ id }] = await api.db.query<{ id: string }>(`select id from private.payment_exceptions`);
+      const res = await api.call(adminResolvePaymentException, { params: { exceptionId: id }, token: admin.token, body: { note: "Refunding in Stripe." } });
+      expect(res.status).toBe(200);
+    }
     const refund = (id: string, amount: number) =>
       api.send(
         stripeWebhook,
@@ -287,7 +295,7 @@ describe("an automatic refund that never got through", () => {
     await resolve();
     await cron();
     expect(api.stripe.refunds.create).toHaveBeenCalledTimes(2);
-    await raise(null, "payment_unchecked");
+    await raise(null, "event_ended");
     await cron();
     expect(api.stripe.refunds.create).toHaveBeenCalledTimes(3);
     await resolve();
@@ -551,7 +559,8 @@ describe("a paid order whose webhook never arrived", () => {
     expect(await statusOf(second)).toBe("paid");
   });
 
-  it("an alert email that hangs is waited for a few seconds only, and the orders are settled", async () => {
+  // Really waits those seconds: longer than Vitest's own limit.
+  it("an alert email that hangs is waited for a few seconds only, and the orders are settled", { timeout: 30_000 }, async () => {
     const [first, second] = await twoWaiting();
     api.sendEmail.mockImplementationOnce(() => new Promise<void>(() => {}));
     const started = Date.now();
@@ -605,6 +614,161 @@ describe("a paid order whose webhook never arrived", () => {
     await laterOn();
     await cron();
     expect(await statusOf(orderId)).toBe("paid");
+    // Its tickets are issued: nothing left to advise a refund for.
+    expect(await exceptions()).toEqual([expect.objectContaining({ status: "resolved", reason: "payment_unchecked" })]);
+    expect(await resolutions()).toEqual(["auto"]);
+  });
+
+  describe("a day after its order", () => {
+    /** Found paid by the sweep, `age_` old, its session read as `session` says from now on. */
+    async function swept(age_: string, session: Record<string, unknown> = {}) {
+      const orderId = await unreported(age_, session);
+      await api.db.query(`insert into private.checkout_expiry_checks (order_id, last_outcome, next_check_at) values ($1, 'complete', null)`, [orderId]);
+      return orderId;
+    }
+    const paidNow = async (orderId: string) => ({ ...(await paidSession(orderId, "")), payment_intent: paymentWith() }) as never;
+    const soldOut = () => api.db.query(`update public.ticket_types set quantity_sold = quantity_available where event_id = $1`, [event.eventId]);
+    const later = async () => {
+      await laterOn();
+      await cron();
+    };
+    const summaries = () => alertEmails().filter(({ subject }) => subject.includes("weren't confirmed"));
+    const flags = () => alertEmails().filter(({ subject }) => !subject.includes("weren't confirmed"));
+
+    it.each([
+      ["23 hours", 0, 3],
+      ["25 hours", 1, 1],
+    ])("one that can be read but not settled, %s old: flagged %i times, and %i emails about it being settled next", async (age_, flagged, emails) => {
+      const orderId = await swept(age_);
+      const session = await paidNow(orderId);
+      const { retrieve } = api.stripe.checkout.sessions;
+      for (let i = 0; i < 3; i += 1) {
+        retrieve.mockReset();
+        retrieve.mockResolvedValueOnce(session).mockRejectedValue(stripeDown()); // read, then not again just before settling
+        await later();
+      }
+      expect(await statusOf(orderId)).toBe("pending");
+      expect(await exceptions()).toEqual(
+        Array(flagged).fill({ kind: "manual_refund_required", status: "open", order_id: orderId, reason: "payment_unchecked" }),
+      );
+      expect(flags()).toHaveLength(flagged);
+      expect(summaries()).toHaveLength(emails);
+    });
+
+    it("sold out and its refund refused: the admin is told that, not that it couldn't be checked", async () => {
+      const orderId = await swept("25 hours");
+      await soldOut();
+      api.stripe.refunds.create.mockRejectedValue(refused());
+      // Not cron(): its hourly refund retry would put a wrong reason right.
+      await settleUnreportedPayments(api.deps, Date.now() + 15_000);
+      await api.runDeferred();
+      expect(await statusOf(orderId)).toBe("oversold_refund_required");
+      expect(await exceptions()).toEqual([
+        { kind: "manual_refund_required", status: "open", order_id: orderId, reason: "refund_refused" },
+      ]);
+      expect(flags()).toHaveLength(1);
+      expect(flags()[0].text).toContain("The automatic refund couldn't be made");
+      expect(flags()[0].text).not.toContain("couldn't be checked");
+      await later();
+      expect(flags()).toHaveLength(1);
+    });
+
+    it("flagged unchecked, then its refund refused: a new alert, once", async () => {
+      const orderId = await swept("25 hours");
+      const session = await paidNow(orderId);
+      const { retrieve } = api.stripe.checkout.sessions;
+      retrieve.mockReset();
+      retrieve.mockRejectedValue(stripeDown());
+      await cron();
+      expect(flags()).toHaveLength(1);
+      expect(flags()[0].text).toContain("never by bank transfer or cash");
+
+      retrieve.mockResolvedValue(session);
+      await soldOut();
+      api.stripe.refunds.create.mockRejectedValue(refused());
+      await later();
+      await later();
+      expect(flags()).toHaveLength(2);
+      expect(flags()[1].text).toContain("The automatic refund couldn't be made");
+      expect((await exceptions()).filter(({ status }) => status === "open")).toEqual([
+        { kind: "manual_refund_required", status: "open", order_id: orderId, reason: "refund_refused" },
+      ]);
+    });
+
+    it("flagged unchecked, then settled while Stripe is down for its refund: closing it by itself doesn't stop the refund", async () => {
+      const orderId = await swept("25 hours");
+      const session = await paidNow(orderId);
+      const { retrieve } = api.stripe.checkout.sessions;
+      retrieve.mockReset();
+      retrieve.mockRejectedValue(stripeDown());
+      await cron();
+      retrieve.mockResolvedValue(session);
+      await soldOut();
+      await laterOn();
+      await api.db.query(`select private.take_platform_rate_limit('stuck_refunds', 1, interval '1 hour')`); // not in the same run
+      api.stripe.refunds.create.mockRejectedValueOnce(stripeDown());
+      await settleUnreportedPayments(api.deps, Date.now() + 15_000);
+      expect(await statusOf(orderId)).toBe("oversold_refund_required");
+      expect(await resolutions()).toEqual(["auto"]);
+      await cron();
+      expect(await statusOf(orderId)).toBe("refunded");
+      expect(api.stripe.refunds.create).toHaveBeenCalledTimes(2);
+      expect(flags()).toHaveLength(1);
+    });
+
+    it("already flagged as disputed: a day when Stripe can't be read doesn't replace that, or email again", async () => {
+      const orderId = await swept("25 hours", { payment_intent: paymentWith({ disputed: true }) });
+      await cron();
+      const { retrieve } = api.stripe.checkout.sessions;
+      const disputed = { ...(await paidSession(orderId, "")), payment_intent: paymentWith({ disputed: true }) } as never;
+      retrieve.mockReset();
+      retrieve.mockRejectedValueOnce(stripeDown()).mockResolvedValueOnce(disputed).mockRejectedValueOnce(stripeDown());
+      for (let i = 0; i < 3; i += 1) await later();
+      expect(await exceptions()).toEqual([expect.objectContaining({ status: "open", reason: "payment_disputed" })]);
+      expect(flags()).toHaveLength(1);
+    });
+  });
+
+  it("an open exception whose reason changes is alerted about again, once for each reason", async () => {
+    const orderId = await unreported("40 minutes");
+    await api.db.query(`update public.events set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 minute' where id = $1`, [event.eventId]);
+    await cron();
+    expect(alertEmails()).toHaveLength(1);
+    // The admin resends the event, but the tickets have gone, and Stripe refuses the refund.
+    await api.db.query(`update public.ticket_types set quantity_sold = quantity_available where event_id = $1`, [event.eventId]);
+    api.stripe.refunds.create.mockRejectedValue(refused());
+    for (let i = 0; i < 3; i += 1) {
+      expect((await deliver(orderId, "pi_unreported")).status).toBe(500);
+      await api.runDeferred();
+    }
+    expect(await exceptions()).toEqual([
+      { kind: "manual_refund_required", status: "open", order_id: orderId, reason: "refund_refused" },
+    ]);
+    expect(alertEmails()).toHaveLength(2);
+    expect(alertEmails()[1].text).toContain("The automatic refund couldn't be made");
+  });
+
+  it("a flag closes when the order's own event settles it, and the next run closes one left open", async () => {
+    const orderId = await unreported("40 minutes", { payment_intent: "pi_unreported" }); // its charge isn't readable
+    await cron();
+    expect((await deliver(orderId, "pi_unreported")).status).toBe(200);
+    expect(await statusOf(orderId)).toBe("paid");
+    expect(await resolutions()).toEqual(["auto"]);
+    await api.db.query(
+      `update private.payment_exceptions set status = 'open', resolution = null, resolved_at = null, resolution_note = null`,
+    );
+    await cron();
+    expect(await resolutions()).toEqual(["auto"]);
+  });
+
+  it("Stripe's session naming another order: a person is told, nothing issued", async () => {
+    const orderId = await unreported("40 minutes", { client_reference_id: `ord_${"f".repeat(32)}` });
+    await cron();
+    await laterOn();
+    await cron();
+    expect(await statusOf(orderId)).toBe("pending");
+    expect(await exceptions()).toEqual([expect.objectContaining({ status: "open", order_id: orderId, reason: "payment_unchecked" })]);
+    expect(alertEmails()).toHaveLength(1);
   });
 
   it("a test-mode payment never settles where only live ones count", async () => {

@@ -353,7 +353,9 @@ export type UnsettledReason = "event_ended" | "payment_disputed" | "payment_unch
 /**
  * A payment that must be refunded by hand: a `manual_refund_required` payment
  * exception (one open per order; `paymentIntentId`, when known, is stored on
- * it for the person refunding) and an ops alert. Logged by short reference.
+ * it for the person refunding) and an ops alert. One already open takes the
+ * new reason, and is alerted about again when that's a different one (what to
+ * do has changed), within the same daily cap. Logged by short reference.
  */
 async function raiseManualRefund(
   deps: Deps,
@@ -363,15 +365,34 @@ async function raiseManualRefund(
   options: { reason?: ManualRefundReason; paymentIntentId?: string } = {},
 ) {
   console.error(message);
-  const [row] = await deps.db.query<{ alert_queued: boolean }>(
-    `select alert_queued from private.raise_payment_exception('manual_refund_required', $1, $3, null, $2, null,
-       jsonb_strip_nulls(jsonb_build_object('reason', $4::text,
-         'orderStatus', (select o.status::text from public.orders o where o.id = $1),
-         'totalCents', (select o.total_cents from public.orders o where o.id = $1),
-         'supportCents', (select o.support_cents from public.orders o where o.id = $1))))`,
+  // `before` locks the open one, so of two raised at once only the one that changes the reason is alerted about.
+  const [row] = await deps.db.query<{ alert_queued: boolean; alerted_again: string | null }>(
+    `with before as materialized (
+       select e.details ->> 'reason' as reason from private.payment_exceptions e
+        where e.kind = 'manual_refund_required' and e.order_id = $1 and e.status = 'open' for update
+     ), raised as materialized (
+       select r.exception_id, r.outcome, r.alert_queued, b.reason as reason_before
+         from (select max(reason) as reason from before) b
+        cross join lateral private.raise_payment_exception('manual_refund_required', $1, $3, null, $2, null,
+          jsonb_strip_nulls(jsonb_build_object('reason', $4::text,
+            'orderStatus', (select o.status::text from public.orders o where o.id = $1),
+            'totalCents', (select o.total_cents from public.orders o where o.id = $1),
+            'supportCents', (select o.support_cents from public.orders o where o.id = $1)))) r
+     ), again as (
+       insert into private.email_outbox (kind, payment_exception_id)
+       select 'ops_alert', r.exception_id from raised r
+        where case when r.outcome = 'updated' and r.reason_before <> $4::text
+                   then private.take_platform_rate_limit('ops_alerts', 20, interval '24 hours') end
+       on conflict do nothing
+       returning payment_exception_id
+     )
+     select r.alert_queued, (select a.payment_exception_id from again a) as alerted_again from raised r`,
     [orderId, eventId ?? null, options.paymentIntentId ?? null, options.reason ?? "no_payment_intent"],
   );
-  if (row.alert_queued) sendOpsAlertsSoon(deps);
+  if (row.alerted_again) {
+    await deps.db.query(`update private.payment_exceptions set alerted_at = now() where id = $1`, [row.alerted_again]);
+  }
+  if (row.alert_queued || row.alerted_again) sendOpsAlertsSoon(deps);
 }
 
 /**
@@ -410,8 +431,8 @@ export async function flagRefundForPerson(
 }
 
 /**
- * Whether a person has already resolved a `manual_refund_required` exception
- * for this payment: they've decided what happens to the money, and may have
+ * Whether an admin has already resolved a `manual_refund_required` exception
+ * for this payment (one that closed by itself, closeUncheckedPayments, doesn't count): they've decided what happens to the money, and may have
  * returned it, so no automatic refund is asked for again, however often its
  * event is delivered. (One about another payment of the same order, by its
  * payment intent, doesn't count.) The order is flagged once if this is news
@@ -420,7 +441,7 @@ export async function flagRefundForPerson(
 async function settledByPerson(deps: Deps, orderId: string, paymentIntentId: string, eventId: string | undefined): Promise<boolean> {
   const [resolved] = await deps.db.query(
     `select 1 from private.payment_exceptions e
-      where e.order_id = $1 and e.kind = 'manual_refund_required' and e.status = 'resolved'
+      where e.order_id = $1 and e.kind = 'manual_refund_required' and e.resolution = 'admin'
         and (e.payment_intent_id is null or e.payment_intent_id = $2)
       limit 1`,
     [orderId, paymentIntentId],
@@ -434,16 +455,22 @@ async function settledByPerson(deps: Deps, orderId: string, paymentIntentId: str
 /**
  * A payment Stripe has for a pending order that isn't settled until a person
  * has looked (UnsettledReason): flagged and alerted once per order and
- * reason. An exception and its outbox job, so nothing is lost if the run
- * that found it is cut off.
+ * reason. Not once the order has settled (its own paths flag what's wrong
+ * then), and `payment_unchecked` says nothing new about an order already
+ * flagged for a more telling reason. An exception and its outbox job, so
+ * nothing is lost if the run that found it is cut off.
  */
 export async function flagUnsettledPayment(deps: Deps, orderId: string, paymentIntentId: string | undefined, reason: UnsettledReason) {
-  const [flagged] = await deps.db.query(
-    `select 1 from private.payment_exceptions e
-      where e.order_id = $1 and e.kind = 'manual_refund_required' and e.details ->> 'reason' = $2 limit 1`,
+  const [toFlag] = await deps.db.query(
+    `select 1 from public.orders o
+      where o.id = $1 and o.status = 'pending'
+        and not exists (select 1 from private.payment_exceptions e
+                         where e.order_id = o.id and e.kind = 'manual_refund_required'
+                           and (e.details ->> 'reason' = $2
+                                or ($2 = 'payment_unchecked' and e.details ->> 'reason' in ('event_ended', 'payment_disputed'))))`,
     [orderId, reason],
   );
-  if (flagged) return;
+  if (!toFlag) return;
   await raiseManualRefund(
     deps,
     orderId,
@@ -451,6 +478,26 @@ export async function flagUnsettledPayment(deps: Deps, orderId: string, paymentI
     `Order ${orderReference(orderId)} was paid but its event never arrived, and it needs a person (${reason}): ` +
       "nothing issued or refunded. See GET /api/admin/payment-exceptions.",
     { reason, paymentIntentId },
+  );
+}
+
+/**
+ * Closes the `payment_unchecked` exception of an order that has settled since
+ * (every such order, without `orderId`): what it advises, sending the event
+ * again or refunding, is no longer wanted. An order that settled as owed a
+ * refund is flagged by that refund if it doesn't go through. A failed one
+ * counts once its payment is on it, which is when its refund is asked for.
+ */
+export async function closeUncheckedPayments(deps: Deps, orderId?: string): Promise<void> {
+  await deps.db.query(
+    `update private.payment_exceptions e
+        set status = 'resolved', resolution = 'auto', resolved_at = now(), resolution_note = 'The order was settled.'
+       from public.orders o
+      where e.kind = 'manual_refund_required' and e.status = 'open' and e.details ->> 'reason' = 'payment_unchecked'
+        and o.id = e.order_id and ($1::text is null or o.id = $1)
+        and (o.status in ('paid', 'refunded', 'oversold_refund_required')
+             or (o.status = 'failed' and o.stripe_payment_intent_id is not null))`,
+    [orderId ?? null],
   );
 }
 
@@ -1531,8 +1578,9 @@ export type UnreportedPayment =
  *   would have been (recordPaymentRefund), so in full nothing is issued and
  *   in part the tickets are issued and flagged;
  * - otherwise, disputed, or for an event that has ended: `review`, for a
- *   person (flagUnsettledPayment), as is a charge that can't be read or a
- *   refund that couldn't be recorded. Nothing is issued or refunded.
+ *   person (flagUnsettledPayment), as is a charge that can't be read, a
+ *   refund that couldn't be recorded or a session that doesn't name the order
+ *   it's recorded on. Nothing is issued or refunded.
  * `settle` flags those itself, and says whether it settled the order.
  * `request` bounds each Stripe call.
  */
@@ -1569,6 +1617,7 @@ export async function findUnreportedPayment(
 interface ReadPayment {
   order: OrderRecord;
   paymentIntentId: string | undefined;
+  /** Null when it can't be read, or can't be taken as this order's. */
   charge: Stripe.Charge | null;
   settle: () => Promise<void>;
 }
@@ -1591,8 +1640,9 @@ async function readPayment(deps: Deps, orderId: string, request: Stripe.RequestO
   }
   const session = await deps.stripe().checkout.sessions.retrieve(recorded, { expand: ["payment_intent.latest_charge"] }, request);
   if (session.status !== "complete" || session.payment_status !== "paid" || !counts(session)) return undefined;
-  if (session.client_reference_id !== order.orderId) return undefined;
-  const intent = typeof session.payment_intent === "object" ? session.payment_intent : null;
+  // Its event would settle the order it names, not this one, so its charge isn't taken as this order's: a person looks.
+  const named = session.client_reference_id === order.orderId;
+  const intent = named && typeof session.payment_intent === "object" ? session.payment_intent : null;
   return {
     order,
     paymentIntentId: expandableId(session.payment_intent),
@@ -1650,6 +1700,7 @@ async function settlePayment(
   const { status, alertQueued } = await fulfilOrder(deps.db, order, { buyerEmail: options.buyerEmail, paymentIntentId });
   // A partial refund recorded before the payment opened a payment exception and queued its alert.
   if (alertQueued) sendOpsAlertsSoon(deps);
+  await closeUncheckedPayments(deps, order.orderId);
   if (status === "paid") {
     // Queued by fulfil_order in the same transaction; this is just the first try.
     sendTicketEmailSoon(deps, order.orderId);
