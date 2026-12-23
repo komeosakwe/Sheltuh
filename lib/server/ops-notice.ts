@@ -50,3 +50,24 @@ export async function raiseOpsNotice(deps: Deps, key: string, window: RateWindow
     console.error(`Ops alert "${notice.title}" couldn't be raised:`, redactForLog(err instanceof Error ? err.message : "unknown error"));
   }
 }
+
+/**
+ * Emails `notice` at most once per `window` (at most a day: older counters
+ * are purged) for its `key`, before returning. For an alert that mustn't be
+ * lost: the turn is recorded only once the email has gone, so a run cut off
+ * in between sends it again rather than never, and a failed send is thrown
+ * for the caller to retry or log. Two callers at once may both send it.
+ * `issue` groups the Sentry issue, when `key` is about one thing of many.
+ */
+export async function emailOpsNoticeOnce(deps: Deps, key: string, window: RateWindow, notice: OpsNotice, issue = key): Promise<void> {
+  console.error(`Ops alert: ${notice.title}.`);
+  const bucket = `ops_notice:${key}`;
+  const [sent] = await deps.db.query(
+    `select 1 from private.platform_rate_limits where bucket = $1 and window_started_at > now() - $2::interval`,
+    [bucket, window],
+  );
+  if (sent) return;
+  await reportOpsNotice(issue, notice.title, deps.defer);
+  await emailOpsNotice(deps, notice);
+  await deps.db.query(`select private.take_platform_rate_limit($1, 1, $2::interval)`, [bucket, window]);
+}

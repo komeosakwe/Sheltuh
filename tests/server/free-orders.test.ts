@@ -464,8 +464,27 @@ describe("caps", () => {
     expect((await from("198.51.100.20", "other@example.com")).status).toBe(202);
     const member = await api.signUp({ email: "mia@example.com" });
     expect((await from("203.0.113.7", "mia@example.com", member.token)).status).toBe(201);
-    // One visitor never gets more than half of the platform's hour.
-    expect(FREE_LIMITS.perClient[0].hits * 2).toBeLessThanOrEqual(FREE_LIMITS.platformHourly.hits);
+    // A busy door never meets it before the platform's own hour (which is everyone's), and one visitor can't have the whole day.
+    expect(FREE_LIMITS.perClient).toEqual([{ bucket: "free_guest_bookings:day", hits: 300, window: "24 hours" }]);
+    expect(FREE_LIMITS.perClient[0].hits).toBeGreaterThan(FREE_LIMITS.platformHourly.hits * 4);
+    expect(FREE_LIMITS.perClient[0].hits).toBeLessThan(FREE_LIMITS.platformDaily.hits);
+  });
+
+  it("a door's shared connection: 60 people in an hour all get their link, and refused tries don't use it up", async () => {
+    const from = (email: string, quantity = 1) =>
+      api.call(createCheckout, {
+        params: { eventId: event.eventId },
+        body: { lineItems: [{ ticketTypeId: "rsvp", quantity }], buyerEmail: email },
+        headers: { "x-forwarded-for": "203.0.113.7" },
+      });
+    const hits = async () =>
+      (await api.db.query<{ hits: number }>(`select hits from private.client_rate_limits where bucket = $1`, [FREE_LIMITS.perClient[0].bucket]))[0]?.hits ?? 0;
+    for (let i = 0; i < FREE_LIMITS.platformHourly.hits; i += 1) expect((await from(`person${i}@example.com`)).status).toBe(202);
+    expect(await hits()).toBe(FREE_LIMITS.platformHourly.hits);
+    // The platform's hour is spent: refused, and not counted against the connection.
+    expect((await from("late@example.com")).status).toBe(503);
+    expect((await from("late@example.com", 99)).status).toBe(400);
+    expect(await hits()).toBe(FREE_LIMITS.platformHourly.hits);
   });
 
   it("at most 60 confirmation emails an hour platform-wide: then 503, nothing recorded", async () => {

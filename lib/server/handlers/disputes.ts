@@ -1,8 +1,7 @@
 import type Stripe from "stripe";
 import { PG_UNDEFINED_FUNCTION, pgErrorCode } from "../db";
 import type { Deps } from "../deps";
-import { reportOpsNotice } from "../monitoring";
-import { emailOpsNotice } from "../ops-notice";
+import { emailOpsNoticeOnce } from "../ops-notice";
 import { minorUnits, type OpsNotice } from "../ops-alert-email";
 import { orderReference } from "../order-reference";
 import { emailWeekdayTime } from "../ticket-email";
@@ -30,8 +29,8 @@ const code = (value: unknown) => shortCode(value)?.replaceAll("_", " ");
 const wasWon = (event: Stripe.Event, dispute: Stripe.Dispute) =>
   event.type === "charge.dispute.closed" && (dispute.status === "won" || dispute.status === "warning_closed");
 
-/** How long a delivery that was emailed is remembered: Stripe's repeats of it send nothing more. */
-const REMEMBER = "3 days";
+/** How long an event that was emailed is remembered (as long as the counters are kept): a repeat within it sends nothing more. */
+const REMEMBER = "1 day";
 
 /** The dispute's order, by its payment. */
 async function disputedOrder(deps: Deps, dispute: Stripe.Dispute): Promise<{ id: string; status: string } | undefined> {
@@ -125,18 +124,6 @@ export async function handleDispute(deps: Deps, event: Stripe.Event): Promise<vo
   const order = await disputedOrder(deps, dispute);
   if (order) await recordDispute(deps, event, dispute, order);
   const notice = disputeNotice(event, dispute, order);
-  const bucket = `dispute:${event.id}`.slice(0, 64);
-  const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
-    `select private.take_platform_rate_limit($1, 1, $2::interval) as allowed`,
-    [bucket, REMEMBER],
-  );
-  if (!allowed) return;
-  console.error(`Ops alert: ${notice.title} (order ${order ? orderReference(order.id) : "unknown"}).`);
-  try {
-    await emailOpsNotice(deps, notice);
-  } catch (err) {
-    await deps.db.query(`delete from private.platform_rate_limits where bucket = $1`, [bucket]);
-    throw err;
-  }
-  await reportOpsNotice("payment-dispute", notice.title, deps.defer);
+  console.error(`${notice.title}: order ${order ? orderReference(order.id) : "unknown"}.`);
+  await emailOpsNoticeOnce(deps, `dispute:${event.id}`.slice(0, 50), REMEMBER, notice, "payment-dispute");
 }

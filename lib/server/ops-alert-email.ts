@@ -69,8 +69,9 @@ const ACTIONS: Record<PaymentExceptionKind, string> = {
     "dashboard (that voids the order), then resolve the exception with a note.",
   manual_refund_required:
     "The automatic refund couldn't be made: it couldn't be requested, Stripe refused it, or it hadn't gone through " +
-    "after a day. Check the payment in the Stripe dashboard, refund it there if it hasn't been, " +
-    "then resolve the exception with a note.",
+    "after a day. Check the payment in the Stripe dashboard and refund it there if it hasn't been. Refund it only in " +
+    "the Stripe dashboard, never by bank transfer or cash: Sheltüh can't see those. Then resolve the exception with a " +
+    "note. Once it's resolved, no automatic refund is tried again.",
   amount_mismatch:
     "Stripe charged a different amount or currency from the order's total, so no tickets were issued, the " +
     "order was marked failed and the payment is being refunded in full automatically (transfer reversed and " +
@@ -97,6 +98,38 @@ const ACTIONS: Record<PaymentExceptionKind, string> = {
     "A buyer's bank disputed this payment. Answer it in the Stripe dashboard (Payments, Disputes) by its date. The order " +
     "isn't changed. It resolves itself if it's won; if it's lost, settle it with the organiser, then resolve it with a note.",
 };
+
+/**
+ * `manual_refund_required` exceptions about a paid order whose event never
+ * arrived and that wasn't settled (UnsettledReason, ./handlers/orders.ts):
+ * the refund is a person's decision here, so they read differently.
+ */
+const UNSETTLED: Record<string, { title: string; action: string }> = {
+  event_ended: {
+    title: "Paid order found after its event ended",
+    action:
+      "Stripe has this payment but its webhook event never settled the order, and the event is over: no tickets were issued " +
+      "and nothing was refunded. If the buyer didn't get in, refund the payment in full in the Stripe dashboard (the order is " +
+      "then marked refunded by itself). Refund it only in the Stripe dashboard. Then resolve the exception with a note.",
+  },
+  payment_disputed: {
+    title: "Disputed payment with no tickets issued",
+    action:
+      "Stripe has this payment but its webhook event never settled the order, and the buyer's bank has disputed it: no tickets " +
+      "were issued. Don't refund it: accept the dispute in the Stripe dashboard (Payments, Disputes), which returns the money. " +
+      "Then resolve the exception with a note.",
+  },
+  payment_unchecked: {
+    title: "Paid order that couldn't be checked",
+    action:
+      "Stripe has this payment but its webhook event never settled the order, and whether it has been refunded couldn't be " +
+      "read: no tickets were issued. Look the payment up in the Stripe dashboard. If it stands, resend its event (Developers, " +
+      "Webhooks); if not, refund the rest there. Then resolve the exception with a note.",
+  },
+};
+
+const unsettled = (alert: OpsAlert) =>
+  alert.kind === "manual_refund_required" && alert.details.reason ? UNSETTLED[alert.details.reason] : undefined;
 
 const URGENT: Partial<Record<PaymentExceptionKind, string>> = {
   refund_not_completed: "URGENT: the order was voided (its tickets are void) but the refund didn't complete.",
@@ -241,7 +274,7 @@ function sentenceCase(line: string): string {
 }
 
 export function buildOpsAlertEmail(to: string, alert: OpsAlert, siteUrl: string): EmailMessage {
-  const title = TITLES[alert.kind];
+  const title = unsettled(alert)?.title ?? TITLES[alert.kind];
   const subject = subjectLine(
     `${alert.urgent ? "URGENT: " : ""}Sheltüh payment exception: ${title}${alert.reference ? ` ${alert.reference}` : ""}`,
   );
@@ -263,7 +296,7 @@ export function buildOpsAlertEmail(to: string, alert: OpsAlert, siteUrl: string)
     heading: alert.reference ? `${title}: order ${alert.reference}.` : `${title}.`,
     ...(urgent ? { lead: sentenceCase(urgent.replace(/^URGENT: /, "")) } : {}),
     rows,
-    box: { title: "What to do", lines: [ACTIONS[alert.kind], `Open exceptions: GET ${api} (admin sign-in).`] },
+    box: { title: "What to do", lines: [unsettled(alert)?.action ?? ACTIONS[alert.kind], `Open exceptions: GET ${api} (admin sign-in).`] },
     buttons: [
       { label: "Open payouts", href: `${siteUrl}/admin/payouts`, kind: "primary" },
       { label: "Open in Stripe", href: stripeLink(eventId), kind: "secondary" },
