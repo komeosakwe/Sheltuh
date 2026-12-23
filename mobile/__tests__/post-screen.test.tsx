@@ -80,7 +80,6 @@ describe("Post, the + tab", () => {
   it("signed out: Create an account (it promises no form yet), Sign in signs in, and nothing is read", async () => {
     mockApi = api(() => host());
     await openPost(fakeAuth(SIGNED_OUT));
-    expect(screen.getByRole("header", { name: "Post" })).toBeTruthy();
     expect(screen.getByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
     expect(screen.getByText("Post your events, sell tickets and check people in at the door.")).toBeTruthy();
     // App v8 HO2's three reasons, each a heading.
@@ -122,12 +121,11 @@ describe("Post, the + tab", () => {
     });
     await openPost();
     expect(await screen.findByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
-    expect(screen.getByText("For anyone who puts on nights in Melbourne: gigs, openings, workshops, pop-ups.")).toBeTruthy();
+    expect(screen.getByText("For anyone who puts on nights in Melbourne — gigs, openings, workshops, pop-ups.")).toBeTruthy();
     expect(screen.getByRole("header", { name: "Tickets, sorted" })).toBeTruthy();
     expect(screen.queryByText(/soon/)).toBeNull();
-    expect(screen.getByText(APPLY_ON_WEB)).toBeTruthy();
     const apply = screen.getByRole("button", { name: "Apply" });
-    expect(apply.props.accessibilityHint).toBe("Opens our website");
+    expect(apply.props.accessibilityHint).toBe(APPLY_ON_WEB);
     await fireEvent.press(apply);
     expect(openBrowser).toHaveBeenCalledWith(siteUrl("/organisers/apply"));
   });
@@ -179,7 +177,8 @@ describe("Post, the + tab", () => {
     expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
     expect(screen.getByText("We’ll let you know once it’s decided.")).toBeTruthy();
     expect(screen.getByText("Applied as Here & Now Collective")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    // Back is the only button.
+    expect(screen.getAllByRole("button").map((button) => button.props.accessibilityLabel)).toEqual(["Back"]);
   });
 
   it("says an application wasn't approved, with the reviewer's note when there is one", async () => {
@@ -207,7 +206,7 @@ describe("Post, the + tab", () => {
     expect(screen.getByText("Here & Now Collective")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Create an event" })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Your events/ })).toBeNull();
-    await fireEvent.press(screen.getByRole("link", { name: "Door check-in, For hosts and their door staff" }));
+    await fireEvent.press(screen.getByRole("link", { name: "Door check-in" }));
     expect(mockPush).toHaveBeenCalledWith("/door");
   });
 
@@ -271,7 +270,7 @@ describe("Post, the + tab", () => {
     const { view } = await openPost();
     expect(await screen.findByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();
     fail = true;
-    const refresh = screen.getByTestId("post-screen").props.refreshControl;
+    const refresh = screen.getByTestId("post-scroll").props.refreshControl;
     await act(async () => refresh.props.onRefresh());
     await waitFor(() => expect(meReads()).toBeGreaterThanOrEqual(2));
     expect(screen.getByRole("header", { name: "Your application is being reviewed" })).toBeTruthy();

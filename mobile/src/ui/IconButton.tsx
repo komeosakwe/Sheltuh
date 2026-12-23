@@ -18,8 +18,8 @@ interface Props {
   disabled?: boolean;
   /** For giving focus back to it (a sheet it opened). */
   ref?: Ref<PressableInstance>;
-  /** App v8's bare row icons (a feed post's heart and share, 16 apart): a 24 box, its touch area 48 by hit slop. */
-  compact?: boolean;
+  /** App v8's bare row icons (a feed post's heart and share, 16 apart): a 24 box, its touch area 48 by hit slop; 16: an event tile's heart. */
+  compact?: boolean | 16;
   /** The icon's colour (default `foreground`). */
   color?: string;
   /**
@@ -42,21 +42,23 @@ export function IconButton({ icon, label, onPress, selected, busy, hint, disable
       accessibilityState={state}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={glass ? (TARGET_MIN - glass) / 2 : compact ? COMPACT_SLOP : undefined}
+      hitSlop={glass ? (TARGET_MIN - glass) / 2 : compact === 16 ? SMALL_SLOP : compact ? COMPACT_SLOP : undefined}
       style={({ pressed }) => [
-        glass ? [styles.glass, { width: glass, height: glass }] : compact ? styles.compact : styles.target,
+        glass ? [styles.glass, { width: glass, height: glass }] : compact === 16 ? styles.small : compact ? styles.compact : styles.target,
         pressed && { backgroundColor: palette.hover },
       ]}
     >
-      <Icon name={icon} size={glass === 32 ? 18 : glass === 40 ? 20 : undefined} color={disabled ? palette.muted : (color ?? palette.foreground)} />
+      <Icon name={icon} size={glass === 32 ? 18 : glass === 40 ? 20 : compact === 16 ? 16 : undefined} color={disabled ? palette.muted : (color ?? palette.foreground)} />
     </Pressable>
   );
 }
 
 const COMPACT_SLOP = (TARGET_MIN - 24) / 2;
+const SMALL_SLOP = (TARGET_MIN - 16) / 2;
 
 const styles = StyleSheet.create({
   compact: { width: 24, height: 24, alignItems: "center", justifyContent: "center", borderRadius: 4 },
+  small: { width: 16, height: 16, alignItems: "center", justifyContent: "center" },
   glass: { alignItems: "center", justifyContent: "center", borderRadius: radius.control, backgroundColor: figma.glass, borderWidth: 1, borderColor: figma.glassStroke },
   target: { width: TARGET_MIN, height: TARGET_MIN, alignItems: "center", justifyContent: "center", borderRadius: radius.control },
 });

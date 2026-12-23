@@ -481,11 +481,11 @@ describe("the checkout screen", () => {
     const requests = jest.mocked(mockApi.request);
     const joined = () => requests.mock.calls.some(([path, options]) => path === `/events/${EVENT.id}/going/me` && (options as { method?: string } | undefined)?.method === "PUT");
     /** The account's Who's Going (GET …/going/me), the public summary (GET …/going), and the join's answer. */
-    function answers({ hasProfile = true, closed = false, join }: { hasProfile?: boolean; closed?: boolean; join?: () => unknown } = {}) {
+    function answers({ hasProfile = true, closed = false, hidden = false, join }: { hasProfile?: boolean; hidden?: boolean; closed?: boolean; join?: () => unknown } = {}) {
       requests.mockImplementation(async (path: string, options?: { method?: string }) => {
         if (path === `/events/${EVENT.id}/going`) return { count: 0, closed, countHidden: !closed };
         if (path === `/events/${EVENT.id}/going/me` && options?.method === "PUT") return join ? join() : { going: true, eligible: true, hasProfile };
-        if (path === `/events/${EVENT.id}/going/me`) return { going: false, eligible: false, hasProfile };
+        if (path === `/events/${EVENT.id}/going/me`) return { going: false, eligible: false, hasProfile, ...(hidden ? { goingHidden: true } : {}) };
         throw new Error(`unexpected ${path}`);
       });
     }
@@ -504,6 +504,19 @@ describe("the checkout screen", () => {
       await fireEvent.press(screen.getByRole("link", { name: "Set up your profile to appear in Who’s going" }));
       // Made in the app, on Edit profile.
       expect(mockRouter.push).toHaveBeenCalledWith("/settings/profile");
+    });
+
+    it("the account's own Show me as going is off (Privacy): starts off, says where to turn it on, and joins nothing", async () => {
+      answers({ hidden: true });
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await waitFor(() => expect(screen.getByTestId("show-going-reason")).toHaveTextContent("You’ve turned this off for every event. Turn it on in Me, under Privacy."));
+      expect(screen.getByRole("switch", { name: "Show me as going" }).props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+      await fillIn();
+      await press("Pay A$49.76");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(joined()).toBe(false);
+      expect(screen.queryByTestId("going-not-shown")).toBeNull();
     });
 
     it("Who's going off for the event: off, says so, and E5 has nothing to add", async () => {

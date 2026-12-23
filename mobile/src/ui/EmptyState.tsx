@@ -4,6 +4,7 @@ import { usePalette } from "~/theme/palette";
 import { radius, space } from "~/theme/tokens";
 import { useAnnouncement } from "./announce";
 import { AppText } from "./AppText";
+import { DotMotif } from "./Dots";
 import { Icon, type IconName } from "./Icon";
 
 /** App v8's icon box: #1f1f1f with the subtle #333 stroke. */
@@ -16,6 +17,7 @@ const ICON_BOX = { fill: "#1f1f1f", stroke: "#333333" } as const;
  */
 export function EmptyState({
   icon,
+  dots = false,
   title,
   body,
   extra,
@@ -24,6 +26,8 @@ export function EmptyState({
   alert = false,
 }: {
   icon?: IconName;
+  /** The two dots over the title instead of an icon (M4). */
+  dots?: boolean;
   title: string;
   body?: string;
   extra?: ReactNode;
@@ -40,11 +44,16 @@ export function EmptyState({
           <Icon name={icon} size={20} color={palette.foreground} />
         </View>
       ) : null}
+      {dots ? (
+        <View style={styles.dots}>
+          <DotMotif width={32} />
+        </View>
+      ) : null}
       <AppText ref={titleRef} variant="fH4" accessibilityRole="header" style={styles.centre}>
         {title}
       </AppText>
       {body ? (
-        <AppText variant="fBodyS" tone="muted" style={styles.centre}>
+        <AppText variant="fBodyS" tone="muted" style={[styles.centre, styles.body]}>
           {body}
         </AppText>
       ) : null}
@@ -67,6 +76,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: space(2),
   },
+  // M4: the dots 121 under the shelves; the words in a 290 column.
+  dots: { marginTop: 52, marginBottom: space(2) },
+  body: { maxWidth: 290 },
   centre: { textAlign: "center" },
   actions: { marginTop: space(2), alignItems: "center", rowGap: space(1), alignSelf: "stretch" },
 });

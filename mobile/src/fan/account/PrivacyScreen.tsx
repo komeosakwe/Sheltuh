@@ -1,192 +1,162 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AccessibilityInfo } from "react-native";
 import { ApiError, type ApiClient } from "~/api/client";
-import { setMyGoing } from "~/api/going";
-import { getMemberProfile, updateMyProfile } from "~/api/profile";
+import { getBlockedCount, getPrivacy, savePrivacy } from "~/api/privacy";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
-import { whenLine } from "~/fan/figma-labels";
 import { isAbort, loadErrorMessage } from "~/fan/load-errors";
 import { ConfirmEmailState } from "~/fan/member/ConfirmEmailState";
 import { TabPlaceholder } from "~/fan/member/TabState";
-import { MenuRow } from "~/fan/MenuRow";
-import { adaptPublicEvent, type ProfileRecord, type SheltuhEvent } from "~/shared";
+import { MenuRow, MenuRows } from "~/fan/MenuRow";
+import type { MemberPrivacy } from "~/shared";
 import { AppText } from "~/ui/AppText";
-import { openSitePage, privacyUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
-import { TextLink } from "~/ui/TextLink";
 import { ToggleRow } from "~/ui/Toggle";
-import { useNow } from "~/ui/useNow";
-import { SUSPENDED_PROFILE } from "./EditProfileScreen";
-import { SettingsScreen, SettingsSection } from "./SettingsScreen";
-import { useMyProfile } from "./useMyProfile";
+import { SettingsScreen } from "./SettingsScreen";
 
-export const SHOW_PROFILE = "Show my profile to other members";
-export const SHOW_PROFILE_HELP = "People on Who’s going lists with you can see your photo, bio, Instagram and what you’re going to. Never your email.";
 const CHANGE_FAILED = "Couldn’t change that. Try again.";
 
-const messageOf = (error: unknown) => (error instanceof ApiError && error.status < 500 && error.message ? error.message : CHANGE_FAILED);
+/**
+ * F6 has "Off: only you can see the events you went to." On, it's every event a ticket of theirs was scanned into, so
+ * also ones they never said they were going to: that has to be said before it's turned on (docs/architecture.md, "Been to").
+ */
+export const SHOW_BEEN_TO_HELP = "On: other members see every past event your ticket was scanned into. Off: only you can see the events you went to.";
+
+/** F6's three settings, in its order and words. */
+export const PRIVACY_ROWS: readonly { key: keyof MemberPrivacy; title: string; help: string }[] = [
+  {
+    key: "showAsGoing",
+    title: "Show me as going",
+    help: "People who open an event can see your photo in Who’s going. Off: you’re counted, but not shown.",
+  },
+  { key: "showBeenTo", title: "Show Been to on my profile", help: SHOW_BEEN_TO_HELP },
+  { key: "openFollows", title: "Anyone can follow me", help: "Off: you approve each new follower first." },
+];
 
 /**
- * Privacy (App v8 F6): whether other members may open the account's profile, and "Show me as going". The API keeps
- * the second per event (each list is joined on its own), so it's a switch for each event the account is on the list
- * of, not one for everything as the Figma draws. Then the blocked people and the privacy policy. (The Figma's Been to
- * and followers switches have no API.)
+ * Privacy (App v8 F6): the three choices, each saved as it's flipped (and put back, with why, if it can't be), then
+ * Blocked people with how many there are.
  */
 export function PrivacyScreen() {
   const api = useApiClient();
   const router = useRouter();
   const { state: auth } = useAuth();
-  const { state, reload, refresh, set } = useMyProfile(api);
-  // Back from making the profile: read it again.
-  const seen = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (seen.current) refresh();
-      seen.current = true;
-    }, [refresh]),
-  );
+  const account = auth.status === "signed-in" ? auth.userId : null;
   const unconfirmed = auth.status === "signed-in" && !auth.emailConfirmed;
+  const blocked = useBlockedCount(unconfirmed ? null : api, account);
   return (
     <SettingsScreen title="Privacy">
       {unconfirmed ? (
         <ConfirmEmailState purpose="to choose what other members see" />
-      ) : state.status === "loading" ? (
-        <TabPlaceholder label="Loading your privacy settings" />
-      ) : state.status === "error" ? (
-        <StateMessage alert title="Couldn’t load your settings" body={state.message} action={{ label: "Try again", onPress: reload }} />
-      ) : !state.profile ? (
-        <StateMessage
-          title="No profile yet"
-          body="Other members can’t see you anywhere. Make a profile to join Who’s going lists."
-          action={{ label: "Make a profile", onPress: () => router.push("/settings/profile") }}
-        />
-      ) : state.profile.suspended ? (
-        <AppText variant="fBodyS" tone="muted">
-          {SUSPENDED_PROFILE}
-        </AppText>
-      ) : api ? (
-        <>
-          <ShowProfile api={api} profile={state.profile} onProfile={set} />
-          {state.profile.profileId ? <ShowGoing api={api} profileId={state.profile.profileId} /> : null}
-        </>
-      ) : null}
-      <View>
-        <MenuRow title="Blocked people" icon="privacy" onPress={() => router.push("/settings/blocked")} />
-        <MenuRow title="Privacy policy" detail="Opens in your browser" onPress={() => openSitePage(privacyUrl())} last />
-      </View>
+      ) : (
+        <MenuRows>
+          {api && account ? <Choices key={account} api={api} /> : null}
+          <MenuRow title="Blocked people" icon="privacy" badge={blocked} onPress={() => router.push("/settings/blocked")} />
+        </MenuRows>
+      )}
     </SettingsScreen>
   );
 }
 
-/** Said, and shown under the switch, when a change didn't save (the switch goes back). */
-function Failure({ text }: { text: string | null }) {
-  return text ? (
-    <AppText variant="fBodyS" tone="danger">
-      {text}
-    </AppText>
-  ) : null;
-}
-
-function ShowProfile({ api, profile, onProfile }: { api: ApiClient; profile: ProfileRecord; onProfile: (profile: ProfileRecord) => void }) {
-  const [wanted, setWanted] = useState<boolean | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const change = (visible: boolean) => {
-    setWanted(visible);
-    setFailed(null);
-    updateMyProfile(api, { profileVisible: visible }).then(
-      (saved) => {
-        setWanted(null);
-        onProfile(saved);
-      },
-      (error: unknown) => {
-        const text = messageOf(error);
-        setWanted(null);
-        setFailed(text);
-        AccessibilityInfo.announceForAccessibility(text);
-      },
-    );
-  };
-  return (
-    <View>
-      <ToggleRow title={SHOW_PROFILE} help={SHOW_PROFILE_HELP} value={wanted ?? profile.profileVisible ?? false} disabled={wanted !== null} onChange={change} />
-      <Failure text={failed} />
-    </View>
+/** Read each time the page comes into view (back from unblocking someone). Unknown (not read, or it failed): no badge. */
+function useBlockedCount(api: ApiClient | null, account: string | null): string | undefined {
+  const [count, setCount] = useState<{ account: string; text: string } | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (!api || !account) return;
+      const controller = new AbortController();
+      getBlockedCount(api, controller.signal).then(
+        (text) => {
+          if (!controller.signal.aborted) setCount({ account, text });
+        },
+        () => {
+          if (!controller.signal.aborted) setCount(null);
+        },
+      );
+      return () => controller.abort();
+    }, [api, account]),
   );
+  return count && count.account === account ? count.text : undefined;
 }
 
-type GoingState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; events: SheltuhEvent[] };
+type ChoicesState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; settings: MemberPrivacy };
 
-/** The events the account shows as going to (its own profile's list), each with its switch. */
-function ShowGoing({ api, profileId }: { api: ApiClient; profileId: string }) {
-  const [state, setState] = useState<GoingState>({ status: "loading" });
+function Choices({ api }: { api: ApiClient }) {
+  const { recheckSession } = useAuth();
+  const [state, setState] = useState<ChoicesState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const nowMs = useNow();
-  const now = useMemo(() => new Date(nowMs), [nowMs]);
+  const [saving, setSaving] = useState<keyof MemberPrivacy | null>(null);
+  const [failed, setFailed] = useState<{ key: keyof MemberPrivacy; text: string } | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
-    getMemberProfile(api, profileId, controller.signal).then(
-      (mine) => {
-        if (!controller.signal.aborted) setState({ status: "ready", events: mine.upcomingEvents.map(adaptPublicEvent) });
+    getPrivacy(api, controller.signal).then(
+      (settings) => {
+        if (!controller.signal.aborted) setState({ status: "ready", settings });
       },
       (error: unknown) => {
-        if (!controller.signal.aborted && !isAbort(error)) setState({ status: "error", message: loadErrorMessage(error) });
+        if (controller.signal.aborted || isAbort(error)) return;
+        if (error instanceof ApiError && error.status === 401) void recheckSession().catch(() => undefined);
+        setState({ status: "error", message: loadErrorMessage(error) });
       },
     );
     return () => controller.abort();
-  }, [api, profileId, attempt]);
-  return (
-    <SettingsSection title="Show me as going" body="Off takes you off that event’s Who’s going list and out of its count.">
-      {state.status === "loading" ? (
-        <TabPlaceholder label="Loading the events you’re shown on" />
-      ) : state.status === "error" ? (
-        <View accessibilityRole="alert">
-          <AppText variant="fBodyS" tone="danger">
-            {state.message}
-          </AppText>
-          <TextLink
-            role="button"
-            label="Try again"
-            onPress={() => {
-              setState({ status: "loading" });
-              setAttempt((n) => n + 1);
-            }}
-          />
-        </View>
-      ) : state.events.length === 0 ? (
-        <AppText variant="fBodyS">You’re not on any Who’s going lists right now.</AppText>
-      ) : (
-        state.events.map((event) => <GoingToggle key={event.id} api={api} event={event} when={whenLine(event, now)} />)
-      )}
-    </SettingsSection>
-  );
-}
+  }, [api, attempt, recheckSession]);
 
-function GoingToggle({ api, event, when }: { api: ApiClient; event: SheltuhEvent; when: string }) {
-  // On the list, or it wouldn't be here. Turned off it stays, so it can be turned back on.
-  const [on, setOn] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
-  const change = (next: boolean) => {
-    setOn(next);
-    setBusy(true);
+  if (state.status === "loading") return <TabPlaceholder label="Loading your privacy settings" />;
+  if (state.status === "error") {
+    return (
+      <StateMessage
+        alert
+        title="Couldn’t load your settings"
+        body={state.message}
+        action={{
+          label: "Try again",
+          onPress: () => {
+            setState({ status: "loading" });
+            setAttempt((n) => n + 1);
+          },
+        }}
+      />
+    );
+  }
+  const { settings } = state;
+  // One change at a time, and only that one is sent.
+  const change = (key: keyof MemberPrivacy, value: boolean) => {
+    if (saving) return;
+    setSaving(key);
     setFailed(null);
-    setMyGoing(api, { id: event.id, ticketingMode: event.ticketingMode }, next, "whos").then(
-      () => setBusy(false),
+    setState({ status: "ready", settings: { ...settings, [key]: value } });
+    savePrivacy(api, { [key]: value }).then(
+      (saved) => {
+        if (!mounted.current) return;
+        setSaving(null);
+        setState({ status: "ready", settings: saved });
+      },
       (error: unknown) => {
-        const text = messageOf(error);
-        setOn(!next);
-        setBusy(false);
-        setFailed(text);
+        const text = error instanceof ApiError && error.status < 500 && error.message ? error.message : CHANGE_FAILED;
         AccessibilityInfo.announceForAccessibility(text);
+        if (!mounted.current) return;
+        if (error instanceof ApiError && error.status === 401) void recheckSession().catch(() => undefined);
+        setSaving(null);
+        setState({ status: "ready", settings });
+        setFailed({ key, text });
       },
     );
   };
-  return (
-    <View>
-      <ToggleRow title={event.title} help={when} value={on} disabled={busy} onChange={change} />
-      <Failure text={failed} />
-    </View>
-  );
+  return PRIVACY_ROWS.map(({ key, title, help }) => [
+    <ToggleRow key={key} row title={title} help={help} value={settings[key]} disabled={saving === key} onChange={(value) => change(key, value)} />,
+    failed?.key === key ? (
+      <AppText key={`${key}:failed`} variant="fBodyS" tone="danger">
+        {failed.text}
+      </AppText>
+    ) : null,
+  ]);
 }

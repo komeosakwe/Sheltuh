@@ -8,9 +8,12 @@ export type IconName =
   | "saved"
   | "savedFilled"
   | "me"
+  | "meFilled"
+  | "sceneFilled"
   | "back"
   | "chevronLeft"
   | "chevronRight"
+  | "chevronRow"
   | "chevronDown"
   | "close"
   | "share"
@@ -39,7 +42,11 @@ export type IconName =
   | "logOut"
   | "offline"
   | "grid"
-  | "locate";
+  | "locate"
+  | "receipt"
+  | "refund"
+  | "cancel"
+  | "flag";
 
 interface Drawing {
   /** The drawing's grid: Latte's icons are drawn on 24 (the tab bar's and the large icon buttons'), 20 or 18. */
@@ -48,6 +55,8 @@ interface Drawing {
   paths: string[];
   /** Filled shapes (the ⋯ dots), not strokes. */
   fill?: boolean;
+  /** Its closed shapes are filled as well as stroked (the open tab, a saved heart). */
+  solid?: boolean;
 }
 
 const HEART_24 =
@@ -67,12 +76,24 @@ const DRAWINGS: Record<IconName, Drawing> = {
   search: { grid: 24, width: 1.5, paths: ["M17 11C17 14.31 14.31 17 11 17C7.69 17 5 14.31 5 11C5 7.69 7.69 5 11 5C14.31 5 17 7.69 17 11Z", "M20 20L15.5 15.5"] },
   // Not in App v8 (posting isn't in the MVP); kept for the Post screen, which Me's host entry still opens.
   post: { grid: 24, width: 1.5, paths: ["M7 3H17C19.2 3 21 4.8 21 7V17C21 19.2 19.2 21 17 21H7C4.8 21 3 19.2 3 17V7C3 4.8 4.8 3 7 3Z", "M12 7V17M7 12H17"] },
-  saved: { grid: 24, width: 1.6, paths: [HEART_24] },
-  savedFilled: { grid: 24, width: 1.6, paths: [HEART_24] },
+  saved: { grid: 24, width: 1.25, paths: [HEART_24] },
+  savedFilled: { grid: 24, width: 1.6, solid: true, paths: [HEART_24] },
   me: { grid: 24, width: 1.5, paths: ["M15.5 8.5C15.5 10.43 13.93 12 12 12C10.07 12 8.5 10.43 8.5 8.5C8.5 6.57 10.07 5 12 5C13.93 5 15.5 6.57 15.5 8.5Z", "M5 20C6 16.5 8.8 14.5 12 14.5C15.2 14.5 18 16.5 19 20"] },
+  // The tab that's open (App v8's `App / Tab bar`): the pin with its hole, and the head filled.
+  sceneFilled: {
+    grid: 24,
+    width: 1.5,
+    solid: true,
+    paths: [
+      "M12 21C12 21 5 14.8 5 9.5C5 7.64 5.74 5.86 7.05 4.55C8.36 3.24 10.14 2.5 12 2.5C13.86 2.5 15.64 3.24 16.95 4.55C18.26 5.86 19 7.64 19 9.5C19 14.8 12 21 12 21ZM13.4 9.5C13.4 8.73 12.77 8.1 12 8.1C11.23 8.1 10.6 8.73 10.6 9.5C10.6 10.27 11.23 10.9 12 10.9C12.77 10.9 13.4 10.27 13.4 9.5Z",
+    ],
+  },
+  meFilled: { grid: 24, width: 1.5, solid: true, paths: ["M15.5 8.5C15.5 10.43 13.93 12 12 12C10.07 12 8.5 10.43 8.5 8.5C8.5 6.57 10.07 5 12 5C13.93 5 15.5 6.57 15.5 8.5Z", "M5 20C6 16.5 8.8 14.5 12 14.5C15.2 14.5 18 16.5 19 20"] },
   back: { grid: 20, width: 1.6, paths: ["M16 10H4M9 15L4 10L9 5"] },
   chevronLeft: { grid: 24, width: 1.5, paths: ["M15 5L8 12L15 19"] },
   chevronRight: { grid: 24, width: 1.5, paths: ["M9 5L16 12L9 19"] },
+  // A menu row's (App v8 F1b), heavier than the list's.
+  chevronRow: { grid: 24, width: 2.4, paths: ["M9 5L16 12L9 19"] },
   chevronDown: { grid: 24, width: 1.5, paths: ["M5 9L12 16L19 9"] },
   close: { grid: 24, width: 1.5, paths: ["M6 6L18 18M18 6L6 18"] },
   share: { grid: 24, width: 1.5, paths: ["M12 4V15M16 8L12 4L8 8M5 13V19H19V13"] },
@@ -148,6 +169,11 @@ const DRAWINGS: Record<IconName, Drawing> = {
     ],
   },
   logOut: { grid: 20, width: 1.6, paths: ["M8 4H5C4.45 4 4 4.45 4 5V15C4 15.55 4.45 16 5 16H8M12 13.5L15.5 10L12 6.5M15.5 10H8"] },
+  // The ticket menu's (H1), on 24: a receipt, a turning-back arrow, a barred circle and a flag.
+  receipt: { grid: 24, width: 1.5, paths: ["M6 3.5L8 5L10 3.5L12 5L14 3.5L16 5L18 3.5V20.5L16 19L14 20.5L12 19L10 20.5L8 19L6 20.5V3.5Z", "M9.5 9.5H14.5M9.5 13.5H14.5"] },
+  refund: { grid: 24, width: 1.5, paths: ["M4.5 5V9.5H9M4.9 9.3C6.1 6.2 8.8 4.5 12 4.5C16.14 4.5 19.5 7.86 19.5 12C19.5 16.14 16.14 19.5 12 19.5C8.4 19.5 5.4 17 4.7 13.6"] },
+  cancel: { grid: 24, width: 1.5, paths: ["M20 12C20 16.42 16.42 20 12 20C7.58 20 4 16.42 4 12C4 7.58 7.58 4 12 4C16.42 4 20 7.58 20 12Z", "M6.5 6.5L17.5 17.5"] },
+  flag: { grid: 24, width: 1.5, paths: ["M6 20.5V4.5H17L14.5 8.5L17 12.5H6"] },
   offline: {
     grid: 20,
     width: 1.6,
@@ -190,7 +216,9 @@ export function Icon({ name, size = 24, color }: { name: IconName; size?: number
               strokeWidth={drawing.width}
               strokeLinecap="round"
               strokeLinejoin="round"
-              fill={name === "savedFilled" ? color : "none"}
+              fillRule="evenodd"
+              // Only closed shapes fill: an open stroke (the shoulders under a filled head) stays a line.
+              fill={drawing.solid && d.endsWith("Z") ? color : "none"}
             />
           ),
         )}

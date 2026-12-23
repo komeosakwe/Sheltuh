@@ -6,6 +6,7 @@ import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
+import { stripBottom } from "~/ui/Screen";
 import { Sheet } from "~/ui/Sheet";
 import { BuyBar, OPEN_FAILED_MESSAGE } from "./BuyBar";
 import { externalTicketsText } from "./checkout-link";
@@ -70,7 +71,7 @@ export function EventActionBar({ ref, ...props }: Props) {
   useImperativeHandle(ref, () => ({ openTickets: press }));
 
   return (
-    <View style={[styles.bar, { backgroundColor: palette.background, borderTopColor: DIVIDER, paddingBottom: Math.max(insets.bottom, space(2)) }]}>
+    <View style={[styles.bar, { backgroundColor: palette.background, borderTopColor: DIVIDER, paddingBottom: stripBottom(insets.bottom) }]}>
       {failed ? (
         <AppText variant="fBodyS" tone="danger" accessibilityRole="alert">
           {OPEN_FAILED_MESSAGE}
@@ -127,10 +128,10 @@ export function EndedBar({
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.bar, { backgroundColor: palette.background, borderTopColor: DIVIDER, paddingBottom: Math.max(insets.bottom, space(2)) }]}>
+    <View style={[styles.bar, { backgroundColor: palette.background, borderTopColor: DIVIDER, paddingBottom: stripBottom(insets.bottom) }]}>
       <View style={styles.row}>
         <View style={styles.price}>
-          <AppText variant="fBodyMStrong">This night’s over.</AppText>
+          <AppText variant="fTitleS">This night’s over.</AppText>
           {next ? (
             <Pressable
               accessibilityRole="link"
@@ -139,7 +140,7 @@ export function EndedBar({
               onPress={() => onNext(next)}
               style={({ pressed }) => [styles.next, pressed && styles.pressed]}
             >
-              <AppText variant="fMono" tone="muted" style={styles.underline}>
+              <AppText variant="fMonoRegular" tone="muted">
                 {nextOneLabel(next, now)}
               </AppText>
             </Pressable>
@@ -160,7 +161,6 @@ export function nextOneLabel(next: SheltuhEvent, now: Date): string {
 const styles = StyleSheet.create({
   next: { alignSelf: "flex-start", marginTop: space(1) },
   pressed: { opacity: 0.6 },
-  underline: { textDecorationLine: "underline" },
   bar: { borderTopWidth: 1, paddingTop: space(2), paddingHorizontal: space(2), rowGap: space(1) },
   row: { width: "100%", maxWidth: 560, alignSelf: "center", flexDirection: "row", alignItems: "center", columnGap: space(2) },
   price: { flex: 1 },

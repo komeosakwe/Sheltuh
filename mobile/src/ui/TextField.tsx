@@ -2,7 +2,7 @@ import { forwardRef, useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from "react-native";
 import { useFanLook } from "~/theme/fan-look";
 import { usePalette } from "~/theme/palette";
-import { radius, space, strokeControl, type } from "~/theme/tokens";
+import { figma, radius, space, strokeControl, type } from "~/theme/tokens";
 import { AppText } from "./AppText";
 import { fieldStroke } from "./fan-look";
 
@@ -19,6 +19,8 @@ interface Props extends Omit<TextInputProps, "style"> {
   help?: string;
   /** The box's least height, when a frame draws it taller than A2–A6's 58 (E4's are 60). */
   minHeight?: number;
+  /** On the raised grey App v8 draws a long field's box with the subtle 1pt line (H9), orange once focused. */
+  subtle?: boolean;
 }
 
 /** App v8's field (A2–A6): 58 tall, its mono label inside the stroke, over the text. */
@@ -29,7 +31,7 @@ const FIELD_HEIGHT = 58;
  * rest (WCAG 1.4.11, docs/design/app-fan-b1.md #19), 2pt in orange while focused, red with an error (also in words).
  * A tap anywhere on the box focuses the text. VoiceOver reads the label, then the error.
  */
-export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, error, formError, help, minHeight, onFocus, onBlur, ...input }, ref) {
+export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, error, formError, help, minHeight, subtle = false, onFocus, onBlur, ...input }, ref) {
   const palette = usePalette();
   const look = useFanLook();
   const said = error ?? formError;
@@ -41,14 +43,14 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
     if (typeof ref === "function") ref(node);
     else if (ref) ref.current = node;
   };
-  const stroke = said ? { borderColor: palette.danger, borderWidth: focused ? 2 : strokeControl } : fieldStroke(look, palette, focused);
+  const stroke = said ? { borderColor: palette.danger, borderWidth: focused ? 2 : strokeControl } : subtle && !focused ? { borderColor: figma.line, borderWidth: 1 } : fieldStroke(look, palette, focused);
   return (
     <View style={styles.field}>
       {/* The box is for the pointer only: the input says its own name (with any error), so the label is hidden. */}
       <Pressable
         accessible={false}
         onPress={() => inputRef.current?.focus()}
-        style={[styles.box, stroke, { paddingHorizontal: space(2) - stroke.borderWidth, paddingVertical: space(1) - stroke.borderWidth }, minHeight ? { minHeight } : null]}
+        style={[styles.box, stroke, { paddingHorizontal: space(2) + strokeControl - stroke.borderWidth, paddingVertical: space(1) + strokeControl - stroke.borderWidth }, minHeight ? { minHeight } : null]}
       >
         <AppText variant="fMonoRegular" tone="muted" accessibilityElementsHidden importantForAccessibility="no">
           {label}

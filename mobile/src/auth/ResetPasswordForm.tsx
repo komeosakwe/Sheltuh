@@ -18,6 +18,8 @@ interface Props {
   /** The password is changed and the reset session ended: back to sign in. */
   onDone: () => void;
   onBack: () => void;
+  /** Already in the email field (the signed-in account's, from Account). */
+  initialEmail?: string;
 }
 
 
@@ -30,10 +32,10 @@ const formFields = (fields: readonly AuthField[]): Field[] => fields.filter((fie
  * session, and it's ended, so they sign in with the new one. A password Supabase refuses keeps the checked code:
  * the retry sends only the new password. Leaving the screen, or "Send a new code", ends the code's session.
  */
-export function ResetPasswordForm({ onDone, onBack }: Props) {
+export function ResetPasswordForm({ onDone, onBack, initialEmail = "" }: Props) {
   const auth = useAuth();
   const [step, setStep] = useState<"request" | "confirm">("request");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<Field, string>>>({});

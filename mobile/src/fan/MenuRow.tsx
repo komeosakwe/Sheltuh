@@ -1,68 +1,66 @@
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { usePalette } from "~/theme/palette";
-import { space } from "~/theme/tokens";
+import { figma, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Icon, type IconName } from "~/ui/Icon";
 
 interface Props {
   title: string;
-  detail?: string;
   onPress: () => void;
-  last?: boolean;
-  /** "link" goes somewhere (a chevron); "button" acts here (Sign out), with no chevron. */
+  /** "link" goes somewhere; "button" acts here (Log out). */
   role?: "link" | "button";
-  /** A short status in mono before the chevron (App v8 HO5's "Under review"), said after the title. */
+  /** A value in mono before the chevron (F5's email, F6's count, HO5's "Under review"), said after the title. */
   badge?: string;
-  /** A 20pt icon at the left (App v8's menu and settings rows), the title then in regular weight. */
+  /** A 20pt icon at the left. */
   icon?: IconName;
-  /** A row to be careful with (Report this event): its icon and title in `danger`. */
-  danger?: boolean;
+  /** Said after the row's name ("Opens in your browser"). */
+  hint?: string;
 }
 
-/** A row of Me's: a title, an optional line under it, and a chevron when it goes somewhere. */
-export function MenuRow({ title, detail, onPress, last = false, role = "link", badge, icon, danger = false }: Props) {
+/**
+ * App v8's `App / Menu row` (F1b, F5, F6, F8, U3): 54 tall (57 with a badge), a 20 icon, the title (Body/M) and a 16
+ * chevron, over a 1pt line. Stacked with no gap in a sheet; 8 apart on a page (MenuRows).
+ */
+export function MenuRow({ title, onPress, role = "link", badge, icon, hint }: Props) {
   const palette = usePalette();
-  // The divider is on a wrapper, the column's width: the row's pressed fill overhangs it by 8 each side, the line doesn't.
+  // The line is on a wrapper, the column's width: the row's pressed fill overhangs it by 8 each side, the line doesn't.
   return (
-    <View style={!last && { borderBottomWidth: 1, borderBottomColor: palette.surfaceBorder }}>
+    <View style={styles.line}>
       <Pressable
         accessibilityRole={role}
-        accessibilityLabel={[title, badge, detail].filter(Boolean).join(", ")}
+        accessibilityLabel={[title, badge].filter(Boolean).join(", ")}
+        accessibilityHint={hint}
         onPress={onPress}
         style={({ pressed }) => [styles.row, pressed && { backgroundColor: palette.hover }]}
       >
-        {icon ? <Icon name={icon} size={20} color={danger ? palette.danger : palette.foreground} /> : null}
-        <View style={styles.text}>
-          <AppText variant={icon ? "fBodyM" : "itemTitle"} tone={danger ? "danger" : undefined}>
-            {title}
-          </AppText>
-          {detail ? (
-            <AppText variant="bodyS" tone="muted">
-              {detail}
-            </AppText>
-          ) : null}
-        </View>
+        {icon ? <Icon name={icon} size={20} color={palette.foreground} /> : null}
+        <AppText variant="fBodyM" style={styles.title}>
+          {title}
+        </AppText>
         {badge ? (
-          <View style={[styles.badge, { backgroundColor: palette.hover }]}>
-            <AppText variant="fMono">{badge}</AppText>
+          <View style={styles.badge}>
+            <AppText variant="fMono" numberOfLines={1}>
+              {badge}
+            </AppText>
           </View>
         ) : null}
-        {role === "link" ? <Icon name="chevronRight" color={palette.muted} /> : null}
+        <Icon name="chevronRow" size={16} color={palette.muted} />
       </Pressable>
     </View>
   );
 }
 
+/** A page's rows, 8 apart (F5, F6, F8). */
+export function MenuRows({ children }: { children: ReactNode }) {
+  return <View style={styles.rows}>{children}</View>;
+}
+
 const styles = StyleSheet.create({
-  badge: { paddingHorizontal: space(1), paddingVertical: 4, borderRadius: 6 },
-  row: {
-    minHeight: 64,
-    paddingVertical: space(1.5),
-    flexDirection: "row",
-    alignItems: "center",
-    columnGap: space(2),
-    marginHorizontal: -space(1),
-    paddingHorizontal: space(1),
-  },
-  text: { flex: 1, rowGap: 2 },
+  rows: { rowGap: space(1) },
+  line: { borderBottomWidth: 1, borderBottomColor: figma.line },
+  row: { minHeight: 53, paddingVertical: space(2), flexDirection: "row", alignItems: "center", columnGap: space(2), marginHorizontal: -space(1), paddingHorizontal: space(1) },
+  title: { flexGrow: 1, flexShrink: 0 },
+  // A long email shortens, never the title.
+  badge: { flexShrink: 1, minHeight: 24, justifyContent: "center", paddingHorizontal: space(1), borderRadius: 4, backgroundColor: figma.line },
 });

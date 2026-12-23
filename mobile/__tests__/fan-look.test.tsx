@@ -248,7 +248,7 @@ describe("the fan side's look (tokens.ts fanLook)", () => {
       expect(apply).toHaveStyle({ backgroundColor: light.accent });
       expect(apply).not.toHaveStyle({ alignSelf: "center" });
       expect(screen.getByTestId("range-thumb-dot-low")).toHaveStyle({ backgroundColor: light.foreground });
-      expect(screen.getByTestId("range-track")).toHaveStyle({ backgroundColor: light.surfaceBorder });
+      expect(screen.getByTestId("range-track")).toHaveStyle({ backgroundColor: light.muted });
       expect(screen.getByText("A$100+", { includeHiddenElements: true })).toHaveStyle({ color: light.muted });
     });
 

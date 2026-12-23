@@ -54,7 +54,7 @@ export function FollowButton({ organiserId, hostName, variant, onPress, stacked 
         ref={self}
         size="s"
         hug
-        variant="outline"
+        variant={following ? "outline" : "outlineSignal"}
         icon={following ? "check" : undefined}
         label={following ? "Following" : "Follow"}
         accessibilityLabel={label}

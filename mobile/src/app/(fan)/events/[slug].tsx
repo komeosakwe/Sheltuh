@@ -17,6 +17,7 @@ import { EventMenu } from "~/fan/EventMenu";
 import { FanHeader } from "~/fan/FanHeader";
 import { GoingPrompt } from "~/fan/GoingPrompt";
 import { useMember } from "~/fan/member/MemberProvider";
+import { WhosGoingSheet } from "~/fan/people/WhosGoingSheet";
 import { RefreshNotice } from "~/fan/FeedParts";
 import { SaveButton } from "~/fan/SaveButton";
 import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "~/fan/share";
@@ -25,6 +26,7 @@ import { useEvent } from "~/fan/useEvent";
 import { ticketPanel } from "~/fan/ticket-panel";
 import { useGoing } from "~/fan/useGoing";
 import { useImGoing } from "~/fan/useImGoing";
+import { useMissedOut } from "~/fan/useMissedOut";
 import { useNextOne } from "~/fan/useNextOne";
 import { goesToSeatPage, hasEnded, parseTrackingRef } from "~/shared";
 import { usePalette } from "~/theme/palette";
@@ -65,10 +67,12 @@ export default function EventScreen() {
   // The going row's "Are you going too?", and the bar whose tickets it can lead to.
   const [asking, setAsking] = useState(false);
   const goingRow = useRef<HostInstance | null>(null);
+  const [listing, setListing] = useState(false);
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<PressableInstance>(null);
   const ended = event !== null && hasEnded(event, now);
   const nextOne = useNextOne(api, ended ? event : null);
+  const missedOut = useMissedOut(api, ended && member.signedIn ? event : null);
   const bar = useRef<EventActionBarHandle>(null);
   const askGoing = (opener: RefObject<HostInstance | null>) => {
     // Signed out (a session that ended here): sign in first, then the question, on this event.
@@ -174,6 +178,7 @@ export default function EventScreen() {
                 // Signed in, only once there's something to offer (what this account can do is read).
                 onGoingRow={!member.signedIn || imGoing.ask ? askGoing : undefined}
                 goingRowRef={goingRow}
+                missedOut={missedOut}
                 // Opened from this host's page: back to it, rather than another copy on top.
                 onHost={(organiserId) => {
                   if (!backTo("organisers/[organiserId]", { organiserId })) router.push({ pathname: "/organisers/[organiserId]", params: { organiserId } });
@@ -202,6 +207,9 @@ export default function EventScreen() {
           ) : ended ? (
             <EndedBar event={event} next={nextOne} now={now} onNext={(next) => router.push({ pathname: "/events/[slug]", params: { slug: next.slug } })} />
           ) : null}
+          {event.ticketingMode !== "external" ? (
+            <WhosGoingSheet visible={listing} eventId={event.id} count={going.going} onClose={() => setListing(false)} returnFocusTo={goingRow} />
+          ) : null}
           <EventMenu visible={menu} event={event} ended={ended} onClose={() => setMenu(false)} returnFocusTo={menuButton} />
           {imGoing.ask ? (
             <GoingPrompt
@@ -216,7 +224,7 @@ export default function EventScreen() {
               onGoing={() => imGoing.press(goingRow)}
               onTickets={() => bar.current?.openTickets()}
               // The list of names is a Sheltüh-ticketed event's only (one sold elsewhere has just a count).
-              onList={event.ticketingMode !== "external" && going.list ? () => router.push({ pathname: "/going/[eventId]", params: { eventId: event.id } }) : undefined}
+              onList={event.ticketingMode !== "external" && going.list ? () => setListing(true) : undefined}
               returnFocusTo={goingRow}
             />
           ) : null}

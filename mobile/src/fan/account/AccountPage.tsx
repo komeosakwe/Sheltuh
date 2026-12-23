@@ -1,40 +1,46 @@
 import { useRouter } from "expo-router";
-import { StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { AccessibilityInfo, Linking } from "react-native";
 import { useAuth } from "~/auth/AuthProvider";
-import { MenuRow } from "~/fan/MenuRow";
-import { usePalette } from "~/theme/palette";
-import { space } from "~/theme/tokens";
+import { MenuRow, MenuRows } from "~/fan/MenuRow";
+import { SUPPORT_EMAIL } from "~/shared";
 import { AppText } from "~/ui/AppText";
-import { Icon } from "~/ui/Icon";
+import { NO_MAIL_APP } from "./HelpScreen";
 import { SettingsScreen } from "./SettingsScreen";
 
-/** Account (App v8 F5): the email it signs in with, and deleting it. (Change password has no signed-in form yet.) */
+/** The email that asks support to change the account's address: neither the app nor the website can yet. */
+export const CHANGE_EMAIL_HREF = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("Change my email")}`;
+
+/** Account (App v8 F5): the email it signs in with, its password, and deleting it. */
 export function AccountPage() {
   const router = useRouter();
-  const palette = usePalette();
   const { state } = useAuth();
-  const email = state.status === "signed-in" ? state.email : undefined;
+  const [failed, setFailed] = useState(false);
+  const changeEmail = () => {
+    setFailed(false);
+    Linking.openURL(CHANGE_EMAIL_HREF).catch(() => {
+      setFailed(true);
+      AccessibilityInfo.announceForAccessibility(NO_MAIL_APP);
+    });
+  };
   return (
     <SettingsScreen title="Account">
-      <View>
-        {email ? (
-          <View accessible accessibilityLabel={`Email, ${email}`} style={[styles.email, { borderBottomColor: palette.surfaceBorder }]}>
-            <Icon name="mail" size={20} color={palette.foreground} />
-            <View style={styles.words}>
-              <AppText variant="fBodyM">Email</AppText>
-              <AppText variant="fMono" tone="muted" selectable>
-                {email}
-              </AppText>
-            </View>
-          </View>
-        ) : null}
-        <MenuRow title="Delete account" icon="account" onPress={() => router.push("/delete-account")} last />
-      </View>
+      <MenuRows>
+        <MenuRow
+          title="Email"
+          icon="mail"
+          badge={state.status === "signed-in" ? state.email : undefined}
+          hint="To change it, writes an email to Sheltüh"
+          onPress={changeEmail}
+        />
+        <MenuRow title="Change password" icon="privacy" onPress={() => router.push("/settings/password")} />
+        <MenuRow title="Delete account" icon="account" onPress={() => router.push("/delete-account")} />
+      </MenuRows>
+      {failed ? (
+        <AppText variant="fBodyS" tone="danger" selectable>
+          {NO_MAIL_APP}
+        </AppText>
+      ) : null}
     </SettingsScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  email: { minHeight: 64, paddingVertical: space(1.5), flexDirection: "row", alignItems: "center", columnGap: space(2), borderBottomWidth: 1 },
-  words: { flex: 1, rowGap: 2 },
-});

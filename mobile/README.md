@@ -127,13 +127,13 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
 - `src/app/`: the screens (Expo Router), in two groups that keep their URLs. `(fan)/` needs no sign-in:
   `(tabs)/` (Scene `index.tsx`, `search.tsx`, `me.tsx`, with the app's own tab bar), `events/[slug].tsx`, and
   `account/` (a fan's own sign-in, create an account, confirm the email, reset the password; see Fan accounts),
-  `settings/` (Me's ⋯ menu: Account, Edit profile, Privacy, Blocked people, Help), `going/[eventId].tsx` (who's
-  going) and `people/` (a member's profile, reporting them).
+  `settings/` (Me's ⋯ menu: Account, Edit profile, Privacy, Blocked people, Help) and `people/` (a member's
+  profile, reporting them, your followers and following). Who's going is a sheet over the event page.
   `(host)/` is the door's side: sign in, reset password, `door/` (the picker) and `door/[eventId]/` (the event's
   counters and the scanner), behind `Stack.Protected` (signed out, `/door` goes to `/sign-in`; signed in,
   `/sign-in` goes to `/door`). An offline session's retry shows only there, so Scene still works offline.
   `acknowledgements.tsx` is About and legal (the site's privacy, terms and help pages, account deletion in the app, and
-  the fonts' licence), reached from Me and, signed out, from Welcome.
+  the fonts' licence), reached from Me's Help.
 - `src/fan/`: the fan side. `paged-events.ts` (reading the feed page by page; no React), `event-cache.ts` (the
   in-memory copy an event page shows at once), `filters.ts` (When, Price and Scene: what the API filters and what
   the phone checks), `useEventFeed`, `useEvent`, `checkout-link.ts` (where Get tickets goes, with a tracking

@@ -1,28 +1,31 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AccessibilityInfo } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type RequestOptions } from "~/api/client";
-import WhosGoingRoute from "~/app/(fan)/going/[eventId]";
+import FollowersRoute from "~/app/(fan)/people/followers";
 import PersonRoute from "~/app/(fan)/people/[profileId]";
 import ReportRoute from "~/app/(fan)/people/report";
 import type { AuthContextValue } from "~/auth/AuthProvider";
-import { BLOCK_BODY } from "~/fan/people/MemberMenu";
+import { blockBody } from "~/fan/people/MemberMenu";
 import { isMemberPhotoPath } from "~/fan/people/MemberPhoto";
 import { peopleStore } from "~/fan/people/people-store";
 import { REASON_ERROR } from "~/fan/people/ReportScreen";
-import type { GoingAttendee, MemberProfile } from "~/shared";
+import { WhosGoingSheet } from "~/fan/people/WhosGoingSheet";
+import type { FollowMember, GoingAttendee, MemberFollow, MemberProfile, MemberSocialCounts } from "~/shared";
 import { eventId, fakeApi, publicEvent } from "./fan-fixtures";
 import { fakeAuth } from "./fake-auth";
-import { FanProviders, SIGNED_IN, SIGNED_OUT } from "./member-harness";
+import { FanProviders, SIGNED_IN } from "./member-harness";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+const mockClose = jest.fn();
 let mockParams: Record<string, string> = {};
 const mockFocus: { current: (() => void) | null } = { current: null };
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   // Called through (the mocks above aren't there yet when this runs).
-  const router = { push: (href: unknown) => mockPush(href), navigate: jest.fn(), back: () => mockBack(), replace: jest.fn(), canGoBack: () => true };
+  const router = { push: (href: unknown) => mockPush(href), navigate: jest.fn(), back: () => mockBack(), replace: jest.fn(), dismissTo: jest.fn(), canGoBack: () => true };
   return {
+    useIsFocused: () => true,
     useRouter: () => router,
     useLocalSearchParams: () => mockParams,
     useFocusEffect: (effect: () => void) =>
@@ -68,8 +71,7 @@ function api(route: Route) {
 const LIST = `/events/${eventId(1)}/going/attendees`;
 const show = (element: React.ReactElement, auth: AuthContextValue = fakeAuth(SIGNED_IN)) => render(<FanProviders auth={auth}>{element}</FanProviders>);
 const list = (auth?: AuthContextValue) => {
-  mockParams = { eventId: eventId(1) };
-  return show(<WhosGoingRoute />, auth);
+  return show(<WhosGoingSheet visible eventId={eventId(1)} count={null} onClose={mockClose} />, auth);
 };
 const person = (auth?: AuthContextValue) => {
   mockParams = { profileId: SAM_ID };
@@ -81,6 +83,7 @@ let announce: jest.SpyInstance;
 beforeEach(() => {
   mockPush.mockClear();
   mockBack.mockClear();
+  mockClose.mockClear();
   announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
 });
 afterEach(() => jest.restoreAllMocks());
@@ -89,9 +92,9 @@ describe("Who's going", () => {
   it("shows a face for each person: a tap opens a visible profile", async () => {
     mockApi = api((path) => (path === LIST ? { items: [sam, kim] } : undefined));
     await list();
-    await fireEvent.press(await screen.findByRole("link", { name: "Sam Lee" }));
+    expect((await screen.findByRole("button", { name: "Kim" })).props.accessibilityHint).toBe("Their profile is hidden. Opens Report and Block");
+    await fireEvent.press(screen.getByRole("link", { name: "Sam Lee" }));
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/people/[profileId]", params: { profileId: SAM_ID } });
-    expect(screen.getByRole("button", { name: "Kim" }).props.accessibilityHint).toBe("Their profile is hidden. Opens Report and Block");
   });
 
   it("someone with a hidden profile can still be blocked, after a question, and leaves the list", async () => {
@@ -104,9 +107,9 @@ describe("Who's going", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Kim" }));
     await fireEvent.press(await screen.findByRole("button", { name: /^Block (?!.*\?)/ }));
     expect(screen.getByRole("header", { name: "Block Kim?" })).toBeTruthy();
-    expect(screen.getByText(BLOCK_BODY)).toBeTruthy();
+    expect(screen.getByText(blockBody("Kim"))).toBeTruthy();
     expect(sent()).toEqual([]);
-    await fireEvent.press(screen.getByRole("button", { name: "Block Kim" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Block" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Kim" })).toBeNull());
     expect(sent()).toEqual([["POST", "/blocks", { attendeeId: kim.attendeeId }]]);
     expect(screen.getByRole("link", { name: "Sam Lee" })).toBeTruthy();
@@ -121,24 +124,25 @@ describe("Who's going", () => {
     await list();
     await fireEvent.press(await screen.findByRole("button", { name: "Kim" }));
     await fireEvent.press(await screen.findByRole("button", { name: /^Block (?!.*\?)/ }));
-    await fireEvent.press(screen.getByRole("button", { name: "Block Kim" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Block" }));
     expect(await screen.findByText("Couldn’t block them. Try again.")).toBeTruthy();
     expect(announce).toHaveBeenCalledWith("Couldn’t block them. Try again.");
   });
 
-  it("reads again on coming back once someone's been blocked on their profile", async () => {
+  it("closes for what a face opens (which would be under it), and reads again on the way back", async () => {
     mockApi = api((path) => (path === LIST ? { items: [sam] } : undefined));
     await list();
-    await screen.findByRole("link", { name: "Sam Lee" });
     const reads = () => mockApi.calls.filter((call) => call.path === LIST).length;
+    await fireEvent.press(await screen.findByRole("link", { name: "Sam Lee" }));
+    expect(screen.queryByRole("link", { name: "Sam Lee" })).toBeNull();
+    // Still open as far as the page knows: it's there again once this screen is back.
+    expect(mockClose).not.toHaveBeenCalled();
     await act(async () => mockFocus.current?.());
-    expect(reads()).toBe(1);
-    peopleStore.blocked();
-    await act(async () => mockFocus.current?.());
-    await waitFor(() => expect(reads()).toBe(2));
+    expect(await screen.findByRole("link", { name: "Sam Lee" })).toBeTruthy();
+    expect(reads()).toBe(2);
   });
 
-  it("needs a profile, a confirmed email and a sign-in, and reads no names without them", async () => {
+  it("needs a profile and a confirmed email, and reads no names without them (signed out, the page asks for a sign-in instead)", async () => {
     mockApi = api((path) => {
       if (path === "/profiles/me") throw new ApiError(404, "Not found.");
       return undefined;
@@ -149,9 +153,6 @@ describe("Who's going", () => {
     await screen.unmount();
     await list(fakeAuth({ ...SIGNED_IN, emailConfirmed: false } as typeof SIGNED_IN));
     expect(await screen.findByRole("button", { name: "Send code" })).toBeTruthy();
-    await screen.unmount();
-    await list(fakeAuth(SIGNED_OUT));
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
     expect(mockApi.calls.some((call) => call.path === LIST)).toBe(false);
   });
 
@@ -171,11 +172,10 @@ describe("Who's going", () => {
 });
 
 describe("a member's profile", () => {
-  it("shows what the API has of them, and their events open", async () => {
+  it("shows them and what they're going to, and their events open", async () => {
     mockApi = api((path) => (path === `/profiles/${SAM_ID}` ? PROFILE : undefined));
     await person();
     expect(await screen.findByRole("header", { name: "Sam Lee" })).toBeTruthy();
-    expect(screen.getByText("@samlee")).toBeTruthy();
     expect(screen.getByText("Gigs and zine fairs.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "@samlee on Instagram" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("link", { name: /^Here & Now, / }));
@@ -196,9 +196,116 @@ describe("a member's profile", () => {
     expect(peopleStore.subject()).toEqual({ target: { profileId: SAM_ID }, name: "Sam Lee" });
     await fireEvent.press(more);
     await fireEvent.press(await screen.findByRole("button", { name: /^Block (?!.*\?)/ }));
-    await fireEvent.press(screen.getByRole("button", { name: "Block Sam Lee" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Block" }));
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
     expect(sent()).toEqual([["POST", "/blocks", { profileId: SAM_ID }]]);
+  });
+
+  const followed = (follow: MemberFollow, more: Partial<MemberProfile> = {}): MemberProfile => ({ ...PROFILE, followerCount: 46, follow, ...more });
+
+  it("Follow (U1) follows, moves their number, and Following asks before unfollowing", async () => {
+    mockApi = api((path, options) => {
+      if (path === `/profiles/${SAM_ID}`) return followed({ status: "none", followsYou: false });
+      if (path === `/profiles/${SAM_ID}/follow`) return options.method === "DELETE" ? null : { status: "following", followsYou: false };
+      return undefined;
+    });
+    await person();
+    expect(await screen.findByLabelText("46 followers")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Follow Sam Lee" }));
+    expect(await screen.findByRole("button", { name: "Following Sam Lee" })).toBeTruthy();
+    expect(screen.getByLabelText("47 followers")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Following Sam Lee" }));
+    expect(await screen.findByRole("header", { name: "Unfollow Sam?" })).toBeTruthy();
+    expect(sent()).toHaveLength(1);
+    await fireEvent.press(screen.getByRole("button", { name: "Unfollow" }));
+    expect(await screen.findByRole("button", { name: "Follow Sam Lee" })).toBeTruthy();
+    expect(screen.getByLabelText("46 followers")).toBeTruthy();
+    expect(sent().map(([method, path]) => [method, path])).toEqual([["POST", `/profiles/${SAM_ID}/follow`], ["DELETE", `/profiles/${SAM_ID}/follow`]]);
+  });
+
+  it("someone who approves their followers: Requested, which a tap takes back", async () => {
+    mockApi = api((path, options) => {
+      if (path === `/profiles/${SAM_ID}`) return followed({ status: "none", followsYou: true });
+      if (path === `/profiles/${SAM_ID}/follow`) return options.method === "DELETE" ? null : { status: "requested", followsYou: true };
+      return undefined;
+    });
+    await person();
+    await fireEvent.press(await screen.findByRole("button", { name: "Follow back Sam Lee" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Requested Sam Lee" }));
+    expect(await screen.findByRole("button", { name: "Follow back Sam Lee" })).toBeTruthy();
+    // Asking isn't following.
+    expect(screen.getByLabelText("46 followers")).toBeTruthy();
+  });
+
+  it.each([
+    ["no_profile", "Make a profile before you follow people.", true],
+    ["profile_hidden", "Show your profile to other members before you follow people.", true],
+    ["follow_limit", "You're following 1000 people, the most there can be. Unfollow some first.", false],
+  ])("a refused follow (409 %s) says why, with the way on when there is one", async (code, message, leads) => {
+    mockApi = api((path) => {
+      if (path === `/profiles/${SAM_ID}`) return followed({ status: "none", followsYou: false });
+      if (path === `/profiles/${SAM_ID}/follow`) throw new ApiError(409, message, undefined, { code });
+      return undefined;
+    });
+    await person();
+    await fireEvent.press(await screen.findByRole("button", { name: "Follow Sam Lee" }));
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith(message);
+    expect(Boolean(screen.queryByRole("link", { name: "Edit profile" }))).toBe(leads);
+    expect(screen.getByRole("button", { name: "Follow Sam Lee" })).toBeTruthy();
+  });
+
+  it("a server without follows yet (503) says so; one that doesn't send them has no Follow", async () => {
+    mockApi = api((path) => {
+      if (path === `/profiles/${SAM_ID}`) return followed({ status: "none", followsYou: false });
+      if (path === `/profiles/${SAM_ID}/follow`) throw new ApiError(503, "This isn't available yet. Try again later.", undefined, { code: "member_social_unavailable" });
+      return undefined;
+    });
+    await person();
+    await fireEvent.press(await screen.findByRole("button", { name: "Follow Sam Lee" }));
+    expect(await screen.findByText("This isn't available yet. Try again later.")).toBeTruthy();
+    await screen.unmount();
+    mockApi = api((path) => (path === `/profiles/${SAM_ID}` ? PROFILE : undefined));
+    await person();
+    await screen.findByRole("header", { name: "Sam Lee" });
+    expect(screen.queryByRole("button", { name: /^Follow/ })).toBeNull();
+  });
+
+  it("Been to lists where they've been, only when they show it (U1); private plans say so (U2)", async () => {
+    mockApi = api((path) => {
+      if (path === `/profiles/${SAM_ID}`) return followed({ status: "none", followsYou: false }, { beenToCount: 18 });
+      if (path === `/profiles/${SAM_ID}/been-to`) return { items: [publicEvent(3, { title: "Open Studio", startsAt: "2025-10-10T06:00:00.000Z", endsAt: "2025-10-10T10:00:00.000Z" })] };
+      return undefined;
+    });
+    await person();
+    expect(await screen.findByLabelText("18 been to")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Going · 1" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: "Been to · 18" }));
+    expect(await screen.findByRole("link", { name: /^Open Studio, / })).toBeTruthy();
+    await screen.unmount();
+
+    mockApi = api((path) => (path === `/profiles/${SAM_ID}` ? followed({ status: "none", followsYou: false }, { goingHidden: true, upcomingEvents: [] }) : undefined));
+    await person();
+    expect(await screen.findByRole("header", { name: "Sam keeps this private" })).toBeTruthy();
+    expect(screen.queryByLabelText(/been to$/)).toBeNull();
+    await fireEvent.press(screen.getByRole("tab", { name: "Been to" }));
+    expect(screen.getByRole("header", { name: "Sam keeps this private" })).toBeTruthy();
+    expect(mockApi.calls.some((call) => call.path.endsWith("/been-to"))).toBe(false);
+  });
+
+  it("a follower can be taken off from their ⋯ menu; nobody else has the row", async () => {
+    mockApi = api((path, options) => {
+      if (path === `/profiles/${SAM_ID}`) return followed({ status: "following", followsYou: true });
+      if (path === `/me/followers/${SAM_ID}` && options.method === "DELETE") return null;
+      return undefined;
+    });
+    await person();
+    await fireEvent.press(await screen.findByRole("button", { name: "More about Sam Lee" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Remove follower" }));
+    await waitFor(() => expect(sent()).toEqual([["DELETE", `/me/followers/${SAM_ID}`, undefined]]));
+    await fireEvent.press(screen.getByRole("button", { name: "More about Sam Lee" }));
+    expect(await screen.findByRole("link", { name: "Report Sam" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove follower" })).toBeNull();
   });
 
   it("your own has no menu, and leads to Edit profile", async () => {
@@ -229,6 +336,100 @@ describe("a member's profile", () => {
   });
 });
 
+describe("followers and following (F4)", () => {
+  const COUNTS: MemberSocialCounts = { beenToCount: 0, followerCount: 1, followingCount: 1, followRequestCount: 0 };
+  const member = (n: number, displayName: string, follow: MemberFollow): FollowMember => ({ profileId: `22222222-2222-4222-8222-22222222222${n}`, displayName, username: displayName.toLowerCase(), hasAvatar: false, follow });
+  const mia = member(3, "Mia", { status: "none", followsYou: true });
+  const lists = (route: Route, counts = COUNTS) =>
+    api((path, options) => {
+      const answer = route(path, options);
+      if (answer !== undefined) return answer;
+      if (path === "/me") return { username: "alex.chen", upcomingCount: 0 };
+      if (path === "/me/social") return counts;
+      if (path === "/me/followers") return { items: [mia] };
+      return undefined;
+    });
+  const open = (tab?: string) => {
+    mockParams = tab ? { tab } : {};
+    return show(<FollowersRoute />);
+  };
+
+  it("lists the followers with Follow back, a row opens their profile, and Following is its own list", async () => {
+    mockApi = lists((path) => {
+      if (path === `/profiles/${mia.profileId}/follow`) return { status: "following", followsYou: true };
+      if (path === "/me/following/members") return { items: [member(4, "Jordan", { status: "following", followsYou: false })] };
+      return undefined;
+    });
+    await open();
+    expect(await screen.findByRole("header", { name: "alex.chen" })).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: "Followers · 1" })).toBeTruthy();
+    await fireEvent.press(await screen.findByRole("link", { name: "Mia, mia" }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/people/[profileId]", params: { profileId: mia.profileId } });
+    await fireEvent.press(screen.getByRole("button", { name: "Follow back Mia" }));
+    expect(await screen.findByRole("button", { name: "Following Mia" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: "Following · 1" }));
+    expect(await screen.findByRole("link", { name: "Jordan, jordan" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Mia, mia" })).toBeNull();
+  });
+
+  it("people waiting for a yes are over the followers: Approve and Decline each answer one", async () => {
+    let counts = { ...COUNTS, followRequestCount: 2 };
+    const theo = member(5, "Theo", { status: "none", followsYou: false });
+    const ines = member(6, "Ines", { status: "none", followsYou: false });
+    mockApi = lists((path, options) => {
+      if (path === "/me/social") return counts;
+      if (path === "/me/follow-requests") return { items: [theo, ines] };
+      if (path.startsWith("/me/follow-requests/")) {
+        counts = { ...counts, followRequestCount: counts.followRequestCount - 1 };
+        return options.method === "DELETE" ? null : { status: "none", followsYou: true };
+      }
+      return undefined;
+    });
+    await open();
+    expect(await screen.findByRole("header", { name: "Want to follow you · 2" })).toBeTruthy();
+    await fireEvent.press(await screen.findByRole("button", { name: "Approve Theo" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Approve Theo" })).toBeNull());
+    await fireEvent.press(screen.getByRole("button", { name: "Decline Ines" }));
+    await waitFor(() => expect(screen.queryByRole("header", { name: /^Want to follow you/ })).toBeNull());
+    expect(sent().map(([method, path]) => [method, path])).toEqual([["PUT", `/me/follow-requests/${theo.profileId}`], ["DELETE", `/me/follow-requests/${ines.profileId}`]]);
+  });
+
+  it("a request taken back meanwhile goes, saying so; a failed answer stays with why", async () => {
+    let status = 500;
+    const theo = member(5, "Theo", { status: "none", followsYou: false });
+    mockApi = lists((path) => {
+      if (path === "/me/social") return { ...COUNTS, followRequestCount: 1 };
+      if (path === "/me/follow-requests") return { items: [theo] };
+      if (path.startsWith("/me/follow-requests/")) throw new ApiError(status, "Request not found.");
+      return undefined;
+    });
+    await open();
+    await fireEvent.press(await screen.findByRole("button", { name: "Approve Theo" }));
+    expect(await screen.findByText("Couldn’t do that. Try again.")).toBeTruthy();
+    status = 404;
+    await fireEvent.press(screen.getByRole("button", { name: "Approve Theo" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Approve Theo" })).toBeNull());
+    expect(announce).toHaveBeenLastCalledWith("Theo took their request back.");
+  });
+
+  it("empty lists say so, and a failed one can be tried again", async () => {
+    let fail = true;
+    mockApi = lists((path) => {
+      if (path === "/me/followers" && fail) throw new ApiError(503, "This isn't available yet. Try again later.", undefined, { code: "member_social_unavailable" });
+      if (path === "/me/followers" || path === "/me/following/members") return { items: [] };
+      return undefined;
+    });
+    await open();
+    expect(await screen.findByText("This isn't available yet. Try again later.")).toBeTruthy();
+    fail = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("header", { name: "No followers yet" })).toBeTruthy();
+    await screen.unmount();
+    await open("following");
+    expect(await screen.findByRole("header", { name: "Not following anyone yet" })).toBeTruthy();
+  });
+});
+
 describe("reporting someone", () => {
   beforeEach(() => peopleStore.reportOn({ target: { attendeeId: kim.attendeeId }, name: "Kim" }));
 
@@ -242,6 +443,9 @@ describe("reporting someone", () => {
     await fireEvent.changeText(screen.getByLabelText(/^Tell us more/), "  Selling fake tickets.  ");
     await fireEvent.press(screen.getByRole("button", { name: "Send report" }));
     expect(await screen.findByRole("header", { name: "Thanks for telling us" })).toBeTruthy();
+    // H10: the whole screen, with no way back but Done; who reported is never shown to them.
+    expect(screen.getByText("The Sheltüh team reviews every report within 2 days. Kim won’t see your name.")).toBeTruthy();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(sent()).toEqual([["POST", "/reports", { attendeeId: kim.attendeeId, reason: "spam", details: "Selling fake tickets." }]]);
     await fireEvent.press(screen.getByRole("button", { name: "Done" }));
     expect(mockBack).toHaveBeenCalledTimes(1);

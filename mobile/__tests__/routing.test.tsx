@@ -25,7 +25,8 @@ import * as SettingsBlocked from "~/app/(fan)/settings/blocked";
 import * as SettingsHelp from "~/app/(fan)/settings/help";
 import * as SettingsPrivacy from "~/app/(fan)/settings/privacy";
 import * as SettingsProfile from "~/app/(fan)/settings/profile";
-import * as WhosGoing from "~/app/(fan)/going/[eventId]";
+import * as Followers from "~/app/(fan)/people/followers";
+import * as SettingsPassword from "~/app/(fan)/settings/password";
 import * as Person from "~/app/(fan)/people/[profileId]";
 import * as Report from "~/app/(fan)/people/report";
 import * as EventPage from "~/app/(fan)/events/[slug]";
@@ -114,7 +115,8 @@ const APP = {
   "(fan)/settings/help": SettingsHelp,
   "(fan)/settings/privacy": SettingsPrivacy,
   "(fan)/settings/profile": SettingsProfile,
-  "(fan)/going/[eventId]": WhosGoing,
+  "(fan)/people/followers": Followers,
+  "(fan)/settings/password": SettingsPassword,
   "(fan)/people/[profileId]": Person,
   "(fan)/people/report": Report,
   "(host)/_layout": HostLayout,
@@ -158,9 +160,14 @@ async function openApp(auth: AuthState, initialUrl = "/") {
   return renderRouter(APP, { initialUrl });
 }
 
-async function openDoorFromMe() {
+/** Signed in, the door is at the foot of Host on Sheltüh; Me without a usable session has it as a row. */
+async function openDoorFromMe(signedIn = true) {
   await fireEvent.press(await screen.findByRole("tab", { name: "Me" }));
-  await fireEvent.press(await screen.findByRole("link", { name: "Door check-in, For hosts and their door staff" }));
+  if (signedIn) {
+    await fireEvent.press(await screen.findByRole("button", { name: "Account menu" }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Host on Sheltüh" }));
+  }
+  await fireEvent.press(await screen.findByRole("link", { name: "Door check-in" }));
 }
 
 const SIGNED_IN: AuthState = { status: "signed-in", userId: "u", email: "door@example.com", isAdmin: false, emailConfirmed: true };
@@ -179,11 +186,10 @@ describe("the app's routes", () => {
     expect((mockApi as ReturnType<typeof fakeApi>).calls.filter((call) => call.path.startsWith("/events?"))).toEqual([]);
   });
 
-  it("reaches About and legal, and from there account deletion, from Welcome while signed out", async () => {
-    const app = await openApp({ status: "signed-out" });
-    await fireEvent.press(await screen.findByRole("link", { name: "About and legal" }));
+  it("has About and legal, and from there account deletion, while signed out (Welcome itself has no link to it, App v8 A1)", async () => {
+    const app = await openApp({ status: "signed-out" }, "/acknowledgements");
+    expect(await screen.findByRole("link", { name: "Privacy policy" })).toBeTruthy();
     expect(app.getPathname()).toBe("/acknowledgements");
-    expect(screen.getByRole("link", { name: "Privacy policy" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("link", { name: "Delete your account" }));
     expect(app.getPathname()).toBe("/delete-account");
     expect(await screen.findByRole("header", { name: "Delete account" })).toBeTruthy();
@@ -241,6 +247,7 @@ describe("the app's routes", () => {
     // A long press at large text shows the tab's name.
     expect(tabs[2]?.props.accessibilityLargeContentTitle).toBe("Saved");
     await fireEvent.press(screen.getByRole("tab", { name: "Me" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Account menu" }));
     await fireEvent.press(await screen.findByRole("link", { name: /^Host on Sheltüh/ }));
     expect(await screen.findByRole("header", { name: "Host on Sheltüh" })).toBeTruthy();
     expect(app.getPathname()).toBe("/post");
@@ -430,7 +437,7 @@ describe("the app's routes", () => {
     expect(await screen.findByRole("header", { name: "Door check-in" })).toBeTruthy();
     expect(app.getPathname()).toBe("/door");
     await fireEvent.press(screen.getByRole("button", { name: "Me" }));
-    expect(await screen.findByRole("link", { name: "About and legal" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Account menu" })).toBeTruthy();
     expect(app.getPathname()).toBe("/me");
   });
 
@@ -454,7 +461,7 @@ describe("the app's routes", () => {
     const app = await openApp(SIGNED_IN, "/door");
     expect(await screen.findByRole("header", { name: "Door check-in" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Me" }));
-    expect(await screen.findByRole("link", { name: "About and legal" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Account menu" })).toBeTruthy();
     expect(app.getPathname()).toBe("/me");
   });
 
@@ -475,7 +482,7 @@ describe("the app's routes", () => {
   it("keeps an offline session's retry inside the door's side: Scene still works, and Back leaves it", async () => {
     const app = await openApp({ status: "offline" });
     expect(await screen.findByRole("link", { name: /^Here & Now, / })).toBeTruthy();
-    await openDoorFromMe();
+    await openDoorFromMe(false);
     expect(await screen.findByText("Couldn’t reach Sheltüh")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Me" }));
     expect(await screen.findByRole("link", { name: "About and legal" })).toBeTruthy();
@@ -661,27 +668,27 @@ describe("the app's routes", () => {
       expect(app.getPathname()).toBe("/settings/account");
     });
 
-    it("from a Who's going list to a profile, its report page, and back the same way", async () => {
+    it("to a member's profile, its report page, and back the same way", async () => {
       const app = await openApp(SIGNED_IN);
       const base = mockApi;
       const profileId = "22222222-2222-4222-8222-222222222222";
       mockApi = fakeApi((path, options) => {
         if (path === "/profiles/me") return { displayName: "Alex", hasAvatar: false, suspended: false };
-        if (path.endsWith("/going/attendees")) return { items: [{ attendeeId: HOST_ID, displayName: "Sam Lee", isYou: false, profileId }] };
         if (path === `/profiles/${profileId}`) return { profileId, displayName: "Sam Lee", hasAvatar: false, isYou: false, upcomingEvents: [], canMessage: false };
         return base.request(path, options);
       });
-      await act(async () => router.push({ pathname: "/going/[eventId]", params: { eventId: publicEvent(1).eventId } }));
-      await fireEvent.press(await screen.findByRole("link", { name: "Sam Lee" }));
+      await act(async () => router.push({ pathname: "/people/[profileId]", params: { profileId } }));
       await fireEvent.press(await screen.findByRole("button", { name: "More about Sam Lee" }));
       await fireEvent.press(await screen.findByRole("link", { name: /^Report/ }));
-      expect(await screen.findByRole("header", { name: "Report Sam Lee" })).toBeTruthy();
+      expect(await screen.findByRole("header", { name: "Report Sam" })).toBeTruthy();
       // "report" is its own page, never read as a profile's id.
       expect(app.getPathname()).toBe("/people/report");
       await act(async () => router.back());
       expect(app.getPathname()).toBe(`/people/${profileId}`);
-      await act(async () => router.back());
-      expect(await screen.findByRole("header", { name: "Who’s going" })).toBeTruthy();
+      // "followers" is its own page too.
+      await act(async () => router.push("/people/followers"));
+      expect(app.getPathname()).toBe("/people/followers");
+      expect(await screen.findByRole("header", { name: "People" })).toBeTruthy();
     });
 
     it("opens each page off Me's ⋯ menu, and comes back to Me", async () => {
@@ -693,7 +700,7 @@ describe("the app's routes", () => {
         expect(await screen.findByRole("header", { name: row })).toBeTruthy();
         expect(app.getPathname()).toBe(path);
         await act(async () => router.back());
-        expect(await screen.findByRole("header", { name: "Me" })).toBeTruthy();
+        expect(await screen.findByRole("tab", { name: "Been to" })).toBeTruthy();
       }
     });
 

@@ -34,6 +34,8 @@ const mockPush = jest.fn();
 let mockParams: Record<string, string> = {};
 /** The page's focus callback (useFocusEffect): run as the page mounts, and again by a test, as a return to it. */
 const mockFocus: { current: (() => void) | null } = { current: null };
+/** Every screen part listening for focus (the page, and the Who's going sheet). */
+const mockFocusEffects = new Set<() => void>();
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
@@ -41,7 +43,8 @@ jest.mock("expo-router", () => {
     useLocalSearchParams: () => mockParams,
     useNavigation: () => ({ getState: () => undefined }),
     useFocusEffect: (effect: () => void) => {
-      mockFocus.current = effect;
+      mockFocusEffects.add(effect);
+      mockFocus.current = () => mockFocusEffects.forEach((run) => run());
       useEffect(() => effect(), [effect]);
     },
   };
@@ -187,11 +190,11 @@ describe("the event page", () => {
     expect(mockApi.calls.every((call) => call.options.auth === false)).toBe(true);
   });
 
-  it("shows the type in orange over the title, beside when in mono, muted (App v8 E1)", async () => {
+  it("shows the type as a tag over the title, then when and where in mono, muted (App v8 E1)", async () => {
     await openEvent(publicEvent(1, { title: "Here & Now" }));
     await screen.findByRole("header", { name: "Here & Now" });
-    expect(screen.getByText(pageWhen(publicEvent(1)))).toHaveStyle({ color: dark.muted });
-    expect(screen.getByText(/^Live music/)).toHaveStyle({ color: brand.signal });
+    expect(screen.getByText(`${pageWhen(publicEvent(1))} · Interconnect Studio`)).toHaveStyle({ color: dark.muted });
+    expect(screen.getByText("Live music", { includeHiddenElements: true })).toBeTruthy();
   });
 
   describe("Hosted by", () => {
@@ -201,11 +204,12 @@ describe("the event page", () => {
       expect(mockPush).toHaveBeenCalledWith({ pathname: "/organisers/[organiserId]", params: { organiserId: HOST_ID } });
     });
 
-    it("draws the host's 32pt logo radius 8 (App v8), with Host and the suburb under the name, and the S Follow", async () => {
+    it("draws the host's 32pt logo radius 8 (App v8), with only the name beside it, and the S Follow", async () => {
       await openEvent(publicEvent(1, { organiserName: "Here & Now Collective" }));
       const host = await screen.findByRole("link", { name: "Hosted by Here & Now Collective" });
       expect(screen.getByTestId("host-logo", { includeHiddenElements: true })).toHaveStyle({ width: 32, height: 32, borderRadius: radius.control });
-      expect(within(host).getByText("Host · Coburg North")).toBeTruthy();
+      expect(within(host).getByText("Here & Now Collective")).toBeTruthy();
+      expect(within(host).queryByText(/Coburg North/)).toBeNull();
       expect(screen.getByRole("button", { name: "Follow Here & Now Collective" })).toHaveStyle({ minHeight: 32 });
     });
 
@@ -293,10 +297,16 @@ describe("the event page", () => {
     });
   });
 
+  /** About's More: the rest of the text, and Good to know. */
+  const openMore = async () => fireEvent.press(await screen.findByRole("button", { name: "More about this event" }));
+
   describe("About", () => {
     it("shows the host's formatting, with only https links, opening in the in-app browser", async () => {
       await openEvent(publicEvent(1, { description: "A **phone-free** night.\n\nMore at https://example.com/more. Old: http://example.com/old" }));
       expect(await screen.findByRole("header", { name: "About" })).toBeTruthy();
+      // Four lines, and the rest behind More.
+      expect(screen.queryByRole("link", { name: "https://example.com/more" })).toBeNull();
+      await openMore();
       expect(screen.getByText("phone-free").props.style).toEqual(expect.objectContaining({ fontFamily: "InstrumentSans-Bold" }));
       await fireEvent.press(screen.getByRole("link", { name: "https://example.com/more" }));
       expect(openBrowser).toHaveBeenCalledWith("https://example.com/more");
@@ -326,6 +336,7 @@ describe("the event page", () => {
   describe("Good to know", () => {
     it("shows the host's rows, the refund line and the consumer law statement", async () => {
       await openEvent(publicEvent(1, { beforeYouGo: [{ label: "Age", value: "18+ · bring photo ID" }], refundPolicy: "days_before", refundDays: 2 }));
+      await openMore();
       expect(await screen.findByRole("header", { name: "Good to know" })).toBeTruthy();
       expect(screen.getByLabelText("Age: 18+ · bring photo ID")).toBeTruthy();
       expect(screen.getByLabelText(/^Refunds: Refunds available until .* \(2 days before the event\)\.$/)).toBeTruthy();
@@ -334,12 +345,14 @@ describe("the event page", () => {
 
     it("says no refunds for change of mind by default", async () => {
       await openEvent(publicEvent(1));
+      await openMore();
       expect(await screen.findByLabelText("Refunds: No refunds for change of mind.")).toBeTruthy();
     });
 
     it("has no refund row for a free event, and no section without rows", async () => {
       await openEvent(publicEvent(1, { title: "Free night", ticketTypes: [ticket({ priceCents: 0 })] }));
       await screen.findByRole("header", { name: "Free night" });
+      expect(screen.queryByRole("button", { name: "More about this event" })).toBeNull();
       expect(screen.queryByRole("header", { name: "Good to know" })).toBeNull();
       expect(screen.queryByText(REFUND_ACL_STATEMENT)).toBeNull();
     });
@@ -783,7 +796,9 @@ describe("the event page", () => {
       await openEvent(publicEvent(1), {}, { mine, interest, going: { count: 0, closed: false, countHidden: true } });
       await fireEvent.press(await screen.findByRole("button", { name: /Are you going too\?$/ }));
       await fireEvent.press(await screen.findByRole("link", { name: "See who’s going" }));
-      expect(mockPush).toHaveBeenCalledWith({ pathname: "/going/[eventId]", params: { eventId: eventId(1) } });
+      // A sheet over the page (E6), not a page of its own.
+      expect(await screen.findByRole("header", { name: "Who’s going" })).toBeTruthy();
+      expect(mockPush).not.toHaveBeenCalled();
     });
 
     it("isn't there when the host switched Who's going off", async () => {
@@ -801,16 +816,16 @@ describe("the event page", () => {
     it("adds the event to a calendar through the site's calendar file, and closes", async () => {
       await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
       await openMenu();
-      await fireEvent.press(await screen.findByRole("link", { name: /^Add to calendar/ }));
+      await fireEvent.press(await screen.findByRole("button", { name: /^Add to calendar/ }));
       expect(openBrowser).toHaveBeenLastCalledWith(calendarUrl("here-and-now"));
-      await waitFor(() => expect(screen.queryByRole("link", { name: /^Add to calendar/ })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^Add to calendar/ })).toBeNull());
     });
 
     it("reports the event by email to Sheltüh, naming it", async () => {
       const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue();
       await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
       await openMenu();
-      await fireEvent.press(await screen.findByRole("link", { name: /^Report this event/ }));
+      await fireEvent.press(await screen.findByRole("button", { name: /^Report this event/ }));
       const url = decodeURIComponent(String(openURL.mock.calls[0]?.[0]));
       expect(url).toMatch(/^mailto:/);
       expect(url).toContain("Here & Now");
@@ -823,7 +838,7 @@ describe("the event page", () => {
       const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
       await openEvent(publicEvent(1, { title: "Here & Now" }));
       await openMenu();
-      await fireEvent.press(await screen.findByRole("link", { name: /^Report this event/ }));
+      await fireEvent.press(await screen.findByRole("button", { name: /^Report this event/ }));
       expect(await screen.findByText(REPORT_FAILED)).toBeTruthy();
       expect(announce).toHaveBeenCalledWith(REPORT_FAILED);
       openURL.mockRestore();
@@ -833,8 +848,8 @@ describe("the event page", () => {
       jest.setSystemTime(Date.parse("2026-11-15T00:00:00.000Z"));
       await openEvent(publicEvent(1, { title: "Here & Now" }));
       await openMenu();
-      expect(await screen.findByRole("link", { name: /^Report this event/ })).toBeTruthy();
-      expect(screen.queryByRole("link", { name: /^Add to calendar/ })).toBeNull();
+      expect(await screen.findByRole("button", { name: /^Report this event/ })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Add to calendar/ })).toBeNull();
     });
   });
 
@@ -1283,7 +1298,7 @@ describe("the event page", () => {
       expect(await screen.findByRole("header", { name: "Last week" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: /tickets|seats|checkout/i })).toBeNull();
       expect(screen.queryByText(/A\$/)).toBeNull();
-      expect(screen.getByText("This event has ended.")).toBeTruthy();
+      expect(screen.queryByText("This event has ended.")).toBeNull();
       // App v8 G1's bar: the night is over, and Follow host for the next one.
       expect(screen.getByText("This night’s over.")).toBeTruthy();
       // Two Follows (the host row's and the bar's), both naming the host.

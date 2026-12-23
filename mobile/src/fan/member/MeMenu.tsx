@@ -1,50 +1,52 @@
 import type { Href } from "expo-router";
 import type { RefObject } from "react";
-import { View, type HostInstance } from "react-native";
+import type { HostInstance } from "react-native";
 import { MenuRow } from "~/fan/MenuRow";
-import type { IconName } from "~/ui/Icon";
 import { Sheet } from "~/ui/Sheet";
 
-const ROWS: readonly { title: string; href: Href; icon: IconName }[] = [
-  { title: "Edit profile", href: "/settings/profile", icon: "edit" },
-  { title: "Host on Sheltüh", href: "/post", icon: "host" },
-  { title: "Account", href: "/settings/account", icon: "account" },
-  { title: "Privacy", href: "/settings/privacy", icon: "privacy" },
-  { title: "Help", href: "/settings/help", icon: "help" },
-];
-
 /**
- * Me's ⋯ menu (App v8 F1b), as far as the API goes: no Notifications (there are none yet). Sign out stays on Me
- * itself, with its own question.
+ * Me's ⋯ menu (App v8 F1b), row for row but Notifications: there are none to choose between yet (no API). Each row
+ * closes the sheet first: what it opens would be under the sheet's Modal.
  */
 export function MeMenu({
   visible,
   onClose,
   onOpen,
+  hostStatus,
+  onShare,
+  onLogOut,
   returnFocusTo,
 }: {
   visible: boolean;
   onClose: () => void;
   onOpen: (href: Href) => void;
+  /** Where the host application stands, beside Host on Sheltüh (HO5). */
+  hostStatus?: string;
+  /** Shares the profile's link, or null while there's none to share (no profile, or it's hidden): Edit profile instead. */
+  onShare: (() => void) | null;
+  onLogOut: () => void;
   returnFocusTo?: RefObject<HostInstance | null>;
 }) {
+  const then = (act: () => void) => () => {
+    onClose();
+    act();
+  };
+  const to = (href: Href) => then(() => onOpen(href));
   return (
-    <Sheet visible={visible} title="Your account" onClose={onClose} returnFocusTo={returnFocusTo}>
-      <View>
-        {ROWS.map((row, index) => (
-          <MenuRow
-            key={row.title}
-            title={row.title}
-            icon={row.icon}
-            last={index === ROWS.length - 1}
-            onPress={() => {
-              // The page opens under this sheet's Modal: the sheet closes first.
-              onClose();
-              onOpen(row.href);
-            }}
-          />
-        ))}
-      </View>
+    <Sheet menu visible={visible} title="Your account" onClose={onClose} returnFocusTo={returnFocusTo}>
+      <MenuRow title="Edit profile" icon="edit" onPress={to("/settings/profile")} />
+      <MenuRow
+        title="Share profile"
+        icon="share"
+        role={onShare ? "button" : "link"}
+        hint={onShare ? undefined : "Turn on Show my profile first, in Edit profile"}
+        onPress={onShare ? then(onShare) : to("/settings/profile")}
+      />
+      <MenuRow title="Host on Sheltüh" icon="host" badge={hostStatus} onPress={to("/post")} />
+      <MenuRow title="Account" icon="account" onPress={to("/settings/account")} />
+      <MenuRow title="Privacy" icon="privacy" onPress={to("/settings/privacy")} />
+      <MenuRow title="Help" icon="help" onPress={to("/settings/help")} />
+      <MenuRow title="Log out" icon="logOut" role="button" onPress={then(onLogOut)} />
     </Sheet>
   );
 }

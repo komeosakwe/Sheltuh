@@ -8,6 +8,7 @@ import { usePalette } from "~/theme/palette";
 import { space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
+import { EmptyState } from "~/ui/EmptyState";
 import { FeedFooter, RowPlaceholders } from "../FeedParts";
 import { FollowButton } from "../FollowButton";
 import { HostLogo } from "../HostLogo";
@@ -37,8 +38,8 @@ export function FollowedHosts({ api, onBrowse }: { api: ApiClient; onBrowse: () 
   }
   if (state.items.length === 0) {
     return (
-      <TabState
-        icon="host"
+      <EmptyState
+        dots
         title="No hosts saved"
         body="Follow a host from their page to see their next events here."
         actions={<Button hug size="m" variant="signal" label="Explore events" onPress={onBrowse} />}

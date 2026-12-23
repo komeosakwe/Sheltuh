@@ -4,16 +4,17 @@ import { AccessibilityInfo, AppState, RefreshControl, StyleSheet, View } from "r
 import { OFFLINE_MESSAGE } from "~/api/client";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
-import { usePalette } from "~/theme/palette";
-import { space } from "~/theme/tokens";
+import { PaletteScope, usePalette } from "~/theme/palette";
+import { figma, raisedPage, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { ButtonPair } from "~/ui/ButtonPair";
 import { siteUrl } from "~/ui/legal";
+import { Screen } from "~/ui/Screen";
+import { TextLink } from "~/ui/TextLink";
 import { useLargeText } from "../large-text";
-import { MenuRow } from "../MenuRow";
+import { FanHeader } from "../FanHeader";
 import { LINK_FAILED_MESSAGE, openInAppBrowser } from "../open-link";
-import { TabScreen } from "../TabScreen";
 import { ConfirmEmailState } from "./ConfirmEmailState";
 import { FAN_SIGN_IN, FAN_SIGN_UP } from "./MemberProvider";
 import { TabPlaceholder, TabState } from "./TabState";
@@ -21,7 +22,7 @@ import { useMyHost, type MyHostState } from "./useMyHost";
 
 /** The placeholder's name while the account's host is read. */
 const LOADING_LABEL = "Loading your host account";
-/** Under the apply button: the form is on the website, which has its own sign-in. */
+/** Said with the apply button: the form is on the website, which has its own sign-in. */
 export const APPLY_ON_WEB = "Opens the form on our website. Sign in there with the same account.";
 /** A rejected application with no reviewer note: the support address the site's help page gives (app/help). */
 export const REJECTED_NO_NOTE = "Email support@sheltuh.com.au if you’d like to know more or apply again.";
@@ -94,20 +95,29 @@ export function PostTab() {
   } else if (!account) {
     body = <TabPlaceholder label={LOADING_LABEL} />;
   } else {
-    body = <HostBody state={state} onRetry={reload} onDoor={() => router.push("/door")} onApply={apply} applyError={applyError} />;
+    body = <HostBody state={state} onRetry={reload} onApply={apply} applyError={applyError} />;
   }
 
   const loaded = account !== null && state.status !== "loading";
   return (
-    <TabScreen
-      title="Post"
-      testID="post-screen"
-      refreshControl={
-        loaded ? <RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={palette.foreground} colors={[palette.foreground]} /> : undefined
-      }
-    >
-      {body}
-    </TabScreen>
+    // HO2: the raised page, Back at its top left; no name in the bar (the page says "Host on Sheltüh" itself).
+    <PaletteScope palette={raisedPage}>
+      <View testID="post-screen" style={styles.fill}>
+        <FanHeader onBack={() => (router.canGoBack() ? router.back() : router.navigate("/me"))} />
+        <Screen
+          testID="post-scroll"
+          refreshControl={
+            loaded ? <RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={palette.foreground} colors={[palette.foreground]} /> : undefined
+          }
+        >
+          {body}
+          {/* Door staff have no application of their own: the door is in reach from here, whatever the account's host. */}
+          <View style={styles.door}>
+            <TextLink label="Door check-in" hint="For hosts and their door staff" onPress={() => router.push("/door")} />
+          </View>
+        </Screen>
+      </View>
+    </PaletteScope>
   );
 }
 
@@ -115,13 +125,11 @@ export function PostTab() {
 function HostBody({
   state,
   onRetry,
-  onDoor,
   onApply,
   applyError,
 }: {
   state: MyHostState;
   onRetry: () => void;
-  onDoor: () => void;
   onApply: () => void;
   applyError: string | null;
 }) {
@@ -137,7 +145,7 @@ function HostBody({
     case "none":
       return (
         <HostPitch
-          lead="For anyone who puts on nights in Melbourne: gigs, openings, workshops, pop-ups."
+          lead="For anyone who puts on nights in Melbourne — gigs, openings, workshops, pop-ups."
           actions={<ApplyOnWeb label="Apply" onApply={onApply} error={applyError} />}
         />
       );
@@ -178,7 +186,6 @@ function HostBody({
       // Approved. "Create an event" and "Your events" are B5's native poster: hidden until it ships, so the heading
       // says what the account is rather than offer posting.
       return (
-        <View>
           <TabState
             title="You’re a host"
             extra={
@@ -187,10 +194,6 @@ function HostBody({
               </AppText>
             }
           />
-          <View style={styles.rows}>
-            <MenuRow title="Door check-in" detail="For hosts and their door staff" onPress={onDoor} last />
-          </View>
-        </View>
       );
     }
   }
@@ -200,10 +203,7 @@ function HostBody({
 function ApplyOnWeb({ label, onApply, error }: { label: string; onApply: () => void; error: string | null }) {
   return (
     <View style={styles.apply}>
-      <Button hug variant="signal" label={label} hint="Opens our website" onPress={onApply} />
-      <AppText variant="fBodyS" tone="muted" style={styles.centred}>
-        {APPLY_ON_WEB}
-      </AppText>
+      <Button hug variant="signal" label={label} hint={APPLY_ON_WEB} onPress={onApply} />
       {error ? (
         <AppText variant="fBodyS" tone="danger" style={styles.centred}>
           {error}
@@ -215,9 +215,9 @@ function ApplyOnWeb({ label, onApply, error }: { label: string; onApply: () => v
 
 /** App v8 HO2's reasons to host here: each a heading and its line. */
 const HOST_REASONS = [
-  { title: "New faces for your room", body: "People nearby who like your kind of night find you in the feed and in search." },
+  { title: "New faces for your room", body: "People nearby who like your kind of night find you on the map and in the feed." },
   { title: "Tickets, sorted", body: "Sell in the app. Prices always include fees. Payouts go to your bank through Stripe." },
-  { title: "See who’s coming", body: "A going count on your event. Followers hear about your next one." },
+  { title: "See who’s coming", body: "Going count and avatars on your event. Followers hear about your next one." },
 ] as const;
 
 /**
@@ -228,34 +228,40 @@ function HostPitch({ lead, actions }: { lead: string; actions: ReactNode }) {
   return (
     <View style={styles.pitch}>
       <View style={styles.reason}>
-        <AppText variant="fH2" accessibilityRole="header">
+        <AppText variant="fDisplay" accessibilityRole="header" maxFontSizeMultiplier={1.4}>
           Host on Sheltüh
         </AppText>
-        <AppText variant="fBodyM" tone="muted">
+        <AppText variant="fBodyM" style={styles.words}>
           {lead}
         </AppText>
       </View>
-      {HOST_REASONS.map((reason) => (
-        <View key={reason.title} style={styles.reason}>
-          <AppText variant="fBodyMStrong" accessibilityRole="header">
-            {reason.title}
-          </AppText>
-          <AppText variant="fBodyM" tone="muted">
-            {reason.body}
-          </AppText>
-        </View>
-      ))}
+      <View style={styles.reasons}>
+        {HOST_REASONS.map((reason) => (
+          <View key={reason.title} style={styles.reason}>
+            <AppText variant="fTitleS" accessibilityRole="header">
+              {reason.title}
+            </AppText>
+            <AppText variant="fBodyM" style={styles.words}>
+              {reason.body}
+            </AppText>
+          </View>
+        ))}
+      </View>
       <View style={styles.next}>{actions}</View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  pitch: { rowGap: space(3) },
+  fill: { flex: 1 },
+  // HO2: 16 between its parts, 24 between the reasons, 8 from a heading to its words.
+  pitch: { rowGap: space(2) },
+  reasons: { rowGap: space(3) },
   reason: { rowGap: space(1) },
-  next: { marginTop: space(1) },
+  words: { lineHeight: 24, color: figma.soft },
+  next: {},
+  door: { alignItems: "center" },
   centred: { textAlign: "center" },
   apply: { rowGap: space(1), alignItems: "center" },
   extra: { marginTop: space(1) },
-  rows: { marginTop: space(3) },
 });

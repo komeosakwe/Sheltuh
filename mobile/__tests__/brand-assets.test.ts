@@ -36,7 +36,7 @@ describe("brand files copied from the web", () => {
     expect(otf.includes(Buffer.from("\0B\0o\0o\0t\0z\0y\0 \0T\0M", "latin1"))).toBe(true);
     expect(readFileSync(web("app/fonts/bootzy/Bootzy-Regular.woff2")).length).toBeGreaterThan(0);
     const bootzyStyles = Object.entries(type).filter(([, style]) => style.fontFamily === displayFont);
-    expect(bootzyStyles.map(([name]) => name).sort()).toEqual(["fDisplay", "fDisplayS"]);
+    expect(bootzyStyles.map(([name]) => name).sort()).toEqual(["fDisplay", "fDisplayS", "fEventTitle", "fTitle", "fTitleAbout", "fTitleM", "fTitleS"]);
     for (const [, style] of bootzyStyles) expect(style).not.toHaveProperty("fontWeight");
   });
 

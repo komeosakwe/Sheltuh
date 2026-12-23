@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePalette } from "~/theme/palette";
-import { space } from "~/theme/tokens";
+import { figma, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { IconButton } from "~/ui/IconButton";
 import { topBarTop } from "~/ui/Screen";
@@ -18,31 +18,44 @@ interface Props {
   divided?: boolean;
   /** Back can't be used right now (the delete screen while deleting): shown dimmed, said as dimmed. */
   backDisabled?: boolean;
-  /** A page name centred in the bar (App v8's settings and report screens). */
+  /** A page name centred in the bar, in Bootzy (App v8's settings, report and send screens). */
   title?: string;
+  /** A mono line under the name (H9's event, H11's ticket): then the bar ends in a hairline. */
+  subtitle?: string;
+  /** The space between the name and that line (H11: 8; H9: none). */
+  subtitleGap?: number;
 }
 
 /**
  * A fan stack screen's header (App v8 E1's top bar): Back at the left, its actions at the right, each a 40pt square
- * glass button (radius 8, a 20 icon), the row 56 from the top of a 390 by 844 phone and 8 above the content; a
- * title only where the screen has no heading of its own (settings, report).
+ * glass button (radius 8, a 20 icon), the row 56 from the top of a 390 by 844 phone and 8 above the content. With a
+ * page name (F5, F6, F8) the row is 50 from the top; with a line under the name too (H9, H11), both are centred beside
+ * Back over a hairline.
  */
-export function FanHeader({ onBack, actions, divided = false, backDisabled, title }: Props) {
+export function FanHeader({ onBack, actions, divided = false, backDisabled, title, subtitle, subtitleGap = 0 }: Props) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   return (
     <View
       style={[
         styles.bar,
-        { paddingTop: topBarTop(insets.top) + space(1), backgroundColor: palette.background, borderBottomColor: divided ? palette.surfaceBorder : palette.background },
+        { paddingTop: topBarTop(insets.top) + (title ? 2 : space(1)), backgroundColor: palette.background, borderBottomColor: subtitle ? figma.line : divided ? palette.surfaceBorder : palette.background },
+        subtitle ? styles.tall : null,
       ]}
     >
       <View style={[styles.row, { paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right }]}>
         <IconButton glass={40} icon="back" label="Back" onPress={onBack} disabled={backDisabled} />
         {title ? (
-          <AppText variant="fH4" accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.title}>
-            {title}
-          </AppText>
+          <View style={[styles.title, { rowGap: subtitleGap }]}>
+            <AppText variant="fTitle" accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.centred}>
+              {title}
+            </AppText>
+            {subtitle ? (
+              <AppText variant="fMonoRegular" tone="muted" style={[styles.centred, subtitle.length <= WIDE_SUBTITLE && styles.wideSubtitle]}>
+                {subtitle}
+              </AppText>
+            ) : null}
+          </View>
         ) : null}
         {actions ? <View style={styles.actions}>{actions}</View> : title ? <View style={styles.balance} /> : null}
       </View>
@@ -50,10 +63,17 @@ export function FanHeader({ onBack, actions, divided = false, backDisabled, titl
   );
 }
 
+/** H11's line runs 32 past the name's column each side, under Back's lower edge: as long as it stays one line there. */
+const WIDE_SUBTITLE = 43;
+
 const styles = StyleSheet.create({
   bar: { borderBottomWidth: 1, paddingBottom: space(1) - 1 },
   row: { minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  title: { flex: 1, textAlign: "center", paddingHorizontal: space(1) },
+  title: { flex: 1, paddingHorizontal: space(2) },
+  centred: { textAlign: "center" },
+  // H9: 54 of name and line, 16 to the hairline.
+  tall: { paddingBottom: space(2) },
+  wideSubtitle: { marginHorizontal: -space(4) },
   balance: { width: 40 },
   actions: { flexDirection: "row", columnGap: space(1) },
 });

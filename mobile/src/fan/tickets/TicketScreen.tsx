@@ -21,29 +21,30 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { accountOf, useAuth } from "~/auth/AuthProvider";
-import { eventZone, formatAud, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, reportEventHref, ticketNameWithGroup } from "~/shared";
+import { eventZone, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, reportEventHref, ticketNameWithGroup } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
-import { usePalette } from "~/theme/palette";
-import { figma, radius, space } from "~/theme/tokens";
+import { PaletteScope, usePalette } from "~/theme/palette";
+import { figma, radius, raisedPage, space } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
-import { Icon } from "~/ui/Icon";
+import { Icon, type IconName } from "~/ui/Icon";
+import { ResultScreen } from "~/ui/ResultScreen";
 import { StateMessage } from "~/ui/StateMessage";
 import { useNow } from "~/ui/useNow";
 import { useReducedMotion } from "~/ui/useReducedMotion";
 import { EventImage } from "../EventImage";
 import { eventShareContent, openShareSheet, SHARE_FAILED_MESSAGE } from "../share";
-import { siteUrl } from "~/ui/legal";
+import { openSitePage, siteUrl } from "~/ui/legal";
 import { useEvent } from "../useEvent";
 import { IconButton } from "~/ui/IconButton";
 import { Sheet } from "~/ui/Sheet";
 import { KEYBOARD_BEHAVIOR, KEYBOARD_DISMISS_MODE, topBarTop } from "~/ui/Screen";
 import { factColor } from "../fact-tone";
-import { MenuRow } from "../MenuRow";
+import { FanHeader } from "../FanHeader";
 import { CachedNotice } from "./CachedNotice";
 import { deviceTicketsCache } from "./device";
-import { SendTicketForm, TicketOnOffer } from "./SendTicket";
-import { liveTicket, SENDING_CLOSED } from "./send-words";
+import { SendTicketForm, WaitingToAccept } from "./SendTicket";
+import { liveTicket, nameFromEmail, sentBody, SENDING_CLOSED } from "./send-words";
 import { TicketPass } from "./TicketPass";
 import { passesOf, type PassTicket, type TicketView } from "./ticket-view";
 import {
@@ -54,7 +55,6 @@ import {
   orderWhenLine,
   oversoldBody,
   pagerLine,
-  paidLine,
   refundedBody,
   SUPPORT_EMAIL,
   venueLine,
@@ -119,6 +119,22 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
   const [menu, setMenu] = useState(false);
   // H2 and H3 are their own screens over the ticket, opened from the menu; Back returns to the menu.
   const [detail, setDetail] = useState<DetailPage | null>(null);
+  // Who a ticket was just sent to (H12), until "Back to my tickets".
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const backFromDetail = () => {
+    if (sentTo !== null) {
+      setSentTo(null);
+      setDetail(null);
+      return;
+    }
+    // H11 opens from Ticket information; H2 and H3 from the menu.
+    if (detail === "send") {
+      setDetail("tickets");
+      return;
+    }
+    setDetail(null);
+    setMenu(true);
+  };
   const reducedMotion = useReducedMotion();
   const more = useRef<PressableInstance>(null);
   const [shareFailed, setShareFailed] = useState(false);
@@ -171,6 +187,11 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
           onShown={setIndex}
           poster={poster}
           room={viewport ? viewport - space(3) : undefined}
+          waiting={
+            api && item?.kind === "order" && live?.transfer ? (
+              <WaitingToAccept key={live.transfer.transferId} api={api} orderId={item.orderId} offer={live.transfer} onCancelled={show} onUnsure={reload} />
+            ) : null
+          }
         />
       </>
     );
@@ -178,31 +199,22 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
 
   return (
     <View style={[styles.fill, { backgroundColor: palette.background }]}>
-      {/* App v8 F3's header: "Your tickets", which ticket is in view, and More (H1). */}
+      {/* App v8 F3's header: "Your tickets" in Bootzy, centred, and More (H1). */}
       <View
         style={[
           styles.header,
           {
-            paddingTop: topBarTop(insets.top),
+            paddingTop: topBarTop(insets.top) + 2,
             paddingLeft: space(2) + insets.left,
             paddingRight: space(2) + insets.right,
           },
         ]}
       >
-        <AppText variant="fH2" accessibilityRole="header" style={styles.flex}>
+        <View style={styles.balance} />
+        <AppText variant="fDisplay" accessibilityRole="header" maxFontSizeMultiplier={1.4} style={[styles.flex, styles.centred]}>
           Your tickets
         </AppText>
-        {passes.length > 1 && passes[shown] ? (
-          <AppText
-            variant="fMono"
-            tone="muted"
-            accessibilityLabel={pagerLine(shown, passes.length, passes[shown].checkedInAt !== null)}
-            accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
-          >
-            {`${shown + 1} of ${passes.length}`}
-          </AppText>
-        ) : null}
-        {view ? <IconButton ref={more} glass={40} icon="more" label="More" onPress={() => setMenu(true)} /> : null}
+        {view ? <IconButton ref={more} glass={40} icon="more" label="More" onPress={() => setMenu(true)} /> : <View style={styles.balance} />}
       </View>
       {focused && passes.length > 0 ? <KeepAwake /> : null}
       <ScrollView
@@ -224,11 +236,21 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
           {SHARE_FAILED_MESSAGE}
         </AppText>
       ) : null}
-      {/* F3's hint over the bottom row, when there's another ticket to swipe to. */}
-      {passes.length > 1 ? (
-        <AppText variant="fMono" tone="muted" style={[styles.centred, styles.hint]}>
-          Swipe for your next ticket
-        </AppText>
+      {/* F3's line over the bottom row, when there's another ticket to swipe to: the hint, and which one is in view. */}
+      {passes.length > 1 && passes[shown] ? (
+        <View style={styles.hint}>
+          <AppText variant="fMono" tone="muted">
+            Swipe for your next ticket
+          </AppText>
+          <AppText
+            variant="fMono"
+            tone="muted"
+            accessibilityLabel={pagerLine(shown, passes.length, passes[shown].checkedInAt !== null)}
+            accessibilityLiveRegion={Platform.OS === "android" ? "polite" : undefined}
+          >
+            {`${shown + 1} of ${passes.length}`}
+          </AppText>
+        </View>
       ) : null}
       {/* App v8 F3's bottom row: Share (the event's page) and Close, 48 squares 24 apart. No Add to wallet: the app
           can't sign a pass. Previous and Next ticket are screen reader actions on the card (WCAG 2.5.1). */}
@@ -237,74 +259,75 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
         <SquareButton icon="close" label="Close" onPress={back} />
       </View>
       {view ? (
-        <Sheet visible={menu} title={view.eventTitle} onClose={() => setMenu(false)} returnFocusTo={more}>
+        <Sheet menu visible={menu} title={view.eventTitle} onClose={() => setMenu(false)} returnFocusTo={more}>
           <TicketMenu
             view={view}
-            passes={passes}
-            send={live?.transfer?.transferId ? "offer" : live?.canSend && order?.transfers?.canSend ? "send" : order?.transfers?.reason === "closed" ? "closed" : null}
-            sendDetail={live?.transfer?.toName ? `Waiting for ${live.transfer.toName} to accept` : passes.length > 1 ? `Ticket ${shown + 1} of ${passes.length}` : undefined}
+            hasTickets={passes.length > 0}
             onOpen={(page) => {
               setMenu(false);
               setDetail(page);
             }}
-            onEventPage={(slug) => {
-              setMenu(false);
-              router.push({ pathname: "/events/[slug]", params: { slug } });
-            }}
+            onHost={
+              event.status === "ready" && event.event.organiserId
+                ? () => {
+                    setMenu(false);
+                    router.push({ pathname: "/organisers/[organiserId]", params: { organiserId: event.event.organiserId ?? "" } });
+                  }
+                : null
+            }
           />
         </Sheet>
       ) : null}
       {view ? (
-        <Modal
-          visible={detail !== null}
-          animationType={reducedMotion ? "none" : "slide"}
-          onRequestClose={() => {
-            setDetail(null);
-            setMenu(true);
-          }}
-        >
-          <DetailScreen
-            page={detail ?? "order"}
-            view={view}
-            passes={passes}
-            now={now}
-            cover={event.status === "ready" ? <EventImage event={event.event} uri={api?.assetUrl(event.event.imageUrl)} size={56} radius={radius.control} /> : null}
-            subtitle={passes.length > 1 ? `${view.eventTitle} · ticket ${shown + 1} of ${passes.length}` : view.eventTitle}
-            send={
-              api && item?.kind === "order" && live ? (
-                live.transfer ? (
-                  <TicketOnOffer
-                    api={api}
-                    orderId={item.orderId}
-                    offer={live.transfer}
-                    now={now}
-                    onTakenBack={(next) => {
-                      show(next);
+        <Modal visible={detail !== null} animationType={reducedMotion ? "none" : "slide"} onRequestClose={backFromDetail}>
+          {sentTo !== null ? (
+            <ResultScreen title={`Ticket sent to ${sentTo}`} body={sentBody(sentTo)} action={{ label: "Back to my tickets", onPress: backFromDetail }} />
+          ) : (
+            <DetailScreen
+              page={detail ?? "order"}
+              view={view}
+              passes={passes}
+              now={now}
+              cover={event.status === "ready" ? <EventImage event={event.event} uri={api?.assetUrl(event.event.imageUrl)} size={56} radius={radius.control} /> : null}
+              subtitle={[view.eventTitle, `ticket ${shown + 1} of ${passes.length}`, passes[shown]?.ticketTypeName].filter(Boolean).join(" · ")}
+              onEventPage={
+                view.eventListed && view.eventSlug
+                  ? () => {
                       setDetail(null);
-                    }}
-                    onUnsure={reload}
-                  />
-                ) : (
+                      router.push({ pathname: "/events/[slug]", params: { slug: view.eventSlug ?? "" } });
+                    }
+                  : null
+              }
+              sendable={(ticketCode) => order?.transfers?.canSend === true && liveTicket(order, ticketCode)?.canSend === true}
+              sendingClosed={order?.transfers?.reason === "closed"}
+              onSend={(at) => {
+                setIndex(at);
+                setDetail("send");
+              }}
+              send={
+                api && item?.kind === "order" && live && !live.transfer ? (
                   <SendTicketForm
                     api={api}
                     orderId={item.orderId}
                     ticketNumber={live.ticketNumber ?? shown + 1}
-                    senderName={view.kind === "order" ? (view.buyerName ?? "") : ""}
-                    // The page stays, now saying who it's waiting for (H12).
-                    onSent={show}
+                    senderName={(view.kind === "order" && view.buyerName) || nameFromEmail(auth.status === "signed-in" ? (auth.email ?? "") : "")}
+                    onSent={(next, name) => {
+                      show(next);
+                      setSentTo(name.split(" ")[0] || name);
+                    }}
                     onUnsure={reload}
                   />
+                ) : live?.transfer ? (
+                  // It had gone after all (an unsure answer, read again).
+                  <AppText variant="fBodyM">{`Waiting for ${live.transfer.toName ?? "them"} to accept.`}</AppText>
+                ) : (
+                  // Accepted, or gone from the order, while the page was open.
+                  <AppText variant="fBodyM">This ticket isn’t yours to send any more.</AppText>
                 )
-              ) : (
-                // Accepted, or gone from the order, while the page was open.
-                <AppText variant="fBodyM">This ticket isn’t yours to send any more.</AppText>
-              )
-            }
-            onBack={() => {
-              setDetail(null);
-              setMenu(true);
-            }}
-          />
+              }
+              onBack={backFromDetail}
+            />
+          )}
         </Modal>
       ) : null}
     </View>
@@ -319,6 +342,7 @@ function TicketBody({
   onShown,
   poster,
   room,
+  waiting,
 }: {
   view: TicketView;
   passes: PassTicket[];
@@ -327,6 +351,8 @@ function TicketBody({
   onShown: (index: number) => void;
   poster: (aspect: number) => ReactNode;
   room: number | undefined;
+  /** Under the ticket in view while someone has yet to accept it: "Waiting", and Cancel the send. */
+  waiting: ReactNode;
 }) {
   const zone = eventZone(view.eventTimeZone);
   let ended: ReactNode = null;
@@ -362,6 +388,7 @@ function TicketBody({
         onShown={onShown}
         card={{ title: view.eventTitle, lines, poster, room }}
       />
+      {waiting}
       {view.eventLastEntryAt && view.eventStartsAt ? (
         <AppText variant="fMono" tone="muted" style={styles.centred}>
           {`Last entry ${formatEventPageLastEntry(view.eventLastEntryAt, view.eventStartsAt, view.eventEndsAt, zone)}`}
@@ -377,74 +404,60 @@ function TicketBody({
 }
 
 /**
- * App v8's ticket menu (H1), as far as the app can act: Order details (H2), Ticket
- * information (H3), Send this ticket (H11, or who it's waiting for, H12), the event page, Sheltüh support by email,
- * and Report this event (an email, as the event page's menu has). The Figma's Contact the host, Refunds and Cancel order (H4–H8) have
- * no API yet, so a refund's terms are under Order details and support takes the rest.
+ * App v8's ticket menu (H1), its six rows. What the API can't do yet goes where it's dealt with today: Contact the
+ * host opens the host's page, Refunds the website's refund policy, and Cancel order and Report this event an email to
+ * Sheltüh. A ticket someone sent has no order to refund or cancel.
  */
-function TicketMenu({
-  view,
-  passes,
-  send,
-  sendDetail,
-  onOpen,
-  onEventPage,
-}: {
-  view: TicketView;
-  passes: PassTicket[];
-  /** What the pass in view offers: sending it, the offer that's out, "closed" (too near the start), or nothing. */
-  send: "send" | "offer" | "closed" | null;
-  sendDetail: string | undefined;
-  onOpen: (page: DetailPage) => void;
-  onEventPage: (slug: string) => void;
-}) {
-  const [noMail, setNoMail] = useState(false);
-  useAnnouncement(noMail ? NO_MAIL_APP : null);
+function TicketMenu({ view, hasTickets, onOpen, onHost }: { view: TicketView; hasTickets: boolean; onOpen: (page: DetailPage) => void; onHost: (() => void) | null }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  useAnnouncement(failed);
+  const open = (href: string) => () => {
+    setFailed(null);
+    Linking.openURL(href).catch(() => setFailed(`${NO_MAIL_APP} ${SUPPORT_EMAIL}`));
+  };
+  const own = view.kind === "order" && view.status === "paid";
   return (
-    <View style={styles.menu}>
-      <View>
-        <MenuRow
-          title="Order details" icon="wallet"
-          detail={view.kind === "order" ? `${view.reference} · ${paidLine(view.totalCents, formatAud)}` : view.reference}
-          onPress={() => onOpen("order")}
+    <View style={styles.menuRows}>
+      <MenuOption title="Order details" icon="receipt" onPress={() => onOpen("order")} />
+      {hasTickets ? <MenuOption title="Ticket information" icon="ticket" onPress={() => onOpen("tickets")} /> : null}
+      {onHost ? <MenuOption title="Contact the host" icon="mail" hint="Opens their page" onPress={onHost} /> : null}
+      {own ? <MenuOption title="Refunds" icon="refund" hint="Opens our refund policy in your browser" onPress={() => openSitePage(siteUrl("/refunds"))} /> : null}
+      {own ? (
+        <MenuOption
+          title="Cancel order"
+          icon="cancel"
+          hint="Writes an email to Sheltüh"
+          onPress={open(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Cancel order ${view.reference}`)}`)}
         />
-        {passes.length > 0 ? <MenuRow title="Ticket information" icon="ticket" onPress={() => onOpen("tickets")} /> : null}
-        {send === "send" || send === "offer" ? (
-          <MenuRow title={send === "send" ? "Send this ticket" : "Ticket on offer"} icon="share" detail={sendDetail} onPress={() => onOpen("send")} />
-        ) : null}
-        {view.eventListed && view.eventSlug ? <MenuRow title="Event page" icon="calendar" onPress={() => onEventPage(view.eventSlug ?? "")} /> : null}
-        <MenuRow
-          title="Contact Sheltüh support" icon="mail"
-          last={!(view.eventListed && view.eventSlug)}
-          onPress={() => {
-            setNoMail(false);
-            Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => setNoMail(true));
-          }}
-        />
-        {view.eventListed && view.eventSlug ? (
-          <MenuRow
-            title="Report this event" icon="alert"
-            danger
-            role="button"
-            last
-            onPress={() => {
-              setNoMail(false);
-              Linking.openURL(reportEventHref(view.eventTitle, view.eventSlug ?? "", siteUrl(""), SUPPORT_EMAIL)).catch(() => setNoMail(true));
-            }}
-          />
-        ) : null}
-      </View>
-      {send === "closed" ? (
-        <AppText variant="fBodyS" tone="muted">
-          {SENDING_CLOSED}
-        </AppText>
       ) : null}
-      {noMail ? (
-        <AppText variant="fBodyS" tone="muted" accessibilityRole="alert" selectable>
-          {`${NO_MAIL_APP} ${SUPPORT_EMAIL}`}
+      {view.eventListed && view.eventSlug ? (
+        <MenuOption
+          title="Report this event"
+          icon="flag"
+          danger
+          hint="Writes an email to Sheltüh"
+          onPress={open(reportEventHref(view.eventTitle, view.eventSlug, siteUrl(""), SUPPORT_EMAIL))}
+        />
+      ) : null}
+      {failed ? (
+        <AppText variant="fBodyS" tone="danger" accessibilityRole="alert" selectable>
+          {failed}
         </AppText>
       ) : null}
     </View>
+  );
+}
+
+/** App v8's `App / Option` as H1's rows: 57 tall, a 24 icon, the title, a line; no chevron. */
+function MenuOption({ title, icon, danger = false, hint, onPress }: { title: string; icon: IconName; danger?: boolean; hint?: string; onPress: () => void }) {
+  const palette = usePalette();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={hint} onPress={onPress} style={({ pressed }) => [styles.menuOption, pressed && { backgroundColor: palette.hover }]}>
+      <Icon name={icon} color={palette.foreground} />
+      <AppText variant="fBodyM" tone={danger ? "danger" : undefined} style={styles.flex}>
+        {title}
+      </AppText>
+    </Pressable>
   );
 }
 
@@ -461,6 +474,10 @@ function DetailScreen({
   now,
   cover,
   subtitle,
+  onEventPage,
+  sendable,
+  sendingClosed,
+  onSend,
   send,
   onBack,
 }: {
@@ -471,27 +488,27 @@ function DetailScreen({
   cover: ReactNode;
   /** Send a ticket's line under its title: the event, and which ticket. */
   subtitle: string;
+  /** The order's event card opens its page; null once it isn't listed. */
+  onEventPage: (() => void) | null;
+  /** Whether H3 offers "Send it to a friend" on a ticket, by its code. */
+  sendable: (ticketCode: string) => boolean;
+  /** Too near the start to send any. */
+  sendingClosed: boolean;
+  onSend: (at: number) => void;
   /** Send a ticket's content. */
   send: ReactNode;
   onBack: () => void;
 }) {
   const insets = useSafeAreaInsets();
   return (
-    <View testID="ticket-detail" style={[styles.detailScreen, { paddingTop: topBarTop(insets.top) }]}>
-      <View style={[styles.subHeader, { marginHorizontal: space(2) + Math.max(insets.left, insets.right) }]}>
-        <View style={styles.subBack}>
-          <IconButton glass={40} icon="back" label="Back to the menu" onPress={onBack} />
-        </View>
-        <View style={styles.subTitle}>
-          <AppText variant="fH3" accessibilityRole="header" style={styles.centred}>
-            {page === "order" ? "Order details" : page === "send" ? "Send a ticket" : "Ticket information"}
-          </AppText>
-          <AppText variant="fMonoRegular" tone="muted" style={styles.centred}>
-            {page === "send" ? subtitle : page === "order" ? `${view.reference} · ${orderState(view)}` : `${view.eventTitle} · ${passes.length} ${passes.length === 1 ? "ticket" : "tickets"}`}
-          </AppText>
-        </View>
-      </View>
-      <View style={styles.detailRule} />
+    <PaletteScope palette={raisedPage}>
+    <View testID="ticket-detail" style={styles.detailScreen}>
+      <FanHeader
+        onBack={onBack}
+        title={page === "order" ? "Order details" : page === "send" ? "Send a ticket" : "Ticket information"}
+        subtitle={page === "send" ? subtitle : page === "order" ? `${view.reference} · ${orderState(view)}` : `${view.eventTitle} · ${passes.length} ${passes.length === 1 ? "ticket" : "tickets"}`}
+        subtitleGap={page === "send" ? space(1) : 0}
+      />
       <KeyboardAvoidingView style={styles.fill} behavior={KEYBOARD_BEHAVIOR}>
         <ScrollView
           style={styles.fill}
@@ -499,16 +516,17 @@ function DetailScreen({
           keyboardDismissMode={KEYBOARD_DISMISS_MODE}
           automaticallyAdjustKeyboardInsets
           contentContainerStyle={{
-            paddingTop: space(3),
+            paddingTop: space(2),
             paddingBottom: insets.bottom + space(4),
             paddingLeft: space(2) + insets.left,
             paddingRight: space(2) + insets.right,
           }}
         >
-          {page === "send" ? send : page === "order" ? <OrderDetails view={view} now={now} cover={cover} /> : <TicketInformation view={view} passes={passes} />}
+          {page === "send" ? send : page === "order" ? <OrderDetails view={view} now={now} cover={cover} onEventPage={onEventPage} /> : <TicketInformation view={view} passes={passes} sendable={sendable} sendingClosed={sendingClosed} onSend={onSend} />}
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
+    </PaletteScope>
   );
 }
 
@@ -517,13 +535,11 @@ function DetailRow({
   label,
   value,
   strong = false,
-  mono = false,
   last = false,
 }: {
   label: string;
   value: string;
   strong?: boolean;
-  mono?: boolean;
   last?: boolean;
 }) {
   const palette = usePalette();
@@ -539,7 +555,7 @@ function DetailRow({
       accessible
       accessibilityLabel={`${label}, ${value}`}
     >
-      <AppText variant={mono ? "fMonoRegular" : strong ? "fBodySStrong" : "fBodyS"} tone={strong ? undefined : "muted"} style={styles.flex}>
+      <AppText variant={strong ? "fBodySStrong" : "fBodyS"} tone={strong ? undefined : "muted"} style={styles.flex}>
         {label}
       </AppText>
       <AppText variant="fMono" selectable>
@@ -568,11 +584,19 @@ function orderState(view: TicketView): string {
  * tickets, booking fee and total, and its refund terms. H2's Ordered, Paid with, GST line and "Email me a receipt"
  * have no data or API yet (the order has no date, card or tax figures, and there's no way to resend a receipt).
  */
-function OrderDetails({ view, now, cover }: { view: TicketView; now: Date; cover: ReactNode }) {
+function OrderDetails({ view, now, cover, onEventPage }: { view: TicketView; now: Date; cover: ReactNode; onEventPage: (() => void) | null }) {
   const zone = eventZone(view.eventTimeZone);
   const venue = view.eventListed ? venueLine(view) : null;
   const card = (
-    <View style={styles.orderEvent} accessible accessibilityLabel={[view.eventTitle, orderWhenLine(view), venue].filter(Boolean).join(", ")}>
+    <Pressable
+      style={styles.orderEvent}
+      accessible
+      accessibilityRole={onEventPage ? "link" : undefined}
+      accessibilityLabel={[view.eventTitle, orderWhenLine(view), venue].filter(Boolean).join(", ")}
+      accessibilityHint={onEventPage ? "Opens the event’s page" : undefined}
+      disabled={!onEventPage}
+      onPress={onEventPage ?? undefined}
+    >
       {cover ? <View style={styles.orderCover}>{cover}</View> : null}
       <View style={styles.flex}>
         <AppText variant="fBodyMStrong" numberOfLines={2}>
@@ -587,7 +611,7 @@ function OrderDetails({ view, now, cover }: { view: TicketView; now: Date; cover
           </AppText>
         ) : null}
       </View>
-    </View>
+    </Pressable>
   );
   if (view.kind === "received") {
     return (
@@ -628,23 +652,51 @@ function OrderDetails({ view, now, cover }: { view: TicketView; now: Date; cover
   );
 }
 
-/** App v8's Ticket information (H3): each ticket's status, the name on it, its type and its backup code. */
-function TicketInformation({ view, passes }: { view: TicketView; passes: PassTicket[] }) {
+/** App v8's Ticket information (H3): each ticket's status, or "Send it to a friend", the name on it, its type and its backup code. */
+function TicketInformation({
+  view,
+  passes,
+  sendable,
+  sendingClosed,
+  onSend,
+}: {
+  view: TicketView;
+  passes: PassTicket[];
+  sendable: (ticketCode: string) => boolean;
+  sendingClosed: boolean;
+  onSend: (at: number) => void;
+}) {
   const holder = view.kind === "order" ? view.buyerName : view.holderName;
   return (
     <View style={styles.menu}>
       {passes.map((pass, at) => (
         <View key={pass.ticketCode} style={styles.ticketInfo}>
-          <DetailRow
-            mono
-            label={`Ticket ${at + 1} of ${passes.length}`}
-            value={pass.checkedInAt !== null ? "Checked in" : pass.offerTo !== undefined ? "On offer" : "Ready"}
-          />
-          {holder ? <DetailRow label="Name on ticket" value={holder} /> : null}
-          <DetailRow label="Type" value={ticketNameWithGroup(pass.ticketTypeName, pass.group)} />
-          <DetailRow label="Backup code" value={pass.ticketCode} last />
+          <View style={styles.ticketTop}>
+            <AppText variant="fMonoRegular" tone="muted" style={styles.flex}>
+              {`Ticket ${at + 1} of ${passes.length}`}
+            </AppText>
+            {sendable(pass.ticketCode) ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Send ticket ${at + 1} to a friend`} hitSlop={SEND_SLOP} onPress={() => onSend(at)}>
+                <AppText variant="fMono" style={styles.underline}>
+                  Send it to a friend
+                </AppText>
+              </Pressable>
+            ) : (
+              <AppText variant="fMono">{pass.checkedInAt !== null ? "Checked in" : pass.offerTo !== undefined ? "Waiting" : "Ready"}</AppText>
+            )}
+          </View>
+          <View>
+            {holder ? <DetailRow label="Name on ticket" value={holder} /> : null}
+            <DetailRow label="Type" value={ticketNameWithGroup(pass.ticketTypeName, pass.group)} />
+            <DetailRow label="Backup code" value={pass.ticketCode} />
+          </View>
         </View>
       ))}
+      {sendingClosed ? (
+        <AppText variant="fBodyS" tone="muted">
+          {SENDING_CLOSED}
+        </AppText>
+      ) : null}
       {view.ticketNote ? (
         <AppText variant="fBodyS" tone="muted">
           {view.ticketNote}
@@ -653,6 +705,9 @@ function TicketInformation({ view, passes }: { view: TicketView; passes: PassTic
     </View>
   );
 }
+
+/** "Send it to a friend" is one 16 line: its touch area grown to 48. */
+const SEND_SLOP = { top: 16, bottom: 16, left: 16, right: 16 };
 
 function EventBlock({ view }: { view: TicketView }) {
   const palette = usePalette();
@@ -890,13 +945,9 @@ function TicketPlaceholder() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   flex: { flex: 1 },
-  header: {
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    columnGap: space(2),
-    paddingBottom: space(1),
-  },
+  // F3: 43 tall from 50, 8 to the deck.
+  header: { flexDirection: "row", alignItems: "center", columnGap: space(1), paddingBottom: space(1) },
+  balance: { width: 40, height: 40 },
   content: { paddingTop: space(1) },
   column: { width: "100%", maxWidth: 560, alignSelf: "center" },
   event: { rowGap: space(0.5) },
@@ -905,15 +956,10 @@ const styles = StyleSheet.create({
   main: { marginTop: space(2), rowGap: space(2) },
   centred: { textAlign: "center" },
   menu: { rowGap: space(2) },
+  // H1: 57 rows, 8 apart, the first 20 under the sheet's top.
+  menuRows: { rowGap: space(1), paddingBottom: space(1) },
+  menuOption: { minHeight: 57, flexDirection: "row", alignItems: "center", columnGap: space(2), borderBottomWidth: 1, borderBottomColor: figma.line },
   detailScreen: { flex: 1, backgroundColor: figma.raised },
-  detailRule: { height: 1, marginTop: space(2), backgroundColor: "#ffffff0f" },
-  subHeader: {
-    minHeight: 56,
-    justifyContent: "center",
-    paddingHorizontal: 56,
-  },
-  subBack: { position: "absolute", left: 0, top: 0, bottom: 0, justifyContent: "center" },
-  subTitle: { alignItems: "center", rowGap: 2 },
   orderPage: { rowGap: space(3) },
   orderEvent: {
     flexDirection: "row",
@@ -935,9 +981,12 @@ const styles = StyleSheet.create({
   ticketInfo: {
     borderRadius: radius.control,
     borderWidth: 1,
-    borderColor: "#ffffff0f",
-    paddingHorizontal: space(2),
+    borderColor: figma.line,
+    padding: space(2),
+    rowGap: space(2),
   },
+  ticketTop: { flexDirection: "row", alignItems: "center", columnGap: space(2) },
+  underline: { textDecorationLine: "underline" },
   order: { rowGap: 2 },
   ended: { rowGap: space(1) },
   // App v8 F3's actions: 48 glass squares, 24 apart, centred.
@@ -947,7 +996,8 @@ const styles = StyleSheet.create({
     columnGap: space(3),
     paddingTop: space(2),
   },
-  hint: { paddingTop: space(2) },
+  // F3: the hint at the left, "1 of 3" at the right, over the buttons.
+  hint: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space(2) },
   bleed: { marginHorizontal: -space(2) },
   deck: { alignItems: "center" },
   behind: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },

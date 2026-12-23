@@ -7,16 +7,37 @@ export interface ProfileFields {
   displayName: string;
   bio: string;
   instagramHandle: string;
+  username: string;
+  /** Whether other members can open the profile (the API's profileVisible). */
+  visible: boolean;
 }
-export type ProfileErrors = Partial<Record<keyof ProfileFields | "adult", string>>;
+export type ProfileErrors = Partial<Record<Exclude<keyof ProfileFields, "visible"> | "adult", string>>;
 
 export const ADULT_ERROR = "Confirm you’re 18 or over to make a profile.";
 
 const lengthOf = (text: string) => Array.from(text).length;
 
-export function fieldsOf(profile: ProfileRecord | null): ProfileFields {
-  return { displayName: profile?.displayName ?? "", bio: profile?.bio ?? "", instagramHandle: profile?.instagramHandle ?? "" };
+const INSTAGRAM = "instagram.com/";
+
+export function fieldsOf(profile: ProfileRecord | null, username = ""): ProfileFields {
+  return {
+    displayName: profile?.displayName ?? "",
+    bio: profile?.bio ?? "",
+    // F2 writes the link out: "instagram.com/alexchen".
+    instagramHandle: profile?.instagramHandle ? `${INSTAGRAM}${profile.instagramHandle}` : "",
+    username,
+    visible: profile?.profileVisible ?? false,
+  };
 }
+
+/** What the Instagram field shows once it's left: the link, or nothing. */
+export function instagramLink(text: string): string {
+  const name = instagramName(text);
+  return name ? `${INSTAGRAM}${name}` : "";
+}
+
+/** The username as the API takes it: no "@", no spaces around it. */
+export const usernameOf = (text: string) => text.trim().replace(/^@/, "");
 
 /** The username alone, from what was typed or pasted: "@alex", "instagram.com/alex/", "https://www.instagram.com/alex?x=1". */
 export function instagramName(text: string): string {
@@ -35,11 +56,8 @@ export function profileErrors(fields: ProfileFields, adult: boolean): ProfileErr
   return errors;
 }
 
-/** "160 left", or "12 over" past the limit. */
-export function bioCount(bio: string): string {
-  const left = BIO_MAX - lengthOf(bio);
-  return left >= 0 ? `${left} left` : `${-left} over`;
-}
+/** The bio's label, as F2 counts it: "Bio · 80 / 200" (the API's limit; the Figma's is 150). */
+export const bioLabel = (bio: string) => `Bio · ${lengthOf(bio)} / ${BIO_MAX}`;
 
 /** Only what changed from `profile`; null clears a field. */
 export function profileChanges(profile: ProfileRecord | null, fields: ProfileFields): ProfilePatchInput {
@@ -50,5 +68,6 @@ export function profileChanges(profile: ProfileRecord | null, fields: ProfileFie
   if (bio !== (profile?.bio ?? null)) changes.bio = bio;
   const handle = instagramName(fields.instagramHandle) || null;
   if (handle !== (profile?.instagramHandle ?? null)) changes.instagramHandle = handle;
+  if (fields.visible !== (profile?.profileVisible ?? false)) changes.profileVisible = fields.visible;
   return changes;
 }

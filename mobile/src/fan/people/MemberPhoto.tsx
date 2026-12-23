@@ -19,7 +19,7 @@ export const isMemberPhotoPath = (path: string | undefined): path is string => p
  * member who hides their profile or blocks this account is gone the next time the app opens). Decorative: the name is
  * always beside it, or on what it's in.
  */
-export function MemberPhoto({ name, path, size }: { name: string; path: string | undefined; size: 53 | 88 }) {
+export function MemberPhoto({ name, path, size }: { name: string; path: string | undefined; size: 40 | 53 | 88 }) {
   const palette = usePalette();
   const reducedMotion = useReducedMotion();
   const api = useApiClient();

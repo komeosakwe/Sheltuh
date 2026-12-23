@@ -13,7 +13,8 @@ interface Props {
    * door); `outline`: the 1.5pt stroke; `danger`: the 1.5pt stroke and label in `danger`, filled `danger` while
    * pressed (docs/design/account-deletion.md §5.5). `danger` is only ever for deleting, or asking to delete.
    */
-  variant?: "signal" | "solid" | "outline" | "danger";
+  /** `outlineSignal`: App v8's Follow, an orange line and orange words. */
+  variant?: "signal" | "solid" | "outline" | "outlineSignal" | "danger";
   busy?: boolean;
   /** Said while busy ("Signing in…"); the label otherwise. */
   busyLabel?: string;
@@ -42,6 +43,8 @@ interface Props {
    * touch area reaches 48 with hit slop).
    */
   size?: "l" | "m" | "s";
+  /** S only: 12 in from each side instead of 16 (F2's Change photo). */
+  tight?: boolean;
 }
 
 const HEIGHTS = { l: TARGET_MIN, m: 40, s: 32 } as const;
@@ -65,6 +68,7 @@ export function Button({
   icon,
   pending = false,
   size = "l",
+  tight = false,
 }: Props) {
   const palette = usePalette();
   const fill =
@@ -76,7 +80,9 @@ export function Button({
         ? palette.accentForeground
         : variant === "danger"
           ? palette.danger
-          : palette.foreground;
+          : variant === "outlineSignal"
+            ? brand.signal
+            : palette.foreground;
   const inactive = disabled || busy;
   const shown = busy && busyLabel ? busyLabel : label;
   const danger = variant === "danger";
@@ -92,11 +98,12 @@ export function Button({
       hitSlop={size === "l" ? undefined : { top: (TARGET_MIN - HEIGHTS[size]) / 2, bottom: (TARGET_MIN - HEIGHTS[size]) / 2 }}
       style={({ pressed }) => [
         styles.button,
-        { minHeight: HEIGHTS[size], paddingVertical: size === "l" ? space(1.5) : space(0.5), paddingHorizontal: size === "s" || size === "m" || paired !== false ? space(2) : space(3) },
+        { minHeight: HEIGHTS[size], paddingVertical: size === "l" ? space(1.5) : space(0.5), paddingHorizontal: tight ? 11.5 : size === "s" || size === "m" || paired !== false ? space(2) : space(3) },
         hug === true && styles.hug,
         hug === "start" && styles.hugStart,
         paired !== false && [styles.paired, { flexBasis: paired === "full" ? "100%" : typeof paired === "number" ? paired : PAIRED_MIN }],
         { backgroundColor: disabled ? palette.surface : fill },
+        variant === "outlineSignal" && { minWidth: 80, borderWidth: 1, borderColor: disabled ? palette.disabled : brand.signal },
         variant === "outline" && { borderWidth: 1, borderColor: palette.foreground },
         danger && { borderWidth: strokeControl, borderColor: palette.danger },
         // Danger fills red instead of fading (its label turns dangerForeground below).

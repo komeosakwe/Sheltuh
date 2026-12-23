@@ -17,7 +17,7 @@ interface Props {
 
 /**
  * A Tickets row, as App v8's `App / Row / 4` (F1's tickets list): one link on a #1A1A1A card (radius 8, 16 in), a
- * 72 cover, then in mono the date (orange), the title, the venue and the tickets' status (orange; muted when past),
+ * 72 cover, then in mono the date (orange), the title, the venue and the tickets' status (muted; orange while one waits to be accepted),
  * and a chevron. Past events dim their cover.
  */
 export function TicketRow({ item, imageUri, onPress, last = false }: Props) {
@@ -57,7 +57,7 @@ export function TicketRow({ item, imageUri, onPress, last = false }: Props) {
               {venue}
             </AppText>
           ) : null}
-          <AppText variant="fMono" style={{ color: status.tone === "foreground" ? palette.foreground : live ? brand.signal : palette.muted }}>
+          <AppText variant="fMono" style={{ color: status.tone === "foreground" ? palette.foreground : live && status.action ? brand.signal : palette.muted }}>
             {status.text}
           </AppText>
         </View>
