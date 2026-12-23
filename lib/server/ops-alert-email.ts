@@ -67,7 +67,8 @@ const ACTIONS: Record<PaymentExceptionKind, string> = {
     "The order stays paid and its tickets stay valid. Decide whether to refund the rest in the Stripe " +
     "dashboard (that voids the order), then resolve the exception with a note.",
   manual_refund_required:
-    "The automatic refund couldn't be requested. Refund the payment in the Stripe dashboard, " +
+    "The automatic refund couldn't be made: it couldn't be requested, Stripe refused it, or it hadn't gone through " +
+    "after a day. Check the payment in the Stripe dashboard, refund it there if it hasn't been, " +
     "then resolve the exception with a note.",
   amount_mismatch:
     "Stripe charged a different amount or currency from the order's total, so no tickets were issued, the " +

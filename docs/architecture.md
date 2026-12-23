@@ -2435,6 +2435,16 @@ gives its turn back.
   - On Production a test secret key also turns card checkouts off (503), so
     nobody starts a payment that wouldn't be fulfilled.
     `STRIPE_ALLOW_TEST_MODE=1` allows test payments there for a smoke test.
+- **Our own refunds that don't go through** (an order charged but not
+  fulfillable, or paid after it had failed). One that ends `failed`,
+  `canceled` or needing action is a `refund_not_completed` exception (below).
+  One Stripe refuses when asked (a 4xx) is a `manual_refund_required`
+  exception, reason `refund_refused`, alerted once per order however often
+  the event is redelivered. One that never reached Stripe is tried again
+  hourly by the checkout-expiry cron
+  (`lib/server/handlers/payment-recovery.ts`, the same idempotency key) from
+  an hour to a week after the order, and becomes an exception, reason
+  `refund_unconfirmed`, after a day.
 
 ## Refunds made in Stripe
 

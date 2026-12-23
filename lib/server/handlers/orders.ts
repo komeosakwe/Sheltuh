@@ -18,6 +18,7 @@ import {
   runPaidCheckout,
   settledAttemptResponse,
   stripeErrorLabel,
+  stripeOutcomeUnknown,
 } from "../checkout-attempts";
 import { orderKey } from "../client-key";
 import { rateLimitSecret, takeClientLimit, takeKeyedLimit } from "../client-limits";
@@ -318,9 +319,12 @@ async function recordRefundStatus(deps: Deps, refund: Stripe.Refund, source: Ref
  * - `unrecorded_payment_intent`: the app's payment intent succeeded, naming
  *   one of our orders in its metadata, but isn't the one recorded on that
  *   order (handlePaymentIntentEvent): nothing is fulfilled or refunded
- *   automatically for it.
+ *   automatically for it;
+ * - `refund_refused`: Stripe refused our automatic refund (refundRefused);
+ * - `refund_unconfirmed`: our automatic refund still hasn't gone through a day
+ *   after the order (retryStuckRefunds, ./payment-recovery.ts).
  */
-type ManualRefundReason = "no_payment_intent" | "unrecorded_payment_intent";
+type ManualRefundReason = "no_payment_intent" | "unrecorded_payment_intent" | "refund_refused" | "refund_unconfirmed";
 
 /**
  * A payment that must be refunded by hand: a `manual_refund_required` payment
@@ -344,6 +348,48 @@ async function raiseManualRefund(
     [orderId, eventId ?? null, options.paymentIntentId ?? null, options.reason ?? "no_payment_intent"],
   );
   if (row.alert_queued) sendOpsAlertsSoon(deps);
+}
+
+/**
+ * An automatic refund that a person now has to make: flagged and alerted
+ * once per order. While Stripe keeps redelivering the event each try fails
+ * the same way, so a flag already raised for the order, resolved or not,
+ * isn't raised again.
+ */
+export async function flagRefundForPerson(
+  deps: Deps,
+  orderId: string,
+  eventId: string | undefined,
+  paymentIntentId: string,
+  reason: "refund_refused" | "refund_unconfirmed",
+) {
+  const [flagged] = await deps.db.query(
+    `select 1 from private.payment_exceptions e
+      where e.order_id = $1 and e.kind = 'manual_refund_required' and e.details ->> 'reason' in ('refund_refused', 'refund_unconfirmed')
+      limit 1`,
+    [orderId],
+  );
+  if (flagged) return;
+  const why = reason === "refund_refused" ? "was refused by Stripe" : "hasn't gone through after a day";
+  await raiseManualRefund(
+    deps,
+    orderId,
+    eventId,
+    `The automatic refund of order ${orderReference(orderId)} ${why}: refund it manually. See GET /api/admin/payment-exceptions.`,
+    { reason, paymentIntentId },
+  );
+}
+
+/**
+ * Whether Stripe refused the refund itself (a 4xx: not refundable, disputed,
+ * a key without the permission), so asking again won't help until someone
+ * acts. Not when Stripe couldn't be reached, was rate limiting or failed
+ * itself (stripeOutcomeUnknown, 5xx): the next try settles those.
+ */
+function refundRefused(err: unknown): boolean {
+  if (stripeOutcomeUnknown(err) || typeof err !== "object" || err === null) return false;
+  const { type, statusCode } = err as { type?: unknown; statusCode?: unknown };
+  return typeof type === "string" && type.startsWith("Stripe") && typeof statusCode === "number" && statusCode >= 400 && statusCode < 500;
 }
 
 /** Why a payment's money isn't its order's, or null when it is (moneyMismatch). */
@@ -438,9 +484,17 @@ async function refundReversalFlags(db: Db, orderId: string): Promise<{ reverse_t
  * Stripe redelivering the webhook after an earlier attempt failed) refund at
  * most once. A charge already refunded in full (e.g. in the dashboard) is
  * done: the order is marked refunded. Throws on any other failure so the
- * webhook returns 500 and Stripe tries again later.
+ * webhook returns 500 and Stripe tries again later; one Stripe refuses is
+ * flagged for a person first (flagRefundForPerson). `request` bounds the
+ * Stripe call for a caller with a time limit of its own.
  */
-async function refundOversoldOrder(deps: Deps, orderId: string, paymentIntentId: string | undefined, eventId?: string) {
+export async function refundOversoldOrder(
+  deps: Deps,
+  orderId: string,
+  paymentIntentId: string | undefined,
+  eventId?: string,
+  request: Stripe.RequestOptions = {},
+) {
   if (!paymentIntentId) {
     await raiseManualRefund(
       deps,
@@ -458,9 +512,12 @@ async function refundOversoldOrder(deps: Deps, orderId: string, paymentIntentId:
         ...(await refundReversalFlags(deps.db, orderId)),
         metadata: { orderId, reason: "could_not_fulfil_after_payment" },
       },
-      { idempotencyKey: `oversold-refund-${orderId}` },
+      { ...request, idempotencyKey: `oversold-refund-${orderId}` },
     );
   } catch (err) {
+    if (refundRefused(err) && !isChargeAlreadyRefunded(err)) {
+      await flagRefundForPerson(deps, orderId, eventId, paymentIntentId, "refund_refused");
+    }
     if (!isChargeAlreadyRefunded(err)) throw err;
     await deps.db.query(`update public.orders set status = 'refunded' where id = $1 and status = 'oversold_refund_required'`, [
       orderId,
@@ -489,14 +546,16 @@ async function refundOversoldOrder(deps: Deps, orderId: string, paymentIntentId:
  * before Stripe is asked, so the refund's charge.refunded finds the order
  * (and changes nothing: it isn't paid) instead of being held as a refund
  * "before its payment was recorded". The order stays `failed`. Logged by the
- * order's short reference only. Throws on any other Stripe error so the
- * webhook returns 500 and Stripe redelivers.
+ * order's short reference only. A refund Stripe refuses is flagged for a
+ * person (flagRefundForPerson). Throws on any other Stripe error so the
+ * webhook returns 500 and Stripe redelivers. `request`: as refundOversoldOrder.
  */
-async function refundPaymentForFailedOrder(
+export async function refundPaymentForFailedOrder(
   deps: Deps,
   orderId: string,
   paymentIntentId: string | undefined,
   eventId?: string,
+  request: Stripe.RequestOptions = {},
 ) {
   const reference = orderReference(orderId);
   if (!paymentIntentId) {
@@ -537,9 +596,12 @@ async function refundPaymentForFailedOrder(
         ...(await refundReversalFlags(deps.db, orderId)),
         metadata: { orderId, reason },
       },
-      { idempotencyKey: `failed-order-refund-${orderId}` },
+      { ...request, idempotencyKey: `failed-order-refund-${orderId}` },
     );
   } catch (err) {
+    if (refundRefused(err) && !isChargeAlreadyRefunded(err)) {
+      await flagRefundForPerson(deps, orderId, eventId, paymentIntentId, "refund_refused");
+    }
     if (!isChargeAlreadyRefunded(err)) throw err;
     // Refunded in full already (e.g. in the dashboard): nothing more to ask for.
     console.info(`Order ${reference}'s payment was already refunded in full in Stripe.`);
