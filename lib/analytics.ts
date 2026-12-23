@@ -9,7 +9,7 @@ import {
   sanitizePostHogEvent,
   type PrivacySignals,
 } from "@/lib/analytics-privacy";
-import { orderFingerprint } from "@/lib/order-fingerprint";
+import { orderFingerprint, orderIdInUrl } from "@/lib/order-fingerprint";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { parseTrackingRef } from "@/lib/tracking-ref";
 import type { CustomerOrder } from "@/lib/api/types";
@@ -262,16 +262,6 @@ function markCompleted(id: string): void {
     window.localStorage.setItem(COMPLETED_KEY, JSON.stringify(ids));
   } catch {
     // Storage unavailable: this page load only.
-  }
-}
-
-/** The order id in a checkout address (`/checkout/pay?order=…`, `/checkout/success?session_id=…`), or null. */
-function orderIdInUrl(url: string): string | null {
-  try {
-    const params = new URL(url, "https://analytics.invalid").searchParams;
-    return params.get("session_id") ?? params.get("order");
-  } catch {
-    return null;
   }
 }
 

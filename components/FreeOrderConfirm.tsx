@@ -10,6 +10,7 @@ import { seatErrorDetails } from "@/lib/api/seating";
 import { DETAILS_NOTICE } from "@/lib/buyer-details";
 import { compareSeats, formatSeatLine } from "@/lib/seating/format";
 import { useFragmentToken } from "@/lib/link-token";
+import { rememberSharePrompt } from "@/lib/share-prompt";
 
 type Action =
   | { status: "idle" }
@@ -98,7 +99,10 @@ export default function FreeOrderConfirm() {
       const { url, alreadyConfirmed } = await confirmFreeOrder(token);
       // The person pressing the emailed link is the one finishing this order (usage analytics), unless it
       // was confirmed before: pressing the link again doesn't make it a new order.
-      if (!alreadyConfirmed) rememberCheckoutStarted({ url });
+      if (!alreadyConfirmed) {
+        rememberCheckoutStarted({ url });
+        rememberSharePrompt({ url });
+      }
       window.location.assign(url);
     } catch (err) {
       setAction(errorAction(err));

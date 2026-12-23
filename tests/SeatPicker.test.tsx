@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SeatPicker from "@/components/seating/SeatPicker";
+import { takeSharePrompt } from "@/lib/share-prompt";
 import { ApiError } from "@/lib/api/client";
 import { SAMPLE_SEAT_MAPS } from "@/lib/sample-seat-maps";
 import { sampleEvents } from "@/lib/sample-events";
@@ -659,6 +660,8 @@ describe("seat page: usage analytics", () => {
     expect(track).toHaveBeenCalledTimes(1);
     expect(track).toHaveBeenCalledWith("checkout_started", { event_slug: event.slug, ticket_count: 1, has_support: false, free: false });
     expect(rememberCheckoutStarted).toHaveBeenCalledWith(result);
+    // And its page opens on the share prompt.
+    expect(takeSharePrompt(result.orderId)).toBe(true);
     expect(JSON.stringify(track.mock.calls)).not.toContain("ord_");
     quiet.mockRestore();
   });

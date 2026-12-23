@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import type { StateCode } from "@/lib/time-zones";
 import type { SheltuhEvent } from "@/lib/types";
 
-/** Events a page has already loaded (upcoming, in its order), with the time they were loaded at. */
-export type SuggestedEvents = { events: readonly SheltuhEvent[]; now: Date };
+/** Events a page has already loaded (upcoming, in its order), with the time they were loaded at and the saved state. */
+export type SuggestedEvents = { events: readonly SheltuhEvent[]; now: Date; preferredState?: StateCode | null };
 
 /**
  * The events the header's search suggests under its empty field (components/SearchBar.tsx `suggestedEvents`). The
