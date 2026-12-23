@@ -97,6 +97,8 @@ export default function SaveButton({
     return (
       <Link
         href={withNext("/login", `/events/${event.slug}?save=1`)}
+        // One on every card: prefetching the sign-in page for each is a request per card that's seldom used.
+        prefetch={false}
         aria-label={`Sign in to save ${event.title}`}
         className={`${c.target} ${className}`.trim()}
       >
