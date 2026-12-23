@@ -80,12 +80,13 @@ describe("FreeOrderConfirm", () => {
   });
 
   it("pressing the link again (the order was already confirmed) doesn't count it as a new order", async () => {
-    confirmFreeOrder.mockResolvedValue({ url: "https://sheltuh.test/checkout/success?session_id=ord_1", alreadyConfirmed: true });
+    confirmFreeOrder.mockResolvedValue({ url: "https://sheltuh.test/checkout/success?session_id=ord_2", alreadyConfirmed: true });
     render(<FreeOrderConfirm />);
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://sheltuh.test/checkout/success?session_id=ord_1"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://sheltuh.test/checkout/success?session_id=ord_2"));
     expect(rememberCheckoutStarted).not.toHaveBeenCalled();
-    expect(takeSharePrompt("ord_1")).toBe(false);
+    // An order no other test has asked about, so only this press could have left a prompt.
+    expect(takeSharePrompt("ord_2")).toBe(false);
   });
 
   it("a seated booking whose seats went first: names them and offers choosing again (docs/design/seating.md §5.11)", async () => {

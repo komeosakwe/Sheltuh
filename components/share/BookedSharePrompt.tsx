@@ -15,8 +15,8 @@ import type { SheltuhEvent } from "@/lib/types";
  * "You’re going.": what a buyer sees the moment their order is confirmed, over their ticket page (the app's E5 screen,
  * on black). It says they're booked, shows the story card and shares it in one tap; ✕, Escape or "View your ticket"
  * leaves their ticket, focused. Once per order, only in the tab that bought it (lib/share-prompt.ts), and only for an
- * event the ticket page's own share box is offered for (orderShareEvent). What it shares is the event's public card
- * and link: nothing of the order.
+ * event the ticket page's own share box is offered for (orderShareEvent). It names the email the tickets went to, so a
+ * mistyped one is noticed. What it shares is the event's public card and link: nothing of the order.
  *
  * - On a phone or tablet, Share to story opens the share sheet with the card, downloaded ahead of the tap. Where the
  *   browser can't share a file, it saves the image and copies the link instead, as the share screen does.
@@ -37,7 +37,7 @@ export default function BookedSharePrompt({
 }) {
   const shareEvent = orderShareEvent(order, event, useMinuteNow());
   if (!shareEvent) return null;
-  return <PromptDialog event={shareEvent} ready={eventSettled} title={order.eventTitle} ticketCount={order.tickets.length} onClose={onClose} />;
+  return <PromptDialog event={shareEvent} ready={eventSettled} title={order.eventTitle} ticketCount={order.tickets.length} sentTo={order.email ?? order.maskedEmail} onClose={onClose} />;
 }
 
 function PromptDialog({
@@ -45,12 +45,15 @@ function PromptDialog({
   ready,
   title,
   ticketCount,
+  sentTo,
   onClose,
 }: {
   event: StoryShareEvent;
   ready: boolean;
   title: string;
   ticketCount: number;
+  /** Where the tickets were emailed, as the page behind says it: a mistyped address has to be seen here too. */
+  sentTo: string | undefined;
   onClose: () => void;
 }) {
   const { ref, scrimProps, keyProps, close } = useModalDialog(true);
@@ -83,6 +86,11 @@ function PromptDialog({
         {several ? `Your ${ticketCount} tickets to ${title} are booked.` : `Your ticket to ${title} is booked.`}{" "}
         {phone ? "Post the card to your story." : "Stories are posted from your phone: download the card here, or scan to open it there."}
       </p>
+      {sentTo && (
+        <p id={`${id}-sent`} className="body-s wrap-anywhere text-muted">
+          {several ? "Tickets" : "Ticket"} sent to {sentTo}.
+        </p>
+      )}
     </>
   );
 
@@ -92,7 +100,7 @@ function PromptDialog({
       data-surface="ink"
       data-booked-share=""
       aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-booked`}
+      aria-describedby={sentTo ? `${id}-booked ${id}-sent` : `${id}-booked`}
       onClose={onClose}
       {...scrimProps}
       {...keyProps}

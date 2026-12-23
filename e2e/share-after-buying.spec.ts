@@ -215,7 +215,7 @@ test.describe("on a 390 phone", () => {
 
     const dialog = prompt(page);
     await expect(dialog).toBeVisible({ timeout: 30_000 });
-    await expect(dialog).toHaveAccessibleDescription("Your ticket to Neon Static is booked. Post the card to your story.");
+    await expect(dialog).toHaveAccessibleDescription("Your ticket to Neon Static is booked. Post the card to your story. Ticket sent to a***@example.com.");
     await expect(dialog.getByRole("heading", { name: "You’re going." })).toBeFocused();
     // Everything's on the screen without scrolling, at touch size.
     for (const name of ["Share to story", "Save image", "Copy event link", "View your ticket", "Close"]) {

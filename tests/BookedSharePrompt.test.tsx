@@ -120,7 +120,7 @@ describe("the prompt after buying", () => {
     rememberSharePrompt({ orderId: ORD });
     const { unmount } = render(<CheckoutConfirmation />);
     const dialog = await prompt();
-    expect(dialog).toHaveAccessibleDescription("Your ticket to Neon Static is booked. Post the card to your story.");
+    expect(dialog).toHaveAccessibleDescription("Your ticket to Neon Static is booked. Post the card to your story. Ticket sent to a***@example.com.");
     expect(within(dialog).getByRole("heading", { name: "You’re going." })).toHaveFocus();
     fireEvent.click(within(dialog).getByRole("button", { name: "View your ticket" }));
     expect(screen.queryByRole("dialog", { name: "You’re going." })).toBeNull();
@@ -155,11 +155,32 @@ describe("the prompt after buying", () => {
     expect(fetchCard).toHaveBeenCalledTimes(1);
   });
 
-  it("nothing of the order is in the prompt", async () => {
+  it("shows where the ticket went, but none of its code, reference or name", async () => {
     rememberSharePrompt({ orderId: ORD });
     render(<CheckoutConfirmation />);
-    const html = (await prompt()).outerHTML;
-    for (const secret of [CODE, ORD, "7C1F2E0A", "Alex Doe", "a***@example.com"]) expect(html).not.toContain(secret);
+    const dialog = await prompt();
+    expect(within(dialog).getByText("Ticket sent to a***@example.com.")).toBeInTheDocument();
+    for (const secret of [CODE, ORD, "7C1F2E0A", "Alex Doe"]) expect(dialog.outerHTML).not.toContain(secret);
+  });
+
+  it("this browser bought it: the whole address, so a typo shows", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    getOrderBySession.mockResolvedValue({ ...ORDER, maskedEmail: undefined, email: "alex@gmial.com" });
+    render(<CheckoutConfirmation />);
+    expect(within(await prompt()).getByText("Ticket sent to alex@gmial.com.")).toBeInTheDocument();
+  });
+
+  it("the link couldn't be copied while sharing: says how to get it", async () => {
+    rememberSharePrompt({ orderId: ORD });
+    writeText.mockRejectedValue(new DOMException("not focused", "NotAllowedError"));
+    render(<CheckoutConfirmation />);
+    const dialog = await prompt();
+    await waitFor(() => expect(fetchCard).toHaveBeenCalledWith(card("photo")));
+    await act(async () => {});
+    fireEvent.click(within(dialog).getByRole("button", { name: "Share to story" }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole("status")).toHaveTextContent("Couldn’t copy the event link. Tap Copy event link to try again."),
+    );
   });
 
   it("the event's details can't be had: the card without a photo is shared", async () => {
@@ -180,8 +201,9 @@ describe("the prompt after buying", () => {
     await waitFor(() => expect(fetchCard).toHaveBeenCalledTimes(1));
     const button = within(dialog).getByRole("button", { name: "Share to story" });
     fireEvent.click(button);
-    // A second tap meanwhile doesn't start another.
+    // A second tap meanwhile doesn't start another, and the wait is said.
     fireEvent.click(button);
+    await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent("Getting your image ready…"));
     await act(async () => finishCard(jpeg()));
     await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent("Your image is ready. Tap again to share it."));
     expect(share).toHaveBeenCalledTimes(1);

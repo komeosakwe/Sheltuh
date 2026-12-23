@@ -245,11 +245,13 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
     // Not waited for before sharing: with the card in hand, the share sheet opens within the tap itself.
     const copying = copyLink(true);
     const { file: ready, loading } = loadCard();
+    // A slow download: say so, or the button looks dead.
+    if (!ready) say("Getting your image ready…");
     try {
       const file = ready ?? (await (loading ?? fetchCard(image, fileName)));
       if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file] });
-        if (await copying) say("Event link copied for the Link sticker");
+        say((await copying) ? "Event link copied for the Link sticker" : "Couldn’t copy the event link. Tap Copy event link to try again.");
         return;
       }
       save();
@@ -257,7 +259,7 @@ export function useStoryShare(event: StoryShareEvent, { prepare = false }: { pre
     } catch (err) {
       const name = err instanceof DOMException ? err.name : "";
       // Closing the share sheet isn't a failure.
-      if (name === "AbortError") return;
+      if (name === "AbortError") return say("");
       if (name === "NotAllowedError") {
         // The download outlived the tap: the card is here now, so the next tap opens the share sheet. If it was here
         // all along, this browser won't share it: save it instead.
