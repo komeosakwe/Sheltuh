@@ -7,7 +7,8 @@ import type { MyTicketItem } from "~/shared";
 
 const mockCache = { wipe: jest.fn(async () => undefined) };
 const mockPending = { wipe: jest.fn(async () => undefined) };
-jest.mock("~/fan/checkout/pending-device", () => ({ devicePendingPayments: () => mockPending }));
+const mockLost = { wipe: jest.fn(async () => undefined) };
+jest.mock("~/fan/checkout/pending-device", () => ({ devicePendingPayments: () => mockPending, deviceLostBookings: () => mockLost }));
 jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockCache }));
 
 const ITEM: MyTicketItem = {
@@ -33,13 +34,16 @@ describe("the account's data on the phone", () => {
     expect(reset).toHaveBeenCalledWith();
     expect(mockCache.wipe).toHaveBeenCalled();
     expect(mockPending.wipe).toHaveBeenCalled();
+    expect(mockLost.wipe).toHaveBeenCalled();
   });
 
   it("wipes the orders still being paid even when the Tickets cache's wipe fails, and says it failed", async () => {
     mockPending.wipe.mockClear();
+    mockLost.wipe.mockClear();
     mockCache.wipe.mockRejectedValueOnce(new Error("keychain unavailable"));
     await expect(deviceAccountData().wipe()).rejects.toThrow("keychain unavailable");
     expect(mockPending.wipe).toHaveBeenCalledTimes(1);
+    expect(mockLost.wipe).toHaveBeenCalledTimes(1);
   });
 
   it("a wipe drops the checkout's draft and the seat picker's hand-off (held seats, how a checkout ended)", async () => {

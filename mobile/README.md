@@ -193,8 +193,9 @@ it, signs out and wipes. Until then the opening shows, never Welcome.
 **Tickets with no signal.** The tickets list, each ticket opened, and the tickets of the next 5 events starting within 7
 days (`src/fan/tickets/save-ahead.ts`, read one at a time as the list loads in Me or Tickets) are kept encrypted on the
 phone. **A payment the app is closed on**: the order's id, event and account are kept encrypted until it's settled
-(`src/fan/checkout/pending-payments.ts`), and the next launch looks it up and says how it went. A sign-out or another
-account wipes both.
+(`src/fan/checkout/pending-payments.ts`), and the next launch looks it up and says how it went. **A free booking
+whose answer was lost**: the basket's ids and counts and the event's earlier order ids, kept encrypted until it's settled
+(`src/fan/checkout/lost-bookings.ts`), so the next try looks for it first. A sign-out or another account wipes all three.
 
 `MemberProvider` (in `(fan)/_layout.tsx`) holds the account's saved event ids and followed host ids (`src/api/member.ts`:
 `/favourites/ids`, `/me/following/ids`), read on sign-in and again on coming back to the app (at most once a minute).

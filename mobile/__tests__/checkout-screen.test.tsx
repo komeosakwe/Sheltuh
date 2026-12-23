@@ -11,7 +11,8 @@ import { applePayEnv, stripeEnv } from "~/config/env";
 import { checkoutDraft, openNativeCheckout } from "~/fan/checkout/checkout-draft";
 import { CheckoutScreen, CONFIRM_POLL, SEAT_RELEASE_WAIT_MS } from "~/fan/checkout/CheckoutScreen";
 import { checkoutSelections } from "~/fan/checkout/checkout-store";
-import { FREE_CHECK, lostFreeBookings } from "~/fan/checkout/free-booking";
+import { FREE_CHECK } from "~/fan/checkout/free-booking";
+import { createLostBookings } from "~/fan/checkout/lost-bookings";
 import { loadStripeModule, type CardFieldInput, type StripeModule } from "~/fan/checkout/stripe-module";
 import { useStripeRedirects } from "~/fan/checkout/stripe-redirect";
 import { seatCheckout } from "~/fan/seats/handoff";
@@ -62,7 +63,20 @@ const mockCache = { epoch: jest.fn(() => 3), writeView: jest.fn(async () => unde
 jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockCache }));
 
 const mockPending = { epoch: jest.fn(() => 5), save: jest.fn(async () => undefined), remove: jest.fn(async () => undefined) };
-jest.mock("~/fan/checkout/pending-device", () => ({ devicePendingPayments: () => mockPending }));
+let mockUuids = 0;
+jest.mock("expo-crypto", () => ({ ...jest.requireActual("expo-crypto"), randomUUID: () => `key-${(mockUuids += 1)}` }));
+
+/** The phone's disk; `restartApp` is a new run of the app over the same one. */
+const disk = new Map<string, string>();
+const lostOnDisk = () =>
+  createLostBookings({
+    getItem: async (name) => disk.get(name) ?? null,
+    setItem: async (name, value) => void disk.set(name, value),
+    removeItem: async (name) => void disk.delete(name),
+    wipe: async () => disk.clear(),
+  });
+let mockLost = lostOnDisk();
+jest.mock("~/fan/checkout/pending-device", () => ({ devicePendingPayments: () => mockPending, deviceLostBookings: () => mockLost }));
 
 const start = jest.mocked(startCheckout);
 const payment = jest.mocked(getCheckoutPayment);
@@ -234,7 +248,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   // clearAllMocks keeps the answers queued with mock…Once: a test that stopped early would hand its own to the next one.
   for (const mock of [start, payment, order, cancel, myTickets, loadStripe]) mock.mockReset();
-  lostFreeBookings.clearAll();
+  disk.clear();
+  mockLost = lostOnDisk();
   myTickets.mockResolvedValue({ items: [], counts: { upcoming: 0, past: 0 } });
   mockRouter.canGoBack.mockReturnValue(true);
   checkoutDraft.clear();
@@ -365,11 +380,73 @@ describe("a seated checkout (the seat picker's Continue) hands how it ended back
     const FREE_SEATED: SheltuhEvent = adaptPublicEvent(
       publicEvent(4, { title: "Open Rehearsal", seating: { version: 4 }, ticketTypes: [ticket({ id: "s1", name: "Stalls", priceCents: 0, seated: true } as Parameters<typeof ticket>[0])] }),
     );
-    async function openSeats() {
-      await openWith(FREE_SEATED, {}, { seats: SEATS });
+    async function openSeats(seats = SEATS) {
+      await openWith(FREE_SEATED, {}, { seats });
       await show();
       await typeName();
     }
+
+    describe("whose answer is lost, then other seats are chosen", () => {
+      const seat = (id: string) => ({ mapVersion: 4, seats: [{ seatId: id, ticketTypeId: "s1", label: `Stalls · ${id}` }] });
+      const booked = (n: number): MyTicketOrderItem => ({
+        kind: "order",
+        section: "upcoming",
+        orderId: `ord_${String(n).repeat(32)}`,
+        status: "paid",
+        totalCents: 0,
+        ticketCount: 1,
+        heldCount: 1,
+        pendingCount: 0,
+        checkedInCount: 0,
+        ticketTypeName: "Stalls",
+        eventTitle: "Open Rehearsal",
+        eventListed: true,
+        eventSlug: FREE_SEATED.slug,
+        eventStartsAt: FREE_SEATED.startsAt,
+      });
+      const page = (...items: MyTicketOrderItem[]) => ({ items, counts: { upcoming: items.length, past: 0 } });
+      async function book() {
+        await pressOnly("Get free tickets");
+        for (let look = 0; look < FREE_CHECK.tries; look += 1) await act(async () => jest.advanceTimersByTime(FREE_CHECK.everyMs));
+      }
+      beforeEach(() => {
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
+        start.mockRejectedValue(new ApiError(0, "Couldn’t reach Sheltüh."));
+      });
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it("the first seat's booking lands late: it isn't the second's", async () => {
+        await openSeats(seat("B1"));
+        await book();
+        await screen.unmount();
+        myTickets.mockResolvedValue(page(booked(1)));
+        await openSeats(seat("B2"));
+        await book();
+        expect(screen.getByTestId("checkout-notice")).toHaveTextContent("You already have 1 ticket for this event. To book 1 more, press Get free tickets again.");
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(order).not.toHaveBeenCalled();
+        await book();
+        expect(start).toHaveBeenCalledTimes(2);
+        expect(start.mock.lastCall?.[2]).toMatchObject({ seats: { mapVersion: 4, seatIds: ["B2"] } });
+      });
+
+      it("both answers lost, and one booking lands: it could be either seat's, so it's never taken for the second's", async () => {
+        await openSeats(seat("B1"));
+        await book();
+        await screen.unmount();
+        await openSeats(seat("B2"));
+        myTickets.mockResolvedValueOnce(page()).mockResolvedValue(page(booked(1)));
+        await book();
+        expect(start).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/^We couldn’t tell if your booking went through/);
+        await book();
+        expect(screen.getByTestId("checkout-notice")).toHaveTextContent(/^You already have 1 ticket/);
+        expect(start).toHaveBeenCalledTimes(2);
+        expect(order).not.toHaveBeenCalled();
+      });
+    });
 
     it("booked, Back while they're being fetched: the picker hears it's done", async () => {
       start.mockResolvedValueOnce({ url: `/checkout/success?session_id=${FREE_ORDER_ID}` });
@@ -1340,6 +1417,7 @@ describe("the checkout screen", () => {
       jest.mocked(mockApi.request).mockReset();
     });
 
+    const postCalls = () => jest.mocked(mockApi.request).mock.calls.filter(([path]) => path === `/events/${FREE_EVENT.id}/checkout`);
     /** The checkout's POST answers these in turn (an ApiError is thrown); `posts()` counts them. */
     function answers(...queue: unknown[]) {
       const request = jest.mocked(mockApi.request).mockReset();
@@ -1349,10 +1427,10 @@ describe("the checkout screen", () => {
         if (answer instanceof Error) throw answer;
         return answer as never;
       });
-      return () => request.mock.calls.filter(([path]) => path === `/events/${FREE_EVENT.id}/checkout`).length;
+      return () => postCalls().length;
     }
-    async function openFree() {
-      await openWith(FREE_EVENT, { f1: 1 });
+    async function openFree(tickets = 1) {
+      await openWith(FREE_EVENT, { f1: tickets });
       await show();
       await typeName();
     }
@@ -1389,18 +1467,84 @@ describe("the checkout screen", () => {
       expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
     });
 
-    it("the booking lands late: the next press finds it and sends nothing, even with the checkout closed and opened again", async () => {
+    const already = (have: number, more: number) => `You already have ${have} ${have === 1 ? "ticket" : "tickets"} for this event. To book ${more} more, press Get free tickets again.`;
+    const SENT = { url: `/checkout/success?session_id=${FREE_ORDER_ID}` };
+    function restartApp() {
+      mockLost = lostOnDisk();
+      jest.requireActual<typeof import("~/api/checkout")>("~/api/checkout").checkoutAttempts.reset();
+    }
+
+    it("the booking lands late: pressing again on the same checkout finds it and sends nothing", async () => {
       const posts = answers(LOST);
       await openFree();
       await book();
       expect(screen.getByTestId("checkout-notice")).toHaveTextContent(UNKNOWN);
-      await screen.unmount();
+      expect(disk.size).toBe(1);
       myTickets.mockResolvedValue(page(booking(3)));
-      await openFree();
       await book();
       expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
       expect(order).toHaveBeenCalledWith(mockApi, booking(3).orderId);
       expect(posts()).toBe(1);
+      expect(disk.size).toBe(0);
+    });
+
+    it.each([
+      ["the app still open", () => undefined],
+      ["the app restarted", restartApp],
+    ])("it lands late, then other tickets are chosen (%s): never taken for them; says what they have, and the next press books them", async (_, between) => {
+      const posts = answers(LOST, SENT);
+      await openFree(1);
+      await book();
+      await screen.unmount();
+      between();
+      myTickets.mockResolvedValue(page(booking(3)));
+      checkoutSelections.set(FREE_EVENT.id, { f1: 2 });
+      await openFree(2);
+      await book();
+      expect(screen.getByTestId("checkout-notice")).toHaveTextContent(already(1, 2));
+      expect(order).not.toHaveBeenCalled();
+      expect(checkoutSelections.get(FREE_EVENT.id)).toEqual({ f1: 2 });
+      expect(posts()).toBe(1);
+      await book();
+      expect(posts()).toBe(2);
+      expect(postCalls()[1]?.[1]?.body).toMatchObject({ lineItems: [{ ticketTypeId: "f1", quantity: 2 }] });
+      expect(order).toHaveBeenCalledWith(mockApi, FREE_ORDER_ID);
+      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
+    });
+
+    it.each([
+      ["the app still open", () => undefined],
+      ["the app restarted", restartApp],
+    ])("the same again on a checkout opened since (%s): the first isn't passed off as another; says so, then books it", async (_, between) => {
+      const posts = answers(LOST, SENT);
+      await openFree();
+      await book();
+      await screen.unmount();
+      between();
+      myTickets.mockResolvedValue(page(booking(3)));
+      await openFree();
+      await book();
+      expect(screen.getByTestId("checkout-notice")).toHaveTextContent(already(1, 1));
+      expect(posts()).toBe(1);
+      expect(order).not.toHaveBeenCalled();
+      await book();
+      expect(posts()).toBe(2);
+      // A booking of its own, not a repeat of the first.
+      const keys = postCalls().map(([, options]) => options?.headers?.["idempotency-key"]);
+      expect(keys).toEqual([expect.any(String), expect.any(String)]);
+      expect(new Set(keys).size).toBe(2);
+      expect(order).toHaveBeenCalledWith(mockApi, FREE_ORDER_ID);
+    });
+
+    it("another account on the phone isn't told of it", async () => {
+      await mockLost.save({ account: "someone-else", eventId: FREE_EVENT.id, asked: "x", people: 1, before: [] }, 0);
+      restartApp();
+      const posts = answers(SENT);
+      myTickets.mockResolvedValue(page(booking(3)));
+      await openFree();
+      await book();
+      expect(posts()).toBe(1);
+      expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy();
     });
 
     it.each([
@@ -1434,7 +1578,7 @@ describe("the checkout screen", () => {
       expect(screen.getByTestId("checkout-notice")).toHaveTextContent(UNKNOWN);
       // Pressed again: an order's there, not known to be older. Nothing's sent.
       await book();
-      expect(screen.getByTestId("checkout-notice")).toHaveTextContent(UNKNOWN);
+      expect(screen.getByTestId("checkout-notice")).toHaveTextContent(already(1, 1));
       expect(posts()).toBe(1);
       expect(order).not.toHaveBeenCalled();
     });

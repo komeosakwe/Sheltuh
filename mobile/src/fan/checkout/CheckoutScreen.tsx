@@ -34,7 +34,7 @@ import { canClose, checkoutReducer, classifyFailure, closeCancels, initialChecko
 import { checkoutSelections } from "./checkout-store";
 import { bookFree } from "./free-booking";
 import { holdTime } from "./CheckoutCountdown";
-import { CheckoutView } from "./CheckoutView";
+import { CheckoutView, peopleIn } from "./CheckoutView";
 import { calendarUrl, shareStoryCard, storyCardUrl } from "./done-share";
 import {
   BANK_CHECK_POLL_MS,
@@ -55,7 +55,7 @@ import { CARD_FIELD_HEIGHT } from "./PaymentOptions";
 import { loadStripeModule, type CardFieldInput, type StripeModule } from "./stripe-module";
 import { goingNoteFor, readShowGoing, showGoingUnavailable, type GoingNote, type ShowGoingCheck } from "./show-going";
 import { isSettled } from "./check-pending";
-import { devicePendingPayments } from "./pending-device";
+import { deviceLostBookings, devicePendingPayments } from "./pending-device";
 import { stripeReturnUrl } from "./stripe-redirect";
 
 /** Confirming: the order is read every 2 s, 12 times; 3 unanswered reads in a row show the offline line (§6.3). */
@@ -185,6 +185,8 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const member = useMember();
   const [state, rawDispatch] = useReducer(checkoutReducer, draft, (d) => initialCheckout(draftFigures(d)));
   const [name, setName] = useState("");
+  // This opening of the checkout: pressing again on it is trying again; on another, it may be for more tickets.
+  const [visit] = useState(() => Symbol("checkout"));
   const [pollRound, setPollRound] = useState(0);
   const latest = useRef<CheckoutState>(state);
   const mounted = useRef(true);
@@ -537,7 +539,13 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         let result: CheckoutResult;
         if (isFree(now)) {
           // Looked for before and after, so a lost answer never books them twice (free-booking.ts).
-          const booking = await bookFree(api, { account: auth.userId, eventId, event: draft.event, figures: now.figures }, () => start(buyerName));
+          const seatIds = draft.seats?.seats.map((seat) => seat.seatId) ?? [];
+          const request = { account: auth.userId, eventId, event: draft.event, figures: now.figures, seatIds, visit };
+          const booking = await bookFree(api, deviceLostBookings(), request, () => start(buyerName));
+          if (booking.kind === "already") {
+            dispatch({ type: "failure", failure: { kind: "already_booked", have: booking.have, more: peopleIn(now.figures) } });
+            return;
+          }
           if (booking.kind === "unknown") {
             dispatch({ type: "failure", failure: { kind: "maybe_booked" } });
             return;
@@ -577,7 +585,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     } catch (err) {
       fail(err);
     }
-  }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail, clearBusyRetry, keepPending, freeBooked, eventId, draft.event, seated, handBack]);
+  }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail, clearBusyRetry, keepPending, freeBooked, eventId, draft, seated, handBack, visit]);
 
   /**
    * The busy retry with the wallet chosen: the payment read again, nothing more. Apple Pay's and Google Pay's sheets open

@@ -151,6 +151,11 @@ export const PAYMENT_UNKNOWN_NOTICE = "We couldn’t confirm your payment. Check
 /** A free booking's answer was lost, and it isn't clearly in Tickets: never "not booked". */
 export const FREE_UNKNOWN_NOTICE = "We couldn’t tell if your booking went through. Check Tickets before you try again.";
 
+/** Tickets from an earlier try turned up, and nothing was sent for these: what they have, and how to book these too. */
+export function alreadyHaveNotice(have: number, more: number): string {
+  return `You already have ${ticketCount(have)} for this event. To book ${more} more, press ${FREE_LABEL} again.`;
+}
+
 /** A declined card or a failed check: Stripe's own words, then the money. */
 export function failedNotice(stripeMessage: string | null): string {
   const lead = stripeMessage?.trim() || FAILED_FALLBACK;
