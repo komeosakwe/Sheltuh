@@ -2513,17 +2513,20 @@ once it has gone.
     tickets are issued with a `partial_refund` exception ("Before the payment
     is recorded", below);
   - disputed (`payment_disputed`), for an event that has ended
-    (`event_ended`), or not readable (`payment_unchecked`): a
+    (`event_ended`), or not readable, or whose session names another order
+    (`payment_unchecked`): a
     `manual_refund_required` exception with that reason, alerted once.
     Nothing is issued, emailed or refunded, and the order stays `pending`
     until a refund in Stripe settles it or a person does. So does one that
     still can't be checked or settled a day after the order
-    (`payment_unchecked`).
-  The charge is read again just before the order is settled. The alert is
-  waited for at most 5 seconds. A run stops starting work at its time limit
-  (15 seconds), but always settles one order it found; one it didn't reach is
-  the next run's. `docs/runbooks.md`, "Paid orders that were
-  never confirmed", lists what's waiting.
+    (`payment_unchecked`), unless it's flagged already. A `payment_unchecked`
+    exception closes by itself (`closeUncheckedPayments`) once the order
+    settles, by its event or by this.
+  The charge is read again just before the order is settled. The alert leaves
+  out orders already flagged, and is waited for at most 5 seconds. A run stops
+  starting work at its time limit (15 seconds), but always settles one order
+  it found; one it didn't reach is the next run's. `docs/runbooks.md`, "Paid
+  orders that were never confirmed", lists what's waiting.
 - **Disputes (chargebacks).** `charge.dispute.created` and
   `charge.dispute.closed` are each emailed to the admins once
   (`lib/server/handlers/disputes.ts`; an event resent more than a day later is
@@ -2562,10 +2565,12 @@ once it has gone.
   `charge.refunded` marks the order `refunded` (`settleRefundByPerson`). One that never reached Stripe is tried again
   hourly by the checkout-expiry cron
   (`lib/server/handlers/payment-recovery.ts`, the same idempotency key) from
-  an hour to a week after the order, and becomes an exception, reason
+  an hour to 16 days after the order, and becomes an exception, reason
   `refund_unconfirmed`, after a day. One Stripe says was already refunded in
-  full is recorded on the order and not asked about again. Once a person
-  resolves a `manual_refund_required` exception for a payment, no automatic
+  full is recorded on the order and not asked about again. Only one
+  `manual_refund_required` exception is open per order: raised again for
+  another reason, it takes that reason and is alerted about again. Once an
+  admin resolves a `manual_refund_required` exception for a payment, no automatic
   refund of it is asked for again, however often its event comes
   (`settledByPerson`): refund these only in Stripe, where a second refund of
   the same payment is refused.
