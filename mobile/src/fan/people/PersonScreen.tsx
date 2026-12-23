@@ -122,6 +122,8 @@ function Profile({ api, person, onBack }: { api: ApiClient; person: MemberProfil
     ...(person.beenToCount === undefined ? [] : [{ value: person.beenToCount, label: "been to" }]),
     ...(followers === undefined ? [] : [{ value: followers, label: followers === 1 ? "follower" : "followers" }]),
   ];
+  // Always sent by a server that has Been to: without it there's no telling a member who hides theirs, so no tab.
+  const hasSocial = person.followerCount !== undefined;
   const { open, error } = useOpenLink(openOutside);
   const [menu, setMenu] = useState(false);
   const more = useRef<PressableInstance>(null);
@@ -170,7 +172,7 @@ function Profile({ api, person, onBack }: { api: ApiClient; person: MemberProfil
         tall
         tabs={[
           { value: "going", label: person.goingHidden && !person.isYou ? "Going" : `Going · ${person.upcomingEvents.length}` },
-          { value: "been", label: person.beenToCount === undefined ? "Been to" : `Been to · ${person.beenToCount.toLocaleString("en-AU")}` },
+          ...(hasSocial ? [{ value: "been" as const, label: person.beenToCount === undefined ? "Been to" : `Been to · ${person.beenToCount.toLocaleString("en-AU")}` }] : []),
         ]}
         selected={tab}
         onSelect={setTab}

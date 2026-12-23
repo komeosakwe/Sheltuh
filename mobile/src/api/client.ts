@@ -43,6 +43,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The server has no such route: its page for an unknown address (a 404 that isn't the API's JSON), or a route it knows
+ * without this method (405). The app can be newer than the server, so each call to a new route has something to show for
+ * this. An API's own 404 ("Event not found.") is never one.
+ */
+export function isRouteMissing(error: unknown): boolean {
+  return error instanceof ApiError && error.bodyMissing && (error.status === 404 || error.status === 405);
+}
+
 /** Thrown when the caller's own signal aborts the request (never an ApiError). */
 export class RequestAbortedError extends Error {
   constructor() {
@@ -55,6 +64,16 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 export const TIMED_OUT_MESSAGE = "Sheltüh took too long to answer. Try again.";
 export const OFFLINE_MESSAGE = "Couldn’t reach Sheltüh. Check your connection, then try again.";
 export const SIGNED_OUT_MESSAGE = "You’ve been signed out. Sign in again.";
+/** A route this server doesn't have (isRouteMissing). */
+export const NOT_AVAILABLE_YET_MESSAGE = "This isn’t available in the app yet.";
+/** An error page in place of the API's answer: never its status to a person. */
+export const SERVER_FAILED_MESSAGE = "Something went wrong on Sheltüh’s side. Try again in a moment.";
+export const BUSY_MESSAGE = "Sheltüh’s busy right now. Wait a minute, then try again.";
+/** The words for an HTTP error that came without the API's own. */
+function wordsFor(status: number): string {
+  if (status === 404 || status === 405) return NOT_AVAILABLE_YET_MESSAGE;
+  return status === 429 ? BUSY_MESSAGE : SERVER_FAILED_MESSAGE;
+}
 /** A success whose body is missing or isn't JSON: a Wi-Fi sign-in page in the way, or a cut-off answer. */
 export const INCOMPLETE_MESSAGE = "Sheltüh’s answer didn’t come through in full. Check your connection, then try again.";
 
@@ -230,7 +249,7 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
         const body = isRecord(data) ? data : undefined;
         const apiMessage = typeof body?.error === "string" && body.error !== "" ? body.error : null;
         const retryAfterMs = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("retry-after"), now()) : null;
-        throw new ApiError(res.status, apiMessage ?? `Request failed (${res.status}).`, fieldErrorsOf(body), body, retryAfterMs, apiMessage === null);
+        throw new ApiError(res.status, apiMessage ?? wordsFor(res.status), fieldErrorsOf(body), body, retryAfterMs, apiMessage === null);
       }
       // Every route answers JSON (but a 204: a beacon's, an unfollow's): a success without it didn't really reach
       // Sheltüh (or didn't arrive whole). A route that answers 204 says so (noContent); for any other, a 204 is as

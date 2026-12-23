@@ -1,11 +1,15 @@
 import {
   ApiError,
+  BUSY_MESSAGE,
   createApiClient,
   INCOMPLETE_MESSAGE,
+  isRouteMissing,
+  NOT_AVAILABLE_YET_MESSAGE,
   OFFLINE_MESSAGE,
   parseRetryAfter,
   REQUEST_TIMEOUT_MS,
   RequestAbortedError,
+  SERVER_FAILED_MESSAGE,
   SignedOutError,
   SIGNED_OUT_MESSAGE,
   TIMED_OUT_MESSAGE,
@@ -154,13 +158,32 @@ describe("the API client", () => {
     expect((error as ApiError).body).toMatchObject({ code: "x" });
   });
 
+  it("knows a route the server doesn't have from the API's own 404, and never says its status to a person", async () => {
+    let answer: Response = new Response("<html>404</html>", { status: 404, headers: { "content-type": "text/html" } });
+    const { fetch } = fakeFetch(async () => answer);
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    const failure = () => api.request("/me/been-to").catch((e: unknown) => e);
+    let error = await failure();
+    expect(isRouteMissing(error)).toBe(true);
+    expect(error).toMatchObject({ status: 404, message: NOT_AVAILABLE_YET_MESSAGE });
+    // A route it has, without this method (DELETE /me on an older server).
+    answer = new Response(null, { status: 405 });
+    expect(isRouteMissing(await failure())).toBe(true);
+    answer = json(404, { error: "Event not found." });
+    error = await failure();
+    expect(isRouteMissing(error)).toBe(false);
+    expect(error).toMatchObject({ message: "Event not found." });
+    answer = new Response("<html>500</html>", { status: 500, headers: { "content-type": "text/html" } });
+    expect(isRouteMissing(await failure())).toBe(false);
+  });
+
   it("marks an HTTP error without the API's own JSON error body as bodyMissing", async () => {
     let answer: Response = json(500, { error: "Boom." });
     const { fetch } = fakeFetch(async () => answer);
     const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
     await expect(api.request("/x")).rejects.toMatchObject({ status: 500, message: "Boom.", bodyMissing: false });
     answer = new Response("<html>504</html>", { status: 504, headers: { "content-type": "text/html" } });
-    await expect(api.request("/x")).rejects.toMatchObject({ status: 504, message: "Request failed (504).", bodyMissing: true });
+    await expect(api.request("/x")).rejects.toMatchObject({ status: 504, message: SERVER_FAILED_MESSAGE, bodyMissing: true });
     answer = json(502, { message: "not ours" });
     await expect(api.request("/x")).rejects.toMatchObject({ status: 502, bodyMissing: true });
   });
@@ -169,7 +192,7 @@ describe("the API client", () => {
     const { fetch } = fakeFetch(async () => new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }));
     await expect(createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch }).request("/x")).rejects.toMatchObject({
       status: 502,
-      message: "Request failed (502).",
+      message: SERVER_FAILED_MESSAGE,
     });
   });
 
@@ -236,7 +259,7 @@ describe("the API client", () => {
       const { fetch } = fakeFetch(async () => stalled());
       const pending = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch, now: () => 0 }).request("/x").catch((e: unknown) => e);
       await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
-      await expect(pending).resolves.toMatchObject({ name: "ApiError", status: 429, retryAfterMs: 120_000, message: "Request failed (429)." });
+      await expect(pending).resolves.toMatchObject({ name: "ApiError", status: 429, retryAfterMs: 120_000, message: BUSY_MESSAGE });
     });
 
     it("counts a stuck token refresh against the timeout", async () => {

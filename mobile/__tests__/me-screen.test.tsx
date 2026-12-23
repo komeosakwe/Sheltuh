@@ -154,6 +154,46 @@ describe("Me", () => {
     expect(await screen.findByRole("button", { name: "Explore events" })).toBeTruthy();
   });
 
+  it("on a server without the Been to route (sheltuh.com.au today), lists the past events its own tickets were scanned into", async () => {
+    const missing = () => {
+      throw new ApiError(404, "This isn’t available in the app yet.", undefined, undefined, null, true);
+    };
+    mockSocial = missing;
+    mockBeenTo = new Proxy([], { get: missing });
+    const past = { kind: "order", section: "past", status: "paid", totalCents: 0, ticketCount: 1, heldCount: 1, pendingCount: 0, checkedInCount: 1, eventListed: true, eventStartsAt: "2025-10-17T07:00:00Z", eventEndsAt: "2025-10-17T10:00:00Z", suburb: "Brunswick" } as const;
+    mockTickets = {
+      items: [
+        { ...past, orderId: "o1", eventTitle: "Late Night Listening", eventSlug: "late-night" },
+        // The same night again (a second order), one never scanned, one refunded, one still to come: none of them listed.
+        { ...past, orderId: "o2", eventTitle: "Late Night Listening", eventSlug: "late-night" },
+        { ...past, orderId: "o3", eventTitle: "Stayed home", eventSlug: "stayed-home", checkedInCount: 0 },
+        { ...past, orderId: "o4", eventTitle: "Money back", eventSlug: "money-back", status: "refunded" },
+        { ...past, orderId: "o5", eventTitle: "Still to come", eventSlug: "to-come", eventStartsAt: "2099-10-17T07:00:00Z", eventEndsAt: "2099-10-17T10:00:00Z" },
+        { ...past, orderId: "o6", eventTitle: "Taken down", eventSlug: "taken-down", eventListed: false },
+      ],
+      counts: { upcoming: 0, past: 6 },
+    };
+    await renderMe(fakeAuth(SIGNED_IN));
+    await fireEvent.press(await screen.findByRole("tab", { name: "Been to" }));
+    await fireEvent.press(await screen.findByRole("link", { name: "Late Night Listening, Fri 17 Oct · Brunswick" }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/events/[slug]", params: { slug: "late-night" } });
+    expect(screen.getAllByTestId("event-tile")).toHaveLength(1);
+    expect(screen.queryByText("Couldn’t load Been to")).toBeNull();
+    expect(screen.getByRole("link", { name: "Past tickets" })).toBeTruthy();
+  });
+
+  it("without the route and with nothing scanned, Been to is the calm empty page", async () => {
+    mockBeenTo = new Proxy([], {
+      get: () => {
+        throw new ApiError(404, "This isn’t available in the app yet.", undefined, undefined, null, true);
+      },
+    });
+    await renderMe(fakeAuth(SIGNED_IN));
+    await fireEvent.press(await screen.findByRole("tab", { name: "Been to" }));
+    expect(await screen.findByRole("header", { name: "Nothing here yet" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   beforeEach(() => {
     mockPush.mockClear();
     mockDoor.pendingCount.mockReset().mockResolvedValue(0);

@@ -107,6 +107,10 @@ function useMembers(api: ApiClient, list: MemberList) {
 function Members({ api, list }: { api: ApiClient; list: Tab }) {
   const { state, reload, loadMore } = useMembers(api, list);
   if (state.status === "loading") return <TabPlaceholder label={list === "followers" ? "Loading your followers" : "Loading who you follow"} />;
+  // A server from before members could follow each other: nothing to try again.
+  if (state.status === "error" && state.missing) {
+    return <StateMessage title="Following people isn’t ready yet" body="You can follow hosts now. They’re in Saved." />;
+  }
   if (state.status === "error") {
     return <StateMessage alert title="Couldn’t load this list" body={state.message} action={{ label: "Try again", onPress: reload }} />;
   }

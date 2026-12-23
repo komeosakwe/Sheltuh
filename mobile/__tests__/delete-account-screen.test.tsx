@@ -21,6 +21,9 @@ import {
   HOST_NO_LONGER,
   HOST_REFUSED,
   LEFT_APP_LINE,
+  BY_EMAIL_TITLE,
+  SUPPORT_LINK,
+  SUPPORT_MAILTO,
   LOAD_SERVER_FAILED,
   MAYBE_DELETED,
   NO_MAIL_APP,
@@ -1179,11 +1182,24 @@ describe("Delete account", () => {
 
     it("says a load that wasn't the API's answer in plain words", async () => {
       api(() => {
-        throw new ApiError(404, "Request failed (404).", undefined, undefined, null, true);
+        throw new ApiError(500, "An error page.", undefined, undefined, null, true);
       });
       await renderScreen(signedIn());
       expect(await screen.findByText(LOAD_SERVER_FAILED)).toBeTruthy();
-      expect(screen.queryByText("Request failed (404).")).toBeNull();
+      expect(screen.queryByText("An error page.")).toBeNull();
+    });
+
+    it("on a server that can't delete accounts yet (no such route), says to email support, with no Try again", async () => {
+      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+      api(() => {
+        throw new ApiError(404, "No such page.", undefined, undefined, null, true);
+      });
+      await renderScreen(signedIn());
+      expect(await screen.findByRole("header", { name: BY_EMAIL_TITLE })).toBeTruthy();
+      expect(screen.queryByText("No such page.")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      await fireEvent.press(screen.getByRole("button", { name: SUPPORT_LINK }));
+      expect(openURL).toHaveBeenCalledWith(SUPPORT_MAILTO);
     });
 
     it("ends the confirmation once a deletion the app was sent to the background during is refused", async () => {

@@ -202,6 +202,14 @@ describe("a member's profile", () => {
     expect(sent()).toEqual([["POST", "/blocks", { profileId: SAM_ID }]]);
   });
 
+  it("on a server from before Been to, has no Been to tab (it can't say whether they hide it)", async () => {
+    mockApi = api((path) => (path === `/profiles/${SAM_ID}` ? PROFILE : undefined));
+    await person();
+    expect(await screen.findByRole("tab", { name: /^Going/ })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /^Been to/ })).toBeNull();
+    expect(screen.queryByText("Sam keeps this private")).toBeNull();
+  });
+
   const followed = (follow: MemberFollow, more: Partial<MemberProfile> = {}): MemberProfile => ({ ...PROFILE, followerCount: 46, follow, ...more });
 
   it("Follow (U1) follows, moves their number, and Following asks before unfollowing", async () => {
@@ -354,6 +362,17 @@ describe("followers and following (F4)", () => {
     mockParams = tab ? { tab } : {};
     return show(<FollowersRoute />);
   };
+
+  it("on a server from before member follows, says so instead of failing", async () => {
+    mockApi = lists((path) => {
+      if (path === "/me/followers" || path === "/me/social") throw new ApiError(404, "No such page.", undefined, undefined, null, true);
+      return undefined;
+    });
+    await open();
+    expect(await screen.findByRole("header", { name: "Following people isn’t ready yet" })).toBeTruthy();
+    expect(screen.queryByText("No such page.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
 
   it("lists the followers with Follow back, a row opens their profile, and Following is its own list", async () => {
     mockApi = lists((path) => {
@@ -534,6 +553,7 @@ describe("reporting an event (H9, H10)", () => {
 
   it.each([
     ["a server that doesn't take them yet", new ApiError(503, "This isn't available yet.", undefined, { code: "profile_extras_unavailable" })],
+    ["a server from before event reports (it asks who the report is about)", new ApiError(400, "Check the highlighted fields.", { conversationId: "Give exactly one of conversationId, attendeeId or profileId." })],
     ["an event that's off the site", new ApiError(404, "We couldn't find that event.")],
   ])("%s: the same report goes by email instead", async (_, error) => {
     const openURL = jest.spyOn(Linking, "openURL").mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("no mail app"));

@@ -57,6 +57,10 @@ export const NO_API = "This build has no Sheltüh address to load your account f
 /** A load that failed on Sheltüh's side without saying why (a 5xx, or an error page that isn't JSON). */
 export const LOAD_SERVER_FAILED = "Something went wrong on Sheltüh’s side. Try again in a moment.";
 
+/** A server from before accounts could be deleted here: support does it (as for anyone who can't sign in). */
+export const BY_EMAIL_TITLE = "Delete your account by email";
+export const BY_EMAIL_BODY = "You can’t delete your account in the app yet. Email us from the address you signed up with and we’ll delete it.";
+
 export const CONFIRM_HEADING = "Confirm it’s you";
 export const DELETE_HEADING = "Delete your account";
 export const CANT_UNDO = "This can’t be undone. You’ll be signed out on every device.";

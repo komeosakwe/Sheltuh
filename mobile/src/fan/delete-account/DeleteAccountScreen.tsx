@@ -57,6 +57,8 @@ import {
   HOST_REFUSED,
   KEPT_HEADING,
   LEFT_APP_LINE,
+  BY_EMAIL_BODY,
+  BY_EMAIL_TITLE,
   LOAD_FAILED,
   LOAD_SERVER_FAILED,
   NO_EMAIL,
@@ -84,7 +86,7 @@ function openSupportEmail() {
 /** A failed load's words: Sheltüh's own when it said why, plain ones when it didn't (a 5xx, a page that isn't JSON). */
 function loadFailureBody(error: AccountDeletionError): string {
   if (error.kind === "rate-limited") return deleteFailureLine(error);
-  // The client's own words for an answer that wasn't the API's ("Request failed (502).") aren't for people.
+  // An answer that wasn't the API's: this screen's own words.
   if (error.status >= 500 || error.bodyMissing) return LOAD_SERVER_FAILED;
   return error.message;
 }
@@ -301,6 +303,18 @@ export function DeleteAccountScreen() {
             <View style={[styles.bar, { height: 20, width: "60%", backgroundColor: palette.surface }]} />
             <View style={[styles.bar, { height: 16, width: "90%", backgroundColor: palette.surface }]} />
           </View>
+        </Screen>
+      </>
+    );
+  }
+
+  if (load.status === "error" && load.error.bodyMissing && load.error.status === 404) {
+    return (
+      <>
+        {header}
+        <Screen>
+          {title}
+          <StateMessage title={BY_EMAIL_TITLE} body={BY_EMAIL_BODY} action={{ label: SUPPORT_LINK, onPress: openSupportEmail }} />
         </Screen>
       </>
     );

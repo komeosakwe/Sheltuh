@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { AccessibilityInfo, Linking, Pressable, StyleSheet, View } from "react-native";
-import { ApiError, type ApiClient } from "~/api/client";
+import { ApiError, isRouteMissing, type ApiClient } from "~/api/client";
 import { getEventBySlug, NotFoundError } from "~/api/events";
 import { reportEvent, reportMember } from "~/api/people";
 import { useApiClient } from "~/api/useApiClient";
@@ -72,7 +72,10 @@ function aboutEvent({ event }: EventSubject): ReportKind<EventReportReason> {
       return reportEvent(api, { eventId, reason, ...(details ? { details } : {}) });
     },
     emailFor: (error, reason, details) => {
-      const unavailable = error instanceof ApiError && error.body?.code === "profile_extras_unavailable";
+      // The server's reports are about people only: its tables aren't there yet, or it's from before event reports (it
+      // then asks for a person: 400 `fieldErrors.conversationId`).
+      const unavailable =
+        isRouteMissing(error) || (error instanceof ApiError && (error.body?.code === "profile_extras_unavailable" || error.fieldErrors?.conversationId !== undefined));
       if (!unavailable && !(error instanceof NotFoundError)) return null;
       const body = [reason, details].filter(Boolean).join("\n\n");
       return `${reportEventHref(event.title, event.slug, siteUrl(""), SUPPORT_EMAIL)}&body=${encodeURIComponent(body)}`;

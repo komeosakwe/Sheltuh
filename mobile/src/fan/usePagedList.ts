@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError } from "~/api/client";
+import { ApiError, isRouteMissing } from "~/api/client";
 import type { ListPage } from "~/api/profile";
 import { isAbort, loadErrorMessage } from "./load-errors";
 
 export type PagedListState<T> =
   | { status: "loading" }
-  /** Nothing loaded, and the read failed. `code`: the API's status (0: no answer). */
-  | { status: "error"; message: string; code: number }
+  /** Nothing loaded, and the read failed. `code`: the API's status (0: no answer). `missing`: the server has no such list. */
+  | { status: "error"; message: string; code: number; missing: boolean }
   | {
       status: "ready";
       items: T[];
@@ -57,7 +57,7 @@ export function usePagedList<T>(
         if (!controller.signal.aborted) setState({ status: "ready", items: page.items, nextCursor: page.nextCursor, loadingMore: false, moreError: null });
       },
       (error: unknown) => {
-        if (!controller.signal.aborted && !isAbort(error)) setState({ status: "error", message: loadErrorMessage(error), code: codeOf(error) });
+        if (!controller.signal.aborted && !isAbort(error)) setState({ status: "error", message: loadErrorMessage(error), code: codeOf(error), missing: isRouteMissing(error) });
       },
     );
     return () => {

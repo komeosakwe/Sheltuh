@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
-import { ApiError, type ApiClient } from "~/api/client";
+import { ApiError, isRouteMissing, type ApiClient } from "~/api/client";
 import { getBlockedCount, getPrivacy, savePrivacy } from "~/api/privacy";
 import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
@@ -80,7 +80,13 @@ function useBlockedCount(api: ApiClient | null, account: string | null): string 
   return count && count.account === account ? count.text : undefined;
 }
 
-type ChoicesState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; settings: MemberPrivacy };
+/** A server from before these choices (it has no route for them): nothing to try again. */
+export const CHOICES_NOT_READY = {
+  title: "These choices aren’t ready yet",
+  body: "To hide your whole profile for now, turn off Show my profile in Edit profile.",
+};
+
+type ChoicesState = { status: "loading" } | { status: "missing" } | { status: "error"; message: string } | { status: "ready"; settings: MemberPrivacy };
 
 function Choices({ api }: { api: ApiClient }) {
   const { recheckSession } = useAuth();
@@ -105,13 +111,14 @@ function Choices({ api }: { api: ApiClient }) {
       (error: unknown) => {
         if (controller.signal.aborted || isAbort(error)) return;
         if (error instanceof ApiError && error.status === 401) void recheckSession().catch(() => undefined);
-        setState({ status: "error", message: loadErrorMessage(error) });
+        setState(isRouteMissing(error) ? { status: "missing" } : { status: "error", message: loadErrorMessage(error) });
       },
     );
     return () => controller.abort();
   }, [api, attempt, recheckSession]);
 
   if (state.status === "loading") return <TabPlaceholder label="Loading your privacy settings" />;
+  if (state.status === "missing") return <StateMessage title={CHOICES_NOT_READY.title} body={CHOICES_NOT_READY.body} />;
   if (state.status === "error") {
     return (
       <StateMessage

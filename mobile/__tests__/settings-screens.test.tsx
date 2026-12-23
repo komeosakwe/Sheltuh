@@ -11,7 +11,7 @@ import type { AuthContextValue } from "~/auth/AuthProvider";
 import { NO_NAME } from "~/fan/account/BlockedScreen";
 import { EXTRAS_UNAVAILABLE, SHOW_PROFILE, SUSPENDED_PROFILE } from "~/fan/account/EditProfileScreen";
 import { NO_MAIL_APP } from "~/fan/account/HelpScreen";
-import { PRIVACY_ROWS } from "~/fan/account/PrivacyScreen";
+import { CHOICES_NOT_READY, PRIVACY_ROWS } from "~/fan/account/PrivacyScreen";
 import { ADD_LINK, TOO_MANY_INTERESTS } from "~/fan/account/ProfileExtrasFields";
 import { CHOOSE, imageFailed, PICKER_FAILED, UNREADABLE } from "~/fan/account/ProfileImageButtons";
 import { centreCrop } from "~/fan/account/pick-image";
@@ -648,6 +648,21 @@ describe("Privacy", () => {
     await show(<PrivacyRoute />);
     expect(await screen.findByText("This isn't available yet. Try again later.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Blocked people, 0" })).toBeTruthy();
+  });
+});
+
+describe("Privacy on a server from before its choices", () => {
+  it("says they aren't ready, with nothing to try again, and Blocked people still there", async () => {
+    mockApi = api((path) => {
+      if (path === "/blocks") return { items: [] };
+      if (path === "/me/privacy") throw new ApiError(404, "No such page.", undefined, undefined, null, true);
+      return undefined;
+    });
+    await show(<PrivacyRoute />);
+    expect(await screen.findByRole("header", { name: CHOICES_NOT_READY.title })).toBeTruthy();
+    expect(screen.queryByText("No such page.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(await screen.findByRole("link", { name: "Blocked people, 0" })).toBeTruthy();
   });
 });

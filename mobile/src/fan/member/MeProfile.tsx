@@ -18,7 +18,7 @@ import { FeedFooter, RefreshNotice, RowPlaceholders } from "../FeedParts";
 import { weekDates } from "../filters";
 import { usePagedList } from "../usePagedList";
 import { openOutside, useOpenLink } from "../open-link";
-import { BeenToList } from "../people/BeenTo";
+import { BeenToList, BeenToTicketList } from "../people/BeenTo";
 import { MemberPhoto } from "../people/MemberPhoto";
 import { InterestTags, ProfileCover, ProfileLinks, ProfileTabs, type ProfileStat } from "../people/ProfileParts";
 import { CachedNotice } from "../tickets/CachedNotice";
@@ -29,6 +29,7 @@ import { cachedListNotice, LOAD_TICKETS_FAILED, NO_TICKETS_BODY, NO_TICKETS_TITL
 import type { TicketsCache } from "../tickets/tickets-cache";
 import { chooseTicket } from "../tickets/tickets-store";
 import { useMyTickets, type MyTicketsState } from "../tickets/useMyTickets";
+import { beenToFromTickets, type BeenToTicket } from "./been-to-tickets";
 import { ConfirmEmailState } from "./ConfirmEmailState";
 
 type Tab = "tickets" | "been";
@@ -242,21 +243,24 @@ function BeenTo({ api, now, onExplore }: { api: ApiClient; now: Date; onExplore:
     [api],
   );
   const list = usePagedList(load, eventKey);
-  return (
-    <BeenToList
-      api={api}
-      list={list}
-      now={now}
-      empty={
-        <EmptyState
-          title="Nothing here yet"
-          body="Events show up here after your ticket is scanned at the door."
-          actions={<Button hug size="m" variant="signal" label="Explore events" onPress={onExplore} />}
-        />
-      }
+  const empty = (
+    <EmptyState
+      title="Nothing here yet"
+      body="Events show up here after your ticket is scanned at the door."
+      actions={<Button hug size="m" variant="signal" label="Explore events" onPress={onExplore} />}
     />
   );
+  // A server without the list yet: the same events, worked out from the account's own tickets.
+  if (list.state.status === "error" && list.state.missing) return <BeenToTickets api={api} empty={empty} />;
+  return <BeenToList api={api} list={list} now={now} empty={empty} />;
 }
+
+function BeenToTickets({ api, empty }: { api: ApiClient; empty: ReactNode }) {
+  const load = useCallback((cursor: string | null, signal: AbortSignal) => beenToFromTickets(api, cursor, signal), [api]);
+  return <BeenToTicketList api={api} list={usePagedList(load, ticketEvent)} empty={empty} />;
+}
+
+const ticketEvent = (item: BeenToTicket) => item.eventSlug;
 
 const eventKey = (event: PublicEvent) => event.eventId;
 
