@@ -14,8 +14,8 @@ export const HOME_EVENT_LIMIT = 40;
 export const HOME_WEEKEND_TOP_UP_LIMIT = 50;
 /** Live: at most this many top-up requests after the first page, so a very busy week can't fan out unbounded. */
 export const HOME_WEEKEND_TOP_UP_MAX_PAGES = 4;
-/** Live: how many followed organisers' events to ask for (the rail shows at most 6 once de-duplicated). */
-export const HOME_FOLLOWING_LIMIT = 12;
+/** Live: how many followed organisers' events to ask for (the rail shows at most 6 once de-duplicated, an event's dates sharing one card). */
+export const HOME_FOLLOWING_LIMIT = 24;
 /** Demo: how many sample events "trend". */
 const DEMO_TRENDING_MAX = 12;
 

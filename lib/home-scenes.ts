@@ -1,4 +1,5 @@
 import { cardGoing, GOING_COUNT_MIN, type CardGoing } from "./event-card";
+import { onePerGroup } from "./event-group";
 import { eventZone } from "./format";
 import { openDuring, weekendWindow, type TrendingItem } from "./home-sections";
 import { localToUtcIso, PLATFORM_TIME_ZONE, wallClockParts } from "./time-zones";
@@ -75,14 +76,14 @@ export function sceneGoing(category: EventCategory, source: SceneSource): CardGo
 /**
  * The card's mono line, only when the loaded events are all of them (`complete`), so the number
  * is the whole one: how many of the category's events are on this month, else how many are
- * upcoming at all, else "No upcoming events". Null when the list may be partial.
+ * upcoming at all (an event with several dates once), else "No upcoming events". Null when the list may be partial.
  */
 export function sceneMeta(category: EventCategory, source: SceneSource): string | null {
   if (!source.complete) return null;
   const upcoming = source.events.filter((event) => event.category === category);
-  const month = upcoming.filter((event) => isOnThisMonth(event, source.now)).length;
+  const month = onePerGroup(upcoming.filter((event) => isOnThisMonth(event, source.now)), source.now).length;
   if (month > 0) return `${month} ${month === 1 ? "event" : "events"} this month`;
-  if (upcoming.length > 0) return `${upcoming.length} upcoming`;
+  if (upcoming.length > 0) return `${onePerGroup(upcoming, source.now).length} upcoming`;
   return "No upcoming events";
 }
 

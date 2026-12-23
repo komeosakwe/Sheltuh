@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import StoryArt, { type StoryArtText } from "@/components/share/StoryArt";
 import { usePageOrigin } from "@/components/tickets/TicketCalendarCard";
 import { buttonClass } from "@/components/ui/Button";
@@ -19,6 +19,7 @@ import {
   type StoryCardEventFields,
   type StoryCardTemplate,
 } from "@/lib/story-card";
+import type { CustomerOrder } from "@/lib/api/types";
 import type { SheltuhEvent } from "@/lib/types";
 
 /**
@@ -54,6 +55,30 @@ export function storyShareEvent(event: StoryCardEventFields & Pick<SheltuhEvent,
     photo: event.imageUrl ?? null,
     photoPosition: event.imageFocus ? `${event.imageFocus.x}% ${event.imageFocus.y}%` : undefined,
   };
+}
+
+/**
+ * What an order's buyer can share (the ticket page's box and the prompt straight after buying): its event's card, from
+ * the event's public page (`listedEvent`) once loaded, else the order's own event details. Never anything of the order
+ * itself. Null when there's nothing to share: an event no longer listed, or one that has ended (`now`: null until the
+ * browser's clock is known).
+ */
+export function orderShareEvent(order: CustomerOrder, listedEvent: SheltuhEvent | null, now: number | null): StoryShareEvent | null {
+  const { eventSlug, eventStartsAt } = order;
+  if (order.status !== "paid" || order.eventListed === false || !eventSlug || !eventStartsAt || now === null) return null;
+  if (!(Date.parse(order.eventEndsAt ?? eventStartsAt) > now)) return null;
+  return storyShareEvent(
+    listedEvent ?? {
+      slug: eventSlug,
+      title: order.eventTitle,
+      startsAt: eventStartsAt,
+      endsAt: order.eventEndsAt,
+      timeZone: order.eventTimeZone,
+      state: order.eventState ?? "VIC",
+      venueName: order.venueName ?? "",
+      suburb: order.suburb ?? "",
+    },
+  );
 }
 
 const SITE_FONTS = { sans: "var(--face-sans)", mono: "var(--face-mono)" } as const;
@@ -123,11 +148,30 @@ function TemplatePicker({
   );
 }
 
-/** The share's working parts: the chosen template, the link, and what the buttons do. */
-function useStoryShare(event: StoryShareEvent) {
+/** A story card made ready to share: the file once it's here, and its download while it's on the way. */
+interface PreparedCard {
+  image: string;
+  file: File | null;
+  loading: Promise<File> | null;
+}
+
+/** Downloads the card (the server's JPEG) as a file for the share sheet. */
+async function fetchCard(image: string, fileName: string): Promise<File> {
+  const response = await fetch(image);
+  if (!response.ok) throw new Error(String(response.status));
+  return new File([await response.blob()], fileName, { type: "image/jpeg" });
+}
+
+/**
+ * The share's working parts: the chosen template, the link, and what the buttons do. `prepare`: download the chosen
+ * card now, so the tap opens the share sheet at once (iOS Safari only opens it while the tap still counts, which a
+ * slow download outlives).
+ */
+export function useStoryShare(event: StoryShareEvent, { prepare = false }: { prepare?: boolean } = {}) {
   const offered = storyCardTemplatesFor(event.photo !== null);
-  const [template, setTemplate] = useState<StoryCardTemplate>(offered[0]);
-  const chosen = offered.includes(template) ? template : offered[0];
+  // Null until one is picked: the first offered, which changes if the event's photo arrives after the share opened.
+  const [picked, setTemplate] = useState<StoryCardTemplate | null>(null);
+  const chosen = picked && offered.includes(picked) ? picked : offered[0];
   const origin = usePageOrigin();
   const link = origin ? publicEventUrl(event.slug, origin) : null;
   const image = storyCardPath(event.slug, "story", chosen);
@@ -164,30 +208,75 @@ function useStoryShare(event: StoryShareEvent) {
     a.remove();
   }
 
+  const card = useRef<PreparedCard | null>(null);
+  const sharing = useRef(false);
+
+  /** The chosen card's file: the one in hand or on its way, else downloaded now (a failed one is asked for again). */
+  function loadCard(): PreparedCard {
+    const had = card.current;
+    if (had?.image === image && (had.file || had.loading)) return had;
+    const next: PreparedCard = { image, file: null, loading: null };
+    next.loading = fetchCard(image, fileName).then(
+      (file) => {
+        next.file = file;
+        return file;
+      },
+      (err: unknown) => {
+        next.loading = null;
+        throw err;
+      },
+    );
+    card.current = next;
+    return next;
+  }
+
+  const prepareCard = useEffectEvent(() => {
+    // A failure is left for the tap, which tries again and says so.
+    loadCard().loading?.catch(() => {});
+  });
+  useEffect(() => {
+    if (prepare) prepareCard();
+  }, [prepare, image]);
+
   async function shareToInstagram() {
-    const copied = await copyLink(true);
+    // The share sheet is already on its way.
+    if (sharing.current) return;
+    sharing.current = true;
+    // Not waited for before sharing: with the card in hand, the share sheet opens within the tap itself.
+    const copying = copyLink(true);
+    const { file: ready, loading } = loadCard();
+    // A slow download: say so, or the button looks dead.
+    if (!ready) say("Getting your image ready…");
     try {
-      const response = await fetch(image);
-      if (!response.ok) throw new Error(String(response.status));
-      const file = new File([await response.blob()], fileName, { type: "image/jpeg" });
+      const file = ready ?? (await (loading ?? fetchCard(image, fileName)));
       if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file] });
-        if (copied) say("Event link copied for the Link sticker");
+        say((await copying) ? "Event link copied for the Link sticker" : "Couldn’t copy the event link. Tap Copy event link to try again.");
         return;
       }
       save();
-      say(copied ? "Image saved and event link copied. Post it from Instagram." : "Image saved. Post it from Instagram.");
+      say((await copying) ? "Image saved and event link copied. Post it from Instagram." : "Image saved. Post it from Instagram.");
     } catch (err) {
+      const name = err instanceof DOMException ? err.name : "";
       // Closing the share sheet isn't a failure.
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (name === "AbortError") return say("");
+      if (name === "NotAllowedError") {
+        // The download outlived the tap: the card is here now, so the next tap opens the share sheet. If it was here
+        // all along, this browser won't share it: save it instead.
+        if (!ready) return say("Your image is ready. Tap again to share it.");
+        save();
+        return say("Image saved. Post it from Instagram.");
+      }
       say("Couldn’t make the image. Try again.");
+    } finally {
+      sharing.current = false;
     }
   }
 
   return { template: chosen, setTemplate, image, fileName, status, copyLink, save, shareToInstagram };
 }
 
-function Status({ children }: { children: ReactNode }) {
+export function Status({ children }: { children: ReactNode }) {
   return (
     <p role="status" className="body-s text-center break-all text-muted empty:hidden">
       {children}
@@ -238,7 +327,7 @@ export function StoryShareScreen({ event, onClose, titleId }: { event: StoryShar
 }
 
 /** A QR for a URL (the share screen on the phone): plain black modules on white, its quiet zone round it. */
-function LinkQr({ url, label }: { url: string; label: string }) {
+export function LinkQr({ url, label }: { url: string; label: string }) {
   const qr = qrcodegen.QrCode.encodeText(url, qrcodegen.QrCode.Ecc.MEDIUM);
   const matrix = Array.from({ length: qr.size }, (_, y) => Array.from({ length: qr.size }, (_, x) => qr.getModule(x, y)));
   const { d, size } = ticketQrSvgPath(matrix);

@@ -1,13 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import DotsMark from "@/components/brand/DotsMark";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import EventCard, { EventCardPlaceholder } from "@/components/ui/EventCard";
 import { HOME_GRID } from "@/components/ui/grids";
 import { Notice } from "@/components/ui/Section";
-import { matchesHomeFilters, NO_HOME_FILTERS, type HomeFilters } from "@/lib/home-filters";
-import { formatWeekendRange, popularEvents, popularTitle, type HomeSections, type TrendingSignal } from "@/lib/home-sections";
+import { sameGroup } from "@/lib/event-group";
+import { hasHomeFilters, matchesHomeFilters, NO_HOME_FILTERS, type HomeFilters } from "@/lib/home-filters";
+import {
+  formatWeekendRange,
+  popularEvents,
+  popularTitle,
+  selectHomeSections,
+  type HomeSections,
+  type TrendingSignal,
+} from "@/lib/home-sections";
 import type { SheltuhEvent } from "@/lib/types";
 import CategoryRow from "./CategoryRow";
 import HomeAllEvents from "./HomeAllEvents";
@@ -64,8 +72,15 @@ export default function HomeEventSections() {
   // Try again keeps the error box on screen (no skeleton), but its load is announced like the first.
   const announceLoading = loading || retrying;
   const ready = state.status === "ready" ? state : null;
-  const sections = ready?.sections ?? null;
   const [filters, setFilters] = useState<HomeFilters>(NO_HOME_FILTERS);
+  // Under a filter the sections are split again, so it applies before an event's dates share a card.
+  const sections = useMemo(() => {
+    if (!ready) return null;
+    if (!hasHomeFilters(filters)) return ready.sections;
+    return selectHomeSections(ready.events, ready.trending, ready.now, ready.following, ready.preferredState, (event) =>
+      matchesHomeFilters(event, filters, ready.now),
+    );
+  }, [ready, filters]);
   const rootRef = useRef<HTMLDivElement>(null);
   const retried = useRef(false);
 
@@ -96,7 +111,6 @@ export default function HomeEventSections() {
   const anyUpcoming = sections?.anyUpcoming ?? false;
   const now = ready?.now ?? new Date();
   const signals = sections ? trendingSignals(sections) : {};
-  const pass = (event: SheltuhEvent) => matchesHomeFilters(event, filters, now);
 
   return (
     <div ref={rootRef}>
@@ -147,7 +161,7 @@ export default function HomeEventSections() {
             // Nearby's weekend filter (the one listing that has one), at any distance: the row has no radius.
             link={{ href: "/map?time=weekend&within=all", label: "See all this weekend" }}
           >
-            {sections.weekend.items.filter(pass).map((event, i) => {
+            {sections.weekend.items.map((event, i) => {
               const count = sections.weekend.going[event.id];
               return (
                 <li key={event.id} className={ROW_ITEM}>
@@ -167,7 +181,7 @@ export default function HomeEventSections() {
 
         {sections && ready && sections.following.length > 0 && (
           <CardRowSection id="home-following" title="From organisers you follow" link={{ href: "/following", label: "See all", srLabel: "organisers you follow" }}>
-            {sections.following.filter(pass).map((event) => (
+            {sections.following.map((event) => (
               <li key={event.id} className={ROW_ITEM}>
                 <EventCard titleFace="display" event={event} mode={mode} signal={signals[event.id]} now={ready.now} />
               </li>
@@ -181,7 +195,7 @@ export default function HomeEventSections() {
             events={afterWeekend(ready.events, sections)}
             signals={signals}
             complete={ready.complete}
-            stateSaved={ready.preferredState !== null}
+            preferredState={ready.preferredState}
             mode={mode}
             now={ready.now}
             filters={filters}
@@ -196,11 +210,12 @@ export default function HomeEventSections() {
 
 /**
  * All events' order: every upcoming event once, with This weekend's (shown just above) moved to
- * the end, so its first page never repeats them; the count stays the whole number.
+ * the end, with their other dates, so its first page never repeats them; the count stays the whole number.
  */
 function afterWeekend(events: SheltuhEvent[], sections: HomeSections | null): SheltuhEvent[] {
-  const weekend = new Set(sections?.weekend.status === "cards" ? sections.weekend.items.map((event) => event.id) : []);
-  return [...events.filter((event) => !weekend.has(event.id)), ...events.filter((event) => weekend.has(event.id))];
+  const weekend = sections?.weekend.status === "cards" ? sections.weekend.items : [];
+  const shown = new Set(events.filter((event) => weekend.some((other) => other.id === event.id || sameGroup(other, event))));
+  return [...events.filter((event) => !shown.has(event)), ...shown];
 }
 
 /** The real going counts and qualifiers the page has (trending, and This weekend's), by event id. */

@@ -115,6 +115,34 @@ describe("before the migration is applied", () => {
     expect((await editorLoad()).body).toEqual(before);
   });
 
+  it("the event page still gets its other dates, and still answers when grouping them fails too", async () => {
+    const [current, host] = [(await editorLoad()).body, event.organiserId];
+    const second = await api.call(adminCreateEvent, {
+      token: admin.token,
+      body: { ...eventInput({ title: current.title }), ticketTypes: FREE_TICKETS, organiserId: host, publish: true },
+    });
+    expect(second.status).toBe(201);
+    const grouped = await eventPage();
+    expect([grouped.status, grouped.body.group.moreDates, "extraPhotos" in grouped.body]).toEqual([200, 1, false]);
+
+    const real = api.db.query.bind(api.db);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    api.db.query = (async (text: string, params?: unknown[]) => {
+      if (text.includes("as upcoming")) throw Object.assign(new Error("grouping failed"), { code: "57014" });
+      return real(text, params);
+    }) as Db["query"];
+    try {
+      const page = await eventPage();
+      expect([page.status, page.body.title, "group" in page.body, "extraPhotos" in page.body]).toEqual([200, current.title, false, false]);
+      const list = await api.call(listPublicEvents, {});
+      expect([list.status, list.body.items.length]).toEqual([200, 2]);
+      expect(error).toHaveBeenCalledWith("Events answered without their other dates:", expect.anything());
+    } finally {
+      api.db.query = real;
+      error.mockRestore();
+    }
+  });
+
   it("any other failure still throws, and so does one the catalogue doesn't confirm", async () => {
     const failing = (code: string, missing: boolean | "unreachable"): Db => ({
       query: async (text: string) => {
@@ -135,7 +163,8 @@ describe("once it's applied, under the running app", () => {
     await applyMissing();
     const added = await send(adminPostEventExtraPhoto, "POST");
     expect([added.status, added.body.extraPhotos.length]).toEqual([200, 1]);
-    expect((await eventPage()).body.extraPhotos).toEqual(added.body.extraPhotos);
+    // With its other dates (the event made above) beside them.
+    expect((await eventPage()).body).toMatchObject({ extraPhotos: added.body.extraPhotos, group: { moreDates: 1 } });
     expect(warn).not.toHaveBeenCalled();
     // The real error, no longer a missing migration.
     expect(await extraPhotosMissing(api.db, Object.assign(new Error("x"), { code: "42P01" }))).toBe(false);

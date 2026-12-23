@@ -116,6 +116,9 @@ describe("the phone's Share screen (805:8938)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Share to Instagram" }));
     });
     expect((await status()).textContent).toBe("");
+    // Opened afresh: a card already downloaded is kept for the next tap.
+    cleanup();
+    render(<StoryShareScreen event={WITH_PHOTO} onClose={vi.fn()} titleId="t" />);
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503 })));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Share to Instagram" }));
