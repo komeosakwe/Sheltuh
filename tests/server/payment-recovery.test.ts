@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { drainEmailOutbox } from "@/lib/server/email-outbox";
 import { runCheckoutExpiryCron } from "@/lib/server/handlers/checkout-expiry";
 import { createCheckout, stripeWebhook } from "@/lib/server/handlers/orders";
 import { adminResolvePaymentException } from "@/lib/server/handlers/payment-exceptions";
@@ -328,5 +329,56 @@ describe("a paid order whose webhook never arrived", () => {
     await cron();
     expect(await statusOf(inTime)).toBe("paid");
     expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("telling a buyer whose tickets couldn't be issued", () => {
+  const buyerEmails = () => api.sendEmail.mock.calls.map(([message]) => message).filter((message) => message.to === "buyer@example.com");
+
+  it("sold out: one email saying so and that it's refunded in full, however often the event is redelivered", async () => {
+    const second = await lastTicketTwice();
+    await api.runDeferred();
+    expect(buyerEmails()).toHaveLength(1); // the first order's tickets
+    api.sendEmail.mockClear();
+
+    // Even while the refund itself can't be asked for yet.
+    api.stripe.refunds.create.mockRejectedValueOnce(stripeDown());
+    expect((await deliver(second, "pi_second")).status).toBe(500);
+    await api.runDeferred();
+    expect((await deliver(second, "pi_second")).status).toBe(200);
+    await deliver(second, "pi_second");
+    await api.runDeferred();
+
+    const [message] = buyerEmails();
+    expect(buyerEmails()).toHaveLength(1);
+    expect(message.subject).toContain("weren’t reserved");
+    expect(message.text).toContain("no tickets were issued");
+    expect(message.text).toContain("Refund: A$80.00");
+    expect(message.text).toContain(orderReference(second));
+    expect(message.text).not.toContain(second);
+    expect(message.html).not.toContain(second);
+  });
+
+  it("the send fails: tried again by the outbox, still once", async () => {
+    const second = await lastTicketTwice();
+    await api.runDeferred();
+    api.sendEmail.mockClear();
+    api.sendEmail.mockRejectedValueOnce(new Error("smtp down"));
+    await deliver(second, "pi_second");
+    await api.runDeferred();
+    expect(await statusOf(second)).toBe("refunded");
+    await api.db.query(`update private.email_outbox set next_attempt_at = now() where order_id = $1`, [second]);
+    await drainEmailOutbox(api.deps);
+    await drainEmailOutbox(api.deps);
+    expect(buyerEmails()).toHaveLength(2); // the failed try, then the one that went
+  });
+
+  it("isn't sent for a paid order refunded in Stripe's dashboard before its tickets email went out", async () => {
+    const orderId = await checkout();
+    await deliver(orderId, "pi_dash");
+    api.deferred.length = 0;
+    await api.db.query(`update public.orders set status = 'refunded', amount_refunded_cents = total_cents where id = $1`, [orderId]);
+    await drainEmailOutbox(api.deps);
+    expect(buyerEmails()).toEqual([]);
   });
 });

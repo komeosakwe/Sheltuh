@@ -3,7 +3,7 @@ import { calculateBookingFeeCents, calculateOrderSummary } from "@/lib/fees";
 import type { RefundPolicy } from "@/lib/refund-policy";
 import { PG_CHECK_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
-import { sendOpsAlertsSoon, sendTicketEmailSoon, sendWaitlistEmailsSoon } from "../email-outbox";
+import { queueNotReservedEmail, sendOpsAlertsSoon, sendTicketEmailSoon, sendWaitlistEmailsSoon } from "../email-outbox";
 import { MAX_SEATS_PER_ORDER } from "@/lib/seating/template";
 import { remainingShownAtMost } from "@/lib/api/public-events";
 import { CHECKOUT_PAY_MINUTES, SEAT_HOLD } from "@/lib/api/types";
@@ -495,6 +495,7 @@ export async function refundOversoldOrder(
   eventId?: string,
   request: Stripe.RequestOptions = {},
 ) {
+  await queueNotReservedEmail(deps, orderId);
   if (!paymentIntentId) {
     await raiseManualRefund(
       deps,

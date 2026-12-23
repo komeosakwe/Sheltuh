@@ -10,6 +10,7 @@ import { buildInviteEmail } from "@/lib/server/invite-email";
 import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWelcomeEmail } from "@/lib/server/onboarding-email";
 import { buildTicketEmail } from "@/lib/server/ticket-email";
 import type { EventRecord, OrderLineItem, OrderRecord } from "@/lib/server/types";
+import { buildOrderNotReservedEmail } from "@/lib/server/order-refund-email";
 import { buildWaitlistAvailableEmail, buildWaitlistConfirmationEmail } from "@/lib/server/waitlist-email";
 
 // Every email subject goes through subjectLine (lib/server/email.ts): an
@@ -65,6 +66,8 @@ describe("every email's subject is cleaned", () => {
     ticket: () => buildTicketEmail(order, event, site),
     freeConfirmation: () => buildFreeConfirmationEmail("fan@example.com", event, lineItems, `${site}/confirm#token=x`, 24),
     waitlistConfirmation: () => buildWaitlistConfirmationEmail("fan@example.com", event, `${site}/w#token=x`, 24),
+    orderNotReserved: () =>
+      buildOrderNotReservedEmail("fan@example.com", { orderId: "ord_0a1b2c3d4e5f60718293a4b5", eventTitle: event.title, totalCents: 6460 }, event, site),
     waitlistAvailable: () => buildWaitlistAvailableEmail("fan@example.com", event, `${site}/e`, `${site}/leave#token=x`),
     followerOne: () =>
       buildFollowerNewEventsEmail({
@@ -155,6 +158,7 @@ describe("every email's subject is cleaned", () => {
     expect(emails.ticket().subject).toBe(`You’re in: ${CLEAN_TITLE}`);
     expect(emails.freeConfirmation().subject).toBe(`Confirm your free tickets: ${CLEAN_TITLE}`);
     expect(emails.waitlistConfirmation().subject).toBe(`Confirm the waitlist: ${CLEAN_TITLE}`);
+    expect(emails.orderNotReserved().subject).toBe(`Your tickets weren’t reserved: ${CLEAN_TITLE}`);
     expect(emails.waitlistAvailable().subject).toBe(`Tickets are available again: ${CLEAN_TITLE}`);
     expect(emails.followerOne().subject).toBe(`New from ${CLEAN_NAME}: ${CLEAN_TITLE}`);
     expect(emails.followerMany().subject).toBe(`3 new events from ${CLEAN_NAME}`);

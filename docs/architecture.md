@@ -2444,6 +2444,13 @@ gives its turn back.
   minutes each, for two weeks. Those paid are alerted about, then settled by
   the webhook's own functions (the same amount check, `fulfil_order` and
   refund keys), so the event arriving as well changes nothing twice.
+- **Telling the buyer.** An order charged but not fulfillable (sold out, or
+  the event stopped taking bookings, before the payment) gets one email
+  saying so and that it's refunded in full
+  (`lib/server/order-refund-email.ts`), queued before the refund is asked
+  for. It's the order's `ticket_email` job (one per order), which sends this
+  instead of tickets; a paid order refunded later in Stripe's dashboard
+  doesn't get it.
 - **Our own refunds that don't go through** (an order charged but not
   fulfillable, or paid after it had failed). One that ends `failed`,
   `canceled` or needing action is a `refund_not_completed` exception (below).

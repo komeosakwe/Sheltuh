@@ -404,9 +404,11 @@ describe("Stripe webhook", () => {
       expect.objectContaining({ payment_intent: "pi_test_2", reverse_transfer: true, refund_application_fee: true }),
       { idempotencyKey: `oversold-refund-${second}` },
     );
-    // Only the winner got a ticket email.
+    // Only the winner got tickets; the other buyer is told they're being refunded.
     await api.runDeferred();
-    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+    const subjects = api.sendEmail.mock.calls.map(([message]) => message.subject);
+    expect(subjects).toHaveLength(2);
+    expect(subjects.filter((subject) => subject.startsWith("Your tickets weren’t reserved"))).toHaveLength(1);
   });
 
   it("retries a failed refund when Stripe redelivers the event", async () => {
@@ -439,8 +441,12 @@ describe("Stripe webhook", () => {
     expect(order.body).toMatchObject({ status: "refunded", tickets: [] });
     expect(await sold(event.eventId)).toEqual({ ga: 0, vip: 0 });
     expect(api.stripe.refunds.create).toHaveBeenCalledTimes(1);
+    // No tickets: one email saying so, with no link to an event that isn't public.
     await api.runDeferred();
-    expect(api.sendEmail).not.toHaveBeenCalled();
+    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+    const [message] = api.sendEmail.mock.calls[0];
+    expect(message.subject).toContain("Your tickets weren’t reserved");
+    expect(message.text).not.toContain("/events/");
   });
 
   it("only marks an order refunded once Stripe confirms the refund", async () => {
