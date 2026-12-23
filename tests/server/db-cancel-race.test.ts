@@ -1,6 +1,6 @@
 import net from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPostgresDb, POOL_MAX } from "@/lib/server/db";
+import { CANCEL_GRACE_SECONDS, createPostgresDb, POOL_MAX, QUERY_TIMEOUT_MS } from "@/lib/server/db";
 
 /**
  * A cancelled query must never cost another one (lib/server/db.ts). A cancel
@@ -14,6 +14,9 @@ const serverUrl = process.env.TEST_DATABASE_URL;
 /** The first Int32s of a CancelRequest: its length, 16, then its code. */
 const isCancelRequest = (first: Buffer) => first.length >= 8 && first.readInt32BE(0) === 16 && first.readInt32BE(4) === 80877102;
 
+/** ReadyForQuery, idle: what ends a login. */
+const READY_FOR_QUERY = Buffer.from([0x5a, 0, 0, 0, 5, 0x49]);
+
 class CancelProxy {
   private readonly server = net.createServer((client) => this.accept(client));
   private readonly sockets = new Set<net.Socket>();
@@ -21,6 +24,8 @@ class CancelProxy {
   private held: (() => void)[] = [];
   /** Connections are accepted, but nothing is ever answered: they stay half open. */
   silent = false;
+  /** Logins are answered, but nothing sent after them reaches the server. */
+  stallAfterLogin = false;
   /** Connections the pool has open right now. */
   open = 0;
   accepted = 0;
@@ -78,6 +83,16 @@ class CancelProxy {
         this.track(upstream);
         upstream.write(first);
         client.pipe(upstream);
+        if (this.stallAfterLogin && !cancel) {
+          // Until the server's first ReadyForQuery: before it's passed on, the client can't have sent a statement.
+          const untilReady = (chunk: Buffer) => {
+            if (!chunk.includes(READY_FOR_QUERY)) return;
+            upstream.off("data", untilReady);
+            client.unpipe(upstream);
+            client.resume();
+          };
+          upstream.on("data", untilReady);
+        }
         upstream.pipe(client);
         client.once("close", () => upstream.destroy());
         upstream.once("close", () => {
@@ -203,5 +218,23 @@ describe.skipIf(!serverUrl)("a cancelled query never costs another one", () => {
     setTimeout(() => controller.abort(), 0);
     for (const result of await early) expect(result.status).toBe("rejected");
     expect(await Promise.all(Array.from({ length: POOL_MAX }, () => sleep(0)))).toHaveLength(POOL_MAX);
+  });
+
+  // Closing a connection whose first statement is unanswered must reject that statement's promise and nothing else.
+  // Both ways a query is given up on: its request's own deadline, and QUERY_TIMEOUT_MS.
+  it.each([
+    ["the caller's deadline, 2 s", 2_000],
+    ["the pool's own limit", undefined],
+  ])("the first statement after login gets no answer (%s): the query rejects, and nothing is left unhandled", { timeout: 60_000 }, async (_, after) => {
+    proxy.stallAfterLogin = true;
+    const started = Date.now();
+    const signal = after === undefined ? undefined : AbortSignal.timeout(after);
+    await expect(sleep(0, signal)).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan((after ?? QUERY_TIMEOUT_MS) + CANCEL_GRACE_SECONDS * 1000 + 2_000);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(unhandled).toEqual([]);
+
+    proxy.stallAfterLogin = false;
+    expect(await sleep(0)).toEqual([{ ok: 1 }]);
   });
 });

@@ -25,7 +25,7 @@ const driver = vi.hoisted(() => ({
 
 vi.mock("postgres", () => ({
   default: () => ({
-    options: { host: ["127.0.0.1"], path: false, ssl: false },
+    options: { host: ["127.0.0.1"], path: false, ssl: false, parsers: {}, serializers: {} },
     end: async (options: unknown) => void driver.ends.push(options),
     unsafe(text: string) {
       let resolveWith: (rows: unknown[]) => void = () => {};

@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { withArrayTypes } from "./postgres-arrays";
 
 /**
  * The only database surface handlers use: parameterised SQL in, plain rows
@@ -189,16 +190,19 @@ function requestCancel(query: SqlQuery) {
  */
 export function createPostgresDb(databaseUrl: string): Db {
   const connect = () =>
-    connectPostgres(databaseUrl, {
+    withArrayTypes(connectPostgres(databaseUrl, {
       // Supabase's transaction-mode pooler (port 6543), which serverless
       // hosting should use, doesn't support prepared statements.
       prepare: false,
       max: 1,
+      // postgres.js's own first query on a connection, for the array types: if the connection goes while it's
+      // unanswered, its rejection is caught by nobody and ends the process. They're registered here instead.
+      fetch_types: false,
       idle_timeout: 20,
       // Fail fast (seconds) when the database can't be reached, e.g. a paused
       // project, instead of holding the request open for postgres.js's 30s default.
       connect_timeout: 10,
-    });
+    }));
   // Clients not running anything, the last used on top, so the rest can time out. The first is made now
   // (it doesn't connect yet), so a DATABASE_URL or certificate that can't be used fails here.
   const idle = [connect()];
@@ -233,8 +237,9 @@ export function createPostgresDb(databaseUrl: string): Db {
           clearTimeout(timer);
           signal?.removeEventListener("abort", cancel);
           clearTimeout(grace);
-          // Closed now, not after the grace: it may be half open still, beside its replacement. (One whose
-          // TCP connect hasn't been answered yet is out of reach: postgres.js drops it at connect_timeout.)
+          // Closed now, not after the grace: it may be half open still, beside its replacement. (One still
+          // connecting, TCP or TLS, is out of reach: postgres.js gives it up to connect_timeout, 10 s, to connect,
+          // and one that does then stays, unused, for up to idle_timeout, 20 s.)
           if (retired) close();
           else idle.push(sql);
         }
