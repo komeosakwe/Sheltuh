@@ -12,6 +12,7 @@ import { BuyBar, OPEN_FAILED_MESSAGE } from "./BuyBar";
 import { externalTicketsText } from "./checkout-link";
 import { FollowButton } from "./FollowButton";
 import { whenLine } from "./figma-labels";
+import { useLargeText } from "./large-text";
 
 /** What the page can ask of the bar: open the tickets (the going prompt's Get tickets), as its button does. */
 export interface EventActionBarHandle {
@@ -127,10 +128,11 @@ export function EndedBar({
 }) {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
+  const large = useLargeText();
   return (
     <View style={[styles.bar, { backgroundColor: palette.background, borderTopColor: DIVIDER, paddingBottom: stripBottom(insets.bottom) }]}>
-      <View style={styles.row}>
-        <View style={styles.price}>
+      <View testID="ended-row" style={[styles.row, large && styles.stack]}>
+        <View style={large ? undefined : styles.price}>
           <AppText variant="fTitleS">This night’s over.</AppText>
           {next ? (
             <Pressable
@@ -146,7 +148,11 @@ export function EndedBar({
             </Pressable>
           ) : null}
         </View>
-        {event.organiserId ? <FollowButton variant="bar" organiserId={event.organiserId} hostName={event.organiserName} /> : null}
+        {event.organiserId ? (
+          <View>
+            <FollowButton variant="bar" organiserId={event.organiserId} hostName={event.organiserName} />
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -164,4 +170,6 @@ const styles = StyleSheet.create({
   bar: { borderTopWidth: 1, paddingTop: space(2), paddingHorizontal: space(2), rowGap: space(1) },
   row: { width: "100%", maxWidth: 560, alignSelf: "center", flexDirection: "row", alignItems: "center", columnGap: space(2) },
   price: { flex: 1 },
+  // At large text: the words, then the button under them.
+  stack: { flexDirection: "column", alignItems: "flex-start", rowGap: space(1) },
 });

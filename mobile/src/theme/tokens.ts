@@ -257,6 +257,15 @@ export const figma = {
 export const raisedPage: Palette = { ...dark, background: figma.raised, surfaceBorder: figma.line };
 
 /**
+ * Bootzy's letter spacing, for every size, as a share of it: +2% (owner, 23 Dec 2026, over App v8's -6%). The website
+ * uses the same. The logo is artwork, not type.
+ */
+export const DISPLAY_TRACKING = 0.02;
+
+/** A Bootzy style: the only way to make one, so all share the tracking (`__tests__/bootzy.test.tsx`). */
+const bootzy = (fontSize: number, lineHeight: number) => ({ fontFamily: displayFont, fontSize, lineHeight, letterSpacing: fontSize * DISPLAY_TRACKING });
+
+/**
  * The type styles the app uses, from the web's (docs/design-system.md, "Type"), in points. Every one scales with
  * the phone's text size: layouts use minimum heights, never fixed ones.
  */
@@ -305,22 +314,22 @@ export const type = {
   fH2: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 34, letterSpacing: -0.21 },
   /**
    * Bootzy: an event's name on a feed card, set on its photo (the owner's pick of the editorial card, 21 Dec 2026, in
-   * App v8's 342 × 184 photo): 30 on a 32 line (a tad under the 34 of 21 Dec, the owner's ask), -2.5% tracking, so
+   * App v8's 342 × 184 photo): 30 on a 32 line (a tad under the 34 of 21 Dec, the owner's ask), so
    * two lines still clear the price tag. It replaces App v8's App/Display 20 and the 24 of 19 Dec.
    */
-  fDisplayS: { fontFamily: displayFont, fontSize: 30, lineHeight: 32, letterSpacing: -0.75 },
-  /** App/Display 32 · Bootzy (36pt in App v8): the event page's title. 120% line height, -6% tracking. */
-  fDisplay: { fontFamily: displayFont, fontSize: 36, lineHeight: 43, letterSpacing: -2.16 },
-  /** Bootzy: a screen's name in its header ("Privacy", "Report this event"): App v8's 38pt line, -6% tracking. */
-  fTitle: { fontFamily: displayFont, fontSize: 32, lineHeight: 38, letterSpacing: -1.92 },
+  fDisplayS: bootzy(30, 32),
+  /** App/Display 32 · Bootzy (36pt in App v8): the biggest titles ("Saved"). 120% line height. */
+  fDisplay: bootzy(36, 43),
+  /** Bootzy: a screen's name in its header ("Privacy", "Report this event"): App v8's 38pt line. */
+  fTitle: bootzy(32, 38),
   /** Bootzy: a heading on a page ("What’s wrong?") and the username over a profile: App v8's 29pt line. */
-  fTitleM: { fontFamily: displayFont, fontSize: 24, lineHeight: 29, letterSpacing: -0.36 },
+  fTitleM: bootzy(24, 29),
   /** An event page's title (G1): the display size on a 34 line. */
-  fEventTitle: { fontFamily: displayFont, fontSize: 36, lineHeight: 34, letterSpacing: -2.16 },
+  fEventTitle: bootzy(36, 34),
   /** The event page's "About" (E1): the same size, set tight on a 21 line. */
-  fTitleAbout: { fontFamily: displayFont, fontSize: 24, lineHeight: 21, letterSpacing: -1.44 },
+  fTitleAbout: bootzy(24, 21),
   /** Bootzy: a section's heading in running text ("New faces for your room"): App v8's 21pt line. */
-  fTitleS: { fontFamily: displayFont, fontSize: 16, lineHeight: 21, letterSpacing: -0.96 },
+  fTitleS: bootzy(16, 21),
   /** The host's name in an event tile's foot (S1). */
   fBodyXS: { fontFamily: fonts.regular, fontSize: 10, lineHeight: 13, letterSpacing: -0.08 },
   /** Mobile/H1: another member's name on their profile (U1). */

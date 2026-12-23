@@ -15,6 +15,7 @@ import { GoingButton } from "./GoingButton";
 import { GoingTiles } from "./GoingTiles";
 import { GoodToKnow, goodToKnowRows } from "./GoodToKnow";
 import { HostRow } from "./HostRow";
+import { useLargeText } from "./large-text";
 import { LocationCard, venueLocation } from "./LocationSheet";
 import { ticketsNote } from "./TicketList";
 import type { GoingCounts } from "./useGoing";
@@ -49,6 +50,7 @@ interface Props {
  * Going button on the right.
  */
 export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, actions, onGoingRow, goingRowRef, missedOut = false }: Props) {
+  const large = useLargeText();
   const zone = eventZone(event.timeZone);
   const ended = hasEnded(event, now);
   const location = venueLocation(event);
@@ -83,9 +85,10 @@ export function EventDetails({ event, assetUrl, now, going, imGoing, onHost, act
             </View>
             {actions ? <View style={styles.actions}>{actions}</View> : null}
           </View>
-          <View style={styles.titleRow}>
+          {/* At large text the dots sit over the name, so a long word has the whole width. */}
+          <View testID="event-title" style={large ? styles.titleStack : styles.titleRow}>
             <DotMotif width={32} />
-            <AppText variant="fEventTitle" accessibilityRole="header" maxFontSizeMultiplier={1.6} style={styles.title}>
+            <AppText variant="fEventTitle" accessibilityRole="header" maxFontSizeMultiplier={1.5} style={large ? undefined : styles.title}>
               {event.title}
             </AppText>
           </View>
@@ -242,6 +245,7 @@ const styles = StyleSheet.create({
   // G1's tag: 12 in, on the photo's bottom edge.
   missed: { position: "absolute", left: 12, bottom: 0, minHeight: 24, paddingHorizontal: space(1), justifyContent: "center", borderTopLeftRadius: radius.control, borderTopRightRadius: radius.control, backgroundColor: brand.ink },
   titleRow: { flexDirection: "row", alignItems: "center", columnGap: space(1) },
+  titleStack: { alignItems: "flex-start", rowGap: space(1), paddingTop: space(1) },
   title: { flex: 1 },
   know: { marginTop: space(2) },
   more: { alignSelf: "flex-start" },

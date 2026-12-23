@@ -84,9 +84,17 @@ the shape change (outline to filled) plus the announced state carry it, and the 
 ### 2.2 Type
 
 > **Owner decision, 19 Dec 2026: Bootzy is licensed for the app.** App v8's Bootzy styles are Bootzy in the app too:
-> `fDisplay` (App/Display 32: 36/43, -6%, the event page's title) and `fDisplayS` (30/32, -2.5%: an event's name on its feed card's photo, the owner's
+> `fDisplay` (App/Display 32: 36/43, the event page's title) and `fDisplayS` (30/32: an event's name on its feed card's photo, the owner's
 > pick of the editorial card on 21 Dec 2026 in App v8's 342 × 184 photo, then a tad smaller than its first 34/36; it replaces App/Display 20 and the 24/29 of 19 Dec). Regular only, never a synthesised bold; characters Bootzy lacks (`·`, `…`, `→`, `×`,
 > macrons) are set in Instrument Sans Bold (`mobile/src/ui/display-runs.ts`). This supersedes "no Bootzy" below.
+
+> **Owner decision, 23 Dec 2026: Bootzy's letter spacing is +2%, everywhere** (app and website), over the Figma's -6%
+> and the feed card's -2.5%. `DISPLAY_TRACKING` in `tokens.ts` is the only place it's set, and
+> `__tests__/bootzy.test.tsx` fails on any other. Sizes stay. Instrument Sans, IBM Plex Mono and the logo artwork are
+> unchanged. Names come out wider, so: a page name that no longer fits centred takes the empty side of its bar, and a
+> username shrinks to its line (`FanHeader`); a feed card's name gets a third line where the photo has room
+> (`nameLines`); at large text the event page's two dots sit over its name, which grows to 1.5 times rather than 1.6,
+> and "This night's over." sits over its button.
 
 Existing styles stay. RN `letterSpacing` is in pt.
 

@@ -24,9 +24,10 @@ import { accountOf, useAuth } from "~/auth/AuthProvider";
 import { eventZone, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, ticketNameWithGroup } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { PaletteScope, usePalette } from "~/theme/palette";
-import { figma, radius, raisedPage, space } from "~/theme/tokens";
+import { figma, radius, raisedPage, space, type } from "~/theme/tokens";
 import { useAnnouncement } from "~/ui/announce";
 import { AppText } from "~/ui/AppText";
+import { displayFits } from "~/ui/display-fit";
 import { Icon, type IconName } from "~/ui/Icon";
 import { ResultScreen } from "~/ui/ResultScreen";
 import { StateMessage } from "~/ui/StateMessage";
@@ -74,6 +75,9 @@ const DECK_MARGIN = 20;
 const NEIGHBOUR_SCALE = 0.92;
 /** How far a swipe goes before it moves to the next pass. */
 const SWIPE_DISTANCE = 64;
+
+/** F3's name. */
+const PAGE_NAME = "Your tickets";
 
 /** Keeps the screen on while it's mounted (a ticket's QR is showing, and the screen is in view). */
 function KeepAwake() {
@@ -145,6 +149,12 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
     event.status === "ready" ? <EventImage event={event.event} uri={api?.assetUrl(event.event.imageUrl)} aspect={aspect} radius={0} /> : null;
   // The scroll view's height: the card fits it (its top padding and the body's top margin aside), QR in view.
   const [viewport, setViewport] = useState(0);
+  const { width, fontScale } = useWindowDimensions();
+  const centred = displayFits(PAGE_NAME, {
+    fontSize: type.fDisplay.fontSize,
+    scale: Math.min(fontScale, 1.4),
+    room: width - insets.left - insets.right - space(4) - 2 * (40 + space(1)),
+  });
 
   // Share shares the event's page, never the ticket: its QR is the way in.
   const share =
@@ -211,9 +221,10 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
           },
         ]}
       >
-        <View style={styles.balance} />
+        {/* At large text on a narrow phone the name takes the empty left side, and stays on one line. */}
+        {centred ? <View testID="tickets-balance" style={styles.balance} /> : null}
         <AppText variant="fDisplay" accessibilityRole="header" maxFontSizeMultiplier={1.4} style={[styles.flex, styles.centred]}>
-          Your tickets
+          {PAGE_NAME}
         </AppText>
         {view ? <IconButton ref={more} glass={40} icon="more" label="More" onPress={() => setMenu(true)} /> : <View style={styles.balance} />}
       </View>

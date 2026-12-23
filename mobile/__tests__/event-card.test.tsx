@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { cardWhere, EventCard, ON_PHOTO, PHOTO_ASPECT, SHADE } from "~/fan/EventCard";
+import { cardWhere, EventCard, ON_PHOTO, PHOTO_ASPECT, SHADE, nameLines } from "~/fan/EventCard";
 import { EventRow } from "~/fan/EventRow";
 import { adaptPublicEvent, type PublicEvent } from "~/shared";
 import { PaletteScope } from "~/theme/palette";
@@ -139,18 +139,20 @@ describe("the feed's event card", () => {
     expect(PHOTO_ASPECT).toBeCloseTo(342 / 184, 6);
   });
 
-  it("sets the name in Bootzy 30 on two lines at most, sized to Latte's photo (the owner's call)", async () => {
+  it("a name gets a third line only where the words still end under the price tag", () => {
+    expect([nameLines(358, 1), nameLines(358, 1.2), nameLines(343, 1), nameLines(288, 1)]).toEqual([3, 2, 2, 2]);
+  });
+
+  it("sets the name in Bootzy 30, sized to Latte's photo (the owner's call)", async () => {
     await renderCard({ title: "Moonlight Market After Dark" });
     const name = screen.getByText("Moonlight Market After Dark", { includeHiddenElements: true });
     expect(StyleSheet.flatten(name.props.style)).toMatchObject({
       fontFamily: "Bootzy-Regular",
       fontSize: 30,
       lineHeight: 32,
-      letterSpacing: -0.75,
+      letterSpacing: 0.6,
     });
-    expect(name.props.numberOfLines).toBe(2);
-    // The editorial card's -2.5% tracking, kept at the larger size; far above the host row's name (14).
-    expect(type.fDisplayS.letterSpacing / type.fDisplayS.fontSize).toBeCloseTo(-0.025, 4);
+    // Far above the host row's name (14).
     expect(type.fDisplayS.fontSize).toBeGreaterThanOrEqual(type.fBodySStrong.fontSize * 2);
   });
 

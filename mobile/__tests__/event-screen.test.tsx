@@ -55,6 +55,8 @@ jest.mock("expo-web-browser", () => ({
 }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 
+let mockLargeText = false;
+jest.mock("~/fan/large-text", () => ({ ...jest.requireActual<typeof import("~/fan/large-text")>("~/fan/large-text"), useLargeText: () => mockLargeText }));
 let mockApi: ApiClient & { calls: Call[] };
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 
@@ -1291,6 +1293,22 @@ describe("the event page", () => {
       // Two Follows (the host row's and the bar's), both naming the host.
       expect(screen.getAllByRole("button", { name: /^Follow / })).toHaveLength(2);
       expect(screen.getByText("Follow host")).toBeTruthy();
+    });
+
+    it.each([
+      [false, "row", "row"],
+      [true, undefined, "column"],
+    ])("with large text %s: the dots and the name, and the ended bar, are laid out to fit Bootzy's width", async (large, title, bar) => {
+      mockLargeText = large;
+      try {
+        jest.setSystemTime(Date.parse("2026-11-15T00:00:00.000Z"));
+        await openEvent(publicEvent(1, { title: "Last week" }));
+        expect(await screen.findByRole("header", { name: "Last week" })).toBeTruthy();
+        expect(StyleSheet.flatten(screen.getByTestId("event-title").props.style).flexDirection).toBe(title);
+        expect(StyleSheet.flatten(screen.getByTestId("ended-row").props.style).flexDirection).toBe(bar);
+      } finally {
+        mockLargeText = false;
+      }
     });
 
     it("an ended event's bar leads to the host's soonest other event", async () => {
