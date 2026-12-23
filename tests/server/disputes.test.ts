@@ -91,6 +91,20 @@ describe("charge.dispute.*", () => {
     await unchanged();
   });
 
+  it("remembers what it sent for as long as the counters are kept", async () => {
+    await dispute("created");
+    const age = (interval: string) =>
+      api.db.query(`update private.platform_rate_limits set window_started_at = window_started_at - $1::interval`, [interval]);
+    await age("23 hours");
+    await api.db.query(`select private.purge_operational_data()`);
+    await dispute("created");
+    expect(emails()).toHaveLength(1);
+    // The daily purge forgets it after a day, and so does the window: neither outlives the other.
+    await age("2 hours");
+    await dispute("created");
+    expect(emails()).toHaveLength(2);
+  });
+
   it("the email fails: 500, so Stripe sends it again, and then it goes", async () => {
     api.sendEmail.mockRejectedValueOnce(new Error("smtp down"));
     expect((await dispute("created")).status).toBe(500);
