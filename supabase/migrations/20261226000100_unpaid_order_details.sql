@@ -8,16 +8,20 @@
 --     buyer_email_key, buyer_name and details_notice_at set to null, the
 --     oldest first, at most p_limit a call. Refuses a period under 7 days, so
 --     a slip can't clear orders that are still being settled.
---     Only orders with no sign of money: a card order (total_cents > 0) that
---     is 'failed', with no Stripe payment recorded, no refund, and no payment
---     exception. Paid, refunded, oversold and pending orders are never
---     touched, nor free ones (their unconfirmed bookings are deleted by
---     private.purge_operational_data). A row another transaction holds is
---     skipped until the next call.
+--     Only orders with no sign of money: a card order (total_cents > 0) with
+--     no Stripe payment recorded, no refund, and no payment exception, that is
+--     either 'failed', or 'pending' with a test-mode checkout (cs_test_...)
+--     the sweep has given up on (private.checkout_expiry_checks: last_outcome
+--     'missing' and no next check), where no money can have moved. Any other
+--     pending order is left alone, a live checkout Stripe couldn't find
+--     included: that alone doesn't prove nobody paid. Paid, refunded and
+--     oversold orders are never touched, nor free ones (their unconfirmed
+--     bookings are deleted by private.purge_operational_data). A row another
+--     transaction holds is skipped until the next call.
 --   * orders_unpaid_details_idx (created_at), partial on the same rows: the
 --     sweep runs every hour and would otherwise read every order. An order
---     leaves it when it's cleared, so it only holds the last month's unpaid
---     card checkouts.
+--     leaves it when it's cleared or paid, so it only holds the last month's
+--     unpaid card checkouts and the few pending ones left alone.
 --
 -- A function of its own rather than part of private.purge_operational_data,
 -- which other changes redefine; the app's checkout sweep calls it, so there's
@@ -35,7 +39,7 @@
 -- purpose.
 
 create index orders_unpaid_details_idx on public.orders (created_at)
-  where status = 'failed' and total_cents > 0 and stripe_payment_intent_id is null
+  where status in ('failed', 'pending') and total_cents > 0 and stripe_payment_intent_id is null
     and (buyer_email is not null or buyer_name is not null);
 
 create function private.clear_unpaid_order_details(p_older_than interval, p_limit integer)
@@ -52,10 +56,14 @@ begin
   with due as (
     select o.id
       from public.orders o
-     where o.status = 'failed' and o.total_cents > 0 and o.stripe_payment_intent_id is null
+     where o.status in ('failed', 'pending') and o.total_cents > 0 and o.stripe_payment_intent_id is null
        and (o.buyer_email is not null or o.buyer_name is not null)
        and o.created_at < now() - p_older_than
        and o.stripe_refund_id is null
+       and (o.status = 'failed'
+            or (starts_with(o.stripe_checkout_session_id, 'cs_test_')
+                and exists (select 1 from private.checkout_expiry_checks c
+                             where c.order_id = o.id and c.last_outcome = 'missing' and c.next_check_at is null)))
        and not exists (select 1 from private.payment_exceptions e where e.order_id = o.id)
      order by o.created_at, o.id
      limit p_limit

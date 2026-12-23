@@ -1275,7 +1275,25 @@ select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.pu
 
 Card checkouts nobody paid are kept, but their name and email are cleared
 after 30 days, by the app's checkout sweep (nothing to schedule; needs
-`20261226000100_unpaid_order_details.sql`).
+`20261226000100_unpaid_order_details.sql`). An order still pending because
+Stripe couldn't find its live checkout keeps them until a person has looked:
+
+```sql
+select o.id, o.created_at, o.stripe_checkout_session_id
+from private.checkout_expiry_checks c join public.orders o on o.id = c.order_id
+where c.last_outcome = 'missing' and c.next_check_at is null and o.status = 'pending'
+  and o.buyer_email is not null and not starts_with(o.stripe_checkout_session_id, 'cs_test_')
+order by o.created_at;
+```
+
+Search each `cs_…` or `pi_…` in Stripe, in the account the site uses now and
+any it used before. Only if none of them has a payment for it, clear that one
+order's details, by its id:
+
+```sql
+update public.orders set buyer_email = null, buyer_email_key = null, buyer_name = null, details_notice_at = null
+where id = '<order id>' and status = 'pending' and stripe_payment_intent_id is null;
+```
 
 > **Draft wording for the privacy page, not published.** Once the migration
 > is applied, "How long we keep it" could say: "If you start buying a ticket

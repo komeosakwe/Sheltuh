@@ -65,7 +65,7 @@ describe("clearUnpaidOrderDetails", () => {
     expect(await details(recent)).toMatchObject(KEPT);
   });
 
-  it("leaves alone every order with a sign of a payment, every pending one and free ones", async () => {
+  it("leaves alone every order with a sign of a payment, every pending one still open and free ones", async () => {
     const flagged = await order("failed", 400);
     await api.db.query(
       `select private.raise_payment_exception('manual_refund_required', $1, null, null, null, now(), '{}'::jsonb)`,
@@ -81,6 +81,36 @@ describe("clearUnpaidOrderDetails", () => {
       await order("failed", 400, { totalCents: 0 }),
     ];
     expect(await clearUnpaidOrderDetails(api.deps)).toBe(0);
+    for (const id of kept) expect(await details(id)).toMatchObject(KEPT);
+  });
+
+  it("clears a pending order given up on only when its checkout was a test one, where no money can have moved", async () => {
+    const givenUp = async (sessionId: string | null, { outcome = "missing", next = null as string | null, daysOld = 31, paymentIntentId = null as string | null } = {}) => {
+      const id = await order("pending", daysOld, { paymentIntentId });
+      await api.db.query(`update public.orders set stripe_checkout_session_id = $2 where id = $1`, [id, sessionId]);
+      await api.db.query(
+        `insert into private.checkout_expiry_checks (order_id, last_outcome, next_check_at) values ($1, $2, $3::timestamptz)`,
+        [id, outcome, next],
+      );
+      return id;
+    };
+    const due = await givenUp("cs_test_gone");
+    const flagged = await givenUp("cs_test_flagged");
+    await api.db.query(`select private.raise_payment_exception('manual_refund_required', $1, null, null, null, now(), '{}'::jsonb)`, [flagged]);
+    const kept = [
+      flagged,
+      // Stripe not finding a live checkout can also mean the wrong account was asked: not proof.
+      await givenUp("cs_live_gone"),
+      await givenUp("csxtestxgone"),
+      await givenUp("pi_gone"),
+      await givenUp(null),
+      await givenUp("cs_test_paid", { outcome: "complete" }),
+      await givenUp("cs_test_still_asked", { next: new Date(Date.now() + 3_600_000).toISOString() }),
+      await givenUp("cs_test_recent", { daysOld: 29 }),
+      await givenUp("cs_test_with_payment", { paymentIntentId: "pi_1" }),
+    ];
+    expect(await clearUnpaidOrderDetails(api.deps)).toBe(1);
+    expect(await details(due)).toEqual({ ...CLEARED, status: "pending", total_cents: 3230 });
     for (const id of kept) expect(await details(id)).toMatchObject(KEPT);
   });
 
