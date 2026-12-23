@@ -17,10 +17,10 @@ import { useNow } from "~/ui/useNow";
 import { FeedFooter, RefreshNotice, RowPlaceholders } from "../FeedParts";
 import { weekDates } from "../filters";
 import { usePagedList } from "../usePagedList";
-import { useOpenLink } from "../open-link";
+import { openOutside, useOpenLink } from "../open-link";
 import { BeenToList } from "../people/BeenTo";
 import { MemberPhoto } from "../people/MemberPhoto";
-import { ProfileCover, ProfileLink, ProfileTabs, type ProfileStat } from "../people/ProfileParts";
+import { InterestTags, ProfileCover, ProfileLinks, ProfileTabs, type ProfileStat } from "../people/ProfileParts";
 import { CachedNotice } from "../tickets/CachedNotice";
 import { deviceTicketsCache } from "../tickets/device";
 import { REFRESH_AFTER_MS } from "../tickets/load";
@@ -49,9 +49,8 @@ export function ticketGroups(items: readonly MyTicketItem[], now: Date): { label
 }
 
 /**
- * The signed-in account's own page (App v8 F1, G3, M1, M2): the cover with its photo and numbers, the name, bio and links, then
- * Tickets and Been to. Followers and Following open their lists (F4). What the API doesn't have isn't drawn: a banner
- * photo and interests. Tickets are the saved copy at once, then read again, as the Tickets screen does.
+ * The signed-in account's own page (App v8 F1, G3, M1, M2): the cover, photo and numbers, the name, bio, links and
+ * interests, then Tickets and Been to. Followers and Following open their lists (F4). Tickets are the saved copy at once, then read again, as the Tickets screen does.
  */
 export function MeProfile({
   api,
@@ -86,7 +85,7 @@ export function MeProfile({
   const nowMs = useNow();
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [tab, setTab] = useState<Tab>("tickets");
-  const { open, error: linkError } = useOpenLink();
+  const { open, error: linkError } = useOpenLink(openOutside);
   const { state, reload, loadMore, lastReadAt } = useMyTickets(api, userId, cache, { enabled: true, onSignedOut });
   const focused = useIsFocused();
   useEffect(() => {
@@ -108,7 +107,6 @@ export function MeProfile({
     chooseTicket(userId, item);
     router.push("/tickets/view");
   };
-  const handle = profile?.instagramHandle;
   return (
     <ScrollView
       testID="me-profile"
@@ -127,6 +125,7 @@ export function MeProfile({
       }
     >
       <ProfileCover
+        cover={profile}
         photo={
           profile ? (
             <MemberPhoto name={profile.displayName} path={profile.hasAvatar ? profile.avatarUrl : undefined} size={88} />
@@ -145,11 +144,8 @@ export function MeProfile({
             {profile?.displayName ?? email ?? "Your account"}
           </AppText>
           {profile?.bio ? <AppText variant="fBodyS">{profile.bio}</AppText> : null}
-          {handle ? (
-            <View style={styles.links}>
-              <ProfileLink label="Instagram" name={`@${handle} on Instagram`} onPress={() => open(`https://www.instagram.com/${encodeURIComponent(handle)}/`)} />
-            </View>
-          ) : null}
+          <ProfileLinks instagramHandle={profile?.instagramHandle} spotifyUrl={profile?.spotifyUrl} links={profile?.links} onOpen={open} />
+          <InterestTags interests={profile?.interests} />
           {linkError ? (
             <AppText variant="fBodyS" tone="danger">
               {linkError}
@@ -223,7 +219,7 @@ function Tickets({
     <>
       {groups.map((group) => (
         <View key={group.label} style={styles.group}>
-          <AppText variant="fBodyS" tone="muted" accessibilityRole="header" style={styles.groupName}>
+          <AppText variant="fLabel" tone="muted" accessibilityRole="header">
             {group.label}
           </AppText>
           {group.items.map((item, at) => (
@@ -269,8 +265,6 @@ const styles = StyleSheet.create({
   initial: { width: 88, height: 88, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: figma.raised },
   // F1: 16 under the cover, 8 between the lines and before the tabs.
   bio: { paddingTop: space(2), paddingBottom: space(1), rowGap: space(1) },
-  links: { flexDirection: "row", flexWrap: "wrap", columnGap: space(2) },
   list: { paddingTop: space(1), rowGap: space(2) },
   group: { rowGap: space(2) },
-  groupName: { lineHeight: 16 },
 });

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Linking } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type RequestOptions } from "~/api/client";
 import FollowersRoute from "~/app/(fan)/people/followers";
 import PersonRoute from "~/app/(fan)/people/[profileId]";
@@ -8,7 +8,8 @@ import type { AuthContextValue } from "~/auth/AuthProvider";
 import { blockBody } from "~/fan/people/MemberMenu";
 import { isMemberPhotoPath } from "~/fan/people/MemberPhoto";
 import { peopleStore } from "~/fan/people/people-store";
-import { REASON_ERROR } from "~/fan/people/ReportScreen";
+import { LINK_FAILED_MESSAGE } from "~/fan/open-link";
+import { EMAIL_INSTEAD, EMAIL_REPORT, NO_MAIL_APP, REASON_ERROR } from "~/fan/people/ReportScreen";
 import { WhosGoingSheet } from "~/fan/people/WhosGoingSheet";
 import type { FollowMember, GoingAttendee, MemberFollow, MemberProfile, MemberSocialCounts } from "~/shared";
 import { eventId, fakeApi, publicEvent } from "./fan-fixtures";
@@ -427,6 +428,130 @@ describe("followers and following (F4)", () => {
     await screen.unmount();
     await open("following");
     expect(await screen.findByRole("header", { name: "Not following anyone yet" })).toBeTruthy();
+  });
+});
+
+describe("reporting an event (H9, H10)", () => {
+  const EVENT = { eventId: eventId(1), slug: "here-and-now", title: "Here & Now" };
+  const send = async (reason: string, details = "") => {
+    await fireEvent.press(screen.getByRole("radio", { name: reason }));
+    if (details) await fireEvent.changeText(screen.getByLabelText(/^Tell us more/), details);
+    await fireEvent.press(screen.getByRole("button", { name: "Send report" }));
+  };
+
+  it("names the event, offers the event's reasons, sends one, and says the host won't see who", async () => {
+    peopleStore.reportOn({ event: EVENT });
+    mockApi = api((path) => (path === "/reports" ? { reportId: eventId(5) } : undefined));
+    await show(<ReportRoute />);
+    expect(screen.getByRole("header", { name: "Report this event" })).toBeTruthy();
+    expect(screen.getByText("Here & Now")).toBeTruthy();
+    expect(screen.getAllByRole("radio").map((radio) => radio.props.accessibilityLabel)).toEqual([
+      "It didn’t happen", "It wasn’t as described", "Safety concern", "Scam or fraud", "Offensive content", "Something else",
+    ]);
+    await send("It wasn’t as described", " The venue changed. ");
+    expect(await screen.findByRole("header", { name: "Thanks for telling us" })).toBeTruthy();
+    expect(screen.getByText("The Sheltüh team reviews every report within 2 days. The host won’t see your name.")).toBeTruthy();
+    expect(sent()).toEqual([["POST", "/reports", { eventId: eventId(1), reason: "not_as_described", details: "The venue changed." }]]);
+  });
+
+  it("from a ticket whose event wasn't read: finds the event by its slug first", async () => {
+    peopleStore.reportOn({ event: { slug: EVENT.slug, title: EVENT.title } });
+    mockApi = api((path) => (path === "/reports" ? { reportId: eventId(5) } : path === "/events/slug/here-and-now" ? publicEvent(1) : undefined));
+    await show(<ReportRoute />);
+    await send("Safety concern");
+    expect(await screen.findByRole("header", { name: "Thanks for telling us" })).toBeTruthy();
+    expect(sent()).toEqual([["POST", "/reports", { eventId: eventId(1), reason: "safety" }]]);
+  });
+
+  it.each([
+    ["a server that doesn't take them yet", new ApiError(503, "This isn't available yet.", undefined, { code: "profile_extras_unavailable" })],
+    ["an event that's off the site", new ApiError(404, "We couldn't find that event.")],
+  ])("%s: the same report goes by email instead", async (_, error) => {
+    const openURL = jest.spyOn(Linking, "openURL").mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("no mail app"));
+    peopleStore.reportOn({ event: EVENT });
+    mockApi = api((path) => {
+      if (path === "/reports") throw error;
+      return undefined;
+    });
+    await show(<ReportRoute />);
+    await send("Scam or fraud", "Nobody was there.");
+    expect(await screen.findByText(EMAIL_INSTEAD)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send report" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: EMAIL_REPORT }));
+    const mail = decodeURIComponent(String(openURL.mock.calls[0]?.[0]));
+    expect(mail).toMatch(/^mailto:/);
+    for (const part of ["Here & Now", "/events/here-and-now", "Scam or fraud", "Nobody was there."]) expect(mail).toContain(part);
+    await fireEvent.press(screen.getByRole("button", { name: EMAIL_REPORT }));
+    expect(await screen.findByText(NO_MAIL_APP)).toBeTruthy();
+    openURL.mockRestore();
+  });
+
+  it("the host's own event, too many, and no connection say why, and it can be sent again", async () => {
+    const errors = [new ApiError(400, "You can't report your own event."), new ApiError(429, "Too many reports."), new ApiError(0, OFFLINE_MESSAGE), new ApiError(500, "x")];
+    peopleStore.reportOn({ event: EVENT });
+    mockApi = api((path) => {
+      if (path === "/reports") throw errors.shift();
+      return undefined;
+    });
+    await show(<ReportRoute />);
+    for (const words of ["You can't report your own event.", "Too many reports.", OFFLINE_MESSAGE, "Couldn’t send your report. Try again."]) {
+      await send("Something else");
+      expect(await screen.findByText(words)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: EMAIL_REPORT })).toBeNull();
+    }
+  });
+});
+
+describe("covers, links and interests on a profile", () => {
+  const FULL = {
+    ...PROFILE,
+    hasCover: true,
+    coverUrl: `/api/profiles/${SAM_ID}/cover?v=1`,
+    coverSmallUrl: `/api/profiles/${SAM_ID}/cover?v=1&size=small`,
+    interests: ["live-music", "art", "not-known-here"],
+    spotifyPath: "user/sam",
+    spotifyUrl: "https://open.spotify.com/user/sam",
+    links: [{ url: "https://sam.example.com/zines", label: "sam.example.com" }],
+  };
+  const showSam = async (profile: unknown) => {
+    mockParams = { profileId: SAM_ID };
+    mockApi = api((path) => (path === `/profiles/${SAM_ID}` ? profile : undefined));
+    await show(<PersonRoute />);
+    await screen.findByRole("header", { name: "Sam Lee" });
+  };
+
+  it("shows them, the cover read with the account's token, and opens links outside the app", async () => {
+    const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    await showSam(FULL);
+    expect(screen.getByLabelText("Interests: Live music, Art")).toBeTruthy();
+    const cover = await screen.findByTestId("member-cover", { includeHiddenElements: true });
+    const image = cover.queryAll((node) => node.props.source !== undefined)[0];
+    expect(JSON.stringify(image?.props.source)).toContain(`/api/profiles/${SAM_ID}/cover?v=1`);
+    expect(JSON.stringify(image?.props.source)).toContain("Bearer ");
+    expect(image?.props.cachePolicy).toBe("memory");
+    for (const name of ["@samlee on Instagram", "Spotify", "sam.example.com"]) {
+      const link = screen.getByRole("link", { name });
+      expect(link.props.accessibilityHint).toBe("Opens outside Sheltüh");
+      await fireEvent.press(link);
+    }
+    expect(openURL.mock.calls.map(([url]) => url)).toEqual(["https://www.instagram.com/samlee/", "https://open.spotify.com/user/sam", "https://sam.example.com/zines"]);
+    openURL.mockRestore();
+  });
+
+  it.each(["http://sam.example.com/", "javascript:alert(1)", "tel:000", "https://bank.example@evil.example/", "sheltuh://door"])("never opens %s", async (url) => {
+    const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    await showSam({ ...FULL, links: [{ url, label: "sam.example.com" }] });
+    await fireEvent.press(screen.getByRole("link", { name: "sam.example.com" }));
+    expect(await screen.findByText(LINK_FAILED_MESSAGE)).toBeTruthy();
+    expect(openURL).not.toHaveBeenCalled();
+    openURL.mockRestore();
+  });
+
+  it("a server without them: no cover, tags or other links", async () => {
+    await showSam(PROFILE);
+    expect(screen.queryByTestId("member-cover", { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByLabelText(/^Interests/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Spotify" })).toBeNull();
   });
 });
 

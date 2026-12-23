@@ -40,6 +40,16 @@ function headerOf(calls: { init: RequestInit }[], i: number, name: string): stri
 }
 
 describe("the API client", () => {
+  it("sends an upload's bytes as they are, under their own media type", async () => {
+    const { calls, fetch } = fakeFetch(async () => json(200, { ok: true }));
+    const api = createApiClient({ origin: ORIGIN, getToken: async () => "t", fetch });
+    const bytes = new Uint8Array([255, 216, 255, 0]);
+    await api.request("/profiles/me/cover", { method: "PUT", upload: { bytes, type: "image/jpeg" } });
+    expect(calls[0]?.init.body).toBe(bytes);
+    expect(headerOf(calls, 0, "content-type")).toBe("image/jpeg");
+    expect(headerOf(calls, 0, "authorization")).toBe("Bearer t");
+  });
+
   it("calls the absolute API origin with a Bearer token read fresh for each request", async () => {
     let n = 0;
     const getToken = jest.fn(async () => `token-${++n}`);

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { AccessibilityInfo, BackHandler, Linking } from "react-native";
+import { launchImageLibraryAsync } from "expo-image-picker";
+import { AccessibilityInfo, Alert, BackHandler, Linking, type AlertButton } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type RequestOptions } from "~/api/client";
 import AccountRoute from "~/app/(fan)/settings/account";
 import BlockedRoute from "~/app/(fan)/settings/blocked";
@@ -8,10 +9,13 @@ import PrivacyRoute from "~/app/(fan)/settings/privacy";
 import EditProfileRoute from "~/app/(fan)/settings/profile";
 import type { AuthContextValue } from "~/auth/AuthProvider";
 import { NO_NAME } from "~/fan/account/BlockedScreen";
-import { SHOW_PROFILE, SUSPENDED_PROFILE } from "~/fan/account/EditProfileScreen";
+import { EXTRAS_UNAVAILABLE, SHOW_PROFILE, SUSPENDED_PROFILE } from "~/fan/account/EditProfileScreen";
 import { NO_MAIL_APP } from "~/fan/account/HelpScreen";
 import { PRIVACY_ROWS } from "~/fan/account/PrivacyScreen";
-import { ADULT_ERROR, bioLabel, instagramLink, instagramName, profileChanges } from "~/fan/account/profile-form";
+import { ADD_LINK, TOO_MANY_INTERESTS } from "~/fan/account/ProfileExtrasFields";
+import { CHOOSE, imageFailed, PICKER_FAILED, UNREADABLE } from "~/fan/account/ProfileImageButtons";
+import { centreCrop } from "~/fan/account/pick-image";
+import { ADULT_ERROR, bioLabel, errorsFrom, fieldsOf, instagramLink, instagramName, profileChanges, shownLink } from "~/fan/account/profile-form";
 import type { MemberPrivacy, ProfileRecord } from "~/shared";
 import { siteUrl } from "~/ui/legal";
 import { eventId, fakeApi } from "./fan-fixtures";
@@ -33,6 +37,31 @@ jest.mock("expo-web-browser", () => ({ openBrowserAsync: (url: string) => mockOp
 
 let mockApi: ReturnType<typeof fakeApi>;
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
+
+jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn() }));
+const mockDeleted: string[] = [];
+jest.mock("expo-file-system", () => ({
+  File: jest.fn((uri: string) => ({ arrayBuffer: async () => new Uint8Array([255, 216, 255]).buffer, delete: () => void mockDeleted.push(uri) })),
+}));
+/** The picked photo's size, what was done to it, and whether it can be read. */
+const mockImage = { width: 4000, height: 3000, steps: [] as unknown[], readable: true };
+jest.mock("expo-image-manipulator", () => ({
+  SaveFormat: { JPEG: "jpeg" },
+  ImageManipulator: {
+    manipulate: (source: unknown, options?: unknown) => {
+      if (typeof source === "string") mockImage.steps.push(["read", options]);
+      const context = {
+        crop: (rect: unknown) => (mockImage.steps.push(["crop", rect]), context),
+        resize: (size: unknown) => (mockImage.steps.push(["resize", size]), context),
+        renderAsync: async () => {
+          if (!mockImage.readable) throw new Error("not an image");
+          return { width: mockImage.width, height: mockImage.height, saveAsync: async (options: unknown) => (mockImage.steps.push(["save", options]), { uri: "file:///cache/ImageManipulator/out.jpg" }) };
+        },
+      };
+      return context;
+    },
+  },
+}));
 
 const PROFILE_ID = "22222222-2222-4222-8222-222222222222";
 const BLOCK_ID = "33333333-3333-4333-8333-333333333333";
@@ -295,11 +324,217 @@ describe("Edit profile", () => {
     expect(await screen.findByLabelText(/^Name/)).toBeTruthy();
   });
 
+  describe("Spotify, links and interests (F2)", () => {
+    const FULL: ProfileRecord = {
+      ...PROFILE,
+      interests: ["live-music", "art"],
+      spotifyPath: "user/alexchen",
+      spotifyUrl: "https://open.spotify.com/user/alexchen",
+      links: [{ url: "https://alex.example.com/", label: "alex.example.com" }],
+      hasCover: false,
+    };
+    const save = () => press("button", "Save");
+    const patches = () => sent("PATCH").map((call) => call.body);
+    const saves: Route = (path, options) => (path === "/profiles/me" && options.method === "PATCH" ? FULL : undefined);
+
+    it("shows them as they are, and saves only what changed", async () => {
+      mockApi = withProfile(FULL, saves);
+      await show(<EditProfileRoute />);
+      expect((await screen.findByLabelText("Spotify")).props.value).toBe("open.spotify.com/user/alexchen");
+      expect(screen.getByLabelText("Link").props.value).toBe("alex.example.com");
+      expect(screen.getAllByRole("checkbox").filter((chip) => chip.props.accessibilityState.checked).map((chip) => chip.props.accessibilityLabel)).toEqual(["Live music", "Art"]);
+      await press("checkbox", "Art");
+      await press("checkbox", "Clubs");
+      await save();
+      await waitFor(() => expect(mockBack).toHaveBeenCalled());
+      expect(patches()).toEqual([{ interests: ["live-music", "clubs"] }]);
+    });
+
+    it("a sixth interest isn't taken, and says why", async () => {
+      mockApi = withProfile(FULL, saves);
+      await show(<EditProfileRoute />);
+      await screen.findByLabelText("Spotify");
+      for (const name of ["Film", "Clubs", "Theatre", "Markets"]) await press("checkbox", name);
+      expect(screen.getByText(TOO_MANY_INTERESTS)).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith(TOO_MANY_INTERESTS);
+      expect(screen.getByRole("checkbox", { name: "Markets" }).props.accessibilityState.checked).toBe(false);
+      await press("checkbox", "Film");
+      expect(screen.queryByText(TOO_MANY_INTERESTS)).toBeNull();
+    });
+
+    it("adds up to three links; the server's error lands on its own field, blanks and all", async () => {
+      let refuse = true;
+      mockApi = withProfile(FULL, (path, options) => {
+        if (path !== "/profiles/me" || options.method !== "PATCH") return undefined;
+        if (refuse) throw new ApiError(400, "Check your profile.", { "links.2": "Use a link to the site itself." });
+        return FULL;
+      });
+      await show(<EditProfileRoute />);
+      await screen.findByLabelText("Spotify");
+      await press("button", ADD_LINK);
+      await press("button", ADD_LINK);
+      expect(screen.queryByRole("button", { name: ADD_LINK })).toBeNull();
+      await fireEvent.changeText(screen.getByLabelText("Link 3"), "bit.ly/x");
+      await save();
+      expect(patches()).toEqual([{ links: ["alex.example.com", "", "bit.ly/x"] }]);
+      expect(await screen.findByLabelText("Link 3. Use a link to the site itself.")).toBeTruthy();
+      expect(screen.getByLabelText("Link 2")).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith("Use a link to the site itself.");
+      expect(mockBack).not.toHaveBeenCalled();
+      // Emptied, all of them: cleared.
+      refuse = false;
+      for (const label of ["Link 1", /^Link 3/]) await fireEvent.changeText(screen.getByLabelText(label), "");
+      await fireEvent.changeText(screen.getByLabelText("Spotify"), " ");
+      await save();
+      await waitFor(() => expect(mockBack).toHaveBeenCalled());
+      expect(patches()[1]).toEqual({ links: null, spotifyPath: null });
+    });
+
+    it("a server without them: not on the page, nor Change cover, and never sent", async () => {
+      mockApi = withProfile(PROFILE, saves);
+      await show(<EditProfileRoute />);
+      await fireEvent.changeText(await screen.findByLabelText("Name"), "Alexandra");
+      for (const name of [ADD_LINK, "Change cover"]) expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(screen.queryByLabelText("Spotify")).toBeNull();
+      expect(screen.queryAllByRole("checkbox")).toEqual([]);
+      await save();
+      await waitFor(() => expect(mockBack).toHaveBeenCalled());
+      expect(patches()).toEqual([{ displayName: "Alexandra" }]);
+    });
+
+    it("a profile first made on such a server is saved, and says those parts weren't", async () => {
+      mockApi = withProfile(null, (path, options) => (path === "/profiles/me" && options.method === "PUT" ? PROFILE : path === "/profiles/me" && options.method === "PATCH" ? PROFILE : undefined));
+      await show(<EditProfileRoute />);
+      await fireEvent.changeText(await screen.findByLabelText("Name"), "Alex Chen");
+      await press("checkbox", "Clubs");
+      await press("checkbox", "I’m 18 or over");
+      await save();
+      expect(await screen.findByText(EXTRAS_UNAVAILABLE)).toBeTruthy();
+      expect(screen.queryByRole("checkbox", { name: "Clubs" })).toBeNull();
+      for (const body of patches()) expect(body).not.toHaveProperty("interests");
+    });
+
+    it("reads links and errors as the form has them", () => {
+      expect(["https://a.example/", "https://a.example/b/", "https://a.example/?x=1"].map(shownLink)).toEqual(["a.example", "a.example/b/", "a.example/?x=1"]);
+      expect(errorsFrom({ links: "Add up to 3 links." })?.links).toEqual({ 0: "Add up to 3 links." });
+      expect(errorsFrom({ elsewhere: "x" })).toBeNull();
+      expect(profileChanges(FULL, fieldsOf(FULL))).toEqual({});
+    });
+  });
+
+  describe("the photo and cover (F2)", () => {
+    const WITH = { ...PROFILE, interests: [], links: [], hasCover: false } as ProfileRecord;
+    const BOTH = { ...WITH, hasAvatar: true, avatarUrl: `/api/profiles/${PROFILE_ID}/avatar?v=1`, hasCover: true, coverUrl: `/api/profiles/${PROFILE_ID}/cover?v=1`, coverSmallUrl: `/api/profiles/${PROFILE_ID}/cover?v=1&size=small` };
+    const pick = jest.mocked(launchImageLibraryAsync);
+    const picks = (uri = "file:///cache/ImagePicker/in.heic") => pick.mockResolvedValue({ canceled: false, assets: [{ uri, width: 4000, height: 3000 }] });
+    let alert: jest.SpyInstance;
+    beforeEach(() => {
+      pick.mockReset();
+      mockDeleted.length = 0;
+      Object.assign(mockImage, { width: 4000, height: 3000, steps: [], readable: true });
+      alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    });
+    const choose = async (text: string) => {
+      const buttons = (alert.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
+      await act(async () => buttons.find((button) => button.text === text)?.onPress?.());
+    };
+    const uploads = () => mockApi.calls.filter((call) => call.options.upload).map((call) => [call.options.method, call.path, call.options.upload?.type, call.options.upload?.bytes.length]);
+
+    it("a cover: cropped to 390 by 192, shrunk, made a JPEG, sent at once, and shown; the copies are deleted", async () => {
+      picks();
+      mockApi = withProfile(WITH, (path) => (path === "/profiles/me/cover" ? { ...WITH, hasCover: true, coverUrl: BOTH.coverUrl, coverSmallUrl: BOTH.coverSmallUrl } : undefined));
+      await show(<EditProfileRoute />);
+      await fireEvent.press(await screen.findByRole("button", { name: "Change cover" }));
+      await waitFor(() => expect(uploads()).toEqual([["PUT", "/profiles/me/cover", "image/jpeg", 3]]));
+      expect(await screen.findByTestId("member-cover", { includeHiddenElements: true })).toBeTruthy();
+      // The library only, one image, and nothing about where it was taken. iPhones can only crop a square: not asked to.
+      expect(pick).toHaveBeenCalledWith(expect.objectContaining({ mediaTypes: "images", allowsEditing: false, exif: false }));
+      expect(mockImage.steps).toEqual([
+        ["read", { maxWidth: 3200, maxHeight: 3200 }],
+        ["crop", { originX: 0, originY: 515, width: 4000, height: 1969 }],
+        ["resize", { width: 1560 }],
+        ["save", { format: "jpeg", compress: 0.85 }],
+      ]);
+      expect(mockDeleted).toEqual(["file:///cache/ImagePicker/in.heic", "file:///cache/ImageManipulator/out.jpg"]);
+      // Saved apart from the form: nothing is left to save or discard.
+      await press("button", "Back");
+      expect(mockBack).toHaveBeenCalledTimes(1);
+    });
+
+    it("a photo: a square, on the photo's own route; never deletes a file that isn't the picker's copy", async () => {
+      picks("file:///var/mobile/Media/DCIM/original.jpg");
+      mockApi = withProfile(PROFILE, (path) => (path === "/profiles/me/avatar" ? BOTH : undefined));
+      await show(<EditProfileRoute />);
+      await fireEvent.press(await screen.findByRole("button", { name: "Add photo" }));
+      await waitFor(() => expect(uploads()).toEqual([["PUT", "/profiles/me/avatar", "image/jpeg", 3]]));
+      expect(pick).toHaveBeenCalledWith(expect.objectContaining({ allowsEditing: true, aspect: [1, 1] }));
+      expect(mockDeleted).toEqual(["file:///cache/ImageManipulator/out.jpg"]);
+      expect(await screen.findByRole("button", { name: "Change photo" })).toBeTruthy();
+    });
+
+    it("with one already: another, or taking it off", async () => {
+      mockApi = withProfile(BOTH);
+      await show(<EditProfileRoute />);
+      await fireEvent.press(await screen.findByRole("button", { name: "Change cover" }));
+      expect(alert).toHaveBeenCalledWith("Cover photo", undefined, expect.any(Array));
+      expect(pick).not.toHaveBeenCalled();
+      await choose("Remove cover");
+      await waitFor(() => expect(sent("DELETE")).toEqual([{ path: "/profiles/me/cover", body: undefined }]));
+      expect(screen.queryByTestId("member-cover", { includeHiddenElements: true })).toBeNull();
+      await fireEvent.press(screen.getByRole("button", { name: "Change photo" }));
+      pick.mockResolvedValue({ canceled: true, assets: null });
+      await choose(CHOOSE);
+      expect(pick).toHaveBeenCalledTimes(1);
+      expect(uploads()).toEqual([]);
+      await press("button", "Change photo");
+      await choose("Remove photo");
+      expect(await screen.findByRole("button", { name: "Add photo" })).toBeTruthy();
+    });
+
+    it.each([
+      ["the server's own words for the file", () => new ApiError(400, "Check it.", { cover: "Use a JPEG, PNG or WebP image." }), "Use a JPEG, PNG or WebP image."],
+      ["too many today", () => new ApiError(429, "You've changed your cover a lot today."), "You've changed your cover a lot today."],
+      ["no connection", () => new ApiError(0, OFFLINE_MESSAGE), OFFLINE_MESSAGE],
+      ["a server error", () => new ApiError(500, "x"), imageFailed("cover")],
+    ])("says why it didn't save: %s", async (_, error, words) => {
+      picks();
+      mockApi = withProfile(WITH, (path) => {
+        if (path === "/profiles/me/cover") throw error();
+        return undefined;
+      });
+      await show(<EditProfileRoute />);
+      await fireEvent.press(await screen.findByRole("button", { name: "Change cover" }));
+      expect(await screen.findByText(words)).toBeTruthy();
+      expect(announce).toHaveBeenCalledWith(words);
+      expect(screen.getByRole("button", { name: "Change cover" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+
+    it("a file that isn't an image, and a picker that won't open, say so and send nothing", async () => {
+      picks();
+      mockImage.readable = false;
+      mockApi = withProfile(WITH);
+      await show(<EditProfileRoute />);
+      await fireEvent.press(await screen.findByRole("button", { name: "Change cover" }));
+      expect(await screen.findByText(UNREADABLE)).toBeTruthy();
+      pick.mockRejectedValue(new Error("no picker"));
+      await press("button", "Change cover");
+      expect(await screen.findByText(PICKER_FAILED)).toBeTruthy();
+      expect(uploads()).toEqual([]);
+    });
+
+    it("crops the middle, whole pixels, inside the image", () => {
+      expect(centreCrop(3000, 4000, [390, 192])).toEqual({ originX: 0, originY: 1261, width: 3000, height: 1477 });
+      expect(centreCrop(4000, 1000, [390, 192])).toEqual({ originX: 984, originY: 0, width: 2031, height: 1000 });
+      expect(centreCrop(1, 1, [390, 192])).toEqual({ originX: 0, originY: 0, width: 1, height: 1 });
+    });
+  });
+
   it("takes a username out of what's pasted, counts the bio, and clears a field with null", () => {
     expect(["@alex", "instagram.com/alex/", "https://www.instagram.com/alex?igsh=1", " alex "].map(instagramName)).toEqual(["alex", "alex", "alex", "alex"]);
     expect([bioLabel(""), bioLabel("a".repeat(212))]).toEqual(["Bio · 0 / 200", "Bio · 212 / 200"]);
     expect([instagramLink("@alex"), instagramLink(" ")]).toEqual(["instagram.com/alex", ""]);
-    expect(profileChanges(PROFILE, { displayName: "Alex Chen", bio: "", instagramHandle: "@alex", username: "", visible: true })).toEqual({ bio: null });
+    expect(profileChanges(PROFILE, { ...fieldsOf(PROFILE), displayName: "Alex Chen", bio: "", instagramHandle: "@alex", username: "", visible: true })).toEqual({ bio: null });
   });
 });
 

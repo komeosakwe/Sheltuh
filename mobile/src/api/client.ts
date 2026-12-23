@@ -81,6 +81,8 @@ export interface RequestOptions {
   method?: RequestMethod;
   /** Sent as JSON. */
   body?: unknown;
+  /** Sent as it is, instead of `body`: an image, with its media type. */
+  upload?: { bytes: Uint8Array<ArrayBuffer>; type: "image/jpeg" };
   /** Cancels the request: RequestAbortedError, even if the answer had already arrived. */
   signal?: AbortSignal;
   /** Defaults to REQUEST_TIMEOUT_MS. */
@@ -179,7 +181,8 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
       }
       headers.accept = "application/json";
       if (userAgent) headers["user-agent"] = userAgent;
-      if (options.body !== undefined) headers["content-type"] = "application/json";
+      if (options.upload) headers["content-type"] = options.upload.type;
+      else if (options.body !== undefined) headers["content-type"] = "application/json";
       if (options.auth !== false) {
         let token: string;
         try {
@@ -201,7 +204,7 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
           fetchImpl(`${origin}/api${path}`, {
             method: options.method ?? "GET",
             headers,
-            body: options.body === undefined ? undefined : JSON.stringify(options.body),
+            body: options.upload ? options.upload.bytes : options.body === undefined ? undefined : JSON.stringify(options.body),
             signal: controller.signal,
           }),
           stopped,

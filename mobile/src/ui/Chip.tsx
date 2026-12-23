@@ -31,11 +31,12 @@ interface Props {
   onPress: () => void;
   selected?: boolean;
   /**
+   * `check`: one of several that can be chosen together (a checkbox).
    * `option`: one of a single-select group (a radio). `menu`: opens a sheet (no chevron in App v8). `remove`: removes
    * an active filter (a trailing ✕, always selected-looking). `plain`: an outline action ("Clear"). `shortcut`: looks
    * like an option but goes somewhere (Search's scenes, which open results): a button, selected-looking when `selected`.
    */
-  kind: "option" | "menu" | "remove" | "plain" | "shortcut";
+  kind: "check" | "option" | "menu" | "remove" | "plain" | "shortcut";
   accessibilityLabel?: string;
   hint?: string;
   disabled?: boolean;
@@ -55,14 +56,14 @@ export function Chip({ label, onPress, selected = false, kind, accessibilityLabe
   const fanLook = useFanLook();
   const corners = chipRadius(fanLook);
   const showSelected = kind === "remove" || (selected && kind !== "plain" && !quiet);
-  const role: AccessibilityRole = kind === "option" ? "radio" : "button";
+  const role: AccessibilityRole = kind === "option" ? "radio" : kind === "check" ? "checkbox" : "button";
   return (
     <Pressable
       ref={ref}
       accessibilityRole={role}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={hint}
-      accessibilityState={kind === "option" ? { checked: selected, disabled } : kind === "shortcut" ? { selected, disabled } : { disabled }}
+      accessibilityState={kind === "option" || kind === "check" ? { checked: selected, disabled } : kind === "shortcut" ? { selected, disabled } : { disabled }}
       disabled={disabled}
       hitSlop={CHIP_SLOP}
       onPress={onPress}

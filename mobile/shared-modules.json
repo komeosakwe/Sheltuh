@@ -61,7 +61,8 @@
     "lib/contact.ts",
     "lib/display-name.ts",
     "lib/person-name.ts",
-    "lib/ticket-transfer-rules.ts"
+    "lib/ticket-transfer-rules.ts",
+    "lib/member-profile-extras.ts"
   ],
-  "typeOnly": ["lib/api/types.ts", "lib/api/public-events.ts"]
+  "typeOnly": ["lib/api/public-events.ts"]
 }

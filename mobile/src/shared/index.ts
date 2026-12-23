@@ -75,6 +75,7 @@ export type {
   PlaceDetails,
   PlacesAutocompleteResponse,
   PlaceSuggestion,
+  ProfileExtras,
   ProfileInput,
   ProfilePatchInput,
   ProfileRecord,
@@ -82,6 +83,8 @@ export type {
   PublishEventConflictCode,
   PublishEventResponse,
   ReceivedTicket,
+  EventReportInput,
+  EventReportReason,
   ReportInput,
   ReportReason,
   ReportReceipt,
@@ -102,6 +105,8 @@ export type {
   TicketTransferErrorCode,
   TicketTransferInput,
 } from "@/lib/api/types";
+export { EVENT_REPORT_REASONS } from "@/lib/api/types";
+export { MAX_MEMBER_INTERESTS, MAX_PROFILE_LINKS, MEMBER_INTERESTS, type MemberInterest } from "@/lib/member-profile-extras";
 export type { ListPublicEventsParams, PublicEvent, PublicTicketType } from "@/lib/api/public-events";
 export { parseTicketCode, ticketQrPayload, TICKET_CODE_PATTERN, TICKET_QR_PREFIX } from "@/lib/ticket-code";
 export { DOOR_TIMING } from "@/lib/check-in/timing";

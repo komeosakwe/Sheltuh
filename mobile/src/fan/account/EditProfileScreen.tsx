@@ -8,7 +8,6 @@ import { useApiClient } from "~/api/useApiClient";
 import { useAuth } from "~/auth/AuthProvider";
 import { ConfirmEmailState } from "~/fan/member/ConfirmEmailState";
 import { TabPlaceholder } from "~/fan/member/TabState";
-import { LINK_FAILED_MESSAGE, openInAppBrowser } from "~/fan/open-link";
 import { MemberPhoto } from "~/fan/people/MemberPhoto";
 import { ProfileCover } from "~/fan/people/ProfileParts";
 import { formatEventDateShort, PLATFORM_TIME_ZONE, type AccountSummary, type ProfileRecord } from "~/shared";
@@ -17,12 +16,13 @@ import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
 import { Checkbox } from "~/ui/Checkbox";
 import { DialogSheet } from "~/ui/DialogSheet";
-import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
 import { ToggleRow } from "~/ui/Toggle";
-import { bioLabel, fieldsOf, instagramLink, profileChanges, profileErrors, usernameOf, type ProfileErrors, type ProfileFields } from "./profile-form";
+import { bioLabel, errorsFrom, fieldsOf, hasExtras, instagramLink, profileChanges, profileErrors, usernameOf, type ProfileErrors, type ProfileFields } from "./profile-form";
+import { InterestChips, LinkFields } from "./ProfileExtrasFields";
+import { ProfileImageButtons } from "./ProfileImageButtons";
 import { PageAction, SettingsScreen } from "./SettingsScreen";
 import { useMyAccount } from "./useMyAccount";
 import { useMyProfile } from "./useMyProfile";
@@ -31,14 +31,16 @@ export const SUSPENDED_PROFILE = "Your profile is suspended, so it can’t be ch
 const SAVE_FAILED = "Couldn’t save your profile. Try again.";
 
 export const SHOW_PROFILE = "Show my profile";
-export const SHOW_PROFILE_HELP = "Other members can open it and see your photo, bio, Instagram and what you’re going to. Never your email. It has to be on to follow people.";
+export const SHOW_PROFILE_HELP = "Other members can open it and see your photo, cover, bio, links, interests and what you’re going to. Never your email. It has to be on to follow people.";
+/** A server that doesn't have them yet (503 `profile_extras_unavailable`), or a first save that found out. */
+export const EXTRAS_UNAVAILABLE = "Spotify, links and interests can’t be saved yet. Everything else is saved.";
 const USERNAME_FAILED = "Couldn’t load your username.";
 
 /**
- * Edit profile (App v8 F2): the cover and photo, then name, username, bio and Instagram, with Save held at the bottom. The first
- * save makes the profile, which takes the person's own tick that they're 18 or over. The photo is changed on the
- * website. (The Figma's cover photo, Spotify, more links and interests have no API.) Under what F2 draws: "Show my
- * profile", whether other members can open it (Privacy, F6, has no switch for it). Going back with something typed asks first (F2d).
+ * Edit profile (App v8 F2): the cover and photo (ProfileImageButtons), then name, username, bio, links and interests, with Save
+ * held at the bottom. The first save makes the profile, which takes the person's own tick that they're 18 or over; the
+ * photo and cover come after it. On a server without them yet, the cover, Spotify, links and interests aren't there.
+ * Under what F2 draws: "Show my profile", whether other members can open it (Privacy, F6, has no switch for it). Going back with something typed asks first (F2d).
  */
 export function EditProfileScreen() {
   const api = useApiClient();
@@ -123,7 +125,8 @@ export function EditProfileScreen() {
   );
 }
 
-type Field = "displayName" | "username" | "bio" | "instagramHandle";
+/** The fields an error can put the keyboard in, top to bottom. */
+const FIELDS = ["displayName", "username", "bio", "instagramHandle", "spotifyPath"] as const;
 
 function ProfileForm({
   profile,
@@ -158,10 +161,13 @@ function ProfileForm({
   const [errors, setErrors] = useState<ProfileErrors>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [linkFailed, setLinkFailed] = useState(false);
-  const inputs = useRef<Partial<Record<Field, TextInputInstance | null>>>({});
+  const [imageFailed, setImageFailed] = useState<string | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const inputs = useRef<Record<string, TextInputInstance | null>>({});
   useAnnouncement(failed);
+  useAnnouncement(imageFailed);
   const isNew = profile === null;
+  const extras = profile === null || hasExtras(profile);
   const username = usernameOf(fields.username);
   const usernameChanged = account !== null && username !== (account.username ?? "");
   const changed = usernameChanged || Object.keys(profileChanges(profile, fields)).length > 0;
@@ -177,10 +183,12 @@ function ProfileForm({
   /** Shows the errors, says the first and puts the keyboard in its field. */
   const showErrors = (next: ProfileErrors) => {
     setErrors(next);
-    const first = (["displayName", "username", "bio", "instagramHandle"] as const).find((field) => next[field]);
-    const said = first ? next[first] : next.adult;
+    const field = FIELDS.find((name) => next[name]);
+    const link = Object.keys(next.links ?? {})[0];
+    const said = field ? next[field] : link !== undefined ? next.links?.[Number(link)] : (next.interests ?? next.adult);
     if (said) AccessibilityInfo.announceForAccessibility(said);
-    if (first) inputs.current[first]?.focus();
+    if (field) inputs.current[field]?.focus();
+    else if (link !== undefined) inputs.current[`links.${link}`]?.focus();
   };
 
   const save = async () => {
@@ -206,6 +214,8 @@ function ProfileForm({
         onProfile(current);
       }
       const changes = profileChanges(current, fields);
+      // Made on a server without them: what was typed there has nowhere to go, and says so rather than going quietly.
+      const lost = isNew && !hasExtras(current) && (fields.spotifyPath.trim() !== "" || fields.links.some((link) => link.trim()) || fields.interests.length > 0);
       if (Object.keys(changes).length > 0) onProfile(await updateMyProfile(api, changes));
       if (usernameChanged && account) {
         if (username) onAccount(await setMyUsername(api, username));
@@ -214,19 +224,27 @@ function ProfileForm({
           onAccount({ ...account, username: undefined });
         }
       }
+      if (lost) {
+        setFailed(EXTRAS_UNAVAILABLE);
+        return;
+      }
       onDirty(false);
       onDone();
     } catch (error) {
       if (error instanceof ApiError && error.fieldErrors) {
-        const { displayName, username: name, bio, instagramHandle, adultConfirmed } = error.fieldErrors;
-        if (displayName || name || bio || instagramHandle || adultConfirmed) {
-          showErrors({ displayName, username: name, bio, instagramHandle, adult: adultConfirmed });
+        const refused = errorsFrom(error.fieldErrors);
+        if (refused) {
+          showErrors(refused);
           return;
         }
       }
       const code = error instanceof ApiError ? error.body?.code : undefined;
       if (error instanceof ApiError && (code === "username_taken" || code === "username_change_too_soon")) {
         showErrors({ username: error.message });
+        return;
+      }
+      if (code === "profile_extras_unavailable") {
+        setFailed(error instanceof ApiError ? error.message : SAVE_FAILED);
         return;
       }
       if (error instanceof ApiError && error.status === 401) void recheckSession().catch(() => undefined);
@@ -238,20 +256,6 @@ function ProfileForm({
     }
   };
 
-  const photoButton = (
-    <Button
-      hug
-      size="s"
-      tight
-      variant="outline"
-      label={profile && !profile.hasAvatar ? "Add photo" : "Change photo"}
-      hint="Opens our website in the app. Sign in there with the same account."
-      onPress={() => {
-        setLinkFailed(false);
-        openInAppBrowser(siteUrl("/account")).catch(() => setLinkFailed(true));
-      }}
-    />
-  );
   return (
     <SettingsScreen
       title="Edit profile"
@@ -260,18 +264,19 @@ function ProfileForm({
         <ProfileCover
           underHeader
           photo={<MemberPhoto name={profile?.displayName ?? fields.displayName} path={profile?.hasAvatar ? profile.avatarUrl : undefined} size={88} />}
-          action={isNew ? null : photoButton}
+          cover={profile}
+          action={profile ? <ProfileImageButtons api={api} profile={profile} disabled={saving} onBusy={setImageBusy} onProfile={onProfile} onFailed={setImageFailed} /> : null}
         />
       }
       action={
         <PageAction line>
-          <Button hug size="m" variant="signal" label="Save" busy={saving} busyLabel="Saving…" onPress={() => void save()} />
+          <Button hug size="m" variant="signal" label="Save" busy={saving} busyLabel="Saving…" disabled={imageBusy} onPress={() => void save()} />
         </PageAction>
       }
     >
-      {linkFailed ? (
-        <AppText variant="fBodyS" tone="danger" accessibilityRole="alert">
-          {LINK_FAILED_MESSAGE}
+      {imageFailed ? (
+        <AppText variant="fBodyS" tone="danger">
+          {imageFailed}
         </AppText>
       ) : null}
       {isNew ? (
@@ -346,6 +351,12 @@ function ProfileForm({
         returnKeyType="done"
         minHeight={60}
       />
+      {extras ? (
+        <>
+          <LinkFields fields={fields} errors={errors} onEdit={edit} inputRef={(name) => (input) => void (inputs.current[name] = input)} />
+          <InterestChips fields={fields} error={errors.interests} onEdit={edit} />
+        </>
+      ) : null}
       {isNew ? (
         <View>
           <Checkbox label="I’m 18 or over" checked={adult} onChange={setAdult} />

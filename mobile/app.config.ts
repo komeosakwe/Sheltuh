@@ -245,6 +245,12 @@ export const CAMERA_PERMISSION = "Sheltüh uses the camera to scan ticket QR cod
  */
 export const LOCATION_PERMISSION = "Sheltüh shows where you are on the map and finds events near you. It stays on your phone.";
 
+/**
+ * The photo library's words. The app never asks for the library: the phone's own picker hands over the one photo
+ * chosen, with no permission. iOS still wants the words in a build that has the picker's code.
+ */
+export const PHOTOS_PERMISSION = "Sheltüh uses the photo you choose as your profile photo or cover.";
+
 /** Data the app collects: linked to the account, for the app's own function only, never tracking. */
 const collected = (type: string) => ({
   NSPrivacyCollectedDataType: type,
@@ -258,7 +264,7 @@ const collected = (type: string) => ({
  * Expo modules use: file timestamps of the app's own files (C617.1), the app's own user defaults (CA92.1), time
  * since boot to measure elapsed time (35F9.1). Disk space isn't declared here: the app's own code never reads it, and
  * expo-file-system declares its own use in its bundled PrivacyInfo.xcprivacy. Collected: the account's email and user id (sign-in), what organisers enter at the door
- * (ticket codes, undo reasons), each check-in's acting account and time (other usage data), and from the app checkout
+ * (ticket codes, undo reasons), the profile photo and cover a member chooses, each check-in's acting account and time (other usage data), and from the app checkout
  * the buyer's name (shared with the event's host) and the orders it makes (purchase history: Me → Tickets). Card and
  * wallet details go to Stripe's own SDK and servers, never to Sheltüh: Stripe's SDK declares its own collection in its
  * bundled privacy manifest.
@@ -275,6 +281,7 @@ export const PRIVACY_MANIFEST = {
     collected("NSPrivacyCollectedDataTypeEmailAddress"),
     collected("NSPrivacyCollectedDataTypeUserID"),
     collected("NSPrivacyCollectedDataTypeOtherUserContent"),
+    collected("NSPrivacyCollectedDataTypePhotosorVideos"),
     collected("NSPrivacyCollectedDataTypeOtherUsageData"),
     collected("NSPrivacyCollectedDataTypeName"),
     collected("NSPrivacyCollectedDataTypePurchaseHistory"),
@@ -362,6 +369,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       "expo-font",
       // The camera is A2; the permission is declared now so the config is final. Never the microphone.
       ["expo-camera", { cameraPermission: CAMERA_PERMISSION, microphonePermission: false, recordAudioAndroid: false }],
+      // The profile photo and cover, from the phone's own picker: no photo library permission is ever asked for, and
+      // never the microphone. The camera's words are the door's, repeated: `false` here would take the camera away
+      // from the scanner on both platforms.
+      ["expo-image-picker", { photosPermission: PHOTOS_PERMISSION, cameraPermission: CAMERA_PERMISSION, microphonePermission: false }],
       // The map's locate-me button: While Using only, never in the background.
       [
         "expo-location",

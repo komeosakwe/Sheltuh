@@ -12,7 +12,7 @@ import { SettingsScreen } from "~/fan/account/SettingsScreen";
 import { FanHeader } from "~/fan/FanHeader";
 import { isAbort, loadErrorMessage } from "~/fan/load-errors";
 import { TabPlaceholder } from "~/fan/member/TabState";
-import { useOpenLink } from "~/fan/open-link";
+import { openOutside, useOpenLink } from "~/fan/open-link";
 import { usePagedList } from "~/fan/usePagedList";
 import type { MemberFollow, MemberProfile, PublicEvent } from "~/shared";
 import { dark, space } from "~/theme/tokens";
@@ -28,14 +28,14 @@ import { BeenToList, EventGrid } from "./BeenTo";
 import { MemberFollowButton, type FollowProblem } from "./MemberFollowButton";
 import { MemberMenu } from "./MemberMenu";
 import { MemberPhoto } from "./MemberPhoto";
-import { ProfileCover, ProfileLink, ProfileTabs, type ProfileStat } from "./ProfileParts";
+import { InterestTags, ProfileCover, ProfileLinks, ProfileTabs, type ProfileStat } from "./ProfileParts";
 
 type PersonState = { status: "loading" } | { status: "missing" } | { status: "error"; message: string } | { status: "ready"; person: MemberProfile };
 
 /**
- * A member's profile (App v8 U1): the cover with their photo, numbers and Follow, the name, bio and Instagram, then what
+ * A member's profile (App v8 U1): their cover and photo, numbers and Follow, the name, bio, links and interests, then what
  * they're going to and where they've been, over the tab bar. A member who keeps either to themselves has it said there
- * (U2). Report and Block are under ⋯. No banner photo or interests (no API). The account's own leads to Edit profile instead.
+ * (U2). Report and Block are under ⋯. The account's own leads to Edit profile instead.
  */
 export function PersonScreen({ profileId }: { profileId: string }) {
   const api = useApiClient();
@@ -122,14 +122,14 @@ function Profile({ api, person, onBack }: { api: ApiClient; person: MemberProfil
     ...(person.beenToCount === undefined ? [] : [{ value: person.beenToCount, label: "been to" }]),
     ...(followers === undefined ? [] : [{ value: followers, label: followers === 1 ? "follower" : "followers" }]),
   ];
-  const { open, error } = useOpenLink();
+  const { open, error } = useOpenLink(openOutside);
   const [menu, setMenu] = useState(false);
   const more = useRef<PressableInstance>(null);
-  const { instagramUrl } = person;
   return (
     <>
     <ScrollView testID="person" style={styles.fill} contentContainerStyle={{ paddingBottom: tabBarSpace }}>
       <ProfileCover
+        cover={person}
         dots
         stats={stats}
         action={follow && !person.isYou ? <MemberFollowButton api={api} profileId={person.profileId} name={person.displayName} follow={follow} onChange={onFollow} onProblem={setProblem} /> : undefined}
@@ -142,11 +142,8 @@ function Profile({ api, person, onBack }: { api: ApiClient; person: MemberProfil
           {person.displayName}
         </AppText>
         {person.bio ? <AppText variant="fBodyS">{person.bio}</AppText> : null}
-        {instagramUrl && person.instagramHandle ? (
-          <View style={styles.links}>
-            <ProfileLink label="Instagram" name={`@${person.instagramHandle} on Instagram`} onPress={() => open(instagramUrl)} />
-          </View>
-        ) : null}
+        <ProfileLinks instagramHandle={person.instagramHandle} spotifyUrl={person.spotifyUrl} links={person.links} onOpen={open} />
+        <InterestTags interests={person.interests} />
         {problem ? (
           <View>
             <AppText variant="fBodyS" tone="danger">
@@ -232,6 +229,5 @@ const styles = StyleSheet.create({
   column: { width: "100%", maxWidth: 560 + space(4), alignSelf: "center" },
   // U1: 16 under the cover, 8 between the lines and before the tabs.
   bio: { paddingTop: space(2), paddingBottom: space(1), rowGap: space(1) },
-  links: { flexDirection: "row" },
   list: { paddingTop: space(1) },
 });

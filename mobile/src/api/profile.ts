@@ -6,7 +6,7 @@ import { isUuid } from "./ids";
 /**
  * The account's own member profile (docs/architecture.md, "Member profiles"; the web's lib/api/profiles.ts), with its
  * token: the name other ticket holders see on Who's Going, a bio, an Instagram username, and whether other members may
- * open it. Failures come back as the client's own ApiError (its `fieldErrors` go on the form's fields).
+ * open it, with their photo, cover, interests and links. Failures come back as the client's own ApiError (its `fieldErrors` go on the form's fields).
  */
 
 /** The account's profile, or null when it hasn't made one (404). */
@@ -28,6 +28,26 @@ export function createMyProfile(api: ApiClient, displayName: string): Promise<Pr
 /** Changes only the fields given (null clears the bio or the Instagram username). 404: no profile any more. */
 export function updateMyProfile(api: ApiClient, changes: ProfilePatchInput): Promise<ProfileRecord> {
   return api.request<ProfileRecord>("/profiles/me", { method: "PATCH", body: changes });
+}
+
+/** The two images on a profile: the photo and the cover behind it. */
+export type ProfileImage = "avatar" | "cover";
+
+/** An upload on a slow connection takes longer than an answer. */
+const UPLOAD_TIMEOUT_MS = 60_000;
+
+/**
+ * Sets the photo or the cover, a JPEG the phone has already cropped and shrunk (src/fan/account/pick-image.ts), and
+ * answers with the profile. ApiError 400 for a file it can't read (`fieldErrors`), 429 past 20 a day, 503 for a cover
+ * on a server without them yet.
+ */
+export function putProfileImage(api: ApiClient, image: ProfileImage, jpeg: Uint8Array<ArrayBuffer>): Promise<ProfileRecord> {
+  return api.request<ProfileRecord>(`/profiles/me/${image}`, { method: "PUT", upload: { bytes: jpeg, type: "image/jpeg" }, timeoutMs: UPLOAD_TIMEOUT_MS });
+}
+
+/** Takes the photo or the cover off (204, also when there's none). */
+export async function deleteProfileImage(api: ApiClient, image: ProfileImage): Promise<void> {
+  await api.request<void>(`/profiles/me/${image}`, { method: "DELETE", noContent: true });
 }
 
 /** Another member's profile, or the account's own (`isYou`). NotFoundError for anything the account may not see. */

@@ -1,20 +1,21 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
-import { ApiError } from "~/api/client";
-import { reportMember } from "~/api/people";
+import { AccessibilityInfo, Linking, Pressable, StyleSheet, View } from "react-native";
+import { ApiError, type ApiClient } from "~/api/client";
+import { getEventBySlug, NotFoundError } from "~/api/events";
+import { reportEvent, reportMember } from "~/api/people";
 import { useApiClient } from "~/api/useApiClient";
 import { PageAction, SettingsScreen } from "~/fan/account/SettingsScreen";
-import type { ReportReason } from "~/shared";
+import { EVENT_REPORT_REASONS, reportEventHref, SUPPORT_EMAIL, type EventReportReason, type ReportReason } from "~/shared";
 import { brand, figma, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
-import { openSitePage, privacyUrl } from "~/ui/legal";
+import { openSitePage, privacyUrl, siteUrl } from "~/ui/legal";
 import { ResultScreen } from "~/ui/ResultScreen";
 import { StateMessage } from "~/ui/StateMessage";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
-import { peopleStore } from "./people-store";
+import { peopleStore, type EventSubject, type MemberSubject } from "./people-store";
 
 /** The website's reasons, in its order (components/messages/ReportDialog.tsx). */
 export const REPORT_REASONS: readonly { value: ReportReason; label: string }[] = [
@@ -26,20 +27,92 @@ export const REPORT_REASONS: readonly { value: ReportReason; label: string }[] =
 ];
 export const DETAILS_MAX = 1000;
 export const REASON_ERROR = "Choose a reason.";
-/** H10's words, for a person rather than an event's host. Reports are read by admins only (app/api/reports). */
+/** H10's words for a person rather than an event's host. Reports are read by admins only (app/api/reports). */
 export const reportSentBody = (first: string) => `The Sheltüh team reviews every report within 2 days. ${first} won’t see your name.`;
+/** H10's words. */
+export const EVENT_REPORT_SENT = "The Sheltüh team reviews every report within 2 days. The host won’t see your name.";
 const REPORT_FAILED = "Couldn’t send your report. Try again.";
+/** The event can't be reported from here (it's off the site, or the server doesn't take event reports yet). */
+export const EMAIL_INSTEAD = "We can’t take this report in the app right now. Send it by email instead.";
+export const EMAIL_REPORT = "Email this report";
+export const NO_MAIL_APP = `Couldn’t open your email app. Write to ${SUPPORT_EMAIL}.`;
 
-/** Reporting a member, from U3, on App v8's report page (H9: a reason and anything to add), then its "sent" (H10). */
+/** A report's own words and where it goes: about a member (U3), or an event (H9). */
+interface ReportKind<R extends string> {
+  title: string;
+  subtitle: string;
+  reasons: readonly { value: R; label: string }[];
+  sent: string;
+  send: (api: ApiClient, reason: R, details: string | undefined) => Promise<unknown>;
+  /** For a failure that trying again won't mend: the same report as an email. Null for one that might. */
+  emailFor?: (error: unknown, reason: string, details: string) => string | null;
+}
+
+function aboutMember({ target, name }: MemberSubject): ReportKind<ReportReason> {
+  // App v8 U3 uses the first name.
+  const first = name.split(" ")[0] || name;
+  return {
+    title: `Report ${first}`,
+    subtitle: name,
+    reasons: REPORT_REASONS,
+    sent: reportSentBody(first),
+    send: (api, reason, details) => reportMember(api, target, { reason, ...(details ? { details } : {}) }),
+  };
+}
+
+function aboutEvent({ event }: EventSubject): ReportKind<EventReportReason> {
+  return {
+    title: "Report this event",
+    subtitle: event.title,
+    reasons: EVENT_REPORT_REASONS,
+    sent: EVENT_REPORT_SENT,
+    send: async (api, reason, details) => {
+      // A ticket doesn't carry its event's id: its page does.
+      const eventId = event.eventId ?? (await getEventBySlug(api, event.slug)).id;
+      return reportEvent(api, { eventId, reason, ...(details ? { details } : {}) });
+    },
+    emailFor: (error, reason, details) => {
+      const unavailable = error instanceof ApiError && error.body?.code === "profile_extras_unavailable";
+      if (!unavailable && !(error instanceof NotFoundError)) return null;
+      const body = [reason, details].filter(Boolean).join("\n\n");
+      return `${reportEventHref(event.title, event.slug, siteUrl(""), SUPPORT_EMAIL)}&body=${encodeURIComponent(body)}`;
+    },
+  };
+}
+
+/**
+ * App v8's report page: a reason and anything to add (H9), then its "sent" (H10). About a member from U3, or an event
+ * from its page or a ticket.
+ */
 export function ReportScreen() {
-  const api = useApiClient();
-  const router = useRouter();
   const [subject] = useState(() => peopleStore.subject());
-  const [reason, setReason] = useState<ReportReason | null>(null);
+  if (!subject) return <NoSubject />;
+  return "event" in subject ? <ReportForm kind={aboutEvent(subject)} /> : <ReportForm kind={aboutMember(subject)} />;
+}
+
+function useBack() {
+  const router = useRouter();
+  return () => (router.canGoBack() ? router.back() : router.replace("/"));
+}
+
+/** Restored here after the app was closed: what it was about isn't kept. */
+function NoSubject() {
+  const back = useBack();
+  return (
+    <SettingsScreen raised title="Report" onBack={back}>
+      <StateMessage title="Start your report again" body="Go back to the person or event, then choose Report." action={{ label: "Back", onPress: back }} />
+    </SettingsScreen>
+  );
+}
+
+function ReportForm<R extends string>({ kind }: { kind: ReportKind<R> }) {
+  const api = useApiClient();
+  const back = useBack();
+  const [reason, setReason] = useState<R | null>(null);
   const [details, setDetails] = useState("");
   const [failed, setFailed] = useState<string | null>(null);
+  const [email, setEmail] = useState<string | null>(null);
   const [state, setState] = useState<"form" | "sending" | "sent">("form");
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const fail = (text: string) => {
     setFailed(text);
     AccessibilityInfo.announceForAccessibility(text);
@@ -47,81 +120,81 @@ export function ReportScreen() {
   const over = Array.from(details.trim()).length - DETAILS_MAX;
 
   const send = () => {
-    if (!api || !subject || state === "sending") return;
+    if (!api || state === "sending") return;
     if (!reason) return fail(REASON_ERROR);
     if (over > 0) return fail(`Your details are ${over} characters too long.`);
     setFailed(null);
+    setEmail(null);
     setState("sending");
     const words = details.trim();
-    reportMember(api, subject.target, { reason, ...(words ? { details: words } : {}) }).then(
+    kind.send(api, reason, words || undefined).then(
       () => {
         setState("sent");
       },
       (error: unknown) => {
         setState("form");
+        const mail = kind.emailFor?.(error, kind.reasons.find((option) => option.value === reason)?.label ?? "", words) ?? null;
+        setEmail(mail);
+        if (mail) return fail(EMAIL_INSTEAD);
         fail(error instanceof ApiError && error.status < 500 && error.message ? error.message : REPORT_FAILED);
       },
     );
   };
 
-  // App v8 U3 uses the first name.
-  const first = subject ? subject.name.split(" ")[0] || subject.name : "";
-  if (subject && state === "sent") return <ResultScreen title="Thanks for telling us" body={reportSentBody(first)} action={{ label: "Done", onPress: back }} />;
+  if (state === "sent") return <ResultScreen title="Thanks for telling us" body={kind.sent} action={{ label: "Done", onPress: back }} />;
 
   return (
     <SettingsScreen
       raised
-      title={subject ? `Report ${first}` : "Report someone"}
-      subtitle={subject?.name}
+      title={kind.title}
+      subtitle={kind.subtitle}
       onBack={back}
       action={
-        subject ? (
-          <PageAction>
-            {failed ? (
-              <AppText variant="fBodyS" tone="danger">
-                {failed}
-              </AppText>
-            ) : null}
+        <PageAction>
+          {failed ? (
+            <AppText variant="fBodyS" tone="danger" selectable>
+              {failed}
+            </AppText>
+          ) : null}
+          {email ? (
+            <Button hug variant="signal" label={EMAIL_REPORT} hint="Opens your email app" onPress={() => void Linking.openURL(email).catch(() => fail(NO_MAIL_APP))} />
+          ) : (
             <Button hug variant="signal" label="Send report" busy={state === "sending"} busyLabel="Sending…" onPress={send} />
-          </PageAction>
-        ) : undefined
+          )}
+        </PageAction>
       }
     >
-      {!subject ? (
-        // Restored here after the app was closed: who it was about isn't kept.
-        <StateMessage title="Start again from their profile" action={{ label: "Back", onPress: back }} />
-      ) : (
-        <View style={styles.form}>
-          <AppText variant="fTitleM" accessibilityRole="header">
-            What’s wrong?
-          </AppText>
-          <View style={styles.reasons} accessibilityRole="radiogroup" accessibilityLabel="What’s wrong?">
-            {REPORT_REASONS.map((option) => {
-              const chosen = reason === option.value;
-              return (
-                <Pressable
-                  key={option.value}
-                  accessibilityRole="radio"
-                  accessibilityLabel={option.label}
-                  accessibilityState={{ checked: chosen }}
-                  onPress={() => {
-                    setReason(option.value);
-                    setFailed(null);
-                  }}
-                  style={[styles.reason, chosen && styles.chosen]}
-                >
-                  <AppText variant="fBodyS" style={styles.reasonLabel}>
-                    {option.label}
-                  </AppText>
-                  <View style={[styles.ring, chosen && styles.ringOn]}>{chosen ? <View style={styles.hole} /> : null}</View>
-                </Pressable>
-              );
-            })}
-          </View>
-          <TextField subtle label="Tell us more (optional)" value={details} onChangeText={setDetails} multiline minHeight={87} help={over > 0 ? `${over} over` : undefined} />
-          <TextLink label="How we use reports" hint="Opens our privacy policy in your browser" onPress={() => openSitePage(privacyUrl())} />
+      <View style={styles.form}>
+        <AppText variant="fTitleM" accessibilityRole="header">
+          What’s wrong?
+        </AppText>
+        <View style={styles.reasons} accessibilityRole="radiogroup" accessibilityLabel="What’s wrong?">
+          {kind.reasons.map((option) => {
+            const chosen = reason === option.value;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="radio"
+                accessibilityLabel={option.label}
+                accessibilityState={{ checked: chosen }}
+                onPress={() => {
+                  setReason(option.value);
+                  setFailed(null);
+                  setEmail(null);
+                }}
+                style={[styles.reason, chosen && styles.chosen]}
+              >
+                <AppText variant="fBodyS" style={styles.reasonLabel}>
+                  {option.label}
+                </AppText>
+                <View style={[styles.ring, chosen && styles.ringOn]}>{chosen ? <View style={styles.hole} /> : null}</View>
+              </Pressable>
+            );
+          })}
         </View>
-      )}
+        <TextField subtle label="Tell us more (optional)" value={details} onChangeText={setDetails} multiline minHeight={87} help={over > 0 ? `${over} over` : undefined} />
+        <TextLink label="How we use reports" hint="Opens our privacy policy in your browser" onPress={() => openSitePage(privacyUrl())} />
+      </View>
     </SettingsScreen>
   );
 }
@@ -135,5 +208,5 @@ const styles = StyleSheet.create({
   reasonLabel: { flex: 1 },
   ring: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, borderColor: figma.line, alignItems: "center", justifyContent: "center" },
   ringOn: { borderColor: brand.signal, backgroundColor: brand.signal },
-  hole: { width: 8, height: 8, borderRadius: 4, backgroundColor: figma.raised },
+  hole: { width: 10, height: 10, borderRadius: 5, backgroundColor: figma.raised },
 });

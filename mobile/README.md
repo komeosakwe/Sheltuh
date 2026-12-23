@@ -126,7 +126,7 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
   signed-in account (or a stored session that's offline), and Welcome (`welcome.tsx`) otherwise: `(tabs)/` (Scene `index.tsx`, `search.tsx`, `me.tsx`, with the app's own tab bar), `events/[slug].tsx`, and
   `account/` (a fan's own sign-in, create an account, confirm the email, reset the password; see Fan accounts),
   `settings/` (Me's ⋯ menu: Account, Edit profile, Privacy, Blocked people, Help) and `people/` (a member's
-  profile, reporting them, your followers and following). Who's going is a sheet over the event page.
+  profile, reporting them or an event, your followers and following). Who's going is a sheet over the event page.
   `(host)/` is the door's side: sign in, reset password, `door/` (the picker) and `door/[eventId]/` (the event's
   counters and the scanner), behind `Stack.Protected` (signed out, `/door` goes to `/sign-in`; signed in,
   `/sign-in` goes to `/door`). An offline session's retry shows only there; the fan side opens with what the phone has.
@@ -137,8 +137,9 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
   the phone checks), `useEventFeed`, `useEvent`, `checkout-link.ts` (where Get tickets goes, with a tracking
   link's `?ref=`), and the components: `EventCard`, `EventRow`, `SceneFilters`, `DayStrip`, `BuyBar`,
   `EventImage`, `CategoryTag`. `member/`: a signed-in fan's saved events and followed hosts (`MemberProvider`,
-  `useMember`, the sign-in prompt), and Saved's hosts. `account/`: the settings pages; `people/`: the who's going list,
-  profiles, report and block; `tickets/`: My tickets, and sending one. Prices come only from the web's `lib/pricing` and `lib/fees` (through
+  `useMember`, the sign-in prompt), and Saved's hosts. `account/`: the settings pages (Edit profile's photo and cover: `pick-image.ts` opens the system's
+  picker, crops and shrinks a JPEG copy, and never keeps it); `people/`: the who's going list, profiles, block, and
+  reporting a person or an event; `tickets/`: My tickets, and sending one. Prices come only from the web's `lib/pricing` and `lib/fees` (through
   `src/shared`); `__tests__/event-card.test.tsx` fails on fee maths in this folder.
 - `src/ui/`: shared components: `AppText`, `Button`, `Chip`, `Sheet`, `TabBar`, `Icon`, `StateMessage`, ….
 - `src/auth/`: Supabase auth, the encrypted session storage (AES-GCM, its key in the keychain) and the provider.

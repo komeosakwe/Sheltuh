@@ -62,7 +62,7 @@ const mockApi: ApiClient = {
     if (path === "/profiles/me") return mockProfile() as T;
     throw new Error(`unexpected ${path}`);
   },
-  assetUrl: () => undefined,
+  assetUrl: (path) => (path ? `https://sheltuh.example${path}` : undefined),
 };
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 
@@ -397,6 +397,24 @@ describe("Me", () => {
     expect(await screen.findByRole("header", { name: "Alex Chen" })).toBeTruthy();
     expect(screen.getByText("Always up for a zine fair.")).toBeTruthy();
     expect(screen.queryByText("fan@example.com")).toBeNull();
+  });
+
+  it("shows their cover, Spotify and other links, and interests, once they've added them", async () => {
+    mockProfile = () => ({
+      displayName: "Alex Chen",
+      hasAvatar: false,
+      hasCover: true,
+      coverUrl: "/api/profiles/p/cover?v=1",
+      coverSmallUrl: "/api/profiles/p/cover?v=1&size=small",
+      interests: ["live-music", "pop-ups"],
+      spotifyUrl: "https://open.spotify.com/user/alexchen",
+      links: [{ url: "https://alex.example.com/", label: "alex.example.com" }],
+    });
+    await renderMe(fakeAuth(SIGNED_IN));
+    expect(await screen.findByLabelText("Interests: Live music, Pop-ups")).toBeTruthy();
+    for (const name of ["Spotify", "alex.example.com"]) expect(screen.getByRole("link", { name })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Instagram/ })).toBeNull();
+    expect(await screen.findByTestId("member-cover", { includeHiddenElements: true })).toBeTruthy();
   });
 
   it("opens About and legal", async () => {

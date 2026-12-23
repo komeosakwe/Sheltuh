@@ -1,5 +1,5 @@
-import type { BlockInput, BlockRecord, GoingAttendee, ReportInput, ReportReceipt } from "~/shared";
-import type { ApiClient } from "./client";
+import type { BlockInput, BlockRecord, EventReportInput, GoingAttendee, ReportInput, ReportReceipt } from "~/shared";
+import { ApiError, type ApiClient } from "./client";
 import { NotFoundError } from "./events";
 import { isUuid } from "./ids";
 import { getPage, type ListPage } from "./profile";
@@ -25,6 +25,21 @@ export type MemberTarget = { profileId: string } | { attendeeId: string };
 export function reportMember(api: ApiClient, target: MemberTarget, report: Pick<ReportInput, "reason" | "details">): Promise<ReportReceipt> {
   const body: ReportInput = { ...target, ...report };
   return api.request<ReportReceipt>("/reports", { method: "POST", body });
+}
+
+/**
+ * Files a report about an event; only Sheltüh sees it. Already reported by this account: the same answer (200).
+ * NotFoundError for an event it can't be about (not published, and no ticket for it); ApiError 400 for the account's
+ * own, 429 past 20 a day, 503 `profile_extras_unavailable` on a server that doesn't take them yet.
+ */
+export async function reportEvent(api: ApiClient, report: EventReportInput): Promise<ReportReceipt> {
+  if (!isUuid(report.eventId)) throw new NotFoundError();
+  try {
+    return await api.request<ReportReceipt>("/reports", { method: "POST", body: report });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) throw new NotFoundError(error.message);
+    throw error;
+  }
 }
 
 /** Blocks a member (they aren't told). ApiError 404 when they're blocked already or can't be seen, 429 past 30 a day. */

@@ -50,7 +50,7 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
       <Pressable
         accessible={false}
         onPress={() => inputRef.current?.focus()}
-        style={[styles.box, stroke, { paddingHorizontal: space(2) + strokeControl - stroke.borderWidth, paddingVertical: space(1) + strokeControl - stroke.borderWidth }, minHeight ? { minHeight } : null]}
+        style={[styles.box, stroke, { paddingHorizontal: space(2) + strokeControl - stroke.borderWidth, paddingVertical: space(1) + strokeControl - stroke.borderWidth }, minHeight ? { minHeight } : null, subtle && styles.long]}
       >
         <AppText variant="fMonoRegular" tone="muted" accessibilityElementsHidden importantForAccessibility="no">
           {label}
@@ -90,6 +90,8 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
 const styles = StyleSheet.create({
   field: { rowGap: space(1) },
   box: { minHeight: FIELD_HEIGHT, justifyContent: "center", rowGap: 2, borderRadius: radius.control + 2 },
+  // H9: the words start at the top, close under the label.
+  long: { justifyContent: "flex-start", rowGap: -1 },
   // The box has the height and the padding; the text has none of its own (Android adds some).
   input: { minHeight: 24, padding: 0 },
 });

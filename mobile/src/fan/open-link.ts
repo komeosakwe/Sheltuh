@@ -1,6 +1,6 @@
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useState } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Linking } from "react-native";
 
 /** Said when a link couldn't open (no browser, or it isn't https). */
 export const LINK_FAILED_MESSAGE = "Couldn’t open that link. Try again.";
@@ -20,17 +20,27 @@ export async function openInAppBrowser(url: string): Promise<void> {
 }
 
 /**
- * `open(url)`, and the words to show while the last one failed (cleared by the next try). A failure is also said,
+ * Opens a member's link outside Sheltüh: the phone's browser, or the site's own app (Instagram, Spotify). Never one
+ * that isn't https, or that carries a username ("https://bank.example@evil.example" reads as one site and goes to
+ * another). The server refuses both, so this is for an answer that didn't come from it whole.
+ */
+export async function openOutside(url: string): Promise<void> {
+  if (!isHttpsLink(url) || (/^https:\/\/([^/?#]*)/.exec(url)?.[1] ?? "").includes("@")) throw new Error("Not a plain https link.");
+  await Linking.openURL(url);
+}
+
+/**
+ * `open(url)` (in the in-app browser unless `openWith` says otherwise), and the words to show while the last one failed (cleared by the next try). A failure is also said,
  * each time (iOS has no live regions, and a repeat failure leaves the shown words unchanged).
  */
-export function useOpenLink(): { open: (url: string) => void; error: string | null } {
+export function useOpenLink(openWith: (url: string) => Promise<void> = openInAppBrowser): { open: (url: string) => void; error: string | null } {
   const [error, setError] = useState<string | null>(null);
   const open = useCallback((url: string) => {
     setError(null);
-    openInAppBrowser(url).catch(() => {
+    openWith(url).catch(() => {
       setError(LINK_FAILED_MESSAGE);
       AccessibilityInfo.announceForAccessibility(LINK_FAILED_MESSAGE);
     });
-  }, []);
+  }, [openWith]);
   return { open, error };
 }

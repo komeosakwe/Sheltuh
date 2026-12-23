@@ -21,7 +21,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApiClient } from "~/api/useApiClient";
 import { accountOf, useAuth } from "~/auth/AuthProvider";
-import { eventZone, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, reportEventHref, ticketNameWithGroup } from "~/shared";
+import { eventZone, formatAudExact, formatDayTime, formatEventPageLastEntry, refundTermsLine, ticketNameWithGroup } from "~/shared";
 import { useFanLook } from "~/theme/fan-look";
 import { PaletteScope, usePalette } from "~/theme/palette";
 import { figma, radius, raisedPage, space } from "~/theme/tokens";
@@ -41,6 +41,7 @@ import { Sheet } from "~/ui/Sheet";
 import { KEYBOARD_BEHAVIOR, KEYBOARD_DISMISS_MODE, topBarTop } from "~/ui/Screen";
 import { factColor } from "../fact-tone";
 import { FanHeader } from "../FanHeader";
+import { peopleStore } from "../people/people-store";
 import { CachedNotice } from "./CachedNotice";
 import { deviceTicketsCache } from "./device";
 import { SendTicketForm, WaitingToAccept } from "./SendTicket";
@@ -275,6 +276,18 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
                   }
                 : null
             }
+            onReport={
+              // Also once the event's off the site: that's one worth reporting (the page offers an email then).
+              view.eventSlug
+                ? () => {
+                    peopleStore.reportOn({
+                      event: { ...(event.status === "ready" ? { eventId: event.event.id } : {}), slug: view.eventSlug ?? "", title: view.eventTitle },
+                    });
+                    setMenu(false);
+                    router.push("/people/report");
+                  }
+                : null
+            }
           />
         </Sheet>
       ) : null}
@@ -405,10 +418,10 @@ function TicketBody({
 
 /**
  * App v8's ticket menu (H1), its six rows. What the API can't do yet goes where it's dealt with today: Contact the
- * host opens the host's page, Refunds the website's refund policy, and Cancel order and Report this event an email to
- * Sheltüh. A ticket someone sent has no order to refund or cancel.
+ * host opens the host's page, Refunds the website's refund policy, and Cancel order an email to Sheltüh. Report
+ * this event is its own page (H9). A ticket someone sent has no order to refund or cancel.
  */
-function TicketMenu({ view, hasTickets, onOpen, onHost }: { view: TicketView; hasTickets: boolean; onOpen: (page: DetailPage) => void; onHost: (() => void) | null }) {
+function TicketMenu({ view, hasTickets, onOpen, onHost, onReport }: { view: TicketView; hasTickets: boolean; onOpen: (page: DetailPage) => void; onHost: (() => void) | null; onReport: (() => void) | null }) {
   const [failed, setFailed] = useState<string | null>(null);
   useAnnouncement(failed);
   const open = (href: string) => () => {
@@ -430,15 +443,7 @@ function TicketMenu({ view, hasTickets, onOpen, onHost }: { view: TicketView; ha
           onPress={open(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Cancel order ${view.reference}`)}`)}
         />
       ) : null}
-      {view.eventListed && view.eventSlug ? (
-        <MenuOption
-          title="Report this event"
-          icon="flag"
-          danger
-          hint="Writes an email to Sheltüh"
-          onPress={open(reportEventHref(view.eventTitle, view.eventSlug, siteUrl(""), SUPPORT_EMAIL))}
-        />
-      ) : null}
+      {onReport ? <MenuOption title="Report this event" icon="flag" danger onPress={onReport} /> : null}
       {failed ? (
         <AppText variant="fBodyS" tone="danger" accessibilityRole="alert" selectable>
           {failed}

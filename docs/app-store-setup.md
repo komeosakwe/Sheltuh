@@ -80,7 +80,7 @@ This guide covers getting the Sheltüh app (`mobile/`) into the App Store and Go
 4. **Payments: Stripe, not in-app purchase.** Tickets are for real-world events, used outside the app. Apple's guideline 3.1.3(e) and Google's payments policy have such goods paid for outside their own billing *(check before submitting)*. Say so in the review notes (part 6). The app must never sell anything digital this way.
 5. **Browsing needs an account.** The app asks people to log in or sign up before they see events. Apple's guideline 5.1.1(v) can treat that as a reason to reject, because browsing doesn't need an account. **Owner decision:** open browsing to everyone before submitting, or submit as it is and expect the question.
 6. **Age rating.** Answer from what the app really has *(questionnaire wording not re-read: check before submitting)*:
-   - people write a display name, a bio and an Instagram username that other members can see, so **user-generated content: yes**;
+   - people add a display name, a photo, a cover photo, a bio, interests and links (Instagram, Spotify and up to 3 others) that other members can see, so **user-generated content: yes**;
    - people can report and block each other in the app;
    - events can be 18+ and can mention alcohol, so answer the **alcohol** questions "infrequent or mild";
    - no gambling, no ads, no unrestricted web browser, no chat in the app;
@@ -156,10 +156,11 @@ These come from the app's code, so recheck them whenever the app changes. `PRIVA
 | Name | On your order; your display name, if you make a profile | The host of an event you buy a ticket for. Other members see your display name only if you choose to be shown |
 | Account id | Ties your account to your tickets, saves and check-ins | Nobody |
 | Orders and tickets | Your tickets, receipts and refunds | The host |
-| Profile bio and Instagram username, if you add them | Your profile | Other members, only if you make your profile visible |
+| Profile photo and cover photo, if you add them | Your profile | Other members, only if you make your profile visible |
+| Profile bio, interests and links (Instagram, Spotify and up to 3 others), if you add them | Your profile | Other members, only if you make your profile visible |
 | The name and email of someone you send a ticket to | Emailing them the offer | They see your name. Once they accept, the event's host can see their name and email |
 | Saved events, followed hosts, "I'm going" | Those features | Others see only totals, unless you're shown on Who's going: then other ticket holders with a profile see your display name for that event |
-| Reports you send about a person | Safety | Sheltüh's team only |
+| Reports you send about a person or an event | Safety | Sheltüh's team only. The host isn't told who reported |
 | Ticket codes scanned, undo reasons, who checked in and when (hosts) | The door | The event's host |
 | Words you search for | Finding events | Nobody. Recent searches stay on the phone |
 | Card details | Paying | **Stripe only**. They go straight from Stripe's own field to Stripe; Sheltüh never sees them |
@@ -167,7 +168,7 @@ These come from the app's code, so recheck them whenever the app changes. `PRIVA
 Not collected:
 
 - **Location.** The map, and the "Near me" and "Nearest" filters, use it on the phone. It's never sent.
-- **Photos.** The app shows a member's profile photo but can't add one: that's on the website.
+- **Any other photo.** The app gets only the photo you choose, through the phone's own picker, and asks for no access to the rest. It crops and shrinks a copy on the phone, which leaves out where and when it was taken, and sends that copy.
 - **The camera picture.** It's read on the phone; only the ticket code is sent.
 - **Contacts and phone number.** Never asked for.
 - **An advertising ID.** The app has no ads, analytics or crash tools.
@@ -185,7 +186,8 @@ An event page view is counted without an account.
 | Contact Info → Name | The name on your order; your display name; the name of someone you send a ticket to |
 | Identifiers → User ID | Your Sheltüh account id |
 | Purchases → Purchase History | Your orders and tickets |
-| User Content → Other User Content | Your bio and Instagram username, reports, ticket codes typed or scanned, undo reasons |
+| User Content → Photos or Videos | Your profile photo and cover photo |
+| User Content → Other User Content | Your bio, interests and links, reports, ticket codes typed or scanned, undo reasons |
 | Usage Data → Other Usage Data | Saves, follows, going, and check-ins made by your account |
 
 3. **Payment info.** Stripe's software takes the card, and Sheltüh never has access to it. Apple's guidance lets you leave payment info out in that case *(check before submitting)*. Stripe's own privacy manifest is inside the build.
@@ -198,7 +200,8 @@ An event page view is counted without an account.
 2. **Collected**, for app functionality and account management:
    - Personal info → **Name**, **Email address**, **User IDs**
    - Financial info → **Purchase history**
-   - App activity → **Other user-generated content** (bio, Instagram username, reports), **Other actions** (saves, follows, going, check-ins), **In-app search history** (check with counsel, as above)
+   - Photos and videos → **Photos** (profile photo and cover photo; optional)
+   - App activity → **Other user-generated content** (bio, interests, links, reports), **Other actions** (saves, follows, going, check-ins), **In-app search history** (check with counsel, as above)
    - App info and performance → **Diagnostics**, and **Device or other IDs**: Google's barcode reader (ML Kit) sends its own diagnostics to Google, for analytics. Check developers.google.com/ml-kit/android-data-disclosure *(not read for this guide)*.
 3. **Shared:** **Name** and **Email address**, with the host of an event the person buys a ticket for. The app says so at checkout. Supabase, Vercel and Stripe process data for us, which doesn't count as sharing *(unverified)*. Check whether Google Maps in the Android app, and Stripe's fraud checks, need their own lines.
 4. **Can users ask for deletion?** Yes, in the app, and at `https://sheltuh.com.au/account/delete`.
@@ -255,7 +258,7 @@ If the build offers Continue with Apple and Google, add:
 1. **Deleting an account is in the app.** Me → Account → Delete account, and signed out from Welcome → About and legal. It says what's deleted and what's kept, confirms it's really the person, then deletes. Apple's guideline 5.1.1(v) requires it.
 2. **On the web:** `https://sheltuh.com.au/account/delete`, for Google's Data safety form. On 22 December 2026 it was still a **404 on the live site**: deploy the website's account deletion **before** submitting.
 3. **Apple sign-in and deletion.** Apple requires an app with Sign in with Apple to revoke the account's Apple authorisation when it's deleted. The code does it, and needs its Vercel values (`supabase-setup.md`, "Account deletion"). Test it on a real iPhone before a build offers Apple sign-in.
-4. **Content from users.** Apple's guideline 1.2 asks for a way to report, a way to block, a published contact, and action on reports. The app has report and block on every person's profile, and a report on every event. **Someone has to read the reports**: `supabase-setup.md` says how to work the queue. Aim to act within 24 hours.
+4. **Content from users.** Apple's guideline 1.2 asks for a way to report, a way to block, a published contact, and action on reports. The app has report and block on every person's profile, and a report on every event (its menu, and a ticket's menu). **Someone has to read the reports**: `supabase-setup.md` says how to work the queue. Aim to act within 24 hours.
 
 ---
 
@@ -294,7 +297,8 @@ If the build offers Continue with Apple and Google, add:
 4. **Find.** Feed, filters, search, save, follow.
 5. **Buy.** A free ticket; a paid ticket by card (a real one, then refund it); a declined card; a card that needs the bank's check, and the return to the app; Apple Pay and Google Pay, if offered; a seated event; leaving part-way.
 6. **Tickets.** The QR scans at a door. It still opens in Airplane Mode. Sending a ticket, and the receipt email.
-7. **People.** Show me as going, on and off; who's going; a profile; report; block.
+7. **People.** Show me as going, on and off; who's going; a profile; report; block. Report an event, from its menu and from a ticket's.
+   - **Edit profile.** Change photo and Change cover, with a large photo straight from the camera (HEIC on an iPhone). No permission prompt appears on either phone. Remove each. Add Spotify, a link and interests, then open the links from the profile: they leave the app.
 8. **Links.** A sheltuh.com.au event link opens the app (`mobile/README.md`, "Links").
 9. **Log out, and delete an account.** Use a throwaway account.
 
@@ -351,7 +355,7 @@ If the build offers Continue with Apple and Google, add:
 - **Encryption export answer.** The app declares no non-exempt encryption (`usesNonExemptEncryption: false`). Its on-device encryption uses the phone's own crypto (Apple CryptoKit on iOS, Android's built-in `javax.crypto`), with no bundled crypto library. Have counsel confirm.
 - **Privacy manifest.** After the first `eas build`, check App Store Connect for privacy-manifest warning emails, and add any category Apple names.
 - **Android barcode reader.** Confirmed: ML Kit with the built-in model (`com.google.mlkit:barcode-scanning`). Its diagnostics are declared in part 4. Optional: expo-camera also includes Google's code-scanner and document-scanner modules, which the app doesn't use. An engineer can turn them off with gradle properties (for example `expo.camera.document-scanner-enabled=false`).
-- **Android permissions.** After the first build, check the final permission list in Play Console's App bundle explorer. Expect CAMERA, INTERNET, ACCESS_NETWORK_STATE, VIBRATE, ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION (the map, only while the app is open) and maybe biometric ones from secure storage.
+- **Android permissions.** After the first build, check the final permission list in Play Console's App bundle explorer. Expect CAMERA, INTERNET, ACCESS_NETWORK_STATE, VIBRATE, ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION (the map, only while the app is open) and maybe biometric ones from secure storage. **No photo or storage permission** (READ_MEDIA_IMAGES, READ_EXTERNAL_STORAGE): Edit profile uses the system photo picker, which needs none.
 - **Target API.** Google requires API 36 from 31 August 2026. Confirmed: the build targets 36.
 - **The server first.** The app uses parts of the website's API that aren't live yet. Deploy the website from the same code, with its migrations, before submitting the app.
 - **Account deletion is live.** `https://sheltuh.com.au/account/delete` loads, and Me → Account → Delete account works in the build you submit.
@@ -373,6 +377,7 @@ If the build offers Continue with Apple and Google, add:
 11. The app now sells tickets and shows members to each other. Do the terms and privacy policy cover both, for the app as well as the site?
 12. Checkout's "Show me as going" switch is **on by default** for a buyer who has a Who's going profile (the owner's decision). Is that fair consent under the Privacy Act (APP 6), or should it start off?
 13. Is an 18+ rule on Who's going profiles enough, given that people under 18 can buy tickets to all-ages events?
+14. The website's privacy policy doesn't yet name the cover photo, interests, Spotify and other profile links, or reports about events. What should it say before the app ships them?
 
 ## Sources (checked 2 December 2026, for the door-only version)
 

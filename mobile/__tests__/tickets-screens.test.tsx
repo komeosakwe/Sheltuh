@@ -10,6 +10,7 @@ import { MemberProvider } from "~/fan/member/MemberProvider";
 import { useConfirmEmailGate } from "~/fan/member/useConfirmEmailGate";
 import { TicketScreen } from "~/fan/tickets/TicketScreen";
 import { TicketsScreen } from "~/fan/tickets/TicketsScreen";
+import { peopleStore } from "~/fan/people/people-store";
 import type { TicketsCache } from "~/fan/tickets/tickets-cache";
 import { chooseTicket, chosenTicket, clearTicketsStore } from "~/fan/tickets/tickets-store";
 import { orderView } from "~/fan/tickets/ticket-view";
@@ -19,7 +20,7 @@ import { PaletteScope } from "~/theme/palette";
 import { dark } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { fakeAuth } from "./fake-auth";
-import { publicEvent } from "./fan-fixtures";
+import { eventId, publicEvent } from "./fan-fixtures";
 
 const mockRouter = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => true }));
@@ -300,6 +301,25 @@ describe("Ticket", () => {
     expect(screen.queryByRole("button", { name: "Next ticket" })).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Close" }));
     expect(mockRouter.back).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["with its event read: about that event", true],
+    ["with its event not read (off the site, or no connection): by its slug", false],
+  ])("Report this event opens the report page, %s", async (_, read) => {
+    chooseTicket("acct-1", ITEM);
+    mockRequest.mockImplementation(async (path) => {
+      if (path.startsWith("/orders/")) return { ...ORDER, eventListed: read };
+      if (read && path === "/events/slug/neon-static") return publicEvent(1, { slug: "neon-static", title: "Neon Static" });
+      throw new ApiError(404, "Not found.");
+    });
+    await render(wrap(<TicketScreen cache={memoryCache()} />, fakeAuth(SIGNED_IN)));
+    await screen.findByRole("button", { name: "QR code for ticket 7KQM-2HXD" });
+    if (read) await screen.findByRole("button", { name: "Share Neon Static" });
+    await fireEvent.press(screen.getByRole("button", { name: "More" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Report this event" }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith("/people/report");
+    expect(peopleStore.subject()).toEqual({ event: { ...(read ? { eventId: eventId(1) } : {}), slug: "neon-static", title: "Neon Static" } });
   });
 
   it("shows a reserved seat on its pass, said in words, and keeps it in the saved copy", async () => {

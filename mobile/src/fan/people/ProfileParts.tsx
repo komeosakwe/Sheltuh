@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { brand, dark, figma, space } from "~/theme/tokens";
+import { MEMBER_INTERESTS, type ProfileExtras } from "~/shared";
+import { brand, dark, figma, radius, space } from "~/theme/tokens";
 import { usePalette } from "~/theme/palette";
 import { AppText } from "~/ui/AppText";
 import { DotMotif } from "~/ui/Dots";
 import { Icon } from "~/ui/Icon";
 import { topBarTop } from "~/ui/Screen";
+import { MemberCover } from "./MemberPhoto";
 
 /** The parts App v8's profiles share: the account's own (F1), another member's (U1) and Edit profile's cover (F2). */
 
@@ -18,11 +20,12 @@ export interface ProfileStat {
 }
 
 /**
- * The cover: a banner 192 tall right under the status bar (the raised grey: there's no banner photo in the API), its buttons over it
+ * The cover: a banner 192 tall right under the status bar (their cover photo, or the raised grey), its buttons over it
  * at 50 from the top, the 88 photo 36 over its bottom edge with a 4pt black ring, and beside the photo its numbers
  * (each over its name in mono) and one button at the right.
  */
 export function ProfileCover({
+  cover,
   photo,
   stats = [],
   onBack,
@@ -31,13 +34,15 @@ export function ProfileCover({
   dots = false,
   underHeader = false,
 }: {
+  /** Whose cover: nothing drawn without one. */
+  cover?: Pick<ProfileExtras, "coverUrl" | "coverSmallUrl"> | null;
   photo: ReactNode;
   stats?: readonly ProfileStat[];
   /** The banner's left button. */
   onBack?: ReactNode;
   /** The banner's right button (⋯). */
   more?: ReactNode;
-  /** Beside the photo, at the right: Follow, or Edit profile's Change photo. */
+  /** Beside the photo, at the right: Follow, or Edit profile's Change photo and Change cover (which wrap at 320 and at large text). */
   action?: ReactNode;
   /** The two dots at the banner's bottom right (U1, a member without a banner). */
   dots?: boolean;
@@ -45,30 +50,35 @@ export function ProfileCover({
   underHeader?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const top = underHeader ? 0 : topBarTop(insets.top) - 6;
   return (
-    <View style={underHeader ? null : { paddingTop: topBarTop(insets.top) - 6 }}>
+    <View style={{ paddingTop: top }}>
       <View style={styles.banner}>
+        <MemberCover large={cover?.coverUrl} small={cover?.coverSmallUrl} />
         {onBack || more ? (
           <View style={[styles.controls, { paddingLeft: space(2) + insets.left, paddingRight: space(2) + insets.right }]}>
             {onBack ?? <View />}
             {more}
           </View>
         ) : null}
-        {dots ? (
+        {dots && !cover?.coverUrl ? (
           <View style={styles.dots}>
             <DotMotif />
           </View>
         ) : null}
       </View>
       <View style={[styles.beside, underHeader && styles.besideButtons]}>
-        <View style={styles.stats}>
-          {stats.map((stat) => (
-            <Stat key={stat.label} stat={stat} />
-          ))}
-        </View>
+        {/* Edit profile has no numbers: its buttons get the whole row. */}
+        {underHeader ? null : (
+          <View style={styles.stats}>
+            {stats.map((stat) => (
+              <Stat key={stat.label} stat={stat} />
+            ))}
+          </View>
+        )}
         {action}
       </View>
-      <View style={styles.photo}>{photo}</View>
+      <View style={[styles.photo, { top: top + 152 }]}>{photo}</View>
     </View>
   );
 }
@@ -96,23 +106,58 @@ function Stat({ stat: { value, label, onPress } }: { stat: ProfileStat }) {
   );
 }
 
-/** A profile's link out (`App / Profile link`): its name and the arrow that says it leaves Sheltüh. */
-export function ProfileLink({ label, name, onPress }: { label: string; name: string; onPress: () => void }) {
+/**
+ * A profile's links (`App / Profile link`): Instagram, Spotify, then the member's others under their site's own name,
+ * each with the arrow that says it leaves Sheltüh. `onOpen` is useOpenLink's, with openOutside.
+ */
+export function ProfileLinks({ instagramHandle, spotifyUrl, links = [], onOpen }: { instagramHandle?: string; onOpen: (url: string) => void } & Pick<ProfileExtras, "spotifyUrl" | "links">) {
+  if (!instagramHandle && !spotifyUrl && links.length === 0) return null;
+  return (
+    <View style={styles.links}>
+      {instagramHandle ? (
+        <ProfileLink label="Instagram" name={`@${instagramHandle} on Instagram`} onPress={() => onOpen(`https://www.instagram.com/${encodeURIComponent(instagramHandle)}/`)} />
+      ) : null}
+      {spotifyUrl ? <ProfileLink label="Spotify" onPress={() => onOpen(spotifyUrl)} /> : null}
+      {links.map((link) => (
+        <ProfileLink key={link.url} label={link.label} onPress={() => onOpen(link.url)} />
+      ))}
+    </View>
+  );
+}
+
+function ProfileLink({ label, name = label, onPress }: { label: string; name?: string; onPress: () => void }) {
   const palette = usePalette();
   return (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={name}
-      accessibilityHint="Opens in the app"
+      accessibilityHint="Opens outside Sheltüh"
       hitSlop={LINK_SLOP}
       onPress={onPress}
       style={({ pressed }) => [styles.link, pressed && styles.pressed]}
     >
-      <AppText variant="fBodySStrong">{label}</AppText>
+      <AppText variant="fBodySStrong" style={styles.linkLabel}>
+        {label}
+      </AppText>
       <View style={styles.arrow}>
         <Icon name="external" size={18} color={palette.foreground} />
       </View>
     </Pressable>
+  );
+}
+
+/** A profile's interests (F1, U1), in the order they were picked. One this app doesn't know yet is left out. */
+export function InterestTags({ interests = [] }: Pick<ProfileExtras, "interests">) {
+  const labels = interests.flatMap((id) => MEMBER_INTERESTS.find((interest) => interest.id === id)?.label ?? []);
+  if (labels.length === 0) return null;
+  return (
+    <View accessible accessibilityLabel={`Interests: ${labels.join(", ")}`} style={styles.tags}>
+      {labels.map((label) => (
+        <View key={label} style={styles.tag}>
+          <AppText variant="fLabel">{label}</AppText>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -173,8 +218,12 @@ const styles = StyleSheet.create({
   besideButtons: { paddingTop: 20, paddingBottom: 3 },
   stats: { flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: space(2) },
   // The 88 photo, 16 in, 36 over the banner's edge, in its 4pt black ring.
-  photo: { position: "absolute", left: 12, bottom: -1, padding: 4, borderRadius: 20, backgroundColor: dark.background },
-  link: { flexDirection: "row", alignItems: "center" },
+  photo: { position: "absolute", left: 12, padding: 4, borderRadius: 20, backgroundColor: dark.background },
+  links: { flexDirection: "row", flexWrap: "wrap", columnGap: space(2), rowGap: space(1) },
+  link: { flexDirection: "row", alignItems: "center", maxWidth: "100%" },
+  linkLabel: { flexShrink: 1 },
+  tags: { flexDirection: "row", flexWrap: "wrap", gap: space(1) },
+  tag: { minHeight: 24, justifyContent: "center", paddingHorizontal: space(1), paddingVertical: 2, borderRadius: radius.control, backgroundColor: figma.raised },
   // The drawing has its own margin: 3 from the word to the arrow itself.
   arrow: { marginLeft: -1, marginRight: -4 },
   pressed: { opacity: 0.7 },

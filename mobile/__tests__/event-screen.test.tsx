@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
 import { isValidElement } from "react";
-import { AccessibilityInfo, Alert, AppState, Linking, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
+import { AccessibilityInfo, Alert, AppState, Platform, Share, StyleSheet, type AppStateStatus, type RefreshControlProps } from "react-native";
 import { ApiError, OFFLINE_MESSAGE, type ApiClient, type RequestOptions } from "~/api/client";
 import EventScreen from "~/app/(fan)/events/[slug]";
 import HostScreen from "~/app/(fan)/organisers/[organiserId]";
@@ -24,7 +24,7 @@ import { adaptPublicEvent, formatAud, FREE_TICKETS_LIMIT_TEXT, getTicketBuyerTot
 import { brand, dark, fanLook, figma, radius, type FanLook } from "~/theme/tokens";
 import { siteUrl } from "~/ui/legal";
 import { calendarUrl } from "~/fan/checkout/done-share";
-import { REPORT_FAILED } from "~/fan/EventMenu";
+import { peopleStore } from "~/fan/people/people-store";
 import { eventId, fakeApi, HOST_ID, publicEvent, ticket, type Call } from "./fan-fixtures";
 import { fakeAuth } from "./fake-auth";
 import { FanProviders, SIGNED_IN, SIGNED_OUT } from "./member-harness";
@@ -821,34 +821,21 @@ describe("the event page", () => {
       await waitFor(() => expect(screen.queryByRole("button", { name: /^Add to calendar/ })).toBeNull());
     });
 
-    it("reports the event by email to Sheltüh, naming it", async () => {
-      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue();
+    it("Report this event opens its own page, about this event", async () => {
+      auth = fakeAuth(SIGNED_IN);
       await openEvent(publicEvent(1, { slug: "here-and-now", title: "Here & Now" }));
       await openMenu();
-      await fireEvent.press(await screen.findByRole("button", { name: /^Report this event/ }));
-      const url = decodeURIComponent(String(openURL.mock.calls[0]?.[0]));
-      expect(url).toMatch(/^mailto:/);
-      expect(url).toContain("Here & Now");
-      expect(url).toContain(siteUrl("/events/here-and-now"));
-      openURL.mockRestore();
-    });
-
-    it("with no email app, gives the address to write to", async () => {
-      const openURL = jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no mail app"));
-      const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
-      await openEvent(publicEvent(1, { title: "Here & Now" }));
-      await openMenu();
-      await fireEvent.press(await screen.findByRole("button", { name: /^Report this event/ }));
-      expect(await screen.findByText(REPORT_FAILED)).toBeTruthy();
-      expect(announce).toHaveBeenCalledWith(REPORT_FAILED);
-      openURL.mockRestore();
+      await fireEvent.press(await screen.findByRole("link", { name: "Report this event" }));
+      expect(mockPush).toHaveBeenLastCalledWith("/people/report");
+      expect(peopleStore.subject()).toEqual({ event: { eventId: eventId(1), slug: "here-and-now", title: "Here & Now" } });
+      await waitFor(() => expect(screen.queryByRole("link", { name: "Report this event" })).toBeNull());
     });
 
     it("an ended event can be reported, not added to a calendar", async () => {
       jest.setSystemTime(Date.parse("2026-11-15T00:00:00.000Z"));
       await openEvent(publicEvent(1, { title: "Here & Now" }));
       await openMenu();
-      expect(await screen.findByRole("button", { name: /^Report this event/ })).toBeTruthy();
+      expect(await screen.findByRole("link", { name: "Report this event" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Add to calendar/ })).toBeNull();
     });
   });

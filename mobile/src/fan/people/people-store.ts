@@ -1,13 +1,16 @@
 import type { MemberTarget } from "~/api/people";
 
-/**
- * Who a report is about, chosen on a profile or a Who's going list, for the report page: in memory only, never route
- * params.
- */
-export interface ReportSubject {
+/** A member: chosen on a profile or a Who's going list. */
+export interface MemberSubject {
   target: MemberTarget;
   name: string;
 }
+/** An event: from its page or a ticket, whose event may not have been read (its slug finds it then). */
+export interface EventSubject {
+  event: { eventId?: string; slug: string; title: string };
+}
+/** Who or what a report is about, for the report page: in memory only, never route params. */
+export type ReportSubject = MemberSubject | EventSubject;
 
 let subject: ReportSubject | null = null;
 

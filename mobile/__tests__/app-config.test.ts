@@ -6,6 +6,7 @@ import appConfig, {
   LOCATION_PERMISSION,
   DEV_APP_ID,
   INTENT_FILTERS,
+  PHOTOS_PERMISSION,
   PRIVACY_MANIFEST,
   PRODUCTION_API_ORIGIN,
   SECRET_PATTERNS,
@@ -95,6 +96,13 @@ describe("app.config.ts", () => {
       "expo-camera",
       { cameraPermission: CAMERA_PERMISSION, microphonePermission: false, recordAudioAndroid: false },
     ]);
+    // The photo picker must never switch the door's camera off (`false` blocks it on both platforms), nor add a microphone.
+    expect(config.plugins).toContainEqual([
+      "expo-image-picker",
+      { photosPermission: PHOTOS_PERMISSION, cameraPermission: CAMERA_PERMISSION, microphonePermission: false },
+    ]);
+    expect(config.android?.blockedPermissions).toEqual(expect.arrayContaining(["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"]));
+    expect(config.android?.blockedPermissions).not.toContain("android.permission.CAMERA");
     expect(CAMERA_PERMISSION).toBe("Sheltüh uses the camera to scan ticket QR codes at your event’s door.");
   });
 
@@ -282,7 +290,7 @@ describe("app.config.ts", () => {
         { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
       ],
       // Name and PurchaseHistory: the app checkout's buyer name and the orders it makes (Me → Tickets).
-      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent", "OtherUsageData", "Name", "PurchaseHistory"].map((type) => ({
+      NSPrivacyCollectedDataTypes: ["EmailAddress", "UserID", "OtherUserContent", "PhotosorVideos", "OtherUsageData", "Name", "PurchaseHistory"].map((type) => ({
         NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
         NSPrivacyCollectedDataTypeLinked: true,
         NSPrivacyCollectedDataTypeTracking: false,
