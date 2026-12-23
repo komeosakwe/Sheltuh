@@ -2203,6 +2203,10 @@ Stripe's PaymentSheet and are kept for compatibility: the app sends
   no order, hold, checkout attempt, rate-limit hit or Stripe object. A
   checkout without `paymentUi` (the web's, and the app's own web checkout,
   `mobile/src/fan/checkout/options.ts` `opensWeb: true`) is unaffected.
+  The app therefore sends `paymentUi` only with something to pay: a free
+  basket goes without it, so free tickets are booked in the app whatever
+  the switch says. For a paid one the app says it can't take the payment
+  yet and offers the website as a button; it never opens it by itself.
   A 503, like member photo uploads (a feature that exists but is switched
   off), not ticket sending's 404. New checkouts only: an order already
   paying by payment intent (which can exist only if the switch was on when

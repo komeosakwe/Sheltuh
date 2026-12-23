@@ -655,7 +655,7 @@ It's hidden in `starting` and `paying`. In those phases Android back is swallowe
 | Phase | What's shown | Enters by |
 | --- | --- | --- |
 | `details` | content + footer "Pay A$X" / "Get free tickets" | opening the modal |
-| `starting` | the same, button busy "Starting checkout…" / "Booking…"; Close hidden | Pay pressed with a valid name: POST checkout (`paymentUi: "payment_sheet"`, Bearer, Idempotency-Key, `trackingCode`, 60 s timeout), then `GET …/payment`, `initStripe`, `initPaymentSheet` |
+| `starting` | the same, button busy "Starting checkout…" / "Booking…"; Close hidden | Pay pressed with a valid name: POST checkout (`paymentUi: "payment_sheet"` unless it's free, Bearer, Idempotency-Key, `trackingCode`, 60 s timeout), then `GET …/payment`, `initStripe`, `initPaymentSheet` |
 | `paying` | Stripe's sheet over the screen | `presentPaymentSheet()` |
 | `open` | content (name read-only, server summary) + countdown + footer "Pay A$X" + any notice | the sheet closed without completing (cancelled or failed) |
 | `confirming` | outcome: spinner state | the sheet completed |
@@ -699,6 +699,7 @@ Shared strings come from `lib/checkout-pay.ts` and are named below.
 | **Order failed** (order `failed`, or unreadable) | outcome | "Something went wrong" | "This order couldn't be completed. If you were charged, you'll be refunded in full." | `solid` "Back to the event" | |
 | **Not found** (404 on poll) | outcome | "We couldn't find that order" | "If you were charged, check Tickets and your email." | `solid` "View tickets" | The ticket email is the receipt: the PaymentIntent has no `receipt_email` |
 | **Card payments off** (503 on POST or `…/payment`) | outcome | "Card payments aren't available right now" | "You haven't been charged. Try again later." | `solid` "Back to the event" | |
+| **Paying in the app switched off** (503 with `fieldErrors.paymentUi`), or a build without Stripe's module | outcome | "You can't pay in the app yet" / "Card payments aren't available" | says the buyer hasn't been charged | pair: `solid` "Buy on the website", `outline` "Back to the event" | The browser opens only on the press |
 | **Stock refused at POST** (400 `fieldErrors` on `lineItems`, e.g. "Only 2 left") | `details`, footer notice, role alert | | the server's message (joined), then " Change your tickets and try again." | `outline` "Change tickets" above Pay (closes to the panel) | The name is kept |
 | **Name refused** (400 `fieldErrors.buyerName`) | the field's error | | the server's message | | focus goes to the field |
 | **Offline** (before an order, or on `…/payment`) | footer notice, role alert | | "You're offline. Check your connection, then try again. You haven't been charged." | Pay again | |
