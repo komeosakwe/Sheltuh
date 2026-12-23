@@ -350,7 +350,8 @@ test.describe("small and enlarged", () => {
       for (const name of ["Share to story", "Save image", "Copy event link", "View your ticket"]) {
         const button = prompt(page).getByRole("button", { name });
         await button.scrollIntoViewIfNeeded();
-        await expect(button).toBeInViewport({ ratio: 1 });
+        // All of it, but for the fraction of a pixel a scroll position is rounded by.
+        await expect(button).toBeInViewport({ ratio: 0.99 });
       }
     });
   }
