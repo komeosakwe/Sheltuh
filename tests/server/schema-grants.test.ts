@@ -903,6 +903,7 @@ describe("Data API lock-out", () => {
       "profile_links_ok",
       "purge_social_data",
       "resolve_report",
+      "resolve_report_seen",
     ];
     expect(await privateFunctions(names)).toEqual(locked(names));
     const definers = await db.query(

@@ -845,7 +845,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `private.profile_extras` and `private.user_report_additions`; three columns, two indexes and a check on
           `private.user_reports`, whose target and reason checks are
           widened; new functions `private.file_event_report`,
-          `add_to_open_report`,
+          `add_to_open_report`, `resolve_report_seen`,
           `profile_interests_ok` and `profile_links_ok`;
           `private.file_profile_report`, `admin_remove_profile_content`,
           `resolve_report` and `purge_social_data` (from file 74's version;

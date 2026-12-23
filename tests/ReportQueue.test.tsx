@@ -15,8 +15,10 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
 }));
 const adminListReports = vi.fn();
 const adminResolveReport = vi.fn();
+const adminGetReport = vi.fn();
 vi.mock("@/lib/api/admin", () => ({
   adminListReports: (...args: unknown[]) => adminListReports(...args),
+  adminGetReport: (...args: unknown[]) => adminGetReport(...args),
   adminResolveReport: (...args: unknown[]) => adminResolveReport(...args),
 }));
 
@@ -25,6 +27,7 @@ beforeEach(() => {
   fakeUrl.replace.mockReset();
   adminListReports.mockReset();
   adminResolveReport.mockReset();
+  adminGetReport.mockReset();
 });
 afterEach(cleanup);
 
@@ -89,7 +92,7 @@ describe("Admin: member reports", () => {
     fireEvent.change(within(first).getByLabelText("Note (admins only, optional)"), { target: { value: " Not a breach " } });
     fireEvent.click(within(first).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(screen.queryByRole("heading", { name: /Person r1/ })).toBeNull());
-    expect(adminResolveReport).toHaveBeenCalledWith("r1", { action: "dismiss", note: "Not a breach" }, expect.any(Function));
+    expect(adminResolveReport).toHaveBeenCalledWith("r1", { action: "dismiss", note: "Not a breach", additionsSeen: 0 }, expect.any(Function));
     expect(screen.getByRole("status")).toHaveTextContent("Report dismissed.");
     await waitFor(() => expect(screen.getByRole("heading", { name: /Person r2/ })).toHaveFocus());
   });
@@ -107,7 +110,7 @@ describe("Admin: member reports", () => {
     fireEvent.click(screen.getByRole("button", { name: "Suspend member" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, suspend" }));
     await waitFor(() =>
-      expect(adminResolveReport).toHaveBeenCalledWith("r1", { action: "suspend", note: undefined }, expect.any(Function)),
+      expect(adminResolveReport).toHaveBeenCalledWith("r1", { action: "suspend", note: undefined, additionsSeen: 0 }, expect.any(Function)),
     );
     expect(await screen.findByText("Nothing to review")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Member suspended. Report closed.");
@@ -135,7 +138,7 @@ describe("Admin: member reports", () => {
     expect(within(article).queryByRole("button", { name: "Suspend member" })).toBeNull();
     fireEvent.click(within(article).getByRole("button", { name: "Dealt with" }));
     await waitFor(() =>
-      expect(adminResolveReport).toHaveBeenCalledWith("r1", { action: "action", note: undefined }, expect.any(Function)),
+      expect(adminResolveReport).toHaveBeenCalledWith("r1", { action: "action", note: undefined, additionsSeen: 0 }, expect.any(Function)),
     );
     expect(screen.getByRole("status")).toHaveTextContent("Report closed as dealt with.");
   });
@@ -164,6 +167,72 @@ describe("Admin: member reports", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(await screen.findByText("Nothing to review")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("already resolved by someone else");
+  });
+
+  describe("something was added since the report was loaded (409 report_changed)", () => {
+    const first = { reason: "spam" as const, details: "First extra", createdAt: "2026-09-27T09:00:00.000Z" };
+    const later = { reason: "harassment" as const, details: "He came back", createdAt: "2026-09-28T09:00:00.000Z" };
+    const refused = () => new ApiError(409, "Something was added", undefined, { code: "report_changed" });
+
+    it("keeps the report, shows what was added, says so, and asks again before suspending", async () => {
+      adminListReports.mockResolvedValue({ items: [report("r1", { additions: [first] }), report("r2")] });
+      adminResolveReport.mockRejectedValueOnce(refused());
+      adminGetReport.mockResolvedValue(report("r1", { additions: [first, later] }));
+      renderQueue();
+      const heading = await screen.findByRole("heading", { name: /Person r1/ });
+      const article = heading.closest("article") as HTMLElement;
+      const note = within(article).getByLabelText("Note (admins only, optional)");
+      fireEvent.change(note, { target: { value: "Seen it" } });
+      fireEvent.click(within(article).getByRole("button", { name: "Suspend member" }));
+      fireEvent.click(within(article).getByRole("button", { name: "Yes, suspend" }));
+
+      expect(await within(article).findByText("He came back")).toBeInTheDocument();
+      expect(adminResolveReport).toHaveBeenLastCalledWith(
+        "r1",
+        { action: "suspend", note: "Seen it", additionsSeen: 1 },
+        expect.any(Function),
+      );
+      expect(adminGetReport).toHaveBeenCalledWith("r1", expect.any(Function));
+      expect(screen.getByRole("status")).toHaveTextContent("Something was added to this report. It’s still open.");
+      expect(within(article).getByText("Something was added to this report.")).toBeVisible();
+      await waitFor(() => expect(heading).toHaveFocus());
+      // Decided afresh, with the note kept, and now with what's on screen.
+      expect(within(article).queryByRole("button", { name: "Yes, suspend" })).toBeNull();
+      expect(note).toHaveValue("Seen it");
+      expect(screen.getByRole("heading", { name: /Person r2/ })).toBeInTheDocument();
+      adminResolveReport.mockResolvedValueOnce(report("r1", { status: "dismissed" }));
+      fireEvent.click(within(article).getByRole("button", { name: "Dismiss" }));
+      await waitFor(() => expect(screen.queryByRole("heading", { name: /Person r1/ })).toBeNull());
+      expect(adminResolveReport).toHaveBeenLastCalledWith(
+        "r1",
+        { action: "dismiss", note: "Seen it", additionsSeen: 2 },
+        expect.any(Function),
+      );
+    });
+
+    it("if it can't be loaded again, it stays, says why, and the next press still sends the old count", async () => {
+      adminListReports.mockResolvedValue({ items: [report("r1")] });
+      adminResolveReport.mockRejectedValue(refused());
+      adminGetReport.mockRejectedValue(new ApiError(500, "boom"));
+      renderQueue();
+      await screen.findByRole("heading", { name: /Person r1/ });
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("It couldn’t be loaded, so the report is still open.");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      await waitFor(() => expect(adminResolveReport).toHaveBeenCalledTimes(2));
+      expect(adminResolveReport.mock.calls[1][1]).toMatchObject({ additionsSeen: 0 });
+    });
+
+    it("if someone else closed it meanwhile, it leaves the queue", async () => {
+      adminListReports.mockResolvedValue({ items: [report("r1")] });
+      adminResolveReport.mockRejectedValue(refused());
+      adminGetReport.mockResolvedValue(report("r1", { status: "dismissed" }));
+      renderQueue();
+      await screen.findByRole("heading", { name: /Person r1/ });
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(await screen.findByText("Nothing to review")).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("already resolved by someone else");
+    });
   });
 
   it("other failures are shown on the report and it stays", async () => {

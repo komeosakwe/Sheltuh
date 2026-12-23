@@ -1,3 +1,4 @@
+import postgres from "postgres";
 import sharp from "sharp";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_REPORT_REASONS } from "@/lib/api/types";
@@ -13,6 +14,7 @@ import {
 } from "@/lib/server/handlers/profile-covers";
 import { deleteMyProfile, getMyProfile, patchMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
 import {
+  adminGetReport,
   adminGetReportCover,
   adminListReports,
   adminResolveReport,
@@ -40,12 +42,15 @@ import { createTestDb } from "./helpers/test-db";
 // supabase/migrations/20261223000100_profile_extras_event_reports.sql.
 
 let api: TestApi;
+/** Set on a real Postgres (TEST_DATABASE_URL): the races that need two connections. */
+let serverUrl: string | undefined;
 let reset: () => Promise<void>;
 let admin: { token: string; userId: string };
 
 beforeAll(async () => {
   const testDb = await createTestDb();
   reset = testDb.reset;
+  serverUrl = testDb.url;
   api = new TestApi(testDb.db);
 });
 
@@ -566,6 +571,114 @@ describe("event reports", () => {
     expect((await resolve(about.body.reportId, "action")).status).toBe(400);
     expect((await resolve(about.body.reportId, "suspend")).status).toBe(200);
     expect(await rowsOf("private.social_suspensions")).toBe(1);
+  });
+
+  describe("closing a report something was added to", () => {
+    const close = (reportId: string, body: Record<string, unknown>) =>
+      api.call(adminResolveReport, { token: admin.token, method: "POST", params: { reportId }, body });
+    const one = (reportId: string, token = admin.token) => api.call(adminGetReport, { token, params: { reportId } });
+
+    it("stays open (409 report_changed) until the admin has seen everything; a client that doesn't say how many closes it", async () => {
+      const m = await member(api);
+      const { reportId } = (await report(m)).body;
+      await report(m, { reason: "safety", details: "A fire exit was locked." });
+      const refused = await close(reportId, { action: "action", note: "Done", additionsSeen: 0 });
+      expect([refused.status, refused.body.code]).toEqual([409, "report_changed"]);
+      const now = await one(reportId);
+      expect([now.status, now.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+      expect(now.body).toMatchObject({ reportId, status: "open", additions: [{ reason: "safety", details: "A fire exit was locked." }] });
+      expect(now.body).not.toHaveProperty("resolutionNote");
+      expect(now.body).toEqual((await queue())[0]);
+      expect((await close(reportId, { action: "action", additionsSeen: 1 })).status).toBe(200);
+      // Closed already is the plain 409, whatever it says it saw.
+      const again = await close(reportId, { action: "dismiss", additionsSeen: 0 });
+      expect([again.status, again.body.code]).toEqual([409, undefined]);
+
+      const next = (await report(m)).body.reportId;
+      await report(m, { reason: "safety" });
+      expect((await close(next, { action: "dismiss" })).status).toBe(200);
+    });
+
+    it("suspends nobody when a profile report has changed", async () => {
+      const [m, reporter] = [await person(), await person("Reporter")];
+      const about = (reason: string) =>
+        api.call(createReport, { token: reporter.token, method: "POST", body: { profileId: m.profileId, reason } });
+      const { reportId } = (await about("spam")).body;
+      await about("harassment");
+      expect((await close(reportId, { action: "suspend", additionsSeen: 0 })).body.code).toBe("report_changed");
+      expect(await rowsOf("private.social_suspensions")).toBe(0);
+      expect((await close(reportId, { action: "suspend", additionsSeen: 1 })).status).toBe(200);
+      expect(await rowsOf("private.social_suspensions")).toBe(1);
+    });
+
+    it("the previous app's four-argument call works, unambiguously", async () => {
+      const m = await member(api);
+      const { reportId } = (await report(m)).body;
+      await report(m, { reason: "safety" });
+      expect(await api.db.query(`select private.resolve_report($1, $2, $3, $4) as result`, [reportId, admin.userId, "dismiss", null])).toEqual([
+        { result: "resolved" },
+      ]);
+      expect(await api.db.query(`select pronargs from pg_proc where proname = 'resolve_report'`)).toEqual([{ pronargs: 4 }]);
+    });
+
+    it("validates the count (400); one report is for admins, and a 404 when unknown", async () => {
+      const m = await member(api);
+      const { reportId } = (await report(m)).body;
+      for (const additionsSeen of [-1, 1.5, "0", 1e12, {}]) {
+        const res = await close(reportId, { action: "dismiss", additionsSeen });
+        expect([res.status, Object.keys(res.body.fieldErrors ?? {})]).toEqual([400, ["additionsSeen"]]);
+      }
+      expect((await one(reportId, m.token)).status).toBe(403);
+      expect((await api.call(adminGetReport, { params: { reportId } })).status).toBe(401);
+      expect((await one(crypto.randomUUID())).status).toBe(404);
+      expect((await one("nope")).status).toBe(404);
+    });
+
+    // Two transactions at once need two connections: real Postgres only.
+    describe.skipIf(!process.env.TEST_DATABASE_URL)("at the same moment", () => {
+      const waited = () => new Promise((r) => setTimeout(r, 200));
+
+      it("an addition being made is waited for, and counted: the report stays open", async () => {
+        const m = await member(api);
+        const { reportId } = (await report(m)).body;
+        const adding = postgres(serverUrl!, { max: 1, onnotice: () => {} });
+        try {
+          await adding.unsafe("begin");
+          await adding.unsafe(`select private.file_event_report($1, $2, $3, 'safety', 'Late news', 20, interval '1 day')`, [
+            m.userId,
+            m.email,
+            event.eventId,
+          ]);
+          const closing = close(reportId, { action: "dismiss", additionsSeen: 0 });
+          await waited();
+          await adding.unsafe("commit");
+          expect((await closing).body.code).toBe("report_changed");
+        } finally {
+          await adding.end();
+        }
+        expect((await one(reportId)).body).toMatchObject({ status: "open", additions: [{ details: "Late news" }] });
+      });
+
+      it("a report being closed is waited for: what's added then is a new report, not lost on the closed one", async () => {
+        const m = await member(api);
+        const { reportId } = (await report(m)).body;
+        const closing = postgres(serverUrl!, { max: 1, onnotice: () => {} });
+        try {
+          await closing.unsafe("begin");
+          await closing.unsafe(`select private.resolve_report_seen($1, $2, 'dismiss', null, 0)`, [reportId, admin.userId]);
+          const adding = report(m, { reason: "safety", details: "Late news" });
+          await waited();
+          await closing.unsafe("commit");
+          const res = await adding;
+          expect(res.status).toBe(201);
+          expect(res.body.reportId).not.toBe(reportId);
+        } finally {
+          await closing.end();
+        }
+        expect(await queue()).toMatchObject([{ reason: "safety", details: "Late news" }]);
+        expect((await one(reportId)).body).not.toHaveProperty("additions");
+      });
+    });
   });
 
   it("the reporter's account deletion keeps the report, without them", async () => {

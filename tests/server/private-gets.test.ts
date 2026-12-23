@@ -201,6 +201,7 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getMemberAvatar: "member-profiles.test.ts (`private, no-cache` with an ETag)",
   getMemberCover: "profile-extras.test.ts (`private, no-cache` with an ETag)",
   getMyCover: "profile-extras.test.ts (`private, no-cache` with an ETag, 304 included)",
+  adminGetReport: "profile-extras.test.ts (a report something was added to)",
   adminGetReportCover: "profile-extras.test.ts (a report with a cover)",
   getMyAvatar: "member-profiles.test.ts (`private, no-cache` with an ETag, 304 included)",
   getMemberPhoto: "profile-photos.test.ts (`private, no-cache` with an ETag, 304 included)",
