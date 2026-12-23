@@ -593,6 +593,15 @@ where r.status = 'open'
 order by r.created_at;
 ```
 
+What the same people reported again while theirs was open:
+
+```sql
+select a.report_id, a.created_at, a.reason, a.details
+from private.user_report_additions a join private.user_reports r on r.id = a.report_id
+where r.status = 'open'
+order by a.report_id, a.id;
+```
+
 Suspend the reported member and close the report in one step (the same
 function the admin API uses; replace both ids):
 

@@ -140,6 +140,22 @@ describe("Admin: member reports", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Report closed as dealt with.");
   });
 
+  it("shows what the same person reported again, beside what they first said", async () => {
+    adminListReports.mockResolvedValue({
+      items: [
+        report("r1", {
+          details: "Shouted at people",
+          additions: [{ reason: "spam", details: "And <b>links</b>", createdAt: "2026-09-27T09:00:00.000Z" }],
+        }),
+      ],
+    });
+    renderQueue();
+    const article = (await screen.findByRole("heading", { name: /Person r1/ })).closest("article") as HTMLElement;
+    expect(article).toHaveTextContent("Shouted at people");
+    expect(within(article).getByText(/^Reported again/)).toBeInTheDocument();
+    expect(within(article).getByText("And <b>links</b>")).toBeInTheDocument();
+  });
+
   it("409 (someone else resolved it): the report leaves the queue and that's announced", async () => {
     adminListReports.mockResolvedValue({ items: [report("r1")] });
     adminResolveReport.mockRejectedValue(new ApiError(409, "This report has already been resolved."));

@@ -425,6 +425,7 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from fn where proname = 'follow_member')
       and exists (select 1 from fn where proname = 'unfollow_member')
       and exists (select 1 from fn where proname = 'answer_follow_request')
+      and exists (select 1 from fn where proname = 'decline_follow_requests')
       and exists (select 1 from fn where proname = 'member_been_to')
       and exists (select 1 from pg_trigger where tgname = 'user_blocks_end_follows' and not tgisinternal)
       and exists (select 1 from pg_trigger where tgname = 'profiles_end_follows' and not tgisinternal)
@@ -436,10 +437,11 @@ select version, file, coalesce(applied, false) as applied,
     ('20261223000100', 'profile_extras_event_reports',
       to_regclass('private.profile_covers') is not null
       and to_regclass('private.profile_extras') is not null
+      and to_regclass('private.user_report_additions') is not null
       and to_regclass('private.user_reports_open_event_key') is not null
       and to_regclass('private.user_reports_cover_sha256_idx') is not null
       and exists (select 1 from fn where proname = 'file_event_report')
-      and exists (select 1 from fn where proname = 'file_profile_report' and prosrc like '%reported_cover_sha256%')
+      and exists (select 1 from fn where proname = 'file_profile_report' and prosrc like '%add_to_open_report%')
       and exists (select 1 from fn where proname = 'admin_remove_profile_content' and prosrc like '%private.profile_covers%')
       and exists (select 1 from fn where proname = 'resolve_report' and prosrc like '%not_applicable%')
       and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%reported_cover_sha256%'))

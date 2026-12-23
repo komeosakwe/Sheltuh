@@ -1,6 +1,6 @@
 import { requireCaller, requireVerifiedCaller } from "../auth";
 import type { Db } from "../db";
-import { createdPrivate, HttpError, noContentPrivate, okPrivate, tooManyRequests, windowSeconds } from "../http";
+import { capReached, createdPrivate, HttpError, noContentPrivate, okPrivate, tooManyRequests, windowSeconds } from "../http";
 import { followerCountOf, followListable, followsMe, myFollowOf, requireMemberSocial } from "../member-social";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { avatarVersionOf, toFollowMember, toMemberFollow } from "../records";
@@ -35,7 +35,7 @@ const SUSPENDED = "Your profile can't be used right now.";
  * approves followers). Idempotent. 400 yourself; 403 unverified or suspended;
  * 404 a profile the caller can't open (hidden, blocked either way, suspended,
  * unknown); 409 `no_profile`, `profile_hidden` or `follow_limit`; 429 (the caller's own new
- * follows, or a member with too many requests waiting).
+ * follows; or, with `code: "requests_full"` and no Retry-After, a member with too many requests waiting).
  * Atomic in private.follow_member.
  */
 export const followMember: Handler<{ profileId: string }> = async (req, { profileId }, { db, verifyAccessToken }) => {
@@ -68,7 +68,8 @@ export const followMember: Handler<{ profileId: string }> = async (req, { profil
         code: "follow_limit",
       });
     case "requests_full":
-      throw tooManyRequests("They have a lot of follow requests to answer. Try again tomorrow.", windowSeconds("1 day"));
+      // No wait lifts it: they have to answer some.
+      throw capReached("They can't take any more follow requests right now.", undefined, { code: "requests_full" });
     case "rate_limited":
       throw tooManyRequests("You've followed a lot of people in the last hour. Try again later.", windowSeconds(newFollows.window));
     default:
@@ -198,6 +199,14 @@ export const declineFollowRequest: Handler<{ profileId: string }> = async (req, 
   const caller = await requireCaller(req, verifyAccessToken);
   await requireMemberSocial(db);
   await answerRequest(db, caller.userId, profileId, false);
+  return noContentPrivate();
+};
+
+/** DELETE /api/me/follow-requests — declines every request waiting, as declining each does. Signed in is enough; 204, idempotent. */
+export const declineAllFollowRequests: Handler = async (req, _params, { db, verifyAccessToken }) => {
+  const caller = await requireCaller(req, verifyAccessToken);
+  await requireMemberSocial(db);
+  await db.query(`select private.decline_follow_requests($1)`, [caller.userId]);
   return noContentPrivate();
 };
 

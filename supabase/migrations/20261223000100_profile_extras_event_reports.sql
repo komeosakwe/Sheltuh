@@ -24,6 +24,10 @@
 --   * private.file_event_report: files one. A published event, or one the
 --     reporter has a ticket or a refunded order for; one open report per
 --     reporter and event (user_reports_open_event_key).
+--   * private.user_report_additions, private.add_to_open_report: what the
+--     same person reports again while their event or profile report is open is
+--     kept beside it (reason, details, when) and counts towards the same daily
+--     limit; saying the same thing again adds nothing.
 --   * Redefined, same signatures: private.file_profile_report and
 --     private.admin_remove_profile_content (from
 --     20261201000100_member_usernames.sql; the removed-fields check allows
@@ -38,10 +42,15 @@
 -- authenticated or PUBLIC; every function pins its search_path, isn't security
 -- definer and has execute revoked from PUBLIC, anon and authenticated.
 --
--- Indexes: the two tables are read by primary key.
+-- Indexes: covers and extras are read by primary key.
 -- user_reports_open_event_key serves the one-open-report rule and its lookup;
 -- user_reports_cover_sha256_idx the purge's "still referenced?" and the
 -- foreign key's checks when a photo copy is deleted.
+-- user_report_additions_report_idx a report's additions, and their cascade.
+--
+-- Needs the UPDATE privilege on auth.users (reports key-share-lock the
+-- accounts), as 20261223000000_member_social.sql does. Its foreign keys to
+-- profiles block writes to that table until it commits: run it off-peak.
 --
 -- Apply it after 20261223000000_member_social.sql and before deploying the
 -- app. Until it's applied the new app works as the previous one did, and what
@@ -55,7 +64,7 @@
 -- files named above and the three checks from 20261003000000_messages.sql,
 -- 20261024000100_member_profiles.sql and 20261201000100_member_usernames.sql
 -- (after editing log rows that name 'cover' or 'links'), drop the three new
--- user_reports columns, the new functions and the two tables.
+-- user_reports columns, the new functions and the three tables.
 
 -- The site is live: any lock this file needs is waited for at most 5 seconds.
 -- Past that it fails with 55P03 and, run as one query, changes nothing: run it
@@ -146,11 +155,55 @@ create index user_reports_cover_sha256_idx on private.user_reports (reported_cov
 create unique index user_reports_open_event_key on private.user_reports (reporter_id, event_id)
   where status = 'open' and target_type = 'event';
 
+-- What the same person reported again while their report was still open: kept
+-- beside it, so nothing they said is lost. Goes with the report.
+create table private.user_report_additions (
+  id bigint generated always as identity primary key,
+  report_id uuid not null references private.user_reports (id) on delete cascade,
+  reason text not null check (reason in ('harassment', 'spam', 'inappropriate', 'impersonation', 'did_not_happen',
+                                         'not_as_described', 'safety', 'scam', 'offensive', 'other')),
+  details text check (char_length(details) between 1 and 1000),
+  created_at timestamptz not null default now()
+);
+
+create index user_report_additions_report_idx on private.user_report_additions (report_id, id);
+
+alter table private.user_report_additions enable row level security;
+revoke all on table private.user_report_additions from public, anon, authenticated;
+
+-- Adds to p_reporter_id's open report, which the caller has locked. Returns
+-- 'already_open' (added, or there was nothing in it they hadn't said: a
+-- double tap or a retry, which uses no allowance) or 'rate_limited' (over
+-- p_limit reports and additions per p_window: not added).
+create function private.add_to_open_report(
+  p_report_id uuid, p_reporter_id uuid, p_reason text, p_details text, p_limit integer, p_window interval)
+returns text
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if exists (
+    select 1 from (
+      select r.reason, r.details from private.user_reports r where r.id = p_report_id
+      union all
+      select a.reason, a.details from private.user_report_additions a where a.report_id = p_report_id) said
+     where said.reason = p_reason and (p_details is null or said.details = p_details)) then
+    return 'already_open';
+  end if;
+  if not private.take_rate_limit(p_reporter_id, 'user_reports', p_limit, p_window) then
+    return 'rate_limited';
+  end if;
+  insert into private.user_report_additions (report_id, reason, details) values (p_report_id, p_reason, p_details);
+  return 'already_open';
+end;
+$$;
+
 -- Files p_reporter_id's report about an event, with a copy of its title.
 -- p_email: the reporter's confirmed address, or null. Returns (result,
 -- new_report_id, filed_at):
 --   'filed'         a new report
---   'already_open'  they have an open one about it: that one
+--   'already_open'  they have an open one about it: that one, with this added
+--                   to it (private.add_to_open_report)
 --   'not_found'     no such event, or one that isn't published and that they
 --                   hold no ticket or refunded order for
 --   'self'          their own event
@@ -166,6 +219,8 @@ declare
   v_status public.event_status;
   v_owner uuid;
 begin
+  -- The account first, as private.delete_account, so its deletion waits.
+  perform 1 from auth.users u where u.id = p_reporter_id for key share;
   select e.title, e.status, o.owner_user_id into v_title, v_status, v_owner
     from public.events e join public.organisers o on o.id = e.organiser_id
    where e.id = p_event_id
@@ -187,42 +242,47 @@ begin
     return;
   end if;
 
-  select r.id, r.created_at into new_report_id, filed_at
-    from private.user_reports r
-   where r.reporter_id = p_reporter_id and r.event_id = p_event_id and r.status = 'open' and r.target_type = 'event';
-  if found then
-    result := 'already_open';
-    return;
-  end if;
-
-  begin
-    if not private.take_rate_limit(p_reporter_id, 'user_reports', p_limit, p_window) then
-      raise exception 'rate limited' using errcode = 'P0001';
+  -- Again only when the same report was filed at the same moment, so there's one to add to.
+  for attempt in 1..3 loop
+    select r.id, r.created_at into new_report_id, filed_at
+      from private.user_reports r
+     where r.reporter_id = p_reporter_id and r.event_id = p_event_id and r.status = 'open' and r.target_type = 'event'
+       for no key update;
+    if found then
+      result := private.add_to_open_report(new_report_id, p_reporter_id, p_reason, p_details, p_limit, p_window);
+      if result = 'rate_limited' then
+        new_report_id := null;
+        filed_at := null;
+      end if;
+      return;
     end if;
-    insert into private.user_reports (reporter_id, target_type, event_id, reason, details, reported_event_title)
-    values (p_reporter_id, 'event', p_event_id, p_reason, p_details, v_title)
-    returning id, created_at into new_report_id, filed_at;
-  exception
-    when raise_exception then
-      result := 'rate_limited';
-      new_report_id := null;
-      filed_at := null;
+
+    begin
+      if not private.take_rate_limit(p_reporter_id, 'user_reports', p_limit, p_window) then
+        raise exception 'rate limited' using errcode = 'P0001';
+      end if;
+      insert into private.user_reports (reporter_id, target_type, event_id, reason, details, reported_event_title)
+      values (p_reporter_id, 'event', p_event_id, p_reason, p_details, v_title)
+      returning id, created_at into new_report_id, filed_at;
+      result := 'filed';
       return;
-    when unique_violation then
-      -- The same report, filed at the same moment: that one stands.
-      select r.id, r.created_at into new_report_id, filed_at
-        from private.user_reports r
-       where r.reporter_id = p_reporter_id and r.event_id = p_event_id and r.status = 'open' and r.target_type = 'event';
-      result := case when new_report_id is null then 'not_found' else 'already_open' end;
-      return;
-    when foreign_key_violation then
-      -- The reporter's account was deleted mid-call.
-      result := 'not_found';
-      new_report_id := null;
-      filed_at := null;
-      return;
-  end;
-  result := 'filed';
+    exception
+      when raise_exception then
+        result := 'rate_limited';
+        new_report_id := null;
+        filed_at := null;
+        return;
+      when unique_violation then
+        null;
+      when foreign_key_violation then
+        -- The reporter's account was deleted mid-call.
+        result := 'not_found';
+        new_report_id := null;
+        filed_at := null;
+        return;
+    end;
+  end loop;
+  raise exception 'file_event_report: gave up' using errcode = '40001';
 end;
 $$;
 
@@ -278,7 +338,8 @@ end;
 $$;
 
 -- As in 20261201000100_member_usernames.sql, plus copies of the cover and
--- the links (Spotify's first, as a URL).
+-- the links (Spotify's first, as a URL). While the reporter has an open one
+-- about this member, a new reason or details are added to it.
 create or replace function private.file_profile_report(
   p_reporter_id uuid, p_profile_id uuid, p_reason text, p_details text, p_limit integer, p_window interval,
   out result text, out new_report_id uuid, out filed_at timestamptz)
@@ -297,6 +358,11 @@ declare
   v_cover_hash bytea;
   v_links text[];
 begin
+  -- Both accounts first, in order, as private.delete_account, so a deletion of either waits.
+  perform 1 from auth.users u
+   where u.id = p_reporter_id or u.id = (select p.user_id from public.profiles p where p.public_id = p_profile_id)
+   order by u.id
+     for key share;
   select p.user_id, p.display_name, p.bio, p.instagram_handle into v_reported, v_name, v_bio, v_instagram
     from public.profiles p where p.public_id = p_profile_id
      for key share;
@@ -315,62 +381,66 @@ begin
     return;
   end if;
 
-  select r.id, r.created_at into new_report_id, filed_at
-    from private.user_reports r
-   where r.reporter_id = p_reporter_id and r.reported_user_id = v_reported
-     and r.status = 'open' and r.target_type = 'profile';
-  if found then
-    result := 'already_open';
-    return;
-  end if;
-
-  select a.image into v_avatar from private.profile_avatars a where a.user_id = v_reported;
-  select u.username into v_username from private.member_usernames u where u.user_id = v_reported;
-  select c.image into v_cover from private.profile_covers c where c.user_id = v_reported;
-  select nullif(array_remove('https://open.spotify.com/' || x.spotify_path || x.links, null), '{}') into v_links
-    from private.profile_extras x where x.user_id = v_reported;
-
-  begin
-    if not private.take_rate_limit(p_reporter_id, 'user_reports', p_limit, p_window) then
-      raise exception 'rate limited' using errcode = 'P0001';
+  -- Again only when the same report was filed at the same moment, so there's one to add to.
+  for attempt in 1..3 loop
+    select r.id, r.created_at into new_report_id, filed_at
+      from private.user_reports r
+     where r.reporter_id = p_reporter_id and r.reported_user_id = v_reported
+       and r.status = 'open' and r.target_type = 'profile'
+       for no key update;
+    if found then
+      result := private.add_to_open_report(new_report_id, p_reporter_id, p_reason, p_details, p_limit, p_window);
+      if result = 'rate_limited' then
+        new_report_id := null;
+        filed_at := null;
+      end if;
+      return;
     end if;
-    v_hash := sha256(v_avatar);
-    v_cover_hash := sha256(v_cover);
-    -- The update (not "do nothing") locks the row, so a purge running now
-    -- skips it. In hash order, so two reports never wait for each other.
-    insert into private.report_photos (sha256, image)
-    select distinct on (i.hash) i.hash, i.image
-      from (values (v_hash, v_avatar), (v_cover_hash, v_cover)) i (hash, image)
-     where i.hash is not null
-     order by i.hash
-    on conflict (sha256) do update set last_used_at = now();
-    insert into private.user_reports (reporter_id, reported_user_id, target_type, reason, details,
-                                      reported_display_name, reported_bio, reported_instagram, reported_avatar_sha256,
-                                      reported_username, reported_cover_sha256, reported_links)
-    values (p_reporter_id, v_reported, 'profile', p_reason, p_details, v_name, v_bio, v_instagram, v_hash, v_username,
-            v_cover_hash, v_links)
-    returning id, created_at into new_report_id, filed_at;
-  exception
-    when raise_exception then
-      result := 'rate_limited';
-      new_report_id := null;
-      filed_at := null;
+
+    select a.image into v_avatar from private.profile_avatars a where a.user_id = v_reported;
+    select u.username into v_username from private.member_usernames u where u.user_id = v_reported;
+    select c.image into v_cover from private.profile_covers c where c.user_id = v_reported;
+    select nullif(array_remove('https://open.spotify.com/' || x.spotify_path || x.links, null), '{}') into v_links
+      from private.profile_extras x where x.user_id = v_reported;
+
+    begin
+      if not private.take_rate_limit(p_reporter_id, 'user_reports', p_limit, p_window) then
+        raise exception 'rate limited' using errcode = 'P0001';
+      end if;
+      v_hash := sha256(v_avatar);
+      v_cover_hash := sha256(v_cover);
+      -- The update (not "do nothing") locks the row, so a purge running now
+      -- skips it. In hash order, so two reports never wait for each other.
+      insert into private.report_photos (sha256, image)
+      select distinct on (i.hash) i.hash, i.image
+        from (values (v_hash, v_avatar), (v_cover_hash, v_cover)) i (hash, image)
+       where i.hash is not null
+       order by i.hash
+      on conflict (sha256) do update set last_used_at = now();
+      insert into private.user_reports (reporter_id, reported_user_id, target_type, reason, details,
+                                        reported_display_name, reported_bio, reported_instagram, reported_avatar_sha256,
+                                        reported_username, reported_cover_sha256, reported_links)
+      values (p_reporter_id, v_reported, 'profile', p_reason, p_details, v_name, v_bio, v_instagram, v_hash, v_username,
+              v_cover_hash, v_links)
+      returning id, created_at into new_report_id, filed_at;
+      result := 'filed';
       return;
-    when unique_violation then
-      -- The same reporter's report about the same member, filed at the same moment: that one stands.
-      select r.id, r.created_at into new_report_id, filed_at
-        from private.user_reports r
-       where r.reporter_id = p_reporter_id and r.reported_user_id = v_reported
-         and r.status = 'open' and r.target_type = 'profile';
-      result := case when new_report_id is null then 'not_found' else 'already_open' end;
-      return;
-    when foreign_key_violation or deadlock_detected then
-      result := 'not_found';
-      new_report_id := null;
-      filed_at := null;
-      return;
-  end;
-  result := 'filed';
+    exception
+      when raise_exception then
+        result := 'rate_limited';
+        new_report_id := null;
+        filed_at := null;
+        return;
+      when unique_violation then
+        null;
+      when foreign_key_violation or deadlock_detected then
+        result := 'not_found';
+        new_report_id := null;
+        filed_at := null;
+        return;
+    end;
+  end loop;
+  raise exception 'file_profile_report: gave up' using errcode = '40001';
 end;
 $$;
 
@@ -559,6 +629,7 @@ $$;
 
 revoke all on function private.profile_interests_ok(text[]) from public, anon, authenticated;
 revoke all on function private.profile_links_ok(text[]) from public, anon, authenticated;
+revoke all on function private.add_to_open_report(uuid, uuid, text, text, integer, interval) from public, anon, authenticated;
 revoke all on function private.file_event_report(uuid, text, uuid, text, text, integer, interval) from public, anon, authenticated;
 revoke all on function private.resolve_report(uuid, uuid, text, text) from public, anon, authenticated;
 revoke all on function private.file_profile_report(uuid, uuid, text, text, integer, interval) from public, anon, authenticated;

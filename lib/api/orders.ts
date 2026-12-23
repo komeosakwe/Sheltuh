@@ -46,9 +46,11 @@ export interface CheckoutLineItemInput {
  * otherwise). It's part of the basket, so a changed amount starts a new
  * attempt.
  *
- * `getToken`: pass it for a free order when signed in. Booking with the
- * account's own (verified) email then issues the tickets straight away; any
- * other email still gets a confirmation link. A token that can't be had is
+ * `getToken`: pass it whenever the buyer is signed in, free or paid, with a
+ * limit on its wait (lib/checkout-token.ts). A free order for the account's
+ * own (verified) email is then issued straight away; any other email still
+ * gets a confirmation link. A paid one for that email is recorded as the
+ * account's (docs/architecture.md, "Been to"). A token that can't be had is
  * simply left off (the order goes the guest way).
  *
  * A paid checkout's `orderAccess` (the order access token) is kept on this

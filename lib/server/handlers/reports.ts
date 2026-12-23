@@ -83,7 +83,8 @@ async function fileMemberReport(db: Db, caller: Caller, body: Record<string, unk
  * needs one). A profile report copies the bio, Instagram handle and photo,
  * and is only for a profile the caller can see now, or a member they've
  * blocked (the same 404 otherwise). One open profile report per reporter and
- * member: another is answered 200 with the open one (nothing new filed).
+ * member: another is answered 200 with the open one, and a new reason or
+ * details are added to it (counted in the daily limit, 429 past it).
  *
  * Or {eventId, reason, details?}: an event, with its own reasons
  * (EVENT_REPORT_REASONS). A published one, or one the caller has a ticket or
@@ -116,7 +117,7 @@ export const createReport: Handler = async (req, _params, { db, verifyAccessToke
     reportId: row.new_report_id as string,
     createdAt: new Date(row.filed_at as string | Date).toISOString(),
   };
-  // A profile or event the caller already has an open report about: that report, unchanged (200).
+  // A profile or event the caller already has an open report about: that report, with this added to it (200).
   return row.result === "already_open" ? okPrivate(receipt) : createdPrivate(receipt);
 };
 

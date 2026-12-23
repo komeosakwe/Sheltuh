@@ -17,7 +17,7 @@ let api: TestApi;
 
 beforeAll(async () => {
   api = new TestApi((await createTestDb()).db);
-  await api.db.query(`drop table private.profile_covers, private.profile_extras`);
+  await api.db.query(`drop table private.profile_covers, private.profile_extras, private.user_report_additions`);
   await api.db.query(`alter table private.user_reports drop column reported_event_title, drop column reported_cover_sha256, drop column reported_links`);
 });
 

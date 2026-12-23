@@ -454,17 +454,51 @@ describe("event reports", () => {
     expect((await api.call(adminListReports, { token: organiser.token })).status).toBe(403);
   });
 
-  it("one open report per reporter and event: another is the first, unchanged; a new one once it's resolved", async () => {
+  it("one open report per reporter and event: another is added to the first; a new one once it's resolved", async () => {
     const m = await member(api);
     const first = await report(m);
     const again = await report(m, { reason: "safety" });
     expect([again.status, again.body]).toEqual([200, first.body]);
+    // Nothing they said is lost: the admins see both, in order, and what was said first is as it was.
+    expect((await report(m, { reason: "safety", details: "A fire exit was locked." })).status).toBe(200);
+    const items = await queue();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ reason: "scam" });
+    expect(items[0]).not.toHaveProperty("details");
+    expect(items[0].additions).toEqual([
+      { reason: "safety", createdAt: expect.any(String) },
+      { reason: "safety", details: "A fire exit was locked.", createdAt: expect.any(String) },
+    ]);
+    // Saying the same again (a double tap, a retry) adds nothing and uses no allowance.
+    const hits = async () =>
+      (await api.db.query<{ hits: number }>(`select hits from private.rate_limits where user_id = $1 and bucket = 'user_reports'`, [m.userId]))[0].hits;
+    expect(await hits()).toBe(3);
+    for (const body of [{}, { reason: "safety" }, { reason: "safety", details: "A fire exit was locked." }]) {
+      expect((await report(m, body)).status).toBe(200);
+    }
+    expect([await hits(), await rowsOf("private.user_report_additions")]).toEqual([3, 2]);
+    // Over the day's limit, it says so rather than thanking them for something it didn't keep.
+    await api.db.query(`update private.rate_limits set hits = $2 where user_id = $1`, [m.userId, REPORT_RATE_LIMIT.hits]);
+    expect((await report(m, { reason: "other" })).status).toBe(429);
+    expect(await rowsOf("private.user_report_additions")).toBe(2);
+    await api.db.query(`update private.rate_limits set hits = 1 where user_id = $1`, [m.userId]);
     expect((await report(await member(api))).status).toBe(201);
     expect((await resolve(first.body.reportId, "dismiss")).status).toBe(200);
     expect((await report(m)).status).toBe(201);
     const other = await member(api);
     const together = await Promise.all([1, 2, 3].map(() => report(other)));
     expect(together.map((r) => r.status).sort()).toEqual([200, 200, 201]);
+    // Three different ones at once: one report, and nothing lost.
+    const third = await member(api);
+    const reasons = ["safety", "scam", "offensive"];
+    const mixed = await Promise.all(reasons.map((reason) => report(third, { reason })));
+    expect(mixed.map((r) => r.status).sort()).toEqual([200, 200, 201]);
+    const theirs = (await queue()).find((r: { reportId: string }) => r.reportId === mixed[0].body.reportId);
+    expect([theirs.reason, ...theirs.additions.map((a: { reason: string }) => a.reason)].sort()).toEqual([...reasons].sort());
+    // They go with the report.
+    await api.db.query(`update private.user_reports set status = 'dismissed', resolved_at = now() - interval '25 months'`);
+    await api.db.query(`select private.purge_social_data()`);
+    expect(await rowsOf("private.user_report_additions")).toBe(0);
   });
 
   it("400 for a member's reason, a second target or the host's own event; 401 signed out; 429 over the day's reports", async () => {

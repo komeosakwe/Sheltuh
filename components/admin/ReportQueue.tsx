@@ -322,6 +322,14 @@ function ReportItem({
           </div>
         )}
 
+        {report.additions?.map((added, index) => (
+          <div key={index}>
+            <p className="eyebrow text-muted">Reported again {formatMessageTime(added.createdAt)}</p>
+            <p className="mt-1 text-sm font-semibold">{reportReasonLabel(added.reason)}</p>
+            {added.details && <p className="mt-1 text-sm break-words whitespace-pre-wrap">{added.details}</p>}
+          </div>
+        ))}
+
         {report.messageBody && (
           <div>
             <p className="eyebrow text-muted">Reported message</p>

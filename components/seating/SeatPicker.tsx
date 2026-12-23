@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
 import { useIsDesktop } from "@/components/ui/useIsDesktop";
 import { DotsLoader } from "@/components/brand/DotsMark";
+import { checkoutToken } from "@/lib/checkout-token";
 import { ApiError, type GetToken } from "@/lib/api/client";
 import { rememberCheckoutStarted, track } from "@/lib/analytics";
 import { createCheckoutSession } from "@/lib/api/orders";
@@ -642,7 +643,8 @@ export default function SeatPicker({
     const lineItems = gaLines.map((line) => ({ ticketTypeId: line.ticket.id, quantity: line.quantity }));
     const email = buyerEmail.trim();
     const name = buyerName.trim();
-    const getToken = freeOrder && auth?.status === "signed-in" ? auth.getAccessToken : undefined;
+    // As TicketSelector: free or paid, and never holding the order up (lib/checkout-token.ts).
+    const getToken = auth?.status === "signed-in" ? checkoutToken(auth.getAccessToken, freeOrder) : undefined;
     try {
       const result =
         selectedIds.length > 0

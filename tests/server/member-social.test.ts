@@ -4,6 +4,7 @@ import { createBlock, deleteBlock } from "@/lib/server/handlers/blocks";
 import { getGoingSummary, getMyGoing, listGoingAttendees, putMyGoing } from "@/lib/server/handlers/going";
 import {
   approveFollowRequest,
+  declineAllFollowRequests,
   declineFollowRequest,
   followMember,
   getMySocialCounts,
@@ -447,12 +448,81 @@ describe("following members", () => {
     limits.maxWaitingRequests = 1;
     try {
       const res = await follow(crowd[0], ben);
-      expect([res.status, res.headers.get("retry-after")]).toEqual([429, "86400"]);
+      expect([res.status, res.body.code, res.headers.get("retry-after")]).toEqual([429, "requests_full", null]);
+      expect(res.body.error).not.toMatch(/tomorrow/);
       await privacy(ben, { openFollows: true });
       expect((await follow(crowd[1], ben)).status).toBe(201);
     } finally {
       limits.maxWaitingRequests = max;
     }
+  });
+
+  it("a full queue answers someone who was declined as it answers anyone else", async () => {
+    const [ada, old, ben, cy, dee] = [await person("Ada"), await person("Old"), await person("Ben"), await person("Cy"), await person("Dee")];
+    await privacy(ben, { openFollows: false });
+    const direct = async (from: Person) =>
+      (
+        await api.db.query<{ result: string; created: boolean }>(
+          `select * from private.follow_member($1, $2, 99, 1, 60, interval '1 hour')`,
+          [from.userId, ben.profileId],
+        )
+      )[0];
+    for (const p of [ada, old]) {
+      expect(await direct(p)).toEqual({ result: "requested", created: true });
+      await decline(ben, p);
+    }
+    await api.db.query(`update private.member_follows set status_at = now() - interval '31 days' where follower_id = $1`, [old.userId]);
+    await unfollow(ada, ben);
+    expect(await direct(cy)).toEqual({ result: "requested", created: true });
+    // Full: declined lately and asking again, or never asked: the same.
+    const stranger = await direct(dee);
+    expect(stranger).toEqual({ result: "requests_full", created: false });
+    expect(await direct(ada)).toEqual(stranger);
+    // Still told "requested", whether it's waiting or was declined long ago.
+    expect(await direct(cy)).toEqual({ result: "requested", created: false });
+    expect(await direct(old)).toEqual({ result: "requested", created: false });
+    expect(names(await requests(ben))).toEqual(["Cy"]);
+    // Room again: the old decline's asks anew.
+    await decline(ben, cy);
+    await direct(old);
+    expect(names(await requests(ben))).toEqual(["Old"]);
+  });
+
+  it("declines every waiting request at once, silently, the unseen ones too, and nothing else", async () => {
+    const [ada, hidden, fan, ben, cy] = [await person("Ada"), await person("Hidden"), await person("Fan"), await person("Ben"), await person("Cy")];
+    await follow(fan, ben);
+    for (const p of [ben, cy]) await privacy(p, { openFollows: false });
+    for (const p of [ada, hidden]) await follow(p, ben);
+    await follow(ada, cy);
+    await follow(ben, cy);
+    await api.db.query(`update public.profiles set profile_visible = false where user_id = $1`, [hidden.userId]);
+    const all = (token?: string) => api.call(declineAllFollowRequests, { token, method: "DELETE" });
+
+    expect((await all()).status).toBe(401);
+    expect([(await all(ben.token)).status, (await all(ben.token)).status]).toEqual([204, 204]);
+    await visible(hidden);
+    expect(names(await requests(ben))).toEqual([]);
+    expect(await counts(ben)).toMatchObject({ followRequestCount: 0, followerCount: 1 });
+    // Theirs only: Cy's requests, and Ben's own, still wait.
+    expect(names(await requests(cy)).sort()).toEqual(["Ada", "Ben"]);
+    // As a single decline: they still see "requested", and asking again doesn't ask Ben again.
+    expect((await view(ada, ben)).body.follow.status).toBe("requested");
+    await unfollow(ada, ben);
+    expect((await follow(ada, ben)).body.status).toBe("requested");
+    expect(names(await requests(ben))).toEqual([]);
+  });
+
+  it("declining all while the requesters take theirs back never fails or leaves one waiting", async () => {
+    const ben = await person("Ben");
+    await privacy(ben, { openFollows: false });
+    const crowd = await Promise.all(Array.from({ length: 5 }, (_, i) => person(`P${i}`)));
+    await Promise.all(crowd.map((p) => follow(p, ben)));
+    const done = await Promise.all([
+      ...crowd.map((p) => unfollow(p, ben)),
+      ...[1, 2].map(() => api.call(declineAllFollowRequests, { token: ben.token, method: "DELETE" })),
+    ]);
+    expect(done.map((r) => r.status)).toEqual(done.map(() => 204));
+    expect(names(await requests(ben))).toEqual([]);
   });
 
   it("removes a follower", async () => {

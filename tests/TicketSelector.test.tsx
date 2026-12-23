@@ -225,7 +225,7 @@ describe("TicketSelector (live, signed in)", () => {
     expect(createCheckoutSession).not.toHaveBeenCalled();
   });
 
-  it("books paid tickets with the account email, prefilled in the field before Checkout", () => {
+  it("books paid tickets with the account email, prefilled in the field before Checkout, and the account's token", () => {
     createCheckoutSession.mockReturnValue(new Promise(() => {}));
     renderSignedIn("neon-static");
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
@@ -242,7 +242,8 @@ describe("TicketSelector (live, signed in)", () => {
       [{ ticketTypeId: expect.any(String), quantity: 1 }],
       "mia@example.com",
       undefined,
-      undefined,
+      // Signed in: a paid order is tied to the account too ("Been to").
+      expect.any(Function),
       // Nothing pre-selected: no Support Sheltüh unless the buyer picks some.
       undefined,
       "Alex Doe",
