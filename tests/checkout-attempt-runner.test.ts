@@ -42,6 +42,19 @@ describe("createCheckoutAttempts", () => {
     expect(canonicalBasket({ b: 2, a: [1, { d: undefined, c: 3 }] })).toBe('{"a":[1,{"c":3}],"b":2}');
   });
 
+  it.each([0, 503])("sends once after a lost answer (%i) when the caller turns the resend off, and keeps the key", async (status) => {
+    vi.useFakeTimers();
+    const attempts = attemptsWithKeys();
+    const send = vi.fn(async () => {
+      throw new FakeApiError(status);
+    });
+    const failed = expect(attempts.run("evt-1", {}, send, { resendLost: false })).rejects.toMatchObject({ status });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await failed;
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(attempts.currentKey("evt-1")).toBe("key-1");
+  });
+
   it("reads failures only through its error reader: anything else is never retried and keeps the key", async () => {
     vi.useFakeTimers();
     const attempts = attemptsWithKeys();

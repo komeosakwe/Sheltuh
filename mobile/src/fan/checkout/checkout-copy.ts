@@ -148,6 +148,9 @@ export function paymentBackNotice(wallet: string): string {
  */
 export const PAYMENT_UNKNOWN_NOTICE = "We couldn’t confirm your payment. Check Tickets before trying again.";
 
+/** A free booking's answer was lost, and it isn't clearly in Tickets: never "not booked". */
+export const FREE_UNKNOWN_NOTICE = "We couldn’t tell if your booking went through. Check Tickets before you try again.";
+
 /** A declined card or a failed check: Stripe's own words, then the money. */
 export function failedNotice(stripeMessage: string | null): string {
   const lead = stripeMessage?.trim() || FAILED_FALLBACK;
@@ -205,6 +208,8 @@ export const PROCESSING: OutcomeCopy = {
   title: "Your payment is processing",
   body: "We’ll email your tickets once it clears, and they’ll show in Tickets. You won’t be charged twice.",
 };
+/** A free order made, whose tickets still can't be shown: nothing was paid, so nothing about a payment. */
+export const BOOKED_FREE: OutcomeCopy = { title: "Your tickets are booked", body: "We couldn’t show them here just now. Look in Tickets, and we’ll email them too." };
 export const TIME_UP: OutcomeCopy = { title: CHECKOUT_TIME_UP_TITLE, body: checkoutTimeUpBody(false) };
 /** The app's wording of CHECKOUT_UNCONFIRMED_BODY: there's no Stripe receipt, so Tickets and the email. Never "not charged". */
 export const UNCONFIRMED: OutcomeCopy = { title: CHECKOUT_UNCONFIRMED_TITLE, body: "Check Tickets and your email before trying again." };
@@ -235,6 +240,9 @@ export const ORDER_FAILED: OutcomeCopy = {
   body: "This order couldn’t be completed. If you were charged, you’ll be refunded in full.",
 };
 export const NOT_FOUND: OutcomeCopy = { title: "We couldn’t find that order", body: "If you were charged, check Tickets and your email." };
+/** The same two for a free order. */
+export const ORDER_FAILED_FREE: OutcomeCopy = { title: "Something went wrong", body: "This booking couldn’t be completed. Check Tickets and your email before booking again." };
+export const NOT_FOUND_FREE: OutcomeCopy = { title: "We couldn’t find that booking", body: "Check Tickets and your email before booking again." };
 export const CARD_PAYMENTS_OFF: OutcomeCopy = { title: "Card payments aren’t available right now", body: `${NOT_CHARGED} Try again later.` };
 /** This build can't load Stripe's module (an Expo Go without it, the web): said instead of crashing. */
 export const CARD_PAYMENTS_UNAVAILABLE: OutcomeCopy = {

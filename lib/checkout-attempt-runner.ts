@@ -24,6 +24,9 @@
  *   the server's worst case for the first request (a 15-second Stripe call
  *   and its one network retry, about 30 seconds), so a double click or a
  *   slow first try isn't reported as a failure while it's still being made.
+ *   A caller can turn the network-failure and 503 retry off (`resendLost: false`):
+ *   the app does for a free basket, which a server that ignores the key on
+ *   free orders would book twice (mobile/src/fan/checkout/free-booking.ts).
  * - The key is dropped (the next press starts afresh) after a success, and
  *   after any 4xx except an in-progress 409 (the basket was refused, or the
  *   attempt ended). A 5xx or network failure keeps it, so the next press
@@ -56,13 +59,18 @@ export interface CheckoutAttemptDeps {
   apiFailureOf: (err: unknown) => CheckoutApiFailure | null;
 }
 
+export interface CheckoutRunOptions {
+  /** Send once more, by itself, after a network failure or a 503. On unless it's false. */
+  resendLost?: boolean;
+}
+
 export interface CheckoutAttempts {
   /**
    * Runs `send` for this scope's (an event id's) current attempt at `basket`,
    * with its Idempotency-Key; see the top of this file. Resolves or rejects as
    * `send` does (after any retries).
    */
-  run<T>(scope: string, basket: unknown, send: (key: string) => Promise<T>): Promise<T>;
+  run<T>(scope: string, basket: unknown, send: (key: string) => Promise<T>, options?: CheckoutRunOptions): Promise<T>;
   /** The key the next request for this scope would send, if an attempt is open (for tests and diagnostics). */
   currentKey(scope: string): string | undefined;
   /** Forgets the attempt for `scope` (or every attempt): the next request starts afresh. */
@@ -103,8 +111,8 @@ export function createCheckoutAttempts({ randomUUID, apiFailureOf }: CheckoutAtt
     return typeof code === "string" ? code : undefined;
   }
 
-  async function sendWithRetries<T>(key: string, send: (key: string) => Promise<T>): Promise<T> {
-    let transientRetried = false;
+  async function sendWithRetries<T>(key: string, send: (key: string) => Promise<T>, resendLost: boolean): Promise<T> {
+    let transientRetried = !resendLost;
     let inProgressRetries = 0;
     let waitedMs = 0;
     for (;;) {
@@ -148,7 +156,7 @@ export function createCheckoutAttempts({ randomUUID, apiFailureOf }: CheckoutAtt
     return failure.status >= 400 && failure.status < 500;
   }
 
-  function run<T>(scope: string, basket: unknown, send: (key: string) => Promise<T>): Promise<T> {
+  function run<T>(scope: string, basket: unknown, send: (key: string) => Promise<T>, { resendLost = true }: CheckoutRunOptions = {}): Promise<T> {
     const signature = canonicalBasket(basket);
     let attempt = attempts.get(scope);
     if (!attempt || attempt.basket !== signature || (!attempt.inflight && Date.now() - attempt.startedAt > CHECKOUT_KEY_TTL_MS)) {
@@ -161,7 +169,7 @@ export function createCheckoutAttempts({ randomUUID, apiFailureOf }: CheckoutAtt
     const done = () => {
       if (attempts.get(scope) === current) attempts.delete(scope);
     };
-    const promise = sendWithRetries(current.key, send).then(
+    const promise = sendWithRetries(current.key, send, resendLost).then(
       (result) => {
         done();
         return result;

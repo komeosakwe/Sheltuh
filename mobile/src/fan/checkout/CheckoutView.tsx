@@ -20,6 +20,7 @@ import { BankCheckSheet } from "./BankCheckSheet";
 import {
   BACK_LABEL,
   BACK_TO_EVENT,
+  BOOKED_FREE,
   CARD_DECLINED,
   CARD_PAYMENTS_OFF,
   CARD_PAYMENTS_UNAVAILABLE,
@@ -42,7 +43,9 @@ import {
   NAME_LABEL,
   NO_FEE_LINE,
   NOT_FOUND,
+  NOT_FOUND_FREE,
   ORDER_FAILED,
+  ORDER_FAILED_FREE,
   PAID_LEGAL_LEAD,
   PAY_BUSY,
   PAY_BY_CARD,
@@ -187,8 +190,8 @@ export function checkoutWhen(event: Pick<DraftEvent, "startsAt" | "endsAt" | "ti
   return `${formatEventDateShort(event.startsAt, zone)} · ${timeRange(event)}${zoneSuffix(event.timeZone, event.state, event.startsAt)}`;
 }
 
-/** What an outcome other than Done says and offers (§6.3). */
-export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: Pick<DraftEvent, "title">, email: string | undefined, actions: Pick<CheckoutViewActions, "onBackToEvent" | "onViewTickets" | "onBuyOnWeb">): { copy: OutcomeCopy; actions: OutcomeAction[] } {
+/** What an outcome other than Done says and offers (§6.3). `free`: a free order's, which says nothing of a payment. */
+export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: Pick<DraftEvent, "title">, email: string | undefined, actions: Pick<CheckoutViewActions, "onBackToEvent" | "onViewTickets" | "onBuyOnWeb">, free = false): { copy: OutcomeCopy; actions: OutcomeAction[] } {
   const back = { label: BACK_TO_EVENT, onPress: actions.onBackToEvent };
   // Nothing can be paid in the app: the website's checkout, only when the buyer picks it.
   const onWeb: OutcomeAction[] = [
@@ -197,6 +200,15 @@ export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: 
   ];
   switch (outcome.kind) {
     case "processing":
+      if (free) {
+        return {
+          copy: BOOKED_FREE,
+          actions: [
+            { label: VIEW_TICKETS, onPress: actions.onViewTickets, variant: "solid" },
+            { ...back, variant: "outline" },
+          ],
+        };
+      }
       return { copy: PROCESSING, actions: [{ label: DONE, onPress: actions.onBackToEvent }] };
     case "time_up":
       return { copy: TIME_UP, actions: [{ label: START_AGAIN, onPress: actions.onBackToEvent }] };
@@ -219,9 +231,9 @@ export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: 
     case "couldnt_reserve":
       return { copy: couldntReserveCopy(outcome.eventTitle || event.title), actions: [back] };
     case "order_failed":
-      return { copy: ORDER_FAILED, actions: [back] };
+      return { copy: free ? ORDER_FAILED_FREE : ORDER_FAILED, actions: [back] };
     case "not_found":
-      return { copy: NOT_FOUND, actions: [{ label: VIEW_TICKETS, onPress: actions.onViewTickets }] };
+      return { copy: free ? NOT_FOUND_FREE : NOT_FOUND, actions: [{ label: VIEW_TICKETS, onPress: actions.onViewTickets }] };
     case "card_payments_off":
       return { copy: CARD_PAYMENTS_OFF, actions: [back] };
     case "stripe_unavailable":
@@ -313,7 +325,7 @@ export function CheckoutView(props: Props) {
 
   const ending = state.phase === "outcome" ? state.outcome : null;
   if (ending && ending.kind !== "done") {
-    const shown = outcomeView(ending, event, email, actions);
+    const shown = outcomeView(ending, event, email, actions, free);
     return (
       <View style={[styles.fill, { backgroundColor: palette.background }]}>
         <Header title={CHECKOUT_TITLE} onBack={onClose} backShown={canClose(state)} />

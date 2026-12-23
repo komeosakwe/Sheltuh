@@ -100,18 +100,23 @@ export function checkoutBody(input: CheckoutInput) {
  * its payment with getCheckoutPayment(orderId). A free order answers 201 `{url}`, its confirmation page
  * (checkoutOrderId reads the order id from it), or 202 `confirmation_sent` when the email isn't the account's own
  * verified one. Pressing again with the same basket shares the request in flight, or reuses the key after an error
- * (see lib/checkout-attempt-runner.ts); ApiError as the web's createCheckoutSession documents, with checkoutErrorCode.
+ * (see lib/checkout-attempt-runner.ts); a free one is never sent again by itself after a lost answer, as the server may
+ * have booked it and not know the key (src/fan/checkout/free-booking.ts looks first). ApiError as the web's createCheckoutSession documents, with checkoutErrorCode.
  */
 export function startCheckout(api: ApiClient, eventId: string, input: CheckoutInput): Promise<CheckoutResult> {
   if (!isUuid(eventId)) return Promise.reject(new ApiError(404, EVENT_NOT_FOUND));
   const body = checkoutBody(input);
-  return checkoutAttempts.run(eventId, body, (key) =>
-    api.request<CheckoutResult>(`/events/${eventId}/checkout`, {
-      method: "POST",
-      body,
-      headers: { "idempotency-key": key },
-      timeoutMs: CHECKOUT_REQUEST_TIMEOUT_MS,
-    }),
+  return checkoutAttempts.run(
+    eventId,
+    body,
+    (key) =>
+      api.request<CheckoutResult>(`/events/${eventId}/checkout`, {
+        method: "POST",
+        body,
+        headers: { "idempotency-key": key },
+        timeoutMs: CHECKOUT_REQUEST_TIMEOUT_MS,
+      }),
+    { resendLost: !input.free },
   );
 }
 

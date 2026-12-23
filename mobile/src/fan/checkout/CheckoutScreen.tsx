@@ -32,6 +32,7 @@ import {
 import { checkoutDraft, checkoutOpened, draftFigures, draftLines, draftSeats, isEmptyDraft, type CheckoutDraft, type DraftEvent } from "./checkout-draft";
 import { canClose, checkoutReducer, classifyFailure, closeCancels, initialCheckout, isFree, type CheckoutEvent, type CheckoutState, type Failure } from "./checkout-machine";
 import { checkoutSelections } from "./checkout-store";
+import { bookFree } from "./free-booking";
 import { holdTime } from "./CheckoutCountdown";
 import { CheckoutView } from "./CheckoutView";
 import { calendarUrl, shareStoryCard, storyCardUrl } from "./done-share";
@@ -107,6 +108,17 @@ export async function cancelPatiently(api: ApiClient, orderId: string): Promise<
       await sleep(wait);
     }
   }
+}
+
+/** What became of a seated order's seats: the cancel's answer, or null (it failed, or took SEAT_RELEASE_WAIT_MS). */
+async function seatsReleased(cancel: Promise<CancelOrderResult>): Promise<CancelOrderResult | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const gaveUp = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), SEAT_RELEASE_WAIT_MS);
+  });
+  const result = await Promise.race([cancel.catch(() => null), gaveUp]);
+  clearTimeout(timer);
+  return result;
 }
 
 /** Where Me → Tickets and a ticket are. */
@@ -458,6 +470,22 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     [api, dispatch, ensureStripe, email, handBack, prepareStripe, wallet, withBankCheck],
   );
 
+  /**
+   * A free order: issued already (its confirmation page's id), so the basket is done with now, whatever Back does next.
+   * One read, then Done; a read that fails is tried again (Confirming), as the tickets are theirs either way.
+   */
+  const freeBooked = useCallback(
+    async (orderId: string) => {
+      if (!api) return;
+      dispatch({ type: "order_created", orderId });
+      checkoutSelections.clear(eventId);
+      handBack({ kind: "done" });
+      const order = await getOrder(api, orderId).catch(() => null);
+      dispatch(order === null || order.status === "pending" ? { type: "confirming" } : { type: "order", order });
+    },
+    [api, dispatch, eventId, handBack],
+  );
+
   const pay = useCallback(async () => {
     const now = latest.current;
     if (now.phase === "starting" || now.phase === "paying" || !api) return;
@@ -506,7 +534,20 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
           dispatch({ type: "stripe_missing" });
           return;
         }
-        const result = await start(buyerName);
+        let result: CheckoutResult;
+        if (isFree(now)) {
+          // Looked for before and after, so a lost answer never books them twice (free-booking.ts).
+          const booking = await bookFree(api, { account: auth.userId, eventId, event: draft.event, figures: now.figures }, () => start(buyerName));
+          if (booking.kind === "unknown") {
+            dispatch({ type: "failure", failure: { kind: "maybe_booked" } });
+            return;
+          }
+          if (booking.kind === "booked") {
+            await freeBooked(booking.orderId);
+            return;
+          }
+          result = booking.result;
+        } else result = await start(buyerName);
         if ("status" in result) {
           dispatch({ type: "confirmation_sent", hours: result.expiresInHours });
           return;
@@ -518,25 +559,25 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         }
         if (isFree(now) && result.orderId !== undefined) {
           // Priced since the tickets were chosen: the buyer was told it's free, so the order goes and they choose again.
-          cancelPatiently(api, orderId).catch(() => undefined);
+          const cancel = cancelPatiently(api, orderId);
+          // Seats are held for it: back in the picker, the buyer hears whether they were released.
+          if (seated) handBack(seatReturnFromCancel(await seatsReleased(cancel)));
+          else cancel.catch(() => undefined);
           dispatch({ type: "failure", failure: { kind: "stock", message: NOT_FREE_ANY_MORE } });
           return;
         }
-        dispatch({ type: "order_created", orderId });
         if (result.orderId === undefined) {
-          // A free order: issued already (its confirmation page's id). One read, then Done; a read that fails is tried
-          // again (Confirming), as the tickets are theirs either way.
-          const order = await getOrder(api, orderId).catch(() => null);
-          dispatch(order === null || order.status === "pending" ? { type: "confirming" } : { type: "order", order });
+          await freeBooked(orderId);
           return;
         }
+        dispatch({ type: "order_created", orderId });
         await keepPending(orderId);
       }
       await payOrder(orderId, buyerName);
     } catch (err) {
       fail(err);
     }
-  }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail, clearBusyRetry, keepPending]);
+  }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail, clearBusyRetry, keepPending, freeBooked, eventId, draft.event, seated, handBack]);
 
   /**
    * The busy retry with the wallet chosen: the payment read again, nothing more. Apple Pay's and Google Pay's sheets open
@@ -615,12 +656,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       if (seated) {
         // The picker reads how it ended as it comes back into view: wait (a little) for the cancel's answer first.
         closing.current = true;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const gaveUp = new Promise<null>((resolve) => {
-          timer = setTimeout(() => resolve(null), SEAT_RELEASE_WAIT_MS);
-        });
-        Promise.race([cancel.catch(() => null), gaveUp]).then((result) => {
-          clearTimeout(timer);
+        seatsReleased(cancel).then((result) => {
           handBack(seatReturnFromCancel(result));
           closing.current = false;
           leave();
@@ -766,6 +802,8 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
         tries += 1;
       }
       if (tries < CONFIRM_POLL.tries) return later(CONFIRM_POLL.everyMs);
+      // A free order has no payment to ask about.
+      if (isFree(latest.current)) return dispatch({ type: "processing" });
       // Out of tries: what the payment says (Stripe still processing, or the webhook is late).
       try {
         const lookup = await getCheckoutPayment(api, orderId);

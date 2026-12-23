@@ -4,6 +4,7 @@ import { clockOffsetMs, formatAudExact, formatSeatLine, localDeadline, type Cust
 import {
   CANCELLED_NOTICE,
   CONFIRM_EMAIL_NOTICE,
+  FREE_UNKNOWN_NOTICE,
   GENERIC_NOTICE,
   NOT_CHARGED,
   OFFLINE_NOTICE,
@@ -59,7 +60,7 @@ export type NoticeKind =
   | "busy"
   /** Stripe's busy spell is over, and the wallet waits for the buyer's press (never opened by itself). */
   | "ready"
-  /** The SDK couldn't say how the payment went (PayResult `unknown`): never "not charged". */
+  /** The SDK couldn't say how the payment went (PayResult `unknown`), or a free booking's answer was lost. */
   | "unknown"
   | "offline"
   | "rate_limited"
@@ -119,6 +120,8 @@ export type Failure =
    * the screen asks again after `retryAfterMs` (the server's Retry-After), and Pay stays.
    */
   | { kind: "busy"; retryAfterMs: number | null }
+  /** Free tickets whose answer was lost, and that can't be found in the account's tickets: maybe booked, maybe not. */
+  | { kind: "maybe_booked" }
   | { kind: "name"; message: string }
   | { kind: "not_found" }
   /** 409 checkout_other_client / checkout_expired: start a new attempt (a new key) once, silently. */
@@ -366,6 +369,8 @@ function applyFailure(state: CheckoutState, failure: Failure): CheckoutState {
       return { ...withNotice(state, { kind: "held", text: TICKETS_HELD_NOTICE, tone: "foreground" }), changeTickets: true };
     case "busy":
       return withNotice(state, { kind: "busy", text: PAYMENT_BUSY_NOTICE, tone: "foreground" });
+    case "maybe_booked":
+      return withNotice(state, { kind: "unknown", text: FREE_UNKNOWN_NOTICE, tone: "danger" });
     case "name":
       return { ...state, phase: backFromStarting(state), nameError: failure.message };
     case "cancelled":
