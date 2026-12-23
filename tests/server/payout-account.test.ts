@@ -55,7 +55,7 @@ describe("GET /api/organisers/me/payout-account", () => {
     expect(res.body).toEqual({ account: { bankName: "WESTPAC BANKING CORPORATION", last4: "6789" } });
     expect(api.stripe.accounts.listExternalAccounts).toHaveBeenCalledWith("acct_test_1", { object: "bank_account", limit: 10 });
     // Never stored: nothing about the bank in the organiser's row.
-    const [row] = await api.db.query<Record<string, unknown>>(`select * from public.organisers where id = $1`, [organiser.organiserId]);
+    const [row] = await api.db.query<Record<string, unknown>>(`select to_jsonb(o) as organiser from public.organisers o where o.id = $1`, [organiser.organiserId]);
     expect(JSON.stringify(row)).not.toMatch(/6789|WESTPAC/);
   });
 
