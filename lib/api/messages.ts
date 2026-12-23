@@ -6,6 +6,7 @@ import type {
   MessagePage,
   MessageRecord,
   Paginated,
+  EventReportInput,
   ReportInput,
   ReportReceipt,
   StartConversationByProfileInput,
@@ -118,6 +119,12 @@ export async function blockMember(input: BlockInput, getToken: GetToken) {
 export async function unblockMember(blockId: string, getToken: GetToken) {
   const token = await getToken();
   await apiFetch<void>(`/blocks/${encodeURIComponent(blockId)}`, { method: "DELETE", token });
+}
+
+/** Reports an event to Sheltüh (never shown to its host). ApiError 404 (not one the caller can report), 429. */
+export async function reportEvent(input: EventReportInput, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<ReportReceipt>("/reports", { method: "POST", body: input, token });
 }
 
 /** Reports a member to Sheltüh. A copy of the messages is kept for review. ApiError 429 when rate-limited. */

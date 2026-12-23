@@ -6,11 +6,10 @@ import type { Db } from "../db";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
 import { parsePhotoDescription } from "../member-profile-input";
 import { isUuid } from "../pagination";
-import { PROFILE_COLUMNS, toProfile } from "../records";
 import type { Handler } from "../route";
 import type { MemberPhotoResult } from "../types";
 import { avatarResponse, AVATAR_VIEW_RATE_LIMIT, logAdminRead } from "./member-profiles";
-import { CALLER_SUSPENDED, NO_PROFILE, profileState, SUSPENDED } from "./profiles";
+import { CALLER_SUSPENDED, NO_PROFILE, ownProfile, profileState, SUSPENDED } from "./profiles";
 
 /**
  * Member photos (docs/architecture.md, "Member photos"): up to
@@ -43,9 +42,8 @@ function requireUploadsOn(): void {
 
 /** The caller's profile with every photo, and `photoId` among them (404 if it's gone since: deleted in another tab). */
 async function photoResult(db: Db, userId: string, photoId: string): Promise<MemberPhotoResult> {
-  const [row] = await db.query(`select ${PROFILE_COLUMNS} from public.profiles where user_id = $1`, [userId]);
-  if (!row) throw new HttpError(404, NO_PROFILE);
-  const profile = toProfile(row);
+  const profile = await ownProfile(db, userId);
+  if (!profile) throw new HttpError(404, NO_PROFILE);
   const photo = profile.photos?.find((p) => p.photoId === photoId);
   if (!photo) throw new HttpError(404, PHOTO_NOT_FOUND);
   return { photo, profile };

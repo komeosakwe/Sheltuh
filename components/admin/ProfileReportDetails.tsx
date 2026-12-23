@@ -16,8 +16,10 @@ export const PROFILE_FIELD_LABELS: Record<ProfileContentField, string> = {
   bio: "Bio",
   instagram: "Instagram",
   username: "Username",
+  cover: "Cover",
+  links: "Links",
 };
-const FIELDS: readonly ProfileContentField[] = ["avatar", "bio", "instagram", "username"];
+const FIELDS: readonly ProfileContentField[] = ["avatar", "bio", "instagram", "username", "cover", "links"];
 
 function errorText(err: unknown, fallback: string) {
   return err instanceof ApiError && err.status >= 400 && err.status < 500 ? err.message : fallback;
@@ -32,20 +34,27 @@ function listFields(fields: readonly ProfileContentField[]): string {
 /**
  * A profile report's evidence and moderation (docs/architecture.md, "Member
  * profiles"): the copies taken when it was reported (photo, fetched with the
- * admin's token from the report's own copy; username; bio; Instagram handle),
+ * admin's token from the report's own copy; username; bio; Instagram handle;
+ * links; cover),
  * the member's current profile (username included) and its moderation log on
- * request, and removing their photo, bio, Instagram or username with a reason
+ * request, and removing any of those with a reason
  * (logged, never the content).
  * Everything is member-supplied text, shown as text.
  */
 export default function ProfileReportDetails({ report, getToken }: { report: AdminReport; getToken: GetToken }) {
   const photo = useAvatarObjectUrl(report.reportedAvatarUrl, getToken);
+  const cover = useAvatarObjectUrl(report.reportedCoverUrl, getToken);
   // The profile as the last removal returned it, so "Their profile now" never
   // shows what was just removed. The report's copies above stay as they were.
   const [updated, setUpdated] = useState<UpdatedProfile>();
   const profileId = report.reportedProfileId;
   const hasCopies = Boolean(
-    report.reportedAvatarUrl || report.reportedBio || report.reportedInstagramHandle || report.reportedUsername,
+    report.reportedAvatarUrl ||
+      report.reportedBio ||
+      report.reportedInstagramHandle ||
+      report.reportedUsername ||
+      report.reportedCoverUrl ||
+      report.reportedLinks,
   );
 
   return (
@@ -89,6 +98,30 @@ export default function ProfileReportDetails({ report, getToken }: { report: Adm
                   )}
                 </dd>
               </div>
+              {report.reportedLinks && (
+                <div>
+                  <dt className="text-muted">Links</dt>
+                  {/* Text, not links: they're a reported member's. */}
+                  {report.reportedLinks.map((link) => (
+                    <dd key={link} className="break-all">
+                      {link}
+                    </dd>
+                  ))}
+                </div>
+              )}
+              {report.reportedCoverUrl && (
+                <div>
+                  <dt className="text-muted">Cover</dt>
+                  <dd className="mt-1 w-60 max-w-full bg-surface">
+                    {cover ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- a local object URL (admin-only photo copy)
+                      <img src={cover} alt="Reported profile cover" className="w-full object-cover" />
+                    ) : (
+                      <span className="block px-2 py-4 text-center text-xs text-muted">Loading cover…</span>
+                    )}
+                  </dd>
+                </div>
+              )}
             </dl>
           </div>
         ) : (
@@ -194,6 +227,20 @@ function CurrentProfile({ profileId, getToken, updated }: { profileId: string; g
             <span className="text-muted">Instagram: </span>
             {profile.instagramHandle ? `@${profile.instagramHandle}` : <span className="text-muted italic">None</span>}
           </p>
+          {profile.interests && (
+            <>
+              <p className="break-all">
+                <span className="text-muted">Links: </span>
+                {[...(profile.spotifyUrl ? [profile.spotifyUrl] : []), ...(profile.links ?? []).map((link) => link.url)].join(", ") || (
+                  <span className="text-muted italic">None</span>
+                )}
+              </p>
+              <p>
+                <span className="text-muted">Cover: </span>
+                {profile.hasCover ? "Has one" : <span className="text-muted italic">None</span>}
+              </p>
+            </>
+          )}
           {profile.moderationLog.length > 0 ? (
             <ol className="flex flex-col gap-1 border-l-2 border-surface-border pl-3 text-xs">
               {profile.moderationLog.map((entry, index) => (
@@ -213,7 +260,7 @@ function CurrentProfile({ profileId, getToken, updated }: { profileId: string; g
   );
 }
 
-/** Choose what to remove (photo, bio, Instagram, username), give a reason, Remove. */
+/** Choose what to remove (photo, bio, Instagram, username, cover, links), give a reason, Remove. */
 function RemoveContent({
   reportId,
   profileId,

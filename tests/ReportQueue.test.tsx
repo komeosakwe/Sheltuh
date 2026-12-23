@@ -113,6 +113,33 @@ describe("Admin: member reports", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Member suspended. Report closed.");
   });
 
+  it("an event report names the event and its reason, links to it, and is dismissed or dealt with: there's no member to suspend", async () => {
+    adminListReports.mockResolvedValue({
+      items: [
+        report("r1", {
+          targetType: "event",
+          reason: "not_as_described",
+          reportedDisplayName: undefined,
+          reportedAccountExists: false,
+          eventTitle: "Neon Static",
+          eventId: "e-1",
+        }),
+      ],
+    });
+    adminResolveReport.mockResolvedValue(report("r1", { status: "actioned" }));
+    renderQueue();
+    const heading = await screen.findByRole("heading", { name: "It wasn’t as described: Neon Static" });
+    const article = heading.closest("article") as HTMLElement;
+    expect(within(article).getByRole("link", { name: "Open the event" })).toHaveAttribute("href", "/admin/events/e-1/edit");
+    expect(article).not.toHaveTextContent(/Account deleted|Suspending isn’t available|Met at/);
+    expect(within(article).queryByRole("button", { name: "Suspend member" })).toBeNull();
+    fireEvent.click(within(article).getByRole("button", { name: "Dealt with" }));
+    await waitFor(() =>
+      expect(adminResolveReport).toHaveBeenCalledWith("r1", { action: "action", note: undefined }, expect.any(Function)),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Report closed as dealt with.");
+  });
+
   it("409 (someone else resolved it): the report leaves the queue and that's announced", async () => {
     adminListReports.mockResolvedValue({ items: [report("r1")] });
     adminResolveReport.mockRejectedValue(new ApiError(409, "This report has already been resolved."));
@@ -178,16 +205,16 @@ describe("Admin: member reports", () => {
     expect(summary?.querySelector("[aria-hidden='true']")).toHaveTextContent("▸");
   });
 
-  it("keeps its filter in ?status=, with plain labels: a suspended member's reports are under Member suspended", async () => {
+  it("keeps its filter in ?status=, with plain labels: a suspended member's reports are under Action taken", async () => {
     fakeUrl.set("status=actioned");
     adminListReports.mockResolvedValue({ items: [] });
     renderQueue();
     expect(await screen.findByText("None yet")).toBeInTheDocument();
     expect(adminListReports).toHaveBeenCalledWith("actioned", expect.any(Function));
     const group = screen.getByRole("group", { name: "Show reports" });
-    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open", "Member suspended", "Dismissed"]);
-    expect(within(group).getByRole("button", { name: "Member suspended" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Reports: member suspended");
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open", "Action taken", "Dismissed"]);
+    expect(within(group).getByRole("button", { name: "Action taken" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Reports: action taken");
     fireEvent.click(within(group).getByRole("button", { name: "Open" }));
     expect(fakeUrl.replace).toHaveBeenLastCalledWith("/admin/reports", { scroll: false });
     await waitFor(() => expect(adminListReports).toHaveBeenLastCalledWith("open", expect.any(Function)));

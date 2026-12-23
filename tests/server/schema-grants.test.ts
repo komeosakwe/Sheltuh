@@ -186,6 +186,8 @@ describe("Data API lock-out", () => {
       { table_name: "payment_exceptions", rls: true },
       { table_name: "platform_rate_limits", rls: true },
       { table_name: "profile_avatars", rls: true },
+      { table_name: "profile_covers", rls: true },
+      { table_name: "profile_extras", rls: true },
       { table_name: "profile_moderation_log", rls: true },
       { table_name: "profile_photos", rls: true },
       { table_name: "rate_limits", rls: true },
@@ -885,6 +887,29 @@ describe("Data API lock-out", () => {
     const [policies] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_policy p
         where p.polrelid in ('private.member_privacy'::regclass, 'private.member_follows'::regclass, 'private.order_accounts'::regclass)`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
+  it("the profile extras and event report functions exist, pin search_path, aren't security definer or client-executable; the tables have no policies", async () => {
+    const names = [
+      "admin_remove_profile_content",
+      "file_event_report",
+      "file_profile_report",
+      "profile_interests_ok",
+      "profile_links_ok",
+      "purge_social_data",
+      "resolve_report",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p
+        where p.polrelid in ('private.profile_covers'::regclass, 'private.profile_extras'::regclass)`,
     );
     expect(policies.n).toBe(0);
   });

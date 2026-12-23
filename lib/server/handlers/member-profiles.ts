@@ -3,8 +3,9 @@ import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "
 import { followerCountOf, followsMe, hidesGoing, memberSocialReady, myFollowOf } from "../member-social";
 import { parseMessageText } from "../message-input";
 import { isUuid } from "../pagination";
+import { extrasOf, profileExtrasReady } from "../profile-extras";
 import {
-  ADMIN_PROFILE_SELECT,
+  adminProfileSelect,
   avatarVersionOf,
   conversationVisibleTo,
   EVENT_SELECT,
@@ -78,7 +79,7 @@ export function avatarResponse(req: Request, data: Uint8Array, version: string, 
 /**
  * GET /api/profiles/[profileId] — verified members with a profile that isn't
  * suspended; rate-limited (429). The display name, username, bio, Instagram
- * handle, photo, member photos, the open events the member has opted in to,
+ * handle, photo, member photos, cover, links and interests, the open events the member has opted in to,
  * and whether the caller can message them; their follower count, the follow
  * between the two, and their Been to count if they show it. With their "Show
  * me as going" off (`goingHidden`): no events, no Been to, no messaging. 404
@@ -122,6 +123,7 @@ export const getMemberProfile: Handler<{ profileId: string }> = async (req, { pr
             ${avatarVersionOf("p.user_id")} as avatar_version,
             ${photosOf("p.user_id")} as photos,
             ${social ? socialColumns : ""}
+            ${(await profileExtrasReady(db)) ? `${extrasOf("p.user_id")} as extras,` : ""}
             (p.user_id <> $1 ${social ? bothShown : ""}
               and exists (select 1 from public.event_attendees a
                             join public.event_attendees mine on mine.event_id = a.event_id and mine.user_id = $1
@@ -210,7 +212,7 @@ export const getMemberAvatar: Handler<{ profileId: string }> = async (req, { pro
 // Admin
 // ---------------------------------------------------------------------------
 
-const CONTENT_FIELDS: readonly ProfileContentField[] = ["avatar", "bio", "instagram", "username"];
+const CONTENT_FIELDS: readonly ProfileContentField[] = ["avatar", "bio", "instagram", "username", "cover", "links"];
 
 /** GET /api/admin/profiles/[profileId] — admin: the profile whatever its visibility, and its moderation log. Logged. */
 export const adminGetMemberProfile: Handler<{ profileId: string }> = async (
@@ -220,7 +222,7 @@ export const adminGetMemberProfile: Handler<{ profileId: string }> = async (
 ) => {
   const admin = await requireAdmin(req, verifyAccessToken);
   if (!isUuid(profileId)) throw new HttpError(404, NOT_FOUND);
-  const [row] = await db.query(`${ADMIN_PROFILE_SELECT} where p.public_id = $1`, [profileId]);
+  const [row] = await db.query(`${adminProfileSelect(await profileExtrasReady(db))} where p.public_id = $1`, [profileId]);
   if (!row) throw new HttpError(404, NOT_FOUND);
   logAdminRead(admin.userId, `member profile ${profileId}`);
   return okPrivate(toAdminMemberProfile(row));
@@ -228,7 +230,7 @@ export const adminGetMemberProfile: Handler<{ profileId: string }> = async (
 
 /**
  * POST /api/admin/profiles/[profileId]/remove-content {fields, reason} —
- * admin: removes the member's photo, bio, Instagram handle and/or username
+ * admin: removes the member's photo, bio, Instagram handle, username, cover and/or links
  * (private.admin_remove_profile_content; a username is held for 30 days and
  * the member's change clock restarts), logged with the admin and reason
  * (never the content). 200 with the profile and `removed` (empty when none
@@ -248,7 +250,7 @@ export const adminRemoveProfileContent: Handler<{ profileId: string }> = async (
     fields.length === 0 ||
     !fields.every((f) => CONTENT_FIELDS.includes(f as ProfileContentField))
   ) {
-    errors.fields = "Choose what to remove: avatar, bio, instagram or username.";
+    errors.fields = "Choose what to remove: avatar, bio, instagram, username, cover or links.";
   }
   const reason = parseMessageText(body.reason, "reason", errors, { allowLinks: true, label: "Reasons", maxLength: 500 });
   if (Object.keys(errors).length > 0) fail(errors);
@@ -262,6 +264,6 @@ export const adminRemoveProfileContent: Handler<{ profileId: string }> = async (
   if (result.result !== "removed" && result.result !== "unchanged") {
     throw new Error(`Unexpected admin_remove_profile_content result: ${result.result}`);
   }
-  const [row] = await db.query(`${ADMIN_PROFILE_SELECT} where p.public_id = $1`, [profileId]);
+  const [row] = await db.query(`${adminProfileSelect(await profileExtrasReady(db))} where p.public_id = $1`, [profileId]);
   return okPrivate({ ...toAdminMemberProfile(row), removed: result.removed ?? [] });
 };

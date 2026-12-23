@@ -12,7 +12,7 @@ export const CHECK_IN_LOG_MONTHS = 25;
 
 /**
  * A resolved report about a message keeps its copy of the evidence this many years after it was resolved:
- * private.purge_social_data, last defined in supabase/migrations/20261223000000_member_social.sql.
+ * private.purge_social_data, last defined in supabase/migrations/20261223000100_profile_extras_event_reports.sql.
  */
 export const RESOLVED_REPORT_YEARS = 2;
 
