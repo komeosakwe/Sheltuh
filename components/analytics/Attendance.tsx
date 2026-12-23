@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { Panel } from "@/components/ui/Section";
+import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import { formatCount } from "@/lib/analytics-format";
 import type { AnalyticsEventSummary, EventAttendance } from "@/lib/api/types";
 import { backLinkClass } from "./shared";
+import DataTable from "./DataTable";
+import { doorScans, type DoorScans } from "@/lib/door-scans";
 
 /**
  * Door check-ins against tickets sold, all-time (docs/architecture.md,
- * "Organiser analytics" → Attendance). `attendance` is null until a ticket
+ * "Organiser analytics" → What the report says about the door). Unscanned
+ * tickets are never called no-shows. `attendance` is null until a ticket
  * sells, and absent from older responses (then nothing shows).
  */
 export default function Attendance({
@@ -19,19 +23,24 @@ export default function Attendance({
   /** The organiser's door link; off in an admin's read-only report (the door is the organiser's). */
   doorLink?: boolean;
 }) {
+  const now = useMinuteNow();
   if (attendance === undefined) return null;
   const sold = attendance?.ticketsSold ?? 0;
   const checkedIn = attendance?.checkedIn ?? 0;
   const percent = sold > 0 ? Math.round((checkedIn / sold) * 100) : null;
+  const scans = doorScans({ checkedIn, ticketsSold: sold }, event.endsAt, now);
+  const types = attendance?.byTicketType ?? [];
 
   return (
     <Panel title="At the door" titleId="at-the-door">
       {attendance === null || sold === 0 ? (
-        <p className="text-sm text-muted">No tickets have been sold yet, so there&rsquo;s no one to check in.</p>
+        <p className="text-sm text-muted">There are no sold tickets to check in.</p>
+      ) : scans !== "counted" ? (
+        <FewScans scans={scans} checkedIn={checkedIn} sold={sold} />
       ) : (
         <dl className="flex flex-col gap-2">
           <dt className="eyebrow text-muted">Checked in</dt>
-          <dd className="font-heading text-[1.75rem] leading-8 font-extrabold tabular-nums sm:text-[2.5rem] sm:leading-10">
+          <dd className="font-heading text-[1.75rem] leading-8 font-extrabold tabular-nums @5xl:text-[2.5rem] @5xl:leading-10">
             {formatCount(checkedIn)}
           </dd>
           <dd className="text-sm text-muted">
@@ -39,11 +48,55 @@ export default function Attendance({
           </dd>
         </dl>
       )}
+      {checkedIn > 0 && checkedIn < sold && scans !== "few" && (
+        <p className="mt-2 text-sm">Anyone let in without a scan isn&rsquo;t counted.</p>
+      )}
+      {checkedIn > 0 && types.length > 1 && (
+        <div className="mt-6">
+          <DataTable
+            caption="Check-ins by ticket type, all time"
+            columns={[
+              { key: "type", label: "Ticket type" },
+              { key: "sold", label: "Sold", numeric: true },
+              { key: "scanned", label: "Scanned", numeric: true },
+            ]}
+            rows={types.map((type) => ({
+              key: type.ticketTypeId,
+              header: type.name,
+              cells: [formatCount(type.ticketsSold), formatCount(type.checkedIn)],
+            }))}
+          />
+        </div>
+      )}
       {doorLink && event.status === "published" && (
         <Link href={`/dashboard/${encodeURIComponent(event.eventId)}/check-in`} className={`${backLinkClass} mt-2`}>
           Open door check-in
         </Link>
       )}
     </Panel>
+  );
+}
+
+/** Nothing scanned, or too little to stand for the turnout: words or the plain count, never a percentage. */
+function FewScans({ scans, checkedIn, sold }: { scans: Exclude<DoorScans, "counted">; checkedIn: number; sold: number }) {
+  const one = sold === 1;
+  const tickets = one ? "The 1 ticket sold" : `None of the ${formatCount(sold)} tickets sold`;
+  const [value, meaning] = {
+    "not-yet": ["Not scanned yet", `${tickets} ${one ? "hasn’t" : "have"} been scanned.`],
+    "not-scanned": [
+      "Not scanned",
+      `${tickets} ${one ? "wasn’t" : "were"} scanned at the door, so we can’t say how many people came.`,
+    ],
+    deleted: ["No record", "Check-ins are deleted 25 months after an event ends."],
+    "few-so-far": [`${formatCount(checkedIn)} of ${formatCount(sold)} scanned`, null],
+    few: [`${formatCount(checkedIn)} of ${formatCount(sold)} scanned`, "Most tickets weren’t scanned, so this isn’t the turnout."],
+  }[scans];
+  return (
+    <dl className="flex flex-col gap-2">
+      <dt className="eyebrow text-muted">Checked in</dt>
+      <dd className="font-heading text-[1.75rem] leading-8 font-extrabold tabular-nums @5xl:text-[2.5rem] @5xl:leading-10">{value}</dd>
+      {meaning && <dd className="text-sm">{meaning}</dd>}
+      {checkedIn > 0 && <dd className="text-sm text-muted">All time, whatever the dates above.</dd>}
+    </dl>
   );
 }

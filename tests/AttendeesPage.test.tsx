@@ -100,6 +100,25 @@ describe("Attendees", () => {
     expect(screen.getByRole("button", { name: "Past" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("an ended event nobody scanned says Not scanned, never 0; one still on keeps its 0", async () => {
+    getOrganiserEventsSummary.mockResolvedValue({
+      items: [
+        event("evt-old", "Summer Sessions", {
+          stage: "ended",
+          endsAt: new Date(Date.now() - 86_400_000).toISOString(),
+          attendance: { tickets: 140, checkedIn: 0, transfers: 0 },
+        }),
+        event("evt-on", "Here & Now", { attendance: { tickets: 64, checkedIn: 0, transfers: 0 } }),
+      ],
+      counts: COUNTS,
+    });
+    renderPage();
+    const values = async (name: string) =>
+      within(await screen.findByRole("article", { name })).getAllByRole("definition").map((d) => d.textContent);
+    expect(await values("Summer Sessions")).toEqual(["140", "Not scanned", "0"]);
+    expect(await values("Here & Now")).toEqual(["64", "0", "0"]);
+  });
+
   it("says when the events couldn't load, and Try again loads them", async () => {
     getOrganiserEventsSummary.mockRejectedValueOnce(new Error("Network down"));
     renderPage();

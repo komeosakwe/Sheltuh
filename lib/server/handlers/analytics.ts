@@ -48,8 +48,9 @@ import { requireApprovedOrganiser } from "./organiser-guard";
  *
  * Sales are `paid` orders only (free orders are A$0 paid orders), counted on
  * the Melbourne day the order was placed, with money from the orders' own
- * snapshots, less any Support Sheltüh (ORGANISER_GROSS). Views are the
- * aggregate daily counters (event_view_counts).
+ * snapshots, less any Support Sheltüh and any partial refund
+ * (ORGANISER_GROSS, BOOKING_FEES). Views are the aggregate daily counters
+ * (event_view_counts).
  */
 
 const TZ = "Australia/Melbourne";
@@ -63,12 +64,27 @@ const paidInRange = (from: string, to: string) => `o.status = 'paid'
 const TICKETS = `(select coalesce(sum((li ->> 'quantity')::int * coalesce((li ->> 'admits')::int, 1)), 0) from jsonb_array_elements(o.line_items) li)`;
 
 /**
+ * SQL: `cents` (an integer expression over order `o`) less its share of a
+ * partial refund. A partly refunded order stays `paid`, and only the amount
+ * refunded is known (never what it was for: docs/architecture.md, "Refunds
+ * made in Stripe"), so it's shared across the payment in proportion, as
+ * Stripe shares it between the organiser's transfer and the application fee.
+ */
+const lessRefund = (cents: string) => `(case when o.amount_refunded_cents > 0 and o.total_cents > 0
+  then round((${cents})::numeric * greatest(o.total_cents - o.amount_refunded_cents, 0) / o.total_cents)::int
+  else ${cents} end)`;
+
+/**
  * SQL: what order `o` brought in for the organiser's event: what the buyer
  * paid less any Support Sheltüh, which is all the platform's (it's in
- * total_cents, never in application_fee_cents). Gross, fees and net never
- * include it, so net (gross − fees) is still the organiser's transfer.
+ * total_cents, never in application_fee_cents), and less any partial refund.
+ * Gross, fees and net never include support, so net (gross − fees) is still
+ * the organiser's share. Always paired with BOOKING_FEES.
  */
-export const ORGANISER_GROSS = `(o.total_cents - o.support_cents)`;
+export const ORGANISER_GROSS = lessRefund("(o.total_cents - o.support_cents)");
+
+/** SQL: the platform's booking fee on order `o`, less its share of any partial refund. */
+export const BOOKING_FEES = lessRefund("o.application_fee_cents");
 
 /** SQL: the Melbourne day order `o` was placed. */
 const ORDER_DAY = `(o.created_at at time zone '${TZ}')::date`;
@@ -132,9 +148,9 @@ async function eventPeriod(db: Db, eventId: string, range: DateRange): Promise<E
     ),
     db.query(
       `select x.day::text as day, x.tracking_code, count(*)::int as orders, sum(x.tickets)::bigint as tickets,
-              sum(x.total_cents)::bigint as gross, sum(x.application_fee_cents)::bigint as fees,
+              sum(x.gross_cents)::bigint as gross, sum(x.fees_cents)::bigint as fees,
               grouping(x.day) as g_day, grouping(x.tracking_code) as g_code
-         from (select ${ORDER_DAY} as day, o.tracking_code, ${ORGANISER_GROSS} as total_cents, o.application_fee_cents, ${TICKETS} as tickets
+         from (select ${ORDER_DAY} as day, o.tracking_code, ${ORGANISER_GROSS} as gross_cents, ${BOOKING_FEES} as fees_cents, ${TICKETS} as tickets
                  from public.orders o
                 where o.event_id = $1 and ${paidInRange("$2", "$3")}) x
         group by grouping sets ((), (x.day), (x.tracking_code))`,
@@ -173,16 +189,19 @@ async function eventPeriod(db: Db, eventId: string, range: DateRange): Promise<E
   return period;
 }
 
+/** Partly refunded orders' lines are kept apart (by total and amount refunded), so a refund comes off its own order's ticket types. */
 async function ticketLineGroups(db: Db, eventId: string, range: DateRange): Promise<LineGroup[]> {
   const rows = await db.query(
     `select li ->> 'ticketTypeId' as id, max(li ->> 'ticketTypeName') as name, (li ->> 'unitPriceCents')::int as unit,
             li ->> 'feePolicy' as policy, coalesce((li ->> 'admits')::int, 1) as admits,
+            case when o.amount_refunded_cents > 0 then o.total_cents end as part_total,
+            nullif(o.amount_refunded_cents, 0) as part_refunded,
             sum((li ->> 'quantity')::int)::bigint as qty
        from public.orders o
       cross join lateral jsonb_array_elements(o.line_items) li
       where o.event_id = $1 and ${paidInRange("$2", "$3")}
-      group by li ->> 'ticketTypeId', (li ->> 'unitPriceCents')::int, li ->> 'feePolicy', coalesce((li ->> 'admits')::int, 1)
-      order by 1, 3, 4, 5`,
+      group by li ->> 'ticketTypeId', (li ->> 'unitPriceCents')::int, li ->> 'feePolicy', coalesce((li ->> 'admits')::int, 1), 6, 7
+      order by 1, 3, 4, 5, 6 nulls first, 7`,
     [eventId, range.from, range.to],
   );
   return rows.map((r) => ({
@@ -192,6 +211,7 @@ async function ticketLineGroups(db: Db, eventId: string, range: DateRange): Prom
     feePolicy: r.policy as FeePolicy,
     quantity: n(r.qty),
     ...(n(r.admits) > 1 ? { admits: n(r.admits) } : {}),
+    ...(n(r.part_total) > 0 ? { refund: { totalCents: n(r.part_total), refundedCents: n(r.part_refunded) } } : {}),
   }));
 }
 
@@ -378,9 +398,9 @@ export async function organiserPeriod(db: Db, organiserId: string, range: DateRa
     ),
     db.query(
       `select x.event_id, x.day::text as day, count(*)::int as orders, sum(x.tickets)::bigint as tickets,
-              sum(x.total_cents)::bigint as gross, sum(x.application_fee_cents)::bigint as fees,
+              sum(x.gross_cents)::bigint as gross, sum(x.fees_cents)::bigint as fees,
               grouping(x.event_id) as g_event, grouping(x.day) as g_day
-         from (select o.event_id, ${ORDER_DAY} as day, ${ORGANISER_GROSS} as total_cents, o.application_fee_cents, ${TICKETS} as tickets
+         from (select o.event_id, ${ORDER_DAY} as day, ${ORGANISER_GROSS} as gross_cents, ${BOOKING_FEES} as fees_cents, ${TICKETS} as tickets
                  from public.orders o
                 where o.organiser_id = $1 and ${paidInRange("$2", "$3")}) x
         group by grouping sets ((), (x.event_id), (x.day))`,

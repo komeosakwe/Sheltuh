@@ -3474,8 +3474,14 @@ the Melbourne day the order was placed. Money is integer cents from the
 orders' own snapshots: gross is `total_cents` less `support_cents` (what
 buyers paid for the event: Support Sheltüh is the platform's), fees is
 `application_fee_cents` (the platform's booking fee, whoever paid it), net
-is gross − fees (what Stripe pays the organiser; Stripe's processing fee is
-the platform's). Only the per-ticket-type split is re-derived, with
+is gross − fees (the organiser's share; Stripe's processing fee is the
+platform's). A partly refunded order stays `paid`, so it and its tickets
+still count, and the refund comes off its own day: each of its amounts is
+kept in proportion, `× (total_cents − amount_refunded_cents) ÷ total_cents`
+(`ORGANISER_GROSS`, `BOOKING_FEES`), so without support gross falls by
+exactly the amount refunded. Only the amount refunded is known, not how it
+was split in Stripe, so net is what a proportional refund leaves; the
+Payouts page still shows shares before partial refunds. Only the per-ticket-type split is re-derived, with
 `lib/fees.ts`, and then reconciled to the snapshots so the rows always add
 up to the totals, even if the fee rules change. Conversion is orders ÷ views
 (null with no views, or when part of the range is before views were counted).
@@ -3496,6 +3502,18 @@ dollars; the file starts with a UTF-8 BOM for Excel.
 
 **Followers**: the overview's `followerCount` is the exact number of members
 following the organiser now (the public profile only shows it from 10).
+
+**What the report says about the door** (`lib/door-scans.ts`, `Attendance.tsx`):
+tickets that weren't scanned are never called no-shows. Nothing scanned reads
+"Not scanned" ("Not scanned yet" before the end, "No record" from two years
+after it, when check-ins may have been deleted), and under 10% scanned is the
+plain count ("2 of 140 scanned") with no percentage. From 10% it's the count
+and its share, with a line that anyone let in without a scan isn't counted.
+With several ticket types and any scan there's a table by type. Beside it,
+`waitlistCount` ("No record" 30 days after the end, when waitlists are
+deleted). The CSV has both, in the same words, as do the Attendees page and
+the after-event email for an event nobody scanned. External events show
+neither.
 
 **Attendance**: the event report's `attendance` compares tickets checked in
 at the door with tickets sold (tickets of `paid` orders, all-time rather than
@@ -3523,8 +3541,8 @@ reads 0). Orders (and so their `tracking_code`) are kept as financial records.
 
 **Later stages (not built):**
 
-- Attendee registrations with geography: needs a privacy review; at most a
-  suburb or postcode, from Stripe Checkout.
+- Where attendees come from: not collected, and the pages don't promise it.
+  It would need a privacy review first.
 - Unique visitors: deliberately impossible under the no-cookie, no-IP model.
 - Orders by referrer source: orders only carry a tracking code, not the
   view's source bucket.
@@ -3829,13 +3847,12 @@ in the address opens a filter.
   `grossCents` is the analytics gross over the event's whole life: every
   `paid` order's `total_cents − support_cents` (refunded, refund-pending,
   pending and failed orders left out), and `netCents` that less the orders'
-  `application_fee_cents` (the organiser's expected share before refunds and
-  disputes, as analytics' net), in one
+  `application_fee_cents` (the organiser's expected share before disputes, as
+  analytics' net), both less any partial refund, in one
   grouped read for the page's events (`orders_event_paid_created_idx`). Which
   of the two the cards show is owner question 39 (built: gross, as drawn and
-  as the analytics pages label it). Like analytics, neither subtracts a
-  partial refund (`amount_refunded_cents` on a still-`paid` order) or flags a
-  disputed payment: owner question 45. `free`: Sheltüh-ticketed with ticket
+  as the analytics pages label it). Like analytics, neither flags a disputed
+  payment: owner question 45. `free`: Sheltüh-ticketed with ticket
   types all priced 0, or external with `externalFree`. External events have
   no Sheltüh sales: 0 tickets, capacity and gross.
 - **Attendance** (Events tab only, Sheltüh-ticketed events only:

@@ -14,18 +14,6 @@ export function AnalyticsPrivacyNote() {
   );
 }
 
-/** Layout reserve for later stages (§5.17). No fake chart, no placeholder numbers. */
-export function LaterStagesNote() {
-  return (
-    <section className="border-t border-surface-border pt-5">
-      <p className="eyebrow text-muted">Coming later</p>
-      <p className="mt-2 max-w-2xl text-sm text-muted">
-        Which suburbs your attendees come from. It&rsquo;ll appear here when it&rsquo;s ready.
-      </p>
-    </section>
-  );
-}
-
 /** "—" footnotes for views (§5.19): when counting began, and days where some views may be missing. */
 export function ViewsFootnote({
   coverage,

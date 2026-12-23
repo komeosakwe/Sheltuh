@@ -11,6 +11,7 @@ import type {
   TicketTypeSales,
 } from "@/lib/api/types";
 import type { FeePolicy } from "@/lib/types";
+import { doorScans, waitlistDeleted } from "@/lib/door-scans";
 import { calculateBookingFeeCents, calculateOrderSummary } from "@/lib/fees";
 import { eachDay } from "./analytics-range";
 import type { CsvCell } from "./csv";
@@ -19,8 +20,8 @@ import type { CsvCell } from "./csv";
  * The arithmetic behind the analytics routes, kept free of SQL so it can be
  * unit-tested. Order-level money always comes from the orders' own priced
  * snapshots (total_cents less any Support Sheltüh, which is the platform's,
- * and application_fee_cents, the booking fee: exactly what Stripe was told);
- * only the per-ticket-type split is re-derived, with lib/fees.ts.
+ * and application_fee_cents, the booking fee: exactly what Stripe was told),
+ * less any partial refund; only the per-ticket-type split is re-derived, with lib/fees.ts.
  */
 
 /** Paid-order sums as they come out of SQL. */
@@ -139,16 +140,25 @@ export interface LineGroup {
   feePolicy: FeePolicy;
   /** Tickets bought (groups, for a group ticket: money is per ticket). */
   quantity: number;
+  /** From partly refunded orders: what each cost its buyer in all, and how much of that went back. */
+  refund?: { totalCents: number; refundedCents: number };
   /** People each ticket admits (a group ticket); absent or 1 for a single ticket. Counts in `ticketsSold` are people. */
   admits?: number;
 }
 
+/** `cents` less its share of the group's partial refund (as `lessRefund` in handlers/analytics.ts does for the order). */
+function afterRefund(cents: number, refund: LineGroup["refund"]): number {
+  if (!refund) return cents;
+  return Math.round((cents * Math.max(refund.totalCents - refund.refundedCents, 0)) / refund.totalCents);
+}
+
 /**
  * Sales per ticket type. Each group's gross and fees are worked out with
- * lib/fees.ts (the same functions checkout priced the orders with), then
- * reconciled to the orders' snapshot totals: if the fee rules were different
- * when some orders were placed, the snapshot difference is spread in
- * proportion, so the rows always add up to the event's totals exactly.
+ * lib/fees.ts (the same functions checkout priced the orders with), less its
+ * share of any partial refund, then reconciled to the orders' snapshot
+ * totals: if the fee rules were different when some orders were placed, the
+ * snapshot difference is spread in proportion, so the rows always add up to
+ * the event's totals exactly.
  */
 export function ticketTypeSales(
   current: TicketTypeInput[],
@@ -160,8 +170,8 @@ export function ticketTypeSales(
     return {
       group: g,
       face: summary.subtotalCents,
-      gross: summary.totalCents,
-      fees: calculateBookingFeeCents(g.unitPriceCents) * g.quantity,
+      gross: afterRefund(summary.totalCents, g.refund),
+      fees: afterRefund(calculateBookingFeeCents(g.unitPriceCents) * g.quantity, g.refund),
     };
   });
   const gross = allocate(
@@ -217,9 +227,12 @@ function eventHeader(event: AnalyticsEventSummary, range: DateRange, viewsTracke
     ["From", range.from],
     ["To", range.to],
     ["Views counted since", viewsTrackedSince],
-    ["Money", "AUD. Gross = what buyers paid; Fees = Sheltüh booking fees; Net = Gross − Fees (your payout)."],
+    ["Money", MONEY_NOTE],
   ];
 }
+
+const MONEY_NOTE =
+  "AUD. Gross = what buyers paid, less refunds; Fees = Sheltüh booking fees, less their share of refunds; Net = Gross − Fees (your share).";
 
 const MONEY_HEADERS = ["Gross (AUD)", "Fees (AUD)", "Net (AUD)"];
 
@@ -230,7 +243,8 @@ function unreliableNote(days: AnalyticsDay[]): CsvCell[][] {
 }
 const moneyCells = (m: MoneyTotals): CsvCell[] => [{ cents: m.grossCents }, { cents: m.feesCents }, { cents: m.netCents }];
 
-export function eventAnalyticsCsv(a: EventAnalytics): CsvCell[][] {
+/** `now` (ms since the epoch) decides what no check-ins means (lib/door-scans.ts), as on the page. */
+export function eventAnalyticsCsv(a: EventAnalytics, now: number = Date.now()): CsvCell[][] {
   const rows: CsvCell[][] = [...eventHeader(a.event, a.range, a.viewsTrackedSince), []];
 
   rows.push(["Date", "Views", "Orders", "Tickets sold", ...MONEY_HEADERS]);
@@ -256,6 +270,8 @@ export function eventAnalyticsCsv(a: EventAnalytics): CsvCell[][] {
   }
 
   if (a.outboundClicks) rows.push([], ...outboundCsv(a.outboundClicks));
+  // An external event's tickets and waitlist, if any, are the other site's.
+  else rows.push(...doorCsv(a, now), ...waitlistCsv(a, now));
 
   if (a.previous) {
     rows.push([]);
@@ -266,6 +282,26 @@ export function eventAnalyticsCsv(a: EventAnalytics): CsvCell[][] {
     rows.push(["Total", p.views, p.orders, p.ticketsSold, ...moneyCells(p)]);
   }
   return rows;
+}
+
+/** Tickets scanned at the door against tickets sold, per ticket type: words instead of zeros when nothing was scanned. */
+function doorCsv(a: EventAnalytics, now: number): CsvCell[][] {
+  if (!a.attendance) return [];
+  const scans = doorScans(a.attendance, a.event.endsAt, now);
+  const scanned = (n: number): CsvCell => (scans === "not-scanned" ? "Not scanned" : scans === "deleted" ? "No record" : n);
+  return [
+    [],
+    ["At the door (all time)", "Tickets sold", "Tickets scanned"],
+    ...a.attendance.byTicketType.map((t): CsvCell[] => [t.name, t.ticketsSold, scanned(t.checkedIn)]),
+    ["Total", a.attendance.ticketsSold, scanned(a.attendance.checkedIn)],
+    ["Anyone let in without a scan isn't counted."],
+  ];
+}
+
+function waitlistCsv(a: EventAnalytics, now: number): CsvCell[][] {
+  if (a.waitlistCount === undefined) return [];
+  const deleted = a.waitlistCount === 0 && waitlistDeleted(a.event.endsAt, now);
+  return [[], ["People on the waitlist now", deleted ? "No record" : a.waitlistCount]];
 }
 
 /** Ticket-link clicks (external ticketing): per day, the total and any days the click cap was reached. */
@@ -285,7 +321,7 @@ export function overviewCsv(o: AnalyticsOverview): CsvCell[][] {
     ["To", o.range.to],
     ...(o.previous ? [["Previous period", `${o.previous.range.from} to ${o.previous.range.to}`]] : []),
     ["Views counted since", o.viewsTrackedSince],
-    ["Money", "AUD. Gross = what buyers paid; Fees = Sheltüh booking fees; Net = Gross − Fees (your payout)."],
+    ["Money", MONEY_NOTE],
     [],
   ];
   const line = (t: AnalyticsTotals): CsvCell[] => [t.views, t.orders, t.ticketsSold, ...moneyCells(t), pct(t.conversionRate)];

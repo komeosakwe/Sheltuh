@@ -23,7 +23,7 @@ import DataTable from "./DataTable";
 import ExportCsvButton from "./ExportCsvButton";
 import { ValueOrNoData } from "./NoData";
 import OutboundClicks from "./OutboundClicks";
-import { AnalyticsPrivacyNote, LaterStagesNote, ViewsFootnote } from "./Notes";
+import { AnalyticsPrivacyNote, ViewsFootnote } from "./Notes";
 import RangeControls from "./RangeControls";
 import { STATUS_LABEL, backLinkClass, buildStats, failureKind, rangeErrorMessage, useKeyedLoad } from "./shared";
 import StatGrid from "./StatGrid";
@@ -33,6 +33,7 @@ import TrackingLinks from "./TrackingLinks";
 import TrackingLinkStatsTable from "./TrackingLinkStatsTable";
 import TrafficSources from "./TrafficSources";
 import { useAnalyticsRange } from "./useAnalyticsRange";
+import Waitlist from "./Waitlist";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import Strap from "@/components/ui/Strap";
 
@@ -206,7 +207,6 @@ function EventReport({
         {/* Links can be made before launch, so they show whatever the report's state. */}
         {showExtras && !admin && <TrackingLinks eventId={eventId} getToken={getToken} />}
         {showExtras && <AnalyticsPrivacyNote />}
-        {showExtras && <LaterStagesNote />}
       </div>
 
       <p role="status" className="sr-only">
@@ -291,7 +291,19 @@ function ReportBody({
         />
       )}
 
-      <Attendance attendance={data.attendance} event={data.event} doorLink={!admin} />
+      {/* An event ticketed on another site has no door or waitlist here. */}
+      {data.event.ticketingMode !== "external" && (
+        <div className="@container">
+          <div className="flex flex-col gap-12 sm:gap-16 col-lg:grid col-lg:grid-cols-12 col-lg:gap-14">
+            <div className="empty:hidden col-lg:col-span-7">
+              <Attendance attendance={data.attendance} event={data.event} doorLink={!admin} />
+            </div>
+            <div className="empty:hidden col-lg:col-span-5">
+              <Waitlist count={data.waitlistCount} endsAt={data.event.endsAt} />
+            </div>
+          </div>
+        </div>
+      )}
 
       <Panel title="Over time" titleId="over-time">
         <div className="flex flex-col gap-8">
