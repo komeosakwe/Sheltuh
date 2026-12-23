@@ -631,6 +631,26 @@ organiser-dashboard plan OD-5). A published Sheltüh-ticketed event's Check-in i
   100px at 320.
 - **From `sm`:** the current single row, with both links.
 
+#### The app
+
+The app's door (`mobile/src/door/`) follows this page. Its camera differs, because expo-camera reports no frames and
+says nothing when a session stops (`useDoorCamera.ts`):
+
+- It looks live (the reticle) only once the camera has said it's ready. A camera that isn't ready in 10 seconds, or
+  that reports an error, is started again once by itself (at most once in two minutes), then shown as stopped, with
+  Restart camera.
+- Coming back to the app, whatever took it away, always starts a new camera.
+- "Not scanning? Restart camera" is always there. With no code read for a minute it says so: at a quiet door that's
+  normal, and nothing else can tell a frozen picture from one.
+- While the door isn't taking codes, a cover says "Not scanning yet".
+- The reader stays on between tickets; codes are ignored while a result shows. Turning it off and on rebuilt the
+  camera twice a ticket.
+- "Only N of M tickets are checked in" uses the web's rule (`lib/check-in/low-scans.ts`).
+- A sign-in that expired and couldn't be renewed is said as that, never as no connection.
+
+What the app can't detect: a session the phone stops while the app stays active (iOS sends no event that expo-camera
+passes on), and a picture that has frozen.
+
 ### Part B: the QR ticket
 
 #### 5.B1 `components/tickets/TicketQr.tsx` (new)

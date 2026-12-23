@@ -147,10 +147,10 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
   `events.ts`: the fan side's public calls, never with the door's token, and `checkout.ts`: a signed-in fan's
   checkout (paid in the app's own screen with Stripe's card field, Apple Pay or Google Pay, an Idempotency-Key per
   attempt from the web's
-  `lib/checkout-attempt-runner.ts`), its payment view and cancel, the order, and Me → Tickets.
+  `lib/checkout-attempt-runner.ts`; free tickets are never asked for twice by themselves, `src/fan/checkout/free-booking.ts`), its payment view and cancel, the order, and Me → Tickets.
 - `src/door/`: the door. `picker.ts` (which events the picker offers); `scan-machine.ts` (the web's scan rules,
   ported: no React, no native module); `door-words.ts` (the web's words, plus the Offline door's);
-  `CameraScanner`, `ResultPanel`, `ManualEntry`, `RecentScans`, `UndoSheet`, `Counters`, `DoorSettings`,
+  `CameraScanner` (and `useDoorCamera.ts`: when the camera is live, stuck or restarted), `ResultPanel`, `ManualEntry`, `RecentScans`, `UndoSheet`, `Counters`, `DoorSettings`,
   `NeedsReview`.
 - `src/door/offline/`: the Offline door (staff override). `store.ts` (SQLite rows, each AES-GCM encrypted, the key
   in the keychain; pruning, the 2,000 cap, the wipe), `guard.ts` (the codes this phone already admitted, let in
