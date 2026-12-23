@@ -86,7 +86,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 
       Then run every file that's missing, in filename order, one SQL Editor
       query per file (or `npx supabase db push`), up to and including the
-      newest, currently `20261223000000_member_social.sql`. Never
+      newest, currently `20261223000100_profile_extras_event_reports.sql`. Never
       skip one or change the order: later files rely on earlier ones
       (`20261023000100_review_hardening.sql` stops with a list of event ids
       if a stored ticket link breaks a newer rule; fix those and re-run it).
@@ -815,21 +815,42 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           (`docs/supabase-setup.md`, "Host deletion requests").
       74. `20261223000000_member_social.sql` (docs/architecture.md "Member
           privacy", "Following members", "Been to": tables
-          `private.member_privacy` and `private.member_follows`; trigger
-          `user_blocks_end_follows` on `user_blocks`; new functions
+          `private.member_privacy`, `private.member_follows` and
+          `private.order_accounts`; triggers `user_blocks_end_follows` on
+          `user_blocks` and `profiles_end_follows` on `profiles`; new functions
           `private.set_member_privacy`, `member_hides_going`,
           `follow_member`, `unfollow_member`, `answer_follow_request`,
-          `lock_member_pair`, `user_blocks_end_follows` and
-          `member_been_to`; `private.request_conversation`,
+          `lock_member_pair`, `user_blocks_end_follows`,
+          `profiles_end_follows` and `member_been_to`; `private.request_conversation`,
           `request_conversation_by_profile` and `create_block` redefined with
-          the same signatures). RLS on, no grants, search_path pinned,
-          execute revoked from clients, not security definer. Additive, and
-          the previous app works with it. Apply it before deploying the app;
-          an app deployed first works as before, with the new routes
-          answering 503 until it's applied. Nobody's past events are shown
+          the same signatures, and so is `private.purge_social_data`, from
+          file 70's version; its schedule is unaffected). RLS on, no grants,
+          search_path pinned, execute revoked from clients, not security
+          definer. Needs the UPDATE privilege on `auth.users`, as files 59
+          and 62 do. Additive, and the previous app works with it. Apply it
+          before deploying the app; an app deployed first works as before,
+          with the new routes answering 503 until it's applied. Nobody's past events are shown
           by it (`show_been_to` starts off). **Once members use it, don't
           roll the app back past it:** the previous app would name members who
           turned "Show me as going" off.
+      75. `20261223000100_profile_extras_event_reports.sql`
+          (docs/architecture.md "Covers, links and interests", "Event
+          reports": tables `private.profile_covers` and
+          `private.profile_extras`; three columns, two indexes and a check on
+          `private.user_reports`, whose target and reason checks are
+          widened; new functions `private.file_event_report`,
+          `profile_interests_ok` and `profile_links_ok`;
+          `private.file_profile_report`, `admin_remove_profile_content`,
+          `resolve_report` and `purge_social_data` (from file 74's version;
+          its schedule is unaffected) redefined with the same signatures).
+          After file 74. RLS on, no grants, search_path pinned, execute
+          revoked from clients, not security definer. Additive, not
+          destructive; it locks `user_reports` and
+          `profile_moderation_log` briefly (small tables; at most 5 seconds'
+          wait). The previous app works with it. Apply it before deploying
+          the app; an app deployed first works as before, with the new parts
+          answering 503. Reversible, losing covers, interests, links and
+          event reports: the steps are in the file's header.
 
       **Files 33 to 37 can be applied ahead of this deploy, with the
       previous app still live.** "The previous app" here is the build of

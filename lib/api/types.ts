@@ -7,6 +7,7 @@ import type { TicketingMode } from "@/lib/ticketing";
 import type { BannerFit, EventCategory, EventClip, FeePolicy, ImageFocus } from "@/lib/types";
 import type { FeaturedVideo } from "./featured-video";
 import type { OrganiserTag } from "./organiser-tags";
+import type { MemberInterest } from "@/lib/member-profile-extras";
 import type { PublicEvent } from "./public-events";
 import type { SeatMapTemplate, TicketSeat } from "@/lib/seating/template";
 import type { AustralianTimeZone, StateCode } from "@/lib/time-zones";
@@ -2308,7 +2309,7 @@ export interface AdminSummary {
 // ---------------------------------------------------------------------------
 
 /** The caller's own social profile (GET/PUT/PATCH /api/profiles/me). */
-export interface ProfileRecord {
+export interface ProfileRecord extends ProfileExtras {
   /** 1–40 characters. Shown to other verified members on events you opt in to. */
   displayName: string;
   /**
@@ -2338,6 +2339,34 @@ export interface ProfileRecord {
    * have them; absent from older servers.
    */
   photos?: MemberPhoto[];
+}
+
+/**
+ * On the caller's own profile and every profile they can open. `interests`,
+ * `links` and `hasCover` are always sent by servers that have them (absent
+ * from older ones); the rest only when set.
+ */
+export interface ProfileExtras {
+  /** At most 5, as picked (labels: MEMBER_INTERESTS, lib/member-profile-extras.ts). */
+  interests?: MemberInterest[];
+  /** `artist/…`, `show/…` or `user/…` on open.spotify.com. */
+  spotifyPath?: string;
+  /** https://open.spotify.com/{spotifyPath}, built by the server. */
+  spotifyUrl?: string;
+  /** At most 3, beside Instagram and Spotify. Open outside the app. */
+  links?: ProfileLink[];
+  hasCover?: boolean;
+  /** 1560 x 768 WebP. Versioned; fetch with the bearer token, as avatarUrl. */
+  coverUrl?: string;
+  /** 780 x 384. */
+  coverSmallUrl?: string;
+}
+
+export interface ProfileLink {
+  /** Always https, at a public site's own name. */
+  url: string;
+  /** The site's name from the URL, without "www." (never the member's own words, so a link can't pose as another site). */
+  label: string;
 }
 
 /**
@@ -2386,13 +2415,23 @@ export interface ProfilePatchInput {
   bio?: string | null;
   /** Instagram username; a leading '@' is dropped. */
   instagramHandle?: string | null;
+  /** At most 5 MEMBER_INTERESTS ids; replaces them all (null or [] clears). */
+  interests?: MemberInterest[] | null;
+  /** A pasted open.spotify.com artist, podcast or profile link, or its path. null or blank clears it. */
+  spotifyPath?: string | null;
+  /**
+   * At most 3 links; replaces them all (null or [] clears, blanks are
+   * dropped). `https://` may be left out. fieldErrors are on `links.0`,
+   * `links.1`… (the position sent), or `links`.
+   */
+  links?: string[] | null;
 }
 
 /**
  * GET /api/profiles/{profileId}: another member's profile, for verified
  * members with a profile that isn't suspended. Never an email or user id.
  */
-export interface MemberProfile {
+export interface MemberProfile extends ProfileExtras {
   profileId: string;
   displayName: string;
   /** Their username, without "@", if they've set one. */
@@ -2501,7 +2540,8 @@ export interface BeenToItem {
 }
 
 /** What an admin can remove from a member profile. `username` is held for 30 days and restarts the member's change clock. */
-export type ProfileContentField = "avatar" | "bio" | "instagram" | "username";
+/** `links`: every link, Spotify included. */
+export type ProfileContentField = "avatar" | "bio" | "instagram" | "username" | "cover" | "links";
 
 /** POST /api/admin/profiles/{profileId}/remove-content. */
 export interface RemoveProfileContentInput {
@@ -2519,7 +2559,7 @@ export interface ProfileModerationEntry {
 }
 
 /** GET /api/admin/profiles/{profileId} (and the remove-content response). Admin only. */
-export interface AdminMemberProfile {
+export interface AdminMemberProfile extends ProfileExtras {
   profileId: string;
   displayName: string;
   /** Their username, whatever the profile's visibility. */
@@ -2754,13 +2794,37 @@ export interface ReportReceipt {
   createdAt: string;
 }
 
+/** Why an event is reported (POST /api/reports {eventId}), with the app's wording. */
+export const EVENT_REPORT_REASONS = [
+  { value: "did_not_happen", label: "It didn’t happen" },
+  { value: "not_as_described", label: "It wasn’t as described" },
+  { value: "safety", label: "Safety concern" },
+  { value: "scam", label: "Scam or fraud" },
+  { value: "offensive", label: "Offensive content" },
+  { value: "other", label: "Something else" },
+] as const;
+
+export type EventReportReason = (typeof EVENT_REPORT_REASONS)[number]["value"];
+
+/**
+ * POST /api/reports about an event: a published one, or one the caller has a
+ * ticket or a refunded order for. Only Sheltüh sees it, never the host.
+ */
+export interface EventReportInput {
+  eventId: string;
+  reason: EventReportReason;
+  /** Up to 1000 characters, plain text. */
+  details?: string;
+}
+
 export type ReportStatus = "open" | "actioned" | "dismissed";
 
 /** GET /api/admin/reports. Display names only: never a user id or email. */
 export interface AdminReport {
   reportId: string;
   status: ReportStatus;
-  reason: ReportReason;
+  /** An EventReportReason for an event report, a ReportReason for any other. */
+  reason: ReportReason | EventReportReason;
   details?: string;
   createdAt: string;
   /** The reported member's display name when the report was made. */
@@ -2769,7 +2833,10 @@ export interface AdminReport {
   reportedAccountExists: boolean;
   /** The reported member is currently suspended from social features. */
   reportedSuspended: boolean;
+  /** Where they met; for an event report, the reported event (its title when reported). */
   eventTitle?: string;
+  /** Event reports: the event, while it exists. */
+  eventId?: string;
   /** Copy of the reported message, kept even after it's deleted. */
   messageBody?: string;
   /** Copies of the last messages in the conversation up to the report (oldest first). */
@@ -2777,7 +2844,7 @@ export interface AdminReport {
   resolvedAt?: string;
   resolutionNote?: string;
   /** What was reported. Always sent; optional so older fixtures stay valid. */
-  targetType?: "conversation" | "attendee" | "profile";
+  targetType?: "conversation" | "attendee" | "profile" | "event";
   /** The reported member's current profile, if they still have one (for GET/remove-content). */
   reportedProfileId?: string;
   /** Profile reports: copies of the bio, Instagram handle and username (without "@") when reported. */
@@ -2786,11 +2853,18 @@ export interface AdminReport {
   reportedUsername?: string;
   /** Profile reports with a photo: the copy taken when reported (admin only; fetch with the bearer token). */
   reportedAvatarUrl?: string;
+  /** Profile reports: the cover's copy, likewise, and the links (Spotify's first). */
+  reportedCoverUrl?: string;
+  reportedLinks?: string[];
 }
 
-/** POST /api/admin/reports/{reportId}/resolve. `suspend` also suspends the reported member. */
+/**
+ * POST /api/admin/reports/{reportId}/resolve. `suspend` also suspends the
+ * reported member (not for event reports); `action` closes an event report
+ * as dealt with (event reports only). 400 fieldErrors.action otherwise.
+ */
 export interface ResolveReportInput {
-  action: "dismiss" | "suspend";
+  action: "dismiss" | "suspend" | "action";
   /** Optional, up to 1000 characters; admin-only. */
   note?: string;
 }

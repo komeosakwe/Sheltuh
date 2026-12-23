@@ -1,14 +1,18 @@
-import { requireAdmin, requireCaller } from "../auth";
+import { requireAdmin, requireCaller, type Caller } from "../auth";
+import type { Db } from "../db";
 import { createdPrivate, HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
-import { parseReport, parseResolveReport } from "../message-input";
+import { isEventReport, parseEventReport, parseReport, parseResolveReport } from "../message-input";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
-import { ADMIN_REPORT_SELECT, toAdminReport } from "../records";
+import { profileExtrasReady, requireProfileExtras } from "../profile-extras";
+import { adminReportSelect, toAdminReport } from "../records";
 import type { Handler } from "../route";
 import type { ReportReceipt, ReportStatus } from "../types";
+import { fail } from "../validation";
 import { logAdminRead } from "./member-profiles";
 
 /**
- * Member reports (docs/architecture.md, "Messages"). A report keeps copies of
+ * Reports about members (docs/architecture.md, "Messages") and events ("Event
+ * reports"), in one admin queue. A member report keeps copies of
  * the reported message, the conversation leading up to it and the reported
  * member's display name, so it survives the messages and either account.
  * Admins review them here and can suspend the reported member in the same
@@ -19,8 +23,58 @@ import { logAdminRead } from "./member-profiles";
 export const REPORT_RATE_LIMIT = { hits: 20, window: "24 hours" } as const;
 
 const NOT_FOUND = "We couldn't find that conversation, message, member or profile.";
+const EVENT_NOT_FOUND = "We couldn't find that event.";
 const REPORT_NOT_FOUND = "Report not found.";
 const REPORT_STATUSES: ReportStatus[] = ["open", "actioned", "dismissed"];
+
+interface ReportRow {
+  result: string;
+  new_report_id: string | null;
+  filed_at: string | Date | null;
+}
+
+async function fileEventReport(db: Db, caller: Caller, body: Record<string, unknown>): Promise<ReportRow> {
+  const input = parseEventReport(body, EVENT_NOT_FOUND);
+  await requireProfileExtras(db);
+  const [row] = await db.query<ReportRow>(`select * from private.file_event_report($1, $2, $3, $4, $5, $6, $7::interval)`, [
+    caller.userId,
+    caller.emailVerified && caller.email ? caller.email : null,
+    input.eventId,
+    input.reason,
+    input.details ?? null,
+    REPORT_RATE_LIMIT.hits,
+    REPORT_RATE_LIMIT.window,
+  ]);
+  return row;
+}
+
+async function fileMemberReport(db: Db, caller: Caller, body: Record<string, unknown>): Promise<ReportRow> {
+  const input = parseReport(body, NOT_FOUND);
+  if (input.profileId) {
+    // Profile ids are only ever shown to verified members.
+    if (!caller.emailVerified) throw new HttpError(404, NOT_FOUND);
+    const [row] = await db.query<ReportRow>(`select * from private.file_profile_report($1, $2, $3, $4, $5, $6::interval)`, [
+      caller.userId,
+      input.profileId,
+      input.reason,
+      input.details ?? null,
+      REPORT_RATE_LIMIT.hits,
+      REPORT_RATE_LIMIT.window,
+    ]);
+    return row;
+  }
+  const [row] = await db.query<ReportRow>(`select * from private.file_report($1, $2, $3, $4::bigint, $5, $6, $7, $8::interval)`, [
+    caller.userId,
+    input.conversationId ?? null,
+    input.attendeeId ?? null,
+    input.messageId ?? null,
+    input.reason,
+    input.details ?? null,
+    REPORT_RATE_LIMIT.hits,
+    REPORT_RATE_LIMIT.window,
+  ]);
+  return row;
+}
 
 /**
  * POST /api/reports {conversationId, messageId?} | {attendeeId} | {profileId},
@@ -30,44 +84,26 @@ const REPORT_STATUSES: ReportStatus[] = ["open", "actioned", "dismissed"];
  * and is only for a profile the caller can see now, or a member they've
  * blocked (the same 404 otherwise). One open profile report per reporter and
  * member: another is answered 200 with the open one (nothing new filed).
+ *
+ * Or {eventId, reason, details?}: an event, with its own reasons
+ * (EVENT_REPORT_REASONS). A published one, or one the caller has a ticket or
+ * refunded order for (404 otherwise); not their own (400). Likewise one open
+ * report per reporter and event. Only admins ever see it: no organiser route
+ * reads reports, and the queue doesn't say who made it.
  */
 export const createReport: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
-  const input = parseReport(await readJson(req), NOT_FOUND);
-
-  type ReportRow = { result: string; new_report_id: string | null; filed_at: string | Date | null };
-  let row: ReportRow;
-  if (input.profileId) {
-    // Profile ids are only ever shown to verified members.
-    if (!caller.emailVerified) throw new HttpError(404, NOT_FOUND);
-    [row] = await db.query<ReportRow>(`select * from private.file_profile_report($1, $2, $3, $4, $5, $6::interval)`, [
-      caller.userId,
-      input.profileId,
-      input.reason,
-      input.details ?? null,
-      REPORT_RATE_LIMIT.hits,
-      REPORT_RATE_LIMIT.window,
-    ]);
-  } else {
-    [row] = await db.query<ReportRow>(`select * from private.file_report($1, $2, $3, $4::bigint, $5, $6, $7, $8::interval)`, [
-      caller.userId,
-      input.conversationId ?? null,
-      input.attendeeId ?? null,
-      input.messageId ?? null,
-      input.reason,
-      input.details ?? null,
-      REPORT_RATE_LIMIT.hits,
-      REPORT_RATE_LIMIT.window,
-    ]);
-  }
+  const body = await readJson(req);
+  const event = isEventReport(body);
+  const row = event ? await fileEventReport(db, caller, body) : await fileMemberReport(db, caller, body);
   switch (row.result) {
     case "filed":
     case "already_open":
       break;
     case "not_found":
-      throw new HttpError(404, NOT_FOUND);
+      throw new HttpError(404, event ? EVENT_NOT_FOUND : NOT_FOUND);
     case "self":
-      throw new HttpError(400, "You can't report yourself.");
+      throw new HttpError(400, event ? "You can't report your own event." : "You can't report yourself.");
     case "rate_limited":
       throw tooManyRequests(
         "You've sent a lot of reports today. Email support@sheltuh.com.au if it's urgent.",
@@ -80,7 +116,7 @@ export const createReport: Handler = async (req, _params, { db, verifyAccessToke
     reportId: row.new_report_id as string,
     createdAt: new Date(row.filed_at as string | Date).toISOString(),
   };
-  // A profile the caller already has an open report about: that report, unchanged (200).
+  // A profile or event the caller already has an open report about: that report, unchanged (200).
   return row.result === "already_open" ? okPrivate(receipt) : createdPrivate(receipt);
 };
 
@@ -95,7 +131,7 @@ export const adminListReports: Handler = async (req, _params, { db, verifyAccess
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
   const order = status === "open" ? "r.created_at, r.id" : "r.resolved_at desc, r.id";
-  const rows = await db.query(`${ADMIN_REPORT_SELECT} where r.status = $1 order by ${order} limit $2 offset $3`, [
+  const rows = await db.query(`${adminReportSelect(await profileExtrasReady(db))} where r.status = $1 order by ${order} limit $2 offset $3`, [
     status,
     limit + 1,
     offset,
@@ -104,7 +140,10 @@ export const adminListReports: Handler = async (req, _params, { db, verifyAccess
 };
 
 /**
- * POST /api/admin/reports/[reportId]/resolve {action: "dismiss" | "suspend", note?}.
+ * POST /api/admin/reports/[reportId]/resolve {action: "dismiss" | "suspend" | "action", note?}.
+ * An event report is dismissed or closed as dealt with (`action`, which
+ * changes nothing else); any other, dismissed or its member suspended. 400 on
+ * `action` for the wrong one.
  * Only an open report can be resolved (409 otherwise), so two admins can't
  * both act on one.
  */
@@ -117,15 +156,20 @@ export const adminResolveReport: Handler<{ reportId: string }> = async (
   const input = parseResolveReport(await readJson(req));
   if (!isUuid(reportId)) throw new HttpError(404, REPORT_NOT_FOUND);
 
+  // Only event reports take it, and there are none without the migration.
+  if (input.action === "action") await requireProfileExtras(db);
   const [{ result }] = await db.query<{ result: string }>(
     `select private.resolve_report($1, $2, $3, $4) as result`,
     [reportId, admin.userId, input.action, input.note ?? null],
   );
   if (result === "not_found") throw new HttpError(404, REPORT_NOT_FOUND);
   if (result === "not_open") throw new HttpError(409, "This report has already been resolved.");
+  if (result === "not_applicable") {
+    fail({ action: input.action === "suspend" ? "An event report has no member to suspend." : "Dismiss this, or suspend the member." });
+  }
   if (result !== "resolved") throw new Error(`Unexpected resolve_report result: ${result}`);
 
-  const [row] = await db.query(`${ADMIN_REPORT_SELECT} where r.id = $1`, [reportId]);
+  const [row] = await db.query(`${adminReportSelect(await profileExtrasReady(db))} where r.id = $1`, [reportId]);
   return okPrivate(toAdminReport(row));
 };
 
@@ -146,7 +190,28 @@ export const adminGetReportAvatar: Handler<{ reportId: string }> = async (req, {
   );
   if (!row) throw new HttpError(404, "No photo on this report.");
   logAdminRead(admin.userId, `the photo copy on report ${reportId}`);
-  return new Response(new Uint8Array(row.data), {
+  return copyResponse(row.data);
+};
+
+/** GET /api/admin/reports/[reportId]/cover — admin: a profile report's copy of the cover, likewise. */
+export const adminGetReportCover: Handler<{ reportId: string }> = async (req, { reportId }, { db, verifyAccessToken }) => {
+  const admin = await requireAdmin(req, verifyAccessToken);
+  if (!isUuid(reportId)) throw new HttpError(404, REPORT_NOT_FOUND);
+  const [row] = (await profileExtrasReady(db))
+    ? await db.query<{ data: Uint8Array }>(
+        `select ph.image as data
+           from private.user_reports r join private.report_photos ph on ph.sha256 = r.reported_cover_sha256
+          where r.id = $1`,
+        [reportId],
+      )
+    : [];
+  if (!row) throw new HttpError(404, "No cover on this report.");
+  logAdminRead(admin.userId, `the cover copy on report ${reportId}`);
+  return copyResponse(row.data);
+};
+
+function copyResponse(data: Uint8Array): Response {
+  return new Response(new Uint8Array(data), {
     headers: {
       "content-type": "image/webp",
       "x-content-type-options": "nosniff",
@@ -154,4 +219,4 @@ export const adminGetReportAvatar: Handler<{ reportId: string }> = async (req, {
       "cross-origin-resource-policy": "same-origin",
     },
   });
-};
+}

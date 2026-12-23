@@ -32,6 +32,7 @@ import type {
   OrganiserRecord,
   OrganiserSocialLinks,
   ProfileContentField,
+  ProfileExtras,
   ProfileRecord,
   PublicEvent,
   PublicOrganiserProfile,
@@ -60,13 +61,16 @@ import {
 import { isFeaturedVideo, type FeaturedVideo } from "@/lib/api/featured-video";
 import { tagsForEventCategories, type OrganiserTag } from "@/lib/api/organiser-tags";
 import { admitsOf, withGroupPositions } from "@/lib/ticket-groups";
-import { ticketProviderName, type TicketingMode } from "@/lib/ticketing";
+import type { MemberInterest } from "@/lib/member-profile-extras";
+import { describeTicketHost, ticketProviderName, type TicketingMode } from "@/lib/ticketing";
 import { DEFAULT_REFUND_POLICY, type RefundPolicy } from "@/lib/refund-policy";
 import { stripDirectionControls } from "@/lib/text-direction";
 import { PLATFORM_TIME_ZONE, type AustralianTimeZone, type StateCode } from "@/lib/time-zones";
 import { maskEmail } from "./email-address";
+import { hidesGoing } from "./member-social";
 import { orderReference } from "./order-reference";
 import { socialLinks } from "./organiser-input";
+import { extrasOf } from "./profile-extras";
 
 type Row = Record<string, unknown>;
 
@@ -1667,6 +1671,28 @@ export function avatarUrls(profileId: string, version: string): { avatarUrl: str
   return { avatarUrl: `${base}?v=${v}`, avatarThumbUrl: `${base}?size=thumb&v=${v}` };
 }
 
+/** A member cover's URLs (the route checks who may see it on every request). */
+function coverUrls(profileId: string, version: string): { coverUrl: string; coverSmallUrl: string } {
+  const base = `/api/profiles/${profileId}/cover`;
+  const v = encodeURIComponent(version);
+  return { coverUrl: `${base}?v=${v}`, coverSmallUrl: `${base}?size=small&v=${v}` };
+}
+
+/** extrasOf's JSON (profile-extras.ts), or nothing when it wasn't read (its migration isn't applied yet). */
+export function toProfileExtras(profileId: string, value: unknown): ProfileExtras {
+  if (!value) return {};
+  const extras = value as { interests: MemberInterest[]; spotifyPath: string | null; links: string[]; coverVersion: string | null };
+  const spotifyPath = opt<string>(extras.spotifyPath);
+  return {
+    interests: extras.interests,
+    ...(spotifyPath ? { spotifyPath, spotifyUrl: socialLinks({ spotifyPath }).spotify } : {}),
+    links: extras.links.map((url) => ({ url, label: describeTicketHost(url)?.host.replace(/^www\./, "") ?? url })),
+    hasCover: extras.coverVersion !== null,
+    ...(extras.coverVersion !== null ? coverUrls(profileId, extras.coverVersion) : {}),
+  };
+}
+
+/** `row` may carry `extras` (extrasOf, profile-extras.ts). */
 export function toProfile(row: Row): ProfileRecord {
   const profileId = row.public_id as string;
   const version = opt<string>(row.avatar_version);
@@ -1682,6 +1708,7 @@ export function toProfile(row: Row): ProfileRecord {
     hasAvatar: version !== undefined,
     ...(version !== undefined ? avatarUrls(profileId, version) : {}),
     photos: toMemberPhotos(profileId, row.photos),
+    ...toProfileExtras(profileId, row.extras),
   };
 }
 
@@ -1734,6 +1761,7 @@ export function toMemberProfile(
     hasAvatar: version !== undefined,
     ...(version !== undefined ? avatarUrls(profileId, version) : {}),
     ...(row.photos !== undefined ? { photos: toMemberPhotos(profileId, row.photos) } : {}),
+    ...toProfileExtras(profileId, row.extras),
     isYou: row.is_you === true,
     upcomingEvents,
     canMessage: messaging.canMessage,
@@ -1773,12 +1801,16 @@ export function toFollowMember(row: Row): FollowMember {
   };
 }
 
-/** For `select … from public.profiles p` (admin only): the profile, its photos and newest moderation entries. */
-export const ADMIN_PROFILE_SELECT = `
+/**
+ * For `select … from public.profiles p` (admin only): the profile, its photos
+ * and newest moderation entries. `extras`: profileExtrasReady (profile-extras.ts).
+ */
+export const adminProfileSelect = (extras: boolean) => `
   select p.public_id, p.display_name, p.profile_visible, p.bio, p.instagram_handle,
          (select u.username from private.member_usernames u where u.user_id = p.user_id) as username,
          ${avatarVersionOf("p.user_id")} as avatar_version,
          ${photosOf("p.user_id")} as photos,
+         ${extras ? `${extrasOf("p.user_id")} as extras,` : ""}
          exists (select 1 from private.social_suspensions s where s.user_id = p.user_id) as suspended,
          coalesce((
            select json_agg(json_build_object('removed', l.removed, 'reason', l.reason, 'at', l.created_at,
@@ -1803,6 +1835,7 @@ export function toAdminMemberProfile(row: Row): AdminMemberProfile {
     hasAvatar: version !== undefined,
     ...(version !== undefined ? { avatarUrl: avatarUrls(profileId, version).avatarUrl } : {}),
     photos: toMemberPhotos(profileId, row.photos),
+    ...toProfileExtras(profileId, row.extras),
     suspended: row.suspended === true,
     moderationLog: log.map((entry) => ({
       removed: entry.removed,
@@ -1846,9 +1879,11 @@ export const MESSAGE_PREVIEW_LENGTH = 140;
 /**
  * Conversations as viewer `v` sees them; append `where ${conversationVisibleTo(v)} …`.
  * One row per conversation: the other member's name, the event (while it's
- * still published), the newest message and whether anything is unread.
+ * still published, and the other member's "Show me as going" is on: it says
+ * they're going), the newest message and whether anything is unread.
+ * `social`: memberSocialReady (member-social.ts).
  */
-export const conversationSelect = (v: string) => `
+export const conversationSelect = (v: string, social: boolean) => `
   select c.id, c.status, c.initiator_id = ${v} as started_by_you,
          p.display_name as other_display_name,
          e.title as event_title, e.slug as event_slug,
@@ -1858,6 +1893,7 @@ export const conversationSelect = (v: string) => `
     from public.conversations c
     join public.profiles p on p.user_id = ${otherMember(v)}
     left join public.events e on e.id = c.event_id and e.status = 'published'
+          ${social ? `and not ${hidesGoing(otherMember(v))}` : ""}
     join lateral (select m.body, m.created_at, m.sender_id from public.messages m
                    where m.conversation_id = c.id order by m.id desc limit 1) lm on true`;
 
@@ -1897,13 +1933,18 @@ export function toBlock(row: Row): BlockRecord {
   };
 }
 
-/** Admin view of a report: display names and copies of messages, never a user id or email. */
-export const ADMIN_REPORT_SELECT = `
+/**
+ * Admin view of a report: display names and copies of messages, never a user
+ * id or email (nor, for an event report, who made it). `extras`:
+ * profileExtrasReady (profile-extras.ts).
+ */
+export const adminReportSelect = (extras: boolean) => `
   select r.id, r.status, r.reason, r.details, r.created_at, r.reported_display_name,
          r.reported_user_id is not null as reported_account_exists,
          exists (select 1 from private.social_suspensions s where s.user_id = r.reported_user_id) as reported_suspended,
          e.title as event_title, r.message_body, r.context, r.resolved_at, r.resolution_note,
          r.target_type, r.reported_bio, r.reported_instagram, r.reported_username, (r.reported_avatar is not null or r.reported_avatar_sha256 is not null) as has_reported_avatar,
+         ${extras ? "r.event_id, r.reported_event_title, r.reported_links, r.reported_cover_sha256 is not null as has_reported_cover," : ""}
          (select p.public_id from public.profiles p where p.user_id = r.reported_user_id) as reported_profile_id
     from private.user_reports r
     left join public.events e on e.id = r.event_id`;
@@ -1919,7 +1960,8 @@ export function toAdminReport(row: Row): AdminReport {
     reportedDisplayName: opt(row.reported_display_name),
     reportedAccountExists: row.reported_account_exists === true,
     reportedSuspended: row.reported_suspended === true,
-    eventTitle: opt(row.event_title),
+    eventTitle: opt(row.reported_event_title) ?? opt(row.event_title),
+    ...(row.target_type === "event" && row.event_id ? { eventId: row.event_id as string } : {}),
     messageBody: opt(row.message_body),
     context: context.map((m) => ({ from: m.from, body: m.body, sentAt: iso(m.sentAt) })),
     resolvedAt: row.resolved_at ? iso(row.resolved_at) : undefined,
@@ -1930,6 +1972,8 @@ export function toAdminReport(row: Row): AdminReport {
     reportedInstagramHandle: opt(row.reported_instagram),
     reportedUsername: opt(row.reported_username),
     ...(row.has_reported_avatar === true ? { reportedAvatarUrl: `/api/admin/reports/${row.id as string}/avatar` } : {}),
+    ...(row.has_reported_cover === true ? { reportedCoverUrl: `/api/admin/reports/${row.id as string}/cover` } : {}),
+    ...(row.reported_links ? { reportedLinks: row.reported_links as string[] } : {}),
   };
 }
 

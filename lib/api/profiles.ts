@@ -57,6 +57,23 @@ export async function deleteMyAvatar(getToken: GetToken) {
 }
 
 /**
+ * Uploads or replaces the profile's cover (JPEG, PNG or WebP, under 4 MB;
+ * downsize it first). The server crops it to fill 1560 x 768 and strips all
+ * metadata. ApiError 400 (not a supported image), 403, 404 (no profile), 413
+ * (too large), 429 (20 a day), 503.
+ */
+export async function uploadMyCover(image: Blob, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<ProfileRecord>("/profiles/me/cover", { method: "PUT", body: image, token });
+}
+
+/** Removes the caller's cover. Idempotent. */
+export async function deleteMyCover(getToken: GetToken) {
+  const token = await getToken();
+  await apiFetch<void>("/profiles/me/cover", { method: "DELETE", token });
+}
+
+/**
  * Adds one of the caller's member photos (JPEG, PNG or WebP, under 4 MB;
  * downsize it first with prepareEventImage, lib/image.ts). The server
  * re-encodes it and strips all metadata (camera, GPS). Resolves with the new

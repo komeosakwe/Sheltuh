@@ -16,7 +16,7 @@ import {
 } from "@/lib/server/handlers/member-follows";
 import { getMyPrivacy, PRIVACY_RATE_LIMIT, putMyPrivacy } from "@/lib/server/handlers/member-privacy";
 import { getMemberProfile } from "@/lib/server/handlers/member-profiles";
-import { startConversation } from "@/lib/server/handlers/messages";
+import { getMessages, listConversations, startConversation } from "@/lib/server/handlers/messages";
 import { deleteMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
 import type { EventRecord } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
@@ -84,10 +84,14 @@ const block = (from: { token: string }, to: { profileId: string }) =>
   api.call(createBlock, { token: from.token, method: "POST", body: { profileId: to.profileId } });
 const followRows = () => api.db.query<{ status: string; withdrawn: boolean }>(`select status, withdrawn from private.member_follows`);
 
-/** An event that's over, where `m`'s ticket was scanned (or not). */
-async function pastEvent(m: Member, options: { scanned?: boolean; title?: string; daysAgo?: number } = {}) {
+const linkOrder = (orderId: string, m: { userId: string }) =>
+  api.db.query(`insert into private.order_accounts (order_id, user_id) values ($1, $2)`, [orderId, m.userId]);
+
+/** An event that's over, where `m`'s ticket was scanned (or not), bought signed in (or, not `linked`, only with their email). */
+async function pastEvent(m: Member, options: { scanned?: boolean; title?: string; daysAgo?: number; linked?: boolean } = {}) {
   const past = await publishedEvent(api, organiser, admin, { ticketTypes: FREE, title: options.title ?? "Past night" });
   const orderId = await insertOrder(api, past, m.email);
+  if (options.linked ?? true) await linkOrder(orderId, m);
   if (options.scanned ?? true) {
     await api.db.query(`update public.tickets set checked_in_at = now() - make_interval(days => $2) where order_id = $1`, [
       orderId,
@@ -233,6 +237,53 @@ describe("Show me as going, off", () => {
     expect((await api.call(createBlock, { token: viewer.token, method: "POST", body: { attendeeId } })).status).toBe(404);
   });
 
+  it("an existing conversation stops saying they're going to the event, for the other member only", async () => {
+    const hidden = await goingMember(api, event);
+    const other = await goingMember(api, event);
+    const [{ id: attendeeId }] = await api.db.query<{ id: string }>(`select id from public.event_attendees where user_id = $1`, [
+      hidden.userId,
+    ]);
+    const started = await api.call(startConversation, { token: other.token, method: "POST", body: { attendeeId, body: "Hi there" } });
+    const { conversationId } = started.body;
+    const eventSeenBy = async (m: { token: string }) => {
+      const [listed] = (await api.call(listConversations, { token: m.token })).body.items;
+      const opened = (await api.call(getMessages, { token: m.token, params: { conversationId } })).body.conversation;
+      expect(listed.conversationId).toBe(conversationId);
+      expect(opened.event).toEqual(listed.event);
+      return listed.event?.slug;
+    };
+    expect(await eventSeenBy(other)).toBe(event.slug);
+    await privacy(hidden, { showAsGoing: false });
+    expect(await eventSeenBy(other)).toBeUndefined();
+    expect(await eventSeenBy(hidden)).toBe(event.slug);
+    await privacy(hidden, { showAsGoing: true });
+    expect(await eventSeenBy(other)).toBe(event.slug);
+  });
+
+  it("a blocked or suspended pair's 404 comes before what either's setting or plans would say", async () => {
+    const target = await visible(await goingMember(api, event));
+    const [{ id: attendeeId }] = await api.db.query<{ id: string }>(`select id from public.event_attendees where user_id = $1`, [
+      target.userId,
+    ]);
+    const send = (from: { token: string }, to: { attendeeId?: string; profileId?: string }) =>
+      api.call(startConversation, { token: from.token, method: "POST", body: { ...to, body: "Hi there" } });
+    const hiddenSender = await visible(await goingMember(api, event));
+    await privacy(hiddenSender, { showAsGoing: false });
+    const notGoing = await person("Not going");
+    expect([(await send(hiddenSender, { attendeeId })).status, (await send(notGoing, { attendeeId })).status]).toEqual([409, 403]);
+    await block(target, hiddenSender);
+    await block(target, notGoing);
+    const unknown = await send(notGoing, { attendeeId: crypto.randomUUID() });
+    for (const from of [hiddenSender, notGoing]) {
+      for (const to of [{ attendeeId }, { profileId: target.profileId }]) {
+        const res = await send(from, to);
+        expect([res.status, res.body]).toEqual([404, unknown.body]);
+      }
+    }
+    await suspend(api, target);
+    expect((await send(await person("Later"), { attendeeId })).status).toBe(404);
+  });
+
   it("they can't start a request either, which would say they're going", async () => {
     const hidden = await goingMember(api, event);
     const other = await visible(await goingMember(api, event));
@@ -326,6 +377,84 @@ describe("following members", () => {
     expect(await followRows()).toEqual([]);
   });
 
+  it("blocking and unblocking, or a new profile on either side, doesn't get round a decline", async () => {
+    const [ada, ben] = [await person("Ada"), await person("Ben")];
+    await privacy(ben, { openFollows: false });
+    await follow(ada, ben);
+    await decline(ben, ada);
+    const [before] = await api.db.query(`select status_at from private.member_follows`);
+
+    const made = await block(ada, ben);
+    expect(await followRows()).toEqual([{ status: "declined", withdrawn: true }]);
+    await api.call(deleteBlock, { token: ada.token, params: { blockId: made.body.blockId }, method: "DELETE" });
+    expect((await view(ada, ben)).body.follow.status).toBe("none");
+    expect((await follow(ada, ben)).body.status).toBe("requested");
+    expect(names(await requests(ben))).toEqual([]);
+
+    const recreate = async (p: Person, displayName: string) => {
+      await api.call(deleteMyProfile, { token: p.token, method: "DELETE" });
+      expect(await followRows()).toEqual([{ status: "declined", withdrawn: true }]);
+      await api.call(putMyProfile, { token: p.token, method: "PUT", body: { displayName, adultConfirmed: true } });
+      return visible(p);
+    };
+    const newAda = await recreate(ada, "Ada again");
+    expect((await follow(newAda, ben)).body.status).toBe("requested");
+    const newBen = await recreate(ben, "Ben again");
+    expect((await follow(newAda, newBen)).body.status).toBe("requested");
+    expect(names(await requests(newBen))).toEqual([]);
+    expect(await api.db.query(`select status_at from private.member_follows`)).toEqual([before]);
+  });
+
+  it("purge_social_data deletes declines taken back, 30 days on, and no others", async () => {
+    const people = [await person("A"), await person("B"), await person("C"), await person("D")];
+    const ben = await person("Ben");
+    const rows = [
+      ["declined", true, 31],
+      ["declined", true, 29],
+      ["declined", false, 31],
+      ["accepted", false, 31],
+    ] as const;
+    for (const [i, [status, withdrawn, days]] of rows.entries()) {
+      await api.db.query(
+        `insert into private.member_follows (follower_id, followed_id, status, withdrawn, status_at)
+         values ($1, $2, $3, $4, now() - make_interval(days => $5))`,
+        [people[i].userId, ben.userId, status, withdrawn, days],
+      );
+    }
+    await api.db.query(`select private.purge_social_data()`);
+    const left = await api.db.query<{ follower_id: string }>(`select follower_id from private.member_follows`);
+    expect(left.map((r) => r.follower_id).sort()).toEqual(people.slice(1).map((p) => p.userId).sort());
+  });
+
+  it("caps the requests waiting for one member; answering makes room, and open follows aren't capped", async () => {
+    const [ada, ben, cy] = [await person("Ada"), await person("Ben"), await person("Cy")];
+    await privacy(ben, { openFollows: false });
+    const direct = (from: Person) =>
+      api.db.query<{ result: string; created: boolean }>(`select * from private.follow_member($1, $2, 99, 1, 60, interval '1 hour')`, [
+        from.userId,
+        ben.profileId,
+      ]);
+    expect(await direct(ada)).toEqual([{ result: "requested", created: true }]);
+    expect(await direct(ada)).toEqual([{ result: "requested", created: false }]);
+    expect(await direct(cy)).toEqual([{ result: "requests_full", created: false }]);
+    await approve(ben, ada);
+    expect(await direct(cy)).toEqual([{ result: "requested", created: true }]);
+
+    // Through the API: a 429.
+    const crowd = await Promise.all(Array.from({ length: 2 }, (_, i) => person(`P${i}`)));
+    const limits = MEMBER_FOLLOW_LIMITS as { maxWaitingRequests: number };
+    const max = limits.maxWaitingRequests;
+    limits.maxWaitingRequests = 1;
+    try {
+      const res = await follow(crowd[0], ben);
+      expect([res.status, res.headers.get("retry-after")]).toEqual([429, "86400"]);
+      await privacy(ben, { openFollows: true });
+      expect((await follow(crowd[1], ben)).status).toBe(201);
+    } finally {
+      limits.maxWaitingRequests = max;
+    }
+  });
+
   it("removes a follower", async () => {
     const [ada, ben] = [await person("Ada"), await person("Ben")];
     await follow(ada, ben);
@@ -399,7 +528,7 @@ describe("following members", () => {
   it("caps follows and limits new ones; pages the lists", async () => {
     const [ada, ben, cy] = [await person("Ada"), await person("Ben"), await person("Cy")];
     const direct = (max: number, limit: number, to: Person) =>
-      api.db.query<{ result: string; created: boolean }>(`select * from private.follow_member($1, $2, $3, $4, interval '1 hour')`, [
+      api.db.query<{ result: string; created: boolean }>(`select * from private.follow_member($1, $2, $3, 9, $4, interval '1 hour')`, [
         ada.userId,
         to.profileId,
         max,
@@ -509,6 +638,38 @@ describe("Been to", () => {
     expect((await myBeenTo(m)).body.items).toHaveLength(1);
   });
 
+  it("shows others only events tied to the account: a ticket someone else bought with their email isn't", async () => {
+    const m = await person("Ada");
+    const planted = await pastEvent(m, { title: "Planted", linked: false });
+    const transferred = await pastEvent(await member(api), { title: "Given to Ada", linked: false });
+    await privacy(m, { showBeenTo: true });
+    const viewer = await member(api);
+    const seen = async () => {
+      const items: { title: string }[] = (await beenTo(viewer, m)).body.items;
+      expect((await view(viewer, m)).body.beenToCount).toBe(items.length);
+      return items.map((e) => e.title);
+    };
+    expect(await seen()).toEqual([]);
+    expect((await myBeenTo(m)).body.items).toHaveLength(1);
+
+    // An accepted transfer is theirs.
+    await api.db.query(
+      `insert into private.ticket_transfers (ticket_code, order_id, event_id, sender_kind, sender_name, recipient_name, recipient_email,
+                                             status, expires_at, decided_at, holder_name, holder_notice_at, accepted_email,
+                                             accepted_user_id, issued_code, wallet_serial)
+       select t.code, t.order_id, t.event_id, 'buyer', 'Sam', 'Ada', $2, 'accepted', now() + interval '1 day', now(), 'Ada', now(), $2,
+              $3, 'ABCD-2345', gen_random_uuid()
+         from public.tickets t where t.order_id = $1 limit 1`,
+      [transferred.orderId, m.email, m.userId],
+    );
+    expect(await seen()).toEqual(["Given to Ada"]);
+    // Bought by another account with this email: still not theirs. By their own: it is.
+    await linkOrder(planted.orderId, viewer);
+    expect(await seen()).toEqual(["Given to Ada"]);
+    await api.db.query(`update private.order_accounts set user_id = $1`, [m.userId]);
+    expect((await seen()).sort()).toEqual(["Given to Ada", "Planted"]);
+  });
+
   it("follows the profile's gate: blocked, suspended, hidden or no profile of their own is the same 404", async () => {
     const m = await person("Ada");
     await pastEvent(m);
@@ -556,6 +717,32 @@ describe("concurrently", () => {
       const [followed, blocked] = await Promise.all([follow(ada, ben), block(ben, ada)]);
       expect([201, 404]).toContain(followed.status);
       expect(blocked.status).toBe(201);
+      expect(await followRows()).toEqual([]);
+    }
+  });
+
+  it("a follow and either profile's deletion leave no follow", async () => {
+    for (let i = 0; i < 8; i += 1) {
+      const [ada, ben] = [await person("Ada"), await person("Ben")];
+      const gone = i % 2 === 0 ? ada : ben;
+      const [followed, deleted] = await Promise.all([follow(ada, ben), api.call(deleteMyProfile, { token: gone.token, method: "DELETE" })]);
+      expect([201, 404, 409]).toContain(followed.status);
+      expect(deleted.status).toBeLessThan(300);
+      expect(await followRows()).toEqual([]);
+    }
+  });
+
+  it("a follow and either account's deletion never deadlock, and leave nothing", async () => {
+    for (let i = 0; i < 8; i += 1) {
+      const [ada, ben] = [await person("Ada"), await person("Ben")];
+      const gone = i % 2 === 0 ? ada : ben;
+      const [followed, deleted] = await Promise.all([
+        follow(ada, ben),
+        api.db.query<{ result: string }>(`select result from private.delete_account($1)`, [gone.userId]),
+      ]);
+      // 401: the follower's own account went first, and their session with it.
+      expect([201, 401, 404, 409]).toContain(followed.status);
+      expect(deleted).toEqual([{ result: "deleted" }]);
       expect(await followRows()).toEqual([]);
     }
   });

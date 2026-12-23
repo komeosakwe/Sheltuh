@@ -432,8 +432,8 @@ export interface PaidCheckout {
   createOrder(orderId: string): Promise<void>;
   /**
    * Run once the checkout is open (its Stripe object recorded on order `orderId`), before the answer: never for a
-   * replay or a refusal. Must not throw. The app's checkout closes the account's other open ones here
-   * (closeOtherAppCheckouts, ./handlers/orders.ts).
+   * replay or a refusal. Must not throw. Records the account that made the order (./order-account.ts), and
+   * the app's checkout closes the account's other open ones (closeOtherAppCheckouts, ./handlers/orders.ts).
    */
   afterOpen?(orderId: string): Promise<void>;
   /** The 429 for a refused per-client limit: the per-minute one, or one of the per-window ones. */

@@ -12,8 +12,9 @@ import type { BeenToItem } from "../types";
  * tickets was scanned at the door (private.member_been_to). Always theirs to
  * see. Others who can open the profile see it only while the member has both
  * "Show me as going" and "Show Been to on my profile" on, and never an event
- * whose organiser or an admin switched Who's Going off, when anyone was
- * scanned, or anything about tickets or orders.
+ * whose organiser or an admin switched Who's Going off, one known only by the
+ * member's email address (`linked`: anyone can buy with someone else's), when
+ * anyone was scanned, or anything about tickets or orders.
  */
 
 /** Pages of other members' Been to per member per window. */
@@ -24,7 +25,8 @@ const NOT_FOUND = "Profile not found.";
 /** SQL: how many events are in the Been to of `userIdSql` as other members see it (beenToPage's `forOthers`). */
 export const publicBeenToCount = (userIdSql: string) =>
   `(select count(*)::int from private.member_been_to(${userIdSql}) b
-     join public.events be on be.id = b.event_id and be.whos_going_enabled)`;
+     join public.events be on be.id = b.event_id and be.whos_going_enabled
+    where b.linked)`;
 
 /** SQL: other members may see the Been to of `userIdSql` (who can open the profile is the caller's check). */
 export const showsBeenTo = (userIdSql: string) =>
@@ -37,7 +39,7 @@ async function beenToPage(db: Db, userId: string, forOthers: boolean, limit: num
     `select b.event_id, b.checked_in_at
        from private.member_been_to($1) b
        join public.events e on e.id = b.event_id
-      where e.whos_going_enabled or not $2::boolean
+      where (b.linked and e.whos_going_enabled) or not $2::boolean
       order by e.ends_at desc, e.id
       limit $3 offset $4`,
     [userId, forOthers, limit + 1, offset],

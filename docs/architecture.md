@@ -126,7 +126,9 @@ iframe served by Stripe), with the publishable key
 | `profiles` | `user_id` | A member's social identity: `display_name` (1–40 characters), `adult_confirmed_at` (required: no profile without an 18+ confirmation). Deleted with the Supabase account. `social_suspended_at` is deprecated and ignored (see `private.social_suspensions`). Member profile fields (see "Member profiles"): `public_id` (random uuid, unique: the opaque `profileId`, never the user id; a recreated profile gets a new one), `profile_visible` (opt-in, default false), `bio` (1–200 characters) and `instagram_handle` (Instagram's username pattern, check constraint), both optional. |
 | `private.profile_avatars` | `user_id` | The member's photo as the server re-encoded it: `image` (512 × 512 WebP, ≤ 512 KB) and `thumb` (96 × 96 WebP, ≤ 64 KB), no metadata. Deleted with the profile. |
 | `private.profile_photos` | `id` | A member's photos beside the profile photo, at most 6 (`20261125000000_profile_photos.sql`; see "Member photos"): `image` (WebP fitted inside 1080 px, ≤ 512 KB, as the server re-encoded it, no metadata), `thumb` (320 × 320 WebP, ≤ 64 KB), `width`/`height` (1–1080), optional `description` (1–100 characters, one line, trimmed), `image_sha256` (checked `= sha256(image)`, unique per member: the same image again is the same photo). At most 6 per member is enforced by the trigger `profile_photos_cap` (it locks the profile row, then counts) as well as by `add_profile_photo`. Index `(user_id, created_at, id)`: a member's photos oldest first. Deleted with the profile. |
-| `private.profile_moderation_log` | `id` (identity) | An admin's removal of a member's photo, bio, Instagram handle or username: the member's account, the admin, which fields (never the content) and the reason (1–500). Deleted with the member's account, and 2 years after the entry (`purge_social_data`). |
+| `private.profile_covers` | `user_id` | A member's cover photo (`20261223000100_profile_extras_event_reports.sql`; see "Covers, links and interests"): `image` (1560 × 768 WebP, ≤ 512 KB) and `small` (780 × 384 WebP, ≤ 192 KB), as the server re-encoded it, no metadata. Deleted with the profile. |
+| `private.profile_extras` | `user_id` | A member's interests, Spotify path and other links (same migration and section): `interests` (at most 5, distinct, from the fixed list: `profile_interests_ok`), `spotify_path` (the organisers' pattern), `links` (at most 3, distinct, ≤ 300 characters, `external_ticket_url_ok`: `profile_links_ok`). No row: none. Deleted with the profile. |
+| `private.profile_moderation_log` | `id` (identity) | An admin's removal of a member's photo, bio, Instagram handle, username, cover or links: the member's account, the admin, which fields (never the content) and the reason (1–500). Deleted with the member's account, and 2 years after the entry (`purge_social_data`). |
 | `private.member_usernames` | `username_key` | Usernames (`20261201000100_member_usernames.sql`; see "Usernames"): live names and holds in one key space, keyed on `private.member_username_key(username)` (lookalike-folded; check constraint), so the primary key decides every race. `user_id` (unique; set null with the account) is the owner; null means held until `held_until` (check: exactly one of the two), set by the trigger `member_usernames_hold` whenever a name is released. Trigger `member_usernames_valid` checks a name new to the row (`member_username_ok`). Expired holds deleted by `purge_social_data`. RLS on, no policies, no client grants. |
 | `private.member_username_changes` | `user_id` | A member's username change clock: `first_claimed_at`, `last_claimed_at` (both null while a first claim is in progress or failed). Kept for the account's life once a claim completed (so the typo window is only ever the first claim's); deleted with the account, and by `purge_social_data` if no claim ever completed. RLS on, no policies, no client grants. |
 | `event_attendees` | `id` | One row per Who's Going opt-in, unique per `(event_id, user_id)`. `id` is the opaque `attendeeId` shown to members: a fresh one per event, so it can't be linked across events or to a user. Deleted with the profile or the event, and by `purge_social_data` 30 days after the event ends. |
@@ -152,15 +154,16 @@ iframe served by Stripe), with the publishable key
 | `private.event_curation` | `event_id` | An admin's trending curation (see "Trending"): `boost` (0.5 to 2, default 1, check constraint) and `excluded`, with who changed it last and when (null until changed). Written only by `set_event_curation`. Deleted with the event. |
 | `private.trending_snapshot` | `rank` | The ranked trending list (at most 24): rank, event (unique), score and when it was computed. Rebuilt as a whole by `refresh_trending`; holds no counts. Deleted with the event. |
 | `private.analytics_settings` | single row | `views_tracked_since`: the Melbourne day view counting started (when its migration ran), so reports show earlier days as "not counted" rather than 0. |
-| `private.user_reports` | `id` | A member's report: copies of the reported message, up to 20 messages of context and the reported display name; `target_type` (`conversation`, `attendee` or `profile`); for a profile report, copies of the username (`reported_username`), bio, Instagram handle and photo (512 px WebP: `reported_avatar_sha256`, a key into `private.report_photos`; reports made before that keep the copy inline in `reported_avatar`, never both: `user_reports_one_avatar_copy`). At most one open profile report per reporter and reported member (partial unique index `user_reports_open_profile_key`). Every reference is `on delete set null`, so the evidence survives the messages and both accounts. `status`: open → actioned (suspended) / dismissed. Resolved reports are deleted 2 years after resolution. |
+| `private.user_reports` | `id` | A member's report, about another member or an event: copies of the reported message, up to 20 messages of context and the reported display name; `target_type` (`conversation`, `attendee`, `profile` or `event`); for an event report (see "Event reports"), a copy of the title (`reported_event_title`), its own reasons and nobody named (`user_reports_event_check`, `user_reports_reason_check`), at most one open per reporter and event (`user_reports_open_event_key`); for a profile report, copies of the username (`reported_username`), the links (`reported_links`, Spotify's first), the cover (`reported_cover_sha256`, also into `private.report_photos`), bio, Instagram handle and photo (512 px WebP: `reported_avatar_sha256`, a key into `private.report_photos`; reports made before that keep the copy inline in `reported_avatar`, never both: `user_reports_one_avatar_copy`). At most one open profile report per reporter and reported member (partial unique index `user_reports_open_profile_key`). Every reference is `on delete set null`, so the evidence survives the messages and both accounts. `status`: open → actioned (suspended; for an event, dealt with) / dismissed. Resolved reports are deleted 2 years after resolution. |
 | `private.account_invites` | `id` | Admin invites (see "Account invites"): `kind` (`organiser`, with `organiser_profile`: the application's fields, the organisers columns as keys; or `member`, without), the address as typed, `token_hash` (SHA-256 of the emailed token, never the token; unique), `status` pending → accepted / revoked / expired (a pending invite past `expires_at` reads as expired), who invited, last sent, accepted and revoked it (each `on delete set null`), `expires_at` (14 days from the last send), `last_sent_at`, `last_send_failed_at`, `send_count`, `links_issued` (sign-up tokens requested with the current link), `accepted_organiser_id`. At most one pending invite per address, ignoring case (`account_invites_pending_email_key`). Check constraints tie a profile to organiser invites and `accepted_at` / `revoked_at` to their statuses. Deleted 90 days after it was accepted, revoked or expired (`purge_operational_data`). |
 | `private.organiser_invite_links` | `id` | Organiser links (see "Organiser links"): `token_hash` (SHA-256 of the link's token, never the token; unique), `status` active → used / cancelled (an active link past `expires_at` reads as expired), who created, used and cancelled it (each `on delete set null`; cancelled with no canceller: its creator stopped being an admin), `expires_at` (7 days from creation, after `created_at`: check), `used_at`, `organiser_id` (the organiser it created or approved, `on delete set null`), `cancelled_at`. Check constraints tie `used_at` / `cancelled_at` to their statuses. `organiser_invite_links_created_idx` (created_at desc, id desc) serves the admin list. Deleted 90 days after it was used or cancelled, or expired (`purge_operational_data`). |
-| `private.report_photos` | `sha256` | Profile reports' photo copies, once per distinct image (`sha256 = sha256(image)`, check constraint), however many reports take it. `last_used_at` is bumped whenever a report takes it. Deleted by `purge_social_data` once no report references it and it's been unused for a day. |
+| `private.report_photos` | `sha256` | Profile reports' photo and cover copies, once per distinct image (`sha256 = sha256(image)`, check constraint), however many reports take it. `last_used_at` is bumped whenever a report takes it. Deleted by `purge_social_data` once no report references it and it's been unused for a day. |
 | `private.ticket_transfers` | `id` | One offer of a ticket to someone (see "Ticket transfers"): the ticket (`ticket_code`, its identity; never changes), its order and event, who sent it (`sender_kind` `buyer` or `holder`; `sender_user_id` when signed in), the typed names (`sender_name`, `recipient_name`, `person_name_ok`) and address (`recipient_email`), `status` pending → accepted / declined / cancelled / expired, `expires_at`; once accepted the account (`accepted_user_id`), its verified email then (`accepted_email`), the confirmed `holder_name`, `holder_notice_at` (the organiser notice shown), and the recipient's own door credential `issued_code` and pass id `wallet_serial`. Checks tie every status to its columns; `ticket_transfers_guard` allows only a decision from pending, `superseded_at` and `holder_details_withdrawn_at` set once, and the foreign keys' set-null. Partial unique indexes: one pending offer and one current holding per ticket, issued codes and serials unique. Declined, cancelled and expired offers are deleted 30 days after their event; accepted ones are kept. |
 | `private.account_deletions` | `id` (identity) | One row per account deleted by `delete_account` (`20261222000200_account_deletion.sql`; see "Account deletion"): the account's id (`user_id`, no foreign key: the row outlives the account) and `deleted_at`. Nothing else about the person. Read by hand: the owner erases those people from PostHog, and re-applies the deletions after a backup restore (`docs/supabase-setup.md`). Deleted 35 days after the deletion (`purge_account_deletions`; `lib/retention.ts` `ACCOUNT_DELETION_LOG_DAYS`). RLS on, no grants. |
 | `private.account_deletion_requests` | `id` (identity) | A host's request for support to delete their account (`20261222000300_account_deletion_requests.sql`; see "Account deletion", "Host requests"): `user_id` (`on delete set null`), `status` `open` / `completed` / `withdrawn`, `requested_at`, `resolved_at` (null exactly while open). No email, name or free text. At most one open request per account (`account_deletion_requests_open_key`, partial unique), and an open one always names its account (`account_deletion_requests_open_has_user`). `account_deletion_requests_guard` (before update): an open request whose `user_id` is nulled (the account deleted) becomes `completed`; a request that closes drops its admin email if still `pending`; a closed request stays closed, `requested_at` never changes and `user_id` only ever becomes null (23514 otherwise). `account_deletion_requests_user_idx` (`user_id` where not null) serves the foreign key's set null and the 24-hour re-email check. Kept indefinitely: a closed row holds nothing about anyone once the account is gone, but a `withdrawn` one keeps its `user_id` for as long as the account exists (the record that this account once asked and cancelled, and what the 24-hour check reads); no purge yet. RLS on, no grants. |
 | `private.member_privacy` | `user_id` | A member's account-wide switches (`20261223000000_member_social.sql`; see "Member privacy"): `show_as_going` (default true), `show_been_to` (default false), `open_follows` (default true), `updated_at`. No row means the defaults. Keyed on the account, not the profile, so recreating a profile doesn't turn an opted-out member back on; deleted with the account |
-| `private.member_follows` | `(follower_id, followed_id)` | A member following a member (`20261223000000_member_social.sql`; see "Following members"): `status` `requested`, `accepted` or `declined`, `status_at`, and `withdrawn` (the follower took a declined request back). Both reference `profiles`, `on delete cascade`, so it goes with either profile or account; not yourself (check). Index `(followed_id, status, status_at desc)`. Separate from `organiser_follows` |
+| `private.member_follows` | `(follower_id, followed_id)` | A member following a member (`20261223000000_member_social.sql`; see "Following members"): `status` `requested`, `accepted` or `declined`, `status_at`, and `withdrawn` (the follower took a declined request back, or a block or a profile's deletion ended it). Both reference `auth.users`, `on delete cascade`; not yourself (check). Withdrawn declines are deleted 30 days after the decline (`purge_social_data`). Index `(followed_id, status, status_at desc)`. Separate from `organiser_follows` |
+| `private.order_accounts` | `order_id` | The account that made an order (`20261223000000_member_social.sql`; see "Been to"): `user_id`, `created_at`. Written after a signed-in checkout for the account's own confirmed email (`lib/server/order-account.ts`, best effort); none for guests or for orders from before the file. Used only to decide which events other members may see on a Been to. Deleted with the order or the account (index on `user_id`) |
 | `private.ticket_transfer_tokens` | `token_hash` | SHA-256 hashes of an offer link's tokens (32 random bytes, base64url), one per offer email sent (PR-2), never the tokens. Deleted with the offer, and 30 days after it was decided. |
 
 Timestamps are `timestamptz`. Organisers enter an event's times as local
@@ -198,12 +201,14 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `set_event_interest` | Ticketless "I'm going" on a Sheltüh-ticketed event (`20261221000000_event_interest.sql`): share-locks the event row, then re-checks it is published, Sheltüh-ticketed and not ended in the same step as the insert. Idempotent. Returns `interested`, `event_unavailable` (404), `external` (409), `ended` (409) or `user_unavailable` (the account was deleted mid-call; 401). |
 | `unset_event_interest` | Deletes the member's tap; works in any event state. Idempotent. |
 | `event_interest_state` | One row for a published event: `open` (Sheltüh-ticketed and not ended) and whether the given member tapped. The count is read by `GET /events/{id}/going` (`INTERESTED_COUNT` in `lib/server/handlers/going.ts`), which applies the threshold. |
-| `purge_social_data` | Retention: deletes Who's Going opt-ins 30 days after their event ended, profile moderation log entries after 2 years, username change clocks that never completed a claim and then username holds once they've run out (clock rows before name rows, the order claims lock them in; see "Usernames"), follower-email unsubscribe tokens after 90 days, report photos no report references (after a day unused), rate-limit rows idle for a day, external "going" taps and ticketless "I'm going" taps (`event_interest`) 30 days after their event ended, conversations (with their messages) 12 months after their last message, resolved reports 2 years after resolution, pair records with no conversation 12 months after the pair's first request, and the waitlist (see "Waitlist": entries 30 days after their event ended, unconfirmed entries 8 days after their last link, entries 30 days after their person left, expired confirmation links after a week). Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`), not by a migration. |
+| `purge_social_data` | Retention: deletes Who's Going opt-ins 30 days after their event ended, withdrawn declines of member follow requests after 30 days, profile moderation log entries after 2 years, username change clocks that never completed a claim and then username holds once they've run out (clock rows before name rows, the order claims lock them in; see "Usernames"), follower-email unsubscribe tokens after 90 days, report photos no report references (after a day unused), rate-limit rows idle for a day, external "going" taps and ticketless "I'm going" taps (`event_interest`) 30 days after their event ended, conversations (with their messages) 12 months after their last message, resolved reports 2 years after resolution, pair records with no conversation 12 months after the pair's first request, and the waitlist (see "Waitlist": entries 30 days after their event ended, unconfirmed entries 8 days after their last link, entries 30 days after their person left, expired confirmation links after a week). Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`), not by a migration. |
 | `request_conversation` | A first message to the member behind an `attendeeId`, checked in one step: the sender isn't suspended and is opted in to the same event, which is open; the recipient isn't suspended; neither blocks the other; the pair has no conversation yet and none on record (`conversation_pairs`: a pair whose conversation went with a deleted profile is `unavailable`); the sender is within both rate limits; and the recipient is within their cap on requests received (over it, `unavailable`). Locks the sender's profile first (`for no key update`, so it doesn't block the other member's FK checks and mutual requests can't deadlock). Two members requesting each other at once: the pair's primary key makes the second insert fail, which rolls back its rate-limit hits (and the recipient's count) and returns `exists` (409). The recipient's profile or account deleted mid-call is `unavailable`. Returns `sent`, `sender_suspended`, `not_going`, `unavailable`, `self`, `exists` or `rate_limited`. |
 | `send_message` | Locks the sender's profile, then the conversation, then checks visibility (blocks, the other member's suspension, a declined request), that the sender isn't waiting on their own request, and the rate limit, before inserting. A reply to a request accepts it; a reply and a decline racing can't both win. Returns `sent`, `sender_suspended`, `not_found`, `awaiting_reply` or `rate_limited`. |
 | `file_report` | Checks the reporter is in the conversation (and the message is the other member's), takes the rate limit and copies the evidence into the report in one step. Key-share-locks the conversation, then the message, when it finds them, so a profile deletion or retention purge waits for the report; one already under way means the report finds nothing (`not_found`, 404). The reported account deleted mid-call (a foreign-key failure) or a deadlock with an account deletion is also `not_found`, never a 500. |
 | `create_block` | Blocks, in one step, only a member the blocker can currently see: the other member of a conversation visible to them, or of a request they declined; or an `attendeeId` on a Who's Going list they may view right now (event published, enabled and not ended; blocker has a profile and isn't suspended; attendee isn't suspended; neither blocks the other). Anything else is `not_found`. Snapshots the display name, takes the rate limit, and inserts; a block the blocker already has comes back unchanged with the same result. Returns `blocked`, `not_found`, `self` or `rate_limited`. |
-| `resolve_report` | Closes an open report only (a second admin gets 409); `suspend` also records the suspension in the same step. |
+| `resolve_report` | Closes an open report only (a second admin gets 409); `suspend` also records the suspension in the same step. `action` closes an event report as actioned and suspends nobody; `suspend` for an event report, or `action` for any other, is `not_applicable` (400). |
+| `file_event_report` | A report about an event: a published one, or one the reporter holds a ticket for (`member_held_tickets`) or has a refunded or oversold order for by confirmed email (else `not_found`, the unknown-id answer); not their own (`self`); an open one by the same reporter about the same event is returned as it is (`already_open`, no allowance used; two at once: the unique index makes the second find the first); then the reports rate limit and the insert, with a copy of the title. Key-share-locks the event. Returns `filed`, `already_open`, `not_found`, `self` or `rate_limited`. |
+| `profile_interests_ok` · `profile_links_ok` | Immutable: `profile_extras`' check constraints. |
 | `add_favourite` | Favourites a published event, idempotently, within the per-account cap (favourites of published events only: hidden ones don't count). A transaction-scoped advisory lock on the account serialises one member's adds, so concurrent requests can't both take the last slot. Returns `added`, `exists`, `not_found` or `limit`. |
 | `take_event_rate_limit` | `take_rate_limit`'s fixed-window counter, keyed on an event instead of a member. Once a live window is over the limit it refuses with a plain read and writes nothing, so a flood isn't a write per request. |
 | `record_outbound_click` | Counts one click on an external event's ticket link: the event must be published and external (`not_found` otherwise); then the event's per-minute cap (`take_event_rate_limit`, bucket `outbound`; a refused click flags the day `cap_reached`: the first refusal writes the flag, and every later one is plain reads, the cap's counter and then the flag, with no write, row lock or transaction id, `20261022000200_external_ticketing_hardening.sql`); then one upsert increment. Like `record_view`, no row lock on the event and no exception block. Returns `recorded`, `not_found` or `rate_limited`. |
@@ -256,10 +261,10 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `admin_remove_organiser_custom_tags` | An admin clears an organiser's own words (any status; the list items stay), with a reason, logged as a `profile_edit` by the admin (`byStaff`). Returns `removed`, `unchanged` (none: nothing logged) or `not_found`. |
 | `organiser_custom_tag_ok` | Immutable: one own word passes the database's structural floor (2–24 characters, trimmed, no double spaces, none of `@ # . / : \ < >` or their fullwidth forms, no control, format or separator characters or any other assigned default-ignorable one (the Hangul fillers, the combining grapheme joiner, U+17B4–17B5, U+180B–180F), no emoji building blocks). Called by the trigger `organisers_custom_tags_valid` for newly added words only, so tightening it never blocks an unrelated update. The API's `parseCustomTag` is stricter. |
 | `member_profile_visible` | The one rule for seeing a member profile (stable SQL): the member behind a `profileId` if the viewer has a profile, neither is suspended, neither blocks the other, and the profile is visible or the viewer's own; else null. Used by every read and write by `profileId`; the API also requires a verified email. |
-| `file_profile_report` | A report about a profile: key-share-locks the profile; only one the reporter can see now (`member_profile_visible`) or a member they've blocked (else `not_found`, the unknown-id answer); an open profile report by the same reporter about the same member is returned as it is (`already_open`, no allowance used; two at once: the unique index makes the second find the first); then the reports rate limit, the photo copied once per distinct image (`report_photos`, upserted so a concurrent purge skips it), and the insert (`target_type` `profile`). Returns `filed`, `already_open`, `not_found`, `self` or `rate_limited`. |
+| `file_profile_report` | A report about a profile: key-share-locks the profile; only one the reporter can see now (`member_profile_visible`) or a member they've blocked (else `not_found`, the unknown-id answer); an open profile report by the same reporter about the same member is returned as it is (`already_open`, no allowance used; two at once: the unique index makes the second find the first); then the reports rate limit, the photo and cover copied once per distinct image (`report_photos`, upserted in hash order so a concurrent purge skips them and two reports can't deadlock), and the insert (`target_type` `profile`). Returns `filed`, `already_open`, `not_found`, `self` or `rate_limited`. |
 | `create_block_by_profile` | `create_block` for a profile the blocker can see now (`member_profile_visible`); same snapshot, rate limit and results. |
 | `request_conversation_by_profile` | A first message by `profileId`: the profile must be visible to the sender (`unavailable` otherwise, 404); picks the soonest open event both are opted in to (`not_going` if none) and hands over to `request_conversation` with that attendeeId, so every other rule is the same code. |
-| `admin_remove_profile_content` | An admin removes a member's photo, bio, Instagram handle and/or username: locks the account (`auth.users`, key share, so its deletion waits rather than deadlocks), then the profile (no key update), then the photo, then the username clock and name; removes only what's there; a username is held for 30 days and the member's clock restarts (typo window closed); logs the fields, admin and reason in `profile_moderation_log`. Returns `removed` (with the fields), `unchanged` or `not_found`. |
+| `admin_remove_profile_content` | An admin removes a member's photo, bio, Instagram handle, username, cover and/or links (Spotify included): locks the account (`auth.users`, key share, so its deletion waits rather than deadlocks), then the profile (no key update), then the photo, then the username clock and name; removes only what's there; a username is held for 30 days and the member's clock restarts (typo window closed); logs the fields, admin and reason in `profile_moderation_log`. Returns `removed` (with the fields), `unchanged` or `not_found`. |
 | `member_username_key` · `member_username_ok` | Usernames' lookalike key (`.` and `_` dropped, then i/1 → l, 0 → o, rn → m: the ASCII part of `skeleton()` in `lib/lookalikes.ts`) and the database's structural floor of a name (3–20 of a–z 0–9 _ ., no leading or trailing `.`, no `..`, a letter, at most 4 digits, no "sheltuh" in the key). Immutable. |
 | `member_username_state` | A member's username and `changeable_at` (null when a change is allowed now): the only reader of the 30-day / 24-hour rule. |
 | `claim_member_username` | A member claims a username (see "Usernames"): key-share-locks the account, upserts and locks the clock row, then `suspended` / `unchanged` / `too_soon` / `taken` (a plain read), then locks the old and new name rows in key order and, in a subtransaction, releases the old name and inserts the new one (or takes over an expired hold): `taken` if that fails, rolled back. Returns (`result`, `changeable_at`): `claimed`, `unchanged`, `too_soon`, `taken`, `suspended` or `user_unavailable`. |
@@ -311,10 +316,10 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `complete_account_deletion` | Support's last step for a host's request, once the host page is closed (`docs/supabase-setup.md`, "Host deletion requests"): `lock_timeout` 5 seconds; the `auth.users` row `for update` first (`gone` when there's none), then the open request `for update` (`not_requested` when there's none: cancelled, or never asked; nothing changed); then `delete_account`'s own answer and email (`deleted` completes the request through the foreign key; `host`, `admin`). A cancel that commits first wins; one that comes later waits, then finds nothing open. Not security definer; search_path pinned. |
 | `purge_account_deletions` | Retention: deletes `account_deletions` rows 35 days after the deletion. Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`). |
 | `set_member_privacy` | Changes the switches given (null leaves one alone) in one upsert and returns all three (`20261223000000_member_social.sql`; "Member privacy"). `member_hides_going(user)` (stable) says whether "Show me as going" is off. |
-| `follow_member` | Follows, or asks to, by profile id, in one step ("Following members"): what's wrong on the follower's side first (`suspended`, `no_profile`, `self`, `profile_hidden`), then the target's visibility (`member_profile_visible`, `not_found`), the cap (`limit`) and the rate limit (`rate_limited`); returns `(result, created)`. Locks: the follower's follows, then the pair (`lock_member_pair`, both advisory), then the row. |
+| `follow_member` | Follows, or asks to, by profile id, in one step ("Following members"): what's wrong on the follower's side first (`suspended`, `no_profile`, `self`, `profile_hidden`), then the target's visibility (`member_profile_visible`, `not_found`), the caps (`limit`; `requests_full`, for the target) and the rate limit (`rate_limited`); returns `(result, created)`. Locks: the follower's follows, then the pair (`lock_member_pair`, both advisory), then both accounts and profiles (key share), the row, and the target's requests (advisory). |
 | `unfollow_member` · `answer_follow_request` | Unfollow or take a request back (idempotent; a decline from the last 30 days is kept, marked `withdrawn`); approve or decline a request, guarded on `requested`. |
-| `user_blocks_end_follows` | Trigger (after insert on `user_blocks`): deletes the two members' follows and requests both ways, under the pair's advisory lock, so none slips in beside a block. |
-| `member_been_to` | Stable: a member's ended, published events where a ticket they hold (`member_held_tickets`) was scanned at the door, with the first scan's time ("Been to"). |
+| `user_blocks_end_follows` · `profiles_end_follows` | Triggers (after insert on `user_blocks`, under the pair's advisory lock, so no follow slips in beside a block; after delete on `profiles`): delete the follows and requests, but keep a decline from the last 30 days, `withdrawn`, so neither gets round it. |
+| `member_been_to` | Stable: a member's ended, published events where a ticket they hold (`member_held_tickets`) was scanned at the door, with the first scan's time, and `linked`: a scanned ticket is the account's own order or accepted transfer ("Been to"). |
 | `expire_ticket_transfers` | The email cron's sweep: up to `p_limit` overdue pending offers (past `expires_at` or the event's cut-off), soonest first, become `expired` with their `transfer_expired` job. One run at a time (advisory lock), `skip locked`, so it never waits on an accept, cancel or decline. |
 
 ## Payment flow
@@ -3569,10 +3574,16 @@ requests that turn something on are rate-limited (60 an hour).
   - messaging: `canMessage` is false; `POST /conversations` by an attendeeId kept
     from before is the unknown-id 404, and by profile the same 403 as a member
     going to nothing. A hidden member can't start one either (409
-    `going_hidden`), since it would say they're going. Existing
-    conversations go on;
+    `going_hidden`), since it would say they're going. A block or a
+    suspension is checked before any of this. Existing conversations go
+    on, but `event` ("Going to …") is left out for the other member;
   - `POST /blocks` by a kept attendeeId is the unknown-id 404. Reports by
-    attendeeId still work (safety), and answer no differently.
+    attendeeId still work (safety). **Accepted risk:** a report by an attendeeId
+    kept from before they hid is filed if they're still going and is a 404
+    if they left, so someone who saw them on the list can tell the two apart. It
+    names nobody new, needs that id, and leaves a real report under the
+    reporter's own name each time (rate-limited); refusing it would let a
+    member escape a report by hiding.
 
   A new read that names people as going must use it too.
 - **Deploy order.** Migration first. Until it's applied, the reads above work
@@ -3596,10 +3607,13 @@ same migration). Following organisers is separate ("Following organisers").
   and requests (409 `follow_limit`) and 60 new ones an hour.
 - **Approval.** With `openFollows` off a follow is `requested` until the
   member approves it. Existing followers stay. Turning it on again doesn't
-  approve waiting requests; asking again then follows at once.
+  approve waiting requests; asking again then follows at once. At most
+  200 requests wait for one member at a time; past that a new one is a 429
+  until they answer some.
 - **Declining is silent.** The follower goes on seeing `requested`. For 30
   days after a decline, taking the request back and asking again doesn't
-  ask the member again. Removing a follower is silent too.
+  ask the member again, nor does blocking and unblocking, or either member
+  deleting and recreating their profile. Removing a follower is silent too.
 - **Blocks and suspensions.** A block, either way, ends follows and requests
   both ways, and unblocking doesn't restore them. Suspended members, and ones
   whose profile is hidden, drop out of every list and count while they are.
@@ -3620,7 +3634,12 @@ count. A scan's time is cleared 25 months after the event
 - `GET /me/been-to`: their own, always, with when they were scanned in.
 - `GET /profiles/{profileId}/been-to`: for members who can open the profile,
   while `showBeenTo` and `showAsGoing` are both on; the profile's 404
-  otherwise. Public event details only, and not events whose Who's Going was
+  otherwise. Only events **tied to the account**: a scanned ticket from an
+  order it made signed in (web or app; `private.order_accounts`) or from a
+  transfer it accepted. A ticket that only matches their email isn't shown,
+  since anyone can buy one with someone else's address. So tickets bought as
+  a guest, and every order from before the migration, stay on the member's
+  own list only, and `beenToCount` can be smaller for others. Public event details only, and not events whose Who's Going was
   switched off. `showBeenTo` covers all their events, also ones they never
   joined on Who's Going, so the switch's wording must say so.
 
@@ -3699,7 +3718,8 @@ Clickable Who's Going names (owner request, 21 Oct 2026;
   id). Suspension (resolving a report with `suspend`) hides the profile
   and photo from everyone; a suspended member can't change their profile or
   upload a photo, and can always delete them.
-- **Retention.** The photo, bio and handle are deleted with the profile
+- **Retention.** The photo, bio, handle, cover, interests and links are
+  deleted with the profile
   (`DELETE /profiles/me`, or the account) and the photo alone with
   `DELETE /profiles/me/avatar`. Report copies follow the reports' retention;
   the moderation log goes 2 years after each entry or with the account.
@@ -3748,6 +3768,68 @@ Clickable Who's Going names (owner request, 21 Oct 2026;
   reporter blocked them); reports by conversation or attendee still work.
 - **A screenshot outlives a block.** Nothing can stop a member keeping a copy
   of a photo they once saw.
+
+### Covers, links and interests
+
+The app's Edit profile (Figma F1, F2) and person page (U1);
+`supabase/migrations/20261223000100_profile_extras_event_reports.sql`,
+`lib/server/handlers/profile-covers.ts`, `lib/server/member-cover.ts`,
+`lib/server/profile-extras.ts`, `lib/member-profile-extras.ts` (the list and
+limits, shared). Everyone starts with none, and they're shown to exactly
+whoever may see the profile: the same gate, in the same statement.
+
+- **Cover.** `PUT /profiles/me/cover` takes raw bytes as the photo does
+  (JPEG, PNG or WebP by their bytes, first frame, 24 megapixels, the shared
+  decode slots), at most 4 MB (413), 20 a day (429, bucket
+  `profile_cover_uploads`). It's centre-cropped to fill the banner's 390:192
+  and stored as a 1560 × 768 and a 780 × 384 WebP with no metadata; the
+  upload itself never is. Crop on the phone first to choose the framing.
+  `GET /profiles/{profileId}/cover[?size=small]` is served as the photo is:
+  bearer token, the profile's gate re-checked on every use (304s included),
+  `avatar_views` shared, admins logged. `DELETE` is allowed while suspended.
+- **Interests.** Up to 5 ids of `MEMBER_INTERESTS`. A list, not free text, so
+  there's nothing to moderate. Not used for recommendations or shown to hosts.
+- **Links.** Spotify is stored as a path (`artist/…`, `show/…`, `user/…`) by
+  the organisers' rule: only open.spotify.com is accepted, and the server
+  builds the URL. Up to 3 others follow the external ticket link's rule
+  (`checkExternalTicketUrl`, repeated by the database): https only, a public
+  site's own name, no credentials, port, IP address, or link shortener or
+  link-in-bio page. The label is the URL's own host (a lookalike letter shows
+  as `xn--…`), never the member's words. The server never fetches a link.
+- **`PATCH /profiles/me`** writes them with the other fields in one
+  statement: `interests` and `links` replace what's there.
+- **Moderation.** A profile report copies the cover and links; admins remove
+  either with a reason (`fields: ["cover", "links"]`), logged like the rest.
+- **Deploy order.** Migration first. Without it everything else works, the
+  new fields are absent, and writing them answers 503
+  `profile_extras_unavailable`.
+- **Accepted risk.** A link's site can change after it was added, or redirect.
+  Reports and removal are the control; clients open links outside the app.
+
+**Privacy Policy wording needed** (owner to approve): that a profile can also
+carry a cover photo, interests and links, on the photo's terms.
+
+### Event reports
+
+The ticket's "Report this event" (Figma H9, H10). `POST /reports {eventId,
+reason, details?}` with the reasons in `EVENT_REPORT_REASONS`
+(`did_not_happen`, `not_as_described`, `safety`, `scam`, `offensive`,
+`other`), into the same table, limit (20 a day over every kind) and admin queue
+as member reports (`private.file_event_report`).
+
+- **Who.** Signed in is enough. A published event, or one they have a ticket
+  or a refunded order for (so one taken off the site can still be
+  reported); anything else is the unknown id's 404. Not the host's own (400).
+  One open report per person and event: another is a 200 with that one,
+  unchanged.
+- **Never the host.** No organiser route reads reports. The admin queue
+  doesn't say who reported it either; the reporter's account id is kept in the
+  table (for the one-open rule) until they delete their account.
+- **Resolving.** `dismiss`, or `action` once it's dealt with: a record only.
+  Unpublishing, refunds and the rest are done with the event's own controls.
+  Nobody is suspended.
+- **Retention** as other reports: 2 years after resolution. The title is
+  copied, so a report outlives its event.
 
 ## Member photos
 
@@ -7234,7 +7316,8 @@ asks Supabase Auth, which no longer knows the user).
   and messages (the other member loses the thread too), conversation pairs,
   blocks both ways; favourites, follows (their unsubscribe tokens and queued
   emails), external "going" taps, onboarding records, rate limits and any
-  suspension; the privacy switches, and member follows and requests both ways; waitlist entries by account and, for a confirmed email, by
+  suspension; the cover, interests and links; the privacy switches, and member
+  follows and requests both ways; waitlist entries by account and, for a confirmed email, by
   that exact address (never a Gmail dot or `+tag` variant, which is someone
   else's); an organiser application or page with no events and no Stripe
   account (its logo, cover, follows, profile log and queued review email
@@ -7550,11 +7633,13 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `PUT /events/{id}/external-going/me` | verified email (403); 404 unpublished, 409 not external or ended, 429 over 30 an hour |
 | `GET /events/{id}/interested/me` · `DELETE …/me` | signed in; `{interested, open}`, `private, no-store`. GET 404 unless published; DELETE idempotent in any state, 429 over 30 an hour (shared with PUT) |
 | `PUT /events/{id}/interested/me` | verified email (403); 404 unpublished, 409 `code: "external"` or `"ended"`, 429 over 30 an hour. Idempotent |
-| `GET /profiles/me` · `DELETE /profiles/me` | signed in (own profile; DELETE also removes every opt-in, every conversation the member is in, for both sides, and the photo, member photos, bio and handle). GET also has `profileId`, `profileVisible`, `bio?`, `instagramHandle?`, `hasAvatar`, `avatarUrl?`, `avatarThumbUrl?`, `photos` (`MemberPhoto[]`, oldest first) |
-| `PATCH /profiles/me` `{displayName?, profileVisible?, bio?, instagramHandle?}` | verified email, a profile (404), not suspended (403). Absent: unchanged; null or "" clears bio or handle. 400 fieldErrors |
+| `GET /profiles/me` · `DELETE /profiles/me` | signed in (own profile; DELETE also removes every opt-in, every conversation the member is in, for both sides, and the photo, member photos, bio and handle). GET also has `profileId`, `profileVisible`, `bio?`, `instagramHandle?`, `hasAvatar`, `avatarUrl?`, `avatarThumbUrl?`, `photos` (`MemberPhoto[]`, oldest first), and `ProfileExtras`: `interests`, `spotifyPath?`, `spotifyUrl?`, `links` (`{url, label}[]`), `hasCover`, `coverUrl?`, `coverSmallUrl?` |
+| `PATCH /profiles/me` `{displayName?, profileVisible?, bio?, instagramHandle?, interests?, spotifyPath?, links?}` | verified email, a profile (404), not suspended (403). Absent: unchanged; null or "" clears bio, handle or Spotify, null or `[]` interests or links. 400 fieldErrors (`links.0`… for one link); 503 `profile_extras_unavailable` for the last three before their migration |
+| `PUT /profiles/me/cover` (raw JPEG/PNG/WebP) · `DELETE …/cover` · `GET …/cover[?size=small]` | as `/profiles/me/avatar`, at most 4 MB; 400 `fieldErrors.cover`; PUT and DELETE 503 `profile_extras_unavailable` before the migration. See "Covers, links and interests" |
+| `GET /profiles/{profileId}/cover[?size=small]` | the profile photo's gate, limit (shares `avatar_views`) and headers, or an admin (logged) |
 | `PUT /profiles/me/avatar` (raw JPEG/PNG/WebP) · `DELETE …/avatar` · `GET …/avatar[?size=thumb]` | PUT: verified, a profile (404), not suspended (403); 200 the profile; 400 not a supported image (or over 24 megapixels); 413 over 5 MB; 429 over 20 a day; 503 too many photos being decoded on the instance. DELETE: signed in, 204 idempotent. GET: the caller's own |
 | `GET /profiles/{profileId}` | verified member with a profile, not suspended: `MemberProfile` (see "Member profiles"); 404 for anything they can't see; 429 |
-| `POST /profiles/{profileId}/follow` · `DELETE …/follow` | POST: verified member with a visible profile, not suspended: `MemberFollow` `{status, followsYou}`, 201 new, 200 already there; 400 yourself; 403; 404 a profile they can't open; 409 `no_profile`, `profile_hidden` or `follow_limit`; 429. DELETE: signed in; 204 always (unfollows or takes a request back). See "Following members" |
+| `POST /profiles/{profileId}/follow` · `DELETE …/follow` | POST: verified member with a visible profile, not suspended: `MemberFollow` `{status, followsYou}`, 201 new, 200 already there; 400 yourself; 403; 404 a profile they can't open; 409 `no_profile`, `profile_hidden` or `follow_limit`; 429 (60 new an hour, or 200 requests already waiting for them). DELETE: signed in; 204 always (unfollows or takes a request back). See "Following members" |
 | `GET /profiles/{profileId}/been-to?cursor&limit` | verified; the profile's gate, and only while the member shows it (404 otherwise): public events, latest first; 429 over 60 per 10 minutes. See "Been to" |
 | `GET /profiles/{profileId}/avatar[?size=thumb]` | the same gate (404 otherwise, also with a matching `If-None-Match`), or an admin (logged). WebP, `private, no-cache`, ETag (304); 429 over 600 per 10 minutes (members) |
 | `POST /profiles/me/photos` (raw JPEG/PNG/WebP) | verified email (401/403); 503 while `NEXT_PUBLIC_MEMBER_PHOTOS` isn't `1`; 403 suspended; 404 no profile; 409 `code: "photos_full"` at 6 (before the allowance, the body or the decoder); 429 over 20 a day; 413 over 4 MB; 400 not a supported image (or over 24 megapixels; `fieldErrors.photo`); 503 too many photos being decoded on the instance. 201 `{photo, profile}` (`MemberPhotoResult`); 200 the same with the existing photo when the same image is already one of the caller's. See "Member photos" |
@@ -7562,8 +7647,8 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `GET /profiles/{profileId}/photos/{photoId}[?size=thumb]` | the profile photo's gate and limit (shares `avatar_views`), or an admin (logged by ids). The same 404 for anything else: hidden, blocked either way, suspended either way, the viewer without a profile, unknown or malformed ids, another member's photo id under this profile; a conditional request (`If-None-Match`) that fails the gate also gets this 404, never a 304. WebP, `private, no-cache`, ETag the photo id (304 only after the gate), `nosniff`, `Cross-Origin-Resource-Policy: same-origin` |
 | `GET /admin/profiles/{profileId}` · `POST …/remove-content` `{fields, reason}` | admin. `AdminMemberProfile` (with the moderation log; remove-content adds `removed`). 400; 404 |
 
-| `GET /admin/profiles/{profileId}` · `POST …/remove-content` `{fields, reason}` | admin. `AdminMemberProfile` (with the moderation log and `username`, whatever the visibility; remove-content adds `removed`). `fields` from `avatar`, `bio`, `instagram`, `username` (held 30 days, the member's clock restarted). 400; 404 |
-| `GET /admin/reports/{reportId}/avatar` | admin: a profile report's copy of the photo. 404 none |
+| `GET /admin/profiles/{profileId}` · `POST …/remove-content` `{fields, reason}` | admin. `AdminMemberProfile` (with the moderation log and `username`, whatever the visibility; remove-content adds `removed`). `fields` from `avatar`, `bio`, `instagram`, `username` (held 30 days, the member's clock restarted), `cover`, `links` (Spotify included). 400; 404 |
+| `GET /admin/reports/{reportId}/avatar` · `…/cover` | admin: a profile report's copy of the photo or cover. 404 none |
 | `GET /organisers/{organiserId}/follow` · `POST …/follow` `{notifyNewEvents?}` · `DELETE …/follow` | GET signed in, `{following, notifyNewEvents}` (404 not approved). POST verified email: 201 new (emails off unless `notifyNewEvents: true`) / 200 existing; 400 not a boolean (null included) or own organiser; 404; 409 500 follows; 429. DELETE signed in, 204 idempotent |
 | `GET /me/following?cursor&limit` · `GET /me/following/events?cursor&limit` | signed in: `FollowedOrganiser` items; upcoming events of followed organisers (public event shape), soonest first |
 | `GET /me/following/ids` | signed in (401 otherwise): `FollowingIds` `{organiserIds}`, the approved organisers the caller follows, most recently followed first (the order of `GET /me/following`), at most 500. `private, no-store` |
@@ -7602,7 +7687,8 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 | `POST /conversations/{id}/read` `{lastReadMessageId?}` | verified participant (204) |
 | `GET /blocks?cursor` · `POST /blocks` `{conversationId}\|{attendeeId}\|{profileId}` · `DELETE /blocks/{blockId}` | signed in (own blocks). POST 201 (new, or one the caller already has), 400 self, 404 not something the caller can currently see (including already blocked either way), 429 (30 per 24 hours); DELETE 204, idempotent |
 | `POST /reports` `{conversationId, messageId?}\|{attendeeId}\|{profileId}, reason, details?` | signed in (a verified email for `profileId`). 201; 200 with the open report when the caller already has one about that profile's member; 400 yourself; 404 not yours (for `profileId`: not visible to the caller and not someone they blocked); 429. Admin reports carry `targetType`, `reportedProfileId?` and, for profiles, the copies |
-| `GET /admin/reports?status` · `POST /admin/reports/{id}/resolve` `{action, note?}` | admin. 409 if already resolved |
+| `POST /reports` `{eventId, reason, details?}` | signed in. `ReportReceipt`: 201; 200 with the caller's open report about it; 400 `fieldErrors`, or their own event; 404; 429; 503 `profile_extras_unavailable` before the migration. See "Event reports" |
+| `GET /admin/reports?status` · `POST /admin/reports/{id}/resolve` `{action, note?}` | admin. `action`: `dismiss`, `suspend` (members) or `action` (events); the wrong one is a 400. 409 if already resolved |
 | `GET /favourites?cursor&limit` | signed in: own favourited published events, newest favourite first, in the feed's public shape plus `favouritedAt` |
 | `GET /favourites/ids` | signed in: `{eventIds}` (at most 500) |
 | `PUT /events/{id}/favourite` · `DELETE /events/{id}/favourite` | signed in (no verified email needed). `{eventId, favourited}`. PUT: 404 not published, 409 at 500. DELETE: idempotent; 404 only with no favourite and the event not published |

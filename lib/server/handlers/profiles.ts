@@ -3,9 +3,11 @@ import { encodeAvatar, readAvatarUpload } from "../avatar";
 import type { Db } from "../db";
 import { HttpError, noContentPrivate, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { parseProfilePatch } from "../member-profile-input";
+import { extrasOf, profileExtrasReady, requireProfileExtras } from "../profile-extras";
 import { parseProfileInput } from "../profile-input";
 import { PROFILE_COLUMNS, toProfile } from "../records";
 import type { Handler } from "../route";
+import type { ProfileRecord } from "../types";
 import { fail } from "../validation";
 import { avatarResponse } from "./member-profiles";
 
@@ -21,12 +23,25 @@ export const SUSPENDED = "Your profile can't be changed right now.";
 /** SQL: the caller ($1) is suspended from social features. */
 export const CALLER_SUSPENDED = `exists (select 1 from private.social_suspensions s where s.user_id = $1)`;
 
+/** `row` (PROFILE_COLUMNS) as the caller's profile, with their interests, links and cover. */
+async function withExtras(db: Db, userId: string, row: Record<string, unknown>): Promise<ProfileRecord> {
+  if (!(await profileExtrasReady(db))) return toProfile(row);
+  const [{ extras }] = await db.query<{ extras: unknown }>(`select ${extrasOf("$1::uuid")} as extras`, [userId]);
+  return toProfile({ ...row, extras });
+}
+
+/** The member's own profile as every /api/profiles/me route answers it; undefined without one. */
+export async function ownProfile(db: Db, userId: string): Promise<ProfileRecord | undefined> {
+  const [row] = await db.query(`select ${PROFILE_COLUMNS} from public.profiles where user_id = $1`, [userId]);
+  return row ? withExtras(db, userId, row) : undefined;
+}
+
 /** GET /api/profiles/me */
 export const getMyProfile: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
-  const [row] = await db.query(`select ${PROFILE_COLUMNS} from public.profiles where user_id = $1`, [caller.userId]);
-  if (!row) throw new HttpError(404, NO_PROFILE);
-  return okPrivate(toProfile(row));
+  const profile = await ownProfile(db, caller.userId);
+  if (!profile) throw new HttpError(404, NO_PROFILE);
+  return okPrivate(profile);
 };
 
 /**
@@ -53,7 +68,7 @@ export const putMyProfile: Handler = async (req, _params, { db, verifyAccessToke
       [caller.userId, input.displayName],
     );
     if (!row) throw new HttpError(403, SUSPENDED);
-    return okPrivate(toProfile(row));
+    return okPrivate(await withExtras(db, caller.userId, row));
   }
 
   // Rename only.
@@ -63,7 +78,7 @@ export const putMyProfile: Handler = async (req, _params, { db, verifyAccessToke
       returning ${PROFILE_COLUMNS}`,
     [caller.userId, input.displayName],
   );
-  if (row) return okPrivate(toProfile(row));
+  if (row) return okPrivate(await withExtras(db, caller.userId, row));
 
   const [state] = await db.query<{ has_profile: boolean; suspended: boolean }>(
     `select exists (select 1 from public.profiles where user_id = $1) as has_profile, ${CALLER_SUSPENDED} as suspended`,
@@ -100,30 +115,45 @@ export async function profileState(db: Db, userId: string) {
 }
 
 /** 403 suspended, 404 no profile: why a write to the caller's own profile found nothing. */
-async function refuseProfileWrite(db: Db, userId: string): Promise<never> {
+export async function refuseProfileWrite(db: Db, userId: string): Promise<never> {
   const state = await profileState(db, userId);
   if (state.suspended) throw new HttpError(403, SUSPENDED);
   throw new HttpError(404, NO_PROFILE);
 }
 
 /**
- * PATCH /api/profiles/me {displayName?, profileVisible?, bio?, instagramHandle?}
- * — the member profile's settings (docs/architecture.md, "Member profiles").
- * Fields left out are unchanged; null or blank clears bio or the handle.
+ * PATCH /api/profiles/me {displayName?, profileVisible?, bio?, instagramHandle?,
+ * interests?, spotifyPath?, links?} — the member profile's settings
+ * (docs/architecture.md, "Member profiles", "Covers, links and interests").
+ * Fields left out are unchanged; null or blank clears any but the first two.
+ * All in one statement.
  * Verified email, an existing profile (404) and not suspended (403).
  */
 export const patchMyProfile: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);
   const patch = parseProfilePatch(await readJson(req));
   const has = (field: keyof typeof patch) => patch[field] !== undefined;
-  const [row] = await db.query(
-    `update public.profiles
+  const extras = has("interests") || has("spotifyPath") || has("links");
+  if (extras) await requireProfileExtras(db);
+  const update = `update public.profiles
         set display_name = case when $2 then $3 else display_name end,
             profile_visible = case when $4 then $5::boolean else profile_visible end,
             bio = case when $6 then $7 else bio end,
             instagram_handle = case when $8 then $9 else instagram_handle end
       where user_id = $1 and not ${CALLER_SUSPENDED}
-      returning ${PROFILE_COLUMNS}`,
+      returning ${extras ? "user_id" : PROFILE_COLUMNS}`;
+  const [row] = await db.query(
+    extras
+      ? `with p as (${update})
+         insert into private.profile_extras as x (user_id, interests, spotify_path, links)
+         select p.user_id, coalesce($11::text[], '{}'), $13, coalesce($15::text[], '{}') from p
+         on conflict (user_id) do update
+            set interests = case when $10 then excluded.interests else x.interests end,
+                spotify_path = case when $12 then excluded.spotify_path else x.spotify_path end,
+                links = case when $14 then excluded.links else x.links end,
+                updated_at = now()
+         returning x.user_id`
+      : update,
     [
       caller.userId,
       has("displayName"),
@@ -134,10 +164,25 @@ export const patchMyProfile: Handler = async (req, _params, { db, verifyAccessTo
       patch.bio ?? null,
       has("instagramHandle"),
       patch.instagramHandle ?? null,
+      ...(extras
+        ? [
+            has("interests"),
+            patch.interests ?? null,
+            has("spotifyPath"),
+            patch.spotifyPath ?? null,
+            has("links"),
+            patch.links ?? null,
+          ]
+        : []),
     ],
   );
   if (!row) return refuseProfileWrite(db, caller.userId);
-  return okPrivate(toProfile(row));
+  if (extras) {
+    const profile = await ownProfile(db, caller.userId);
+    if (!profile) throw new HttpError(404, NO_PROFILE);
+    return okPrivate(profile);
+  }
+  return okPrivate(await withExtras(db, caller.userId, row));
 };
 
 /**
@@ -178,8 +223,9 @@ export const putMyAvatar: Handler = async (req, _params, { db, verifyAccessToken
     [caller.userId, image, thumb],
   );
   if (written.length === 0) return refuseProfileWrite(db, caller.userId);
-  const [row] = await db.query(`select ${PROFILE_COLUMNS} from public.profiles where user_id = $1`, [caller.userId]);
-  return okPrivate(toProfile(row));
+  const profile = await ownProfile(db, caller.userId);
+  if (!profile) throw new HttpError(404, NO_PROFILE);
+  return okPrivate(profile);
 };
 
 /** DELETE /api/profiles/me/avatar — removes the photo. Signed in is enough; idempotent (204). */

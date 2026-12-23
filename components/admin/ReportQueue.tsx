@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import MessageField from "@/components/messages/MessageField";
 import { reportReasonLabel } from "@/components/messages/shared";
@@ -7,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
 import { adminListReports, adminResolveReport } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
-import type { AdminReport, ReportStatus } from "@/lib/api/types";
+import type { AdminReport, ReportStatus, ResolveReportInput } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { useStatusParam } from "./admin-list-url";
 import { AdminChip, AdminChips, AdminEmpty, AdminSectionHead, adminCardClass, T } from "./admin-ui";
@@ -21,14 +22,24 @@ const TARGET_LABELS: Record<NonNullable<AdminReport["targetType"]>, string> = {
   conversation: "Messages",
   attendee: "Who’s Going name",
   profile: "Member profile",
+  event: "Event",
 };
 
 /** Each filter's label (what happened to the reports in it) and its list's heading. */
 const STATUSES: { value: ReportStatus; label: string; heading: string }[] = [
   { value: "open", label: "Open", heading: "Open reports" },
-  { value: "actioned", label: "Member suspended", heading: "Reports: member suspended" },
+  { value: "actioned", label: "Action taken", heading: "Reports: action taken" },
   { value: "dismissed", label: "Dismissed", heading: "Dismissed reports" },
 ];
+
+type ResolveAction = ResolveReportInput["action"];
+
+/** What's announced once a report is resolved. */
+const RESOLVED: Record<ResolveAction, string> = {
+  dismiss: "Report dismissed.",
+  suspend: "Member suspended. Report closed.",
+  action: "Report closed as dealt with.",
+};
 
 type LoadState =
   | { status: "loading" }
@@ -41,8 +52,8 @@ function errorText(err: unknown, fallback: string) {
 
 /**
  * /admin/reports: members' reports. Open ones oldest first, with Dismiss or
- * Suspend (with an optional private note); resolved ones for reference. Each
- * says what was reported (messages, a Who's Going name, a member profile);
+ * Suspend, or for an event Dismiss or Dealt with (with an optional private note); resolved ones for reference. Each
+ * says what was reported (messages, a Who's Going name, a member profile, an event);
  * a profile report shows the copies taken (photo, bio, Instagram) and can
  * remove any of them from the profile, with a reason. Everything a report
  * carries is plain text, shown as text. The filter is kept in `?status=`.
@@ -176,7 +187,7 @@ export default function ReportQueue() {
 
         {state.status === "ready" && state.items.length === 0 && (
           <AdminEmpty title={status === "open" ? "Nothing to review" : "None yet"}>
-            {status === "open" ? "Member reports from Who’s Going show up here, oldest first." : null}
+            {status === "open" ? "Reports about members and events show up here, oldest first." : null}
           </AdminEmpty>
         )}
 
@@ -188,7 +199,7 @@ export default function ReportQueue() {
                 report={report}
                 getToken={getToken}
                 onResolved={(resolved, action) =>
-                  removed(resolved, items, action === "suspend" ? "Member suspended. Report closed." : "Report dismissed.")
+                  removed(resolved, items, RESOLVED[action])
                 }
                 onGone={(gone) => removed(gone, items, "That report was already resolved by someone else.")}
               />
@@ -221,18 +232,19 @@ function ReportItem({
 }: {
   report: AdminReport;
   getToken: () => Promise<string>;
-  onResolved: (report: AdminReport, action: "dismiss" | "suspend") => void;
+  onResolved: (report: AdminReport, action: ResolveAction) => void;
   onGone: (report: AdminReport) => void;
 }) {
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string | null>(null);
   const [confirmSuspend, setConfirmSuspend] = useState(false);
-  const [busy, setBusy] = useState<"dismiss" | "suspend" | null>(null);
+  const [busy, setBusy] = useState<ResolveAction | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const name = report.reportedDisplayName ?? "Unknown member";
+  const isEvent = report.targetType === "event";
+  const name = isEvent ? (report.eventTitle ?? "Unknown event") : (report.reportedDisplayName ?? "Unknown member");
   const open = report.status === "open";
   const noteId = `note-${report.reportId}`;
-  const canSuspend = report.reportedAccountExists && !report.reportedSuspended;
+  const canSuspend = !isEvent && report.reportedAccountExists && !report.reportedSuspended;
   // Opening the suspend confirm focuses its safe choice (Cancel); Cancel returns to "Suspend member".
   const pendingFocus = useRef<string | null>(null);
 
@@ -244,7 +256,7 @@ function ReportItem({
     element.focus();
   }, [confirmSuspend]);
 
-  async function resolve(action: "dismiss" | "suspend") {
+  async function resolve(action: ResolveAction) {
     if (busy) return;
     setError(null);
     const invalid = validateMessage(note, { label: "Notes", optional: true });
@@ -286,11 +298,20 @@ function ReportItem({
           </h3>
           <p className={`${T.monoS} text-muted`}>
             Reported {formatMessageTime(report.createdAt)}
-            {report.eventTitle && <> · Met at {report.eventTitle}</>}
-            {!report.reportedAccountExists && <> · Account deleted</>}
+            {!isEvent && report.eventTitle && <> · Met at {report.eventTitle}</>}
+            {isEvent && !report.eventId && <> · Event deleted</>}
+            {!isEvent && !report.reportedAccountExists && <> · Account deleted</>}
             {report.reportedSuspended && <> · Currently suspended</>}
           </p>
         </header>
+
+        {isEvent && report.eventId && (
+          <p className="text-sm">
+            <Link href={`/admin/events/${encodeURIComponent(report.eventId)}/edit`} className="font-semibold underline">
+              Open the event
+            </Link>
+          </p>
+        )}
 
         {report.targetType === "profile" && <ProfileReportDetails report={report} getToken={getToken} />}
 
@@ -331,7 +352,7 @@ function ReportItem({
 
         {!open && (
           <p className="text-xs text-muted">
-            {report.status === "actioned" ? "Suspended" : "Dismissed"}
+            {report.status === "actioned" ? (isEvent ? "Dealt with" : "Suspended") : "Dismissed"}
             {report.resolvedAt && <> {formatMessageTime(report.resolvedAt)}</>}
             {report.resolutionNote && (
               <>
@@ -387,6 +408,11 @@ function ReportItem({
                 <Button variant="outline" size="sm" className="min-h-11" busy={busy !== null} onClick={() => resolve("dismiss")}>
                   {busy === "dismiss" ? "Dismissing…" : "Dismiss"}
                 </Button>
+                {isEvent && (
+                  <Button size="sm" className="min-h-11" busy={busy !== null} onClick={() => resolve("action")}>
+                    {busy === "action" ? "Closing…" : "Dealt with"}
+                  </Button>
+                )}
                 {/* Nothing to suspend: the account is gone, or it's suspended already. */}
                 {canSuspend && (
                   <Button
@@ -406,7 +432,7 @@ function ReportItem({
                 )}
               </div>
             )}
-            {!canSuspend && (
+            {!isEvent && !canSuspend && (
               <p className="text-xs text-muted">
                 {!report.reportedAccountExists
                   ? "Suspending isn’t available: they’ve deleted their account."

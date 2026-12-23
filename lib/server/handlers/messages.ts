@@ -1,6 +1,7 @@
 import { requireCaller, requireVerifiedCaller } from "../auth";
 import type { Db } from "../db";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
+import { memberSocialReady } from "../member-social";
 import { MEMBER_UNAVAILABLE, parseMessageId, parseSendMessage, parseStartConversation } from "../message-input";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import {
@@ -40,7 +41,7 @@ const NOT_FOUND = "Conversation not found.";
 const SUSPENDED = "Your profile can't send messages right now.";
 
 async function findConversation(db: Db, viewerId: string, conversationId: string) {
-  const [row] = await db.query(`${conversationSelect("$1")} where c.id = $2 and ${conversationVisibleTo("$1")}`, [
+  const [row] = await db.query(`${conversationSelect("$1", await memberSocialReady(db))} where c.id = $2 and ${conversationVisibleTo("$1")}`, [
     viewerId,
     conversationId,
   ]);
@@ -60,7 +61,7 @@ export const listConversations: Handler = async (req, _params, { db, verifyAcces
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
   const rows = await db.query(
-    `${conversationSelect("$1")} where ${conversationVisibleTo("$1")}
+    `${conversationSelect("$1", await memberSocialReady(db))} where ${conversationVisibleTo("$1")}
       order by c.last_message_at desc, c.id limit $2 offset $3`,
     [caller.userId, limit + 1, offset],
   );

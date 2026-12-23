@@ -17,6 +17,8 @@ import { profileState } from "./profiles";
 export const MEMBER_FOLLOW_LIMITS = {
   /** Follows and waiting requests one member can have. */
   maxFollows: 1000,
+  /** Requests waiting for one member's answer, from anyone. */
+  maxWaitingRequests: 200,
   /** New follows and requests per member per window (unfollowing doesn't count). */
   newFollows: { hits: 60, window: "1 hour" },
   /** Pages of followers, following and requests (together) per member per window. */
@@ -32,17 +34,18 @@ const SUSPENDED = "Your profile can't be used right now.";
  * `status` says which it is ("following", or "requested" when the member
  * approves followers). Idempotent. 400 yourself; 403 unverified or suspended;
  * 404 a profile the caller can't open (hidden, blocked either way, suspended,
- * unknown); 409 `no_profile`, `profile_hidden` or `follow_limit`; 429.
+ * unknown); 409 `no_profile`, `profile_hidden` or `follow_limit`; 429 (the caller's own new
+ * follows, or a member with too many requests waiting).
  * Atomic in private.follow_member.
  */
 export const followMember: Handler<{ profileId: string }> = async (req, { profileId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);
   await requireMemberSocial(db);
   if (!isUuid(profileId)) throw new HttpError(404, NOT_FOUND);
-  const { newFollows, maxFollows } = MEMBER_FOLLOW_LIMITS;
+  const { newFollows, maxFollows, maxWaitingRequests } = MEMBER_FOLLOW_LIMITS;
   const [{ result, created }] = await db.query<{ result: string; created: boolean }>(
-    `select * from private.follow_member($1, $2, $3, $4, $5::interval)`,
-    [caller.userId, profileId, maxFollows, newFollows.hits, newFollows.window],
+    `select * from private.follow_member($1, $2, $3, $4, $5, $6::interval)`,
+    [caller.userId, profileId, maxFollows, maxWaitingRequests, newFollows.hits, newFollows.window],
   );
   switch (result) {
     case "following":
@@ -64,6 +67,8 @@ export const followMember: Handler<{ profileId: string }> = async (req, { profil
       throw new HttpError(409, `You're following ${maxFollows} people, the most there can be. Unfollow some first.`, undefined, {
         code: "follow_limit",
       });
+    case "requests_full":
+      throw tooManyRequests("They have a lot of follow requests to answer. Try again tomorrow.", windowSeconds("1 day"));
     case "rate_limited":
       throw tooManyRequests("You've followed a lot of people in the last hour. Try again later.", windowSeconds(newFollows.window));
     default:

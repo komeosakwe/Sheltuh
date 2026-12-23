@@ -67,6 +67,9 @@ describe("profile lifecycle", () => {
       profileId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       profileVisible: false,
       hasAvatar: false,
+      hasCover: false,
+      interests: [],
+      links: [],
       photos: [],
     });
     const confirmedAt = (await profileRow(user.userId)).adult_confirmed_at;

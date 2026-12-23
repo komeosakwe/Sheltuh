@@ -60,7 +60,8 @@ import type {
 } from "../types";
 import { fail, requireEmail } from "../validation";
 import { EVENT_ENDED, findEventById, refuseEndedEvent } from "./event-queries";
-import { assertFreeTicketsPerOrder, createFreeOrder, withTicketCodes } from "./free-orders";
+import { recordOrderAccountSoon } from "../order-account";
+import { assertFreeTicketsPerOrder, createFreeOrder, optionalCaller, withTicketCodes } from "./free-orders";
 import { findOrganiserById } from "./organiser-guard";
 
 /**
@@ -1287,7 +1288,10 @@ export const createCheckout: Handler<{ eventId: string }> = async (req, { eventI
       if (appBuyer) await takeAppCheckout(deps, appBuyer);
       await refuseIfClosed(() => createGaOrder(orderId));
     },
-    afterOpen: appBuyer ? (orderId) => closeOtherAppCheckouts(deps, appBuyer, orderId) : undefined,
+    afterOpen: async (orderId) => {
+      recordOrderAccountSoon(deps, orderId, optionalCaller(req, deps));
+      if (appBuyer) await closeOtherAppCheckouts(deps, appBuyer, orderId);
+    },
     limitError: (limit) =>
       limit === "minute"
         ? tooManyRequests(CHECKOUTS_BUSY, windowSeconds(CHECKOUT_RATE_LIMITS.paidCheckout.window), undefined, { code: "client_rate_limited" })
@@ -2047,7 +2051,10 @@ async function createSeatedCheckout(
     sessionSeconds: SEAT_HOLD_LIMITS.stripeSessionMinutes * 60,
     paymentUi,
     createOrder,
-    afterOpen: buyer ? (orderId) => closeOtherAppCheckouts(deps, buyer, orderId) : undefined,
+    afterOpen: async (orderId) => {
+      recordOrderAccountSoon(deps, orderId, optionalCaller(req, deps));
+      if (buyer) await closeOtherAppCheckouts(deps, buyer, orderId);
+    },
     // Seated: only the per-client limit is taken before the hold (hold_seats refuses the event's itself).
     limitError: () =>
       seatLimitError(CLIENT_BUSY, windowSeconds(SEAT_HOLD_LIMITS.perClient.window), { code: "client_rate_limited", seatIds }),

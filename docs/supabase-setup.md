@@ -574,16 +574,19 @@ delete from private.member_usernames
 
 ### Message reports and moderation
 
-Members can report a conversation, a message or a name on a Who's Going list.
+Members can report a conversation, a message, a name on a Who's Going list, a
+profile, or an event (`target_type` `event`; never shown to its host).
 Reports are stored in `private.user_reports` with copies of the messages, so
 they survive the messages being deleted. Work the queue through the admin
 API (`GET /api/admin/reports`, `POST /api/admin/reports/{id}/resolve` with
-`{"action": "dismiss"}` or `{"action": "suspend"}`), or in the SQL editor:
+`{"action": "dismiss"}`, `{"action": "suspend"}` or, for an event report you've
+dealt with, `{"action": "action"}`), or in the SQL editor:
 
 Open reports, oldest first:
 
 ```sql
-select r.id, r.created_at, r.reason, r.details, r.reported_display_name, r.message_body, r.context,
+select r.id, r.created_at, r.target_type, r.reason, r.details, r.reported_event_title, r.event_id,
+       r.reported_display_name, r.message_body, r.context,
        u.email as reported_email
 from private.user_reports r left join auth.users u on u.id = r.reported_user_id
 where r.status = 'open'
@@ -597,7 +600,8 @@ function the admin API uses; replace both ids):
 select private.resolve_report('<report id>', '<your auth user id>', 'suspend', 'short note');
 ```
 
-Or dismiss it: the same with `'dismiss'`. Either returns `not_open` if
+Or dismiss it: the same with `'dismiss'`. An event report has nobody to
+suspend: close it with `'action'` once it's dealt with. Each returns `not_open` if
 someone already resolved it.
 
 Everything one member has reported, or been reported for:

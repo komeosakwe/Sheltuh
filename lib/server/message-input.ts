@@ -1,7 +1,8 @@
+import { EVENT_REPORT_REASONS, type ResolveReportInput } from "@/lib/api/types";
 import { HttpError } from "./http";
 import { isUuid } from "./pagination";
 import { containsLink, tooManyMarks } from "./profile-input";
-import type { ReportReason } from "./types";
+import type { EventReportReason, ReportReason } from "./types";
 import { fail } from "./validation";
 
 /** Mirrors the messages.body check constraint (counted in code points, like char_length). */
@@ -162,7 +163,31 @@ export function parseTarget(
   return { conversationId, attendeeId, profileId };
 }
 
-/** POST /api/reports body. */
+/**
+ * The details of a report: optional plain text, as a message (links allowed).
+ */
+function parseReportDetails(value: unknown, errors: Record<string, string>): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  return parseMessageText(value, "details", errors, { allowLinks: true, label: "Details" }) || undefined;
+}
+
+/** Whether a POST /api/reports body is about an event (parseEventReport), not a member (parseReport). */
+export const isEventReport = (body: Record<string, unknown>) => given(body.eventId);
+
+/** POST /api/reports body about an event: {eventId, reason, details?}, and no other target. */
+export function parseEventReport(body: Record<string, unknown>, notFound: string) {
+  const errors: Record<string, string> = {};
+  if ([body.conversationId, body.attendeeId, body.profileId, body.messageId].some(given)) {
+    errors.eventId = "Report an event or a member, not both.";
+  }
+  const eventId = optionalId(body.eventId, "eventId", errors, notFound);
+  if (!EVENT_REPORT_REASONS.some((r) => r.value === body.reason)) errors.reason = "Choose a reason.";
+  const details = parseReportDetails(body.details, errors);
+  if (Object.keys(errors).length > 0) fail(errors);
+  return { eventId: eventId as string, reason: body.reason as EventReportReason, details };
+}
+
+/** POST /api/reports body about a member. */
 export function parseReport(body: Record<string, unknown>, notFound: string) {
   const errors: Record<string, string> = {};
   const target = parseTarget(body, notFound, errors);
@@ -179,23 +204,20 @@ export function parseReport(body: Record<string, unknown>, notFound: string) {
   if (messageId && !target.conversationId && !errors.conversationId) {
     errors.messageId = "A message can only be reported with its conversation.";
   }
-  let details: string | undefined;
-  if (body.details !== undefined && body.details !== null && body.details !== "") {
-    details = parseMessageText(body.details, "details", errors, { allowLinks: true, label: "Details" }) || undefined;
-  }
+  const details = parseReportDetails(body.details, errors);
   if (Object.keys(errors).length > 0) fail(errors);
   return { ...target, messageId, reason: reason as ReportReason, details };
 }
 
 /** POST /api/admin/reports/{id}/resolve body. */
-export function parseResolveReport(body: Record<string, unknown>): { action: "dismiss" | "suspend"; note?: string } {
+export function parseResolveReport(body: Record<string, unknown>): { action: ResolveReportInput["action"]; note?: string } {
   const errors: Record<string, string> = {};
   const action = body.action;
-  if (action !== "dismiss" && action !== "suspend") errors.action = "Choose dismiss or suspend.";
+  if (action !== "dismiss" && action !== "suspend" && action !== "action") errors.action = "Choose dismiss, suspend or action.";
   let note: string | undefined;
   if (body.note !== undefined && body.note !== null && body.note !== "") {
     note = parseMessageText(body.note, "note", errors, { allowLinks: true, label: "Notes" }) || undefined;
   }
   if (Object.keys(errors).length > 0) fail(errors);
-  return { action: action as "dismiss" | "suspend", note };
+  return { action: action as ResolveReportInput["action"], note };
 }
