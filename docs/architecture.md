@@ -8599,7 +8599,7 @@ sent to Google.
   take the save URL over `GOOGLE_SAVE_URL_MAX` (5120 characters; only
   near-maximum field lengths), the JWT is signed again without it.
 
-**The dependency: `node-forge`** (runtime, pinned exactly to `1.4.0`) and
+**The dependency: `node-forge`** (runtime, pinned exactly to `1.4.5`) and
 `@types/node-forge` (dev).
 Node can't make PKCS #7, so forge makes the signature, and nothing else of
 it is used; only `lib/server/wallet/apple.ts` imports it (the configuration
@@ -8608,17 +8608,14 @@ other route reaches it only through `Deps.appleWallet`'s dynamic import, so
 forge is loaded there only when an `APPLE_WALLET_*` variable is set. Chosen over `passkit-generator`, which wraps forge and adds `joi`
 (five more packages), `tslib` and a zip library. forge has no dependencies,
 is pure JavaScript (fine in Vercel's Node runtime), BSD-3-Clause (or GPL-2.0,
-our choice), Digital Bazaar's, 1.4.0 released March 2026. `npm audit` lists
-one high advisory against every forge version (GHSA-86w9-cpqp-85rv: RSA
-PKCS #1 v1.5 signature *verification* accepts extra nested DigestAlgorithm
-elements, no fix yet). It concerns verifying signatures, which this code
-never asks forge to do (the tests verify with node:crypto). Guardrails: the
+our choice), Digital Bazaar's. 1.4.5 clears every advisory `npm audit` listed
+against earlier versions (December 2026). This code never asks forge to
+verify a signature (the tests verify with node:crypto). Guardrails: the
 version is pinned exactly, and an ESLint `no-restricted-imports` rule
 (`eslint.config.mjs`) refuses `node-forge` anywhere but
 `lib/server/wallet/apple.ts` and `tests/server/helpers/wallet.ts`. **Revisit**
-when a forge release fixes the advisory (update the pin and re-run the
-wallet tests), when another advisory names forge's PKCS #7, ASN.1 or RSA
-signing code, or if anything ever needs to verify a signature (use
+when an advisory names this version (update the pin and re-run the wallet
+tests), or if anything ever needs to verify a signature (use
 node:crypto, never forge).
 
 ### Accepted limits (wallet passes)
