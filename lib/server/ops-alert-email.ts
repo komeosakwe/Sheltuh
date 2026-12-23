@@ -111,7 +111,7 @@ function dollars(cents: number): string {
  * zero-decimal amount isn't divided by 100. A code Intl can't format: the
  * raw minor units.
  */
-function minorUnits(amount: number, currency: string): string {
+export function minorUnits(amount: number, currency: string): string {
   const code = currency.toUpperCase();
   try {
     const digits = new Intl.NumberFormat("en-AU", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits ?? 2;

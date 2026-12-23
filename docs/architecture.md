@@ -2444,6 +2444,13 @@ gives its turn back.
   minutes each, for two weeks. Those paid are alerted about, then settled by
   the webhook's own functions (the same amount check, `fulfil_order` and
   refund keys), so the event arriving as well changes nothing twice.
+- **Disputes (chargebacks).** `charge.dispute.created` and
+  `charge.dispute.closed` are each emailed to the admins once
+  (`lib/server/handlers/disputes.ts`): the order's reference, the amount,
+  Stripe's reason and the date to answer by. A dispute has a deadline, so if
+  the email can't be sent the webhook answers 500 and Stripe delivers it
+  again. Nothing is refunded, voided or taken from the organiser
+  automatically.
 - **Connected accounts' events** come from a second endpoint with its own
   signing secret (`STRIPE_CONNECT_WEBHOOK_SECRET`, optional, tried after the
   first). An event with an `account` never touches an order:
@@ -2594,9 +2601,9 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
 
 ### Accepted limits (refunds)
 
-- **Disputes (chargebacks) aren't handled.** `charge.dispute.*` is ignored: a
-  disputed order stays `paid`. Handle disputes in the Stripe dashboard; if
-  one is lost, refund-and-void isn't automatic.
+- **Disputes (chargebacks) are only alerted about** ("Payment checks and
+  alerts"): a disputed order stays `paid`. Handle disputes in the Stripe
+  dashboard; if one is lost, refund-and-void isn't automatic.
 - **Partial refunds don't void anything.** No ticket is cancelled and no
   inventory released for a partial refund, since we can't know which tickets
   (or whether the tickets at all, rather than Support Sheltüh) it was for.

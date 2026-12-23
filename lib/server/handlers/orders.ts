@@ -60,6 +60,7 @@ import type {
   TicketSeat,
 } from "../types";
 import { fail, requireEmail } from "../validation";
+import { handleDispute, isDisputeEvent } from "./disputes";
 import { EVENT_ENDED, findEventById, refuseEndedEvent } from "./event-queries";
 import { assertFreeTicketsPerOrder, createFreeOrder, withTicketCodes } from "./free-orders";
 import { findOrganiserById } from "./organiser-guard";
@@ -1307,6 +1308,12 @@ export const stripeWebhook: Handler = async (req, _params, deps) => {
     const result = await recordPaymentRefund(deps, event.id, event.data.object as Stripe.Charge);
     // The released tickets may have queued waitlist emails (private.notify_waitlist, at commit): send them now.
     if (result === "refunded") sendWaitlistEmailsSoon(deps);
+    return received;
+  }
+
+  // A buyer's bank disputes a payment: the admins are told (./disputes.ts); the order isn't changed.
+  if (isDisputeEvent(event.type)) {
+    await handleDispute(deps, event);
     return received;
   }
 

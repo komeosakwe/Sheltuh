@@ -1441,7 +1441,11 @@ behaviours aren't covered by the automated tests):
      `checkout.session.async_payment_failed`, `checkout.session.expired`,
      `payment_intent.succeeded`, `payment_intent.canceled`,
      `refund.updated`, `refund.failed`, `charge.refunded`,
-     `charge.refund.updated`
+     `charge.refund.updated`, `charge.dispute.created`,
+     `charge.dispute.closed`
+   - The two `charge.dispute.*` events email `OPS_ALERT_EMAIL` when a buyer's
+     bank disputes a payment, with the date to answer by. Set that variable
+     first: without it a dispute is only logged.
    - The two `payment_intent.*` events are how the native app's checkouts
      (Stripe's PaymentSheet; `architecture.md`, "App checkout") are
      fulfilled: without them an app payment is taken but no tickets are
@@ -1648,8 +1652,8 @@ exception). A refund made before the order's payment webhook was processed
 (only if that webhook failed and is waiting for Stripe's retry) is held
 until the payment arrives and judged by the same rule: in full, the order
 becomes `refunded` with no tickets ever issued; in part, the tickets are
-issued and the exception opened, exactly as if it had come after. Disputes aren't handled automatically
-(docs/architecture.md, "Refunds made in Stripe"). Partly refunded orders:
+issued and the exception opened, exactly as if it had come after. Disputes are emailed to you, never
+handled automatically (docs/architecture.md, "Payment checks and alerts"). Partly refunded orders:
 
 ```sql
 select id, total_cents, application_fee_cents, support_cents, amount_refunded_cents, created_at
