@@ -55,6 +55,9 @@ jest.mock("~/fan/member/MemberProvider", () => ({ FAN_SIGN_IN: "/account/sign-in
 const mockCache = { epoch: jest.fn(() => 3), writeView: jest.fn(async () => undefined) } as unknown as TicketsCache & { writeView: jest.Mock };
 jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockCache }));
 
+const mockPending = { epoch: jest.fn(() => 5), save: jest.fn(async () => undefined), remove: jest.fn(async () => undefined) };
+jest.mock("~/fan/checkout/pending-device", () => ({ devicePendingPayments: () => mockPending }));
+
 const start = jest.mocked(startCheckout);
 const payment = jest.mocked(getCheckoutPayment);
 const order = jest.mocked(getOrder);
@@ -1031,6 +1034,106 @@ describe("the checkout screen", () => {
     expect(checkoutSelections.get(EVENT.id)).toBeUndefined();
     await press("Start again");
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  /** Pays, with the deadline passing while Stripe has the payment, then `result` from Stripe. */
+  async function payPastDeadline(result: { error: { code: string; message: string; localizedMessage?: string } }) {
+    let answer: (value: unknown) => void = () => undefined;
+    stripe.confirmPayment.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const now = Date.now();
+    payment.mockResolvedValueOnce(openLookup({ expiresAt: new Date(now + 1200).toISOString(), serverTime: new Date(now).toISOString() }));
+    await openWith(EVENT, { t1: 2 });
+    await show();
+    await fillIn();
+    // Not awaited: the press's own promise waits on Stripe, which this test holds open.
+    const pressing = fireEvent.press(screen.getByRole("button", { name: "Pay A$49.76" }));
+    await waitFor(() => expect(stripe.confirmPayment).toHaveBeenCalledTimes(1));
+    // Past 0:00 and the second's grace, still paying: nothing is cut short.
+    await new Promise((resolve) => setTimeout(resolve, 2600));
+    expect(payment).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("header", { name: "Time’s up" })).toBeNull();
+    payment.mockResolvedValue({ status: "closed", reason: "time_up", eventTitle: "Neon Static", seated: false });
+    answer(result);
+    await pressing;
+  }
+
+  it.each([
+    ["cancelled", { error: { code: "Canceled", message: "Canceled" } }],
+    ["declined", { error: { code: "Failed", message: "declined", localizedMessage: "Your card was declined." } }],
+  ])("the deadline passes while paying, and the payment is then %s: time's up, never left open at 0:00", async (_, result) => {
+    await payPastDeadline(result);
+    expect(await screen.findByRole("header", { name: "Time’s up" }, { timeout: 3000 })).toBeTruthy();
+    expect(payment).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("checkout-countdown")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Pay/ })).toBeNull();
+  }, 15_000);
+
+  describe("the order is kept on the phone until it's settled (for a launch after the app was closed on it)", () => {
+    const RECORD = { orderId: ORDER_ID, eventId: EVENT.id, eventTitle: "Neon Static", account: "acct-1" };
+    const pay = async () => {
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      await press("Pay A$49.76");
+    };
+
+    it("saved before Stripe is asked for anything, and forgotten once it's paid", async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      stripe.confirmPayment.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      await openWith(EVENT, { t1: 2 });
+      await show();
+      await fillIn();
+      // Not awaited: the press's own promise waits on Stripe.
+      const pressing = fireEvent.press(screen.getByRole("button", { name: "Pay A$49.76" }));
+      await waitFor(() => expect(stripe.confirmPayment).toHaveBeenCalled());
+      expect(mockPending.save).toHaveBeenCalledWith(RECORD, 5);
+      expect(mockPending.save.mock.invocationCallOrder[0]).toBeLessThan(stripe.confirmPayment.mock.invocationCallOrder[0] ?? 0);
+      expect(mockPending.remove).not.toHaveBeenCalled();
+      answer({});
+      await pressing;
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(mockPending.remove).toHaveBeenCalledWith(ORDER_ID);
+    });
+
+    it("kept while the payment is processing", async () => {
+      payment.mockResolvedValueOnce(openLookup()).mockResolvedValue({ status: "processing", delayed: true });
+      stripe.confirmPayment.mockResolvedValueOnce({ error: { code: "Canceled", message: "Canceled" } });
+      await pay();
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+      await press("Pay A$49.76");
+      expect(await screen.findByRole("header", { name: "Your payment is processing" })).toBeTruthy();
+      expect(mockPending.remove).not.toHaveBeenCalled();
+    });
+
+    it("Leave marks it as left, and forgets it once the order is cancelled; a cancel with no answer keeps it", async () => {
+      stripe.confirmPayment.mockResolvedValue({ error: { code: "Canceled", message: "Canceled" } });
+      cancel.mockRejectedValueOnce(new ApiError(0, "offline"));
+      await pay();
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+      await leaveCheckout();
+      expect(mockPending.save).toHaveBeenLastCalledWith({ ...RECORD, left: true }, 5);
+      expect(mockPending.remove).not.toHaveBeenCalled();
+      await screen.unmount();
+      await pay();
+      await waitFor(() => expect(screen.getByTestId("checkout-notice")).toBeTruthy());
+      await leaveCheckout();
+      await waitFor(() => expect(mockPending.remove).toHaveBeenCalledWith(ORDER_ID));
+    });
+
+    it("a phone that can't keep it still takes the payment; a free order isn't kept", async () => {
+      mockPending.save.mockRejectedValueOnce(new Error("keychain unavailable"));
+      await pay();
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      await screen.unmount();
+      mockPending.save.mockClear();
+      start.mockResolvedValue({ url: `/checkout/success?session_id=${FREE_ORDER_ID}` });
+      await openWith(FREE_EVENT, { f1: 1 });
+      await show();
+      await typeName();
+      await press("Get free tickets");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(mockPending.save).not.toHaveBeenCalled();
+    });
   });
 
   it("a total the server prices differently is shown first; the next Pay presents", async () => {

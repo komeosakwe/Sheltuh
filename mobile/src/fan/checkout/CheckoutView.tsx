@@ -185,7 +185,7 @@ export function checkoutWhen(event: Pick<DraftEvent, "startsAt" | "endsAt" | "ti
 }
 
 /** What an outcome other than Done says and offers (§6.3). */
-export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: DraftEvent, email: string | undefined, actions: CheckoutViewActions): { copy: OutcomeCopy; actions: OutcomeAction[] } {
+export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: Pick<DraftEvent, "title">, email: string | undefined, actions: Pick<CheckoutViewActions, "onBackToEvent" | "onViewTickets">): { copy: OutcomeCopy; actions: OutcomeAction[] } {
   const back = { label: BACK_TO_EVENT, onPress: actions.onBackToEvent };
   switch (outcome.kind) {
     case "processing":

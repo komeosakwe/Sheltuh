@@ -1,10 +1,10 @@
 # Sheltüh app (Expo)
 
-The native app. The fan side (B1 of the native app plan) opens on Scene, the event feed, with no sign-in: When,
-Price and Scene filters, Search, event and host pages (Get tickets opens the web's checkout in an in-app browser),
-and sheltuh.com.au links that open in the app (see Links). Behind Me → Door check-in is the
-organiser door scanner (A1 and A2): its own sign-in, the event picker, the camera scanner with its results, undo,
-and the Offline door. Expo SDK 58, Expo Router, TypeScript strict. Its own package and lockfile: run everything
+The native app. The fan side is sign-in first: signed out, it opens on Welcome (Log in, Sign up) and nothing else shows
+but the account screens, About and legal, and account deletion. Signed in, it opens on Scene, the map and event feed,
+with When, Price and Scene filters, Search, Saved, Me (tickets, profile), event and host pages, the app's own checkout,
+and sheltuh.com.au links that open in the app (see Links). At the foot of Me's ⋯ → Host on Sheltüh is Door check-in, the
+organiser door scanner (A1 and A2): the event picker, the camera scanner with its results, undo, and the Offline door. Expo SDK 58, Expo Router, TypeScript strict. Its own package and lockfile: run everything
 from this folder, never from the repo root.
 
 Every module is an Expo SDK module that Expo Go includes (camera, secure-store, crypto, sqlite, haptics,
@@ -17,10 +17,8 @@ changing that plan first.
 Fonts: Instrument Sans and IBM Plex Mono (both OFL, credited in the app), and the owner's licensed Bootzy TM for App
 v8's display styles (commercial: see `assets/fonts/BOOTZY.md`).
 
-Scene's map is Apple's on iOS (no key) and Google's on Android. Expo Go brings its own Google key; a store or
-development build for Android needs one of ours: a Maps SDK for Android key restricted to the app's package and
-signing certificate, given to the `react-native-maps` config plugin as `androidGoogleMapsApiKey` in `app.config.ts`
-(it isn't wired yet). Pins use each event's own pin or its suburb's centre, never Google's coordinates.
+Scene's map is Apple's on iOS (no key) and Google's on Android. Expo Go brings its own Google key; an Android build of
+ours takes one from `GOOGLE_MAPS_ANDROID_API_KEY` as it's built (see The Android map's key). Pins use each event's own pin or its suburb's centre, never Google's coordinates.
 
 ## Run it on an iPhone with Expo Go
 
@@ -41,7 +39,7 @@ signing certificate, given to the `react-native-maps` config plugin as `androidG
    development build). With the phone on the same Wi-Fi, scan the QR code in the terminal with the iPhone's
    Camera app and open it in Expo Go. (If the phone can't reach the computer: `npx expo start --go --tunnel`.)
 
-Sign in with an approved organiser's account (or an admin's, for Sheltüh-run events).
+Any Sheltüh account signs in; Door check-in needs an approved organiser's (or an admin's, for Sheltüh-run events).
 
 ## Builds
 
@@ -124,14 +122,14 @@ install by itself, or one on `NODE_PATH`). The first run without its browser sto
 
 ## Layout
 
-- `src/app/`: the screens (Expo Router), in two groups that keep their URLs. `(fan)/` needs no sign-in:
-  `(tabs)/` (Scene `index.tsx`, `search.tsx`, `me.tsx`, with the app's own tab bar), `events/[slug].tsx`, and
+- `src/app/`: the screens (Expo Router), in two groups that keep their URLs. `(fan)/` shows only to a
+  signed-in account (or a stored session that's offline), and Welcome (`welcome.tsx`) otherwise: `(tabs)/` (Scene `index.tsx`, `search.tsx`, `me.tsx`, with the app's own tab bar), `events/[slug].tsx`, and
   `account/` (a fan's own sign-in, create an account, confirm the email, reset the password; see Fan accounts),
   `settings/` (Me's ⋯ menu: Account, Edit profile, Privacy, Blocked people, Help) and `people/` (a member's
   profile, reporting them, your followers and following). Who's going is a sheet over the event page.
   `(host)/` is the door's side: sign in, reset password, `door/` (the picker) and `door/[eventId]/` (the event's
   counters and the scanner), behind `Stack.Protected` (signed out, `/door` goes to `/sign-in`; signed in,
-  `/sign-in` goes to `/door`). An offline session's retry shows only there, so Scene still works offline.
+  `/sign-in` goes to `/door`). An offline session's retry shows only there; the fan side opens with what the phone has.
   `acknowledgements.tsx` is About and legal (the site's privacy, terms and help pages, account deletion in the app, and
   the fonts' licence), reached from Me's Help.
 - `src/fan/`: the fan side. `paged-events.ts` (reading the feed page by page; no React), `event-cache.ts` (the
@@ -181,22 +179,33 @@ The same Sheltüh accounts as the web, by email and password or Continue with Ap
 rules for the password, then the code Supabase emails to confirm the address, which signs it in), and reset the
 password by emailed code. They live at `(fan)/account/`, never the door's `/sign-in` (whose guard sends a signed-in
 account to the door); signing in closes them and lands back where the fan was. One session for the app: the door and
-the fan side share it, so Me's Sign out signs the door out too, and is the door's own sign-out
+the fan side share it, so Me's Log out signs the door out too, and is the door's own sign-out
 (`useAccountSignOut`, `src/door/sign-out.ts`): it warns with the number when Offline door let-ins haven't synced
 (counted from the phone's door store for this account), then wipes the door's store and recent searches as part of
 sign-out's cleanup. Only a session that ends by itself keeps unsynced let-ins, encrypted, for the same account.
+
+**Launching without a connection.** Supabase refreshes an expired session before it reports it, and retries for about
+25 seconds with no signal. The app reads whose session is stored at once and, with no report after 2 seconds
+(`LAUNCH_WAIT_MS`), opens as that account, offline; the refresh finishes behind it and signs in, or, if Supabase refuses
+it, signs out and wipes. Until then the opening shows, never Welcome.
+
+**Tickets with no signal.** The tickets list, each ticket opened, and the tickets of the next 5 events starting within 7
+days (`src/fan/tickets/save-ahead.ts`, read one at a time as the list loads in Me or Tickets) are kept encrypted on the
+phone. **A payment the app is closed on**: the order's id, event and account are kept encrypted until it's settled
+(`src/fan/checkout/pending-payments.ts`), and the next launch looks it up and says how it went. A sign-out or another
+account wipes both.
 
 `MemberProvider` (in `(fan)/_layout.tsx`) holds the account's saved event ids and followed host ids (`src/api/member.ts`:
 `/favourites/ids`, `/me/following/ids`), read on sign-in and again on coming back to the app (at most once a minute).
 `useMember()` gives `signedIn`, `status`, `loaded`, `ownOrganiserId`, `refresh`, `isSaved`/`toggleSave`,
 `isFollowing`/`toggleFollow`, `isPending` and `requireMember(reason)`. A toggle shows at once, with one request per
 id; a failure is undone and said in an alert, one at a time (403 "Confirm your email to follow hosts", 409 the limit,
-429 too many tries); a 401 re-checks the session first. Signed out, Save and Follow open the sign-in prompt; with a
+429 too many tries); a 401 re-checks the session first. With a
 stored session that can't be refreshed (offline) they say so instead, and while the session loads they're busy. A
 follow never sends `notifyNewEvents`: a new follow's emails stay off (Spam Act). Everything clears on sign-out or
 another account.
 
-Tabs: Scene, Search, Post ("+"), Saved and Me. Scene's items are a host row (Follow), the card and an action row (the
+Tabs: Map (Scene), Search, Saved and Me; Host on Sheltüh (`post.tsx`) opens from Me's ⋯. Scene's items are a host row (Follow), the card and an action row (the
 going count only when the API sends it, Save, Share). Saved lists `GET /favourites` (an unsaved row stays until the
 tab is left). Post shows the account's host state from `GET /organisers/me`; the host application and B5's poster
 aren't in the app yet, so their entries are hidden (never a web hand-off).
@@ -243,7 +252,7 @@ one allowlist (`src/fan/deep-link.ts`, from `src/app/+native-intent.tsx`):
   another site. A
   sheltuh.com.au page the app doesn't show that still reaches it also opens in the in-app browser.
 
-Everything else (checkout, tickets, invites, `/organisers/apply`, account, dashboard) stays on the web. Links
+Links to anything else (checkout, tickets, invites, `/organisers/apply`, account, dashboard) stay on the web. Links
 can't be tried in Expo Go or a development build. They need the owner's Apple Team ID and Android signing
 fingerprint on the site (`APPLE_TEAM_ID`, `ANDROID_APP_CERT_SHA256`; docs/DEPLOYMENT.md), then an EAS preview build
 on iOS. Production lists only Play App Signing's fingerprint, so on Android only an install from Play (the internal
@@ -260,7 +269,7 @@ list or the app comes back into view, and when time passes the point where the p
 an account with more events than one load reads gets "Load more events". A 403 is "For approved organisers". A 401
 re-checks the session with Supabase, which ends it only if it's really over: the app never signs out on a
 session that might still be good (no connection, a refresh that couldn't reach Supabase). Opening the app without a
-connection when the stored session needs a refresh gives "Couldn’t reach Sheltüh" with Try again, not sign-in.
+connection when the stored session needs a refresh gives "Couldn’t reach Sheltüh" with Try again at the door, not sign-in.
 
 ## Accepted risks
 

@@ -34,6 +34,8 @@ const mockApi: ApiClient = {
 jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 // The phone's cache is injected per test; the device one (keychain, files) is never touched.
 jest.mock("~/fan/tickets/device", () => ({ deviceTicketsCache: () => mockNoCache }));
+// Saving the next events' tickets as the list loads has its own tests (save-ahead.test.ts): here, only the screens' reads.
+jest.mock("~/fan/tickets/save-ahead", () => ({ saveTicketsAhead: jest.fn(async () => undefined) }));
 const mockNoCache: TicketsCache = memoryCache();
 
 const SIGNED_IN: AuthState = { status: "signed-in", userId: "acct-1", email: "fan@example.com", isAdmin: false, emailConfirmed: true };

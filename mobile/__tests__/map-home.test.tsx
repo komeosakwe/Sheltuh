@@ -7,6 +7,8 @@ import { clusterEvents, comingUpCount, nearbyHeading, pinLabel, regionAround, ST
 import { adaptPublicEvent, type PublicEvent } from "~/shared";
 import { fakeApi, publicEvent } from "./fan-fixtures";
 import { FanProviders } from "./member-harness";
+import { Image } from "expo-image";
+import { forgetPrefetched, PREFETCH_CARDS } from "~/ui/image-cache";
 import { AROUND_ME } from "~/fan/map/locate";
 import { SQUARE_OFF, squaredOff } from "~/fan/map/FeedSheet";
 import { DENIED_NOTE } from "~/fan/map/LocateButton";
@@ -102,6 +104,19 @@ describe("Scene as a map", () => {
     // Collapsed, the feed doesn't scroll: a drag moves the sheet. No Map button yet.
     expect(screen.getByTestId("scene-feed").props.scrollEnabled).toBe(false);
     expect(screen.queryByRole("button", { name: "Map" })).toBeNull();
+  });
+
+  it("loads only the first few cards' photos ahead, however long the feed", async () => {
+    forgetPrefetched();
+    const prefetch = jest.spyOn(Image, "prefetch").mockResolvedValue(true);
+    const many = Array.from({ length: 12 }, (_, at) => publicEvent(at + 1, { title: `Event ${at + 1}`, imageUrl: `/photo-${at + 1}.jpg` }));
+    mockApi = fakeApi((path) => (path.startsWith("/events?") ? { items: many } : { eventIds: [], organiserIds: [] }));
+    await show(<SceneScreen />);
+    await waitFor(() => expect(prefetch).toHaveBeenCalled());
+    const asked = prefetch.mock.calls.flatMap(([uris]) => uris).filter((uri) => uri.includes("/photo-"));
+    expect(asked).toEqual([1, 2, 3, 4].map((n) => `https://sheltuh.example/photo-${n}.jpg`));
+    expect(PREFETCH_CARDS).toBe(4);
+    prefetch.mockRestore();
   });
 
   it("opens the whole feed from the grabber (no drag needed) and goes back with Map", async () => {

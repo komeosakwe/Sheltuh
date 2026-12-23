@@ -23,7 +23,7 @@ import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
-import { prefetchImages } from "~/ui/image-cache";
+import { PREFETCH_CARDS, prefetchImages } from "~/ui/image-cache";
 import { siteUrl } from "~/ui/legal";
 import { StateMessage } from "~/ui/StateMessage";
 import { topBarTop } from "~/ui/Screen";
@@ -93,9 +93,10 @@ export default function SceneScreen() {
   const [topBarBottom, setTopBarBottom] = useState(0);
 
   const loaded = useMemo(() => (state.status === "ready" ? state.events : []), [state]);
-  // The feed's photos and host logos into the cache as soon as the feed (or its next page) arrives.
+  // The first few cards' photos and host logos into the cache as soon as the feed arrives; the rest load as they near
+  // the screen, so a long feed doesn't cost data for cards nobody scrolls to.
   useEffect(() => {
-    if (api) prefetchImages(loaded.flatMap((event) => [api.assetUrl(event.imageUrl), api.assetUrl(event.organiserLogoThumbUrl)]));
+    if (api) prefetchImages(loaded.slice(0, PREFETCH_CARDS).flatMap((event) => [api.assetUrl(event.imageUrl), api.assetUrl(event.organiserLogoThumbUrl)]));
   }, [api, loaded]);
   const clusters = useMemo(() => clusterEvents(loaded, region), [loaded, region]);
   // A tapped stack's events first (C5), then the rest of the feed.

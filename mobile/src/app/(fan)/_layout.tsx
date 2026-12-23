@@ -1,6 +1,7 @@
 import { Stack, usePathname, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { useAuth } from "~/auth/AuthProvider";
+import { PendingPaymentCheck } from "~/fan/checkout/PendingPaymentCheck";
 import { MemberProvider } from "~/fan/member/MemberProvider";
 import { canBrowse, setGateOpen, takePendingLink } from "~/fan/sign-in-first";
 import { PaletteScope } from "~/theme/palette";
@@ -39,6 +40,7 @@ export default function FanLayout() {
   return (
     <PaletteScope palette={dark}>
       <MemberProvider>
+        <PendingPaymentCheck />
         <Stack
           screenOptions={{
             headerShown: false,

@@ -258,12 +258,20 @@ function holdOf(lookup: Extract<OrderPaymentLookup, { status: "open" }>): Ticket
 }
 
 /** The outcome of a settled order (anything but `pending`). */
-function orderOutcome(state: CheckoutState, order: CustomerOrder): CheckoutState {
-  if (order.status === "paid") return outcome(state, { kind: "done", order });
+export function outcomeOfOrder(order: CustomerOrder): Outcome {
+  if (order.status === "paid") return { kind: "done", order };
   if (order.status === "oversold_refund_required" || order.refundReason === "oversold") {
-    return outcome(state, { kind: "couldnt_reserve", eventTitle: order.eventTitle });
+    return { kind: "couldnt_reserve", eventTitle: order.eventTitle };
   }
-  return outcome(state, { kind: "order_failed" });
+  return { kind: "order_failed" };
+}
+
+/** No checkout on screen: an order looked up after the app was closed on it (check-pending.ts). */
+const NO_CHECKOUT = initialCheckout({ lines: [], totalCents: 0, buyerFeeCents: 0 });
+
+/** What a payment that isn't `open` came to; null while only the order can say (paid, or going through). */
+export function outcomeOfPayment(lookup: Exclude<OrderPaymentLookup, { status: "open" }>): Outcome | null {
+  return paymentOutcome(NO_CHECKOUT, lookup).outcome;
 }
 
 export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): CheckoutState {
@@ -316,7 +324,7 @@ export function checkoutReducer(state: CheckoutState, event: CheckoutEvent): Che
       return { ...state, walletFailure: null };
     case "order":
       if (event.order.status === "pending") return state.phase === "confirming" ? { ...state, confirmOffline: false } : state;
-      return orderOutcome(state, event.order);
+      return outcome(state, outcomeOfOrder(event.order));
     case "confirm_offline":
       return state.phase === "confirming" ? { ...state, confirmOffline: event.offline } : state;
     case "confirming":

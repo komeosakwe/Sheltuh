@@ -10,7 +10,7 @@ import type { AuthContextValue } from "~/auth/AuthProvider";
 import { NO_NAME } from "~/fan/account/BlockedScreen";
 import { SHOW_PROFILE, SUSPENDED_PROFILE } from "~/fan/account/EditProfileScreen";
 import { NO_MAIL_APP } from "~/fan/account/HelpScreen";
-import { PRIVACY_ROWS, SHOW_BEEN_TO_HELP } from "~/fan/account/PrivacyScreen";
+import { PRIVACY_ROWS } from "~/fan/account/PrivacyScreen";
 import { ADULT_ERROR, bioLabel, instagramLink, instagramName, profileChanges } from "~/fan/account/profile-form";
 import type { MemberPrivacy, ProfileRecord } from "~/shared";
 import { siteUrl } from "~/ui/legal";
@@ -320,9 +320,8 @@ describe("Privacy", () => {
       ["Show Been to on my profile", false],
       ["Anyone can follow me", true],
     ]);
-    // Off to start with, and it says it's every event before it's turned on.
-    expect(screen.getByText(SHOW_BEEN_TO_HELP)).toBeTruthy();
-    expect(SHOW_BEEN_TO_HELP).toMatch(/every past event/);
+    // F6's words, as they are.
+    expect(screen.getByText("Off: only you can see the events you went to.")).toBeTruthy();
     await fireEvent.press(await screen.findByRole("link", { name: "Blocked people, 1" }));
     expect(mockPush).toHaveBeenLastCalledWith("/settings/blocked");
   });

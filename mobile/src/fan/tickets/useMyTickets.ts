@@ -4,6 +4,7 @@ import { getMyTickets } from "~/api/checkout";
 import type { MyTicketItem, MyTicketsPage } from "~/shared";
 import { isAbort } from "../load-errors";
 import { failureOf, type TicketsFailure } from "./load";
+import { saveTicketsAhead } from "./save-ahead";
 import type { TicketsCache } from "./tickets-cache";
 import { setUpcomingCount } from "./tickets-store";
 
@@ -87,6 +88,8 @@ export function useMyTickets(
         readAt.current = Date.now();
         setUpcomingCount(account, page.counts.upcoming);
         void cache.writeList(account, page, since).catch(() => undefined);
+        // The next few events' QR codes too, for a door with no signal, even if they're never opened.
+        void saveTicketsAhead(api, account, page.items, cache, since).catch(() => undefined);
         setState((current) => ({
           status: "ready",
           items: page.items,

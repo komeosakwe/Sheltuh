@@ -37,6 +37,9 @@ const DARK_GOOGLE: MapStyleElement[] = [
   { featureType: "administrative", elementType: "geometry", stylers: [{ visibility: "off" }] },
 ];
 
+/** How long Android keeps redrawing new pins while their posters load. */
+export const PIN_SETTLE_MS = 2500;
+
 /**
  * C1's map of events: the phone's own map (Apple's on iOS, Google's on Android), dark, each pin a poster stack at its
  * events' own coordinates (or their suburb's centre). A pin is a button named for its events; tapping the map clears
@@ -44,12 +47,14 @@ const DARK_GOOGLE: MapStyleElement[] = [
  */
 export function EventMap({ clusters, selectedId, focus, reducedMotion, showsUser, onRegion, onPressCluster, onPressMap, assetUrl }: EventMapProps) {
   const map = useRef<MapView>(null);
-  // Android draws a marker's view once it stops changing: keep redrawing while the posters load, then stop.
-  const [settling, setSettling] = useState(true);
+  // Android draws a marker's view once it stops changing: keep redrawing while the posters load, then stop. Again for
+  // each new set of pins (the map moved, more events) and each selection, whose pins are new markers.
+  const [settled, setSettled] = useState<{ clusters: EventCluster[]; selectedId: string | null } | null>(null);
+  const settling = settled?.clusters !== clusters || settled.selectedId !== selectedId;
   useEffect(() => {
-    const timer = setTimeout(() => setSettling(false), 2500);
+    const timer = setTimeout(() => setSettled({ clusters, selectedId }), PIN_SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [clusters]);
+  }, [clusters, selectedId]);
   useEffect(() => {
     if (focus) map.current?.animateToRegion(focus, reducedMotion ? 0 : 450);
   }, [focus, reducedMotion]);

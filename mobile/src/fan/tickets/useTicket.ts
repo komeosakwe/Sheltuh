@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiClient } from "~/api/client";
-import { getOrder, getReceivedTicket } from "~/api/checkout";
 import type { CustomerOrder, MyTicketItem } from "~/shared";
 import { isAbort } from "../load-errors";
 import { failureOf, type TicketsFailure } from "./load";
 import type { TicketsCache } from "./tickets-cache";
-import { itemKey, orderView, receivedView, type TicketView } from "./ticket-view";
+import { keepsCache, readTicket } from "./read-ticket";
+import { itemKey, orderView, type TicketView } from "./ticket-view";
 
 export type TicketState =
   | { status: "loading" }
@@ -25,12 +25,6 @@ export type TicketState =
       /** The last read failed (the view stays). */
       refreshError: string | null;
     };
-
-/** Gone from the phone once it's no longer a ticket: refunded, or not found. */
-function keepsCache(view: TicketView): boolean {
-  if (view.kind === "received") return view.status === "valid";
-  return view.status === "paid" && view.refundReason === undefined;
-}
 
 /**
  * One ticket (docs/design/app-fan-b4.md §6.8): an order (GET /orders/by-session/{id}, with the account's token) or a
@@ -62,11 +56,7 @@ export function useTicket(
       const key = itemKey(item);
       if (!api || !account) return;
       const since = cache.epoch();
-      const request: Promise<{ view: TicketView; order: CustomerOrder | null } | "pending"> =
-        item.kind === "order"
-          ? getOrder(api, item.orderId, mine.signal).then((order) => (order.status === "pending" ? "pending" : { view: orderView(order), order }))
-          : getReceivedTicket(api, item.transferId, mine.signal).then((received) => ({ view: receivedView(received), order: null }));
-      request.then(
+      readTicket(api, item, mine.signal).then(
         (answer) => {
           if (mine.signal.aborted) return;
           if (answer === "pending") {

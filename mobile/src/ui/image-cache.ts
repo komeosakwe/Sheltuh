@@ -13,12 +13,15 @@ export function imageFade(reducedMotion: boolean): ImageTransition | null {
   return reducedMotion ? null : { duration: 150, skipOnCacheHit: "all" };
 }
 
+/** How many of the feed's cards have their images loaded ahead: the ones the sheet shows first, and the next. */
+export const PREFETCH_CARDS = 4;
+
 /** Addresses already asked for (or in flight), so a feed that renders again doesn't ask twice. */
 const asked = new Set<string>();
 
 /**
- * Loads the feed's photos and logos into the cache as soon as the feed arrives, before they're scrolled to, so they
- * show at once. Each address is asked for once; a batch that fails is forgotten, to be asked for again with the next
+ * Loads the feed's first photos and logos (PREFETCH_CARDS) into the cache as soon as the feed arrives, so they show at
+ * once. Each address is asked for once; a batch that fails is forgotten, to be asked for again with the next
  * one (the photos load themselves anyway, and say so if they can't). Returns what it asked for.
  */
 export function prefetchImages(uris: readonly (string | undefined)[]): string[] {

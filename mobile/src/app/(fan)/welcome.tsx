@@ -1,4 +1,6 @@
 import { useRouter } from "expo-router";
+import { useAuth } from "~/auth/AuthProvider";
+import { Waiting } from "~/ui/Waiting";
 import { WelcomeActions, WelcomePage } from "~/ui/WelcomePage";
 
 /**
@@ -7,6 +9,9 @@ import { WelcomeActions, WelcomePage } from "~/ui/WelcomePage";
  */
 export default function WelcomeScreen() {
   const router = useRouter();
+  const { state } = useAuth();
+  // Not known yet whether anyone's signed in (a launch, its opening tapped away): never Log in to someone who is.
+  if (state.status === "loading") return <Waiting />;
   return (
     <WelcomePage
       actions={

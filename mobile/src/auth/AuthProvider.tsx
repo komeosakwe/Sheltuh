@@ -18,7 +18,7 @@ export type AuthState =
   | { status: "loading" }
   /**
    * A session is stored on this phone, but Supabase couldn't be reached to refresh it (say, an expired session at
-   * a launch without a connection): not signed out, and nothing is wiped. A refresh that works signs back in.
+   * a launch without a connection), or hasn't answered yet (LAUNCH_WAIT_MS): not signed out, and nothing is wiped. A refresh that works signs back in.
    */
   | {
       status: "offline";
@@ -76,6 +76,13 @@ export function storedSessionAccount(raw: string | null | undefined): string | n
     return null;
   }
 }
+
+/**
+ * How long a launch waits for Supabase to report the session: an expired one is refreshed first, which without a
+ * connection is retried for about 25 seconds. Past this, a stored session shows as `offline` (its account's saved tickets
+ * are there) and the refresh finishes behind it.
+ */
+export const LAUNCH_WAIT_MS = 2_000;
 
 /** What a provider sign-in came to (a failure rejects instead). */
 export type ProviderSignInResult = "signed-in" | "cancelled" | "already-signed-in";
@@ -432,6 +439,25 @@ export function AuthProvider({ children, backend: given }: { children: ReactNode
     });
     return () => data.subscription.unsubscribe();
   }, [client, retrySession, inTurn, wipeStorage, accountData, noteAccount]);
+
+  // The launch: whose session is stored is read at once, and if Supabase has reported nothing by LAUNCH_WAIT_MS it shows
+  // as offline. Its report then decides as ever: signed in, still offline, or refused (signed out, and wiped).
+  useEffect(() => {
+    if (!client || !storage || !sessionKey) return;
+    const stored = storage.getItem(sessionKey).then(storedSessionAccount, () => null);
+    let live = true;
+    const timer = setTimeout(() => {
+      void stored.then((account) => {
+        if (!live || !account || authEvents.current > 0 || generation.current > 0) return;
+        lastAccount.current = account;
+        setState({ status: "offline", userId: account });
+      });
+    }, LAUNCH_WAIT_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [client, storage, sessionKey]);
 
   // Refresh tokens only while the app is in the foreground (Supabase's advice for React Native).
   useEffect(() => {

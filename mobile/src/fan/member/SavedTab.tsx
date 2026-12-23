@@ -88,6 +88,12 @@ export function SavedTab() {
   const hosts = member.counts?.following ?? 0;
   // The counts are only sure once there's no page left to read.
   const counted = ready !== null && ready.nextCursor === null;
+  // The count is the followed ids', the shelf its own read: the ids are read again with it, so the two agree when a host
+  // was followed or unfollowed elsewhere.
+  const showHosts = () => {
+    setShelf("hosts");
+    refreshIds();
+  };
   const refresh = () => {
     reload();
     member.refresh();
@@ -113,7 +119,7 @@ export function SavedTab() {
             selected={shelf === "upcoming"}
             onPress={() => setShelf("upcoming")}
           />
-          <Chip quiet kind="option" label={hosts > 0 ? `Hosts · ${hosts}` : "Hosts"} selected={shelf === "hosts"} onPress={() => setShelf("hosts")} />
+          <Chip quiet kind="option" label={hosts > 0 ? `Hosts · ${hosts}` : "Hosts"} selected={shelf === "hosts"} onPress={showHosts} />
           <Chip quiet kind="option" label={counted && past.length > 0 ? `Past · ${past.length}` : "Past"} selected={shelf === "past"} onPress={() => setShelf("past")} />
         </View>
       ) : null}

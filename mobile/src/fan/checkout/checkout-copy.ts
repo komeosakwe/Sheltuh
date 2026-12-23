@@ -251,3 +251,21 @@ export { checkoutSoldOutLabel };
 /** The alert when closing found the order already paid (§6.2). */
 export const PAID_WHILE_CLOSING_TITLE = "Your payment went through";
 export const PAID_WHILE_CLOSING_BODY = "Your tickets are in Tickets.";
+
+/**
+ * At the next launch, an order the app was closed on (PendingPaymentCheck.tsx): paid after all, or still open. Open, a
+ * bank's approval may still be on its way, so it's never "not charged".
+ */
+export function paidMeanwhileBody(eventTitle: string): string {
+  return `Your tickets for ${eventTitle} are in Tickets.`;
+}
+export const PENDING_OPEN_TITLE = "Your payment didn’t finish";
+export function pendingOpenBody(eventTitle: string): string {
+  return `We haven’t received a payment for ${eventTitle}. If your bank asked you to approve it, do that, then check again. If not, cancel the order and start again.`;
+}
+export const CHECK_AGAIN = "Check again";
+export const CANCEL_ORDER = "Cancel order";
+export const NOT_NOW = "Not now";
+export const ORDER_CANCELLED_TITLE = "Order cancelled";
+export const CANCEL_FAILED_TITLE = "Couldn’t cancel the order";
+export const CANCEL_FAILED_BODY = "Check your connection, then try again. An order that isn’t paid closes by itself.";

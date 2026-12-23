@@ -98,6 +98,18 @@ describe("Saved", () => {
     expect(screen.getByRole("button", { name: "Following Host 1" })).toBeTruthy();
   });
 
+  it("Hosts: its count is read again with the list, so a host unfollowed on the web isn't still counted over none", async () => {
+    const followed = [eventId(1)];
+    mockApi = api({ followed });
+    await openSaved();
+    const chip = await screen.findByRole("radio", { name: "Hosts · 1" });
+    followed.length = 0;
+    await fireEvent.press(chip);
+    expect(await screen.findByRole("header", { name: "No hosts saved" })).toBeTruthy();
+    expect(await screen.findByRole("radio", { name: "Hosts" })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "Hosts · 1" })).toBeNull();
+  });
+
   it("Hosts: says so with none followed, and Try again after a failed read", async () => {
     let fail = true;
     mockApi = api({

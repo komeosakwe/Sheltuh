@@ -17,12 +17,6 @@ import { SettingsScreen } from "./SettingsScreen";
 
 const CHANGE_FAILED = "Couldn’t change that. Try again.";
 
-/**
- * F6 has "Off: only you can see the events you went to." On, it's every event a ticket of theirs was scanned into, so
- * also ones they never said they were going to: that has to be said before it's turned on (docs/architecture.md, "Been to").
- */
-export const SHOW_BEEN_TO_HELP = "On: other members see every past event your ticket was scanned into. Off: only you can see the events you went to.";
-
 /** F6's three settings, in its order and words. */
 export const PRIVACY_ROWS: readonly { key: keyof MemberPrivacy; title: string; help: string }[] = [
   {
@@ -30,7 +24,7 @@ export const PRIVACY_ROWS: readonly { key: keyof MemberPrivacy; title: string; h
     title: "Show me as going",
     help: "People who open an event can see your photo in Who’s going. Off: you’re counted, but not shown.",
   },
-  { key: "showBeenTo", title: "Show Been to on my profile", help: SHOW_BEEN_TO_HELP },
+  { key: "showBeenTo", title: "Show Been to on my profile", help: "Off: only you can see the events you went to." },
   { key: "openFollows", title: "Anyone can follow me", help: "Off: you approve each new follower first." },
 ];
 

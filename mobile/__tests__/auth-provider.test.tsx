@@ -5,7 +5,7 @@ import { act, render, screen, waitFor } from "@testing-library/react-native";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { useEffect } from "react";
 import { AppState, Platform, Text, type AppStateStatus } from "react-native";
-import { accountOf, AuthProvider, CleanupFailedError, ResetEndedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
+import { accountOf, AuthProvider, CleanupFailedError, LAUNCH_WAIT_MS, ResetEndedError, SignOutFailedError, useAuth, type AuthContextValue } from "~/auth/AuthProvider";
 import type { EncryptedStorage } from "~/auth/encrypted-storage";
 import { SocialSignInError } from "~/auth/social-sign-in";
 import { authStorageKey, createAuthClient } from "~/auth/supabase";
@@ -1135,8 +1135,9 @@ describe("AuthProvider", () => {
       user,
     });
 
-    function realBackend() {
-      const stored = new Map<string, string>([[KEY, JSON.stringify(expired())]]);
+    /** The client reads its storage as it's made: `empty` has nothing there from the start. */
+    function realBackend({ empty = false } = {}) {
+      const stored = new Map<string, string>(empty ? [] : [[KEY, JSON.stringify(expired())]]);
       const storage: EncryptedStorage = {
         getItem: async (name) => stored.get(name) ?? null,
         setItem: async (name, value) => {
@@ -1149,7 +1150,7 @@ describe("AuthProvider", () => {
           stored.clear();
         }),
       };
-      return { stored, storage, backend: { client: createAuthClient(URL, "sb_publishable_test", storage), storage } };
+      return { stored, storage, backend: { client: createAuthClient(URL, "sb_publishable_test", storage), storage, sessionKey: KEY } };
     }
 
     let online = false;
@@ -1185,6 +1186,78 @@ describe("AuthProvider", () => {
       await act(() => auth.retrySession());
       expect(screen.getByText("in:organiser")).toBeTruthy();
       expect(real.stored.get(KEY)).toContain("fresh-access");
+      await view.unmount();
+    });
+
+    async function launch(real: ReturnType<typeof realBackend>, accountData?: { wipe: () => Promise<void> }) {
+      return render(
+        <AuthProvider backend={{ ...real.backend, ...(accountData ? { accountData } : {}) }}>
+          <Probe />
+        </AuthProvider>,
+      );
+    }
+
+    it("while Supabase retries: loading for 2 seconds, never signed out, then offline as the stored account", async () => {
+      const real = realBackend();
+      const view = await launch(real);
+      await act(() => jest.advanceTimersByTimeAsync(LAUNCH_WAIT_MS - 100));
+      expect(screen.getByText("loading")).toBeTruthy();
+      await act(() => jest.advanceTimersByTimeAsync(200));
+      expect(screen.getByText("offline")).toBeTruthy();
+      expect(accountOf(auth.state)).toBe("user-1");
+      // Still offline all through the retries and once they've failed: no flicker back, nothing wiped.
+      seen.length = 0;
+      await act(() => jest.advanceTimersByTimeAsync(31_000));
+      expect(new Set(seen.length > 0 ? seen : ["offline"])).toEqual(new Set(["offline"]));
+      expect(accountOf(auth.state)).toBe("user-1");
+      expect(real.storage.wipe).not.toHaveBeenCalled();
+      await view.unmount();
+    });
+
+    it("the refresh finishes behind offline: signed in as it lands, keeping the account's data", async () => {
+      const real = realBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      const view = await launch(real, accountData);
+      await act(() => jest.advanceTimersByTimeAsync(3_000));
+      expect(screen.getByText("offline")).toBeTruthy();
+      online = true;
+      await act(() => jest.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByText("in:organiser")).toBeTruthy();
+      expect(accountData.wipe).not.toHaveBeenCalled();
+      await view.unmount();
+    });
+
+    it("a refresh Supabase refuses after that signs out and wipes, as ever", async () => {
+      const real = realBackend();
+      const accountData = { wipe: jest.fn(async () => undefined) };
+      let answer: () => void = () => undefined;
+      jest.mocked(globalThis.fetch).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            answer = () => resolve(new Response(JSON.stringify({ code: "refresh_token_not_found", message: "Invalid Refresh Token" }), { status: 400, headers: { "content-type": "application/json" } }));
+          }),
+      );
+      jest.spyOn(console, "error").mockImplementation(() => undefined);
+      const view = await launch(real, accountData);
+      await act(() => jest.advanceTimersByTimeAsync(3_000));
+      expect(screen.getByText("offline")).toBeTruthy();
+      await act(async () => {
+        answer();
+        await jest.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.getByText("signed-out")).toBeTruthy();
+      expect(real.storage.wipe).toHaveBeenCalled();
+      expect(accountData.wipe).toHaveBeenCalled();
+      await view.unmount();
+    });
+
+    it("with nothing stored, it's signed out at once: no wait, never offline", async () => {
+      const real = realBackend({ empty: true });
+      const view = await launch(real);
+      await act(() => jest.advanceTimersByTimeAsync(50));
+      expect(screen.getByText("signed-out")).toBeTruthy();
+      await act(() => jest.advanceTimersByTimeAsync(LAUNCH_WAIT_MS));
+      expect(seen).not.toContain("offline");
       await view.unmount();
     });
   });

@@ -66,12 +66,15 @@ jest.mock("react-native-maps", () => {
   interface MockMarkerProps {
     children?: import("react").ReactNode;
     accessibilityLabel?: string;
+    tracksViewChanges?: boolean;
     onPress?: (event: { stopPropagation: () => void }) => void;
   }
-  function Marker({ children, accessibilityLabel, onPress }: MockMarkerProps) {
+  function Marker({ children, accessibilityLabel, tracksViewChanges, onPress }: MockMarkerProps) {
+    // On the stand-in's props for tests to read (whether Android is still redrawing the pin).
+    const passed: Record<string, unknown> = { tracksViewChanges };
     return React.createElement(
       Pressable,
-      { accessibilityRole: "button", accessibilityLabel, onPress: () => onPress?.({ stopPropagation: () => undefined }) },
+      { ...passed, accessibilityRole: "button", accessibilityLabel, onPress: () => onPress?.({ stopPropagation: () => undefined }) },
       children,
     );
   }

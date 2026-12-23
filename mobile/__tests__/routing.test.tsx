@@ -231,6 +231,22 @@ describe("the app's routes", () => {
     expect(screen.queryByRole("header", { name: "Checkout" })).toBeNull();
   });
 
+  it("while the sign-in is being read: the opening, and under it (tapped away) Loading, never Log in; then the map, offline", async () => {
+    const app = await openApp({ status: "loading" });
+    expect(screen.getByTestId("opening")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("opening-skip"));
+    await waitFor(() => expect(screen.queryByTestId("opening")).toBeNull());
+    expect(screen.getByLabelText("Loading")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Log in" })).toBeNull();
+    await act(async () => mockSetAuth({ status: "offline", userId: "u" }));
+    expect(await screen.findByRole("header", { name: "For you" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/");
+    // The refresh lands behind it: the same page, now signed in.
+    await act(async () => mockSetAuth(SIGNED_IN));
+    expect(screen.getByRole("header", { name: "For you" })).toBeTruthy();
+    expect(app.getPathname()).toBe("/");
+  });
+
   it("goes to Welcome when the session ends mid-use", async () => {
     const app = await openApp(SIGNED_IN);
     await screen.findByRole("header", { name: "For you" });
@@ -731,6 +747,36 @@ describe("the app's routes", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Done" }));
       expect(await screen.findByRole("button", { name: "Sign up" })).toBeTruthy();
       expect(app.getPathname()).toBe("/welcome");
+      alert.mockRestore();
+    });
+
+    it("doesn't render over and over while the deletion is out (Expo Router hands out a new navigation per setOptions)", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+      let renders = 0;
+      const Screen = DeleteAccount.default;
+      const Counted = () => (
+        <Profiler id="delete" onRender={() => void (renders += 1)}>
+          <Screen />
+        </Profiler>
+      );
+      mockInitialAuth = SIGNED_IN;
+      mockApi = api();
+      const base = mockApi;
+      let finish: () => void = () => undefined;
+      mockApi = fakeApi((path, options) =>
+        path === "/me" && options?.method === "DELETE" ? new Promise<void>((resolve) => (finish = () => resolve())) : base.request(path, options),
+      );
+      await renderRouter({ ...APP, "(fan)/delete-account": { default: Counted } }, { initialUrl: "/delete-account" });
+      await fireEvent.press(await screen.findByRole("button", { name: "Delete account" }));
+      const buttons = (alert.mock.calls[alert.mock.calls.length - 1]?.[2] ?? []) as AlertButton[];
+      renders = 0;
+      await act(async () => buttons.find((button) => button.style === "destructive")?.onPress?.());
+      await act(async () => void jest.advanceTimersByTime(1_000));
+      expect(renders).toBeGreaterThan(0);
+      expect(renders).toBeLessThan(10);
+      await act(async () => finish());
+      expect(await screen.findByRole("header", { name: "Your account is deleted" })).toBeTruthy();
+      expect(renders).toBeLessThan(20);
       alert.mockRestore();
     });
 

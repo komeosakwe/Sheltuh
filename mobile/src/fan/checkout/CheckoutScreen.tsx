@@ -52,6 +52,8 @@ import {
 import { CARD_FIELD_HEIGHT } from "./PaymentOptions";
 import { loadStripeModule, type CardFieldInput, type StripeModule } from "./stripe-module";
 import { goingNoteFor, readShowGoing, showGoingUnavailable, type GoingNote, type ShowGoingCheck } from "./show-going";
+import { isSettled } from "./check-pending";
+import { devicePendingPayments } from "./pending-device";
 import { stripeReturnUrl } from "./stripe-redirect";
 
 /** Confirming: the order is read every 2 s, 12 times; 3 unanswered reads in a row show the offline line (§6.3). */
@@ -176,6 +178,10 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
   const stripe = useRef<StripeModule | null>(null);
   // The Tickets cache's wipe count when this checkout started: a sign-out since then means nothing is written.
   const cacheEpoch = useRef<number | null>(null);
+  // The same for the unsettled orders kept on the phone.
+  const pendingEpoch = useRef<number | null>(null);
+  // Time's up was decided here without the server's word: the next launch still asks how the payment went.
+  const unsure = useRef(false);
   const titleRef = useRef<TextInstance>(null);
   const nameRef = useRef<TextInputInstance>(null);
   const noticeRef = useRef<TextInstance>(null);
@@ -242,6 +248,19 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       cancelFocus();
     };
   }, []);
+
+  /** Keeps the paid order on the phone until it's settled, so a payment the app was closed on is told at the next launch. */
+  const keepPending = useCallback(
+    async (orderId: string, left = false) => {
+      if (!account || pendingEpoch.current === null) return;
+      // Not kept (the keychain or the disk refused): the payment goes on, and Tickets and the email still have it.
+      await devicePendingPayments()
+        .save({ orderId, eventId, eventTitle: draft.event.title, account, ...(left ? { left } : {}) }, pendingEpoch.current)
+        .catch(() => undefined);
+    },
+    [account, eventId, draft.event.title],
+  );
+  const forgetPending = useCallback((orderId: string) => void devicePendingPayments().remove(orderId).catch(() => undefined), []);
 
   const leave = useCallback(() => {
     checkoutDraft.clear();
@@ -480,6 +499,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     }
     dispatch({ type: "start" });
     cacheEpoch.current ??= deviceTicketsCache().epoch();
+    pendingEpoch.current ??= devicePendingPayments().epoch();
     try {
       let orderId = now.orderId;
       if (!orderId) {
@@ -505,12 +525,13 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
           dispatch(order.status === "pending" ? { type: "confirming" } : { type: "order", order });
           return;
         }
+        await keepPending(orderId);
       }
       await payOrder(orderId, buyerName);
     } catch (err) {
       fail(err);
     }
-  }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail, clearBusyRetry]);
+  }, [name, auth, dispatch, router, member, ensureStripe, start, api, payOrder, fail, clearBusyRetry, keepPending]);
 
   /**
    * The busy retry with the wallet chosen: the payment read again, nothing more. Apple Pay's and Google Pay's sheets open
@@ -574,9 +595,13 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     // Leaving: Pay is never pressed by itself after this.
     clearBusyRetry();
     if (closeCancels(now) && api && now.orderId) {
-      const cancel = cancelPatiently(api, now.orderId);
+      const { orderId } = now;
+      void keepPending(orderId, true);
+      const cancel = cancelPatiently(api, orderId);
       cancel
         .then((result) => {
+          // Still processing (or no answer): kept, and asked about at the next launch.
+          if (result.status !== "processing") forgetPending(orderId);
           if (result.status !== "paid") return;
           Alert.alert(PAID_WHILE_CLOSING_TITLE, PAID_WHILE_CLOSING_BODY, [{ text: VIEW_TICKETS, onPress: () => router.push(TICKETS) }, { text: "OK" }]);
         })
@@ -599,7 +624,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       }
     }
     leave();
-  }, [api, router, leave, seated, handBack, setLeaving, clearBusyRetry]);
+  }, [api, router, leave, seated, handBack, setLeaving, clearBusyRetry, keepPending, forgetPending]);
 
   const viewTickets = useCallback(() => {
     const now = latest.current;
@@ -651,11 +676,14 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     if (state.notice) return focusOn(noticeRef);
   }, [state.notice]);
 
-  // A seated checkout's ending, for the seat picker: tickets issued, or the time to pay ran out.
+  // The ending: for a seated checkout's picker (tickets issued, or the time to pay ran out), and the order is settled.
   const ending = state.phase === "outcome" ? state.outcome : null;
   useEffect(() => {
-    if (ending) handBack(seatReturnFromOutcome(ending));
-  }, [ending, handBack]);
+    if (!ending) return;
+    handBack(seatReturnFromOutcome(ending));
+    const { orderId } = latest.current;
+    if (orderId && isSettled(ending) && !unsure.current) forgetPending(orderId);
+  }, [ending, handBack, forgetPending]);
 
   // Done: the selection starts again, and the tickets are kept on this phone for the door (the encrypted cache). With
   // "Show me as going" on, the buyer joins Who's Going. A refusal changes nothing about the tickets, but it's never
@@ -774,20 +802,37 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
 
   // The countdown ran out with the order open: the server's verdict a second later (time's up, or paid in time).
   // Stripe busy: asked again after Retry-After (BUSY_RETRY.deadlineTries in all), then time's up.
+  const expiring = useRef(false);
   const expire = useCallback(() => {
+    if (expiring.current) return;
+    expiring.current = true;
     const read = (attempt: number) => {
       const now = latest.current;
-      if (now.phase !== "open" || !now.orderId || !api || !mounted.current) return;
+      if (now.phase !== "open" || !now.orderId || !api || !mounted.current) {
+        // Paying: asked when that ends with the order still open (below).
+        expiring.current = false;
+        return;
+      }
       getCheckoutPayment(api, now.orderId)
         .then((lookup) => dispatch(lookup.status === "open" ? { type: "time_up" } : { type: "payment", lookup, receivedAt: Date.now() }))
         .catch((err: unknown) => {
           const wait = busyRetryMs(err);
           if (wait !== null && attempt < BUSY_RETRY.deadlineTries) setTimeout(() => read(attempt + 1), wait);
-          else dispatch({ type: "time_up" });
+          else {
+            unsure.current = true;
+            dispatch({ type: "time_up" });
+          }
         });
     };
     setTimeout(() => read(1), DEADLINE_GRACE_MS);
   }, [api, dispatch]);
+
+  // The time ran out while paying (the countdown says so once, and a payment under way isn't cut short), and the
+  // payment was then cancelled or declined: the same verdict, not a checkout left open at 0:00.
+  const { phase, deadline } = state;
+  useEffect(() => {
+    if (phase === "open" && deadline !== null && deadline <= Date.now()) expire();
+  }, [phase, deadline, expire]);
 
   const busy = state.phase === "starting" || state.phase === "paying";
   const StripeCardField = sdk?.CardField;
