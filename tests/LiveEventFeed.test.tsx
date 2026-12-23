@@ -214,3 +214,78 @@ describe("LiveEventFeed — announcing results and keeping focus (WCAG 4.1.3, 2.
     expect(await screen.findByRole("heading", { level: 2, name: "Events" })).toHaveClass("sr-only");
   });
 });
+
+describe("LiveEventFeed — one card for the dates of the same event", () => {
+  const DAY = 86_400_000;
+  /** A date of `group`, `day` days from now. */
+  const date = (id: string, day: number, group: string, overrides: Partial<PublicEvent> = {}) =>
+    makeEvent(id, {
+      startsAt: new Date(Date.now() + day * DAY).toISOString(),
+      endsAt: new Date(Date.now() + (day + 0.1) * DAY).toISOString(),
+      group: { id: group, moreDates: 2 },
+      ...overrides,
+    });
+  const plain = (id: string, day: number) => ({ ...date(id, day, "none"), group: undefined });
+  const titles = () => screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+
+  it("shows one card with its tag, and counts it once", async () => {
+    listPublicEvents.mockResolvedValueOnce({ items: [date("a1", 1, "a"), plain("x", 2), date("a2", 3, "a")], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    await screen.findByText("Event a1");
+    expect(titles()).toEqual(["Event a1", "Event x"]);
+    expect(screen.getAllByText("3 dates")).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent("Showing 2 events");
+  });
+
+  it("Load more reads past a page with only other dates of what's shown, to one with a new card", async () => {
+    listPublicEvents
+      .mockResolvedValueOnce({ items: [date("a1", 1, "a")], nextCursor: "c1" })
+      .mockResolvedValueOnce({ items: [date("a2", 2, "a")], nextCursor: "c2" })
+      .mockResolvedValueOnce({ items: [plain("x", 3)], nextCursor: "c3" });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await screen.findByText("Event x");
+    expect(titles()).toEqual(["Event a1", "Event x"]);
+    expect(listPublicEvents).toHaveBeenCalledTimes(3);
+    expect(listPublicEvents.mock.calls[2][0]).toMatchObject({ cursor: "c2" });
+  });
+
+  it("stops after 10 pages without a new card, keeping Load more", async () => {
+    let page = 0;
+    listPublicEvents.mockImplementation(async () => {
+      page += 1;
+      return { items: [date(`a${page}`, page, "a")], nextCursor: `c${page}` };
+    });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(listPublicEvents).toHaveBeenCalledTimes(11));
+    expect(await screen.findByRole("button", { name: "Load more" })).toBeInTheDocument();
+    expect(titles()).toEqual(["Event a1"]);
+  });
+
+  it("a sold-out card gives way to a date a later page brings, and focus still goes to the first new card", async () => {
+    listPublicEvents
+      .mockResolvedValueOnce({ items: [date("a1", 1, "a", { soldOut: true }), plain("x", 2)], nextCursor: "c1" })
+      .mockResolvedValueOnce({ items: [date("a2", 3, "a"), plain("y", 4)], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    const more = await screen.findByRole("button", { name: "Load more" });
+    expect(titles()).toEqual(["Event a1", "Event x"]);
+    more.focus();
+    fireEvent.click(more);
+    await screen.findByText("Event y");
+    expect(titles()).toEqual(["Event x", "Event a2", "Event y"]);
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("href", "/events/a2"));
+  });
+
+  it("when the last page held only other dates, focus goes to the last card, not the page", async () => {
+    listPublicEvents
+      .mockResolvedValueOnce({ items: [date("a1", 1, "a"), plain("x", 2)], nextCursor: "c1" })
+      .mockResolvedValueOnce({ items: [date("a2", 3, "a")], nextCursor: undefined });
+    render(<LiveEventFeed categories={EVENT_CATEGORIES} />);
+    const more = await screen.findByRole("button", { name: "Load more" });
+    more.focus();
+    fireEvent.click(more);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Load more|Loading/ })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("href", "/events/x"));
+  });
+});

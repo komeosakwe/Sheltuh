@@ -30,6 +30,7 @@ import {
   type CheckoutLinkTarget,
   type CheckoutOrderContext,
 } from "@/lib/checkout-pay";
+import { rememberSharePrompt } from "@/lib/share-prompt";
 import { preloadStripe } from "@/lib/stripe/browser";
 import { isStripeConfigured } from "@/lib/stripe/config";
 import CheckoutCountdown from "./CheckoutCountdown";
@@ -174,6 +175,8 @@ function PaymentFlow({ orderId }: { orderId: string }) {
           }
           const deadline = localDeadline(result.expiresAt, clockOffsetMs(result.serverTime, Date.now()));
           if (deadline > Date.now()) {
+            // Paying in this tab: the order's page then opens on the share prompt.
+            rememberSharePrompt({ orderId });
             setState({ kind: "open", payment: result, deadline });
           } else {
             // Open, but already past its deadline (an answer that took a while), or with none that can be

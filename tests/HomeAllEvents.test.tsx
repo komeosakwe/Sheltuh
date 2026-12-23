@@ -43,11 +43,11 @@ afterEach(() => {
 function Harness({
   events = EVENTS,
   complete = true,
-  stateSaved,
+  preferredState,
 }: {
   events?: SheltuhEvent[];
   complete?: boolean;
-  stateSaved?: boolean;
+  preferredState?: "VIC";
 }) {
   const [filters, setFilters] = useState<HomeFilters>(NO_HOME_FILTERS);
   return (
@@ -55,7 +55,7 @@ function Harness({
       id="home-all-events"
       events={events}
       complete={complete}
-      stateSaved={stateSaved}
+      preferredState={preferredState}
       mode="demo"
       now={NOW}
       filters={filters}
@@ -99,11 +99,11 @@ describe("HomeAllEvents", () => {
   });
 
   it("drops 'Across Australia' when a state is saved: the count alone, or no note at all", () => {
-    render(<Harness stateSaved />);
+    render(<Harness preferredState="VIC" />);
     const note = () => screen.getByRole("region", { name: "All events" }).querySelector("[data-section-note]");
     expect(note()).toHaveTextContent(new RegExp(`^${EVENTS.length} upcoming$`));
     cleanup();
-    render(<Harness stateSaved complete={false} />);
+    render(<Harness preferredState="VIC" complete={false} />);
     expect(note()).toBeNull();
   });
 
@@ -291,5 +291,20 @@ describe("HomeAllEvents", () => {
       expect(price).toHaveTextContent(/^(?:From )?A\$[\d.]+$|^Free$/);
       expect(price.closest("button")).toBeNull();
     }
+  });
+});
+
+describe("HomeAllEvents — one card for the dates of the same event", () => {
+  const grouped = (e: SheltuhEvent): SheltuhEvent => ({ ...e, group: { id: "g", moreDates: 1 } });
+
+  it("counts it once, and shows the date that matches the filters", async () => {
+    // Tonight's date is paid; Saturday's is free.
+    render(<Harness events={[grouped(TONIGHT), grouped(SAT), LATER[0]]} />);
+    expect(screen.getByText("2 upcoming · Across Australia")).toBeInTheDocument();
+    expect(titles()).toEqual(["Event tonight", "Event l0"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
+    expect(titles()).toEqual(["Event sat"]);
+    await announced();
+    expect(status()).toHaveTextContent("1 event matches");
   });
 });

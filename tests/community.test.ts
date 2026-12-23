@@ -57,6 +57,17 @@ describe("cityScenes (/community's Scenes by city)", () => {
     expect(scenes.flatMap((s) => s.events).map((e) => e.id)).not.toContain("unplaced");
     expect(scenes.slice(2).every((s) => s.events.length === 0 && s.categories.length === 0)).toBe(true);
   });
+
+  it("counts an event with several dates once in each city it's in", () => {
+    const group = { id: "g", moreDates: 2 };
+    const events = [
+      { ...event("one", "live-music", FITZROY), group },
+      { ...event("two", "live-music", FITZROY), group },
+      { ...event("three", "live-music", NEWTOWN), group },
+    ];
+    const { scenes } = cityScenes(events, (e) => e.coordinates ?? null);
+    expect(scenes.slice(0, 2).map((s) => s.events.map((e) => e.id))).toEqual([["one"], ["three"]]);
+  });
 });
 
 describe("the home's filters", () => {

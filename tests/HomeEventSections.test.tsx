@@ -474,3 +474,16 @@ describe("the home with a saved suburb (owner decision D5, browser-only)", () =>
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("the home's filters and an event with several dates", () => {
+  it("This weekend shows the date that matches, not only the one it showed before filtering", async () => {
+    const group = { id: "g", moreDates: 1 };
+    // Saturday's date is paid, Sunday's is free.
+    loadHomeEvents.mockResolvedValue([{ ...SAT, group }, { ...SUN, group }]);
+    renderHome();
+    await flush();
+    expect(titlesIn("This weekend")).toEqual(["Event sat"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
+    expect(titlesIn("This weekend")).toEqual(["Event sun"]);
+  });
+});

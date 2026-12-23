@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import EventResults from "@/components/EventResults";
 import FeedLoading from "@/components/FeedLoading";
 import { useLoadingProgress } from "@/components/ui/ProgressLoader";
@@ -10,6 +10,7 @@ import EventFilterBar, { type PricingFilter } from "@/components/EventFilterBar"
 import NearbyResults, { NEAR_MAX_EVENTS } from "@/components/search/NearbyResults";
 import { listPublicEvents, type PublicEvent } from "@/lib/api/public-events";
 import type { Locality } from "@/lib/location";
+import { onePerGroup } from "@/lib/event-group";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import type { EventCategory, SheltuhEvent } from "@/lib/types";
 
@@ -30,9 +31,12 @@ interface Props {
 
 type Status = "loading" | "loaded" | "error";
 
-// Bounds the "skip past an empty filtered page that still has a cursor"
-// loop below, so a pathological run of empty pages can't hang a request.
-const MAX_EMPTY_PAGES_TO_SKIP = 10;
+// Bounds the "skip past a page with no new card that still has a cursor"
+// loop below, so a pathological run of such pages can't hang a request.
+const MAX_PAGES_WITHOUT_A_CARD = 10;
+
+/** What makes a card its own: the event, or the group its dates share. */
+const cardKey = ({ id, group }: Pick<SheltuhEvent, "id" | "group">) => (group ? `group:${group.id}` : id);
 
 // Near a suburb, the soonest NEAR_MAX_EVENTS matches are read (4 pages of the
 // API's largest page, the HOME_WEEKEND_TOP_UP_MAX_PAGES precedent) and then
@@ -51,6 +55,7 @@ interface FetchResult {
  * The live (API-backed) event feed: sends category/date/pricing filters to
  * the API rather than filtering an already-fetched list, and paginates via
  * the API's opaque `nextCursor` instead of ever loading everything at once.
+ * The API lists every date; the dates of one event share a card here (lib/event-group.ts), over what's loaded.
  */
 export default function LiveEventFeed({
   categories,
@@ -63,7 +68,9 @@ export default function LiveEventFeed({
   const [pricing, setPricing] = useState<PricingFilter>(initialPricing);
   const [onOrAfter, setOnOrAfter] = useState("");
 
+  // Every date loaded, and the cards they make: one for an event with several dates.
   const [events, setEvents] = useState<SheltuhEvent[]>([]);
+  const cards = useMemo(() => onePerGroup(events, new Date()), [events]);
   const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
   const [status, setStatus] = useState<Status>("loading");
   const [error, setError] = useState<string | null>(null);
@@ -81,11 +88,12 @@ export default function LiveEventFeed({
   const progress = useLoadingProgress(status === "loading");
   const listRef = useRef<HTMLUListElement>(null);
   const loadMoreRef = useRef<HTMLButtonElement>(null);
-  // How many results were showing when "Load more" was pressed, to find the first new one.
-  const countBeforeMore = useRef<number | null>(null);
+  // The cards showing when "Load more" was pressed, to find the first new one. Their ids, not a count: a sold-out
+  // date can give way to one the new page brought, which moves the cards after it up.
+  const cardsBeforeMore = useRef<Set<string> | null>(null);
   // This is how many results have loaded so far, not the total number of
   // events in the database — later pages may add more.
-  const summary = `Showing ${events.length} event${events.length === 1 ? "" : "s"}${
+  const summary = `Showing ${cards.length} event${cards.length === 1 ? "" : "s"}${
     hasActiveFilters || query ? " matching your search" : ""
   }`;
 
@@ -95,12 +103,13 @@ export default function LiveEventFeed({
     setOnOrAfter("");
   }
 
-  // Fetches pages from `cursor` onward, skipping past any page that comes
-  // back empty but still carries a nextCursor (a filter can legitimately
+  // Fetches pages from `cursor` onward, reading past any page that adds no
+  // card to `shown` but still carries a nextCursor (a filter can legitimately
   // leave a whole page with no matches without the result set being
-  // exhausted) until it finds one with items or genuinely runs out.
-  const fetchNonEmptyPage = useCallback(
-    async (cursor: string | undefined, myRequestId: number): Promise<FetchResult | "stale"> => {
+  // exhausted, and a page can hold only other dates of events already shown)
+  // until one adds a card or it genuinely runs out. What it read past is kept.
+  const fetchPageWithNewCard = useCallback(
+    async (cursor: string | undefined, shown: SheltuhEvent[], myRequestId: number): Promise<FetchResult | "stale"> => {
       // The filters only: the suburb (`near`) and any position never go to the API.
       const filters = {
         category: category === "all" ? undefined : category,
@@ -131,22 +140,25 @@ export default function LiveEventFeed({
         }
         return { items, nextCursor: undefined, capped: cur !== undefined };
       }
+      const known = new Set(shown.map(cardKey));
+      const items: PublicEvent[] = [];
       let cur = cursor;
-      for (let i = 0; i < MAX_EMPTY_PAGES_TO_SKIP; i++) {
+      for (let i = 0; i < MAX_PAGES_WITHOUT_A_CARD; i++) {
         const page = await listPublicEvents({ ...filters, cursor: cur });
         if (requestIdRef.current !== myRequestId) return "stale";
-        if (page.items.length > 0 || !page.nextCursor) {
-          return { items: page.items, nextCursor: page.nextCursor, capped: false };
-        }
+        items.push(...page.items);
         cur = page.nextCursor;
+        if (!cur || page.items.some((item) => !known.has(cardKey({ id: item.eventId, group: item.group })))) break;
       }
-      return { items: [], nextCursor: cur, capped: false };
+      return { items, nextCursor: cur, capped: false };
     },
     [category, pricing, onOrAfter, query, nearMode],
   );
 
   const load = useCallback(
-    (cursor: string | undefined, replace: boolean) => {
+    (cursor: string | undefined, shown: SheltuhEvent[] | null) => {
+      // null: from scratch, replacing what's there; otherwise after the events shown.
+      const replace = shown === null;
       const myRequestId = requestIdRef.current;
       if (replace) {
         setStatus("loading");
@@ -162,7 +174,7 @@ export default function LiveEventFeed({
       }
       setError(null);
 
-      fetchNonEmptyPage(cursor, myRequestId)
+      fetchPageWithNewCard(cursor, shown ?? [], myRequestId)
         .then((result) => {
           if (result === "stale") return;
           const adapted = result.items.map(adaptPublicEvent);
@@ -172,7 +184,14 @@ export default function LiveEventFeed({
             // event published between two page loads shifting the offset)
             // rather than assuming pagination is perfectly exclusive.
             const seenIds = new Set(prev.map((e) => e.id));
-            return [...prev, ...adapted.filter((e) => !seenIds.has(e.id))];
+            return [
+              ...prev,
+              ...adapted.filter((e) => {
+                if (seenIds.has(e.id)) return false;
+                seenIds.add(e.id);
+                return true;
+              }),
+            ];
           });
           setNextCursor(result.nextCursor);
           setCapped(result.capped);
@@ -187,7 +206,7 @@ export default function LiveEventFeed({
           if (requestIdRef.current === myRequestId) setLoadingMore(false);
         });
     },
-    [fetchNonEmptyPage],
+    [fetchPageWithNewCard],
   );
 
   // Refetches page one, from scratch, whenever a filter changes — never
@@ -200,13 +219,13 @@ export default function LiveEventFeed({
     // the microtask callback does, matching the pattern used elsewhere in
     // this codebase (see useOrganiser.ts).
     queueMicrotask(() => {
-      if (!cancelled) load(undefined, true);
+      if (!cancelled) load(undefined, null);
     });
     return () => {
       cancelled = true;
     };
     // `load` already reflects the current category/pricing/onOrAfter (it's
-    // rebuilt via fetchNonEmptyPage's own dependency on them); depending on
+    // rebuilt via fetchPageWithNewCard's own dependency on them); depending on
     // those directly here, rather than on `load`, is what limits this effect
     // to firing on an actual filter change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,31 +233,33 @@ export default function LiveEventFeed({
 
   function handleRetry() {
     requestIdRef.current += 1;
-    load(undefined, true);
+    load(undefined, null);
   }
 
   function handleLoadMore() {
     requestIdRef.current += 1;
-    load(nextCursor, false);
+    load(nextCursor, events);
   }
 
   // "Load more" keeps focus while it loads (busy, not disabled). When the last page takes the
-  // button away with focus on it, focus goes to the first new event rather than the page.
-  // The count is taken here, from a render that's loading more, not in handleLoadMore: a press
+  // button away with focus on it, focus goes to the first new event rather than the page (or to the last one, when
+  // that page held only other dates of events already here).
+  // The cards are noted here, from a render that's loading more, not in handleLoadMore: a press
   // can land before an earlier render's effect has run, and that effect (loadingMore false)
-  // would otherwise take the count as the load having finished, and drop it.
+  // would otherwise take them as the load having finished, and drop them.
   useEffect(() => {
     if (loadingMore) {
-      countBeforeMore.current ??= events.length;
+      cardsBeforeMore.current ??= new Set(cards.map((event) => event.id));
       return;
     }
-    if (countBeforeMore.current === null) return;
-    const before = countBeforeMore.current;
-    countBeforeMore.current = null;
+    if (cardsBeforeMore.current === null) return;
+    const before = cardsBeforeMore.current;
+    cardsBeforeMore.current = null;
     if (loadMoreRef.current || (document.activeElement && document.activeElement !== document.body)) return;
-    const firstNew = listRef.current?.children[before]?.querySelector("a");
-    firstNew?.focus();
-  }, [loadingMore, events]);
+    const firstNew = cards.findIndex((event) => !before.has(event.id));
+    const card = listRef.current?.children[firstNew === -1 ? cards.length - 1 : firstNew];
+    card?.querySelector("a")?.focus();
+  }, [loadingMore, cards]);
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
@@ -278,7 +299,7 @@ export default function LiveEventFeed({
           {/* Not a live region: the status above announces it. */}
           <p className="meta text-muted">{summary}</p>
 
-          {events.length === 0 ? (
+          {cards.length === 0 ? (
             <EmptyState
               title={hasActiveFilters || query ? "No events match your filters" : "No events yet"}
               action={
@@ -286,10 +307,11 @@ export default function LiveEventFeed({
               }
             />
           ) : near ? (
+            // Every date: which one's card shows depends on their distances.
             <NearbyResults events={events} origin={near} capped={capped} />
           ) : (
             <>
-              <EventResults events={events} heading="Events" listRef={listRef} />
+              <EventResults events={cards} heading="Events" listRef={listRef} />
               {nextCursor && (
                 <Button
                   ref={loadMoreRef}
