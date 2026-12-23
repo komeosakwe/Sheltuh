@@ -12,6 +12,7 @@ import BuyerEmailField from "@/components/checkout/BuyerEmailField";
 import BuyerNameField from "@/components/checkout/BuyerNameField";
 import SupportSheltuh, { SupportSummaryLine } from "@/components/checkout/SupportSheltuh";
 import WaitlistBlock from "@/components/waitlist/WaitlistBlock";
+import { checkoutToken } from "@/lib/checkout-token";
 import { ApiError, isApiConfigured } from "@/lib/api/client";
 import { rememberCheckoutStarted, track } from "@/lib/analytics";
 import { createCheckoutSession } from "@/lib/api/orders";
@@ -408,15 +409,16 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
       // The email typed (or prefilled from the account) above, paid or free: Stripe's form is prefilled with it.
       const email = buyerEmail.trim();
       // The tracking link they arrived through, if any (attribution only).
-      // A free order sends the account's token when signed in: booked with
-      // the account's own verified email, the API can issue the tickets
-      // without a confirmation link (it decides; we handle both outcomes).
+      // Signed in, the account's token goes too: a free order booked with the
+      // account's own verified email can be issued without a confirmation link
+      // (the API decides; we handle both outcomes), and a paid one is tied to
+      // the account. It never holds the order up (lib/checkout-token.ts).
       const result = await createCheckoutSession(
         event.id,
         lineItems,
         email,
         getTrackingRef(event.id),
-        freeOrder && auth?.status === "signed-in" ? auth.getAccessToken : undefined,
+        auth?.status === "signed-in" ? checkoutToken(auth.getAccessToken, freeOrder) : undefined,
         // Paid orders only, and only when there is some (lib/api/orders.ts leaves 0 out). Part
         // of the checkout attempt's basket, so a changed amount gets a new idempotency key.
         supportCents > 0 ? supportCents : undefined,

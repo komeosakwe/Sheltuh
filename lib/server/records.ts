@@ -1944,7 +1944,9 @@ export const adminReportSelect = (extras: boolean) => `
          exists (select 1 from private.social_suspensions s where s.user_id = r.reported_user_id) as reported_suspended,
          e.title as event_title, r.message_body, r.context, r.resolved_at, r.resolution_note,
          r.target_type, r.reported_bio, r.reported_instagram, r.reported_username, (r.reported_avatar is not null or r.reported_avatar_sha256 is not null) as has_reported_avatar,
-         ${extras ? "r.event_id, r.reported_event_title, r.reported_links, r.reported_cover_sha256 is not null as has_reported_cover," : ""}
+         ${extras ? `r.event_id, r.reported_event_title, r.reported_links, r.reported_cover_sha256 is not null as has_reported_cover,
+         (select json_agg(json_build_object('reason', a.reason, 'details', a.details, 'createdAt', a.created_at) order by a.id)
+            from private.user_report_additions a where a.report_id = r.id) as additions,` : ""}
          (select p.public_id from public.profiles p where p.user_id = r.reported_user_id) as reported_profile_id
     from private.user_reports r
     left join public.events e on e.id = r.event_id`;
@@ -1974,6 +1976,15 @@ export function toAdminReport(row: Row): AdminReport {
     ...(row.has_reported_avatar === true ? { reportedAvatarUrl: `/api/admin/reports/${row.id as string}/avatar` } : {}),
     ...(row.has_reported_cover === true ? { reportedCoverUrl: `/api/admin/reports/${row.id as string}/cover` } : {}),
     ...(row.reported_links ? { reportedLinks: row.reported_links as string[] } : {}),
+    ...(row.additions
+      ? {
+          additions: (row.additions as { reason: AdminReport["reason"]; details: string | null; createdAt: string }[]).map((a) => ({
+            reason: a.reason,
+            details: opt(a.details),
+            createdAt: iso(a.createdAt),
+          })),
+        }
+      : {}),
   };
 }
 

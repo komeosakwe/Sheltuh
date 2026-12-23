@@ -2856,6 +2856,11 @@ export interface AdminReport {
   /** Profile reports: the cover's copy, likewise, and the links (Spotify's first). */
   reportedCoverUrl?: string;
   reportedLinks?: string[];
+  /**
+   * Event and profile reports: what the same person reported again while this
+   * was open, oldest first. Absent when they didn't.
+   */
+  additions?: { reason: ReportReason | EventReportReason; details?: string; createdAt: string }[];
 }
 
 /**

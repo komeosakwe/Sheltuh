@@ -36,9 +36,9 @@
 --         profiles_end_follows). private.purge_social_data (redefined from
 --         20261221000000_event_interest.sql, same signature, so its schedule
 --         is unaffected) deletes withdrawn declines after the 30 days.
---   * private.follow_member, private.unfollow_member and
---     private.answer_follow_request: the only writers of new follows and
---     answers. Both members need a visible profile: whoever is followed can
+--   * private.follow_member, private.unfollow_member,
+--     private.answer_follow_request and private.decline_follow_requests (every
+--     waiting one): the only writers of new follows and answers. Both members need a visible profile: whoever is followed can
 --     then see, block and report who follows them.
 --     At most p_max_requests wait for one member at a time.
 --   * Trigger user_blocks_end_follows: a block ends the two members' follows
@@ -70,8 +70,8 @@
 -- Access model as everywhere else: RLS on, no policies, no grants to anon,
 -- authenticated or PUBLIC; every function pins its search_path, isn't security
 -- definer and has execute revoked from PUBLIC, anon and authenticated.
--- private.member_been_to reads auth.users, and private.follow_member
--- key-share-locks its rows (which needs UPDATE on it, as
+-- private.member_been_to reads auth.users, and private.follow_member and
+-- private.decline_follow_requests key-share-lock its rows (which needs UPDATE on it, as
 -- 20261201000100_member_usernames.sql does).
 --
 -- Indexes: member_follows' primary key (follower_id, followed_id) serves a
@@ -80,6 +80,9 @@
 -- followers and requests, newest first, the counts and the other cascade.
 -- member_privacy and order_accounts are read by their primary keys;
 -- order_accounts_user_idx serves the account's cascade.
+--
+-- Run it off-peak: its foreign keys and triggers block writes to auth.users,
+-- profiles, user_blocks and orders until it commits.
 --
 -- Apply it before deploying the app. Until it's applied the new app works as
 -- the previous one did and its new routes answer 503 (lib/server/member-social.ts);
@@ -262,25 +265,28 @@ begin
     return;
   end if;
 
+  -- Before anything that depends on a decline: a full queue answers someone
+  -- who was declined as it does anyone else, so it can't tell them. One still
+  -- being told "requested" (an old decline) goes on being told so.
+  if not v_open then
+    perform pg_advisory_xact_lock(hashtextextended('member_follow_requests:' || v_target::text, 0));
+    -- The ones the target sees.
+    if (select count(*) from private.member_follows f
+          join public.profiles p on p.user_id = f.follower_id and p.profile_visible
+         where f.followed_id = v_target and f.status = 'requested'
+           and not exists (select 1 from private.social_suspensions s where s.user_id = f.follower_id)) >= p_max_requests then
+      result := case when created then 'requests_full' else 'requested' end;
+      created := false;
+      return;
+    end if;
+  end if;
+
   result := case when v_open then 'following' else 'requested' end;
   if not v_open and v_row.status = 'declined' and v_row.status_at > now() - interval '30 days' then
     -- Declined lately: the follower sees "requested" again, and the member isn't asked again.
     update private.member_follows f set withdrawn = false
      where f.follower_id = p_follower_id and f.followed_id = v_target;
     return;
-  end if;
-
-  if not v_open then
-    perform pg_advisory_xact_lock(hashtextextended('member_follow_requests:' || v_target::text, 0));
-    -- The ones the target sees, and so can answer.
-    if (select count(*) from private.member_follows f
-          join public.profiles p on p.user_id = f.follower_id and p.profile_visible
-         where f.followed_id = v_target and f.status = 'requested'
-           and not exists (select 1 from private.social_suspensions s where s.user_id = f.follower_id)) >= p_max_requests then
-      result := 'requests_full';
-      created := false;
-      return;
-    end if;
   end if;
 
   insert into private.member_follows (follower_id, followed_id, status)
@@ -336,6 +342,29 @@ begin
   return p_accept and exists (
     select 1 from private.member_follows f
      where f.follower_id = v_requester and f.followed_id = p_user_id and f.status = 'accepted');
+end;
+$$;
+
+-- p_user_id declines every request waiting for them, as answer_follow_request
+-- declines one (silent, and quiet for 30 days): also the ones they can't see
+-- now (a hidden or suspended requester), which would otherwise come back to
+-- the list. Locks the account and profile first, as follow_member, so a
+-- deletion waits; then the rows, in order.
+create function private.decline_follow_requests(p_user_id uuid) returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform 1 from auth.users u where u.id = p_user_id for key share;
+  perform 1 from public.profiles p where p.user_id = p_user_id for key share;
+  with waiting as (
+    select f.follower_id from private.member_follows f
+     where f.followed_id = p_user_id and f.status = 'requested'
+     order by f.follower_id
+       for update)
+  update private.member_follows f set status = 'declined', status_at = now()
+    from waiting w
+   where f.follower_id = w.follower_id and f.followed_id = p_user_id and f.status = 'requested';
 end;
 $$;
 
@@ -787,6 +816,7 @@ revoke all on function private.lock_member_pair(uuid, uuid) from public, anon, a
 revoke all on function private.follow_member(uuid, uuid, integer, integer, integer, interval) from public, anon, authenticated;
 revoke all on function private.unfollow_member(uuid, uuid) from public, anon, authenticated;
 revoke all on function private.answer_follow_request(uuid, uuid, boolean) from public, anon, authenticated;
+revoke all on function private.decline_follow_requests(uuid) from public, anon, authenticated;
 revoke all on function private.user_blocks_end_follows() from public, anon, authenticated;
 revoke all on function private.profiles_end_follows() from public, anon, authenticated;
 revoke all on function private.purge_social_data() from public, anon, authenticated;

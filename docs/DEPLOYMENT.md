@@ -820,6 +820,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `user_blocks` and `profiles_end_follows` on `profiles`; new functions
           `private.set_member_privacy`, `member_hides_going`,
           `follow_member`, `unfollow_member`, `answer_follow_request`,
+          `decline_follow_requests`,
           `lock_member_pair`, `user_blocks_end_follows`,
           `profiles_end_follows` and `member_been_to`; `private.request_conversation`,
           `request_conversation_by_profile` and `create_block` redefined with
@@ -827,7 +828,12 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           file 70's version; its schedule is unaffected). RLS on, no grants,
           search_path pinned, execute revoked from clients, not security
           definer. Needs the UPDATE privilege on `auth.users`, as files 59
-          and 62 do. Additive, and the previous app works with it. Apply it
+          and 62 do. **Run it off-peak:** its foreign keys and triggers
+          briefly block writes to `auth.users` (sign-ins and sign-ups),
+          `profiles`, `user_blocks` and `orders` (checkouts), until it
+          commits. It waits at most 5 seconds for any lock, then fails with
+          55P03 having changed nothing (run as one query): run it again.
+          Additive, and the previous app works with it. Apply it
           before deploying the app; an app deployed first works as before,
           with the new routes answering 503 until it's applied. Nobody's past events are shown
           by it (`show_been_to` starts off). **Once members use it, don't
@@ -835,22 +841,25 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           turned "Show me as going" off.
       75. `20261223000100_profile_extras_event_reports.sql`
           (docs/architecture.md "Covers, links and interests", "Event
-          reports": tables `private.profile_covers` and
-          `private.profile_extras`; three columns, two indexes and a check on
+          reports": tables `private.profile_covers`,
+          `private.profile_extras` and `private.user_report_additions`; three columns, two indexes and a check on
           `private.user_reports`, whose target and reason checks are
           widened; new functions `private.file_event_report`,
+          `add_to_open_report`,
           `profile_interests_ok` and `profile_links_ok`;
           `private.file_profile_report`, `admin_remove_profile_content`,
           `resolve_report` and `purge_social_data` (from file 74's version;
           its schedule is unaffected) redefined with the same signatures).
           After file 74. RLS on, no grants, search_path pinned, execute
-          revoked from clients, not security definer. Additive, not
-          destructive; it locks `user_reports` and
-          `profile_moderation_log` briefly (small tables; at most 5 seconds'
-          wait). The previous app works with it. Apply it before deploying
+          revoked from clients, not security definer. Needs the UPDATE
+          privilege on `auth.users`, as file 74 does. Additive, not
+          destructive. **Run it off-peak:** its foreign keys briefly block
+          writes to `profiles`, and its checks lock `user_reports` and
+          `profile_moderation_log`, until it commits. The same 5-second lock
+          wait as file 74. The previous app works with it. Apply it before deploying
           the app; an app deployed first works as before, with the new parts
           answering 503. Reversible, losing covers, interests, links and
-          event reports: the steps are in the file's header.
+          event reports (and what was added to any report): the steps are in the file's header.
 
       **Files 33 to 37 can be applied ahead of this deploy, with the
       previous app still live.** "The previous app" here is the build of

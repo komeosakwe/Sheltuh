@@ -548,7 +548,7 @@ describe("reporting a profile: who may, and how often", () => {
     expect((await report(suspendedReporter.token, await profileIdOf(visible))).status).toBe(404);
   });
 
-  it("one open report per reporter and member: another is a 200 with the open one, using no allowance; after resolution, a new one", async () => {
+  it("one open report per reporter and member: another is a 200 with the open one, added to it; after resolution, a new one", async () => {
     const reporter = await member(api);
     const target = await member(api);
     await makeVisible(target);
@@ -558,11 +558,16 @@ describe("reporting a profile: who may, and how often", () => {
     const again = await report(reporter.token, profileId, "harassment");
     expect(again.status).toBe(200);
     expect(again.body).toEqual(first.body);
+    // Both reasons reach the admins; saying the same again adds nothing.
+    expect((await report(reporter.token, profileId, "harassment")).status).toBe(200);
+    const admin = await signUpAdmin(api);
+    const [listed] = (await api.call(adminListReports, { token: admin.token })).body.items;
+    expect(listed.additions).toEqual([{ reason: "harassment", createdAt: expect.any(String) }]);
     const [{ hits }] = await api.db.query<{ hits: number }>(
       `select hits from private.rate_limits where user_id = $1 and bucket = 'user_reports'`,
       [reporter.userId],
     );
-    expect(hits).toBe(1);
+    expect(hits).toBe(2);
     // Someone else's report about the same member is their own.
     const other = await member(api);
     expect((await report(other.token, profileId)).status).toBe(201);

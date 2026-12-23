@@ -199,6 +199,7 @@ describe("Data API lock-out", () => {
       { table_name: "ticket_transfer_tokens", rls: true },
       { table_name: "ticket_transfers", rls: true },
       { table_name: "trending_snapshot", rls: true },
+      { table_name: "user_report_additions", rls: true },
       { table_name: "user_reports", rls: true },
     ]);
     const grants = await db.query(
@@ -866,6 +867,7 @@ describe("Data API lock-out", () => {
   it("the member privacy, follow and Been to functions and trigger exist, pin search_path, aren't security definer or client-executable; their tables have no policies", async () => {
     const names = [
       "answer_follow_request",
+      "decline_follow_requests",
       "create_block",
       "follow_member",
       "lock_member_pair",
@@ -893,6 +895,7 @@ describe("Data API lock-out", () => {
 
   it("the profile extras and event report functions exist, pin search_path, aren't security definer or client-executable; the tables have no policies", async () => {
     const names = [
+      "add_to_open_report",
       "admin_remove_profile_content",
       "file_event_report",
       "file_profile_report",
@@ -909,7 +912,7 @@ describe("Data API lock-out", () => {
     expect(definers).toEqual([]);
     const [policies] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_policy p
-        where p.polrelid in ('private.profile_covers'::regclass, 'private.profile_extras'::regclass)`,
+        where p.polrelid in ('private.profile_covers'::regclass, 'private.profile_extras'::regclass, 'private.user_report_additions'::regclass)`,
     );
     expect(policies.n).toBe(0);
   });

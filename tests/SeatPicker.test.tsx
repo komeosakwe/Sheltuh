@@ -273,6 +273,25 @@ describe("seat page: checkout (§5.11)", () => {
     expect(screen.getByRole("button", { name: "Holding your seats…" })).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("sends the account's token with paid seats when signed in, and none for a guest", async () => {
+    createSeatedCheckout.mockReturnValue(new Promise(() => {}));
+    const buy = async (value: ReturnType<typeof fakeAuthValue> | null) => {
+      createSeatedCheckout.mockClear();
+      const picker = <SeatPicker event={live} map={map} mode="live" initialUnavailable={sample.unavailable} />;
+      render(value ? <FakeAuthProvider value={value}>{picker}</FakeAuthProvider> : picker);
+      showList();
+      fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 1, / }));
+      typeName();
+      fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+      await waitFor(() => expect(createSeatedCheckout).toHaveBeenCalledTimes(1));
+      cleanup();
+      return createSeatedCheckout.mock.calls[0][2];
+    };
+    const value = fakeAuthValue({ email: "mia@example.com" });
+    expect(await (await buy(value))()).toBe(await value.getAccessToken());
+    expect(await buy(null)).toBeUndefined();
+  });
+
   it("asks for a name before holding anything, and sends it with the seats", async () => {
     createSeatedCheckout.mockReturnValue(new Promise(() => {}));
     renderPicker({ event: live, mode: "live" });

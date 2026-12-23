@@ -144,7 +144,8 @@ describe("the buy bar once tickets are chosen", () => {
       [{ ticketTypeId: expect.any(String), quantity: 1 }],
       "mia@example.com",
       undefined,
-      undefined,
+      // Signed in: the account's token, paid or free.
+      expect.any(Function),
       undefined,
       "Alex Doe",
     ]);
@@ -162,7 +163,10 @@ describe("the buy bar once tickets are chosen", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
     });
-    expect(createCheckoutSession.mock.calls[0]).toEqual(fromBar);
+    const fromPanel = createCheckoutSession.mock.calls[0];
+    // The token's function is made for each press: what it gives is compared.
+    const sent = async (args: typeof fromBar) => [...args.slice(0, 4), await args[4](), ...args.slice(5)];
+    expect(await sent(fromPanel)).toEqual(await sent(fromBar));
   });
 
   it("its total is the Order summary's total at every step: quantities, a second tier, back to nothing", () => {

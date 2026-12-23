@@ -105,7 +105,7 @@ export interface SeatedCheckoutInput extends CheckoutBuyerDetails {
  * holdExpiresAt, orderId}` for a paid order (go to the payment page; the
  * seats are held),
  * `{url}` for a free order issued at once (a signed-in member's own verified
- * email: pass `getToken`), or `{status: "confirmation_sent"}` for a guest's
+ * email: pass `getToken` whenever signed in, as for createCheckoutSession), or `{status: "confirmation_sent"}` for a guest's
  * free booking (nothing is held until the emailed link is confirmed).
  * ApiError: 400; 404; 409 seats taken (seatErrorDetails(err).seatIds) or the
  * map changed (fieldErrors.seatMapVersion: reload it); 429 too many people

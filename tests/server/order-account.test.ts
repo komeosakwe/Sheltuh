@@ -1,9 +1,10 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createCheckout } from "@/lib/server/handlers/orders";
 import type { EventRecord } from "@/lib/server/types";
-import { TestApi } from "./helpers/api";
+import { embeddedSession, TestApi } from "./helpers/api";
 import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { member, type Member } from "./helpers/members";
+import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
 // private.order_accounts (lib/server/order-account.ts): the account that made
@@ -13,6 +14,7 @@ let api: TestApi;
 let reset: () => Promise<void>;
 let event: EventRecord;
 let buyer: Member;
+let seated: EventRecord;
 
 beforeAll(async () => {
   const testDb = await createTestDb();
@@ -23,6 +25,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  let sessions = 0;
+  api.stripe.checkout.sessions.create.mockImplementation(async () => embeddedSession(`cs_test_${++sessions}`));
   const admin = await signUpAdmin(api);
   const organiser = await approvedOrganiser(api, admin);
   event = await publishedEvent(api, organiser, admin, {
@@ -32,6 +36,7 @@ beforeEach(async () => {
     ],
   });
   await enablePayouts(api, organiser.organiserId);
+  seated = (await seatedEvent(api, organiser, admin, { overrides: { title: "Rush Hall" } })).event;
   buyer = await member(api);
 });
 
@@ -54,14 +59,36 @@ it.each(["ga", "free"])("records the account of a signed-in %s checkout for its 
   expect(await accounts()).toEqual([{ user_id: buyer.userId }]);
 });
 
+it("records the account of a signed-in paid checkout for seats, and nobody for a guest's", async () => {
+  const seats = async (seatId: string, token?: string) => {
+    const res = await api.call(createCheckout, {
+      params: { eventId: seated.eventId },
+      body: { seats: { mapVersion: seated.seating!.version, seatIds: [seatId] }, buyerEmail: buyer.email, buyerName: "Zoë Smith" },
+      token,
+      headers: { "x-forwarded-for": "203.0.113.7", "idempotency-key": crypto.randomUUID() },
+    });
+    await api.runDeferred();
+    return res;
+  };
+  expect((await seats("A1")).status).toBe(201);
+  expect(await accounts()).toEqual([]);
+  const mine = await seats("A2", buyer.token);
+  expect([mine.status, mine.body.url]).toEqual([201, expect.any(String)]);
+  expect(await accounts()).toEqual([{ user_id: buyer.userId }]);
+});
+
 it("records nobody for a guest, a bad token, an unconfirmed email, or someone else's address", async () => {
   const other = await member(api);
   const unconfirmed = await member(api, { emailVerified: false });
-  await checkout("ga", buyer.email);
-  await checkout("ga", buyer.email, "not-a-token");
-  await checkout("ga", buyer.email, other.token);
-  await checkout("ga", unconfirmed.email, unconfirmed.token);
-  await checkout("free", buyer.email, other.token);
+  const paid = [
+    await checkout("ga", buyer.email),
+    await checkout("ga", buyer.email, "not-a-token"),
+    await checkout("ga", buyer.email, other.token),
+    await checkout("ga", unconfirmed.email, unconfirmed.token),
+  ];
+  expect(paid).toEqual([201, 201, 201, 201]);
+  // Someone else's address: a confirmation link.
+  expect(await checkout("free", buyer.email, other.token)).toBe(202);
   expect((await api.db.query(`select id from public.orders`)).length).toBe(5);
   expect(await accounts()).toEqual([]);
 });
