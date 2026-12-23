@@ -42,7 +42,7 @@ export const PLATFORM_PAID_REFUSED =
 export const EVENT_EDIT_CONFLICT =
   "Someone else changed this event since you opened it, so your changes weren't saved. Reload it to see the latest version, then make your changes again.";
 
-const EVENT_NOT_FOUND = "Event not found.";
+export const EVENT_NOT_FOUND = "Event not found.";
 
 // ---------------------------------------------------------------------------
 // Reading
@@ -54,7 +54,7 @@ async function findAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord
   return row ? toAdminEvent(row) : undefined;
 }
 
-async function requireAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord> {
+export async function requireAdminEvent(db: Db, eventId: string): Promise<AdminEventRecord> {
   const event = await findAdminEvent(db, eventId);
   if (!event) throw new HttpError(404, EVENT_NOT_FOUND);
   return event;
@@ -364,7 +364,7 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
 // Photos
 // ---------------------------------------------------------------------------
 
-async function requireEventExists(db: Db, eventId: string): Promise<void> {
+export async function requireEventExists(db: Db, eventId: string): Promise<void> {
   const rows = isUuid(eventId) ? await db.query(`select 1 from public.events where id = $1`, [eventId]) : [];
   if (rows.length === 0) throw new HttpError(404, EVENT_NOT_FOUND);
 }

@@ -10,6 +10,7 @@ import { SUPPORT_EMAIL } from "@/lib/contact";
 import BeforeYouGo from "@/components/events/BeforeYouGo";
 import AdminOrganiserPicker, { type PickedOrganiser } from "@/components/admin/AdminOrganiserPicker";
 import EventClipField, { clipStatusText } from "@/components/dashboard/EventClipField";
+import EventExtraPhotosField, { EXTRA_PHOTOS_INPUT_ID, useExtraPhotos } from "@/components/dashboard/EventExtraPhotosField";
 import EventImageField from "@/components/dashboard/EventImageField";
 import FormattingToolbar, { formattingHint, useTextFormatting } from "@/components/dashboard/FormattingToolbar";
 import { PAYOUTS_SETUP_HREF, PayoutsNeededNotice, PayoutsPublishError, PayoutsPublishHint } from "@/components/dashboard/PayoutsRequired";
@@ -164,8 +165,10 @@ import {
 } from "@/components/dashboard/editor/before-you-go-rows";
 import { Button } from "@/components/ui/Button";
 import {
+  adminAddEventExtraPhoto,
   adminCreateEvent,
   adminDeleteEventImage,
+  adminRemoveEventExtraPhoto,
   adminSetEventImageDisplay,
   adminUpdateEvent,
   adminUploadEventImage,
@@ -528,7 +531,7 @@ function invalidControlIds(
   for (let i = 0; i < ticketCount; i++) {
     for (const field of ["name", "price", "admits", "qty", "lock"]) order.push([`ticket-${i}-${field}`, `ticket-${i}-${field}`]);
   }
-  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"], ["ageRestriction", AGE_SELECT_ID], ["sections", sectionsId]);
+  order.push(["ticketNote", "ticketNote"], ["refundDays", "refundDays"], ["ageRestriction", AGE_SELECT_ID], ["sections", sectionsId], ["extraPhotos", EXTRA_PHOTOS_INPUT_ID]);
   return order.filter(([key, id]) => errors[key] && id).map(([, id]) => id);
 }
 
@@ -709,6 +712,8 @@ export default function EventEditor(props: Props) {
       fitChanged,
     };
   }, [imageFile, imageRemoved, imageFocus, bannerFit, fitChanged]);
+  // An admin's extra photos, waiting to be saved with the event (EventExtraPhotosField).
+  const extraPhotos = useExtraPhotos();
   // Set once the draft exists, so a retry after a failed photo upload updates
   // it instead of creating a duplicate.
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -1463,6 +1468,19 @@ export default function EventEditor(props: Props) {
           setSavedRecord(kept);
           if (initial) onSaved(kept);
         });
+        // Then the extra photos, one request each: those that went through are kept if a later one doesn't.
+        record = await extraPhotos.sync(
+          record,
+          {
+            add: (id, image, description) => adminAddEventExtraPhoto(id, image, description, saveToken),
+            remove: (id, photoId) => adminRemoveEventExtraPhoto(id, photoId, saveToken),
+          },
+          (kept) => {
+            setVersion(kept.updatedAt);
+            setSavedRecord(kept);
+            if (initial) onSaved(kept);
+          },
+        );
         // A photo change bumps the event's version too: the next save is made against it.
         setVersion(record.updatedAt);
         // So does a clip change: the admin routes answer with the event, whose version is the next.
@@ -2706,6 +2724,8 @@ export default function EventEditor(props: Props) {
         return "add-ticket-type";
       case "image":
         return "event-image";
+      case "extraPhotos":
+        return EXTRA_PHOTOS_INPUT_ID;
       case "reason":
         return "admin-reason";
       case "refundPolicy":
@@ -3049,6 +3069,18 @@ export default function EventEditor(props: Props) {
           </button>
         )}
       </EventImageField>
+      {isAdmin && (
+        <EventExtraPhotosField
+          getToken={getToken}
+          saved={(savedRecord as AdminEventRecord | null)?.extraPhotos ?? []}
+          state={extraPhotos}
+          // Extra photos go beside a main one: with none, the first is "Choose a photo" above.
+          canAdd={hasPhoto}
+          locked={saving}
+          error={errors.extraPhotos}
+          onChange={() => clearErrors("extraPhotos")}
+        />
+      )}
       {clipField && (
         // Opened by "Add a short clip (optional)" (or there's a clip already, or a step of it failed);
         // hidden, never unmounted, so a clip on its way up stays put.
@@ -4508,7 +4540,7 @@ export default function EventEditor(props: Props) {
 
 /** Orders the keys of an error record as the form is laid out: step 1's fields, then tickets, then the note; the rest last. */
 function orderedErrorKeys(keys: string[], ticketCount: number): string[] {
-  const order = ["organiserId", "title", "description", "beforeYouGo", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
+  const order = ["organiserId", "title", "description", "beforeYouGo", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "extraPhotos", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
   for (let i = 0; i < ticketCount; i++) order.push(`ticket-${i}-name`, `ticket-${i}-price`, `ticket-${i}-admits`, `ticket-${i}-qty`, `ticket-${i}-lock`);
   order.push("ticketNote", "refundPolicy", "refundDays", "reason");
   const known = order.filter((key) => keys.includes(key));

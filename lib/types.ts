@@ -1,4 +1,5 @@
 import type { BeforeYouGoItem } from "./before-you-go";
+import type { EventExtraPhoto } from "./event-extra-photos";
 import type { EventSection } from "./event-sections";
 import type { OrganiserSocialLinks } from "./api/types";
 import type { RefundPolicy } from "./refund-policy";
@@ -225,6 +226,8 @@ export interface SheltuhEvent {
   imageFocus?: ImageFocus;
   /** Only when the photo should be shown whole in the featured banner (absent: cropped, the default). */
   bannerFit?: "whole";
+  /** More photos of the event (lib/event-extra-photos.ts), in order: live single events only, absent with none. */
+  extraPhotos?: EventExtraPhoto[];
   /** Live events only, and only with a clip: its short silent video (a Play button over the image). */
   clip?: EventClip;
   /** Always empty for an external event (tickets sold on another site). */

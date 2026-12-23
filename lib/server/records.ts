@@ -40,6 +40,7 @@ import type {
 import { ORGANISER_BIO_EXCERPT_LENGTH, remainingShownAtMost, type PublicTicketType } from "@/lib/api/public-events";
 import { isAgeRestriction, type AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection } from "@/lib/event-sections";
 import { plainText } from "@/lib/formatted-text";
 import {
@@ -474,6 +475,14 @@ export const ORGANISER_EVENT_LIST_SELECT = `
 const EVENT_SINGLE_COLUMNS = "e.sections";
 
 /**
+ * The extra photos (private.event_extra_photos), in the order added, for the
+ * event page and the admin's editor only (EVENT_DETAIL_SELECT,
+ * ADMIN_EVENT_ONE_SELECT): their ids and descriptions, never the bytes.
+ */
+const EXTRA_PHOTOS_COLUMN = `(select json_agg(json_build_object('id', p.id, 'description', p.description) order by p.seq)
+            from private.event_extra_photos p where p.event_id = e.id) as extra_photos`;
+
+/**
  * EVENT_SELECT for one event as its organiser or an admin sees it (the reads
  * by id): with its sections, whether it was ever approved, and its newest
  * EVENT_LOG_LIMIT log entries.
@@ -527,7 +536,7 @@ export function adminEventSelect(extra?: string, log: "submitted" | "recent" = "
   select ${extra ? `${extra},` : ""}${EVENT_COLUMNS},
          ${EVENT_SINGLE_COLUMNS},
          ${EVER_APPROVED_COLUMN},
-         ${log === "recent" ? RECENT_LOG_COLUMN : SUBMITTED_LOG_COLUMN},
+         ${log === "recent" ? `${EXTRA_PHOTOS_COLUMN},\n         ${RECENT_LOG_COLUMN}` : SUBMITTED_LOG_COLUMN},
          o.owner_user_id is null as organiser_platform_managed,
          ec.boost as curation_boost,
          ec.excluded as curation_excluded,
@@ -561,6 +570,7 @@ const LOG_CHANGE_FIELDS = [
   "image",
   "imageFocus",
   "bannerFit",
+  "extraPhotos",
   "seatMap",
   "clip",
   "clipDescription",
@@ -640,8 +650,10 @@ const EVENT_HOST_COLUMNS = ["website_url", "description"]
   )
   .join(",\n         ");
 
-/** EVENT_SELECT plus the Organiser card's columns and the sections (toPublicEventDetailFromRow). */
-export const EVENT_DETAIL_SELECT = eventSelectWith(`${EVENT_HOST_COLUMNS},\n         ${EVENT_SINGLE_COLUMNS}`);
+/** EVENT_SELECT plus the Organiser card's columns, the sections and the extra photos (toPublicEventDetailFromRow). */
+export const EVENT_DETAIL_SELECT = eventSelectWith(
+  `${EVENT_HOST_COLUMNS},\n         ${EVENT_SINGLE_COLUMNS},\n         ${EXTRA_PHOTOS_COLUMN}`,
+);
 
 const bioSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -667,7 +679,7 @@ export function bioExcerpt(bio: string, max = ORGANISER_BIO_EXCERPT_LENGTH): str
 /**
  * The public shape of a row of EVENT_DETAIL_SELECT: toPublicEventFromRow plus
  * the Organiser card's organiserWebsiteUrl / organiserSocialLinks / organiserBio,
- * each only when the organiser is approved and has set it.
+ * each only when the organiser is approved and has set it, and the extra photos.
  */
 export function toPublicEventDetailFromRow(row: Row): PublicEvent {
   const websiteUrl = opt<string>(row.host_website_url);
@@ -678,6 +690,20 @@ export function toPublicEventDetailFromRow(row: Row): PublicEvent {
     ...(websiteUrl ? { organiserWebsiteUrl: websiteUrl } : {}),
     ...(Object.keys(links).length > 0 ? { organiserSocialLinks: links } : {}),
     ...(bio ? { organiserBio: bio } : {}),
+    ...extraPhotosOf(row),
+  };
+}
+
+/** The `extraPhotos` field for a row with EXTRA_PHOTOS_COLUMN: absent with none (and in rows without the column). */
+function extraPhotosOf(row: Row): { extraPhotos?: EventExtraPhoto[] } {
+  const stored = row.extra_photos as { id: string; description: string | null }[] | null | undefined;
+  if (!stored?.length) return {};
+  return {
+    extraPhotos: stored.map(({ id, description }) => ({
+      photoId: id,
+      url: `/api/events/${row.id as string}/photos/${id}`,
+      ...(description ? { description } : {}),
+    })),
   };
 }
 
@@ -932,6 +958,7 @@ export function toAdminEvent(row: Row): AdminEventRecord {
   const approval = row.last_approval as { at: string; byOrganiser: boolean } | null | undefined;
   return {
     ...toEventForAdmin(row),
+    ...extraPhotosOf(row),
     organiserPlatformManaged: row.organiser_platform_managed === true,
     curation: {
       boost: row.curation_boost === null || row.curation_boost === undefined ? 1 : Number(row.curation_boost),
