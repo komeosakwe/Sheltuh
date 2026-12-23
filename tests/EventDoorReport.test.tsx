@@ -98,10 +98,10 @@ describe("At the door", () => {
     expect(door()).toHaveTextContent("The 1 ticket sold wasn’t scanned at the door, so we can’t say how many people came.");
   });
 
-  it("few scanned: the plain count, and that it isn't the turnout", async () => {
+  it("few scanned: the plain count, and that it may not be the turnout", async () => {
     await show({ attendance: attendance(["General", 2, 140]) });
     expect(within(door()).getByText("2 of 140 scanned")).toBeInTheDocument();
-    expect(within(door()).getByText("Most tickets weren’t scanned, so this isn’t the turnout.")).toBeInTheDocument();
+    expect(within(door()).getByText("Most tickets weren’t scanned, so this may not be the turnout.")).toBeInTheDocument();
     expect(door()).not.toHaveTextContent("%");
   });
 
@@ -156,6 +156,25 @@ describe("Waitlist", () => {
   it("isn't shown for an older response", async () => {
     await show({});
     expect(screen.queryByRole("region", { name: "Waitlist" })).toBeNull();
+  });
+});
+
+describe("a partial refund", () => {
+  it("is said in the open, not only under How these are worked out", async () => {
+    await show({ partialRefunds: { orders: 1, refundedCents: 3230 } });
+    const line = screen.getByText(/^Includes 1 partly refunded order/);
+    expect(line).toHaveTextContent(
+      "Includes 1 partly refunded order (A$32.30 returned to buyers). We share refunds between gross and fees, so net is an estimate. Partial refunds aren’t taken off on Payouts or in its yearly statement.",
+    );
+    expect(line.closest("details")).toBeNull();
+  });
+
+  it("says nothing with none, or from an older response", async () => {
+    await show({ partialRefunds: { orders: 0, refundedCents: 0 } });
+    expect(screen.queryByText(/partly refunded order/)).toBeNull();
+    cleanup();
+    await show({});
+    expect(screen.queryByText(/partly refunded order/)).toBeNull();
   });
 });
 

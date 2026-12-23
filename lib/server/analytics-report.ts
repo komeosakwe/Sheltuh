@@ -158,7 +158,8 @@ function afterRefund(cents: number, refund: LineGroup["refund"]): number {
  * share of any partial refund, then reconciled to the orders' snapshot
  * totals: if the fee rules were different when some orders were placed, the
  * snapshot difference is spread in proportion, so the rows always add up to
- * the event's totals exactly.
+ * the event's totals exactly. Gross and fees are rounded apart, so a cent of
+ * fees can land on a row with less gross than that: capFees moves it.
  */
 export function ticketTypeSales(
   current: TicketTypeInput[],
@@ -211,7 +212,25 @@ export function ticketTypeSales(
     row.netCents = row.grossCents - row.feesCents;
     rows.set(c.group.ticketTypeId, row);
   });
-  return [...rows.values()];
+  const sales = [...rows.values()];
+  capFees(sales);
+  return sales;
+}
+
+/** Moves any fees above a row's gross to the rows with the most net left, keeping both totals. */
+function capFees(rows: TicketTypeSales[]): void {
+  let over = 0;
+  const take = (row: TicketTypeSales, cents: number) => {
+    row.feesCents += cents;
+    row.netCents = row.grossCents - row.feesCents;
+    over -= cents;
+  };
+  for (const row of rows) if (row.netCents < 0) take(row, row.netCents);
+  for (const row of [...rows].sort((a, b) => b.netCents - a.netCents)) {
+    if (over > 0) take(row, Math.min(over, Math.max(row.netCents, 0)));
+  }
+  // More fees than gross in all (no order is priced so): the rows still add up.
+  if (over > 0) take(rows[0], over);
 }
 
 // ---------------------------------------------------------------------------
@@ -251,6 +270,11 @@ export function eventAnalyticsCsv(a: EventAnalytics, now: number = Date.now()): 
   for (const d of a.byDay) rows.push([d.date, d.views, d.orders, d.ticketsSold, ...moneyCells(d)]);
   rows.push(["Total", a.totals.views, a.totals.orders, a.totals.ticketsSold, ...moneyCells(a.totals)]);
   rows.push(["Conversion (%)", pct(a.totals.conversionRate)]);
+  if (a.partialRefunds && a.partialRefunds.orders > 0) {
+    rows.push(["Partly refunded orders", a.partialRefunds.orders]);
+    rows.push(["Refunded on them (AUD)", { cents: a.partialRefunds.refundedCents }]);
+    rows.push(["Partial refunds are shared between gross and fees, so net is an estimate."]);
+  }
   rows.push(...unreliableNote(a.byDay));
   rows.push([]);
 
@@ -288,7 +312,8 @@ export function eventAnalyticsCsv(a: EventAnalytics, now: number = Date.now()): 
 function doorCsv(a: EventAnalytics, now: number): CsvCell[][] {
   if (!a.attendance) return [];
   const scans = doorScans(a.attendance, a.event.endsAt, now);
-  const scanned = (n: number): CsvCell => (scans === "not-scanned" ? "Not scanned" : scans === "deleted" ? "No record" : n);
+  const words = scans === "not-yet" ? "Not scanned yet" : scans === "not-scanned" ? "Not scanned" : scans === "deleted" ? "No record" : null;
+  const scanned = (n: number): CsvCell => words ?? n;
   return [
     [],
     ["At the door (all time)", "Tickets sold", "Tickets scanned"],

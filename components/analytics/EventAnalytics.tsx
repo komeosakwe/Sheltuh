@@ -23,7 +23,7 @@ import DataTable from "./DataTable";
 import ExportCsvButton from "./ExportCsvButton";
 import { ValueOrNoData } from "./NoData";
 import OutboundClicks from "./OutboundClicks";
-import { AnalyticsPrivacyNote, ViewsFootnote } from "./Notes";
+import { AnalyticsPrivacyNote, PartialRefundsNote, ViewsFootnote } from "./Notes";
 import RangeControls from "./RangeControls";
 import { STATUS_LABEL, backLinkClass, buildStats, failureKind, rangeErrorMessage, useKeyedLoad } from "./shared";
 import StatGrid from "./StatGrid";
@@ -272,12 +272,15 @@ function ReportBody({
       <StatGrid
         stats={stats}
         footnote={
-          <ViewsFootnote
-            coverage={coverage}
-            viewsTrackedSince={data.viewsTrackedSince}
-            unreliable={unreliable}
-            unreliableRange={isViewsUnreliable(data) || isViewsUnreliable(data.totals)}
-          />
+          <>
+            <PartialRefundsNote refunds={data.partialRefunds} />
+            <ViewsFootnote
+              coverage={coverage}
+              viewsTrackedSince={data.viewsTrackedSince}
+              unreliable={unreliable}
+              unreliableRange={isViewsUnreliable(data) || isViewsUnreliable(data.totals)}
+            />
+          </>
         }
       />
 

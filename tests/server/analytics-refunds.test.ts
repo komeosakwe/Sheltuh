@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventAnalytics } from "@/lib/api/types";
 import { calculateBookingFeeCents } from "@/lib/fees";
 import {
@@ -54,6 +54,11 @@ beforeEach(async () => {
   // The webhook logs each refund.
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 let counter = 0;
@@ -171,6 +176,57 @@ describe("a partial refund", () => {
     expect((await report()).totals).toMatchObject(cents(GA_GROSS, GA_FEE));
   });
 
+  it("tickets whose fee the host pays: gross is the price, and the fee's share comes back too", async () => {
+    const { paymentIntent } = await paidOrder([{ ticketTypeId: "vip", quantity: 1 }]);
+    expect((await report()).totals).toMatchObject(cents(8000, VIP_FEE));
+    await refund(paymentIntent, 4000);
+    const body = await report();
+    expect(body.totals).toMatchObject({ orders: 1, ticketsSold: 1, ...cents(4000, VIP_FEE / 2) });
+    expect(body.byTicketType[1]).toMatchObject({ name: "VIP", ...cents(4000, VIP_FEE / 2) });
+  });
+
+  it("group tickets: money is per group, and everyone in both groups still counts", async () => {
+    vi.stubEnv("NEXT_PUBLIC_GROUP_TICKETS", "1");
+    event = await publishedEvent(api, organiser, admin, {
+      ticketTypes: [{ id: "grp", name: "Group of 4", priceCents: 12000, feePolicy: "buyer-pays", quantityAvailable: 12, admits: 4 }],
+    });
+    const fee = calculateBookingFeeCents(12000);
+    const { paymentIntent } = await paidOrder([{ ticketTypeId: "grp", quantity: 2 }]);
+    await refund(paymentIntent, 12000 + fee);
+    const body = await report();
+    expect(body.totals).toMatchObject({ orders: 1, ticketsSold: 8, ...cents(12000 + fee, fee) });
+    expect(body.byTicketType[0]).toMatchObject({ ticketsSold: 8, faceValueCents: 24000, ...cents(12000 + fee, fee) });
+  });
+
+  // Only the amount is known, so these two are shared in proportion like any other: close, not exact
+  // (docs/architecture.md, "Organiser analytics" → Sales).
+  it.each([
+    ["Support Sheltüh only: the host really kept everything", 540],
+    ["the tickets only: the host really kept nothing", 2 * GA_GROSS],
+  ])("a refund of %s", async (_, amount) => {
+    const { orderId, paymentIntent } = await paidOrder([{ ticketTypeId: "ga", quantity: 2 }]);
+    await api.db.query(`update public.orders set support_cents = 540, total_cents = total_cents + 540 where id = $1`, [orderId]);
+    const total = 2 * GA_GROSS + 540;
+    await refund(paymentIntent, amount);
+    const kept = (full: number) => Math.round((full * (total - amount)) / total);
+    const body = await report();
+    expect(body.totals).toMatchObject({ orders: 1, ticketsSold: 2, ...cents(kept(2 * GA_GROSS), kept(2 * GA_FEE)) });
+    expect(body.partialRefunds).toEqual({ orders: 1, refundedCents: amount });
+  });
+
+  it("is counted for the report's note, with the orders in the range only", async () => {
+    const { paymentIntent } = await paidOrder([{ ticketTypeId: "ga", quantity: 2 }]);
+    await paidOrder([{ ticketTypeId: "ga", quantity: 1 }]);
+    expect((await report()).partialRefunds).toEqual({ orders: 0, refundedCents: 0 });
+    expect(await csvText()).not.toContain("Partly refunded orders");
+    await refund(paymentIntent, 1000);
+    expect((await report()).partialRefunds).toEqual({ orders: 1, refundedCents: 1000 });
+    expect(await csvText()).toContain(`"Partly refunded orders","1"\r\n"Refunded on them (AUD)","10.00"\r\n`);
+    // A full refund isn't a partial one: the order is out of the report altogether.
+    await refund(paymentIntent, 2 * GA_GROSS, true);
+    expect((await report()).partialRefunds).toEqual({ orders: 0, refundedCents: 0 });
+  });
+
   it("every view of the same money agrees: the CSV, admin, tracking links, the overview and the Events tab", async () => {
     const link = await api.call(createTrackingLink, {
       token: organiser.token,
@@ -212,6 +268,16 @@ describe("the CSV's door and waitlist", () => {
     api.db.query(`update public.events set starts_at = now() - interval '26 hours', ends_at = now() - interval '1 day' where id = $1`, [
       event.eventId,
     ]);
+
+  it("says Not scanned yet before the event ends, as the page does", async () => {
+    await paidOrder([{ ticketTypeId: "ga", quantity: 2 }]);
+    expect(section(await csvText(), "At the door (all time)")?.slice(1, 5)).toEqual([
+      `"GA","2","Not scanned yet"`,
+      `"VIP","0","Not scanned yet"`,
+      `"Free list","0","Not scanned yet"`,
+      `"Total","2","Not scanned yet"`,
+    ]);
+  });
 
   it("says Not scanned for an event that's over with nothing scanned, then the plain counts", async () => {
     const { orderId } = await paidOrder([{ ticketTypeId: "ga", quantity: 2 }]);

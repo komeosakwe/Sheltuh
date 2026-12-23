@@ -1,5 +1,6 @@
 import { Panel } from "@/components/ui/Section";
-import { formatDay, formatDayLong } from "@/lib/analytics-format";
+import { formatAudExact, formatCount, formatDay, formatDayLong } from "@/lib/analytics-format";
+import type { EventAnalytics } from "@/lib/api/types";
 
 /** "How we count" (§5.16): also the explainer whenever there's no data. */
 export function AnalyticsPrivacyNote() {
@@ -11,6 +12,18 @@ export function AnalyticsPrivacyNote() {
         visit to Sheltüh began. Today&rsquo;s numbers are still adding up.
       </p>
     </Panel>
+  );
+}
+
+/** Under the money whenever an order in the period was partly refunded: the figures allow for it, Payouts' don't. */
+export function PartialRefundsNote({ refunds }: { refunds: EventAnalytics["partialRefunds"] }) {
+  if (!refunds || refunds.orders === 0) return null;
+  return (
+    <p className="mb-2 max-w-2xl text-sm text-foreground">
+      Includes {formatCount(refunds.orders)} partly refunded {refunds.orders === 1 ? "order" : "orders"} (
+      {formatAudExact(refunds.refundedCents)} returned to buyers). We share refunds between gross and fees, so net is an
+      estimate. Partial refunds aren&rsquo;t taken off on Payouts or in its yearly statement.
+    </p>
   );
 }
 

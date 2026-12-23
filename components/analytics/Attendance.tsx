@@ -89,7 +89,7 @@ function FewScans({ scans, checkedIn, sold }: { scans: Exclude<DoorScans, "count
     ],
     deleted: ["No record", "Check-ins are deleted 25 months after an event ends."],
     "few-so-far": [`${formatCount(checkedIn)} of ${formatCount(sold)} scanned`, null],
-    few: [`${formatCount(checkedIn)} of ${formatCount(sold)} scanned`, "Most tickets weren’t scanned, so this isn’t the turnout."],
+    few: [`${formatCount(checkedIn)} of ${formatCount(sold)} scanned`, "Most tickets weren’t scanned, so this may not be the turnout."],
   }[scans];
   return (
     <dl className="flex flex-col gap-2">

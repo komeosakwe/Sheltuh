@@ -2764,7 +2764,8 @@ export interface MoneyTotals {
  * A$0 paid orders); pending, failed, refunded and refund-pending ones don't.
  * An order counts on the Melbourne day it was placed.
  * A partly refunded order is still `paid`: it and its tickets count, and the
- * refund comes off its gross and, in proportion, its fees (so off its day).
+ * refund comes off its gross and fees in proportion (so off its day): an
+ * estimate of the split, since only the amount refunded is known.
  */
 export interface AnalyticsTotals extends MoneyTotals {
   /** Page views counted in the period (views before `viewsTrackedSince` weren't counted). */
@@ -2911,6 +2912,12 @@ export interface EventAnalytics {
    * Always sent by the API; optional so older fixtures stay valid.
    */
   waitlistCount?: number;
+  /**
+   * Orders in `range` refunded in part (still `paid`), and what went back to
+   * their buyers in all, any Support Sheltüh included. Already allowed for in
+   * the money above. Always sent by the API; optional so older fixtures stay valid.
+   */
+  partialRefunds?: { orders: number; refundedCents: number };
 }
 
 /**

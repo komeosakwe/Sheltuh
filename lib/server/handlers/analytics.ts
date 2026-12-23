@@ -65,10 +65,17 @@ const TICKETS = `(select coalesce(sum((li ->> 'quantity')::int * coalesce((li ->
 
 /**
  * SQL: `cents` (an integer expression over order `o`) less its share of a
- * partial refund. A partly refunded order stays `paid`, and only the amount
- * refunded is known (never what it was for: docs/architecture.md, "Refunds
- * made in Stripe"), so it's shared across the payment in proportion, as
- * Stripe shares it between the organiser's transfer and the application fee.
+ * partial refund: an estimate. A partly refunded order stays `paid`, and only
+ * the amount refunded is known, never what it was for or how it was split
+ * (docs/architecture.md, "Refunds made in Stripe"), so it's shared across the
+ * payment in proportion. That matches Stripe only when the refund also
+ * reversed the transfer and refunded the application fee. Otherwise the
+ * organiser's real share differs, most plainly for a refund of:
+ * - Support Sheltüh only: Sheltüh pays it and the organiser keeps their whole
+ *   net, so gross, fees and net here are too low;
+ * - the tickets only (the support kept): the organiser gives back their whole
+ *   net, so what's left here is too high.
+ * With no support in the order (paused, so every new one) gross is exact.
  */
 const lessRefund = (cents: string) => `(case when o.amount_refunded_cents > 0 and o.total_cents > 0
   then round((${cents})::numeric * greatest(o.total_cents - o.amount_refunded_cents, 0) / o.total_cents)::int
@@ -134,6 +141,8 @@ interface EventPeriod {
   ordersTotal: OrderSums;
   ordersByDay: Map<string, OrderSums>;
   ordersByCode: Map<string, OrderSums>;
+  /** Orders refunded in part, and what went back on them (cents, as Stripe reports it). */
+  partialRefunds: { orders: number; refundedCents: number };
 }
 
 async function eventPeriod(db: Db, eventId: string, range: DateRange): Promise<EventPeriod> {
@@ -149,8 +158,9 @@ async function eventPeriod(db: Db, eventId: string, range: DateRange): Promise<E
     db.query(
       `select x.day::text as day, x.tracking_code, count(*)::int as orders, sum(x.tickets)::bigint as tickets,
               sum(x.gross_cents)::bigint as gross, sum(x.fees_cents)::bigint as fees,
+              count(*) filter (where x.refunded_cents > 0)::int as part_orders, sum(x.refunded_cents)::bigint as part_refunded,
               grouping(x.day) as g_day, grouping(x.tracking_code) as g_code
-         from (select ${ORDER_DAY} as day, o.tracking_code, ${ORGANISER_GROSS} as gross_cents, ${BOOKING_FEES} as fees_cents, ${TICKETS} as tickets
+         from (select ${ORDER_DAY} as day, o.amount_refunded_cents as refunded_cents, o.tracking_code, ${ORGANISER_GROSS} as gross_cents, ${BOOKING_FEES} as fees_cents, ${TICKETS} as tickets
                  from public.orders o
                 where o.event_id = $1 and ${paidInRange("$2", "$3")}) x
         group by grouping sets ((), (x.day), (x.tracking_code))`,
@@ -172,6 +182,7 @@ async function eventPeriod(db: Db, eventId: string, range: DateRange): Promise<E
     ordersTotal: NO_ORDERS,
     ordersByDay: new Map(),
     ordersByCode: new Map(),
+    partialRefunds: { orders: 0, refundedCents: 0 },
   };
   for (const r of views) {
     if (n(r.g_day) === 0) {
@@ -184,7 +195,10 @@ async function eventPeriod(db: Db, eventId: string, range: DateRange): Promise<E
     if (n(r.g_day) === 0) period.ordersByDay.set(r.day as string, orderSums(r));
     else if (n(r.g_code) === 0) {
       if (r.tracking_code) period.ordersByCode.set(r.tracking_code as string, orderSums(r));
-    } else period.ordersTotal = orderSums(r);
+    } else {
+      period.ordersTotal = orderSums(r);
+      period.partialRefunds = { orders: n(r.part_orders), refundedCents: n(r.part_refunded) };
+    }
   }
   return period;
 }
@@ -318,6 +332,7 @@ async function buildEventAnalytics(db: Db, event: EventRecord, qs: URLSearchPara
     // External ticketing: clicks on the ticket link (sales happen elsewhere). Null for Sheltüh-ticketed events.
     outboundClicks: outbound ? { ...outbound, ...(previousOutbound ? { previous: previousOutbound } : {}) } : null,
     waitlistCount,
+    partialRefunds: period.partialRefunds,
     ...(previous && previousRange
       ? {
           previous: {
