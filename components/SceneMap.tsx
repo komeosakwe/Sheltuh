@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import BrandU from "@/components/brand/BrandU";
 import SceneEventRow from "@/components/SceneEventRow";
@@ -214,7 +214,6 @@ function SceneMapView({
   loadMoreError,
   onLoadMore,
 }: SceneMapViewProps) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -441,9 +440,11 @@ function SceneMapView({
   const selectedEvent = mapEvents.find((event) => event.id === rawSelectedEventId) ?? null;
   const selectedEventId = selectedEvent?.id ?? null;
 
-  // Keeps the URL in sync (via replace, so filter tweaks don't spam
+  // Keeps the URL in sync (replacing the entry, so filter tweaks don't spam
   // history) so the back button from a details page returns here with
-  // filters and selection intact.
+  // filters and selection intact. The browser's own history call, which Next
+  // follows: router.replace would fetch the page from the server again for
+  // every letter typed.
   useEffect(() => {
     const params = writeFiltersToParams({
       filters,
@@ -453,8 +454,8 @@ function SceneMapView({
       near: nearShown ?? null,
     });
     const qs = params.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const url = qs ? `${pathname}?${qs}` : pathname;
+    if (url !== window.location.pathname + window.location.search) window.history.replaceState(null, "", url);
   }, [filters, rawSelectedEventId, arrivalOpenedId, mobileView, radius, nearShown, pathname]);
 
   // The loader's estimated progress; the results replace it once it's done.
