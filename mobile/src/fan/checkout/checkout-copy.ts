@@ -165,15 +165,23 @@ export function totalChangedNotice(total: string): string {
   return `The total is now ${total}.`;
 }
 
-/** Shown while paying in the app is switched off and the web's checkout opens instead. */
-export const OPENING_WEB_TITLE = "Opening checkout on sheltuh.com.au";
-export const OPENING_WEB_BODY = `Paying in the app isn’t available right now, so checkout opens on the website. ${NOT_CHARGED}`;
+/** The tickets were free when they were chosen, and the server says there's something to pay now (the order's cancelled). */
+export const NOT_FREE_ANY_MORE = `These tickets aren’t free any more. ${NOT_CHARGED}`;
 
 export interface OutcomeCopy {
   title: string;
   body: string;
 }
 
+/** Paying in the app is switched off (503): never the browser by itself, only on the buyer's press. */
+export const WEB_ONLY: OutcomeCopy = {
+  title: "You can’t pay in the app yet",
+  body: `Paid tickets are sold on sheltuh.com.au for now. You’ll choose your tickets again there. ${NOT_CHARGED}`,
+};
+export const BUY_ON_WEB = "Buy on the website";
+
+/** A free order made, its tickets not read yet. */
+export const CONFIRMING_FREE: OutcomeCopy = { title: "Getting your tickets…", body: "This usually takes a few seconds." };
 export const CONFIRMING: OutcomeCopy = { title: "Confirming your payment…", body: "This usually takes a few seconds." };
 export const CONFIRMING_OFFLINE = "You’re offline. We’ll keep checking when you’re back.";
 export const TRY_AGAIN = "Try again";

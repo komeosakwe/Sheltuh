@@ -968,16 +968,22 @@ describe("the checkout screen", () => {
     expect(screen.getByTestId("checkout-notice")).toHaveTextContent("Confirm your email, then try again. You haven’t been charged.");
   });
 
-  it("paying in the app switched off (503 PAYMENT_SHEET_OFF): the web's checkout opens instead", async () => {
+  it("paying in the app switched off (503 PAYMENT_SHEET_OFF): says so, and the website opens only when the buyer asks", async () => {
     const off = "Paying in the app isn't available yet.";
     start.mockRejectedValueOnce(new ApiError(503, off, { paymentUi: off }, { error: off, fieldErrors: { paymentUi: off } }));
     await openWith(EVENT, { t1: 2 }, { ref: "k7m2qx" });
     await show();
     await fillIn();
     await press("Pay A$49.76");
-    await waitFor(() => expect(openBrowser).toHaveBeenCalledWith(`${siteUrl("")}/events/event-1?ref=k7m2qx#tickets`));
-    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole("header", { name: "You can’t pay in the app yet" })).toBeTruthy());
+    expect(screen.getByText(/You haven’t been charged\.$/)).toBeTruthy();
+    expect(openBrowser).not.toHaveBeenCalled();
+    expect(mockRouter.back).not.toHaveBeenCalled();
     expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    await press("Buy on the website");
+    expect(openBrowser.mock.calls).toEqual([[`${siteUrl("")}/events/event-1?ref=k7m2qx#tickets`]]);
+    await press("Back to the event");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
   });
 
   it("card payments off (503 without the switch's field): says so, and goes back to the event", async () => {
@@ -1190,6 +1196,68 @@ describe("the checkout screen", () => {
     expect(order).toHaveBeenCalledWith(mockApi, FREE_ORDER_ID);
     expect(loadStripe).not.toHaveBeenCalled();
     expect(payment).not.toHaveBeenCalled();
+  });
+
+  it("books free tickets all the way through on a server with paying in the app switched off (sheltuh.com.au today)", async () => {
+    const actual = jest.requireActual<typeof import("~/api/checkout")>("~/api/checkout");
+    start.mockImplementation(actual.startCheckout);
+    order.mockImplementation(actual.getOrder);
+    const off = "Paying in the app isn't available yet.";
+    const bodies: unknown[] = [];
+    const request = jest.mocked(mockApi.request).mockImplementation(async (path, options = {}) => {
+      if (path === `/events/${FREE_EVENT.id}/checkout`) {
+        bodies.push(options.body);
+        // The server's order: paymentUi is refused before the free branch is reached.
+        if (options.body && Object.hasOwn(options.body, "paymentUi")) throw new ApiError(503, off, { paymentUi: off }, { error: off, fieldErrors: { paymentUi: off } });
+        return { url: `https://sheltuh.example/checkout/success?session_id=${FREE_ORDER_ID}` } as never;
+      }
+      if (path === `/orders/by-session/${FREE_ORDER_ID}`) {
+        return { ...PAID, totalCents: 0, subtotalCents: 0, buyerFeeCents: 0, eventTitle: "Open Studio", tickets: [{ ticketCode: "9MSP-4KZF", ticketTypeName: "Free entry" }] } as never;
+      }
+      throw new ApiError(404, "Not found.");
+    });
+    try {
+      await openWith(FREE_EVENT, { f1: 1 });
+      await show();
+      await typeName();
+      await press("Get free tickets");
+      await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+      expect(openBrowser).not.toHaveBeenCalled();
+      expect(bodies).toEqual([{ lineItems: [{ ticketTypeId: "f1", quantity: 1 }], buyerEmail: "fan@example.com", buyerName: "Alex Example" }]);
+      await press(/tickets/i);
+      expect(mockRouter.push).toHaveBeenLastCalledWith("/tickets/view");
+      expect(chosenTicket("acct-1")).toMatchObject({ orderId: FREE_ORDER_ID });
+    } finally {
+      request.mockReset();
+      start.mockReset();
+      order.mockReset();
+    }
+  });
+
+  it("free tickets booked but not read back (the signal went): keeps reading, never says they weren't booked", async () => {
+    start.mockResolvedValueOnce({ url: `/checkout/success?session_id=${FREE_ORDER_ID}` });
+    order.mockRejectedValueOnce(new ApiError(0, "offline"));
+    await openWith(FREE_EVENT, { f1: 1 });
+    await show();
+    await typeName();
+    await press("Get free tickets");
+    await waitFor(() => expect(screen.getByRole("header", { name: "You’re going." })).toBeTruthy());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(order).toHaveBeenCalledTimes(2);
+    expect(payment).not.toHaveBeenCalled();
+  });
+
+  it("free tickets the server now charges for: the order's cancelled, nothing is paid, and the buyer chooses again", async () => {
+    await openWith(FREE_EVENT, { f1: 1 });
+    await show();
+    await typeName();
+    await press("Get free tickets");
+    await waitFor(() => expect(screen.getByTestId("checkout-notice")).toHaveTextContent("These tickets aren’t free any more. You haven’t been charged. Change your tickets and try again."));
+    expect(cancel).toHaveBeenCalledWith(mockApi, ORDER_ID);
+    expect(payment).not.toHaveBeenCalled();
+    expect(loadStripe).not.toHaveBeenCalled();
+    await press("Change tickets");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
   });
 
   it("a free order waiting on its emailed link says to check the inbox", async () => {

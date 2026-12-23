@@ -268,8 +268,8 @@ describe("checkoutReducer", () => {
     expect(run(START, { type: "failure", failure: { kind: "unverified" } }).notice?.kind).toBe("confirm_email");
   });
 
-  it("paying in the app switched off opens the web; card payments off and not found are outcomes", () => {
-    expect(run(START, { type: "failure", failure: { kind: "sheet_off" } }).outcome).toEqual({ kind: "opening_web" });
+  it("paying in the app switched off,  card payments off and not found are outcomes", () => {
+    expect(run(START, { type: "failure", failure: { kind: "sheet_off" } }).outcome).toEqual({ kind: "web_only" });
     expect(run(START, { type: "failure", failure: { kind: "card_payments_off" } }).outcome).toEqual({ kind: "card_payments_off" });
     expect(run(START, CREATED, { type: "failure", failure: { kind: "not_found" } }).outcome).toEqual({ kind: "not_found" });
     expect(run(START, { type: "failure", failure: { kind: "unavailable" } }).outcome).toEqual({ kind: "unavailable" });

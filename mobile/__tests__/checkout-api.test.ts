@@ -97,6 +97,11 @@ describe("starting a checkout", () => {
     expect(checkoutBody({ ...BUYER })).toEqual({ lineItems: [], ...BUYER, paymentUi: "payment_sheet" });
   });
 
+  it("leaves paymentUi out of a free basket: a server with paying in the app off refuses any checkout that asks for it", () => {
+    expect(checkoutBody({ lineItems: LINES, ...BUYER, free: true })).toEqual({ lineItems: LINES, ...BUYER });
+    expect(checkoutBody({ lineItems: LINES, ...BUYER, free: false })).toHaveProperty("paymentUi", "payment_sheet");
+  });
+
   it("shares a double press, keeps the key after a server error, and starts afresh after a success or a new basket", async () => {
     let answer: () => unknown = () => {
       throw new ApiError(500, "Something went wrong.");

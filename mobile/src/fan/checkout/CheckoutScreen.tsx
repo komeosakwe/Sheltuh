@@ -23,6 +23,7 @@ import {
   CARD_DETAILS_LABEL,
   CARD_INCOMPLETE,
   CHECKOUT_CLOSED_ANNOUNCEMENT,
+  NOT_FREE_ANY_MORE,
   PAID_WHILE_CLOSING_BODY,
   PAID_WHILE_CLOSING_TITLE,
   PAYMENT_STILL_BUSY,
@@ -342,8 +343,9 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       buyerEmail: email ?? "",
       buyerName,
       ...(draft.trackingCode ? { trackingCode: draft.trackingCode } : {}),
+      ...(freeAtStart ? { free: true } : {}),
     }),
-    [draft, email],
+    [draft, email, freeAtStart],
   );
 
   const clearBusyRetry = useCallback(() => {
@@ -368,7 +370,7 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
     [clearBusyRetry],
   );
 
-  /** A failure, told: sign-in, the email alert, or the web's checkout when paying in the app is off. */
+  /** A failure, told: sign-in and the email alert open; the rest is said on this screen. */
   const fail = useCallback(
     (err: unknown) => {
       // Seats taken, a replaced map or too busy, before any order: back to the picker, which says it and acts on it.
@@ -390,12 +392,8 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       }
       if (failure.kind === "signed_out") router.push(FAN_SIGN_IN);
       if (failure.kind === "unverified") member.askToConfirmEmail(CONFIRM_EMAIL_TO_BUY);
-      if (failure.kind === "sheet_off") {
-        leave();
-        WebBrowser.openBrowserAsync(draft.webCheckoutUrl).catch(() => undefined);
-      }
     },
-    [dispatch, router, member, leave, draft.webCheckoutUrl, seated, handBack, armBusyRetry],
+    [dispatch, router, member, leave, seated, handBack, armBusyRetry],
   );
 
   /** POST …/checkout, once more with a new key when the server ended the attempt (409 other client or expired). */
@@ -518,11 +516,18 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
           dispatch({ type: "failure", failure: { kind: "not_found" } });
           return;
         }
+        if (isFree(now) && result.orderId !== undefined) {
+          // Priced since the tickets were chosen: the buyer was told it's free, so the order goes and they choose again.
+          cancelPatiently(api, orderId).catch(() => undefined);
+          dispatch({ type: "failure", failure: { kind: "stock", message: NOT_FREE_ANY_MORE } });
+          return;
+        }
         dispatch({ type: "order_created", orderId });
         if (result.orderId === undefined) {
-          // A free order: issued already (its confirmation page's id). One read, then Done.
-          const order = await getOrder(api, orderId);
-          dispatch(order.status === "pending" ? { type: "confirming" } : { type: "order", order });
+          // A free order: issued already (its confirmation page's id). One read, then Done; a read that fails is tried
+          // again (Confirming), as the tickets are theirs either way.
+          const order = await getOrder(api, orderId).catch(() => null);
+          dispatch(order === null || order.status === "pending" ? { type: "confirming" } : { type: "order", order });
           return;
         }
         await keepPending(orderId);
@@ -943,6 +948,9 @@ function ActiveCheckout({ draft }: { draft: CheckoutDraft }) {
       onNameChange={setName}
       onBackToEvent={leave}
       onViewTickets={viewTickets}
+      onBuyOnWeb={() => {
+        WebBrowser.openBrowserAsync(draft.webCheckoutUrl).catch(() => undefined);
+      }}
       onRetryConfirm={() => {
         dispatch({ type: "confirm_offline", offline: false });
         setPollRound((round) => round + 1);

@@ -90,7 +90,7 @@ export function PendingPaymentCheck() {
         Alert.alert(PAID_WHILE_CLOSING_TITLE, paidMeanwhileBody(payment.eventTitle), [viewTickets, { text: "OK" }]);
         return;
       }
-      const { copy } = outcomeView(outcome, { title: payment.eventTitle }, undefined, { onBackToEvent: nothing, onViewTickets: nothing });
+      const { copy } = outcomeView(outcome, { title: payment.eventTitle }, undefined, { onBackToEvent: nothing, onViewTickets: nothing, onBuyOnWeb: nothing });
       const body = copy.body.includes(payment.eventTitle) ? copy.body : `${payment.eventTitle}: ${copy.body}`;
       Alert.alert(copy.title, body, outcome.kind === "unconfirmed" ? [viewTickets, { text: "OK" }] : [{ text: "OK" }]);
     };

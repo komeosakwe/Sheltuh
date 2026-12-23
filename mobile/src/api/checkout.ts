@@ -23,7 +23,11 @@ import { isUuid } from "./ids";
  * answer). Order ids and client secrets are credentials: never log them or put them in a route's params.
  */
 
-/** How the app's checkouts are paid: always the server's in-app mode, "payment_sheet" (a free order ignores it). */
+/**
+ * How the app's paid checkouts are paid: the server's in-app mode, "payment_sheet". A free basket (`free`) leaves it out:
+ * a server with paying in the app switched off refuses any checkout that asks for it (503 `fieldErrors.paymentUi`),
+ * free ones too, and there's nothing to pay.
+ */
 export const APP_PAYMENT_UI: CheckoutPaymentUi = "payment_sheet";
 /** A checkout's POST can wait on Stripe (a 15-second call and its retry), so it gets longer than the default 30 s. */
 export const CHECKOUT_REQUEST_TIMEOUT_MS = 60_000;
@@ -72,6 +76,8 @@ export interface CheckoutInput {
   buyerName: string;
   /** The event's tracking-link code the fan arrived with (attribution only; lib/tracking-ref.ts). */
   trackingCode?: string;
+  /** Nothing to pay, as the app prices it (the server prices it again, and answers a paid order if it isn't). */
+  free?: boolean;
 }
 
 /** The checkout's body, exactly as sent (and as the attempt's basket: a change is a new attempt). */
@@ -84,13 +90,13 @@ export function checkoutBody(input: CheckoutInput) {
     buyerEmail: input.buyerEmail,
     buyerName: input.buyerName,
     ...(input.trackingCode ? { trackingCode: input.trackingCode } : {}),
-    paymentUi: APP_PAYMENT_UI,
+    ...(input.free ? {} : { paymentUi: APP_PAYMENT_UI }),
   };
 }
 
 /**
- * POST /api/events/{eventId}/checkout with the account's Bearer token, an Idempotency-Key and `paymentUi:
- * "payment_sheet"` (CheckoutResult). A paid order answers 201 `{url, orderId, orderAccess?, holdExpiresAt?}`: read
+ * POST /api/events/{eventId}/checkout with the account's Bearer token, an Idempotency-Key and, unless it's
+ * free, `paymentUi: "payment_sheet"` (CheckoutResult). A paid order answers 201 `{url, orderId, orderAccess?, holdExpiresAt?}`: read
  * its payment with getCheckoutPayment(orderId). A free order answers 201 `{url}`, its confirmation page
  * (checkoutOrderId reads the order id from it), or 202 `confirmation_sent` when the email isn't the account's own
  * verified one. Pressing again with the same basket shares the request in flight, or reuses the key after an error

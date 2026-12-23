@@ -24,7 +24,9 @@ import {
   CARD_PAYMENTS_OFF,
   CARD_PAYMENTS_UNAVAILABLE,
   CHECKOUT_TITLE,
+  BUY_ON_WEB,
   CONFIRMING,
+  CONFIRMING_FREE,
   CONFIRMING_OFFLINE,
   DONE,
   EMAIL_HINT,
@@ -40,8 +42,6 @@ import {
   NAME_LABEL,
   NO_FEE_LINE,
   NOT_FOUND,
-  OPENING_WEB_BODY,
-  OPENING_WEB_TITLE,
   ORDER_FAILED,
   PAID_LEGAL_LEAD,
   PAY_BUSY,
@@ -58,6 +58,7 @@ import {
   UNAVAILABLE,
   UNCONFIRMED,
   VIEW_TICKETS,
+  WEB_ONLY,
   YOUR_DETAILS,
   checkInboxCopy,
   checkoutSoldOutLabel,
@@ -94,6 +95,8 @@ export interface CheckoutViewActions {
   onBackToEvent: () => void;
   /** A paid order's tickets: Me → Tickets, then the ticket. */
   onViewTickets: () => void;
+  /** The website's checkout, in the browser, when paying in the app is switched off. */
+  onBuyOnWeb: () => void;
   /** Confirming while offline: read the order again. */
   onRetryConfirm: () => void;
   onExpire: () => void;
@@ -185,8 +188,13 @@ export function checkoutWhen(event: Pick<DraftEvent, "startsAt" | "endsAt" | "ti
 }
 
 /** What an outcome other than Done says and offers (§6.3). */
-export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: Pick<DraftEvent, "title">, email: string | undefined, actions: Pick<CheckoutViewActions, "onBackToEvent" | "onViewTickets">): { copy: OutcomeCopy; actions: OutcomeAction[] } {
+export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: Pick<DraftEvent, "title">, email: string | undefined, actions: Pick<CheckoutViewActions, "onBackToEvent" | "onViewTickets" | "onBuyOnWeb">): { copy: OutcomeCopy; actions: OutcomeAction[] } {
   const back = { label: BACK_TO_EVENT, onPress: actions.onBackToEvent };
+  // Nothing can be paid in the app: the website's checkout, only when the buyer picks it.
+  const onWeb: OutcomeAction[] = [
+    { label: BUY_ON_WEB, onPress: actions.onBuyOnWeb, variant: "solid" },
+    { ...back, variant: "outline" },
+  ];
   switch (outcome.kind) {
     case "processing":
       return { copy: PROCESSING, actions: [{ label: DONE, onPress: actions.onBackToEvent }] };
@@ -217,11 +225,11 @@ export function outcomeView(outcome: Exclude<Outcome, { kind: "done" }>, event: 
     case "card_payments_off":
       return { copy: CARD_PAYMENTS_OFF, actions: [back] };
     case "stripe_unavailable":
-      return { copy: CARD_PAYMENTS_UNAVAILABLE, actions: [back] };
+      return { copy: CARD_PAYMENTS_UNAVAILABLE, actions: onWeb };
     case "check_inbox":
       return { copy: checkInboxCopy(email, outcome.hours), actions: [{ label: DONE, onPress: actions.onBackToEvent }] };
-    case "opening_web":
-      return { copy: { title: OPENING_WEB_TITLE, body: OPENING_WEB_BODY }, actions: [] };
+    case "web_only":
+      return { copy: WEB_ONLY, actions: onWeb };
   }
 }
 
@@ -272,6 +280,7 @@ export function CheckoutView(props: Props) {
     onNameChange,
     onBackToEvent,
     onViewTickets: props.onViewTickets,
+    onBuyOnWeb: props.onBuyOnWeb,
     onRetryConfirm: props.onRetryConfirm,
     onExpire,
   };
@@ -323,7 +332,7 @@ export function CheckoutView(props: Props) {
         <Header title={CHECKOUT_TITLE} onBack={onClose} backShown={canClose(state)} />
         <ScrollView style={styles.fill} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space(4) }]}>
           <View style={styles.column}>
-            <CheckoutOutcome copy={CONFIRMING} actions={[]} spinner>
+            <CheckoutOutcome copy={free ? CONFIRMING_FREE : CONFIRMING} actions={[]} spinner>
               {state.confirmOffline ? (
                 <View style={styles.offline}>
                   <AppText variant="bodyS" tone="muted" accessibilityRole="alert">

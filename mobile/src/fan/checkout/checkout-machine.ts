@@ -47,8 +47,8 @@ export type Outcome =
   | { kind: "card_payments_off" }
   | { kind: "stripe_unavailable" }
   | { kind: "check_inbox"; hours: number }
-  /** Paying in the app is switched off (503): the web's checkout opens instead. */
-  | { kind: "opening_web" };
+  /** Paying in the app is switched off (503): said, with the website's checkout as the buyer's own choice. */
+  | { kind: "web_only" };
 
 export type NoticeKind =
   | "cancelled"
@@ -353,7 +353,7 @@ function applyFailure(state: CheckoutState, failure: Failure): CheckoutState {
     case "unverified":
       return withNotice(state, { kind: "confirm_email", text: CONFIRM_EMAIL_NOTICE, tone: "foreground" });
     case "sheet_off":
-      return outcome(state, { kind: "opening_web" });
+      return outcome(state, { kind: "web_only" });
     case "card_payments_off":
       return outcome(state, { kind: "card_payments_off" });
     case "unavailable":
@@ -385,8 +385,8 @@ const BUYER_FIELDS = new Set(["buyerName", "buyerEmail", "paymentUi", "trackingC
 
 /**
  * What a failed call means for the buyer (§6.3's table): ApiError's status, `code` and `fieldErrors`. A 503 with
- * `fieldErrors.paymentUi` is the server's switch for paying in the app (APP_PAYMENT_SHEET off): the web's checkout
- * takes over. Any other 503 without a code is card payments not configured; `payment_provider_unavailable` (Stripe
+ * `fieldErrors.paymentUi` is the server's switch for paying in the app (APP_PAYMENT_SHEET off): said, with the
+ * website's checkout offered. Any other 503 without a code is card payments not configured; `payment_provider_unavailable` (Stripe
  * didn't answer) is worth another press, or with an order, `busy`: asked again after the server's Retry-After. A 409
  * `tickets_held` is general admission holds: try again in a few minutes, or change the tickets.
  */
